@@ -143,8 +143,8 @@ jobs:
       - name: Install Linux dependencies
         if: runner.os == 'Linux'
         run: |
-          sudo apt-get update
-          sudo apt-get install --yes pkg-config libdbus-1-dev
+          sudo apt-get update -qq
+          sudo apt-get install --yes --no-install-recommends pkg-config libdbus-1-dev
 
       - name: Cache Bun packages
         uses: actions/cache@v4
