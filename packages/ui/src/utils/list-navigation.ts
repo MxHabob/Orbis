@@ -98,7 +98,9 @@ export function handleListSearchKeydown(
 /**
  * Scrolls the option element with the given DOM id into view on the next frame.
  */
-export function scrollListOptionIntoView(elementId: string | null | undefined): void {
+export function scrollListOptionIntoView(
+  elementId: string | null | undefined,
+): void {
   if (!elementId || typeof document === "undefined") return;
   requestAnimationFrame(() => {
     document.getElementById(elementId)?.scrollIntoView({ block: "nearest" });

@@ -24,6 +24,7 @@ pub mod policy_repo;
 pub mod progression_repos;
 pub mod report_catalog;
 pub mod report_repos;
+pub mod result_snapshot_repo;
 pub mod role_repo;
 pub mod scheduling_repos;
 pub mod sequence_repo;

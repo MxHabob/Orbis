@@ -1946,6 +1946,24 @@ export interface DashboardAccessDto {
   units: { id: string; name: string; name_ar?: string | null }[];
 }
 
+export interface AcademicResultSnapshotDto {
+  snapshot_id: string;
+  org_id: string;
+  learner_id: string;
+  subject_id?: string | null;
+  period_id?: string | null;
+  calendar_id?: string | null;
+  result_type: string;
+  result_key: string;
+  policy_version: number;
+  revision: number;
+  state: "draft" | "approved" | "published" | "archived";
+  produced_at: string;
+  approved_by?: string | null;
+  approved_at?: string | null;
+  payload: Record<string, unknown>;
+}
+
 export interface OrbisApiClient {
   // ── Auth & MFA & Devices ────────────────────────────────────
   login(req: LoginRequest): Promise<LoginResponse>;
@@ -1961,7 +1979,9 @@ export interface OrbisApiClient {
   mfaChallenge(req: MfaChallengeRequest): Promise<LoginResponse>;
   linkGoogle(req: GoogleAuthRequest): Promise<UserIdentityDto>;
   loginWithGoogle(req: GoogleAuthRequest): Promise<LoginResponse>;
-  listPublicIdentityProviders(orgId?: string): Promise<PublicIdentityProviderDto[]>;
+  listPublicIdentityProviders(
+    orgId?: string,
+  ): Promise<PublicIdentityProviderDto[]>;
   listMyIdentities(): Promise<UserIdentityDto[]>;
   unlinkMyIdentity(provider: string): Promise<void>;
   authorizeIdentity(
@@ -2498,6 +2518,27 @@ export interface OrbisApiClient {
     templates_skipped_customized: number;
     reports_synced: number;
   }>;
+  listResultSnapshots(query: {
+    period_id?: string;
+    calendar_id?: string;
+    result_type?: string;
+  }): Promise<AcademicResultSnapshotDto[]>;
+  approveResultSnapshots(req: {
+    section_id: string;
+    period_id?: string;
+    calendar_id?: string;
+  }): Promise<AcademicResultSnapshotDto[]>;
+  publishResultSnapshots(req: {
+    period_id?: string;
+    calendar_id?: string;
+    result_type: string;
+  }): Promise<{ count: number }>;
+  reviseResultSnapshots(req: {
+    period_id?: string;
+    calendar_id?: string;
+    result_type: string;
+    reason: string;
+  }): Promise<{ count: number }>;
 
   // ── Template Bindings ───────────────────────────────────────
   listTemplateBindings(definitionId: string): Promise<TemplateBindingDto[]>;

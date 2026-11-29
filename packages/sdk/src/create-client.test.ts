@@ -115,7 +115,17 @@ it("runs single-flight refresh on 401 and replays POST requests with body intact
   const [r1, r2] = await Promise.all([
     api.getSession({ throwOnError: true }),
     api.batchRecordGrades({
-      body: { items: [{ student_id: "s1", period_id: "p1", section_subject_id: "ss1", score: "18", max_score: "20" }] } as any,
+      body: {
+        items: [
+          {
+            student_id: "s1",
+            period_id: "p1",
+            section_subject_id: "ss1",
+            score: "18",
+            max_score: "20",
+          },
+        ],
+      } as any,
       throwOnError: true,
     }),
   ]);
@@ -139,7 +149,10 @@ it("skips 401 token refresh for public SSO endpoints but refreshes protected ide
       if (token === "fresh" && req.url.endsWith("/identities/my")) {
         return Response.json({ data: [] }, { status: 200 });
       }
-      return Response.json({ code: "UNAUTHORIZED", message: "unauthorized" }, { status: 401 });
+      return Response.json(
+        { code: "UNAUTHORIZED", message: "unauthorized" },
+        { status: 401 },
+      );
     },
     refreshAccessToken: async () => {
       refreshCount += 1;
@@ -149,10 +162,15 @@ it("skips 401 token refresh for public SSO endpoints but refreshes protected ide
   });
 
   await api.listPublicIdentityProviders().catch(() => {});
-  await api.authorizeIdentityProvider({
-    path: { provider: "oidc" },
-    body: { redirect_uri: "https://school.example/login/oidc", state: "s1" } as any,
-  }).catch(() => {});
+  await api
+    .authorizeIdentityProvider({
+      path: { provider: "oidc" },
+      body: {
+        redirect_uri: "https://school.example/login/oidc",
+        state: "s1",
+      } as any,
+    })
+    .catch(() => {});
   assert.equal(refreshCount, 0);
 
   const myRes = await api.listMyIdentities({ throwOnError: true });

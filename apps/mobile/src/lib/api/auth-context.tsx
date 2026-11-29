@@ -246,7 +246,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setSecureItem(STORAGE_KEYS.USER, JSON.stringify(res.user)),
       ];
       if (res.refresh_token) {
-        writes.push(setSecureItem(STORAGE_KEYS.REFRESH_TOKEN, res.refresh_token));
+        writes.push(
+          setSecureItem(STORAGE_KEYS.REFRESH_TOKEN, res.refresh_token),
+        );
       }
       if (res.session) {
         writes.push(
@@ -503,7 +505,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setToken(savedToken);
         if (savedSessionMetaStr) {
           try {
-            setSessionMeta(JSON.parse(savedSessionMetaStr) as SessionMetadataDto);
+            setSessionMeta(
+              JSON.parse(savedSessionMetaStr) as SessionMetadataDto,
+            );
           } catch {
             // Ignore corrupted cached session metadata
           }
@@ -709,7 +713,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
       await restoreSession();
     },
-    [effectiveContext, isSetupComplete, restoreSession, sessionMeta, token, user],
+    [
+      effectiveContext,
+      isSetupComplete,
+      restoreSession,
+      sessionMeta,
+      token,
+      user,
+    ],
   );
 
   const refreshSessionData = useCallback(async () => {
@@ -787,15 +798,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
-    const sub = AppState.addEventListener("change", (nextState: AppStateStatus) => {
-      if (nextState !== "active" || !token || !onlineManager.isOnline()) return;
-      const meta = sessionMetaRef.current;
-      if (!meta?.expires_at) return;
-      const msUntilExpiry = Date.parse(meta.expires_at) - Date.now();
-      if (msUntilExpiry <= 180_000) {
-        void refreshMobileAccessToken();
-      }
-    });
+    const sub = AppState.addEventListener(
+      "change",
+      (nextState: AppStateStatus) => {
+        if (nextState !== "active" || !token || !onlineManager.isOnline())
+          return;
+        const meta = sessionMetaRef.current;
+        if (!meta?.expires_at) return;
+        const msUntilExpiry = Date.parse(meta.expires_at) - Date.now();
+        if (msUntilExpiry <= 180_000) {
+          void refreshMobileAccessToken();
+        }
+      },
+    );
     return () => sub.remove();
   }, [token]);
 

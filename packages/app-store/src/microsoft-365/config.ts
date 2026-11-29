@@ -49,7 +49,8 @@ Orbis validates your Tenant ID, Client ID, and Client Secret directly against Mi
       value: "",
       description:
         "Azure Active Directory / Microsoft Entra Directory (Tenant) UUID.",
-      description_ar: "معرّف دليل المستأجر (Directory Tenant ID) في Microsoft Entra.",
+      description_ar:
+        "معرّف دليل المستأجر (Directory Tenant ID) في Microsoft Entra.",
       placeholder: "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx",
     },
     {
@@ -70,8 +71,10 @@ Orbis validates your Tenant ID, Client ID, and Client Secret directly against Mi
       type: "password",
       required: true,
       value: "",
-      description: "Azure App Registration client secret (Value, not Secret ID).",
-      description_ar: "قيمة المفتاح السري للعميل (Value) من بوابة Microsoft Entra.",
+      description:
+        "Azure App Registration client secret (Value, not Secret ID).",
+      description_ar:
+        "قيمة المفتاح السري للعميل (Value) من بوابة Microsoft Entra.",
     },
     {
       id: "domain",
@@ -129,26 +132,33 @@ Orbis validates your Tenant ID, Client ID, and Client Secret directly against Mi
   requires_oauth: true,
   supports_sso: true,
   setup_guide: {
-    docs_url: "https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade",
+    docs_url:
+      "https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade",
     callback_path: "/login/microsoft",
     steps: [
       {
         title: "Register an App in Microsoft Entra ID",
         title_ar: "تسجيل تطبيق في بوابة Microsoft Entra ID",
-        detail: "Go to Microsoft Entra Admin Center → App registrations → New registration.",
-        detail_ar: "ادخل إلى Microsoft Entra Admin Center ثم App registrations ← New registration.",
+        detail:
+          "Go to Microsoft Entra Admin Center → App registrations → New registration.",
+        detail_ar:
+          "ادخل إلى Microsoft Entra Admin Center ثم App registrations ← New registration.",
       },
       {
         title: "Configure Web Redirect URI",
         title_ar: "إضافة رابط العودة (Web Redirect URI)",
-        detail: "Select Web platform and paste the Orbis Redirect URI shown below, then create a Client Secret under Certificates & secrets.",
-        detail_ar: "اختر منصة Web وألصق رابط العودة الموضح أدناه، ثم أنشئ Client Secret وانسخ حقل Value.",
+        detail:
+          "Select Web platform and paste the Orbis Redirect URI shown below, then create a Client Secret under Certificates & secrets.",
+        detail_ar:
+          "اختر منصة Web وألصق رابط العودة الموضح أدناه، ثم أنشئ Client Secret وانسخ حقل Value.",
       },
       {
         title: "Enter Tenant, Client ID & Secret",
         title_ar: "إدخال البيانات والتحقق الفوري",
-        detail: "Fill in Tenant ID, Client ID, and Client Secret below. Orbis acquires a test token from Microsoft immediately before saving.",
-        detail_ar: "أدخل المعرفات أدناه، وسيختبر أوربيس جلب رمز مصادقة من مايكروسوفت مباشرةً قبل حفظ التكامل.",
+        detail:
+          "Fill in Tenant ID, Client ID, and Client Secret below. Orbis acquires a test token from Microsoft immediately before saving.",
+        detail_ar:
+          "أدخل المعرفات أدناه، وسيختبر أوربيس جلب رمز مصادقة من مايكروسوفت مباشرةً قبل حفظ التكامل.",
       },
     ],
   },

@@ -637,10 +637,7 @@ async fn revoke_session(
         .actor
         .id()
         .ok_or_else(|| ApiError::unauthorized("Not authenticated"))?;
-    let revoked = state
-        .auth_service
-        .revoke_session_by_id(user_id, id)
-        .await?;
+    let revoked = state.auth_service.revoke_session_by_id(user_id, id).await?;
     Ok(ApiResponse::ok(revoked))
 }
 
@@ -1861,7 +1858,12 @@ async fn mfa_challenge(
 fn identity_assertion_from_request(
     payload: &ExternalIdentityAuthRequest,
 ) -> Result<orbis_app::ports::security::IdentityAssertion, ApiError> {
-    if let Some(code) = payload.code.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+    if let Some(code) = payload
+        .code
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
         let redirect_uri = payload
             .redirect_uri
             .as_deref()
@@ -1870,11 +1872,13 @@ fn identity_assertion_from_request(
             .ok_or_else(|| {
                 ApiError::bad_request("redirect_uri is required when exchanging an OAuth code")
             })?;
-        return Ok(orbis_app::ports::security::IdentityAssertion::AuthorizationCode {
-            code: code.to_string(),
-            redirect_uri: redirect_uri.to_string(),
-            code_verifier: payload.code_verifier.clone(),
-        });
+        return Ok(
+            orbis_app::ports::security::IdentityAssertion::AuthorizationCode {
+                code: code.to_string(),
+                redirect_uri: redirect_uri.to_string(),
+                code_verifier: payload.code_verifier.clone(),
+            },
+        );
     }
     if let Some(token) = payload
         .id_token
@@ -2024,7 +2028,9 @@ async fn authorize_identity_provider(
             payload.nonce.as_deref(),
         )
         .await?;
-    Ok(ApiResponse::ok(AuthorizeIdentityResponse { authorization_url }))
+    Ok(ApiResponse::ok(AuthorizeIdentityResponse {
+        authorization_url,
+    }))
 }
 
 #[utoipa::path(
@@ -2253,10 +2259,7 @@ pub fn routes() -> Router<AppState> {
             post(reset_user_password),
         )
         .route("/api/v1/iam/users/:id/unlock", post(unlock_user))
-        .route(
-            "/api/v1/iam/users/:id/sessions",
-            get(list_user_sessions),
-        )
+        .route("/api/v1/iam/users/:id/sessions", get(list_user_sessions))
         .route(
             "/api/v1/iam/users/:id/sessions/:session_id",
             axum::routing::delete(revoke_user_session),

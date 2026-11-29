@@ -786,7 +786,11 @@ async fn copy_period_section_subjects(
     Ok(ApiResponse::ok(CopyPeriodSectionSubjectsResponse {
         copied_count: result.copied_count,
         skipped_count: result.skipped_count,
-        items: result.items.into_iter().map(section_subject_to_dto).collect(),
+        items: result
+            .items
+            .into_iter()
+            .map(section_subject_to_dto)
+            .collect(),
     }))
 }
 

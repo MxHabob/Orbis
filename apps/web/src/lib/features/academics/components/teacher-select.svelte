@@ -10,12 +10,16 @@ import { l } from "$lib/core/i18n";
 export function getTeacherDisplayName(teacher: any): string {
   if (!teacher) return "";
   const arName =
-    teacher.full_name_ar || teacher.name_ar || teacher.nameAr || teacher.full_name;
+    teacher.full_name_ar ||
+    teacher.name_ar ||
+    teacher.nameAr ||
+    teacher.full_name;
   const enName =
     teacher.full_name || teacher.name_en || teacher.nameEn || teacher.email;
   const localized = l(arName, enName);
   if (localized) return localized;
-  const composite = `${teacher.first_name || ""} ${teacher.last_name || ""}`.trim();
+  const composite =
+    `${teacher.first_name || ""} ${teacher.last_name || ""}`.trim();
   if (composite) return composite;
   return String(
     teacher.full_name ||

@@ -118,7 +118,10 @@ impl IdentityGatewayAdapter {
         }
     }
 
-    pub fn resolve_protocol(provider: &str, config: &IdentityGatewayConfig) -> Result<IdentityProtocol, DomainError> {
+    pub fn resolve_protocol(
+        provider: &str,
+        config: &IdentityGatewayConfig,
+    ) -> Result<IdentityProtocol, DomainError> {
         if let Some(proto) = config.protocol {
             return Ok(proto);
         }
@@ -127,7 +130,10 @@ impl IdentityGatewayAdapter {
         })
     }
 
-    pub fn resolve_issuer_url(protocol: IdentityProtocol, config: &IdentityGatewayConfig) -> Result<String, DomainError> {
+    pub fn resolve_issuer_url(
+        protocol: IdentityProtocol,
+        config: &IdentityGatewayConfig,
+    ) -> Result<String, DomainError> {
         match protocol {
             IdentityProtocol::GoogleOidc => Ok("https://accounts.google.com".to_string()),
             IdentityProtocol::MicrosoftEntra => {
@@ -152,9 +158,7 @@ impl IdentityGatewayAdapter {
                     .map(str::trim)
                     .filter(|s| !s.is_empty())
                     .ok_or_else(|| {
-                        DomainError::Validation(
-                            "OIDC integration requires an 'issuer_url'".into(),
-                        )
+                        DomainError::Validation("OIDC integration requires an 'issuer_url'".into())
                     })?;
                 validate_https_or_local_url(raw, "OIDC issuer URL")?;
                 Ok(raw.trim_end_matches('/').to_string())
@@ -165,7 +169,10 @@ impl IdentityGatewayAdapter {
         }
     }
 
-    pub async fn fetch_discovery(&self, issuer: &str) -> Result<OidcDiscoveryDocument, DomainError> {
+    pub async fn fetch_discovery(
+        &self,
+        issuer: &str,
+    ) -> Result<OidcDiscoveryDocument, DomainError> {
         let normalized = issuer.trim_end_matches('/');
         let now = Utc::now();
         {
@@ -201,7 +208,11 @@ impl IdentityGatewayAdapter {
         Ok(doc)
     }
 
-    async fn fetch_jwks(&self, jwks_uri: &str, force_refresh: bool) -> Result<Vec<JwkKey>, DomainError> {
+    async fn fetch_jwks(
+        &self,
+        jwks_uri: &str,
+        force_refresh: bool,
+    ) -> Result<Vec<JwkKey>, DomainError> {
         let now = Utc::now();
         if !force_refresh {
             let cache = self.jwks_cache.read().await;
@@ -240,9 +251,8 @@ impl IdentityGatewayAdapter {
         config: &IdentityGatewayConfig,
         discovery: &OidcDiscoveryDocument,
     ) -> Result<IdentityProfile, DomainError> {
-        let header = decode_header(id_token).map_err(|_| {
-            DomainError::Unauthorized("Malformed OpenID Connect JWT header".into())
-        })?;
+        let header = decode_header(id_token)
+            .map_err(|_| DomainError::Unauthorized("Malformed OpenID Connect JWT header".into()))?;
         let jwks_uri = discovery.jwks_uri.as_deref().ok_or_else(|| {
             DomainError::Validation("Identity provider discovery lacks a jwks_uri".into())
         })?;
@@ -250,7 +260,9 @@ impl IdentityGatewayAdapter {
         let mut keys = self.fetch_jwks(jwks_uri, false).await?;
         let select_key = |pool: &[JwkKey]| -> Option<JwkKey> {
             if let Some(ref kid) = header.kid {
-                pool.iter().find(|k| k.kid.as_deref() == Some(kid.as_str())).cloned()
+                pool.iter()
+                    .find(|k| k.kid.as_deref() == Some(kid.as_str()))
+                    .cloned()
             } else {
                 pool.first().cloned()
             }
@@ -262,7 +274,9 @@ impl IdentityGatewayAdapter {
                 // Retry once on JWKS key rotation before rejecting.
                 keys = self.fetch_jwks(jwks_uri, true).await?;
                 select_key(&keys).ok_or_else(|| {
-                    DomainError::Unauthorized("No matching signing key found in provider JWKS".into())
+                    DomainError::Unauthorized(
+                        "No matching signing key found in provider JWKS".into(),
+                    )
                 })?
             }
         };
@@ -295,24 +309,37 @@ impl IdentityGatewayAdapter {
         }
 
         let token_data = decode::<Value>(id_token, &decoding_key, &validation).map_err(|err| {
-            DomainError::Unauthorized(format!("Token signature or claims verification failed: {err}"))
+            DomainError::Unauthorized(format!(
+                "Token signature or claims verification failed: {err}"
+            ))
         })?;
         let claims = token_data.claims;
 
         if protocol == IdentityProtocol::MicrosoftEntra {
-            let iss = claims.get("iss").and_then(Value::as_str).unwrap_or_default();
-            let valid_ms_iss = iss.starts_with("https://login.microsoftonline.com/")
-                || iss == discovery.issuer;
+            let iss = claims
+                .get("iss")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let valid_ms_iss =
+                iss.starts_with("https://login.microsoftonline.com/") || iss == discovery.issuer;
             if !valid_ms_iss {
-                return Err(DomainError::Unauthorized("Invalid Microsoft token issuer".into()));
+                return Err(DomainError::Unauthorized(
+                    "Invalid Microsoft token issuer".into(),
+                ));
             }
             if let Some(ref configured_tenant) = config.tenant_id {
                 let tid_clean = configured_tenant.trim();
-                if !tid_clean.is_empty() && !matches!(tid_clean, "common" | "organizations" | "consumers") {
-                    let claim_tid = claims.get("tid").and_then(Value::as_str).unwrap_or_default();
+                if !tid_clean.is_empty()
+                    && !matches!(tid_clean, "common" | "organizations" | "consumers")
+                {
+                    let claim_tid = claims
+                        .get("tid")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default();
                     if !claim_tid.eq_ignore_ascii_case(tid_clean) {
                         return Err(DomainError::Unauthorized(
-                            "Microsoft account does not belong to the configured Entra tenant".into(),
+                            "Microsoft account does not belong to the configured Entra tenant"
+                                .into(),
                         ));
                     }
                 }
@@ -334,7 +361,9 @@ impl IdentityGatewayAdapter {
             .send()
             .await
             .map_err(|err| {
-                DomainError::Unauthorized(format!("Failed to call provider userinfo endpoint: {err}"))
+                DomainError::Unauthorized(format!(
+                    "Failed to call provider userinfo endpoint: {err}"
+                ))
             })?;
         if !resp.status().is_success() {
             return Err(DomainError::Unauthorized(format!(
@@ -455,9 +484,10 @@ impl IdentityGatewayAdapter {
                 .verify_jwt_with_jwks(id_token, protocol, config, &discovery)
                 .await;
         }
-        if let (Some(access_token), Some(userinfo_url)) =
-            (token_res.access_token.as_deref(), discovery.userinfo_endpoint.as_deref())
-        {
+        if let (Some(access_token), Some(userinfo_url)) = (
+            token_res.access_token.as_deref(),
+            discovery.userinfo_endpoint.as_deref(),
+        ) {
             return self.fetch_userinfo(userinfo_url, access_token).await;
         }
 
@@ -519,7 +549,9 @@ impl IdentityGatewayAdapter {
                 let client_secret = required_secret(secrets, "client_secret", "Microsoft 365")?;
 
                 let discovery = self
-                    .fetch_discovery(&format!("https://login.microsoftonline.com/{tenant_id}/v2.0"))
+                    .fetch_discovery(&format!(
+                        "https://login.microsoftonline.com/{tenant_id}/v2.0"
+                    ))
                     .await?;
                 let response = self
                     .client
@@ -542,7 +574,9 @@ impl IdentityGatewayAdapter {
                     )));
                 }
                 let token: Value = response.json().await.map_err(|_| {
-                    DomainError::Validation("Microsoft returned an invalid OAuth token response".into())
+                    DomainError::Validation(
+                        "Microsoft returned an invalid OAuth token response".into(),
+                    )
                 })?;
                 if token
                     .get("access_token")
@@ -573,9 +607,8 @@ impl IdentityGatewayAdapter {
             }
             IdentityProtocol::LdapBind => {
                 let server_url = required_setting(settings, "server_url", "Active Directory")?;
-                let parsed = url::Url::parse(server_url).map_err(|_| {
-                    DomainError::Validation("LDAP server URL is invalid".into())
-                })?;
+                let parsed = url::Url::parse(server_url)
+                    .map_err(|_| DomainError::Validation("LDAP server URL is invalid".into()))?;
                 if !matches!(parsed.scheme(), "ldap" | "ldaps") {
                     return Err(DomainError::Validation(
                         "Active Directory server URL must use ldap:// or ldaps://".into(),
@@ -606,21 +639,18 @@ impl IdentityGatewayAdapter {
                             )
                         })?;
                 } else {
-                    tokio::time::timeout(
-                        GATEWAY_HTTP_TIMEOUT,
-                        TcpStream::connect((host, port)),
-                    )
-                    .await
-                    .map_err(|_| {
-                        DomainError::Validation(
-                            "Active Directory server connection timed out".into(),
-                        )
-                    })?
-                    .map_err(|_| {
-                        DomainError::Validation(
-                            "Could not resolve or reach the Active Directory host".into(),
-                        )
-                    })?;
+                    tokio::time::timeout(GATEWAY_HTTP_TIMEOUT, TcpStream::connect((host, port)))
+                        .await
+                        .map_err(|_| {
+                            DomainError::Validation(
+                                "Active Directory server connection timed out".into(),
+                            )
+                        })?
+                        .map_err(|_| {
+                            DomainError::Validation(
+                                "Could not resolve or reach the Active Directory host".into(),
+                            )
+                        })?;
                 }
                 Ok(())
             }
@@ -736,7 +766,12 @@ impl OidcService for IdentityGatewayAdapter {
                 pairs.append_pair("nonce", n);
             }
             if protocol == IdentityProtocol::GoogleOidc {
-                if let Some(domain) = config.domain.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                if let Some(domain) = config
+                    .domain
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                {
                     pairs.append_pair("hd", domain);
                 }
                 pairs.append_pair("prompt", "select_account");
@@ -818,8 +853,14 @@ fn profile_from_oidc_claims(claims: &Value) -> IdentityProfile {
             .or_else(|| v.as_str().map(|s| s == "true" || s == "1"))
     });
     IdentityProfile {
-        subject: claims.get("sub").and_then(Value::as_str).map(ToOwned::to_owned),
-        name: claims.get("name").and_then(Value::as_str).map(ToOwned::to_owned),
+        subject: claims
+            .get("sub")
+            .and_then(Value::as_str)
+            .map(ToOwned::to_owned),
+        name: claims
+            .get("name")
+            .and_then(Value::as_str)
+            .map(ToOwned::to_owned),
         given_name: claims
             .get("given_name")
             .and_then(Value::as_str)
@@ -834,7 +875,10 @@ fn profile_from_oidc_claims(claims: &Value) -> IdentityProfile {
             .get("picture")
             .and_then(Value::as_str)
             .map(ToOwned::to_owned),
-        locale: claims.get("locale").and_then(Value::as_str).map(ToOwned::to_owned),
+        locale: claims
+            .get("locale")
+            .and_then(Value::as_str)
+            .map(ToOwned::to_owned),
     }
 }
 

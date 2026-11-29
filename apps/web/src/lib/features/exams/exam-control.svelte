@@ -309,9 +309,7 @@ async function save() {
       return withSheetTotals(next, subjects, academicContext.gradeScaleItems);
     });
     const totalSaved = result.count + deleteIds.length;
-    toast.success(
-      m.common_control_save_success({ total: String(totalSaved) }),
-    );
+    toast.success(m.common_control_save_success({ total: String(totalSaved) }));
   } catch (error) {
     if (!periodOverrides.handleError(orgId, error))
       toast.error(extractErrorMessage(error));

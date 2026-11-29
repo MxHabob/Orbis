@@ -9,8 +9,7 @@ use orbis_domain::entities::subject::Subject;
 use orbis_domain::errors::DomainError;
 use sea_orm::{
     ActiveModelTrait, ColumnTrait, DatabaseConnection, EntityTrait, JoinType, PaginatorTrait,
-    QueryFilter, QueryOrder, QuerySelect, RelationTrait, Set, TransactionTrait,
-    sea_query::Expr,
+    QueryFilter, QueryOrder, QuerySelect, RelationTrait, Set, TransactionTrait, sea_query::Expr,
 };
 use uuid::Uuid;
 
@@ -493,7 +492,9 @@ impl AcademicFrameworkRepository for AcademicFrameworkRepoImpl {
         }
         query
             .join(JoinType::LeftJoin, section_subject::Relation::Subject.def())
-            .order_by_asc(Expr::col((subject::Entity, subject::Column::SortOrder)).if_null(i32::MAX))
+            .order_by_asc(
+                Expr::col((subject::Entity, subject::Column::SortOrder)).if_null(i32::MAX),
+            )
             .order_by_asc(Expr::col((subject::Entity, subject::Column::Name)))
             .order_by_asc(Expr::col((subject::Entity, subject::Column::Code)))
             .order_by_asc(section_subject::Column::CreatedAt)

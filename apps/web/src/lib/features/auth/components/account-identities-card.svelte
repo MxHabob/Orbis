@@ -63,8 +63,7 @@ const PROVIDER_ROWS: ProviderDescriptor[] = [
     title: m.auth_ui_oidc_title(),
     description: m.auth_ui_oidc_description(),
     connectLabel: m.auth_ui_oidc_connect_sso(),
-    linkedDescription: (email) =>
-      m.auth_ui_oidc_linked_description({ email }),
+    linkedDescription: (email) => m.auth_ui_oidc_linked_description({ email }),
   },
 ];
 
@@ -104,7 +103,9 @@ async function handleLinkProvider(provider: string) {
     const authUrl = `/login/${provider}?mode=link`;
     await goto(localizeHref(authUrl));
   } catch (err: any) {
-    toast.error(err?.message || m.auth_ui_identity_connect_failed({ provider }));
+    toast.error(
+      err?.message || m.auth_ui_identity_connect_failed({ provider }),
+    );
   } finally {
     linkingProvider = null;
   }

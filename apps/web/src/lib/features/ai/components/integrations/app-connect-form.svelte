@@ -106,8 +106,7 @@ const visibleSettings = $derived(
         return (
           !settings.some(
             (candidate) => candidate.id === "use_authentication",
-          ) ||
-          values.use_authentication === true
+          ) || values.use_authentication === true
         );
       }
       if (

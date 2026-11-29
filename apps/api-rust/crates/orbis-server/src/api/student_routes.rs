@@ -19,7 +19,9 @@ use orbis_domain::entities::settings::{
     StudentSortCriterion, StudentSortDirection, StudentSortField,
 };
 use orbis_domain::entities::student::{AcademicStanding, StudentDetail, StudentStatus};
-use orbis_domain::queries::filters::{EnrollmentFilter, PaginatedList, PaginationParams, StudentFilter};
+use orbis_domain::queries::filters::{
+    EnrollmentFilter, PaginatedList, PaginationParams, StudentFilter,
+};
 
 async fn record_student_audit(
     state: &AppState,

@@ -15,7 +15,9 @@ export function registerSessionRecoveryHandler(
   recoveryHandler = handler;
 }
 
-export function subscribeTokenUpdated(listener: TokenUpdatedListener): () => void {
+export function subscribeTokenUpdated(
+  listener: TokenUpdatedListener,
+): () => void {
   tokenUpdatedListeners.add(listener);
   return () => tokenUpdatedListeners.delete(listener);
 }

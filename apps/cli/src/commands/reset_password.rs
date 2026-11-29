@@ -175,7 +175,8 @@ pub async fn execute(email: Option<String>, generate: bool) -> Result<()> {
     // ── Security warning ────────────────────────────────────────────────
     println!(
         "  {} {}",
-        "▲".truecolor(COLOR_AMBER.0, COLOR_AMBER.1, COLOR_AMBER.2)
+        "▲"
+            .truecolor(COLOR_AMBER.0, COLOR_AMBER.1, COLOR_AMBER.2)
             .bold(),
         "SECURITY NOTICE"
             .truecolor(COLOR_AMBER.0, COLOR_AMBER.1, COLOR_AMBER.2)
@@ -183,18 +184,27 @@ pub async fn execute(email: Option<String>, generate: bool) -> Result<()> {
     );
     println!(
         "    {}",
-        "This command requires physical or SSH access to the server."
-            .truecolor(COLOR_MUTED.0, COLOR_MUTED.1, COLOR_MUTED.2)
+        "This command requires physical or SSH access to the server.".truecolor(
+            COLOR_MUTED.0,
+            COLOR_MUTED.1,
+            COLOR_MUTED.2
+        )
     );
     println!(
         "    {}",
-        "It directly modifies the database, bypassing all API authorization."
-            .truecolor(COLOR_MUTED.0, COLOR_MUTED.1, COLOR_MUTED.2)
+        "It directly modifies the database, bypassing all API authorization.".truecolor(
+            COLOR_MUTED.0,
+            COLOR_MUTED.1,
+            COLOR_MUTED.2
+        )
     );
     println!(
         "    {}",
-        "An audit trail entry will be recorded."
-            .truecolor(COLOR_MUTED.0, COLOR_MUTED.1, COLOR_MUTED.2)
+        "An audit trail entry will be recorded.".truecolor(
+            COLOR_MUTED.0,
+            COLOR_MUTED.1,
+            COLOR_MUTED.2
+        )
     );
     println!();
 
@@ -206,7 +216,9 @@ pub async fn execute(email: Option<String>, generate: bool) -> Result<()> {
     let admins = fetch_admins(&db).await?;
     if admins.is_empty() {
         output::print_error("No active administrator accounts found in the database.");
-        return Err(anyhow!("No administrator accounts available for password reset."));
+        return Err(anyhow!(
+            "No administrator accounts available for password reset."
+        ));
     }
 
     // ── Select target account ───────────────────────────────────────────
@@ -256,13 +268,19 @@ pub async fn execute(email: Option<String>, generate: bool) -> Result<()> {
         println!(
             "  {} {}",
             "ℹ".truecolor(COLOR_CYAN.0, COLOR_CYAN.1, COLOR_CYAN.2),
-            "This account has MFA enabled. Password reset does NOT disable MFA."
-                .truecolor(COLOR_MUTED.0, COLOR_MUTED.1, COLOR_MUTED.2)
+            "This account has MFA enabled. Password reset does NOT disable MFA.".truecolor(
+                COLOR_MUTED.0,
+                COLOR_MUTED.1,
+                COLOR_MUTED.2
+            )
         );
         println!(
             "    {}",
-            "If the admin also lost their MFA device, use `orbis reset-mfa` separately."
-                .truecolor(COLOR_MUTED.0, COLOR_MUTED.1, COLOR_MUTED.2)
+            "If the admin also lost their MFA device, use `orbis reset-mfa` separately.".truecolor(
+                COLOR_MUTED.0,
+                COLOR_MUTED.1,
+                COLOR_MUTED.2
+            )
         );
         println!();
     }
@@ -386,11 +404,15 @@ pub async fn execute(email: Option<String>, generate: bool) -> Result<()> {
             ("Account", &target.full_name),
             ("Email", &target.email),
             ("Role", &target.role_id),
+            ("Sessions Revoked", &format!("{}", sessions_revoked)),
             (
-                "Sessions Revoked",
-                &format!("{}", sessions_revoked),
+                "MFA Status",
+                if target.is_mfa_enabled {
+                    "Enabled (unchanged)"
+                } else {
+                    "Disabled"
+                },
             ),
-            ("MFA Status", if target.is_mfa_enabled { "Enabled (unchanged)" } else { "Disabled" }),
             ("Audit Logged", "Yes"),
         ],
     );
@@ -412,8 +434,11 @@ pub async fn execute(email: Option<String>, generate: bool) -> Result<()> {
     );
     println!(
         "    {}",
-        "All existing sessions have been invalidated."
-            .truecolor(COLOR_MUTED.0, COLOR_MUTED.1, COLOR_MUTED.2)
+        "All existing sessions have been invalidated.".truecolor(
+            COLOR_MUTED.0,
+            COLOR_MUTED.1,
+            COLOR_MUTED.2
+        )
     );
     println!();
 

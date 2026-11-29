@@ -245,13 +245,13 @@ class NotificationStore {
       }
 
       if (!this.unlistenToken) {
-      this.unlistenToken = subscribeTokenUpdated((newToken) => {
-        if (this.lastSseBaseUrl && newToken) {
-          this.setupSse(this.lastSseBaseUrl, newToken);
-        }
-      });
-    }
-    this.setupSse(baseUrl);
+        this.unlistenToken = subscribeTokenUpdated((newToken) => {
+          if (this.lastSseBaseUrl && newToken) {
+            this.setupSse(this.lastSseBaseUrl, newToken);
+          }
+        });
+      }
+      this.setupSse(baseUrl);
     } catch (e: unknown) {
       console.warn(
         "Failed to set up notification updates:",

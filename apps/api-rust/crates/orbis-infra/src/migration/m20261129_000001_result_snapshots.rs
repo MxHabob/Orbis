@@ -1,0 +1,136 @@
+use sea_orm_migration::prelude::*;
+
+#[derive(DeriveMigrationName)]
+pub struct Migration;
+
+#[async_trait::async_trait]
+impl MigrationTrait for Migration {
+    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+        manager
+            .create_table(
+                Table::create()
+                    .table(Alias::new("result_snapshots"))
+                    .if_not_exists()
+                    .col(
+                        ColumnDef::new(Alias::new("id"))
+                            .uuid()
+                            .not_null()
+                            .primary_key(),
+                    )
+                    .col(ColumnDef::new(Alias::new("org_id")).uuid().not_null())
+                    .col(ColumnDef::new(Alias::new("learner_id")).uuid().not_null())
+                    .col(ColumnDef::new(Alias::new("subject_id")).uuid().null())
+                    .col(ColumnDef::new(Alias::new("period_id")).uuid().null())
+                    .col(ColumnDef::new(Alias::new("calendar_id")).uuid().null())
+                    .col(
+                        ColumnDef::new(Alias::new("result_type"))
+                            .string_len(64)
+                            .not_null(),
+                    )
+                    .col(
+                        ColumnDef::new(Alias::new("result_key"))
+                            .string_len(255)
+                            .not_null(),
+                    )
+                    .col(
+                        ColumnDef::new(Alias::new("policy_version"))
+                            .integer()
+                            .not_null()
+                            .default(1),
+                    )
+                    .col(
+                        ColumnDef::new(Alias::new("revision"))
+                            .integer()
+                            .not_null()
+                            .default(1),
+                    )
+                    .col(
+                        ColumnDef::new(Alias::new("state"))
+                            .string_len(32)
+                            .not_null()
+                            .default("draft"),
+                    )
+                    .col(
+                        ColumnDef::new(Alias::new("parent_snapshot_id"))
+                            .uuid()
+                            .null(),
+                    )
+                    .col(
+                        ColumnDef::new(Alias::new("supersedes_snapshot_id"))
+                            .uuid()
+                            .null(),
+                    )
+                    .col(
+                        ColumnDef::new(Alias::new("input_references_json"))
+                            .text()
+                            .not_null()
+                            .default("[]"),
+                    )
+                    .col(ColumnDef::new(Alias::new("payload_json")).text().not_null())
+                    .col(
+                        ColumnDef::new(Alias::new("correction_reason"))
+                            .text()
+                            .null(),
+                    )
+                    .col(
+                        ColumnDef::new(Alias::new("produced_at"))
+                            .timestamp_with_time_zone()
+                            .not_null(),
+                    )
+                    .col(ColumnDef::new(Alias::new("approved_by")).uuid().null())
+                    .col(
+                        ColumnDef::new(Alias::new("approved_at"))
+                            .timestamp_with_time_zone()
+                            .null(),
+                    )
+                    .col(
+                        ColumnDef::new(Alias::new("created_at"))
+                            .timestamp_with_time_zone()
+                            .not_null(),
+                    )
+                    .to_owned(),
+            )
+            .await?;
+
+        manager
+            .create_index(
+                Index::create()
+                    .if_not_exists()
+                    .name("idx_result_snapshots_scope")
+                    .table(Alias::new("result_snapshots"))
+                    .col(Alias::new("org_id"))
+                    .col(Alias::new("period_id"))
+                    .col(Alias::new("result_type"))
+                    .col(Alias::new("state"))
+                    .to_owned(),
+            )
+            .await?;
+
+        manager
+            .create_index(
+                Index::create()
+                    .if_not_exists()
+                    .name("idx_result_snapshots_learner_key")
+                    .table(Alias::new("result_snapshots"))
+                    .col(Alias::new("org_id"))
+                    .col(Alias::new("learner_id"))
+                    .col(Alias::new("result_key"))
+                    .col(Alias::new("revision"))
+                    .to_owned(),
+            )
+            .await?;
+
+        Ok(())
+    }
+
+    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+        manager
+            .drop_table(
+                Table::drop()
+                    .table(Alias::new("result_snapshots"))
+                    .if_exists()
+                    .to_owned(),
+            )
+            .await
+    }
+}

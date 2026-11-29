@@ -41,7 +41,8 @@ Supports both LAN servers (\`ldap://\`) and TLS-encrypted directory servers (\`l
       type: "url",
       required: true,
       value: "",
-      description: "Active Directory or LDAP server address (ldap:// or ldaps://).",
+      description:
+        "Active Directory or LDAP server address (ldap:// or ldaps://).",
       description_ar: "عنوان خادم الدليل بصيغة ldap:// أو ldaps://.",
       placeholder: "ldaps://ad.school.local:636",
     },
@@ -63,7 +64,8 @@ Supports both LAN servers (\`ldap://\`) and TLS-encrypted directory servers (\`l
       type: "password",
       required: true,
       value: "",
-      description: "Password for the Bind DN service account (stored encrypted).",
+      description:
+        "Password for the Bind DN service account (stored encrypted).",
       description_ar: "كلمة مرور حساب الخدمة وتُحفظ مشفرة داخل النظام.",
     },
     {
@@ -74,7 +76,8 @@ Supports both LAN servers (\`ldap://\`) and TLS-encrypted directory servers (\`l
       required: true,
       value: "",
       description: "Root Distinguished Name where organization users reside.",
-      description_ar: "المسار الجذري في الدليل الذي يحتوي على حسابات المستخدمين.",
+      description_ar:
+        "المسار الجذري في الدليل الذي يحتوي على حسابات المستخدمين.",
       placeholder: "OU=Staff,DC=school,DC=local",
     },
   ],
@@ -82,19 +85,24 @@ Supports both LAN servers (\`ldap://\`) and TLS-encrypted directory servers (\`l
   provider_trait: "IdentityProvider",
   protocol: "ldap_bind",
   setup_guide: {
-    docs_url: "https://learn.microsoft.com/windows-server/identity/ad-ds/get-started/virtual-dc/active-directory-domain-services-overview",
+    docs_url:
+      "https://learn.microsoft.com/windows-server/identity/ad-ds/get-started/virtual-dc/active-directory-domain-services-overview",
     steps: [
       {
         title: "Create Read-Only Service Account",
         title_ar: "إنشاء حساب خدمة للقراءة في Active Directory",
-        detail: "Create a dedicated AD service account with read permission on your target Organizational Unit (OU).",
-        detail_ar: "أنشئ حساب خدمة مخصص في AD بصلاحية قراءة على الوحدة التنظيمية (OU) المطلوبة.",
+        detail:
+          "Create a dedicated AD service account with read permission on your target Organizational Unit (OU).",
+        detail_ar:
+          "أنشئ حساب خدمة مخصص في AD بصلاحية قراءة على الوحدة التنظيمية (OU) المطلوبة.",
       },
       {
         title: "Ensure Port 389 / 636 Reachability",
         title_ar: "التأكد من فتح المنفذ الشبكي",
-        detail: "Confirm the Orbis server can reach port 636 (LDAPS) or 389 (LDAP) on your domain controller.",
-        detail_ar: "تأكد من وصول خادم Orbis إلى المنفذ 636 (LDAPS) أو 389 (LDAP) على خادم النطاق.",
+        detail:
+          "Confirm the Orbis server can reach port 636 (LDAPS) or 389 (LDAP) on your domain controller.",
+        detail_ar:
+          "تأكد من وصول خادم Orbis إلى المنفذ 636 (LDAPS) أو 389 (LDAP) على خادم النطاق.",
       },
     ],
   },

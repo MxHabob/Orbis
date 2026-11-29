@@ -178,11 +178,7 @@ const lessonsQuery = createQuery(() => ({
 }));
 
 const sectionSubjectsQuery = createQuery(() => ({
-  queryKey: [
-    "all-class-subjects-matrix",
-    orgId,
-    effectiveActivePeriodId,
-  ],
+  queryKey: ["all-class-subjects-matrix", orgId, effectiveActivePeriodId],
   queryFn: () =>
     effectiveActivePeriodId
       ? api.listSectionSubjects(undefined, effectiveActivePeriodId)

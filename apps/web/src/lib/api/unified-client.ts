@@ -14,14 +14,12 @@ import { OrbisError } from "./index";
 import { invokeDesktopCommand } from "./desktop-command-performance";
 import { realtimeSync } from "./realtime-sync";
 import { isDesktopApp } from "./runtime";
-import {
-  invokeSessionRecovery,
-  notifyTokenUpdated,
-} from "./session-recovery";
+import { invokeSessionRecovery, notifyTokenUpdated } from "./session-recovery";
 import appPackage from "../../../package.json";
 
 import type {
   OrbisApiClient,
+  AcademicResultSnapshotDto,
   ApiResponse,
   LoginRequest,
   LoginResponse,
@@ -691,7 +689,9 @@ export class UnifiedClient implements OrbisApiClient {
   }
 
   async listMyIdentities(): Promise<import("./types").UserIdentityDto[]> {
-    return (await this.call(sdk.listMyIdentities({ client: this.client }))) ?? [];
+    return (
+      (await this.call(sdk.listMyIdentities({ client: this.client }))) ?? []
+    );
   }
 
   async unlinkMyIdentity(provider: string): Promise<void> {
@@ -814,10 +814,7 @@ export class UnifiedClient implements OrbisApiClient {
     );
   }
 
-  async revokeUserSession(
-    userId: string,
-    sessionId: string,
-  ): Promise<boolean> {
+  async revokeUserSession(userId: string, sessionId: string): Promise<boolean> {
     await this.call(
       sdk.revokeUserSession({
         client: this.client,
@@ -3110,6 +3107,67 @@ export class UnifiedClient implements OrbisApiClient {
       }>({
         url: "/api/v1/templates/sync-defaults",
         body: { reset: options?.reset ?? false },
+      }),
+    );
+  }
+
+  async listResultSnapshots(query: {
+    period_id?: string;
+    calendar_id?: string;
+    result_type?: string;
+  }) {
+    const params = new URLSearchParams();
+    if (query.period_id) params.set("period_id", query.period_id);
+    if (query.calendar_id) params.set("calendar_id", query.calendar_id);
+    if (query.result_type) params.set("result_type", query.result_type);
+    const qs = params.toString();
+    return (
+      (await this.call(
+        this.client.get<{ 200: AcademicResultSnapshotDto[] }>({
+          url: `/api/v1/academic-results/snapshots${qs ? `?${qs}` : ""}`,
+        }),
+      )) ?? []
+    );
+  }
+
+  async approveResultSnapshots(req: {
+    section_id: string;
+    period_id?: string;
+    calendar_id?: string;
+  }) {
+    return (
+      (await this.call(
+        this.client.post<{ 200: AcademicResultSnapshotDto[] }>({
+          url: "/api/v1/academic-results/approve",
+          body: req,
+        }),
+      )) ?? []
+    );
+  }
+
+  async publishResultSnapshots(req: {
+    period_id?: string;
+    calendar_id?: string;
+    result_type: string;
+  }) {
+    return this.call(
+      this.client.post<{ 200: { count: number } }>({
+        url: "/api/v1/academic-results/publish",
+        body: req,
+      }),
+    );
+  }
+
+  async reviseResultSnapshots(req: {
+    period_id?: string;
+    calendar_id?: string;
+    result_type: string;
+    reason: string;
+  }) {
+    return this.call(
+      this.client.post<{ 200: { count: number } }>({
+        url: "/api/v1/academic-results/revise",
+        body: req,
       }),
     );
   }

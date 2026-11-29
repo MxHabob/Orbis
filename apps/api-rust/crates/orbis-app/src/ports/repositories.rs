@@ -1483,3 +1483,41 @@ pub trait NotificationPreferenceRepository: Send + Sync {
         preferences: &[UserNotificationPreference],
     ) -> Result<(), DomainError>;
 }
+
+// =========================================================================
+// Result Snapshot Repository Port
+// =========================================================================
+
+#[async_trait]
+pub trait ResultSnapshotRepository: Send + Sync {
+    async fn save(
+        &self,
+        snapshot: &orbis_domain::entities::academic_policy::ResultSnapshot,
+    ) -> Result<(), DomainError>;
+
+    async fn save_batch(
+        &self,
+        snapshots: &[orbis_domain::entities::academic_policy::ResultSnapshot],
+    ) -> Result<(), DomainError>;
+
+    async fn find_latest_for_scope(
+        &self,
+        org_id: Uuid,
+        period_id: Option<Uuid>,
+        calendar_id: Option<Uuid>,
+        result_type: &str,
+    ) -> Result<Vec<orbis_domain::entities::academic_policy::ResultSnapshot>, DomainError>;
+
+    async fn find_latest_for_learner_key(
+        &self,
+        org_id: Uuid,
+        learner_id: Uuid,
+        result_key: &str,
+    ) -> Result<Option<orbis_domain::entities::academic_policy::ResultSnapshot>, DomainError>;
+
+    async fn has_locked_snapshot_for_period(
+        &self,
+        org_id: Uuid,
+        period_id: Uuid,
+    ) -> Result<bool, DomainError>;
+}

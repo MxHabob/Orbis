@@ -858,7 +858,10 @@ async fn update_settings(
         .organization_service
         .update_settings(&ctx, ctx.tenant_id, payload.into())
         .await?;
-    state.auth_service.invalidate_security_cache(ctx.tenant_id).await;
+    state
+        .auth_service
+        .invalidate_security_cache(ctx.tenant_id)
+        .await;
     Ok(ApiResponse::ok(settings.into()))
 }
 

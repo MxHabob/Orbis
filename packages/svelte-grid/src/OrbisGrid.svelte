@@ -1324,11 +1324,7 @@ function hitFromEvent(e: PointerEvent): { row: number; col: number } | null {
 function maybeAutoScroll(e: PointerEvent) {
   if (!bodyEl) return;
   const rect = bodyEl.getBoundingClientRect();
-  const dy = autoscrollDelta(
-    e.clientY,
-    rect.top,
-    rect.bottom,
-  );
+  const dy = autoscrollDelta(e.clientY, rect.top, rect.bottom);
   const dx = autoscrollDelta(e.clientX, rect.left, rect.right);
   if (dy) bodyEl.scrollTop += dy;
   if (dx) bodyEl.scrollLeft += rtl ? -dx : dx;
@@ -1404,10 +1400,7 @@ function handleKeydown(e: KeyboardEvent) {
   const cmd = interpretKey(e, !!editing, rtl);
   if (cmd.action === "paste") return;
   if (cmd.preventDefault) e.preventDefault();
-  const page = Math.max(
-    1,
-    Math.floor(viewportH / rowSize) - 1,
-  );
+  const page = Math.max(1, Math.floor(viewportH / rowSize) - 1);
 
   switch (cmd.action) {
     case "move":

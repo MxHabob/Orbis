@@ -766,9 +766,7 @@ impl AcademicService {
                 .find_by_id(id)
                 .await?
                 .filter(|item| item.org_id == ctx.tenant_id)
-                .ok_or_else(|| {
-                    DomainError::NotFound(format!("SectionSubject {} not found", id))
-                })?;
+                .ok_or_else(|| DomainError::NotFound(format!("SectionSubject {} not found", id)))?;
             apply_section_subject_update(&mut cs, &patch)?;
             cs.updated_at = Some(now);
             self.section_subject_repo.save(&cs).await?;
@@ -1092,7 +1090,11 @@ mod academic_service_tests {
 
     #[async_trait::async_trait]
     impl PermissionCheckerPort for AllowPermissions {
-        async fn check(&self, _ctx: &RequestContext, _permission: Permission) -> Result<(), DomainError> {
+        async fn check(
+            &self,
+            _ctx: &RequestContext,
+            _permission: Permission,
+        ) -> Result<(), DomainError> {
             Ok(())
         }
     }
@@ -1101,7 +1103,11 @@ mod academic_service_tests {
 
     #[async_trait::async_trait]
     impl EventBus for NoopEventBus {
-        async fn publish(&self, _ctx: &RequestContext, _event: &DomainEvent) -> Result<(), DomainError> {
+        async fn publish(
+            &self,
+            _ctx: &RequestContext,
+            _event: &DomainEvent,
+        ) -> Result<(), DomainError> {
             Ok(())
         }
     }
@@ -1113,7 +1119,13 @@ mod academic_service_tests {
     #[async_trait::async_trait]
     impl SubjectRepository for InMemorySubjectRepo {
         async fn find_by_id(&self, id: Uuid) -> Result<Option<Subject>, DomainError> {
-            Ok(self.subjects.lock().unwrap().iter().find(|s| s.id == id).cloned())
+            Ok(self
+                .subjects
+                .lock()
+                .unwrap()
+                .iter()
+                .find(|s| s.id == id)
+                .cloned())
         }
         async fn find_by_org(&self, org_id: Uuid) -> Result<Vec<Subject>, DomainError> {
             let mut list: Vec<Subject> = self
@@ -1127,7 +1139,11 @@ mod academic_service_tests {
             list.sort_by_key(|s| (s.sort_order.unwrap_or(i32::MAX), s.name.clone()));
             Ok(list)
         }
-        async fn list(&self, org_id: Uuid, _filter: SubjectFilter) -> Result<PaginatedList<Subject>, DomainError> {
+        async fn list(
+            &self,
+            org_id: Uuid,
+            _filter: SubjectFilter,
+        ) -> Result<PaginatedList<Subject>, DomainError> {
             let items = self.find_by_org(org_id).await?;
             let total = items.len() as u64;
             Ok(PaginatedList::new(items, total, 1, 100))
@@ -1146,16 +1162,35 @@ mod academic_service_tests {
     struct EmptySectionRepo;
     #[async_trait::async_trait]
     impl SectionRepository for EmptySectionRepo {
-        async fn find_by_id(&self, _id: Uuid) -> Result<Option<Section>, DomainError> { Ok(None) }
-        async fn find_by_period(&self, _period_id: Uuid) -> Result<Vec<Section>, DomainError> { Ok(vec![]) }
-        async fn find_by_org(&self, _org_id: Uuid) -> Result<Vec<Section>, DomainError> { Ok(vec![]) }
-        async fn list(&self, _org_id: Uuid, _filter: SectionFilter) -> Result<PaginatedList<Section>, DomainError> {
+        async fn find_by_id(&self, _id: Uuid) -> Result<Option<Section>, DomainError> {
+            Ok(None)
+        }
+        async fn find_by_period(&self, _period_id: Uuid) -> Result<Vec<Section>, DomainError> {
+            Ok(vec![])
+        }
+        async fn find_by_org(&self, _org_id: Uuid) -> Result<Vec<Section>, DomainError> {
+            Ok(vec![])
+        }
+        async fn list(
+            &self,
+            _org_id: Uuid,
+            _filter: SectionFilter,
+        ) -> Result<PaginatedList<Section>, DomainError> {
             Ok(PaginatedList::empty(20))
         }
-        async fn get_summary(&self, _org_id: Uuid, period_id: Option<Uuid>) -> Result<crate::ports::repositories::SectionsSummary, DomainError> {
-            Ok(crate::ports::repositories::SectionsSummary { period_id, ..Default::default() })
+        async fn get_summary(
+            &self,
+            _org_id: Uuid,
+            period_id: Option<Uuid>,
+        ) -> Result<crate::ports::repositories::SectionsSummary, DomainError> {
+            Ok(crate::ports::repositories::SectionsSummary {
+                period_id,
+                ..Default::default()
+            })
         }
-        async fn save(&self, _section: &Section) -> Result<(), DomainError> { Ok(()) }
+        async fn save(&self, _section: &Section) -> Result<(), DomainError> {
+            Ok(())
+        }
     }
 
     struct InMemorySectionSubjectRepo {
@@ -1166,7 +1201,13 @@ mod academic_service_tests {
     #[async_trait::async_trait]
     impl SectionSubjectRepository for InMemorySectionSubjectRepo {
         async fn find_by_id(&self, id: Uuid) -> Result<Option<SectionSubject>, DomainError> {
-            Ok(self.items.lock().unwrap().iter().find(|i| i.id == id).cloned())
+            Ok(self
+                .items
+                .lock()
+                .unwrap()
+                .iter()
+                .find(|i| i.id == id)
+                .cloned())
         }
         async fn find_by_section_subject_period(
             &self,
@@ -1179,22 +1220,72 @@ mod academic_service_tests {
                 .lock()
                 .unwrap()
                 .iter()
-                .find(|i| i.section_id == section_id && i.subject_id == subject_id && i.period_id == period_id)
+                .find(|i| {
+                    i.section_id == section_id
+                        && i.subject_id == subject_id
+                        && i.period_id == period_id
+                })
                 .cloned())
         }
-        async fn find_by_section(&self, section_id: Uuid) -> Result<Vec<SectionSubject>, DomainError> {
-            Ok(self.items.lock().unwrap().iter().filter(|i| i.section_id == section_id).cloned().collect())
+        async fn find_by_section(
+            &self,
+            section_id: Uuid,
+        ) -> Result<Vec<SectionSubject>, DomainError> {
+            Ok(self
+                .items
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|i| i.section_id == section_id)
+                .cloned()
+                .collect())
         }
-        async fn find_by_section_and_period(&self, section_id: Uuid, period_id: Uuid) -> Result<Vec<SectionSubject>, DomainError> {
-            Ok(self.items.lock().unwrap().iter().filter(|i| i.section_id == section_id && i.period_id == period_id).cloned().collect())
+        async fn find_by_section_and_period(
+            &self,
+            section_id: Uuid,
+            period_id: Uuid,
+        ) -> Result<Vec<SectionSubject>, DomainError> {
+            Ok(self
+                .items
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|i| i.section_id == section_id && i.period_id == period_id)
+                .cloned()
+                .collect())
         }
-        async fn find_by_period(&self, period_id: Uuid) -> Result<Vec<SectionSubject>, DomainError> {
-            Ok(self.items.lock().unwrap().iter().filter(|i| i.period_id == period_id).cloned().collect())
+        async fn find_by_period(
+            &self,
+            period_id: Uuid,
+        ) -> Result<Vec<SectionSubject>, DomainError> {
+            Ok(self
+                .items
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|i| i.period_id == period_id)
+                .cloned()
+                .collect())
         }
-        async fn find_by_teacher(&self, teacher_id: Uuid, period_id: Uuid) -> Result<Vec<SectionSubject>, DomainError> {
-            Ok(self.items.lock().unwrap().iter().filter(|i| i.period_id == period_id && i.instructor_id == Some(teacher_id)).cloned().collect())
+        async fn find_by_teacher(
+            &self,
+            teacher_id: Uuid,
+            period_id: Uuid,
+        ) -> Result<Vec<SectionSubject>, DomainError> {
+            Ok(self
+                .items
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|i| i.period_id == period_id && i.instructor_id == Some(teacher_id))
+                .cloned()
+                .collect())
         }
-        async fn list(&self, org_id: Uuid, filter: SectionSubjectFilter) -> Result<PaginatedList<SectionSubject>, DomainError> {
+        async fn list(
+            &self,
+            org_id: Uuid,
+            filter: SectionSubjectFilter,
+        ) -> Result<PaginatedList<SectionSubject>, DomainError> {
             let items: Vec<SectionSubject> = self
                 .items
                 .lock()
@@ -1232,31 +1323,122 @@ mod academic_service_tests {
     struct EmptyPrereqRepo;
     #[async_trait::async_trait]
     impl PrerequisiteRepository for EmptyPrereqRepo {
-        async fn find_by_subject(&self, _subject_id: Uuid) -> Result<Vec<orbis_domain::entities::prerequisite::Prerequisite>, DomainError> { Ok(vec![]) }
-        async fn find_by_org(&self, _org_id: Uuid) -> Result<Vec<orbis_domain::entities::prerequisite::Prerequisite>, DomainError> { Ok(vec![]) }
-        async fn save(&self, _prereq: &orbis_domain::entities::prerequisite::Prerequisite) -> Result<(), DomainError> { Ok(()) }
-        async fn delete(&self, _id: Uuid) -> Result<(), DomainError> { Ok(()) }
+        async fn find_by_subject(
+            &self,
+            _subject_id: Uuid,
+        ) -> Result<Vec<orbis_domain::entities::prerequisite::Prerequisite>, DomainError> {
+            Ok(vec![])
+        }
+        async fn find_by_org(
+            &self,
+            _org_id: Uuid,
+        ) -> Result<Vec<orbis_domain::entities::prerequisite::Prerequisite>, DomainError> {
+            Ok(vec![])
+        }
+        async fn save(
+            &self,
+            _prereq: &orbis_domain::entities::prerequisite::Prerequisite,
+        ) -> Result<(), DomainError> {
+            Ok(())
+        }
+        async fn delete(&self, _id: Uuid) -> Result<(), DomainError> {
+            Ok(())
+        }
     }
 
     struct EmptyGradeRepo;
     #[async_trait::async_trait]
     impl GradeRepository for EmptyGradeRepo {
-        async fn find_by_id(&self, _id: Uuid) -> Result<Option<orbis_domain::entities::grade::Grade>, DomainError> { Ok(None) }
-        async fn find_by_org_and_student(&self, _org_id: Uuid, _student_id: Uuid) -> Result<Vec<orbis_domain::entities::grade::Grade>, DomainError> { Ok(vec![]) }
-        async fn find_by_student(&self, _student_id: Uuid) -> Result<Vec<orbis_domain::entities::grade::Grade>, DomainError> { Ok(vec![]) }
-        async fn find_by_org_student_and_subject(&self, _org_id: Uuid, _student_id: Uuid, _cs_id: Uuid) -> Result<Vec<orbis_domain::entities::grade::Grade>, DomainError> { Ok(vec![]) }
-        async fn find_by_student_and_subject(&self, _student_id: Uuid, _cs_id: Uuid) -> Result<Vec<orbis_domain::entities::grade::Grade>, DomainError> { Ok(vec![]) }
-        async fn find_by_org_student_and_period(&self, _org_id: Uuid, _student_id: Uuid, _period_id: Uuid) -> Result<Vec<orbis_domain::entities::grade::Grade>, DomainError> { Ok(vec![]) }
-        async fn find_by_student_and_period(&self, _student_id: Uuid, _period_id: Uuid) -> Result<Vec<orbis_domain::entities::grade::Grade>, DomainError> { Ok(vec![]) }
-        async fn find_by_enrollment(&self, _enrollment_id: Uuid) -> Result<Vec<orbis_domain::entities::grade::Grade>, DomainError> { Ok(vec![]) }
-        async fn find_by_org_and_section_subject(&self, _org_id: Uuid, _section_subject_id: Uuid) -> Result<Vec<orbis_domain::entities::grade::Grade>, DomainError> { Ok(vec![]) }
-        async fn find_by_section_subject(&self, _section_subject_id: Uuid) -> Result<Vec<orbis_domain::entities::grade::Grade>, DomainError> { Ok(vec![]) }
-        async fn list(&self, _org_id: Uuid, _filter: orbis_domain::queries::filters::GradeFilter) -> Result<PaginatedList<orbis_domain::entities::grade::Grade>, DomainError> {
+        async fn find_by_id(
+            &self,
+            _id: Uuid,
+        ) -> Result<Option<orbis_domain::entities::grade::Grade>, DomainError> {
+            Ok(None)
+        }
+        async fn find_by_org_and_student(
+            &self,
+            _org_id: Uuid,
+            _student_id: Uuid,
+        ) -> Result<Vec<orbis_domain::entities::grade::Grade>, DomainError> {
+            Ok(vec![])
+        }
+        async fn find_by_student(
+            &self,
+            _student_id: Uuid,
+        ) -> Result<Vec<orbis_domain::entities::grade::Grade>, DomainError> {
+            Ok(vec![])
+        }
+        async fn find_by_org_student_and_subject(
+            &self,
+            _org_id: Uuid,
+            _student_id: Uuid,
+            _cs_id: Uuid,
+        ) -> Result<Vec<orbis_domain::entities::grade::Grade>, DomainError> {
+            Ok(vec![])
+        }
+        async fn find_by_student_and_subject(
+            &self,
+            _student_id: Uuid,
+            _cs_id: Uuid,
+        ) -> Result<Vec<orbis_domain::entities::grade::Grade>, DomainError> {
+            Ok(vec![])
+        }
+        async fn find_by_org_student_and_period(
+            &self,
+            _org_id: Uuid,
+            _student_id: Uuid,
+            _period_id: Uuid,
+        ) -> Result<Vec<orbis_domain::entities::grade::Grade>, DomainError> {
+            Ok(vec![])
+        }
+        async fn find_by_student_and_period(
+            &self,
+            _student_id: Uuid,
+            _period_id: Uuid,
+        ) -> Result<Vec<orbis_domain::entities::grade::Grade>, DomainError> {
+            Ok(vec![])
+        }
+        async fn find_by_enrollment(
+            &self,
+            _enrollment_id: Uuid,
+        ) -> Result<Vec<orbis_domain::entities::grade::Grade>, DomainError> {
+            Ok(vec![])
+        }
+        async fn find_by_org_and_section_subject(
+            &self,
+            _org_id: Uuid,
+            _section_subject_id: Uuid,
+        ) -> Result<Vec<orbis_domain::entities::grade::Grade>, DomainError> {
+            Ok(vec![])
+        }
+        async fn find_by_section_subject(
+            &self,
+            _section_subject_id: Uuid,
+        ) -> Result<Vec<orbis_domain::entities::grade::Grade>, DomainError> {
+            Ok(vec![])
+        }
+        async fn list(
+            &self,
+            _org_id: Uuid,
+            _filter: orbis_domain::queries::filters::GradeFilter,
+        ) -> Result<PaginatedList<orbis_domain::entities::grade::Grade>, DomainError> {
             Ok(PaginatedList::empty(20))
         }
-        async fn save(&self, _grade: &orbis_domain::entities::grade::Grade) -> Result<(), DomainError> { Ok(()) }
-        async fn save_batch(&self, _grades: &[orbis_domain::entities::grade::Grade]) -> Result<(), DomainError> { Ok(()) }
-        async fn delete(&self, _id: Uuid) -> Result<(), DomainError> { Ok(()) }
+        async fn save(
+            &self,
+            _grade: &orbis_domain::entities::grade::Grade,
+        ) -> Result<(), DomainError> {
+            Ok(())
+        }
+        async fn save_batch(
+            &self,
+            _grades: &[orbis_domain::entities::grade::Grade],
+        ) -> Result<(), DomainError> {
+            Ok(())
+        }
+        async fn delete(&self, _id: Uuid) -> Result<(), DomainError> {
+            Ok(())
+        }
     }
 
     fn build_service() -> (AcademicService, Arc<InMemorySectionSubjectRepo>) {
@@ -1265,7 +1447,9 @@ mod academic_service_tests {
             dependencies: Mutex::new(std::collections::HashSet::new()),
         });
         let service = AcademicService::new(
-            Arc::new(InMemorySubjectRepo { subjects: Mutex::new(Vec::new()) }),
+            Arc::new(InMemorySubjectRepo {
+                subjects: Mutex::new(Vec::new()),
+            }),
             Arc::new(EmptySectionRepo),
             ss_repo.clone(),
             Arc::new(EmptyPrereqRepo),

@@ -228,10 +228,7 @@ impl StudentRepository for StudentRepoImpl {
                         order.clone(),
                     )
                     .order_by(
-                        person_name_sort_expr(
-                            person::Column::LastNameAr,
-                            person::Column::LastName,
-                        ),
+                        person_name_sort_expr(person::Column::LastNameAr, person::Column::LastName),
                         order,
                     ),
                 StudentSortField::CreatedAt => query.order_by(student::Column::CreatedAt, order),

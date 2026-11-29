@@ -132,9 +132,7 @@ const columns: OrbisColumnDef[] = [
     readonly: true,
     sort: false,
     meta: {
-      items: [
-        { id: "edit", icon: "Pencil", label: m.common_action_edit() },
-      ],
+      items: [{ id: "edit", icon: "Pencil", label: m.common_action_edit() }],
     },
   },
 ];

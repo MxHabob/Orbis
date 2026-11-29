@@ -235,7 +235,8 @@ class AuthStore {
           this.token = token;
           this.refreshToken = refreshToken;
           this.user = JSON.parse(userStr);
-          this.lastLoginIdentifier = savedIdentifier || this.user?.email || null;
+          this.lastLoginIdentifier =
+            savedIdentifier || this.user?.email || null;
           setRemoteSessionToken(token);
           const res = await api.getSession();
           const latestToken =

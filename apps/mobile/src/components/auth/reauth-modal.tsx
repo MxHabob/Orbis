@@ -140,7 +140,10 @@ export function MobileReauthModal() {
                   {title}
                 </Text>
                 {accountIdentifier ? (
-                  <Text className="text-xs text-muted-foreground" numberOfLines={1}>
+                  <Text
+                    className="text-xs text-muted-foreground"
+                    numberOfLines={1}
+                  >
                     {accountIdentifier}
                   </Text>
                 ) : null}
@@ -153,7 +156,11 @@ export function MobileReauthModal() {
 
             {!mfaToken && !user?.email && !storedIdentifier ? (
               <Input
-                label={isArabic ? "اسم المستخدم أو البريد الإلكتروني" : "Username or Email"}
+                label={
+                  isArabic
+                    ? "اسم المستخدم أو البريد الإلكتروني"
+                    : "Username or Email"
+                }
                 value={identifierInput}
                 onChangeText={setIdentifierInput}
                 autoCapitalize="none"
@@ -193,11 +200,7 @@ export function MobileReauthModal() {
             ) : null}
 
             <Button
-              title={
-                isArabic
-                  ? "تأكيد واستئناف العمل"
-                  : "Continue & Resume"
-              }
+              title={isArabic ? "تأكيد واستئناف العمل" : "Continue & Resume"}
               onPress={handleVerify}
               loading={isSubmitting}
               disabled={

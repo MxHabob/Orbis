@@ -71,7 +71,8 @@ Restrict sign-in and account linking strictly to your organization's verified Go
       type: "password",
       required: false,
       value: "",
-      description: "Google Cloud OAuth client secret stored encrypted in Orbis.",
+      description:
+        "Google Cloud OAuth client secret stored encrypted in Orbis.",
       description_ar: "المفتاح السري لعميل OAuth ويُحفظ مشفراً داخل النظام.",
     },
     {
@@ -136,20 +137,26 @@ Restrict sign-in and account linking strictly to your organization's verified Go
       {
         title: "Create OAuth 2.0 Web Client",
         title_ar: "إنشاء عميل OAuth 2.0 في Google Cloud",
-        detail: "Open Google Cloud Console → APIs & Services → Credentials → Create OAuth client ID (Web application).",
-        detail_ar: "افتح Google Cloud Console ثم APIs & Services ← Credentials ← أنشئ OAuth client ID من نوع Web application.",
+        detail:
+          "Open Google Cloud Console → APIs & Services → Credentials → Create OAuth client ID (Web application).",
+        detail_ar:
+          "افتح Google Cloud Console ثم APIs & Services ← Credentials ← أنشئ OAuth client ID من نوع Web application.",
       },
       {
         title: "Add Authorized Redirect URI",
         title_ar: "إضافة رابط العودة (Redirect URI)",
-        detail: "Copy the Orbis Redirect URI shown below and add it under Authorized redirect URIs.",
-        detail_ar: "انسخ رابط العودة الموضح أدناه وأضفه ضمن Authorized redirect URIs.",
+        detail:
+          "Copy the Orbis Redirect URI shown below and add it under Authorized redirect URIs.",
+        detail_ar:
+          "انسخ رابط العودة الموضح أدناه وأضفه ضمن Authorized redirect URIs.",
       },
       {
         title: "Save & Verify Connection",
         title_ar: "إدخال النطاق والبيانات والتحقق",
-        detail: "Enter your school domain, Client ID, and Client Secret below. Orbis verifies Google OpenID discovery automatically.",
-        detail_ar: "أدخل نطاق المؤسسة ومعرّف العميل والمفتاح السري أدناه، وسيتحقق النظام من بوابة OpenID تلقائياً.",
+        detail:
+          "Enter your school domain, Client ID, and Client Secret below. Orbis verifies Google OpenID discovery automatically.",
+        detail_ar:
+          "أدخل نطاق المؤسسة ومعرّف العميل والمفتاح السري أدناه، وسيتحقق النظام من بوابة OpenID تلقائياً.",
       },
     ],
   },

@@ -986,16 +986,50 @@ fn number_to_arabic_words(n: i64) -> String {
     }
 
     const ONES: [&str; 20] = [
-        "", "واحد", "اثنان", "ثلاثة", "أربعة", "خمسة", "ستة", "سبعة", "ثمانية", "تسعة",
-        "عشرة", "أحد عشر", "اثنا عشر", "ثلاثة عشر", "أربعة عشر", "خمسة عشر",
-        "ستة عشر", "سبعة عشر", "ثمانية عشر", "تسعة عشر",
+        "",
+        "واحد",
+        "اثنان",
+        "ثلاثة",
+        "أربعة",
+        "خمسة",
+        "ستة",
+        "سبعة",
+        "ثمانية",
+        "تسعة",
+        "عشرة",
+        "أحد عشر",
+        "اثنا عشر",
+        "ثلاثة عشر",
+        "أربعة عشر",
+        "خمسة عشر",
+        "ستة عشر",
+        "سبعة عشر",
+        "ثمانية عشر",
+        "تسعة عشر",
     ];
     const TENS: [&str; 10] = [
-        "", "", "عشرون", "ثلاثون", "أربعون", "خمسون", "ستون", "سبعون", "ثمانون", "تسعون",
+        "",
+        "",
+        "عشرون",
+        "ثلاثون",
+        "أربعون",
+        "خمسون",
+        "ستون",
+        "سبعون",
+        "ثمانون",
+        "تسعون",
     ];
     const HUNDREDS: [&str; 10] = [
-        "", "مائة", "مائتان", "ثلاثمائة", "أربعمائة", "خمسمائة",
-        "ستمائة", "سبعمائة", "ثمانمائة", "تسعمائة",
+        "",
+        "مائة",
+        "مائتان",
+        "ثلاثمائة",
+        "أربعمائة",
+        "خمسمائة",
+        "ستمائة",
+        "سبعمائة",
+        "ثمانمائة",
+        "تسعمائة",
     ];
 
     fn below_thousand(v: i64) -> String {
@@ -1058,9 +1092,26 @@ fn number_to_english_words(n: i64) -> String {
     }
 
     const ONES: [&str; 20] = [
-        "", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine",
-        "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen",
-        "sixteen", "seventeen", "eighteen", "nineteen",
+        "",
+        "one",
+        "two",
+        "three",
+        "four",
+        "five",
+        "six",
+        "seven",
+        "eight",
+        "nine",
+        "ten",
+        "eleven",
+        "twelve",
+        "thirteen",
+        "fourteen",
+        "fifteen",
+        "sixteen",
+        "seventeen",
+        "eighteen",
+        "nineteen",
     ];
     const TENS: [&str; 10] = [
         "", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety",
@@ -1202,11 +1253,17 @@ fn enrich_summary_fields(
         .and_then(|v| v.as_f64());
     let report_max = obj
         .get("report")
-        .and_then(|r| r.get("maxPossibleScore").or_else(|| r.get("max_possible_score")))
+        .and_then(|r| {
+            r.get("maxPossibleScore")
+                .or_else(|| r.get("max_possible_score"))
+        })
         .and_then(|v| v.as_f64());
     let report_pct = obj
         .get("report")
-        .and_then(|r| r.get("overallPercentage").or_else(|| r.get("overall_percentage")))
+        .and_then(|r| {
+            r.get("overallPercentage")
+                .or_else(|| r.get("overall_percentage"))
+        })
         .and_then(|v| v.as_f64());
     let report_status = obj
         .get("report")
@@ -1253,7 +1310,8 @@ fn enrich_summary_fields(
     }
 
     if let Some(pct) = report_pct {
-        let rounded_pct = round_score_f64(pct, academic.rounding_mode, academic.decimal_places.min(1));
+        let rounded_pct =
+            round_score_f64(pct, academic.rounding_mode, academic.decimal_places.min(1));
         summary
             .entry("percentage")
             .or_insert_with(|| serde_json::json!(format!("{rounded_pct:.1}%")));
@@ -1293,9 +1351,10 @@ fn enrich_summary_fields(
             .or_insert_with(|| serde_json::json!(app_en));
     }
 
-    let rank_num = student_rank
-        .as_ref()
-        .and_then(|v| v.as_u64().or_else(|| v.as_str().and_then(|s| s.parse::<u64>().ok())));
+    let rank_num = student_rank.as_ref().and_then(|v| {
+        v.as_u64()
+            .or_else(|| v.as_str().and_then(|s| s.parse::<u64>().ok()))
+    });
     let allowed_rank = if academic.ranking_enabled {
         rank_num.filter(|r| {
             academic
@@ -1307,7 +1366,9 @@ fn enrich_summary_fields(
     };
 
     if let Some(r) = allowed_rank {
-        summary.entry("rank").or_insert_with(|| serde_json::json!(r));
+        summary
+            .entry("rank")
+            .or_insert_with(|| serde_json::json!(r));
         summary
             .entry("rankInClass")
             .or_insert_with(|| serde_json::json!(r));
@@ -1324,7 +1385,12 @@ fn enrich_summary_fields(
     }
 
     let raw_status = report_status
-        .or_else(|| summary.get("status").and_then(|v| v.as_str()).map(|s| s.to_string()))
+        .or_else(|| {
+            summary
+                .get("status")
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_string())
+        })
         .unwrap_or_else(|| "passed".to_string());
     let (res_ar, res_en) = match raw_status.to_lowercase().as_str() {
         "failed" | "fail" | "راسب" => ("راسب", "FAIL"),
@@ -1365,12 +1431,16 @@ fn detect_table_shape(
     obj: &serde_json::Map<String, serde_json::Value>,
     sample_row: Option<&serde_json::Map<String, serde_json::Value>>,
 ) -> DynamicTableShape {
-    if obj.get("transcriptCourses").and_then(|v| v.as_array()).is_some()
+    if obj
+        .get("transcriptCourses")
+        .and_then(|v| v.as_array())
+        .is_some()
         || sample_row.is_some_and(|r| r.contains_key("courseCode") || r.contains_key("courseName"))
     {
         return DynamicTableShape::Transcript;
     }
-    if sample_row.is_some_and(|r| r.contains_key("subject_name") || r.contains_key("t1_coursework")) {
+    if sample_row.is_some_and(|r| r.contains_key("subject_name") || r.contains_key("t1_coursework"))
+    {
         return DynamicTableShape::CertificateSubjects;
     }
     if sample_row.is_some_and(|r| r.contains_key("term1Score")) {
@@ -1392,9 +1462,13 @@ fn build_dynamic_table_columns(
         DynamicTableShape::AnnualGrades | DynamicTableShape::CertificateSubjects => {
             &["annual", "certificate"]
         }
-        DynamicTableShape::Transcript | DynamicTableShape::TermGrades => {
-            &["term", "monthly_period", "module_assessment", "coursework", "final"]
-        }
+        DynamicTableShape::Transcript | DynamicTableShape::TermGrades => &[
+            "term",
+            "monthly_period",
+            "module_assessment",
+            "coursework",
+            "final",
+        ],
     };
 
     let matched_scheme = preferred_levels.iter().find_map(|lvl| {
@@ -1453,27 +1527,92 @@ fn build_dynamic_table_columns(
         match shape {
             DynamicTableShape::AnnualGrades => {
                 if sample_row.is_some_and(|r| r.contains_key("term1Coursework")) {
-                    eval_cols.push(("term1Coursework".into(), "S1 Resultant".into(), "المحصلة الأولى".into(), "term1Coursework".into()));
-                    eval_cols.push(("term1Exam".into(), "S1 Exam".into(), "نصف العام".into(), "term1Exam".into()));
-                    eval_cols.push(("term2Coursework".into(), "S2 Resultant".into(), "المحصلة الثانية".into(), "term2Coursework".into()));
-                    eval_cols.push(("term2Exam".into(), "S2 Exam".into(), "نهاية العام".into(), "term2Exam".into()));
+                    eval_cols.push((
+                        "term1Coursework".into(),
+                        "S1 Resultant".into(),
+                        "المحصلة الأولى".into(),
+                        "term1Coursework".into(),
+                    ));
+                    eval_cols.push((
+                        "term1Exam".into(),
+                        "S1 Exam".into(),
+                        "نصف العام".into(),
+                        "term1Exam".into(),
+                    ));
+                    eval_cols.push((
+                        "term2Coursework".into(),
+                        "S2 Resultant".into(),
+                        "المحصلة الثانية".into(),
+                        "term2Coursework".into(),
+                    ));
+                    eval_cols.push((
+                        "term2Exam".into(),
+                        "S2 Exam".into(),
+                        "نهاية العام".into(),
+                        "term2Exam".into(),
+                    ));
                 } else {
-                    eval_cols.push(("term1Score".into(), "Term 1".into(), "الفصل الأول".into(), "term1Score".into()));
-                    eval_cols.push(("term2Score".into(), "Term 2".into(), "الفصل الثاني".into(), "term2Score".into()));
+                    eval_cols.push((
+                        "term1Score".into(),
+                        "Term 1".into(),
+                        "الفصل الأول".into(),
+                        "term1Score".into(),
+                    ));
+                    eval_cols.push((
+                        "term2Score".into(),
+                        "Term 2".into(),
+                        "الفصل الثاني".into(),
+                        "term2Score".into(),
+                    ));
                 }
             }
             DynamicTableShape::CertificateSubjects => {
-                eval_cols.push(("t1_coursework".into(), "S1 Resultant".into(), "محصلة ف1".into(), "t1_coursework".into()));
-                eval_cols.push(("t1_exam".into(), "S1 Exam".into(), "اختبار ف1".into(), "t1_exam".into()));
-                eval_cols.push(("t2_coursework".into(), "S2 Resultant".into(), "محصلة ف2".into(), "t2_coursework".into()));
-                eval_cols.push(("t2_exam".into(), "S2 Exam".into(), "اختبار ف2".into(), "t2_exam".into()));
+                eval_cols.push((
+                    "t1_coursework".into(),
+                    "S1 Resultant".into(),
+                    "محصلة ف1".into(),
+                    "t1_coursework".into(),
+                ));
+                eval_cols.push((
+                    "t1_exam".into(),
+                    "S1 Exam".into(),
+                    "اختبار ف1".into(),
+                    "t1_exam".into(),
+                ));
+                eval_cols.push((
+                    "t2_coursework".into(),
+                    "S2 Resultant".into(),
+                    "محصلة ف2".into(),
+                    "t2_coursework".into(),
+                ));
+                eval_cols.push((
+                    "t2_exam".into(),
+                    "S2 Exam".into(),
+                    "اختبار ف2".into(),
+                    "t2_exam".into(),
+                ));
             }
             DynamicTableShape::Transcript => {
-                eval_cols.push(("gradeScore".into(), "Grade".into(), "الدرجة".into(), "gradeScore".into()));
+                eval_cols.push((
+                    "gradeScore".into(),
+                    "Grade".into(),
+                    "الدرجة".into(),
+                    "gradeScore".into(),
+                ));
             }
             DynamicTableShape::TermGrades => {
-                eval_cols.push(("courseworkScore".into(), "Continuous Assessment".into(), "التقييم المستمر".into(), "courseworkScore".into()));
-                eval_cols.push(("examScore".into(), "Final Exam".into(), "الاختبار النهائي".into(), "examScore".into()));
+                eval_cols.push((
+                    "courseworkScore".into(),
+                    "Continuous Assessment".into(),
+                    "التقييم المستمر".into(),
+                    "courseworkScore".into(),
+                ));
+                eval_cols.push((
+                    "examScore".into(),
+                    "Final Exam".into(),
+                    "الاختبار النهائي".into(),
+                    "examScore".into(),
+                ));
             }
         }
     }
@@ -1669,7 +1808,11 @@ fn build_dynamic_table_columns(
     }
 
     let fixed_total: f64 = specs.iter().filter_map(|s| s.fixed_pct).sum();
-    let flex_count = specs.iter().filter(|s| s.fixed_pct.is_none()).count().max(1) as f64;
+    let flex_count = specs
+        .iter()
+        .filter(|s| s.fixed_pct.is_none())
+        .count()
+        .max(1) as f64;
     let flex_pct = (100.0 - fixed_total).max(10.0) / flex_count;
 
     let cols_json: Vec<serde_json::Value> = specs
@@ -1724,7 +1867,10 @@ pub async fn enrich_batch_print_contexts_from_db(
             !obj.contains_key("tableColumns")
                 && (obj.get("subjects").and_then(|v| v.as_array()).is_some()
                     || obj.get("grades").and_then(|v| v.as_array()).is_some()
-                    || obj.get("transcriptCourses").and_then(|v| v.as_array()).is_some())
+                    || obj
+                        .get("transcriptCourses")
+                        .and_then(|v| v.as_array())
+                        .is_some())
         })
     });
 

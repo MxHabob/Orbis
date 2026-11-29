@@ -85,32 +85,69 @@ describe("teacherSubjectImportProfile", () => {
     };
 
     expect(
-      teacherSubjectImportProfile.validateCell("academic_period_code", "", row, refData),
+      teacherSubjectImportProfile.validateCell(
+        "academic_period_code",
+        "",
+        row,
+        refData,
+      ),
     ).toBeNull();
     expect(
-      teacherSubjectImportProfile.validateCell("teacher_code", "", row, refData),
+      teacherSubjectImportProfile.validateCell(
+        "teacher_code",
+        "",
+        row,
+        refData,
+      ),
     ).toBeNull();
     expect(
-      teacherSubjectImportProfile.validateCell("teacher_code", "غير مسند", row, refData),
+      teacherSubjectImportProfile.validateCell(
+        "teacher_code",
+        "غير مسند",
+        row,
+        refData,
+      ),
     ).toBeNull();
     expect(
-      teacherSubjectImportProfile.validateCell("weekly_hours", "5", row, refData),
+      teacherSubjectImportProfile.validateCell(
+        "weekly_hours",
+        "5",
+        row,
+        refData,
+      ),
     ).toBeNull();
     expect(
-      teacherSubjectImportProfile.validateCell("is_active", "نعم", row, refData),
+      teacherSubjectImportProfile.validateCell(
+        "is_active",
+        "نعم",
+        row,
+        refData,
+      ),
     ).toBeNull();
 
     expect(
-      teacherSubjectImportProfile.validateCell("teacher_code", "UNKNOWN-99", row, refData)
-        ?.severity,
+      teacherSubjectImportProfile.validateCell(
+        "teacher_code",
+        "UNKNOWN-99",
+        row,
+        refData,
+      )?.severity,
     ).toBe("BLOCKING_ERROR");
     expect(
-      teacherSubjectImportProfile.validateCell("weekly_hours", "75", row, refData)
-        ?.severity,
+      teacherSubjectImportProfile.validateCell(
+        "weekly_hours",
+        "75",
+        row,
+        refData,
+      )?.severity,
     ).toBe("BLOCKING_ERROR");
     expect(
-      teacherSubjectImportProfile.validateCell("is_active", "maybe", row, refData)
-        ?.severity,
+      teacherSubjectImportProfile.validateCell(
+        "is_active",
+        "maybe",
+        row,
+        refData,
+      )?.severity,
     ).toBe("BLOCKING_ERROR");
   });
 
@@ -135,14 +172,27 @@ describe("teacherSubjectImportProfile", () => {
       },
     ];
 
-    const row1Issues = teacherSubjectImportProfile.validateRow(rows[0]!, rows, 0, refData);
+    const row1Issues = teacherSubjectImportProfile.validateRow(
+      rows[0]!,
+      rows,
+      0,
+      refData,
+    );
     expect(row1Issues).toHaveLength(1);
     expect(row1Issues[0]?.severity).toBe("WARNING");
 
-    const row2Issues = teacherSubjectImportProfile.validateRow(rows[1]!, rows, 1, refData);
+    const row2Issues = teacherSubjectImportProfile.validateRow(
+      rows[1]!,
+      rows,
+      1,
+      refData,
+    );
     expect(row2Issues).toHaveLength(0);
 
-    const preview = await teacherSubjectImportProfile.generatePreview(rows, refData);
+    const preview = await teacherSubjectImportProfile.generatePreview(
+      rows,
+      refData,
+    );
     expect(preview.totalRows).toBe(2);
     expect(preview.validRowsCount).toBe(2);
     expect(preview.errorRowsCount).toBe(0);
@@ -187,10 +237,17 @@ describe("teacherSubjectImportProfile", () => {
     expect(
       teacherSubjectImportProfile
         .validateRow(rows[2]!, rows, 2, refData)
-        .some((i) => i.severity === "BLOCKING_ERROR" && i.columnId === "academic_period_code"),
+        .some(
+          (i) =>
+            i.severity === "BLOCKING_ERROR" &&
+            i.columnId === "academic_period_code",
+        ),
     ).toBe(true);
 
-    const preview = await teacherSubjectImportProfile.generatePreview(rows, refData);
+    const preview = await teacherSubjectImportProfile.generatePreview(
+      rows,
+      refData,
+    );
     expect(preview.errorRowsCount).toBe(3);
 
     // Revalidating row 2 after switching subject_code from SCI -> MATH clears in-file duplicate
@@ -202,7 +259,11 @@ describe("teacherSubjectImportProfile", () => {
       warnings: new Map<string, string>(),
       info: new Map<string, string>(),
     }));
-    const validated = validateAllRows(rowStates, teacherSubjectImportProfile, refData);
+    const validated = validateAllRows(
+      rowStates,
+      teacherSubjectImportProfile,
+      refData,
+    );
     expect(validated.errorCount).toBe(3);
 
     const reval = revalidateCellChange(

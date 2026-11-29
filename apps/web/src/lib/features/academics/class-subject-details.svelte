@@ -389,7 +389,9 @@ function persistGradeDraft() {
 
 $effect(() => {
   if (isMatrixLoading) return;
-  const studentOrderKey = matrixData.students.map((s) => s.student_id).join(",");
+  const studentOrderKey = matrixData.students
+    .map((s) => s.student_id)
+    .join(",");
   const key = `${selectedPeriodId}|${SectionSubjectId}|${studentOrderKey}|${assessmentKeys.join(",")}`;
   if (key !== lastMatrixKey && !isDirty) {
     const base = transformMatrixToSource(

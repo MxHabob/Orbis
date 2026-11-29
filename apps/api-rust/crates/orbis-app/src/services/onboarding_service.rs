@@ -2515,7 +2515,9 @@ impl OnboardingService {
                 Self::subjects_for_profile_and_type(&country_profile, &inst_type);
 
             let mut created_subjects = 0;
-            for (idx, (code, name, name_ar, is_core, hours)) in subject_templates.into_iter().enumerate() {
+            for (idx, (code, name, name_ar, is_core, hours)) in
+                subject_templates.into_iter().enumerate()
+            {
                 if existing_subjects
                     .items
                     .iter()

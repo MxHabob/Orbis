@@ -19,7 +19,9 @@ import { toast } from "@orbis/ui";
 import { z } from "zod";
 
 import { api, extractErrorMessage } from "$lib/api";
-import TeacherSelect, { getTeacherDisplayName } from "$lib/features/academics/components/teacher-select.svelte";
+import TeacherSelect, {
+  getTeacherDisplayName,
+} from "$lib/features/academics/components/teacher-select.svelte";
 import { createAllEmployeesQuery } from "$lib/features/employees/queries";
 import { FormController } from "$lib/shared/forms/form-controller.svelte";
 

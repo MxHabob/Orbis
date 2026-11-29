@@ -45,8 +45,10 @@ export const teacherSubjectColumnMetadata: ColumnDefinitionMetadata[] = [
     required: true,
     type: "reference",
     referenceSource: "classes",
-    descriptionAr: "استخدم الرمز أو الاسم أو المعرّف المطابق في ورقة البيانات المرجعية.",
-    descriptionEn: "Use the matching code, name, or ID from the Reference Data sheet.",
+    descriptionAr:
+      "استخدم الرمز أو الاسم أو المعرّف المطابق في ورقة البيانات المرجعية.",
+    descriptionEn:
+      "Use the matching code, name, or ID from the Reference Data sheet.",
     example: "",
   },
   {
@@ -57,7 +59,8 @@ export const teacherSubjectColumnMetadata: ColumnDefinitionMetadata[] = [
     type: "reference",
     referenceSource: "academicPeriods",
     descriptionAr: "يُستنتج تلقائياً من فترة الصف إذا تُرك فارغاً.",
-    descriptionEn: "Inferred from the class period automatically if left blank.",
+    descriptionEn:
+      "Inferred from the class period automatically if left blank.",
     example: "",
   },
   {
@@ -67,8 +70,10 @@ export const teacherSubjectColumnMetadata: ColumnDefinitionMetadata[] = [
     required: true,
     type: "reference",
     referenceSource: "subjects",
-    descriptionAr: "استخدم رمز المادة أو اسمها أو معرفها من ورقة البيانات المرجعية.",
-    descriptionEn: "Use the subject code, name, or ID from the Reference Data sheet.",
+    descriptionAr:
+      "استخدم رمز المادة أو اسمها أو معرفها من ورقة البيانات المرجعية.",
+    descriptionEn:
+      "Use the subject code, name, or ID from the Reference Data sheet.",
     example: "",
   },
   {
@@ -78,8 +83,10 @@ export const teacherSubjectColumnMetadata: ColumnDefinitionMetadata[] = [
     required: false,
     type: "reference",
     referenceSource: "teachers",
-    descriptionAr: "الرقم الوظيفي أو الاسم أو المعرّف؛ اتركه فارغاً لإلغاء الإسناد.",
-    descriptionEn: "Teacher employee number, name, or ID; leave blank to leave/set unassigned.",
+    descriptionAr:
+      "الرقم الوظيفي أو الاسم أو المعرّف؛ اتركه فارغاً لإلغاء الإسناد.",
+    descriptionEn:
+      "Teacher employee number, name, or ID; leave blank to leave/set unassigned.",
     example: "",
   },
   {
@@ -110,8 +117,10 @@ export const teacherSubjectColumnMetadata: ColumnDefinitionMetadata[] = [
     headerEn: "Weekly Hours",
     required: false,
     type: "integer",
-    descriptionAr: "عدد صحيح من 0 إلى 60، أو اتركه فارغاً للإبقاء على القيمة الحالية.",
-    descriptionEn: "Whole number from 0 to 60, or blank to preserve existing value.",
+    descriptionAr:
+      "عدد صحيح من 0 إلى 60، أو اتركه فارغاً للإبقاء على القيمة الحالية.",
+    descriptionEn:
+      "Whole number from 0 to 60, or blank to preserve existing value.",
     example: "",
   },
   {
@@ -504,7 +513,9 @@ export const teacherSubjectImportProfile: BulkImportProfile<
             ?.severity === "BLOCKING_ERROR",
       );
       const rowIssues = this.validateRow(row, rows, index, refData);
-      const hasBlocking = rowIssues.some((i) => i.severity === "BLOCKING_ERROR");
+      const hasBlocking = rowIssues.some(
+        (i) => i.severity === "BLOCKING_ERROR",
+      );
       const hasWarning = rowIssues.some((i) => i.severity === "WARNING");
 
       if (invalidCell || hasBlocking) {
@@ -622,7 +633,10 @@ export const teacherSubjectImportProfile: BulkImportProfile<
         continue;
       }
 
-      if (classItem.meta?.periodId && classItem.meta.periodId !== periodItem.id) {
+      if (
+        classItem.meta?.periodId &&
+        classItem.meta.periodId !== periodItem.id
+      ) {
         rowErrors.push({
           rowNumber,
           reason: message(

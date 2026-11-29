@@ -74,7 +74,9 @@ const RECOMMENDED_SECURITY: ResolvedSecuritySettings = {
   },
 };
 
-function mergeSecurity(raw?: SecuritySettings | null): ResolvedSecuritySettings {
+function mergeSecurity(
+  raw?: SecuritySettings | null,
+): ResolvedSecuritySettings {
   return {
     ...RECOMMENDED_SECURITY,
     ...(raw ?? {}),

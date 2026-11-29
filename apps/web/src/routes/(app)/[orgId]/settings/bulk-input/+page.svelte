@@ -13,7 +13,9 @@ const validProfiles: ReadonlySet<string> = new Set([
 
 const initialProfileId = $derived.by((): BulkProfileId => {
   const requested = page.url.searchParams.get("profile") ?? "";
-  return validProfiles.has(requested) ? (requested as BulkProfileId) : "students";
+  return validProfiles.has(requested)
+    ? (requested as BulkProfileId)
+    : "students";
 });
 </script>
 

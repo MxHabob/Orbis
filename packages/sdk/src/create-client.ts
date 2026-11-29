@@ -30,9 +30,7 @@ export interface OrbisClientOptions {
    * access token via refresh token rotation or in-place re-authentication.
    * Return the new bearer token to transparently replay the failed request, or `null` to fail.
    */
-  refreshAccessToken?: (
-    context: AuthRecoveryContext,
-  ) => Promise<string | null>;
+  refreshAccessToken?: (context: AuthRecoveryContext) => Promise<string | null>;
   onUnauthorized?: (context?: AuthRecoveryContext) => void;
   onTokenRefreshed?: (token: string) => void | Promise<void>;
 }

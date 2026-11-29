@@ -49,7 +49,10 @@ interface Props {
   initialTeacherId?: string | null;
   initialScope?: "selected" | "unassigned" | "filtered";
   isWorking?: boolean;
-  onsubmit: (patch: Record<string, any>, targetScope: "selected" | "unassigned" | "filtered") => void;
+  onsubmit: (
+    patch: Record<string, any>,
+    targetScope: "selected" | "unassigned" | "filtered",
+  ) => void;
   onclose: () => void;
 }
 
@@ -86,7 +89,7 @@ const targetCount = $derived(activeScope?.count ?? 0);
 function getSchemeName(id?: string | null): string {
   if (!id) return m.common_cs_assessment_default();
   const s = schemes.find((s) => s.id === id);
-  return s ? (l(s.name_ar, s.name) || id) : id;
+  return s ? l(s.name_ar, s.name) || id : id;
 }
 
 // Reset state when opened
@@ -150,11 +153,7 @@ function handleSubmit() {
   const trimmedHours = weeklyHoursText.trim();
   if (trimmedHours !== "") {
     const parsedHours = Number(trimmedHours);
-    if (
-      !Number.isInteger(parsedHours) ||
-      parsedHours < 0 ||
-      parsedHours > 60
-    ) {
+    if (!Number.isInteger(parsedHours) || parsedHours < 0 || parsedHours > 60) {
       return; // parent handles validation toast
     }
     patch.weekly_hours = parsedHours;

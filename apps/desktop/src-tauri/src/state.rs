@@ -1,6 +1,4 @@
-use sea_orm::{
-    ConnectOptions, Database, DatabaseConnection, SqlxSqliteConnector,
-};
+use sea_orm::{ConnectOptions, Database, DatabaseConnection, SqlxSqliteConnector};
 use std::str::FromStr;
 use std::sync::Arc;
 

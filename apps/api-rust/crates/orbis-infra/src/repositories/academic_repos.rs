@@ -502,8 +502,7 @@ impl SectionSubjectRepository for AcademicRepoImpl {
 
     async fn find_by_section(&self, section_id: Uuid) -> Result<Vec<SectionSubject>, DomainError> {
         let models = order_section_subjects_by_subject(
-            SectionSubjectEntity::find()
-                .filter(section_subject::Column::SectionId.eq(section_id)),
+            SectionSubjectEntity::find().filter(section_subject::Column::SectionId.eq(section_id)),
         )
         .all(&self.db)
         .await
@@ -885,7 +884,9 @@ mod tests {
             "CREATE TABLE attendances (id BLOB PRIMARY KEY, section_subject_id BLOB)",
             "CREATE TABLE exam_schedules (id BLOB PRIMARY KEY, section_subject_id BLOB NOT NULL)",
         ] {
-            db.execute(Statement::from_string(backend, sql)).await.unwrap();
+            db.execute(Statement::from_string(backend, sql))
+                .await
+                .unwrap();
         }
         db
     }
@@ -975,9 +976,11 @@ mod tests {
             vec![s_first.id, s_second.id, s_unordered.id]
         );
 
-        assert!(!SectionSubjectRepository::has_dependencies(&repo, ordered_offerings[0].id)
-            .await
-            .unwrap());
+        assert!(
+            !SectionSubjectRepository::has_dependencies(&repo, ordered_offerings[0].id)
+                .await
+                .unwrap()
+        );
         SectionSubjectRepository::delete(&repo, ordered_offerings[0].id)
             .await
             .unwrap();

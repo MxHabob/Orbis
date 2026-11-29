@@ -8,13 +8,7 @@ import type { SectionSubjectDto } from "$lib/api";
 import { l } from "$lib/core/i18n";
 import * as m from "$lib/paraglide/messages";
 import SearchableSelect from "$lib/shared/components/searchable-select.svelte";
-import {
-  EllipsisVertical,
-  Eye,
-  EyeSlash,
-  Pencil,
-  Trash,
-} from "@orbis/icons";
+import { EllipsisVertical, Eye, EyeSlash, Pencil, Trash } from "@orbis/icons";
 import { Badge } from "@orbis/ui/badge";
 import { Button } from "@orbis/ui/button";
 import { Checkbox } from "@orbis/ui/checkbox";
@@ -91,7 +85,11 @@ let {
 } = $props();
 
 const schemeItems = $derived([
-  { id: "__default__", name: m.common_cs_assessment_default(), name_ar: m.common_cs_assessment_default() },
+  {
+    id: "__default__",
+    name: m.common_cs_assessment_default(),
+    name_ar: m.common_cs_assessment_default(),
+  },
   ...schemes,
 ]);
 

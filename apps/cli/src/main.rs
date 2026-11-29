@@ -192,9 +192,7 @@ async fn main() -> Result<()> {
             MenuChoice::Doctor => commands::doctor::execute().await,
             MenuChoice::Backup => commands::backup::execute().await,
             MenuChoice::LaunchDesktop => commands::start::launch_desktop(),
-            MenuChoice::ResetPassword => {
-                commands::reset_password::execute(None, false).await
-            }
+            MenuChoice::ResetPassword => commands::reset_password::execute(None, false).await,
             MenuChoice::ResetDatabase => {
                 handle_reset_database().await;
                 Ok(())

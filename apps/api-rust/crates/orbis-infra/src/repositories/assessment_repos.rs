@@ -19,13 +19,10 @@ use crate::models::{
     attendance::{self, Entity as AttendanceEntity},
     behavior_record::{self, Entity as BehaviorRecordEntity},
     grade::{self, Entity as GradeEntity},
-    section_subject,
-    subject,
+    section_subject, subject,
 };
 
-fn order_grades_by_subject(
-    query: sea_orm::Select<GradeEntity>,
-) -> sea_orm::Select<GradeEntity> {
+fn order_grades_by_subject(query: sea_orm::Select<GradeEntity>) -> sea_orm::Select<GradeEntity> {
     query
         .join(JoinType::LeftJoin, grade::Relation::SectionSubject.def())
         .join(JoinType::LeftJoin, section_subject::Relation::Subject.def())

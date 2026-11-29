@@ -6,7 +6,7 @@ use tokio::sync::RwLock;
 use uuid::Uuid;
 
 use orbis_domain::entities::device::{DeviceType, UserDevice};
-use orbis_domain::entities::identity::{IdentityProvider, IdentityProtocol, UserIdentity};
+use orbis_domain::entities::identity::{IdentityProtocol, IdentityProvider, UserIdentity};
 use orbis_domain::entities::mfa::{MfaEnrollmentResult, MfaFactor, MfaRecoveryCode, MfaType};
 use orbis_domain::entities::person::Person;
 use orbis_domain::entities::session::{ClientPlatform, Session};
@@ -30,7 +30,8 @@ use crate::ports::repositories::{
     UserRepository,
 };
 use crate::ports::security::{
-    IdentityAssertion, IdentityGatewayConfig, OidcService, PasswordHasher, TokenService, TotpService,
+    IdentityAssertion, IdentityGatewayConfig, OidcService, PasswordHasher, TokenService,
+    TotpService,
 };
 
 pub fn hash_token(raw: &str) -> String {
@@ -1043,14 +1044,18 @@ impl AuthService {
         touch_activity: bool,
     ) -> Result<(User, Session), DomainError> {
         let now = Utc::now();
-        let claims = self.token_service.validate_token(token).await.map_err(|_| {
-            auth_error(
-                "ACCESS_TOKEN_EXPIRED",
-                "Invalid or expired access token",
-                401,
-                None,
-            )
-        })?;
+        let claims = self
+            .token_service
+            .validate_token(token)
+            .await
+            .map_err(|_| {
+                auth_error(
+                    "ACCESS_TOKEN_EXPIRED",
+                    "Invalid or expired access token",
+                    401,
+                    None,
+                )
+            })?;
         let user_id = Uuid::parse_str(&claims.sub).map_err(|_| {
             auth_error(
                 "INVALID_TOKEN",
@@ -1197,12 +1202,10 @@ impl AuthService {
                     None,
                 )
             })?;
-        let user_id = Uuid::parse_str(&claims.sub).map_err(|_| {
-            auth_error("INVALID_REFRESH_TOKEN", "Invalid token subject", 401, None)
-        })?;
-        let org_id = Uuid::parse_str(&claims.org_id).map_err(|_| {
-            auth_error("INVALID_REFRESH_TOKEN", "Invalid token org", 401, None)
-        })?;
+        let user_id = Uuid::parse_str(&claims.sub)
+            .map_err(|_| auth_error("INVALID_REFRESH_TOKEN", "Invalid token subject", 401, None))?;
+        let org_id = Uuid::parse_str(&claims.org_id)
+            .map_err(|_| auth_error("INVALID_REFRESH_TOKEN", "Invalid token org", 401, None))?;
 
         let refresh_hash = hash_token(refresh_token);
         let mut session = if let Some(sid) = claims.sid {
@@ -1213,14 +1216,7 @@ impl AuthService {
                 .await?
         }
         .filter(|s| s.user_id == user_id)
-        .ok_or_else(|| {
-            auth_error(
-                "SESSION_NOT_FOUND",
-                "Session no longer exists",
-                401,
-                None,
-            )
-        })?;
+        .ok_or_else(|| auth_error("SESSION_NOT_FOUND", "Session no longer exists", 401, None))?;
 
         if session.is_revoked {
             return Err(auth_error(
@@ -1240,7 +1236,8 @@ impl AuthService {
                 session.previous_refresh_token.as_deref() == Some(refresh_hash.as_str());
             let within_grace = is_previous_match
                 && session.rotated_at.is_some_and(|rotated| {
-                    (now - rotated).num_seconds() <= i64::from(security.refresh_rotation_grace_seconds)
+                    (now - rotated).num_seconds()
+                        <= i64::from(security.refresh_rotation_grace_seconds)
                 });
             if within_grace {
                 return Err(auth_error(
@@ -1320,7 +1317,12 @@ impl AuthService {
             .ok_or_else(|| auth_error("SESSION_INVALIDATED", "User not found", 401, None))?;
         self.ensure_user_eligible(&user, now)?;
         if user.org_id != org_id {
-            return Err(auth_error("SESSION_INVALIDATED", "Organization mismatch", 401, None));
+            return Err(auth_error(
+                "SESSION_INVALIDATED",
+                "Organization mismatch",
+                401,
+                None,
+            ));
         }
 
         let person = self.person_repo.find_by_id(user.person_id).await?;
@@ -1328,7 +1330,8 @@ impl AuthService {
         let role_str = effective_context.effective_role;
 
         let access_ttl_secs = i64::from(policy.access_token_ttl_minutes) * 60;
-        let next_access_exp = (now + Duration::seconds(access_ttl_secs)).min(session.absolute_expires_at);
+        let next_access_exp =
+            (now + Duration::seconds(access_ttl_secs)).min(session.absolute_expires_at);
         let refresh_ttl_secs = if policy.idle_timeout_minutes > 0 {
             let idle_secs = i64::from(policy.idle_timeout_minutes) * 60;
             let abs_secs = (session.absolute_expires_at - now).num_seconds().max(60);
@@ -1482,7 +1485,11 @@ impl AuthService {
         self.logout_with_scope(token, false).await
     }
 
-    pub async fn logout_with_scope(&self, token: &str, all_sessions: bool) -> Result<(), DomainError> {
+    pub async fn logout_with_scope(
+        &self,
+        token: &str,
+        all_sessions: bool,
+    ) -> Result<(), DomainError> {
         let token_hash = hash_token(token);
         if let Ok(claims) = self.token_service.validate_token(token).await {
             if all_sessions {
@@ -1752,9 +1759,7 @@ impl AuthService {
             .find_by_token(&mfa_hash)
             .await?
             .filter(|session| {
-                session.user_id == user_id
-                    && !session.is_mfa_verified
-                    && session.expires_at > now
+                session.user_id == user_id && !session.is_mfa_verified && session.expires_at > now
             })
             .ok_or_else(|| {
                 DomainError::Unauthorized("MFA challenge has expired or was already used".into())
@@ -1888,8 +1893,15 @@ impl AuthService {
 
     fn canonical_identity_provider(
         provider: &str,
-    ) -> Result<(&'static str, &'static [&'static str], IdentityProtocol, &'static str), DomainError>
-    {
+    ) -> Result<
+        (
+            &'static str,
+            &'static [&'static str],
+            IdentityProtocol,
+            &'static str,
+        ),
+        DomainError,
+    > {
         match provider.trim().to_ascii_lowercase().as_str() {
             "google" | "google-workspace" | "google_workspace" => Ok((
                 "google",
@@ -1915,7 +1927,10 @@ impl AuthService {
         }
     }
 
-    async fn resolve_default_org_id(&self, org_id: Option<Uuid>) -> Result<Option<Uuid>, DomainError> {
+    async fn resolve_default_org_id(
+        &self,
+        org_id: Option<Uuid>,
+    ) -> Result<Option<Uuid>, DomainError> {
         if let Some(id) = org_id {
             return Ok(Some(id));
         }
@@ -2043,9 +2058,24 @@ impl AuthService {
         let mut providers = Vec::new();
 
         for (slug, app_id, name, protocol) in [
-            ("google", "google-workspace", "Google Workspace", IdentityProtocol::GoogleOidc),
-            ("microsoft", "microsoft-365", "Microsoft 365", IdentityProtocol::MicrosoftEntra),
-            ("oidc", "oidc-sso", "OpenID Connect (SSO)", IdentityProtocol::OidcGeneric),
+            (
+                "google",
+                "google-workspace",
+                "Google Workspace",
+                IdentityProtocol::GoogleOidc,
+            ),
+            (
+                "microsoft",
+                "microsoft-365",
+                "Microsoft 365",
+                IdentityProtocol::MicrosoftEntra,
+            ),
+            (
+                "oidc",
+                "oidc-sso",
+                "OpenID Connect (SSO)",
+                IdentityProtocol::OidcGeneric,
+            ),
         ] {
             if protocol == IdentityProtocol::GoogleOidc && !security.allow_google_sso {
                 continue;
@@ -2104,13 +2134,18 @@ impl AuthService {
         code_challenge: Option<&str>,
         nonce: Option<&str>,
     ) -> Result<String, DomainError> {
-        let (_, _, gateway_cfg, _) = self.resolve_identity_gateway_config(org_id, provider).await?;
+        let (_, _, gateway_cfg, _) = self
+            .resolve_identity_gateway_config(org_id, provider)
+            .await?;
         self.oidc_service
             .build_authorization_url(&gateway_cfg, redirect_uri, state, code_challenge, nonce)
             .await
     }
 
-    pub async fn list_user_identities(&self, user_id: Uuid) -> Result<Vec<UserIdentity>, DomainError> {
+    pub async fn list_user_identities(
+        &self,
+        user_id: Uuid,
+    ) -> Result<Vec<UserIdentity>, DomainError> {
         let all = self.user_identity_repo.find_by_user(user_id).await?;
         Ok(all
             .into_iter()
@@ -2180,10 +2215,16 @@ impl AuthService {
             .resolve_identity_gateway_config(Some(user.org_id), provider)
             .await?;
         let profile = match assertion {
-            IdentityAssertion::IdToken(ref token) if slug == "google" && gateway_cfg.client_id.is_none() => {
+            IdentityAssertion::IdToken(ref token)
+                if slug == "google" && gateway_cfg.client_id.is_none() =>
+            {
                 self.oidc_service.verify_google_token(token).await?
             }
-            other => self.oidc_service.verify_identity(&gateway_cfg, other).await?,
+            other => {
+                self.oidc_service
+                    .verify_identity(&gateway_cfg, other)
+                    .await?
+            }
         };
 
         let email_key = profile
@@ -2197,7 +2238,9 @@ impl AuthService {
             .filter(|s| !s.trim().is_empty())
             .or_else(|| email_key.clone())
             .ok_or_else(|| {
-                DomainError::Validation(format!("Invalid {slug} account profile: missing identifier"))
+                DomainError::Validation(format!(
+                    "Invalid {slug} account profile: missing identifier"
+                ))
             })?;
 
         if let Some(ref email) = email_key {
@@ -2289,14 +2332,21 @@ impl AuthService {
         stay_signed_in: bool,
     ) -> Result<GoogleLoginResult, DomainError> {
         let now = Utc::now();
-        let (_, slug, gateway_cfg, auto_link) =
-            self.resolve_identity_gateway_config(org_id, provider).await?;
+        let (_, slug, gateway_cfg, auto_link) = self
+            .resolve_identity_gateway_config(org_id, provider)
+            .await?;
 
         let profile = match assertion {
-            IdentityAssertion::IdToken(ref token) if slug == "google" && gateway_cfg.client_id.is_none() => {
+            IdentityAssertion::IdToken(ref token)
+                if slug == "google" && gateway_cfg.client_id.is_none() =>
+            {
                 self.oidc_service.verify_google_token(token).await?
             }
-            other => self.oidc_service.verify_identity(&gateway_cfg, other).await?,
+            other => {
+                self.oidc_service
+                    .verify_identity(&gateway_cfg, other)
+                    .await?
+            }
         };
 
         let email_key = profile
@@ -2310,9 +2360,14 @@ impl AuthService {
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .map(ToOwned::to_owned);
-        let lookup_key = subject_key.clone().or_else(|| email_key.clone()).ok_or_else(|| {
-            DomainError::Validation(format!("Invalid {slug} account profile: missing identifier"))
-        })?;
+        let lookup_key = subject_key
+            .clone()
+            .or_else(|| email_key.clone())
+            .ok_or_else(|| {
+                DomainError::Validation(format!(
+                    "Invalid {slug} account profile: missing identifier"
+                ))
+            })?;
 
         let mut user = if let Some(identity) = self
             .user_identity_repo
@@ -2372,7 +2427,8 @@ impl AuthService {
 
         self.ensure_user_eligible(&user, now)?;
         if let Some(ref em) = email_key {
-            self.verify_org_identity_config(user.org_id, slug, em).await?;
+            self.verify_org_identity_config(user.org_id, slug, em)
+                .await?;
         }
 
         user.failed_login_attempts = 0;
@@ -3075,7 +3131,8 @@ mod tests {
         async fn find_configs_by_org(
             &self,
             org_id: Uuid,
-        ) -> Result<Vec<orbis_domain::entities::integration::IntegrationConfig>, DomainError> {
+        ) -> Result<Vec<orbis_domain::entities::integration::IntegrationConfig>, DomainError>
+        {
             Ok(self
                 .0
                 .lock()
@@ -3088,7 +3145,8 @@ mod tests {
         async fn get_secrets_by_config(
             &self,
             _config_id: Uuid,
-        ) -> Result<Vec<orbis_domain::entities::integration::IntegrationSecret>, DomainError> {
+        ) -> Result<Vec<orbis_domain::entities::integration::IntegrationSecret>, DomainError>
+        {
             Ok(vec![])
         }
         async fn save_config(
@@ -3108,7 +3166,8 @@ mod tests {
             &self,
             org_id: Uuid,
             provider_name: &str,
-        ) -> Result<Option<orbis_domain::entities::integration::IntegrationConfig>, DomainError> {
+        ) -> Result<Option<orbis_domain::entities::integration::IntegrationConfig>, DomainError>
+        {
             Ok(self
                 .0
                 .lock()
@@ -3126,10 +3185,9 @@ mod tests {
             org_id: Uuid,
             provider_name: &str,
         ) -> Result<(), DomainError> {
-            self.0
-                .lock()
-                .await
-                .retain(|c| !(c.org_id == org_id && c.provider_name.eq_ignore_ascii_case(provider_name)));
+            self.0.lock().await.retain(|c| {
+                !(c.org_id == org_id && c.provider_name.eq_ignore_ascii_case(provider_name))
+            });
             Ok(())
         }
     }
@@ -3185,7 +3243,9 @@ mod tests {
         }
     }
 
-    fn build_harness(settings: OrganizationSettings) -> (AuthService, Arc<MemSessionRepo>, Arc<MemUserRepo>, User) {
+    fn build_harness(
+        settings: OrganizationSettings,
+    ) -> (AuthService, Arc<MemSessionRepo>, Arc<MemUserRepo>, User) {
         let org_id = Uuid::new_v4();
         let user = User {
             id: Uuid::new_v4(),
@@ -3281,7 +3341,12 @@ mod tests {
         let ctx = test_ctx(user.org_id);
 
         let login = service
-            .login_with_meta(&ctx, "teacher@orbis.edu", "secret123", &SessionClientMetadata::default())
+            .login_with_meta(
+                &ctx,
+                "teacher@orbis.edu",
+                "secret123",
+                &SessionClientMetadata::default(),
+            )
             .await
             .unwrap();
         let refresh1 = login.refresh_token.unwrap();
@@ -3303,7 +3368,14 @@ mod tests {
             DomainError::AuthPolicy { code, .. } => assert_eq!(code, "REFRESH_TOKEN_ROTATED_GRACE"),
             other => panic!("unexpected error: {other:?}"),
         }
-        assert!(!session_repo.find_by_id(sid).await.unwrap().unwrap().is_revoked);
+        assert!(
+            !session_repo
+                .find_by_id(sid)
+                .await
+                .unwrap()
+                .unwrap()
+                .is_revoked
+        );
 
         // Reuse outside grace window revokes the entire session family.
         {
@@ -3319,7 +3391,14 @@ mod tests {
             DomainError::AuthPolicy { code, .. } => assert_eq!(code, "TOKEN_REUSE_DETECTED"),
             other => panic!("unexpected error: {other:?}"),
         }
-        assert!(session_repo.find_by_id(sid).await.unwrap().unwrap().is_revoked);
+        assert!(
+            session_repo
+                .find_by_id(sid)
+                .await
+                .unwrap()
+                .unwrap()
+                .is_revoked
+        );
     }
 
     #[tokio::test]
@@ -3328,7 +3407,12 @@ mod tests {
         let ctx = test_ctx(user.org_id);
 
         let login = service
-            .login_with_meta(&ctx, "teacher@orbis.edu", "secret123", &SessionClientMetadata::default())
+            .login_with_meta(
+                &ctx,
+                "teacher@orbis.edu",
+                "secret123",
+                &SessionClientMetadata::default(),
+            )
             .await
             .unwrap();
         let token = login.token.unwrap();
@@ -3372,20 +3456,38 @@ mod tests {
         let (service, _, _, user) = build_harness(settings);
         let ctx = test_ctx(user.org_id);
 
-        assert!(service.login(&ctx, "teacher@orbis.edu", "wrong1").await.is_err());
-        match service.login(&ctx, "teacher@orbis.edu", "wrong2").await.unwrap_err() {
+        assert!(
+            service
+                .login(&ctx, "teacher@orbis.edu", "wrong1")
+                .await
+                .is_err()
+        );
+        match service
+            .login(&ctx, "teacher@orbis.edu", "wrong2")
+            .await
+            .unwrap_err()
+        {
             DomainError::AuthPolicy { code, .. } => assert_eq!(code, "ACCOUNT_LOCKED"),
             other => panic!("unexpected error: {other:?}"),
         }
         // Even with the right password while locked, login must reject.
-        match service.login(&ctx, "teacher@orbis.edu", "secret123").await.unwrap_err() {
+        match service
+            .login(&ctx, "teacher@orbis.edu", "secret123")
+            .await
+            .unwrap_err()
+        {
             DomainError::AuthPolicy { code, .. } => assert_eq!(code, "ACCOUNT_LOCKED"),
             other => panic!("unexpected error: {other:?}"),
         }
 
         // Admin unlock restores access.
         service.unlock_user_account(&ctx, user.id).await.unwrap();
-        assert!(service.login(&ctx, "teacher@orbis.edu", "secret123").await.is_ok());
+        assert!(
+            service
+                .login(&ctx, "teacher@orbis.edu", "secret123")
+                .await
+                .is_ok()
+        );
     }
 
     #[tokio::test]
@@ -3490,7 +3592,10 @@ mod tests {
             .unwrap();
         let ids: Vec<&str> = providers.iter().map(|p| p.id.as_str()).collect();
         assert_eq!(ids, vec!["google", "oidc"]);
-        assert_eq!(providers[1].display_name.as_deref(), Some("Keycloak Campus"));
+        assert_eq!(
+            providers[1].display_name.as_deref(),
+            Some("Keycloak Campus")
+        );
 
         let auth_url = service
             .authorize_external_identity(
@@ -3513,7 +3618,10 @@ mod tests {
             .list_public_identity_providers(Some(user.org_id))
             .await
             .unwrap();
-        assert_eq!(filtered.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), vec!["oidc"]);
+        assert_eq!(
+            filtered.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(),
+            vec!["oidc"]
+        );
         drop(base_service);
     }
 
@@ -3545,7 +3653,10 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(linked.provider, IdentityProvider::Oidc);
-        assert_eq!(service.list_user_identities(user.id).await.unwrap().len(), 1);
+        assert_eq!(
+            service.list_user_identities(user.id).await.unwrap().len(),
+            1
+        );
 
         // Unlinking sole auth method on passwordless user must be rejected
         let unlink_err = service
@@ -3577,7 +3688,15 @@ mod tests {
             )
             .await
             .unwrap();
-        assert!(service.unlink_user_identity(&user_ctx, "oidc").await.unwrap());
-        assert_eq!(service.list_user_identities(user.id).await.unwrap().len(), 1);
+        assert!(
+            service
+                .unlink_user_identity(&user_ctx, "oidc")
+                .await
+                .unwrap()
+        );
+        assert_eq!(
+            service.list_user_identities(user.id).await.unwrap().len(),
+            1
+        );
     }
 }

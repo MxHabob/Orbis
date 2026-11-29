@@ -178,14 +178,12 @@ const effectivePeriodId = $derived(
     : periodsForYear.some((p) => p.id === academicContext.effectivePeriodId)
       ? academicContext.effectivePeriodId
       : (periodsForYear.find((p) => p.status === "active")?.id ??
-          periodsForYear[0]?.id ??
-          ""),
+        periodsForYear[0]?.id ??
+        ""),
 );
 
 const activeYear = $derived(years.find((y) => y.id === effectiveYearId));
-const activePeriod = $derived(
-  periods.find((p) => p.id === effectivePeriodId),
-);
+const activePeriod = $derived(periods.find((p) => p.id === effectivePeriodId));
 
 const classesForPeriod = $derived(
   allClasses.filter(
@@ -520,9 +518,7 @@ function openStandalonePage() {
   if (effectivePeriodId) params.set("periodId", effectivePeriodId);
   if (selectedClassId !== "all") params.set("classId", selectedClassId);
   const qs = params.toString();
-  goto(
-    localizeHref(`/${orgId}/academics/assignments${qs ? `?${qs}` : ""}`),
-  );
+  goto(localizeHref(`/${orgId}/academics/assignments${qs ? `?${qs}` : ""}`));
 }
 
 // Mutations

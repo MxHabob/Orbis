@@ -31,9 +31,7 @@ const accountIdentifier = $derived(
     authStore.user?.email ||
     identifierInput.trim(),
 );
-const displayName = $derived(
-  authStore.user?.full_name || accountIdentifier,
-);
+const displayName = $derived(authStore.user?.full_name || accountIdentifier);
 
 const reasonTitle = $derived.by(() => {
   switch (sessionManager.reauthReasonCode) {

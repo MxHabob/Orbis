@@ -57,8 +57,10 @@ const config: OrbisApp = {
       type: "text",
       required: false,
       value: "School SSO",
-      description: "Label shown on the Sign-In button (e.g., Keycloak, Okta, Portal SSO).",
-      description_ar: "الاسم الذي يظهر على زر تسجيل الدخول للمستخدمين (مثال: Keycloak أو الدخول الموحد).",
+      description:
+        "Label shown on the Sign-In button (e.g., Keycloak, Okta, Portal SSO).",
+      description_ar:
+        "الاسم الذي يظهر على زر تسجيل الدخول للمستخدمين (مثال: Keycloak أو الدخول الموحد).",
       placeholder: "School SSO (Keycloak)",
     },
     {
@@ -69,7 +71,8 @@ const config: OrbisApp = {
       required: true,
       value: "",
       description: "Base issuer URL serving /.well-known/openid-configuration.",
-      description_ar: "الرابط الأساسي الذي يخدم /.well-known/openid-configuration (مثل رابط Realm في Keycloak).",
+      description_ar:
+        "الرابط الأساسي الذي يخدم /.well-known/openid-configuration (مثل رابط Realm في Keycloak).",
       placeholder: "https://sso.school.edu/realms/orbis",
     },
     {
@@ -90,8 +93,10 @@ const config: OrbisApp = {
       type: "password",
       required: false,
       value: "",
-      description: "Client secret (required for confidential OAuth clients; stored encrypted).",
-      description_ar: "المفتاح السري للعميل (مطلوب للعملاء السريين ويُحفظ مشفراً).",
+      description:
+        "Client secret (required for confidential OAuth clients; stored encrypted).",
+      description_ar:
+        "المفتاح السري للعميل (مطلوب للعملاء السريين ويُحفظ مشفراً).",
     },
     {
       id: "scopes",
@@ -101,7 +106,8 @@ const config: OrbisApp = {
       required: false,
       value: "openid email profile",
       description: "Space-separated OpenID Connect scopes.",
-      description_ar: "نطاقات OIDC مفصولة بمسافة (الافتراضي: openid email profile).",
+      description_ar:
+        "نطاقات OIDC مفصولة بمسافة (الافتراضي: openid email profile).",
       placeholder: "openid email profile",
     },
     {
@@ -112,7 +118,8 @@ const config: OrbisApp = {
       required: false,
       value: "",
       description: "Restrict SSO logins to emails ending with this domain.",
-      description_ar: "تقييد تسجيل الدخول بالبريد الإلكتروني التابع لهذا النطاق فقط.",
+      description_ar:
+        "تقييد تسجيل الدخول بالبريد الإلكتروني التابع لهذا النطاق فقط.",
       placeholder: "school.edu.sa",
     },
     {
@@ -122,7 +129,8 @@ const config: OrbisApp = {
       type: "switch",
       required: false,
       value: true,
-      description: "Display this provider on Web, Desktop, and Mobile login screens.",
+      description:
+        "Display this provider on Web, Desktop, and Mobile login screens.",
       description_ar: "إظهار هذا المزود على شاشات تسجيل الدخول للمستخدمين.",
     },
     {
@@ -132,8 +140,10 @@ const config: OrbisApp = {
       type: "switch",
       required: false,
       value: true,
-      description: "Automatically link matching verified email users on first SSO sign-in.",
-      description_ar: "ربط المستخدم تلقائياً بحسابه المطابق عند أول دخول ببريد موثق.",
+      description:
+        "Automatically link matching verified email users on first SSO sign-in.",
+      description_ar:
+        "ربط المستخدم تلقائياً بحسابه المطابق عند أول دخول ببريد موثق.",
     },
   ],
   adapter_name: "oidc-sso",
@@ -148,20 +158,26 @@ const config: OrbisApp = {
       {
         title: "Create an OIDC Client in Your IdP",
         title_ar: "إنشاء تطبيق OpenID Connect لدى المزود",
-        detail: "In Keycloak, Okta, Auth0, or Authentik, register a new OpenID Connect client using Authorization Code + PKCE flow.",
-        detail_ar: "أنشئ عميل OpenID Connect جديد في Keycloak أو Okta أو Auth0 بآلية Authorization Code + PKCE.",
+        detail:
+          "In Keycloak, Okta, Auth0, or Authentik, register a new OpenID Connect client using Authorization Code + PKCE flow.",
+        detail_ar:
+          "أنشئ عميل OpenID Connect جديد في Keycloak أو Okta أو Auth0 بآلية Authorization Code + PKCE.",
       },
       {
         title: "Register the Redirect URI",
         title_ar: "تسجيل رابط العودة (Redirect URI)",
-        detail: "Copy the Redirect URI displayed below and add it to Valid Redirect URIs in your provider console.",
-        detail_ar: "انسخ رابط العودة الظاهر أدناه وأضفه إلى Valid Redirect URIs في لوحة المزود.",
+        detail:
+          "Copy the Redirect URI displayed below and add it to Valid Redirect URIs in your provider console.",
+        detail_ar:
+          "انسخ رابط العودة الظاهر أدناه وأضفه إلى Valid Redirect URIs في لوحة المزود.",
       },
       {
         title: "Verify Discovery & Connect",
         title_ar: "التحقق الحي والربط",
-        detail: "Enter Issuer URL and Client ID below. Orbis fetches /.well-known/openid-configuration and checks JWKS keys before saving.",
-        detail_ar: "أدخل رابط المُصدر ومعرّف العميل أدناه؛ سيجلب النظام ملف OpenID Discovery ويتحقق من المفاتيح تلقائياً.",
+        detail:
+          "Enter Issuer URL and Client ID below. Orbis fetches /.well-known/openid-configuration and checks JWKS keys before saving.",
+        detail_ar:
+          "أدخل رابط المُصدر ومعرّف العميل أدناه؛ سيجلب النظام ملف OpenID Discovery ويتحقق من المفاتيح تلقائياً.",
       },
     ],
   },

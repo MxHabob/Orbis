@@ -90,7 +90,10 @@ function toBase64Url(bytes: Uint8Array): string {
   for (let i = 0; i < bytes.length; i++) {
     binary += String.fromCharCode(bytes[i]);
   }
-  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  return btoa(binary)
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/, "");
 }
 
 function generateRandomToken(byteLength = 32): string {
@@ -99,7 +102,9 @@ function generateRandomToken(byteLength = 32): string {
   return toBase64Url(bytes);
 }
 
-async function computePkceChallenge(verifier: string): Promise<string | undefined> {
+async function computePkceChallenge(
+  verifier: string,
+): Promise<string | undefined> {
   if (typeof crypto === "undefined" || !crypto.subtle) return undefined;
   const encoded = new TextEncoder().encode(verifier);
   const digest = await crypto.subtle.digest("SHA-256", encoded);
@@ -193,9 +198,7 @@ async function processAuth() {
   }
 
   const idToken =
-    urlParams.get("id_token") ||
-    hashParams.id_token ||
-    urlParams.get("token");
+    urlParams.get("id_token") || hashParams.id_token || urlParams.get("token");
   const code = urlParams.get("code");
   const returnedState = urlParams.get("state");
   const mode = urlParams.get("mode") || urlParams.get("action");
@@ -204,7 +207,9 @@ async function processAuth() {
   const storedPkce = readStoredPkce();
   const effectiveMode =
     mode ||
-    (returnedState && storedPkce?.state === returnedState ? storedPkce.mode : null);
+    (returnedState && storedPkce?.state === returnedState
+      ? storedPkce.mode
+      : null);
   isLinking =
     effectiveMode === "link" ||
     (authStore.isAuthenticated && effectiveMode !== "login");
@@ -241,9 +246,7 @@ async function processAuth() {
     try {
       if (storedPkce && storedPkce.provider === providerParam) {
         if (!returnedState || storedPkce.state !== returnedState) {
-          throw new Error(
-            m.auth_ui_oauth_state_mismatch(),
-          );
+          throw new Error(m.auth_ui_oauth_state_mismatch());
         }
       }
       const redirectUri =

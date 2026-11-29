@@ -20,6 +20,7 @@ mod m20261125_000005_finance_ledger_indexes;
 mod m20261127_000001_refresh_redesigned_stock_templates;
 mod m20261127_000002_remove_monthly_exam_periods;
 mod m20261128_000001_session_security_policies;
+mod m20261129_000001_result_snapshots;
 
 pub struct Migrator;
 
@@ -46,6 +47,7 @@ impl MigratorTrait for Migrator {
             Box::new(m20261127_000001_refresh_redesigned_stock_templates::Migration),
             Box::new(m20261127_000002_remove_monthly_exam_periods::Migration),
             Box::new(m20261128_000001_session_security_policies::Migration),
+            Box::new(m20261129_000001_result_snapshots::Migration),
         ]
     }
 }
