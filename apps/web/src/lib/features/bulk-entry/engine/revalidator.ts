@@ -106,7 +106,16 @@ export function revalidateCellChange<T = Record<string, unknown>>(
     "section_subject_id",
     "component_code",
   ];
-  if (profile.id === "grades" && gradeContextColumns.includes(columnId)) {
+  const teacherSubjectContextColumns = [
+    "class_code",
+    "academic_period_code",
+    "subject_code",
+  ];
+  if (
+    (profile.id === "grades" && gradeContextColumns.includes(columnId)) ||
+    (profile.id === "teacher-subjects" &&
+      teacherSubjectContextColumns.includes(columnId))
+  ) {
     const summary = validateAllRows(rows, profile, refData);
     return {
       updatedRows: rows,

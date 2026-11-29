@@ -167,13 +167,10 @@ async function main() {
   const literalPattern = /(['"`])[^'"`\n]*[\u0600-\u06ff][^'"`\n]*\1/g;
 
   for (const { file, text } of sourceText) {
+    const normalizedFile = file.replaceAll("\\", "/");
     if (
-      file.endsWith(
-        `${"src"}${"\\"}lib${"\\"}shell${"\\"}search-modal.svelte`,
-      ) ||
-      file.endsWith(
-        `${"src"}${"\\"}lib${"\\"}shared${"\\"}utils${"\\"}person-name.ts`,
-      ) ||
+      normalizedFile.endsWith("src/lib/shell/search-modal.svelte") ||
+      normalizedFile.endsWith("src/lib/shared/utils/person-name.ts") ||
       file.includes(".test.") ||
       file.includes(".spec.")
     ) {
@@ -181,8 +178,8 @@ async function main() {
     }
 
     const lines = text.split(/\r?\n/);
-    const remoteMetadataStart = file.endsWith(
-      `${"src"}${"\\"}lib${"\\"}api${"\\"}remote-client.ts`,
+    const remoteMetadataStart = normalizedFile.endsWith(
+      "src/lib/api/remote-client.ts",
     )
       ? text.indexOf("async bootstrapDetectEnvironment")
       : -1;
@@ -190,8 +187,8 @@ async function main() {
       remoteMetadataStart >= 0
         ? text.indexOf("async bootstrapGenerateSlug", remoteMetadataStart)
         : -1;
-    const guardianRelationshipStart = file.endsWith(
-      `${"src"}${"\\"}lib${"\\"}features${"\\"}students${"\\"}components${"\\"}guardian-form.svelte`,
+    const guardianRelationshipStart = normalizedFile.endsWith(
+      "src/lib/features/students/components/guardian-form.svelte",
     )
       ? text.indexOf("const relationshipAr =")
       : -1;
@@ -207,8 +204,8 @@ async function main() {
       if (line.trim().startsWith("//") || line.trim().startsWith("<!--"))
         continue;
       if (
-        file.endsWith(
-          `${"src"}${"\\"}routes${"\\"}(app)${"\\"}[orgId]${"\\"}onboarding${"\\"}+page.svelte`,
+        normalizedFile.endsWith(
+          "src/routes/(app)/[orgId]/onboarding/+page.svelte",
         ) &&
         /\bacademic_year_name_ar\s*:/.test(line)
       ) {
@@ -220,30 +217,26 @@ async function main() {
         continue;
       }
       if (
-        (file.endsWith(
-          `${"src"}${"\\"}lib${"\\"}features${"\\"}templates${"\\"}panels${"\\"}properties-inspector.svelte`,
+        (normalizedFile.endsWith(
+          "src/lib/features/templates/panels/properties-inspector.svelte",
         ) &&
           /\bheaderAr\s*:/.test(line)) ||
-        (file.endsWith(
-          `${"src"}${"\\"}lib${"\\"}features${"\\"}students${"\\"}student-details.svelte`,
+        (normalizedFile.endsWith(
+          "src/lib/features/students/student-details.svelte",
         ) &&
           /\bst\.includes\("[\u0600-\u06ff]+"\)/.test(line)) ||
-        (file.endsWith(
-          `${"src"}${"\\"}lib${"\\"}features${"\\"}students${"\\"}form-state.svelte.ts`,
+        (normalizedFile.endsWith(
+          "src/lib/features/students/form-state.svelte.ts",
         ) &&
           /["']؛\s*["']/.test(line))
       ) {
         continue;
       }
-      if (
-        file.includes(
-          `${"src"}${"\\"}lib${"\\"}features${"\\"}bulk-entry${"\\"}profiles${"\\"}`,
-        )
-      ) {
+      if (normalizedFile.includes("src/lib/features/bulk-entry/profiles/")) {
         continue;
       }
       if (
-        file.endsWith(`${"src"}${"\\"}lib${"\\"}api${"\\"}remote-client.ts`) &&
+        normalizedFile.endsWith("src/lib/api/remote-client.ts") &&
         ((remoteMetadataStart >= 0 &&
           currentOffset >= remoteMetadataStart &&
           (remoteMetadataEnd < 0 || currentOffset < remoteMetadataEnd)) ||
@@ -252,9 +245,7 @@ async function main() {
         continue;
       }
       if (
-        file.endsWith(
-          `${"src"}${"\\"}lib${"\\"}shared${"\\"}utils${"\\"}search.ts`,
-        ) ||
+        normalizedFile.endsWith("src/lib/shared/utils/search.ts") ||
         (guardianRelationshipStart >= 0 &&
           currentOffset >= guardianRelationshipStart &&
           (guardianRelationshipEnd < 0 ||
@@ -262,17 +253,17 @@ async function main() {
         /\b(?:[A-Za-z]*nameAr|[A-Za-z_]*name_ar|relationshipAr|relationship_ar|country_name_ar|currency_symbol_ar|currency_name_ar|suggested_academic_year_ar|suggested_academic_calendar_ar|detected_language)\s*(?:=|:|\|\|)/i.test(
           line,
         ) ||
-        (file.endsWith(
-          `${"src"}${"\\"}lib${"\\"}features${"\\"}students${"\\"}registration-effects.ts`,
+        (normalizedFile.endsWith(
+          "src/lib/features/students/registration-effects.ts",
         ) &&
           /account\.name_ar\?\.trim\(\)/.test(line)) ||
         /\b(?:rawStatus|rawGender|status|sex)\b.*[\u0600-\u06ff]/.test(line) ||
         /\.replace\(\s*["'][^"']*[\u0600-\u06ff][^"']*["']/.test(line) ||
-        ((file.endsWith(
-          `${"src"}${"\\"}lib${"\\"}features${"\\"}students${"\\"}form-state.svelte.ts`,
+        ((normalizedFile.endsWith(
+          "src/lib/features/students/form-state.svelte.ts",
         ) ||
-          file.endsWith(
-            `${"src"}${"\\"}lib${"\\"}features${"\\"}students${"\\"}student-details.svelte`,
+          normalizedFile.endsWith(
+            "src/lib/features/students/student-details.svelte",
           )) &&
           /\b(?:firstName|lastName)\b.*[\u0600-\u06ff]/.test(line))
       ) {
@@ -316,7 +307,8 @@ async function main() {
   }
 
   function relativePath(file: string) {
-    return file.replace(`${root}${"\\"}`, "").replaceAll("\\", "/");
+    const normalizedRoot = `${root.replaceAll("\\", "/").replace(/\/+$/, "")}/`;
+    return file.replaceAll("\\", "/").replace(normalizedRoot, "");
   }
 
   function printList(title: string, values: string[]) {

@@ -389,7 +389,10 @@ function persistGradeDraft() {
 
 $effect(() => {
   if (isMatrixLoading) return;
-  const key = `${selectedPeriodId}|${SectionSubjectId}|${matrixData.students.length}|${assessmentKeys.join(",")}`;
+  const studentOrderKey = matrixData.students
+    .map((s) => s.student_id)
+    .join(",");
+  const key = `${selectedPeriodId}|${SectionSubjectId}|${studentOrderKey}|${assessmentKeys.join(",")}`;
   if (key !== lastMatrixKey && !isDirty) {
     const base = transformMatrixToSource(
       matrixData,
@@ -517,7 +520,7 @@ async function handleSaveAll() {
     const items: Array<
       Parameters<typeof api.batchRecordGrades>[0]["items"][number]
     > = [];
-    let clearedCount = 0;
+    const deleteIds: string[] = [];
 
     for (let i = 0; i < gridSource.length; i++) {
       const row = gridSource[i] as any;
@@ -531,8 +534,9 @@ async function handleSaveAll() {
         );
         if (sameCell(current, original)) continue;
         if (!current) {
-          if (original) clearedCount++;
-          continue; // delete/clear not supported by batch upsert
+          const savedGrade = findOriginalGrade(String(row.student_id), key);
+          if (savedGrade?.id) deleteIds.push(String(savedGrade.id));
+          continue;
         }
 
         const meta = row[`__meta_exam_${key}`] as
@@ -567,22 +571,17 @@ async function handleSaveAll() {
       }
     }
 
-    if (items.length === 0) {
-      if (clearedCount > 0) {
-        toast.info(m.common_grades_clear_saved_not_supported());
-      } else {
-        toast.info(m.common_no_changes_to_save());
-        isDirty = false;
-      }
+    if (items.length === 0 && deleteIds.length === 0) {
+      toast.info(m.common_no_changes_to_save());
+      isDirty = false;
       return;
     }
 
-    await api.batchRecordGrades({ items });
-    if (clearedCount > 0) {
-      toast.success(m.common_grades_save_partial_cleared_ignored());
-    } else {
-      toast.success(m.common_grades_save_success());
-    }
+    await Promise.all([
+      items.length > 0 ? api.batchRecordGrades({ items }) : Promise.resolve(),
+      ...deleteIds.map((id) => api.deleteGrade(id)),
+    ]);
+    toast.success(m.common_grades_save_success());
     clearDraft(gradeDraftKey());
     isDirty = false;
     gradesQuery.refetch();

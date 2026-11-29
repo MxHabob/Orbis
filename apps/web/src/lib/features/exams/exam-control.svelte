@@ -115,28 +115,31 @@ const selectedComponents = $derived(
     })),
   ),
 );
-const pending = $derived.by(() => {
-  const items: RecordGradeItemRequest[] = [];
-  if (!periodId) return items;
+const pendingChanges = $derived.by(() => {
+  const upserts: RecordGradeItemRequest[] = [];
+  const deleteIds: string[] = [];
+  if (!periodId) return { upserts, deleteIds };
   for (const row of rows) {
     for (const subject of subjects) {
       for (const component of subject.components) {
+        if (component.historical) continue;
         const value = row[component.field] as SheetScore | undefined;
         const saved = row.savedGrades[component.field];
-        if (
-          value == null ||
-          value === savedScore(saved) ||
-          component.historical
-        )
+        if (value == null) {
+          if (saved?.id) deleteIds.push(saved.id);
           continue;
-        items.push(makeGradeItem(periodId, subject, component, row, value));
+        }
+        if (value === savedScore(saved)) continue;
+        upserts.push(makeGradeItem(periodId, subject, component, row, value));
       }
     }
   }
-  return items;
+  return { upserts, deleteIds };
 });
 const busy = $derived(isSaving || isImporting || isCalculating);
-const isDirty = $derived(pending.length > 0);
+const isDirty = $derived(
+  pendingChanges.upserts.length > 0 || pendingChanges.deleteIds.length > 0,
+);
 $effect(() => guard.setDirty(isDirty));
 
 function validateScore(raw: unknown, row: SheetRow, component: SheetComponent) {
@@ -144,7 +147,6 @@ function validateScore(raw: unknown, row: SheetRow, component: SheetComponent) {
   const value = parseSheetScore(raw, component.max_score);
   if (saved && !saved.component_code && !saved.component_id)
     return m.exams_grade_sheet_historical();
-  if (value === null && saved) return m.exams_grade_sheet_keep_saved();
   if (value === undefined)
     return m.exams_grade_sheet_score_range({ max: component.max_score });
   return { ok: true, value };
@@ -269,10 +271,18 @@ function applyRows(event: GridRowsChangeEvent) {
 }
 
 async function save() {
-  if (!canEdit || busy || pending.length === 0) return;
+  const { upserts, deleteIds } = pendingChanges;
+  if (!canEdit || busy || (upserts.length === 0 && deleteIds.length === 0))
+    return;
   isSaving = true;
   try {
-    const result = await api.batchRecordGrades({ items: pending });
+    const [result] = await Promise.all([
+      upserts.length > 0
+        ? api.batchRecordGrades({ items: upserts })
+        : Promise.resolve({ grades: [], count: 0 }),
+      ...deleteIds.map((id) => api.deleteGrade(id)),
+    ]);
+    const deletedSet = new Set(deleteIds);
     const grades = new Map(
       result.grades.map((grade) => [
         `${grade.student_id}:${grade.section_subject_id}:${grade.component_code}`,
@@ -283,6 +293,11 @@ async function save() {
       const next: SheetRow = { ...row, savedGrades: { ...row.savedGrades } };
       for (const subject of subjects) {
         for (const component of subject.components) {
+          const saved = next.savedGrades[component.field];
+          if (saved?.id && deletedSet.has(saved.id)) {
+            delete next.savedGrades[component.field];
+            next[component.field] = null;
+          }
           const grade = grades.get(
             `${row.student_id}:${subject.id}:${component.code}`,
           );
@@ -293,9 +308,8 @@ async function save() {
       }
       return withSheetTotals(next, subjects, academicContext.gradeScaleItems);
     });
-    toast.success(
-      m.common_control_save_success({ total: String(result.count) }),
-    );
+    const totalSaved = result.count + deleteIds.length;
+    toast.success(m.common_control_save_success({ total: String(totalSaved) }));
   } catch (error) {
     if (!periodOverrides.handleError(orgId, error))
       toast.error(extractErrorMessage(error));

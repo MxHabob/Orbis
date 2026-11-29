@@ -8,8 +8,9 @@ use tokio::net::TcpStream;
 
 use super::{
     authen::AuthenAdapter, camera::verify_connection as verify_camera_connection,
-    mulverse_client::MulverseClient, notification::NotificationAdapter,
-    resolver::IntegrationResolver, solver_adapter::RemoteTimefoldSolver, storage::StorageResolver,
+    identity::IdentityGatewayAdapter, mulverse_client::MulverseClient,
+    notification::NotificationAdapter, resolver::IntegrationResolver,
+    solver_adapter::RemoteTimefoldSolver, storage::StorageResolver,
 };
 
 const CONNECTION_CHECK_TIMEOUT: Duration = Duration::from_secs(10);
@@ -177,116 +178,6 @@ async fn verify_hyperpay_connection(
     Ok(())
 }
 
-async fn verify_google_workspace_connection(
-    settings: &Value,
-    secrets: &HashMap<String, String>,
-) -> Result<(), DomainError> {
-    let domain = required_setting(settings, "domain", "Google Workspace")?;
-    if !matches!(url::Host::parse(domain), Ok(url::Host::Domain(_))) {
-        return Err(DomainError::Validation(
-            "Google Workspace organization domain is invalid".into(),
-        ));
-    }
-    let client_id = settings
-        .get("client_id")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .unwrap_or_default();
-    let client_secret = secrets
-        .get("client_secret")
-        .map(String::as_str)
-        .map(str::trim)
-        .unwrap_or_default();
-    if client_id.is_empty() != client_secret.is_empty() {
-        return Err(DomainError::Validation(
-            "Google Workspace OAuth client ID and secret must be provided together".into(),
-        ));
-    }
-
-    let response = connection_check_client()?
-        .get("https://accounts.google.com/.well-known/openid-configuration")
-        .send()
-        .await
-        .map_err(|_| DomainError::Validation("Google Workspace connection check failed".into()))?;
-    if !response.status().is_success() {
-        return Err(reject_connection_status(
-            "Google Workspace",
-            response.status(),
-        ));
-    }
-    let discovery: Value = response.json().await.map_err(|_| {
-        DomainError::Validation("Google returned an invalid OpenID configuration".into())
-    })?;
-    if discovery.get("issuer").and_then(Value::as_str) != Some("https://accounts.google.com")
-        || discovery
-            .get("authorization_endpoint")
-            .and_then(Value::as_str)
-            .is_none()
-        || discovery
-            .get("token_endpoint")
-            .and_then(Value::as_str)
-            .is_none()
-    {
-        return Err(DomainError::Validation(
-            "Google returned an incomplete OpenID configuration".into(),
-        ));
-    }
-    Ok(())
-}
-
-async fn verify_microsoft_365_connection(
-    settings: &Value,
-    secrets: &HashMap<String, String>,
-) -> Result<(), DomainError> {
-    let tenant_id = required_setting(settings, "tenant_id", "Microsoft 365")?
-        .parse::<uuid::Uuid>()
-        .map_err(|_| {
-            DomainError::Validation("Microsoft 365 tenant ID must be a valid UUID".into())
-        })?
-        .to_string();
-    let client_id = required_setting(settings, "client_id", "Microsoft 365")?;
-    let client_secret = required_secret(secrets, "client_secret", "Microsoft 365")?;
-
-    let mut token_url = url::Url::parse("https://login.microsoftonline.com")
-        .map_err(|_| DomainError::Internal("Could not build Microsoft OAuth URL".into()))?;
-    token_url
-        .path_segments_mut()
-        .map_err(|_| DomainError::Internal("Could not build Microsoft OAuth URL".into()))?
-        .push(&tenant_id)
-        .push("oauth2")
-        .push("v2.0")
-        .push("token");
-
-    let response = connection_check_client()?
-        .post(token_url)
-        .form(&[
-            ("client_id", client_id),
-            ("client_secret", client_secret),
-            ("scope", "https://graph.microsoft.com/.default"),
-            ("grant_type", "client_credentials"),
-        ])
-        .send()
-        .await
-        .map_err(|_| DomainError::Validation("Microsoft 365 connection check failed".into()))?;
-    if !response.status().is_success() {
-        return Err(reject_connection_status("Microsoft 365", response.status()));
-    }
-
-    let token: Value = response.json().await.map_err(|_| {
-        DomainError::Validation("Microsoft returned an invalid OAuth token response".into())
-    })?;
-    if token
-        .get("access_token")
-        .and_then(Value::as_str)
-        .map_or(true, str::is_empty)
-    {
-        return Err(DomainError::Validation(
-            "Microsoft did not return an access token".into(),
-        ));
-    }
-    Ok(())
-}
-
 async fn verify_fingerprint_connection(settings: &Value) -> Result<(), DomainError> {
     let device_ip = required_setting(settings, "device_ip", "Fingerprint")?
         .parse::<IpAddr>()
@@ -385,14 +276,10 @@ pub async fn verify_integration_connection(
             ));
         }
         Ok(())
-    } else if category.eq_ignore_ascii_case("identity")
-        && provider_name.eq_ignore_ascii_case("google-workspace")
-    {
-        verify_google_workspace_connection(settings, secrets).await
-    } else if category.eq_ignore_ascii_case("identity")
-        && provider_name.eq_ignore_ascii_case("microsoft-365")
-    {
-        verify_microsoft_365_connection(settings, secrets).await
+    } else if category.eq_ignore_ascii_case("identity") {
+        IdentityGatewayAdapter::new()
+            .verify_connection(provider_name, settings, secrets)
+            .await
     } else if category.eq_ignore_ascii_case("hardware")
         && provider_name.eq_ignore_ascii_case("fingerprint")
     {
@@ -536,7 +423,8 @@ mod tests {
         let settings = serde_json::json!({ "tenant_id": "not-a-uuid" });
 
         assert!(
-            verify_microsoft_365_connection(&settings, &HashMap::new())
+            IdentityGatewayAdapter::new()
+                .verify_connection("microsoft-365", &settings, &HashMap::new())
                 .await
                 .is_err()
         );

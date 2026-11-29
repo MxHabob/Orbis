@@ -402,6 +402,7 @@ export function createRegisterStudentMutation() {
     mutationFn: (req: RegisterStudentInput) => api.registerStudent(req),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.student.all });
+      queryClient.invalidateQueries({ queryKey: queryKeys.academic.all });
       queryClient.invalidateQueries({ queryKey: queryKeys.org.all });
     },
   }));
@@ -520,6 +521,7 @@ export function createEnrollStudentMutation() {
     mutationFn: (req: EnrollStudentRequest) => api.enrollStudent(req),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.student.all });
+      queryClient.invalidateQueries({ queryKey: queryKeys.academic.all });
       queryClient.invalidateQueries({ queryKey: queryKeys.org.all });
     },
   }));

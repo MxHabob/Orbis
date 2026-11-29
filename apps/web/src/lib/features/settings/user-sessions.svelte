@@ -1,6 +1,6 @@
 <script lang="ts">
 import * as m from "$lib/paraglide/messages";
-import { api, extractErrorMessage, type UserDeviceDto } from "$lib/api";
+import { api, extractErrorMessage, type ActiveSessionDto } from "$lib/api";
 import { authStore, confirmStore } from "$lib/stores";
 import { Badge } from "@orbis/ui/badge";
 import { Button } from "@orbis/ui/button";
@@ -20,20 +20,24 @@ let { orgId, userId }: { orgId: string; userId: string } = $props();
 const queryClient = useQueryClient();
 const isOwnAccount = $derived(Boolean(userId) && authStore.userId === userId);
 
-const devicesQuery = createQuery<UserDeviceDto[]>(() => ({
-  queryKey: ["auth", "devices", orgId, userId],
-  queryFn: () => api.listDevices(),
-  enabled: isOwnAccount,
-  staleTime: 60 * 1000,
+const sessionsQuery = createQuery<ActiveSessionDto[]>(() => ({
+  queryKey: ["auth", "sessions", orgId, userId],
+  queryFn: () =>
+    isOwnAccount ? api.listSessions() : api.listUserSessions(userId),
+  enabled: Boolean(userId),
+  staleTime: 30 * 1000,
 }));
 
-const activeSessions = $derived(devicesQuery.data ?? []);
+const activeSessions = $derived(sessionsQuery.data ?? []);
 
 const revokeMutation = createMutation(() => ({
-  mutationFn: (deviceId: string) => api.revokeDevice(deviceId),
+  mutationFn: (sessionId: string) =>
+    isOwnAccount
+      ? api.revokeSession(sessionId)
+      : api.revokeUserSession(userId, sessionId),
   onSuccess: async () => {
     await queryClient.invalidateQueries({
-      queryKey: ["auth", "devices", orgId, userId],
+      queryKey: ["auth", "sessions", orgId, userId],
     });
     toast.success(m.ui_copy_device_session_revoked_1690099f());
   },
@@ -44,28 +48,50 @@ const revokeMutation = createMutation(() => ({
   },
 }));
 
-async function handleRevoke(deviceId: string, deviceName: string) {
+const revokeAllUserMutation = createMutation(() => ({
+  mutationFn: () => api.revokeUserSessions(userId),
+  onSuccess: async (res) => {
+    toast.success(
+      m.settings_user_revoked_sessions_count({ count: res.revoked_count }),
+    );
+    await queryClient.invalidateQueries({
+      queryKey: ["auth", "sessions", orgId, userId],
+    });
+  },
+  onError: (e: unknown) => {
+    toast.error(extractErrorMessage(e));
+  },
+}));
+
+async function handleRevoke(sessionId: string, label: string) {
   const confirmed = await confirmStore.prompt({
     title: m.ui_copy_revoke_device_session_359e4435(),
     description: l(
-      m.settings_ui_session_terminate_confirm({ device: deviceName }),
-      `Are you sure you want to revoke the session for ${deviceName}?`,
+      m.settings_ui_session_terminate_confirm({ device: label }),
+      `Are you sure you want to revoke the session for ${label}?`,
     ),
     confirmText: m.ui_copy_revoke_session_3a121f98(),
     variant: "destructive",
   });
   if (confirmed) {
-    revokeMutation.mutate(deviceId);
+    revokeMutation.mutate(sessionId);
+  }
+}
+
+async function handleRevokeAll() {
+  const confirmed = await confirmStore.prompt({
+    title: m.settings_user_revoke_all_title(),
+    description: m.settings_user_revoke_all_desc(),
+    confirmText: m.settings_user_revoke_all_confirm(),
+    variant: "destructive",
+  });
+  if (confirmed) {
+    revokeAllUserMutation.mutate();
   }
 }
 </script>
 
-{#if !isOwnAccount}
-  <EmptyState
-    icon={Computer}
-    title={m.settings_user_detail_no_sessions()}
-  />
-{:else if devicesQuery.isLoading}
+{#if sessionsQuery.isLoading}
   <div class="flex flex-col gap-4">
     {#each Array(3) as _, index (index)}
       <div class="flex items-center gap-3 py-3">
@@ -77,13 +103,13 @@ async function handleRevoke(deviceId: string, deviceName: string) {
       </div>
     {/each}
   </div>
-{:else if devicesQuery.isError}
+{:else if sessionsQuery.isError}
   <EmptyState
     icon={Computer}
     title={m.common_search_load_failed()}
-    description={extractErrorMessage(devicesQuery.error)}
+    description={extractErrorMessage(sessionsQuery.error)}
     actionLabel={m.common_retry()}
-    onaction={() => void devicesQuery.refetch()}
+    onaction={() => void sessionsQuery.refetch()}
   />
 {:else if activeSessions.length === 0}
   <EmptyState
@@ -92,12 +118,37 @@ async function handleRevoke(deviceId: string, deviceName: string) {
   />
 {:else}
   <div class="flex flex-col gap-3 text-start">
+    {#if !isOwnAccount && activeSessions.length > 0}
+      <div class="flex items-center justify-between rounded-md border border-border bg-muted/30 px-3.5 py-2.5">
+        <span class="text-xs text-muted-foreground">
+          {m.settings_user_active_sessions_count({ count: activeSessions.length })}
+        </span>
+        <Button
+          variant="destructive"
+          size="sm"
+          class="h-7 px-3 text-xs"
+          disabled={revokeAllUserMutation.isPending}
+          onclick={handleRevokeAll}
+        >
+          {m.settings_user_revoke_all_button()}
+        </Button>
+      </div>
+    {/if}
+
     {#each activeSessions as session (session.id)}
       {@const deviceTitle =
-        session.device_name || session.device_id || "Unknown Device"}
+        session.device_name ||
+        [session.device_browser, session.device_os].filter(Boolean).join(" • ") ||
+        `${session.platform.toUpperCase()} Session`}
+      {@const ipLabel =
+        session.client_ip ||
+        (session.platform === "desktop"
+          ? m.auth_session_local_desktop_ipc()
+          : "localhost")}
       {@const platformInfo =
-        [session.os, session.browser].filter(Boolean).join(" • ") ||
-        session.device_type}
+        [session.platform.toUpperCase(), session.device_os, session.device_browser, ipLabel]
+          .filter(Boolean)
+          .join(" • ")}
       <div
         class="flex items-center justify-between p-3.5 rounded-md border border-border bg-card transition-colors"
       >
@@ -112,6 +163,11 @@ async function handleRevoke(deviceId: string, deviceName: string) {
               <span class="text-xs font-bold text-foreground">
                 {deviceTitle}
               </span>
+              {#if session.is_current}
+                <Badge variant="default" class="text-[9px] font-semibold py-0 px-1.5 h-4.5 rounded">
+                  {m.common_account_sessions_current_device()}
+                </Badge>
+              {/if}
               {#if session.is_trusted}
                 <Badge
                   variant="success"
@@ -125,21 +181,23 @@ async function handleRevoke(deviceId: string, deviceName: string) {
             <span class="text-[11px] text-muted-foreground font-mono">
               {platformInfo} • {session.last_active_at
                 ? formatDate(session.last_active_at, "datetime")
-                : "—"}
+                : "—"} • {m.auth_session_expires_label()}: {formatDate(session.absolute_expires_at, "datetime")}
             </span>
           </div>
         </div>
 
-        <Button
-          variant="ghost"
-          size="sm"
-          class="text-xs text-destructive hover:bg-destructive/10 h-8 px-3 gap-1.5 cursor-pointer"
-          disabled={revokeMutation.isPending}
-          onclick={() => handleRevoke(session.id, deviceTitle)}
-        >
-          <Trash size={13} />
-          <span>{m.common_account_sessions_revoke_btn()}</span>
-        </Button>
+        {#if !session.is_current}
+          <Button
+            variant="ghost"
+            size="sm"
+            class="text-xs text-destructive hover:bg-destructive/10 h-8 px-3 gap-1.5 cursor-pointer"
+            disabled={revokeMutation.isPending}
+            onclick={() => handleRevoke(session.id, deviceTitle)}
+          >
+            <Trash size={13} />
+            <span>{m.common_account_sessions_revoke_btn()}</span>
+          </Button>
+        {/if}
       </div>
     {/each}
   </div>

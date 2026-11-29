@@ -30,13 +30,14 @@ fn student_sort_clause(
             StudentSortDirection::Desc => "DESC",
         };
         let columns = match criterion.field {
-            StudentSortField::StudentNumber => {
-                vec![format!("{student_alias}.student_number")]
-            }
+            StudentSortField::StudentNumber => vec![
+                format!("LENGTH({student_alias}.student_number)"),
+                format!("{student_alias}.student_number"),
+            ],
             StudentSortField::Name => vec![
-                "p.first_name".to_string(),
-                "p.middle_name".to_string(),
-                "p.last_name".to_string(),
+                "LOWER(COALESCE(NULLIF(TRIM(p.first_name_ar), ''), NULLIF(TRIM(p.first_name), ''), ''))".to_string(),
+                "LOWER(COALESCE(NULLIF(TRIM(p.middle_name_ar), ''), NULLIF(TRIM(p.middle_name), ''), ''))".to_string(),
+                "LOWER(COALESCE(NULLIF(TRIM(p.last_name_ar), ''), NULLIF(TRIM(p.last_name), ''), ''))".to_string(),
             ],
             StudentSortField::CreatedAt => vec![format!("{student_alias}.created_at")],
             StudentSortField::AdmittedAt => vec![format!("{student_alias}.admitted_at")],
@@ -54,6 +55,7 @@ fn student_sort_clause(
         .iter()
         .any(|criterion| criterion.field == StudentSortField::StudentNumber)
     {
+        clauses.push(format!("LENGTH({student_alias}.student_number) ASC"));
         clauses.push(format!("{student_alias}.student_number ASC"));
     }
     clauses.push(format!("{student_alias}.id ASC"));
@@ -440,7 +442,7 @@ mod xlsx_tests {
 
         assert_eq!(
             student_sort_clause(&settings, "st"),
-            "p.first_name DESC, p.middle_name DESC, p.last_name DESC, st.created_at ASC, st.student_number ASC, st.id ASC"
+            "LOWER(COALESCE(NULLIF(TRIM(p.first_name_ar), ''), NULLIF(TRIM(p.first_name), ''), '')) DESC, LOWER(COALESCE(NULLIF(TRIM(p.middle_name_ar), ''), NULLIF(TRIM(p.middle_name), ''), '')) DESC, LOWER(COALESCE(NULLIF(TRIM(p.last_name_ar), ''), NULLIF(TRIM(p.last_name), ''), '')) DESC, st.created_at ASC, LENGTH(st.student_number) ASC, st.student_number ASC, st.id ASC"
         );
     }
 
@@ -975,15 +977,881 @@ impl OrgContextResolver for DbOrgContextResolver {
 }
 
 /// Enrich batch print data contexts on the backend from the database:
+fn number_to_arabic_words(n: i64) -> String {
+    if n < 0 {
+        return format!("سالب {}", number_to_arabic_words(-n));
+    }
+    if n == 0 {
+        return "صفر".to_string();
+    }
+
+    const ONES: [&str; 20] = [
+        "",
+        "واحد",
+        "اثنان",
+        "ثلاثة",
+        "أربعة",
+        "خمسة",
+        "ستة",
+        "سبعة",
+        "ثمانية",
+        "تسعة",
+        "عشرة",
+        "أحد عشر",
+        "اثنا عشر",
+        "ثلاثة عشر",
+        "أربعة عشر",
+        "خمسة عشر",
+        "ستة عشر",
+        "سبعة عشر",
+        "ثمانية عشر",
+        "تسعة عشر",
+    ];
+    const TENS: [&str; 10] = [
+        "",
+        "",
+        "عشرون",
+        "ثلاثون",
+        "أربعون",
+        "خمسون",
+        "ستون",
+        "سبعون",
+        "ثمانون",
+        "تسعون",
+    ];
+    const HUNDREDS: [&str; 10] = [
+        "",
+        "مائة",
+        "مائتان",
+        "ثلاثمائة",
+        "أربعمائة",
+        "خمسمائة",
+        "ستمائة",
+        "سبعمائة",
+        "ثمانمائة",
+        "تسعمائة",
+    ];
+
+    fn below_thousand(v: i64) -> String {
+        let mut parts: Vec<String> = Vec::new();
+        let h = (v / 100) as usize;
+        let rem = v % 100;
+        if h > 0 {
+            parts.push(HUNDREDS[h].to_string());
+        }
+        if rem > 0 {
+            if rem < 20 {
+                parts.push(ONES[rem as usize].to_string());
+            } else {
+                let t = (rem / 10) as usize;
+                let o = (rem % 10) as usize;
+                if o > 0 {
+                    parts.push(format!("{} و{}", ONES[o], TENS[t]));
+                } else {
+                    parts.push(TENS[t].to_string());
+                }
+            }
+        }
+        parts.join(" و")
+    }
+
+    let mut groups: Vec<String> = Vec::new();
+    let millions = n / 1_000_000;
+    let thousands = (n % 1_000_000) / 1_000;
+    let rest = n % 1_000;
+
+    if millions > 0 {
+        match millions {
+            1 => groups.push("مليون".to_string()),
+            2 => groups.push("مليونان".to_string()),
+            3..=10 => groups.push(format!("{} ملايين", below_thousand(millions))),
+            _ => groups.push(format!("{} مليون", below_thousand(millions))),
+        }
+    }
+    if thousands > 0 {
+        match thousands {
+            1 => groups.push("ألف".to_string()),
+            2 => groups.push("ألفان".to_string()),
+            3..=10 => groups.push(format!("{} آلاف", below_thousand(thousands))),
+            _ => groups.push(format!("{} ألف", below_thousand(thousands))),
+        }
+    }
+    if rest > 0 {
+        groups.push(below_thousand(rest));
+    }
+
+    groups.join(" و")
+}
+
+fn number_to_english_words(n: i64) -> String {
+    if n < 0 {
+        return format!("minus {}", number_to_english_words(-n));
+    }
+    if n == 0 {
+        return "zero".to_string();
+    }
+
+    const ONES: [&str; 20] = [
+        "",
+        "one",
+        "two",
+        "three",
+        "four",
+        "five",
+        "six",
+        "seven",
+        "eight",
+        "nine",
+        "ten",
+        "eleven",
+        "twelve",
+        "thirteen",
+        "fourteen",
+        "fifteen",
+        "sixteen",
+        "seventeen",
+        "eighteen",
+        "nineteen",
+    ];
+    const TENS: [&str; 10] = [
+        "", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety",
+    ];
+
+    fn below_thousand(v: i64) -> String {
+        let mut parts: Vec<String> = Vec::new();
+        let h = (v / 100) as usize;
+        let rem = v % 100;
+        if h > 0 {
+            parts.push(format!("{} hundred", ONES[h]));
+        }
+        if rem > 0 {
+            if rem < 20 {
+                parts.push(ONES[rem as usize].to_string());
+            } else {
+                let t = (rem / 10) as usize;
+                let o = (rem % 10) as usize;
+                if o > 0 {
+                    parts.push(format!("{}-{}", TENS[t], ONES[o]));
+                } else {
+                    parts.push(TENS[t].to_string());
+                }
+            }
+        }
+        parts.join(" ")
+    }
+
+    let mut groups: Vec<String> = Vec::new();
+    let millions = n / 1_000_000;
+    let thousands = (n % 1_000_000) / 1_000;
+    let rest = n % 1_000;
+
+    if millions > 0 {
+        groups.push(format!("{} million", below_thousand(millions)));
+    }
+    if thousands > 0 {
+        groups.push(format!("{} thousand", below_thousand(thousands)));
+    }
+    if rest > 0 {
+        groups.push(below_thousand(rest));
+    }
+
+    groups.join(" ")
+}
+
+fn arabic_ordinal_rank(rank: u64) -> String {
+    match rank {
+        1 => "الأول".into(),
+        2 => "الثاني".into(),
+        3 => "الثالث".into(),
+        4 => "الرابع".into(),
+        5 => "الخامس".into(),
+        6 => "السادس".into(),
+        7 => "السابع".into(),
+        8 => "الثامن".into(),
+        9 => "التاسع".into(),
+        10 => "العاشر".into(),
+        n => format!("المركز {n}"),
+    }
+}
+
+fn format_total_in_words_ar(score: f64) -> String {
+    let rounded = (score * 100.0).round() as i64;
+    let whole = rounded / 100;
+    let frac = rounded % 100;
+    if frac == 0 {
+        number_to_arabic_words(whole)
+    } else {
+        format!(
+            "{} فاصلة {}",
+            number_to_arabic_words(whole),
+            number_to_arabic_words(frac)
+        )
+    }
+}
+
+fn format_total_in_words_en(score: f64) -> String {
+    let whole = score.round() as i64;
+    number_to_english_words(whole)
+}
+
+fn round_score_f64(
+    value: f64,
+    mode: orbis_domain::entities::academic_policy::RoundingMode,
+    dp: u32,
+) -> f64 {
+    use rust_decimal::prelude::{FromPrimitive, ToPrimitive};
+    let Some(dec) = rust_decimal::Decimal::from_f64(value) else {
+        return value;
+    };
+    let rounded = orbis_app::services::calculation_engine::apply_rounding(dec, mode, dp);
+    rounded.to_f64().unwrap_or(value)
+}
+
+fn json_clean_number(value: f64) -> serde_json::Value {
+    if (value - value.round()).abs() < 1e-9 {
+        serde_json::json!(value.round() as i64)
+    } else {
+        serde_json::json!(value)
+    }
+}
+
+fn round_row_scores(
+    rows: &mut [serde_json::Value],
+    mode: orbis_domain::entities::academic_policy::RoundingMode,
+    dp: u32,
+) {
+    const NON_SCORE_KEYS: &[&str] = &["seq", "creditHours", "credits"];
+    for row in rows {
+        let Some(map) = row.as_object_mut() else {
+            continue;
+        };
+        for (key, val) in map.iter_mut() {
+            if NON_SCORE_KEYS.contains(&key.as_str()) {
+                continue;
+            }
+            if let Some(num) = val.as_f64() {
+                let rounded = if key == "percentage" {
+                    round_score_f64(num, mode, dp.min(2))
+                } else {
+                    round_score_f64(num, mode, dp)
+                };
+                *val = json_clean_number(rounded);
+            }
+        }
+    }
+}
+
+fn enrich_summary_fields(
+    obj: &mut serde_json::Map<String, serde_json::Value>,
+    academic: &orbis_domain::entities::settings::AcademicSettings,
+) {
+    use rust_decimal::prelude::FromPrimitive;
+
+    let report_total = obj
+        .get("report")
+        .and_then(|r| r.get("totalScore").or_else(|| r.get("total_score")))
+        .and_then(|v| v.as_f64());
+    let report_max = obj
+        .get("report")
+        .and_then(|r| {
+            r.get("maxPossibleScore")
+                .or_else(|| r.get("max_possible_score"))
+        })
+        .and_then(|v| v.as_f64());
+    let report_pct = obj
+        .get("report")
+        .and_then(|r| {
+            r.get("overallPercentage")
+                .or_else(|| r.get("overall_percentage"))
+        })
+        .and_then(|v| v.as_f64());
+    let report_status = obj
+        .get("report")
+        .and_then(|r| r.get("status"))
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_string());
+    let student_rank = obj
+        .get("student")
+        .and_then(|s| s.get("rankInClass").or_else(|| s.get("rank_in_class")))
+        .cloned();
+
+    let summary_val = obj
+        .entry("summary")
+        .or_insert_with(|| serde_json::Value::Object(serde_json::Map::new()));
+    let Some(summary) = summary_val.as_object_mut() else {
+        return;
+    };
+
+    let raw_total = report_total.or_else(|| {
+        summary
+            .get("totalScore")
+            .or_else(|| summary.get("total_score"))
+            .and_then(|v| v.as_f64())
+    });
+
+    if let Some(total) = raw_total {
+        let rounded_total = round_score_f64(total, academic.rounding_mode, academic.decimal_places);
+        let clean_total = json_clean_number(rounded_total);
+        summary.insert("totalScore".into(), clean_total.clone());
+        summary.insert("total_score".into(), clean_total);
+        summary
+            .entry("totalInWords")
+            .or_insert_with(|| serde_json::json!(format_total_in_words_ar(rounded_total)));
+        summary
+            .entry("totalInWordsEn")
+            .or_insert_with(|| serde_json::json!(format_total_in_words_en(rounded_total)));
+    }
+
+    if let Some(max) = report_max {
+        let rounded_max = round_score_f64(max, academic.rounding_mode, academic.decimal_places);
+        summary
+            .entry("maxPossibleScore")
+            .or_insert_with(|| json_clean_number(rounded_max));
+    }
+
+    if let Some(pct) = report_pct {
+        let rounded_pct =
+            round_score_f64(pct, academic.rounding_mode, academic.decimal_places.min(1));
+        summary
+            .entry("percentage")
+            .or_insert_with(|| serde_json::json!(format!("{rounded_pct:.1}%")));
+
+        let matched_band = rust_decimal::Decimal::from_f64(pct).and_then(|pct_dec| {
+            academic
+                .grade_bands
+                .iter()
+                .filter(|b| pct_dec >= b.minimum_score)
+                .max_by_key(|b| b.minimum_score)
+        });
+        let (app_ar, app_en) = if let Some(band) = matched_band {
+            (
+                if band.label_ar.trim().is_empty() {
+                    band.label.clone()
+                } else {
+                    band.label_ar.clone()
+                },
+                band.label.clone(),
+            )
+        } else if pct >= 90.0 {
+            ("ممتاز".into(), "Excellent".into())
+        } else if pct >= 80.0 {
+            ("جيد جداً".into(), "Very Good".into())
+        } else if pct >= 70.0 {
+            ("جيد".into(), "Good".into())
+        } else if pct >= 50.0 {
+            ("مقبول".into(), "Pass".into())
+        } else {
+            ("ضعيف".into(), "Weak".into())
+        };
+        summary
+            .entry("appreciation")
+            .or_insert_with(|| serde_json::json!(app_ar));
+        summary
+            .entry("appreciationEn")
+            .or_insert_with(|| serde_json::json!(app_en));
+    }
+
+    let rank_num = student_rank.as_ref().and_then(|v| {
+        v.as_u64()
+            .or_else(|| v.as_str().and_then(|s| s.parse::<u64>().ok()))
+    });
+    let allowed_rank = if academic.ranking_enabled {
+        rank_num.filter(|r| {
+            academic
+                .max_displayed_rank
+                .is_none_or(|max_r| *r <= max_r as u64)
+        })
+    } else {
+        None
+    };
+
+    if let Some(r) = allowed_rank {
+        summary
+            .entry("rank")
+            .or_insert_with(|| serde_json::json!(r));
+        summary
+            .entry("rankInClass")
+            .or_insert_with(|| serde_json::json!(r));
+        summary
+            .entry("rankText")
+            .or_insert_with(|| serde_json::json!(arabic_ordinal_rank(r)));
+    } else {
+        summary
+            .entry("rankInClass")
+            .or_insert_with(|| serde_json::json!("—"));
+        summary
+            .entry("rankText")
+            .or_insert_with(|| serde_json::json!("—"));
+    }
+
+    let raw_status = report_status
+        .or_else(|| {
+            summary
+                .get("status")
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_string())
+        })
+        .unwrap_or_else(|| "passed".to_string());
+    let (res_ar, res_en) = match raw_status.to_lowercase().as_str() {
+        "failed" | "fail" | "راسب" => ("راسب", "FAIL"),
+        "incomplete" | "supplementary" | "مكمل" => ("مكمل", "SUPPLEMENTARY"),
+        _ => ("ناجح", "PASS"),
+    };
+    summary
+        .entry("status")
+        .or_insert_with(|| serde_json::json!(res_ar));
+    summary
+        .entry("resultText")
+        .or_insert_with(|| serde_json::json!(res_ar));
+    summary
+        .entry("resultTextEn")
+        .or_insert_with(|| serde_json::json!(res_en));
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum DynamicTableShape {
+    TermGrades,
+    AnnualGrades,
+    CertificateSubjects,
+    Transcript,
+}
+
+struct DynamicColSpec {
+    id: String,
+    header: String,
+    header_ar: String,
+    field: String,
+    alignment: &'static str,
+    total_type: Option<&'static str>,
+    total_label: Option<&'static str>,
+    fixed_pct: Option<f64>,
+}
+
+fn detect_table_shape(
+    obj: &serde_json::Map<String, serde_json::Value>,
+    sample_row: Option<&serde_json::Map<String, serde_json::Value>>,
+) -> DynamicTableShape {
+    if obj
+        .get("transcriptCourses")
+        .and_then(|v| v.as_array())
+        .is_some()
+        || sample_row.is_some_and(|r| r.contains_key("courseCode") || r.contains_key("courseName"))
+    {
+        return DynamicTableShape::Transcript;
+    }
+    if sample_row.is_some_and(|r| r.contains_key("subject_name") || r.contains_key("t1_coursework"))
+    {
+        return DynamicTableShape::CertificateSubjects;
+    }
+    if sample_row.is_some_and(|r| r.contains_key("term1Score")) {
+        return DynamicTableShape::AnnualGrades;
+    }
+    DynamicTableShape::TermGrades
+}
+
+fn build_dynamic_table_columns(
+    shape: DynamicTableShape,
+    has_credits: bool,
+    inst_type: &str,
+    sample_row: Option<&serde_json::Map<String, serde_json::Value>>,
+    db_schemes: &[crate::models::assessment_scheme::Model],
+) -> serde_json::Value {
+    use orbis_domain::entities::assessment_scheme::{AssessmentComponent, AssessmentComponentKind};
+
+    let preferred_levels: &[&str] = match shape {
+        DynamicTableShape::AnnualGrades | DynamicTableShape::CertificateSubjects => {
+            &["annual", "certificate"]
+        }
+        DynamicTableShape::Transcript | DynamicTableShape::TermGrades => &[
+            "term",
+            "monthly_period",
+            "module_assessment",
+            "coursework",
+            "final",
+        ],
+    };
+
+    let matched_scheme = preferred_levels.iter().find_map(|lvl| {
+        db_schemes
+            .iter()
+            .filter(|s| {
+                s.level.eq_ignore_ascii_case(lvl)
+                    && (s.institution_scope.eq_ignore_ascii_case(inst_type)
+                        || s.institution_scope.eq_ignore_ascii_case("all"))
+            })
+            .max_by_key(|s| {
+                (
+                    s.is_default,
+                    s.institution_scope.eq_ignore_ascii_case(inst_type),
+                )
+            })
+    });
+
+    let mut eval_cols: Vec<(String, String, String, String)> = Vec::new();
+    if let Some(scheme) = matched_scheme {
+        if let Ok(mut comps) =
+            serde_json::from_str::<Vec<AssessmentComponent>>(&scheme.components_json)
+        {
+            comps.sort_by_key(|c| c.sort_order);
+            for comp in comps {
+                let field = if sample_row.is_some_and(|r| r.contains_key(&comp.code)) {
+                    comp.code.clone()
+                } else if shape == DynamicTableShape::CertificateSubjects {
+                    continue;
+                } else if matches!(
+                    comp.component_type,
+                    Some(
+                        AssessmentComponentKind::FinalExam
+                            | AssessmentComponentKind::Practical
+                            | AssessmentComponentKind::Lab
+                    )
+                ) {
+                    "examScore".to_string()
+                } else {
+                    "courseworkScore".to_string()
+                };
+                if !eval_cols.iter().any(|(_, _, _, f)| f == &field) {
+                    let header_ar = comp
+                        .name_ar
+                        .as_deref()
+                        .filter(|s| !s.trim().is_empty())
+                        .unwrap_or(&comp.name)
+                        .to_string();
+                    eval_cols.push((comp.code, comp.name, header_ar, field));
+                }
+            }
+        }
+    }
+
+    if eval_cols.is_empty() {
+        match shape {
+            DynamicTableShape::AnnualGrades => {
+                if sample_row.is_some_and(|r| r.contains_key("term1Coursework")) {
+                    eval_cols.push((
+                        "term1Coursework".into(),
+                        "S1 Resultant".into(),
+                        "المحصلة الأولى".into(),
+                        "term1Coursework".into(),
+                    ));
+                    eval_cols.push((
+                        "term1Exam".into(),
+                        "S1 Exam".into(),
+                        "نصف العام".into(),
+                        "term1Exam".into(),
+                    ));
+                    eval_cols.push((
+                        "term2Coursework".into(),
+                        "S2 Resultant".into(),
+                        "المحصلة الثانية".into(),
+                        "term2Coursework".into(),
+                    ));
+                    eval_cols.push((
+                        "term2Exam".into(),
+                        "S2 Exam".into(),
+                        "نهاية العام".into(),
+                        "term2Exam".into(),
+                    ));
+                } else {
+                    eval_cols.push((
+                        "term1Score".into(),
+                        "Term 1".into(),
+                        "الفصل الأول".into(),
+                        "term1Score".into(),
+                    ));
+                    eval_cols.push((
+                        "term2Score".into(),
+                        "Term 2".into(),
+                        "الفصل الثاني".into(),
+                        "term2Score".into(),
+                    ));
+                }
+            }
+            DynamicTableShape::CertificateSubjects => {
+                eval_cols.push((
+                    "t1_coursework".into(),
+                    "S1 Resultant".into(),
+                    "محصلة ف1".into(),
+                    "t1_coursework".into(),
+                ));
+                eval_cols.push((
+                    "t1_exam".into(),
+                    "S1 Exam".into(),
+                    "اختبار ف1".into(),
+                    "t1_exam".into(),
+                ));
+                eval_cols.push((
+                    "t2_coursework".into(),
+                    "S2 Resultant".into(),
+                    "محصلة ف2".into(),
+                    "t2_coursework".into(),
+                ));
+                eval_cols.push((
+                    "t2_exam".into(),
+                    "S2 Exam".into(),
+                    "اختبار ف2".into(),
+                    "t2_exam".into(),
+                ));
+            }
+            DynamicTableShape::Transcript => {
+                eval_cols.push((
+                    "gradeScore".into(),
+                    "Grade".into(),
+                    "الدرجة".into(),
+                    "gradeScore".into(),
+                ));
+            }
+            DynamicTableShape::TermGrades => {
+                eval_cols.push((
+                    "courseworkScore".into(),
+                    "Continuous Assessment".into(),
+                    "التقييم المستمر".into(),
+                    "courseworkScore".into(),
+                ));
+                eval_cols.push((
+                    "examScore".into(),
+                    "Final Exam".into(),
+                    "الاختبار النهائي".into(),
+                    "examScore".into(),
+                ));
+            }
+        }
+    }
+
+    let mut specs: Vec<DynamicColSpec> = Vec::new();
+    match shape {
+        DynamicTableShape::Transcript => {
+            specs.push(DynamicColSpec {
+                id: "courseCode".into(),
+                header: "Course Code".into(),
+                header_ar: "رمز المقرر".into(),
+                field: "courseCode".into(),
+                alignment: "center",
+                total_type: None,
+                total_label: None,
+                fixed_pct: Some(15.0),
+            });
+            specs.push(DynamicColSpec {
+                id: "courseName".into(),
+                header: "Course Title".into(),
+                header_ar: "اسم المقرر الدراسي".into(),
+                field: "courseName".into(),
+                alignment: "start",
+                total_type: Some("label"),
+                total_label: Some("إجمالي الساعات المعتمدة"),
+                fixed_pct: Some(36.0),
+            });
+            if has_credits || sample_row.is_some_and(|r| r.contains_key("creditHours")) {
+                specs.push(DynamicColSpec {
+                    id: "creditHours".into(),
+                    header: "Credits".into(),
+                    header_ar: "الساعات".into(),
+                    field: "creditHours".into(),
+                    alignment: "center",
+                    total_type: Some("sum"),
+                    total_label: None,
+                    fixed_pct: None,
+                });
+            }
+            for (id, header, header_ar, field) in eval_cols {
+                specs.push(DynamicColSpec {
+                    id,
+                    header,
+                    header_ar,
+                    field,
+                    alignment: "center",
+                    total_type: None,
+                    total_label: None,
+                    fixed_pct: None,
+                });
+            }
+            specs.push(DynamicColSpec {
+                id: "gradeLetter".into(),
+                header: "Letter".into(),
+                header_ar: "الرمز".into(),
+                field: "gradeLetter".into(),
+                alignment: "center",
+                total_type: None,
+                total_label: None,
+                fixed_pct: None,
+            });
+        }
+        DynamicTableShape::CertificateSubjects => {
+            specs.push(DynamicColSpec {
+                id: "seq".into(),
+                header: "No".into(),
+                header_ar: "م".into(),
+                field: "seq".into(),
+                alignment: "center",
+                total_type: None,
+                total_label: None,
+                fixed_pct: Some(5.0),
+            });
+            specs.push(DynamicColSpec {
+                id: "subject_name".into(),
+                header: "Subject".into(),
+                header_ar: "المادة الدراسية".into(),
+                field: "subject_name".into(),
+                alignment: "start",
+                total_type: Some("label"),
+                total_label: Some("المجموع العام / Total"),
+                fixed_pct: Some(25.0),
+            });
+            specs.push(DynamicColSpec {
+                id: "max_score".into(),
+                header: "Max".into(),
+                header_ar: "الكبرى".into(),
+                field: "max_score".into(),
+                alignment: "center",
+                total_type: Some("sum"),
+                total_label: None,
+                fixed_pct: None,
+            });
+            specs.push(DynamicColSpec {
+                id: "min_score".into(),
+                header: "Min".into(),
+                header_ar: "الصغرى".into(),
+                field: "min_score".into(),
+                alignment: "center",
+                total_type: Some("sum"),
+                total_label: None,
+                fixed_pct: None,
+            });
+            for (id, header, header_ar, field) in eval_cols {
+                specs.push(DynamicColSpec {
+                    id,
+                    header,
+                    header_ar,
+                    field,
+                    alignment: "center",
+                    total_type: Some("sum"),
+                    total_label: None,
+                    fixed_pct: None,
+                });
+            }
+            specs.push(DynamicColSpec {
+                id: "annual_total".into(),
+                header: "Total".into(),
+                header_ar: "المجموع".into(),
+                field: "annual_total".into(),
+                alignment: "center",
+                total_type: Some("sum"),
+                total_label: None,
+                fixed_pct: None,
+            });
+            specs.push(DynamicColSpec {
+                id: "appreciation".into(),
+                header: "Grade".into(),
+                header_ar: "التقدير".into(),
+                field: "appreciation".into(),
+                alignment: "center",
+                total_type: None,
+                total_label: None,
+                fixed_pct: None,
+            });
+        }
+        DynamicTableShape::TermGrades | DynamicTableShape::AnnualGrades => {
+            specs.push(DynamicColSpec {
+                id: "subjectName".into(),
+                header: "Subject".into(),
+                header_ar: "المادة".into(),
+                field: "subjectName".into(),
+                alignment: "start",
+                total_type: Some("label"),
+                total_label: Some("المجموع الكلي"),
+                fixed_pct: Some(30.0),
+            });
+            if has_credits {
+                specs.push(DynamicColSpec {
+                    id: "creditHours".into(),
+                    header: "Credits".into(),
+                    header_ar: "الساعات".into(),
+                    field: "creditHours".into(),
+                    alignment: "center",
+                    total_type: Some("sum"),
+                    total_label: None,
+                    fixed_pct: None,
+                });
+            }
+            for (id, header, header_ar, field) in eval_cols {
+                specs.push(DynamicColSpec {
+                    id,
+                    header,
+                    header_ar,
+                    field,
+                    alignment: "center",
+                    total_type: Some("sum"),
+                    total_label: None,
+                    fixed_pct: None,
+                });
+            }
+            specs.push(DynamicColSpec {
+                id: "totalScore".into(),
+                header: "Total".into(),
+                header_ar: "المجموع".into(),
+                field: "totalScore".into(),
+                alignment: "center",
+                total_type: Some("sum"),
+                total_label: None,
+                fixed_pct: None,
+            });
+            specs.push(DynamicColSpec {
+                id: "gradeLetter".into(),
+                header: "Grade".into(),
+                header_ar: "التقدير".into(),
+                field: "gradeLetter".into(),
+                alignment: "center",
+                total_type: None,
+                total_label: None,
+                fixed_pct: None,
+            });
+        }
+    }
+
+    let fixed_total: f64 = specs.iter().filter_map(|s| s.fixed_pct).sum();
+    let flex_count = specs
+        .iter()
+        .filter(|s| s.fixed_pct.is_none())
+        .count()
+        .max(1) as f64;
+    let flex_pct = (100.0 - fixed_total).max(10.0) / flex_count;
+
+    let cols_json: Vec<serde_json::Value> = specs
+        .into_iter()
+        .map(|spec| {
+            let pct = spec.fixed_pct.unwrap_or(flex_pct);
+            let mut col = serde_json::json!({
+                "id": spec.id,
+                "header": spec.header,
+                "headerAr": spec.header_ar,
+                "field": spec.field,
+                "width": format!("{pct:.1}%"),
+                "alignment": spec.alignment,
+            });
+            if let Some(tt) = spec.total_type {
+                col["total"] = serde_json::json!(tt);
+                col["totalType"] = serde_json::json!(tt);
+            }
+            if let Some(tl) = spec.total_label {
+                col["totalLabel"] = serde_json::json!(tl);
+            }
+            col
+        })
+        .collect();
+
+    serde_json::Value::Array(cols_json)
+}
+
+/// Enriches all print contexts in a batch before passing them to `docforge-engine`:
 /// - Injects full organization branding (`$org` and `org`).
-/// - Generates `tableColumns` from the organization's active `assessment_schemes` in DB.
+/// - Generates `tableColumns` once per distinct table shape from the organization's active `assessment_schemes` in DB.
 pub async fn enrich_batch_print_contexts_from_db(
     db: &DatabaseConnection,
     contexts: &mut [serde_json::Value],
     org_context: &OrgReportContext,
 ) -> Result<(), String> {
     use crate::models::assessment_scheme;
-    use orbis_domain::entities::assessment_scheme::{AssessmentComponent, AssessmentComponentKind};
+    use crate::repositories::policy_repo::PgPolicyRepo;
+    use orbis_app::ports::repositories::PolicyRepository;
     use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 
     let org_json = docforge_org_context(org_context).map_err(|e| e.to_string())?;
@@ -998,9 +1866,23 @@ pub async fn enrich_batch_print_contexts_from_db(
         c.as_object().is_some_and(|obj| {
             !obj.contains_key("tableColumns")
                 && (obj.get("subjects").and_then(|v| v.as_array()).is_some()
-                    || obj.get("grades").and_then(|v| v.as_array()).is_some())
+                    || obj.get("grades").and_then(|v| v.as_array()).is_some()
+                    || obj
+                        .get("transcriptCourses")
+                        .and_then(|v| v.as_array())
+                        .is_some())
         })
     });
+
+    let academic_settings = if needs_columns {
+        PgPolicyRepo::new(db.clone())
+            .get_settings(org_context.id)
+            .await
+            .map(|s| s.academic)
+            .unwrap_or_default()
+    } else {
+        Default::default()
+    };
 
     let db_schemes = if needs_columns {
         assessment_scheme::Entity::find()
@@ -1011,6 +1893,8 @@ pub async fn enrich_batch_print_contexts_from_db(
     } else {
         Vec::new()
     };
+
+    let mut cached_columns: HashMap<(DynamicTableShape, bool), serde_json::Value> = HashMap::new();
 
     for (index, context) in contexts.iter_mut().enumerate() {
         let obj = context
@@ -1025,175 +1909,38 @@ pub async fn enrich_batch_print_contexts_from_db(
         let Some(rows) = obj
             .get("subjects")
             .or_else(|| obj.get("grades"))
+            .or_else(|| obj.get("transcriptCourses"))
             .and_then(|v| v.as_array())
         else {
             continue;
         };
+
         let sample_row = rows.first().and_then(|r| r.as_object());
-        let is_annual = sample_row.is_some_and(|r| r.contains_key("term1Score"));
-        let has_credits = inst_type == "university"
-            && sample_row.is_some_and(|r| {
-                r.get("creditHours")
-                    .and_then(|v| v.as_f64())
-                    .is_some_and(|c| c > 0.0)
-            });
-
-        let preferred_levels: &[&str] = if is_annual {
-            &["annual", "certificate"]
-        } else if inst_type == "institute" || inst_type == "training_center" {
-            &["module_assessment", "term", "monthly_period"]
-        } else if inst_type == "university" {
-            &["term", "coursework", "final"]
-        } else {
-            &["term", "monthly_period"]
-        };
-
-        let matched_scheme = preferred_levels.iter().find_map(|lvl| {
-            db_schemes
-                .iter()
-                .filter(|s| {
-                    s.level.eq_ignore_ascii_case(lvl)
-                        && (s.institution_scope.eq_ignore_ascii_case(&inst_type)
-                            || s.institution_scope.eq_ignore_ascii_case("all"))
-                })
-                .max_by_key(|s| {
-                    (
-                        s.is_default,
-                        s.institution_scope.eq_ignore_ascii_case(&inst_type),
-                    )
-                })
+        let shape = detect_table_shape(obj, sample_row);
+        let has_credits = sample_row.is_some_and(|r| {
+            r.get("creditHours")
+                .and_then(|v| v.as_f64())
+                .is_some_and(|c| c > 0.0)
         });
 
-        let mut eval_cols: Vec<(String, String, String, Option<&str>)> = Vec::new();
-        if let Some(scheme) = matched_scheme {
-            if let Ok(mut comps) =
-                serde_json::from_str::<Vec<AssessmentComponent>>(&scheme.components_json)
-            {
-                comps.sort_by_key(|c| c.sort_order);
-                for comp in comps {
-                    let field = if sample_row.is_some_and(|r| r.contains_key(&comp.code)) {
-                        comp.code.clone()
-                    } else if matches!(
-                        comp.component_type,
-                        Some(
-                            AssessmentComponentKind::FinalExam
-                                | AssessmentComponentKind::Practical
-                                | AssessmentComponentKind::Lab
-                        )
-                    ) {
-                        "examScore".to_string()
-                    } else {
-                        "courseworkScore".to_string()
-                    };
-                    if !eval_cols.iter().any(|(_, _, f, _)| f == &field) {
-                        eval_cols.push((
-                            comp.code,
-                            comp.name_ar.unwrap_or_else(|| comp.name.clone()),
-                            field,
-                            Some("sum"),
-                        ));
-                    }
-                }
-            }
-        }
-
-        if eval_cols.is_empty() {
-            if is_annual {
-                eval_cols.push((
-                    "term1Score".into(),
-                    "الفصل الأول".into(),
-                    "term1Score".into(),
-                    Some("sum"),
-                ));
-                eval_cols.push((
-                    "term2Score".into(),
-                    "الفصل الثاني".into(),
-                    "term2Score".into(),
-                    Some("sum"),
-                ));
-            } else {
-                eval_cols.push((
-                    "courseworkScore".into(),
-                    "أعمال الفصل".into(),
-                    "courseworkScore".into(),
-                    Some("sum"),
-                ));
-                eval_cols.push((
-                    "examScore".into(),
-                    "الاختبار".into(),
-                    "examScore".into(),
-                    Some("sum"),
-                ));
-            }
-        }
-
-        let mut raw_cols: Vec<(&str, String, String, String, Option<&str>)> = Vec::new();
-        raw_cols.push((
-            "subjectName",
-            "Subject".into(),
-            "المادة".into(),
-            "subjectName".into(),
-            None,
-        ));
-        if has_credits {
-            raw_cols.push((
-                "creditHours",
-                "Credits".into(),
-                "الساعات".into(),
-                "creditHours".into(),
-                Some("sum"),
-            ));
-        }
-        for (id, label, field, total) in &eval_cols {
-            raw_cols.push((
-                id.as_str(),
-                label.clone(),
-                label.clone(),
-                field.clone(),
-                *total,
-            ));
-        }
-        raw_cols.push((
-            "totalScore",
-            "Total".into(),
-            "المجموع".into(),
-            "totalScore".into(),
-            Some("sum"),
-        ));
-        raw_cols.push((
-            "gradeLetter",
-            "Grade".into(),
-            "التقدير".into(),
-            "gradeLetter".into(),
-            None,
-        ));
-
-        let subject_pct = 30.0f64;
-        let other_pct = (100.0 - subject_pct) / (raw_cols.len().saturating_sub(1).max(1) as f64);
-        let cols_json: Vec<serde_json::Value> = raw_cols
-            .into_iter()
-            .enumerate()
-            .map(|(idx, (id, header, header_ar, field, total_type))| {
-                let width = if idx == 0 {
-                    format!("{subject_pct:.0}%")
-                } else {
-                    format!("{other_pct:.1}%")
-                };
-                let mut col = serde_json::json!({
-                    "id": id,
-                    "header": header,
-                    "headerAr": header_ar,
-                    "field": field,
-                    "width": width,
-                    "alignment": if idx == 0 { "start" } else { "center" },
-                });
-                if let Some(tt) = total_type {
-                    col["totalType"] = serde_json::json!(tt);
-                }
-                col
+        let cols = cached_columns
+            .entry((shape, has_credits))
+            .or_insert_with(|| {
+                build_dynamic_table_columns(shape, has_credits, &inst_type, sample_row, &db_schemes)
             })
-            .collect();
-        obj.insert("tableColumns".into(), serde_json::Value::Array(cols_json));
+            .clone();
+
+        for key in ["subjects", "grades", "transcriptCourses"] {
+            if let Some(serde_json::Value::Array(arr)) = obj.get_mut(key) {
+                round_row_scores(
+                    arr,
+                    academic_settings.rounding_mode,
+                    academic_settings.decimal_places,
+                );
+            }
+        }
+        enrich_summary_fields(obj, &academic_settings);
+        obj.insert("tableColumns".into(), cols);
     }
 
     Ok(())
@@ -1696,7 +2443,9 @@ impl ReportDataProvider for TermResultDataProvider {
             values.push(cid.into());
         }
 
-        sql.push_str(&format!(" ORDER BY c.name, {student_order}, s.name"));
+        sql.push_str(&format!(
+            " ORDER BY c.name, {student_order}, COALESCE(s.sort_order, 2147483647) ASC, s.name ASC, s.code ASC"
+        ));
 
         let rows = self
             .db
@@ -2171,7 +2920,9 @@ impl ReportDataProvider for AnnualResultDataProvider {
             values.push(cid.into());
         }
 
-        sql.push_str(&format!(" ORDER BY c.name, {student_order}, s.name"));
+        sql.push_str(&format!(
+            " ORDER BY c.name, {student_order}, COALESCE(s.sort_order, 2147483647) ASC, s.name ASC, s.code ASC"
+        ));
 
         let rows = self
             .db
@@ -2385,7 +3136,9 @@ impl ReportDataProvider for AcademicCertificateDataProvider {
             values.push(pid.into());
         }
 
-        sql.push_str(&format!(" ORDER BY c.name, {student_order}, s.name"));
+        sql.push_str(&format!(
+            " ORDER BY c.name, {student_order}, COALESCE(s.sort_order, 2147483647) ASC, s.name ASC, s.code ASC"
+        ));
 
         let rows = self
             .db

@@ -4,6 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "cargo run --package orbis-server --bin orbis-server",
-    "build": "cargo build --package orbis-server --bin orbis-server --release"
+    "build": "cargo build --package orbis-server --bin orbis-server --release",
+    "format": "cargo fmt --all"
   }
 }

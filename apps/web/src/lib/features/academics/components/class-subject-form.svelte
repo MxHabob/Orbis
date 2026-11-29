@@ -2,12 +2,13 @@
   @component SectionSubjectForm
   Form for assigning a subject to a teacher for a specific class and academic period.
   Used in both create and edit modes via a Sheet panel.
-  Utilizes self-fetching Searchable Select components for periods, classes, subjects, and teachers.
+  Supports optional primary/assistant/substitute teachers, unassigning, and deleting unused links.
 -->
 <script lang="ts">
 import * as m from "$lib/paraglide/messages";
 import { untrack } from "svelte";
 import { Button } from "@orbis/ui/button";
+import { Checkbox } from "@orbis/ui/checkbox";
 import { Input } from "@orbis/ui/input";
 import { SheetHeader, SheetTitle } from "@orbis/ui/sheet";
 import {
@@ -16,7 +17,7 @@ import {
   SelectContent,
   SelectItem,
 } from "@orbis/ui/select";
-import { api } from "$lib/api";
+import { api, extractErrorMessage } from "$lib/api";
 import type {
   SectionSubjectDto,
   AssessmentSchemeDto,
@@ -24,6 +25,8 @@ import type {
   UpdateSectionSubjectRequest,
 } from "$lib/api";
 import { toast } from "@orbis/ui";
+import { Trash } from "@orbis/icons";
+import { confirmStore } from "$lib/stores/confirm.svelte";
 
 import ClassSelect from "$lib/features/academics/components/class-select.svelte";
 import SubjectSelect from "$lib/features/academics/components/subject-select.svelte";
@@ -64,6 +67,16 @@ let subjectId = $state(
 let teacherId = $state(
   untrack(() => (editData ? String(editData.instructor_id ?? "") : "")),
 );
+let assistantTeacherId = $state(
+  untrack(() =>
+    editData ? String(editData.assistant_instructor_id ?? "") : "",
+  ),
+);
+let substituteTeacherId = $state(
+  untrack(() =>
+    editData ? String(editData.substitute_instructor_id ?? "") : "",
+  ),
+);
 let weeklyHours = $state(
   untrack(() => (editData ? Number(editData.weekly_hours ?? 4) : 4)),
 );
@@ -73,6 +86,8 @@ let periodId = $state(
   ),
 );
 let schemeId = $state(untrack(() => String(editData?.scheme_id ?? "")));
+let isActive = $state(untrack(() => editData?.is_active ?? true));
+let isDeleting = $state(false);
 
 // Assessment Schemes Query
 const schemesQuery = createAssessmentSchemesQuery(() => orgId);
@@ -88,7 +103,29 @@ const form = new FormController({
   },
   schema: classSubjectFormInputSchema,
 });
-const isSaving = $derived(form.isSubmitting);
+const isSaving = $derived(form.isSubmitting || isDeleting);
+
+async function handleDelete() {
+  if (!editData?.id || isSaving) return;
+  const confirmed = await confirmStore.prompt({
+    title: m.academics_studio_delete_assignment(),
+    description: m.academics_studio_delete_confirm(),
+    confirmText: m.common_action_delete(),
+    variant: "destructive",
+  });
+  if (!confirmed) return;
+
+  isDeleting = true;
+  try {
+    await api.deleteSectionSubject(editData.id);
+    toast.success(m.academics_studio_bulk_deleted({ count: 1 }));
+    onSuccess?.();
+  } catch (error) {
+    toast.error(extractErrorMessage(error));
+  } finally {
+    isDeleting = false;
+  }
+}
 
 async function handleSubmit() {
   form.values = {
@@ -101,9 +138,12 @@ async function handleSubmit() {
   const submitted = await form.submit(async (values) => {
     if (isEditMode && editData?.id) {
       const request: UpdateSectionSubjectRequest = {
-        instructor_id: values.teacher_id,
-        scheme_id: schemeId || undefined,
+        instructor_id: values.teacher_id || null,
+        assistant_instructor_id: assistantTeacherId || null,
+        substitute_instructor_id: substituteTeacherId || null,
+        scheme_id: schemeId || null,
         weekly_hours: values.weekly_hours,
+        is_active: isActive,
       };
       await api.updateSectionSubject(editData.id, request);
       toast.success(m.common_cs_update_success());
@@ -112,7 +152,9 @@ async function handleSubmit() {
         section_id: values.class_id,
         subject_id: values.subject_id,
         period_id: values.period_id,
-        instructor_id: values.teacher_id,
+        instructor_id: values.teacher_id || null,
+        assistant_instructor_id: assistantTeacherId || null,
+        substitute_instructor_id: substituteTeacherId || null,
         scheme_id: schemeId || undefined,
         weekly_hours: values.weekly_hours,
       };
@@ -142,20 +184,21 @@ async function handleSubmit() {
         <PeriodSelect
           {orgId}
           bind:value={periodId}
-          disabled={!!fixedPeriodId}
+          disabled={!!fixedPeriodId || isEditMode}
           placeholder={m.academics_studio_select_period()}
           class="h-9 text-sm"
         />
         {/snippet}
       </FormField>
 
-      {#if !fixedClassId}
+      {#if !fixedClassId || isEditMode}
         <!-- Class -->
         <FormField label={m.common_word_semester()} error={form.errors.class_id?.[0]} required>
           {#snippet children()}
           <ClassSelect
             {orgId}
             bind:value={classId}
+            disabled={!!fixedClassId || isEditMode}
             placeholder={m.common_cs_form_select_class()}
             class="h-9 text-sm"
           />
@@ -169,6 +212,7 @@ async function handleSubmit() {
         <SubjectSelect
           {orgId}
           bind:value={subjectId}
+          disabled={isEditMode}
           placeholder={m.common_cs_form_select_subject()}
           class="h-9 text-sm"
         />
@@ -176,26 +220,69 @@ async function handleSubmit() {
       </FormField>
 
       <!-- Primary Teacher -->
-      <FormField label={m.common_cs_col_teacher()} error={form.errors.teacher_id?.[0]} required>
+      <FormField label={m.common_cs_col_teacher()} error={form.errors.teacher_id?.[0]}>
         {#snippet children()}
         <TeacherSelect
           {orgId}
-          bind:value={teacherId}
-          placeholder={m.common_cs_form_select_teacher()}
+          value={teacherId || null}
+          allowClear
+          quickClear
+          clearLabel={m.academics_studio_unassigned()}
+          clearTitle={m.academics_studio_unassign_teacher()}
+          placeholder={m.academics_studio_unassigned()}
           class="h-9 text-sm"
+          onchange={(val) => (teacherId = val ?? "")}
         />
         {/snippet}
       </FormField>
+
+      <!-- Assistant & Substitute Teachers -->
+      <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <FormField label={m.academics_studio_assistant_teacher()}>
+          {#snippet children()}
+          <TeacherSelect
+            {orgId}
+            value={assistantTeacherId || null}
+            allowClear
+            quickClear
+            clearLabel={m.academics_studio_unassigned()}
+            clearTitle={m.academics_studio_unassign_teacher()}
+            placeholder={m.academics_studio_unassigned()}
+            class="h-9 text-xs"
+            onchange={(val) => (assistantTeacherId = val ?? "")}
+          />
+          {/snippet}
+        </FormField>
+
+        <FormField label={m.academics_studio_substitute_teacher()}>
+          {#snippet children()}
+          <TeacherSelect
+            {orgId}
+            value={substituteTeacherId || null}
+            allowClear
+            quickClear
+            clearLabel={m.academics_studio_unassigned()}
+            clearTitle={m.academics_studio_unassign_teacher()}
+            placeholder={m.academics_studio_unassigned()}
+            class="h-9 text-xs"
+            onchange={(val) => (substituteTeacherId = val ?? "")}
+          />
+          {/snippet}
+        </FormField>
+      </div>
 
       <!-- Weekly Hours -->
       <FormField label={m.common_cs_col_hours()} error={form.errors.weekly_hours?.[0]} required>
         {#snippet children()}
         <Input
           type="number"
-          min="1"
-          max="30"
+          min="0"
+          max="60"
           value={weeklyHours}
-          oninput={(e) => (weeklyHours = parseInt((e.target as HTMLInputElement).value) || 4)}
+          oninput={(e) => {
+            const parsed = Number.parseInt((e.target as HTMLInputElement).value, 10);
+            weeklyHours = Number.isNaN(parsed) ? 0 : parsed;
+          }}
           class="h-9 text-sm"
         />
         {/snippet}
@@ -227,26 +314,53 @@ async function handleSubmit() {
         </Select>
         {/snippet}
       </FormField>
+
+      {#if isEditMode}
+        <label class="flex cursor-pointer items-center gap-2 rounded-lg border border-border/50 bg-muted/20 px-3 py-2 text-xs font-medium text-foreground">
+          <Checkbox
+            checked={isActive}
+            onCheckedChange={(checked) => (isActive = Boolean(checked))}
+          />
+          <span>{m.academics_studio_activate()}</span>
+        </label>
+      {/if}
     </div>
   </div>
 
   <!-- Actions -->
-  <div class="flex shrink-0 justify-end gap-2 border-t border-border/40 bg-background/50 px-6 py-3">
-    <Button
-      type="button"
-      variant="ghost"
-      class="h-9 text-sm"
-      onclick={onCancel}
-    >
-      {m.common_action_cancel()}
-    </Button>
-    <Button
-      type="submit"
-      variant="lime"
-      class="h-9 text-sm font-semibold"
-      disabled={isSaving || !classId || !subjectId || !teacherId || !periodId}
-    >
-      {isSaving ? m.common_state_saving() : m.common_action_save()}
-    </Button>
+  <div class="flex shrink-0 items-center justify-between gap-2 border-t border-border/40 bg-background/50 px-6 py-3">
+    <div>
+      {#if isEditMode && editData?.id}
+        <Button
+          type="button"
+          variant="ghost"
+          class="h-9 gap-1.5 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive"
+          disabled={isSaving}
+          onclick={handleDelete}
+        >
+          <Trash size={14} />
+          <span>{m.academics_studio_delete_assignment()}</span>
+        </Button>
+      {/if}
+    </div>
+    <div class="flex items-center gap-2">
+      <Button
+        type="button"
+        variant="ghost"
+        class="h-9 text-sm"
+        disabled={isSaving}
+        onclick={onCancel}
+      >
+        {m.common_action_cancel()}
+      </Button>
+      <Button
+        type="submit"
+        variant="lime"
+        class="h-9 text-sm font-semibold"
+        disabled={isSaving || !classId || !subjectId || !periodId}
+      >
+        {isSaving ? m.common_state_saving() : m.common_action_save()}
+      </Button>
+    </div>
   </div>
 </form>

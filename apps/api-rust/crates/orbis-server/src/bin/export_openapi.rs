@@ -12,7 +12,7 @@ fn main() {
     let paths: Vec<String> = if args.len() > 1 {
         vec![args[1].clone()]
     } else {
-        vec!["D:/projects/Orbis/packages/sdk/openapi.json".to_string()]
+        vec!["../../packages/sdk/openapi.json".to_string()]
     };
 
     for path_str in paths {

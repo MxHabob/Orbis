@@ -8,6 +8,7 @@
 
 import { toast } from "@orbis/ui";
 import { api, extractErrorMessage } from "$lib/api";
+import { subscribeTokenUpdated } from "$lib/api/session-recovery";
 import { isDesktopApp } from "$lib/api/runtime";
 import type { NotificationDto } from "$lib/api/types";
 import * as m from "$lib/paraglide/messages";
@@ -22,18 +23,21 @@ class NotificationStore {
   unreadCount = $state(0);
   isLoading = $state(false);
   isLoaded = $state(false);
+  isArchiving = $state(false);
   loadError = $state(false);
   activeFilter = $state<NotificationListFilter>({ is_dismissed: false });
 
   hasUnread = $derived(this.unreadCount > 0);
 
   private unlistenFn: (() => void) | null = null;
+  private unlistenToken: (() => void) | null = null;
   private unlistenNotificationAction: { unregister: () => void } | null = null;
   private sseSource: EventSource | null = null;
+  private lastSseBaseUrl: string | null = null;
   private loadRequestId = 0;
 
   async init(): Promise<void> {
-    if (this.isLoaded) return;
+    if (this.isLoaded || this.isLoading) return;
     await Promise.all([this.loadUnreadCount(), this.loadNotifications()]);
     void this.setupLiveUpdates();
   }
@@ -41,6 +45,10 @@ class NotificationStore {
   async loadNotifications(
     filter: NotificationListFilter = this.activeFilter,
   ): Promise<void> {
+    const sameFilter =
+      this.activeFilter.category === filter.category &&
+      this.activeFilter.is_dismissed === filter.is_dismissed;
+    if (this.isLoading && sameFilter) return;
     this.activeFilter = { ...filter };
     const requestId = ++this.loadRequestId;
     this.isLoading = true;
@@ -120,6 +128,29 @@ class NotificationStore {
   }
 
   async archiveAll(): Promise<void> {
+    if (this.isArchiving) return;
+    this.isArchiving = true;
+
+    try {
+      await api.dismissAllNotifications();
+      this.items = [];
+      this.unreadCount = 0;
+      await Promise.all([this.loadNotifications(), this.loadUnreadCount()]);
+    } catch (error) {
+      // Fallback for older remote servers without /dismiss-all: process in small sequential chunks
+      const status = (error as { status?: number })?.status;
+      if (status === 404 || status === 405) {
+        await this.archiveAllChunkedFallback();
+        return;
+      }
+      console.error("Failed to archive all notifications:", error);
+      toast.error(extractErrorMessage(error));
+    } finally {
+      this.isArchiving = false;
+    }
+  }
+
+  private async archiveAllChunkedFallback(): Promise<void> {
     const notifications: NotificationDto[] = [];
     const pageSize = 50;
     let offset = 0;
@@ -136,19 +167,22 @@ class NotificationStore {
         offset += page.length;
       }
 
-      const results = await Promise.allSettled(
-        notifications.map((item) => api.dismissNotification(item.id)),
-      );
-      const failures = results.filter(
-        (result): result is PromiseRejectedResult =>
-          result.status === "rejected",
-      );
+      const chunkSize = 4;
+      for (let i = 0; i < notifications.length; i += chunkSize) {
+        const chunk = notifications.slice(i, i + chunkSize);
+        const results = await Promise.allSettled(
+          chunk.map((item) => api.dismissNotification(item.id)),
+        );
+        const failure = results.find(
+          (result): result is PromiseRejectedResult =>
+            result.status === "rejected",
+        );
+        if (failure) {
+          throw failure.reason;
+        }
+      }
 
       await Promise.all([this.loadNotifications(), this.loadUnreadCount()]);
-      if (failures.length > 0) {
-        console.error("Failed to archive some notifications:", failures);
-        toast.error(extractErrorMessage(failures[0].reason));
-      }
     } catch (error) {
       console.error("Failed to archive all notifications:", error);
       toast.error(extractErrorMessage(error));
@@ -210,6 +244,13 @@ class NotificationStore {
         baseUrl = connection.api.server_url;
       }
 
+      if (!this.unlistenToken) {
+        this.unlistenToken = subscribeTokenUpdated((newToken) => {
+          if (this.lastSseBaseUrl && newToken) {
+            this.setupSse(this.lastSseBaseUrl, newToken);
+          }
+        });
+      }
       this.setupSse(baseUrl);
     } catch (e: unknown) {
       console.warn(
@@ -219,15 +260,26 @@ class NotificationStore {
     }
   }
 
-  private setupSse(baseUrl: string): void {
+  private setupSse(baseUrl: string, explicitToken?: string): void {
     if (typeof EventSource === "undefined") return;
 
     try {
       const endpoint = baseUrl.replace(/\/+$/, "");
-      if (localStorage.getItem("orbis_connection_scope") !== `api:${endpoint}`)
-        return;
-      const token = localStorage.getItem("orbis_token");
+      this.lastSseBaseUrl = endpoint;
+      const scope =
+        localStorage.getItem("orbis_connection_scope") ||
+        sessionStorage.getItem("orbis_connection_scope");
+      if (scope !== `api:${endpoint}`) return;
+      const token =
+        explicitToken ||
+        localStorage.getItem("orbis_token") ||
+        sessionStorage.getItem("orbis_token");
       if (!token) return;
+
+      if (this.sseSource) {
+        this.sseSource.close();
+        this.sseSource = null;
+      }
 
       const url = `${endpoint}/api/v1/notifications/stream?token=${encodeURIComponent(token)}`;
       const es = new EventSource(url);
@@ -302,6 +354,10 @@ class NotificationStore {
     if (this.unlistenFn) {
       this.unlistenFn();
       this.unlistenFn = null;
+    }
+    if (this.unlistenToken) {
+      this.unlistenToken();
+      this.unlistenToken = null;
     }
     if (this.unlistenNotificationAction) {
       this.unlistenNotificationAction.unregister();

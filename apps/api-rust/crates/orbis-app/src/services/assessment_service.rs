@@ -4,9 +4,9 @@ use crate::ports::iam::PermissionCheckerPort;
 use crate::ports::repositories::{
     AcademicCalendarRepository, AcademicPeriodRepository, AssessmentSchemeRepository,
     AttendanceRepository, BehaviorRecordRepository, EmployeeRepository, EnrollmentRepository,
-    GpaRecordRepository, GradeRepository, OverrideRequestRepository, ScheduledLessonRepository,
-    SectionRepository, SectionSubjectRepository, SettingsRepository, StudentRepository,
-    SubjectRepository,
+    GpaRecordRepository, GradeRepository, OverrideRequestRepository, ResultSnapshotRepository,
+    ScheduledLessonRepository, SectionRepository, SectionSubjectRepository, SettingsRepository,
+    StudentRepository, SubjectRepository,
 };
 use crate::services::calculation_engine::{
     AcademicCalculationEngine, AstNode, CalcEngine, apply_rounding,
@@ -15,8 +15,8 @@ use chrono::{NaiveDate, Utc};
 use orbis_domain::entities::academic_period::{AcademicPeriod, AcademicPeriodState, PeriodKind};
 use orbis_domain::entities::academic_policy::{
     AcademicPolicy, AcademicStatus, ComponentScore, PeriodAssessmentResult, PeriodComponentScores,
-    StudentAnnualReportCard, StudentCertificateReportCard, StudentTermReportCard,
-    SubjectTermResult,
+    ResultLifecycleState, ResultSnapshot, StudentAnnualReportCard, StudentCertificateReportCard,
+    StudentTermReportCard, SubjectTermResult,
 };
 use orbis_domain::entities::assessment_scheme::{
     AssessmentComponent, AssessmentLevel, AssessmentScheme, InstitutionScope,
@@ -27,7 +27,10 @@ use orbis_domain::entities::enrollment::{Enrollment, EnrollmentStatus};
 use orbis_domain::entities::gpa_record::CumulativeGpaRecord;
 use orbis_domain::entities::grade::Grade;
 use orbis_domain::entities::section_subject::SectionSubject;
-use orbis_domain::entities::student::{AcademicStanding, Student};
+use orbis_domain::entities::settings::{
+    StudentSortDirection, StudentSortField, StudentSortSettings,
+};
+use orbis_domain::entities::student::{AcademicStanding, Student, StudentDetail};
 use orbis_domain::errors::{DomainError, PeriodOverrideTarget};
 use orbis_domain::events::DomainEvent;
 use orbis_domain::iam::permission::Permission;
@@ -140,6 +143,101 @@ fn resolve_grade_component(
         ));
     }
     Ok((Some(component.code.clone()), Some(component.max_score)))
+}
+
+fn compare_natural_student_number(a: &str, b: &str) -> std::cmp::Ordering {
+    let a = a.trim();
+    let b = b.trim();
+    a.chars()
+        .count()
+        .cmp(&b.chars().count())
+        .then_with(|| a.cmp(b))
+}
+
+fn localized_name_part<'a>(ar: Option<&'a str>, en: &'a str) -> String {
+    let preferred = ar
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| en.trim());
+    preferred.to_lowercase()
+}
+
+fn compare_student_details(
+    a_id: Uuid,
+    a_fallback_number: Option<&str>,
+    a_detail: Option<&StudentDetail>,
+    b_id: Uuid,
+    b_fallback_number: Option<&str>,
+    b_detail: Option<&StudentDetail>,
+    settings: &StudentSortSettings,
+) -> std::cmp::Ordering {
+    let num_a = a_detail
+        .map(|d| d.student.student_number.as_str())
+        .or(a_fallback_number)
+        .unwrap_or("");
+    let num_b = b_detail
+        .map(|d| d.student.student_number.as_str())
+        .or(b_fallback_number)
+        .unwrap_or("");
+
+    let criteria = settings.criteria();
+    for criterion in &criteria {
+        let cmp =
+            match criterion.field {
+                StudentSortField::StudentNumber => compare_natural_student_number(num_a, num_b),
+                StudentSortField::Name => match (a_detail, b_detail) {
+                    (Some(da), Some(db)) => localized_name_part(
+                        da.person.first_name_ar.as_deref(),
+                        &da.person.first_name,
+                    )
+                    .cmp(&localized_name_part(
+                        db.person.first_name_ar.as_deref(),
+                        &db.person.first_name,
+                    ))
+                    .then_with(|| {
+                        localized_name_part(
+                            da.person.middle_name_ar.as_deref(),
+                            da.person.middle_name.as_deref().unwrap_or(""),
+                        )
+                        .cmp(&localized_name_part(
+                            db.person.middle_name_ar.as_deref(),
+                            db.person.middle_name.as_deref().unwrap_or(""),
+                        ))
+                    })
+                    .then_with(|| {
+                        localized_name_part(da.person.last_name_ar.as_deref(), &da.person.last_name)
+                            .cmp(&localized_name_part(
+                                db.person.last_name_ar.as_deref(),
+                                &db.person.last_name,
+                            ))
+                    }),
+                    _ => std::cmp::Ordering::Equal,
+                },
+                StudentSortField::CreatedAt => a_detail
+                    .map(|d| d.student.created_at)
+                    .cmp(&b_detail.map(|d| d.student.created_at)),
+                StudentSortField::AdmittedAt => a_detail
+                    .map(|d| d.student.admitted_at)
+                    .cmp(&b_detail.map(|d| d.student.admitted_at)),
+                StudentSortField::Status => a_detail
+                    .map(|d| d.student.status.to_string())
+                    .cmp(&b_detail.map(|d| d.student.status.to_string())),
+                StudentSortField::BirthDate => a_detail
+                    .map(|d| d.person.birth_date)
+                    .cmp(&b_detail.map(|d| d.person.birth_date)),
+                StudentSortField::Gender => a_detail
+                    .and_then(|d| d.person.gender.as_deref())
+                    .cmp(&b_detail.and_then(|d| d.person.gender.as_deref())),
+            };
+        if cmp != std::cmp::Ordering::Equal {
+            return match criterion.direction {
+                StudentSortDirection::Asc => cmp,
+                StudentSortDirection::Desc => cmp.reverse(),
+            };
+        }
+    }
+
+    compare_natural_student_number(num_a, num_b).then_with(|| a_id.cmp(&b_id))
 }
 
 fn validate_assessment_components(
@@ -288,6 +386,30 @@ fn teacher_is_assigned_to_lesson(
     .contains(&Some(employee_id))
 }
 
+fn subject_sort_key(
+    subject: Option<&orbis_domain::entities::subject::Subject>,
+) -> (i32, String, String) {
+    match subject {
+        Some(s) => (
+            s.sort_order.unwrap_or(i32::MAX),
+            s.name.to_lowercase(),
+            s.code.to_lowercase(),
+        ),
+        None => (i32::MAX, String::new(), String::new()),
+    }
+}
+
+fn sort_section_subjects_by_catalog(
+    section_subjects: &mut [orbis_domain::entities::section_subject::SectionSubject],
+    subjects_by_id: &HashMap<Uuid, orbis_domain::entities::subject::Subject>,
+) {
+    section_subjects.sort_by(|left, right| {
+        subject_sort_key(subjects_by_id.get(&left.subject_id))
+            .cmp(&subject_sort_key(subjects_by_id.get(&right.subject_id)))
+            .then_with(|| left.created_at.cmp(&right.created_at))
+    });
+}
+
 async fn authorize_grade_access(
     permission_checker: &dyn PermissionCheckerPort,
     ctx: &RequestContext,
@@ -318,6 +440,7 @@ pub struct AssessmentService {
     pub enrollment_repo: Option<Arc<dyn EnrollmentRepository>>,
     pub settings_repo: Option<Arc<dyn SettingsRepository>>,
     pub override_repo: Option<Arc<dyn OverrideRequestRepository>>,
+    pub result_snapshot_repo: Option<Arc<dyn ResultSnapshotRepository>>,
     pub event_bus: Arc<dyn EventBus>,
     pub permission_checker: Arc<dyn PermissionCheckerPort>,
 }
@@ -331,6 +454,16 @@ impl AssessmentService {
             .await
             .map(|s| s.academic.allow_grade_edit_after_close)
             .unwrap_or(false)
+    }
+
+    async fn resolve_student_sort(&self, org_id: Uuid) -> StudentSortSettings {
+        let Some(sr) = &self.settings_repo else {
+            return StudentSortSettings::default();
+        };
+        sr.get_settings(org_id)
+            .await
+            .map(|s| s.student_sort)
+            .unwrap_or_default()
     }
 
     async fn has_active_grade_override(
@@ -373,6 +506,22 @@ impl AssessmentService {
         offering: &SectionSubject,
         allow_after_close: bool,
     ) -> Result<(), DomainError> {
+        if !allow_after_close {
+            if let Some(snapshot_repo) = &self.result_snapshot_repo {
+                if snapshot_repo
+                    .has_locked_snapshot_for_period(org_id, grade_period_id)
+                    .await?
+                    && !self
+                        .has_active_grade_override(org_id, grade_period_id, offering.id)
+                        .await?
+                {
+                    return Err(DomainError::BusinessRule(
+                        "Results for this period are approved or published. Create a revision or request an override before modifying grades."
+                            .into(),
+                    ));
+                }
+            }
+        }
         match validate_grade_period(periods, org_id, grade_period_id, offering) {
             Ok(()) => Ok(()),
             Err(DomainError::PeriodOverrideRequired(targets)) => {
@@ -438,6 +587,7 @@ impl AssessmentService {
             enrollment_repo: None,
             settings_repo: None,
             override_repo: None,
+            result_snapshot_repo: None,
             event_bus,
             permission_checker,
         }
@@ -445,6 +595,14 @@ impl AssessmentService {
 
     pub fn with_override_repo(mut self, override_repo: Arc<dyn OverrideRequestRepository>) -> Self {
         self.override_repo = Some(override_repo);
+        self
+    }
+
+    pub fn with_result_snapshot_repo(
+        mut self,
+        result_snapshot_repo: Arc<dyn ResultSnapshotRepository>,
+    ) -> Self {
+        self.result_snapshot_repo = Some(result_snapshot_repo);
         self
     }
 
@@ -2133,8 +2291,16 @@ impl AssessmentService {
             "Class".to_string()
         };
 
-        // 4. Resolve class subjects
-        let section_subjects = if resolved_section_id != Uuid::nil() {
+        // 4. Resolve class subjects in configured system order
+        let subjects_by_id: HashMap<Uuid, orbis_domain::entities::subject::Subject> = self
+            .subject_repo
+            .find_by_org(org_id)
+            .await?
+            .into_iter()
+            .map(|s| (s.id, s))
+            .collect();
+
+        let mut section_subjects = if resolved_section_id != Uuid::nil() {
             let cs_list = self
                 .section_subject_repo
                 .find_by_section_and_period(resolved_section_id, period_id)
@@ -2149,12 +2315,16 @@ impl AssessmentService {
         } else {
             vec![]
         };
+        sort_section_subjects_by_catalog(&mut section_subjects, &subjects_by_id);
 
         // 5. Calculate subject term results
         let mut subject_results = Vec::with_capacity(section_subjects.len());
 
         for cs in &section_subjects {
-            let subject = self.subject_repo.find_by_id(cs.subject_id).await?;
+            let subject = match subjects_by_id.get(&cs.subject_id) {
+                Some(s) => Some(s.clone()),
+                None => self.subject_repo.find_by_id(cs.subject_id).await?,
+            };
             let (subject_code, subject_name, subject_name_ar, credit_units) = match &subject {
                 Some(s) => (
                     s.code.clone(),
@@ -2465,11 +2635,17 @@ impl AssessmentService {
             .or_else(|| term_2_card.as_ref().map(|c| c.class_name.clone()))
             .unwrap_or_else(|| "Class".into());
 
-        // Match subjects
-        let mut subject_map: std::collections::BTreeMap<
-            Uuid,
-            (Option<SubjectTermResult>, Option<SubjectTermResult>),
-        > = std::collections::BTreeMap::new();
+        // Match subjects while preserving the organization's configured subject order
+        let subjects_by_id: HashMap<Uuid, orbis_domain::entities::subject::Subject> = self
+            .subject_repo
+            .find_by_org(org_id)
+            .await?
+            .into_iter()
+            .map(|s| (s.id, s))
+            .collect();
+
+        let mut subject_map: HashMap<Uuid, (Option<SubjectTermResult>, Option<SubjectTermResult>)> =
+            HashMap::new();
 
         if let Some(t1) = &term_1_card {
             for s in &t1.subjects {
@@ -2501,6 +2677,11 @@ impl AssessmentService {
             )?;
             annual_subjects.push(annual_res);
         }
+        annual_subjects.sort_by(|left, right| {
+            subject_sort_key(subjects_by_id.get(&left.subject_id))
+                .cmp(&subject_sort_key(subjects_by_id.get(&right.subject_id)))
+                .then_with(|| left.subject_name.cmp(&right.subject_name))
+        });
 
         let total_score: Decimal = annual_subjects.iter().map(|s| s.annual_total).sum();
         let max_possible_score = Decimal::from(annual_subjects.len()) * policy.annual_max_score;
@@ -2626,7 +2807,15 @@ impl AssessmentService {
             "Class".to_string()
         };
 
-        let section_subjects = {
+        let subjects_by_id: HashMap<Uuid, orbis_domain::entities::subject::Subject> = self
+            .subject_repo
+            .find_by_org(org_id)
+            .await?
+            .into_iter()
+            .map(|s| (s.id, s))
+            .collect();
+
+        let mut section_subjects = {
             let cs_list = self
                 .section_subject_repo
                 .find_by_section_and_period(section_id, period_id)
@@ -2639,6 +2828,7 @@ impl AssessmentService {
                 cs_list
             }
         };
+        sort_section_subjects_by_catalog(&mut section_subjects, &subjects_by_id);
 
         struct CachedSubjectData {
             subject_id: Uuid,
@@ -2652,7 +2842,10 @@ impl AssessmentService {
 
         let mut cached_subjects = Vec::with_capacity(section_subjects.len());
         for cs in &section_subjects {
-            let subject = self.subject_repo.find_by_id(cs.subject_id).await?;
+            let subject = match subjects_by_id.get(&cs.subject_id) {
+                Some(s) => Some(s.clone()),
+                None => self.subject_repo.find_by_id(cs.subject_id).await?,
+            };
             let (subject_code, subject_name, subject_name_ar, credit_units) = match &subject {
                 Some(s) => (
                     s.code.clone(),
@@ -2695,14 +2888,19 @@ impl AssessmentService {
             });
         }
 
+        let mut student_details: HashMap<Uuid, StudentDetail> = HashMap::new();
         let mut cards = Vec::with_capacity(enrollments.len());
         for en in &enrollments {
             let (student_name, student_number) = if let Some(sr) = &self.student_repo {
                 match sr.find_detail_by_id(en.student_id).await? {
-                    Some(detail) if !detail.student.is_deleted => (
-                        detail.person.full_name(),
-                        Some(detail.student.student_number),
-                    ),
+                    Some(detail) if !detail.student.is_deleted => {
+                        let res = (
+                            detail.person.full_name(),
+                            Some(detail.student.student_number.clone()),
+                        );
+                        student_details.insert(en.student_id, detail);
+                        res
+                    }
                     _ => continue,
                 }
             } else {
@@ -2913,6 +3111,39 @@ impl AssessmentService {
             }
         }
 
+        let student_sort = self.resolve_student_sort(org_id).await;
+        cards.sort_by(|a, b| {
+            compare_student_details(
+                a.student_id,
+                a.student_number.as_deref(),
+                student_details.get(&a.student_id),
+                b.student_id,
+                b.student_number.as_deref(),
+                student_details.get(&b.student_id),
+                &student_sort,
+            )
+        });
+
+        if let Some(snapshot_repo) = &self.result_snapshot_repo {
+            let locked = snapshot_repo
+                .find_latest_for_scope(org_id, Some(period_id), None, "term_report_card")
+                .await?;
+            let locked_by_learner: HashMap<Uuid, StudentTermReportCard> = locked
+                .into_iter()
+                .filter(|s| s.is_approved())
+                .filter_map(|s| {
+                    serde_json::from_value::<StudentTermReportCard>(s.payload)
+                        .ok()
+                        .map(|card| (s.learner_id, card))
+                })
+                .collect();
+            for card in &mut cards {
+                if let Some(frozen) = locked_by_learner.get(&card.student_id) {
+                    *card = frozen.clone();
+                }
+            }
+        }
+
         Ok(cards)
     }
 
@@ -2959,11 +3190,14 @@ impl AssessmentService {
             vec![]
         };
 
+        let mut student_details: HashMap<Uuid, StudentDetail> = HashMap::new();
         let mut cards = Vec::with_capacity(enrollments.len());
         for en in &enrollments {
             if let Some(sr) = &self.student_repo {
                 match sr.find_detail_by_id(en.student_id).await? {
-                    Some(detail) if !detail.student.is_deleted => {}
+                    Some(detail) if !detail.student.is_deleted => {
+                        student_details.insert(en.student_id, detail);
+                    }
                     _ => continue,
                 }
             }
@@ -3004,7 +3238,238 @@ impl AssessmentService {
             }
         }
 
+        let student_sort = self.resolve_student_sort(org_id).await;
+        cards.sort_by(|a, b| {
+            compare_student_details(
+                a.student_id,
+                a.student_number.as_deref(),
+                student_details.get(&a.student_id),
+                b.student_id,
+                b.student_number.as_deref(),
+                student_details.get(&b.student_id),
+                &student_sort,
+            )
+        });
+
+        if let Some(snapshot_repo) = &self.result_snapshot_repo {
+            let locked = snapshot_repo
+                .find_latest_for_scope(org_id, None, Some(calendar_id), "annual_report_card")
+                .await?;
+            let locked_by_learner: HashMap<Uuid, StudentAnnualReportCard> = locked
+                .into_iter()
+                .filter(|s| s.is_approved())
+                .filter_map(|s| {
+                    serde_json::from_value::<StudentAnnualReportCard>(s.payload)
+                        .ok()
+                        .map(|card| (s.learner_id, card))
+                })
+                .collect();
+            for card in &mut cards {
+                if let Some(frozen) = locked_by_learner.get(&card.student_id) {
+                    *card = frozen.clone();
+                }
+            }
+        }
+
         Ok(cards)
+    }
+
+    /// Freeze and approve term report card snapshots for a section & period.
+    pub async fn approve_class_term_snapshots(
+        &self,
+        ctx: &RequestContext,
+        section_id: Uuid,
+        period_id: Uuid,
+    ) -> Result<Vec<ResultSnapshot>, DomainError> {
+        self.permission_checker
+            .check(ctx, Permission::GradeWrite)
+            .await?;
+        let snapshot_repo = self.result_snapshot_repo.as_ref().ok_or_else(|| {
+            DomainError::Internal("ResultSnapshotRepository is not configured".into())
+        })?;
+        let cards = self
+            .calculate_class_term_report_cards(ctx, ctx.tenant_id, section_id, period_id, None)
+            .await?;
+        let now = chrono::Utc::now();
+        let actor_id = ctx.user_id().unwrap_or_default();
+        let result_key = format!("term:{period_id}");
+        let mut out = Vec::with_capacity(cards.len());
+
+        for card in cards {
+            let existing = snapshot_repo
+                .find_latest_for_learner_key(ctx.tenant_id, card.student_id, &result_key)
+                .await?;
+            let revision = existing.as_ref().map_or(1, |s| s.revision + 1);
+            let payload = serde_json::to_value(&card).map_err(|e| {
+                DomainError::Internal(format!("Snapshot serialization failed: {e}"))
+            })?;
+            let mut snap = ResultSnapshot::new(
+                ctx.tenant_id,
+                card.student_id,
+                "term_report_card",
+                result_key.clone(),
+                1,
+                now,
+                payload,
+            )
+            .with_context(None, Some(period_id), None, Some(actor_id), vec![]);
+            snap.revision = revision;
+            snap.state = ResultLifecycleState::Approved;
+            snap.approved_by = Some(actor_id);
+            snap.approved_at = Some(now);
+            if let Some(prev) = existing {
+                snap.parent_snapshot_id = Some(prev.id);
+                snap.supersedes_snapshot_id = Some(prev.id);
+            }
+            out.push(snap);
+        }
+
+        snapshot_repo.save_batch(&out).await?;
+        Ok(out)
+    }
+
+    /// Freeze and approve annual report card snapshots for a section & academic calendar.
+    pub async fn approve_class_annual_snapshots(
+        &self,
+        ctx: &RequestContext,
+        section_id: Uuid,
+        calendar_id: Uuid,
+    ) -> Result<Vec<ResultSnapshot>, DomainError> {
+        self.permission_checker
+            .check(ctx, Permission::GradeWrite)
+            .await?;
+        let snapshot_repo = self.result_snapshot_repo.as_ref().ok_or_else(|| {
+            DomainError::Internal("ResultSnapshotRepository is not configured".into())
+        })?;
+        let cards = self
+            .calculate_class_annual_report_cards(ctx, ctx.tenant_id, section_id, calendar_id, None)
+            .await?;
+        let now = chrono::Utc::now();
+        let actor_id = ctx.user_id().unwrap_or_default();
+        let result_key = format!("annual:{calendar_id}");
+        let mut out = Vec::with_capacity(cards.len());
+
+        for card in cards {
+            let existing = snapshot_repo
+                .find_latest_for_learner_key(ctx.tenant_id, card.student_id, &result_key)
+                .await?;
+            let revision = existing.as_ref().map_or(1, |s| s.revision + 1);
+            let payload = serde_json::to_value(&card).map_err(|e| {
+                DomainError::Internal(format!("Snapshot serialization failed: {e}"))
+            })?;
+            let mut snap = ResultSnapshot::new(
+                ctx.tenant_id,
+                card.student_id,
+                "annual_report_card",
+                result_key.clone(),
+                1,
+                now,
+                payload,
+            )
+            .with_context(None, None, Some(calendar_id), Some(actor_id), vec![]);
+            snap.revision = revision;
+            snap.state = ResultLifecycleState::Approved;
+            snap.approved_by = Some(actor_id);
+            snap.approved_at = Some(now);
+            if let Some(prev) = existing {
+                snap.parent_snapshot_id = Some(prev.id);
+                snap.supersedes_snapshot_id = Some(prev.id);
+            }
+            out.push(snap);
+        }
+
+        snapshot_repo.save_batch(&out).await?;
+        Ok(out)
+    }
+
+    /// Publish approved snapshots in scope.
+    pub async fn publish_scope_snapshots(
+        &self,
+        ctx: &RequestContext,
+        period_id: Option<Uuid>,
+        calendar_id: Option<Uuid>,
+        result_type: &str,
+    ) -> Result<u64, DomainError> {
+        self.permission_checker
+            .check(ctx, Permission::GradeWrite)
+            .await?;
+        let snapshot_repo = self.result_snapshot_repo.as_ref().ok_or_else(|| {
+            DomainError::Internal("ResultSnapshotRepository is not configured".into())
+        })?;
+        let mut snaps = snapshot_repo
+            .find_latest_for_scope(ctx.tenant_id, period_id, calendar_id, result_type)
+            .await?;
+        let mut updated = 0u64;
+        for snap in &mut snaps {
+            if snap.state == ResultLifecycleState::Approved {
+                snap.state = ResultLifecycleState::Published;
+                snapshot_repo.save(snap).await?;
+                updated += 1;
+            }
+        }
+        Ok(updated)
+    }
+
+    /// Archive locked snapshots in scope and create draft revisions with a correction reason.
+    pub async fn revise_scope_snapshots(
+        &self,
+        ctx: &RequestContext,
+        period_id: Option<Uuid>,
+        calendar_id: Option<Uuid>,
+        result_type: &str,
+        reason: String,
+    ) -> Result<u64, DomainError> {
+        self.permission_checker
+            .check(ctx, Permission::GradeWrite)
+            .await?;
+        if reason.trim().is_empty() {
+            return Err(DomainError::Validation(
+                "Correction reason is required to revise approved/published results".into(),
+            ));
+        }
+        let snapshot_repo = self.result_snapshot_repo.as_ref().ok_or_else(|| {
+            DomainError::Internal("ResultSnapshotRepository is not configured".into())
+        })?;
+        let mut snaps = snapshot_repo
+            .find_latest_for_scope(ctx.tenant_id, period_id, calendar_id, result_type)
+            .await?;
+        let mut revised = 0u64;
+        for snap in &mut snaps {
+            if snap.is_approved() {
+                let mut next = snap
+                    .new_revision(
+                        snap.policy_version,
+                        snap.payload.clone(),
+                        Some(reason.as_str()),
+                    )
+                    .map_err(DomainError::Validation)?;
+                next.state = ResultLifecycleState::Draft;
+                snap.state = ResultLifecycleState::Archived;
+                snapshot_repo.save(snap).await?;
+                snapshot_repo.save(&next).await?;
+                revised += 1;
+            }
+        }
+        Ok(revised)
+    }
+
+    /// List latest active snapshots for a period or calendar scope.
+    pub async fn list_scope_snapshots(
+        &self,
+        ctx: &RequestContext,
+        period_id: Option<Uuid>,
+        calendar_id: Option<Uuid>,
+        result_type: &str,
+    ) -> Result<Vec<ResultSnapshot>, DomainError> {
+        self.permission_checker
+            .check(ctx, Permission::GradeRead)
+            .await?;
+        let Some(snapshot_repo) = &self.result_snapshot_repo else {
+            return Ok(Vec::new());
+        };
+        snapshot_repo
+            .find_latest_for_scope(ctx.tenant_id, period_id, calendar_id, result_type)
+            .await
     }
 
     /// Calculate certificate examination report card (Grade 9 basic / Grade 12 Thanawiya).
@@ -3084,20 +3549,32 @@ impl AssessmentService {
             "Academic Year".to_string()
         };
 
-        // 4. Get section subjects
-        let section_subjects = if resolved_section_id != Uuid::nil() {
+        // 4. Get section subjects in configured system order
+        let subjects_by_id: HashMap<Uuid, orbis_domain::entities::subject::Subject> = self
+            .subject_repo
+            .find_by_org(org_id)
+            .await?
+            .into_iter()
+            .map(|s| (s.id, s))
+            .collect();
+
+        let mut section_subjects = if resolved_section_id != Uuid::nil() {
             self.section_subject_repo
                 .find_by_section(resolved_section_id)
                 .await?
         } else {
             vec![]
         };
+        sort_section_subjects_by_catalog(&mut section_subjects, &subjects_by_id);
 
         // 5. Calculate certificate result per subject
         let mut subject_results = Vec::with_capacity(section_subjects.len());
 
         for cs in &section_subjects {
-            let subject = self.subject_repo.find_by_id(cs.subject_id).await?;
+            let subject = match subjects_by_id.get(&cs.subject_id) {
+                Some(s) => Some(s.clone()),
+                None => self.subject_repo.find_by_id(cs.subject_id).await?,
+            };
             let (subject_code, subject_name, subject_name_ar, credit_units) = match &subject {
                 Some(s) => (
                     s.code.clone(),
@@ -3514,5 +3991,69 @@ mod assessment_service_tests {
     fn resolve_grade_max_score_defaults_to_hundred_without_scheme_component() {
         let resolved = super::resolve_grade_max_score(None, None).unwrap();
         assert_eq!(resolved, Decimal::from(100));
+    }
+
+    #[test]
+    fn sort_section_subjects_follows_catalog_sort_order_instead_of_uuids() {
+        let org_id = Uuid::new_v4();
+        let now = Utc::now();
+        let make_subject = |id: Uuid, name: &str, code: &str, sort_order: Option<i32>| {
+            orbis_domain::entities::subject::Subject {
+                id,
+                org_id,
+                unit_id: None,
+                code: code.into(),
+                name: name.into(),
+                name_ar: None,
+                description: None,
+                subject_type: "subject".into(),
+                is_core: true,
+                is_elective: false,
+                credit_units: None,
+                workload_units: None,
+                theory_hours: None,
+                practical_hours: None,
+                is_lab_required: false,
+                max_students_per_section: None,
+                color: None,
+                icon: None,
+                sort_order,
+                is_active: true,
+                created_at: now,
+                updated_at: now,
+            }
+        };
+
+        let s_third = Uuid::parse_str("00000000-0000-0000-0000-000000000001").unwrap();
+        let s_first = Uuid::parse_str("ffffffff-ffff-ffff-ffff-ffffffffffff").unwrap();
+        let s_second = Uuid::parse_str("80000000-0000-0000-0000-000000000002").unwrap();
+
+        let subjects_by_id = HashMap::from([
+            (s_third, make_subject(s_third, "Science", "SCI", Some(3))),
+            (s_first, make_subject(s_first, "Quran", "QUR", Some(1))),
+            (s_second, make_subject(s_second, "Arabic", "ARB", Some(2))),
+        ]);
+
+        let mut offerings = vec![
+            {
+                let mut item = section_subject(Uuid::new_v4());
+                item.subject_id = s_third;
+                item
+            },
+            {
+                let mut item = section_subject(Uuid::new_v4());
+                item.subject_id = s_first;
+                item
+            },
+            {
+                let mut item = section_subject(Uuid::new_v4());
+                item.subject_id = s_second;
+                item
+            },
+        ];
+
+        super::sort_section_subjects_by_catalog(&mut offerings, &subjects_by_id);
+        let ordered_ids: Vec<Uuid> = offerings.into_iter().map(|o| o.subject_id).collect();
+        assert_eq!(ordered_ids, vec![s_first, s_second, s_third]);
     }
 }

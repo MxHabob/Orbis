@@ -24,6 +24,7 @@ import {
 import { l } from "$lib/core/i18n";
 import * as m from "$lib/paraglide/messages";
 import type { OrgUnitDto } from "$lib/api";
+import TeacherSelect from "$lib/features/academics/components/teacher-select.svelte";
 import { getOrgUnitLocationPath } from "$lib/features/academics/room-location";
 
 type ViewMode = "class" | "teacher" | "room" | "subject" | "matrix";
@@ -81,9 +82,6 @@ const selectedPeriod = $derived(
 );
 const selectedClass = $derived(
   classes.find((c) => String(c.id) === selectedClassId),
-);
-const selectedTeacher = $derived(
-  teachers.find((t) => String(t.id) === selectedTeacherId),
 );
 const selectedRoom = $derived(
   rooms.find((r) => String(r.id) === selectedRoomId),
@@ -166,31 +164,16 @@ const viewModes: { id: ViewMode; label: () => string; icon: any }[] = [
           </SelectContent>
         </Select>
       {:else if viewMode === "teacher"}
-        <Select
-          type="single"
-          value={selectedTeacherId}
-          onValueChange={(val) => (selectedTeacherId = val ?? "")}
-        >
-          <SelectTrigger
-            class="h-8 w-44 border-border bg-card text-xs font-medium @sm:w-52"
-          >
-            <div class="flex items-center gap-1.5 truncate">
-              <User size={13} class="shrink-0 text-muted-foreground" />
-              <span class="truncate">
-                {selectedTeacher
-                  ? l(selectedTeacher.name_ar, selectedTeacher.full_name)
-                  : m.academics_studio_select_teacher()}
-              </span>
-            </div>
-          </SelectTrigger>
-          <SelectContent class="max-h-60 text-start">
-            {#each teachers as t (t.id)}
-              <SelectItem value={String(t.id)} class="text-xs">
-                {l(t.name_ar, t.full_name)}
-              </SelectItem>
-            {/each}
-          </SelectContent>
-        </Select>
+        <div class="w-44 @sm:w-52">
+          <TeacherSelect
+            items={teachers}
+            size="sm"
+            value={selectedTeacherId || null}
+            placeholder={m.academics_studio_select_teacher()}
+            class="border-border bg-card font-medium"
+            onchange={(val) => (selectedTeacherId = val ?? "")}
+          />
+        </div>
       {:else if viewMode === "room"}
         <Select
           type="single"

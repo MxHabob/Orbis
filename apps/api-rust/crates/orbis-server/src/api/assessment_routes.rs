@@ -568,6 +568,114 @@ pub async fn preview_academic_result(
     Ok(ApiResponse::ok(dto))
 }
 
+#[derive(Deserialize)]
+pub struct SnapshotScopeQuery {
+    pub period_id: Option<Uuid>,
+    pub calendar_id: Option<Uuid>,
+    pub result_type: Option<String>,
+}
+
+#[derive(Deserialize)]
+pub struct ApproveSnapshotsRequest {
+    pub section_id: Uuid,
+    pub period_id: Option<Uuid>,
+    pub calendar_id: Option<Uuid>,
+}
+
+#[derive(Deserialize)]
+pub struct PublishSnapshotsRequest {
+    pub period_id: Option<Uuid>,
+    pub calendar_id: Option<Uuid>,
+    pub result_type: String,
+}
+
+#[derive(Deserialize)]
+pub struct ReviseSnapshotsRequest {
+    pub period_id: Option<Uuid>,
+    pub calendar_id: Option<Uuid>,
+    pub result_type: String,
+    pub reason: String,
+}
+
+#[derive(Serialize)]
+pub struct SnapshotMutationResponse {
+    pub count: u64,
+}
+
+pub async fn list_result_snapshots(
+    ctx: AuthContext,
+    State(state): State<AppState>,
+    Query(q): Query<SnapshotScopeQuery>,
+) -> Result<Json<ApiResponse<Vec<AcademicResultViewDto>>>, ApiError> {
+    let result_type = q.result_type.as_deref().unwrap_or("term_report_card");
+    let snapshots = state
+        .assessment_service
+        .list_scope_snapshots(&ctx.0, q.period_id, q.calendar_id, result_type)
+        .await?;
+    let views = snapshots
+        .into_iter()
+        .map(|s| academic_result_view_to_dto(s.into()))
+        .collect();
+    Ok(ApiResponse::ok(views))
+}
+
+pub async fn approve_result_snapshots(
+    ctx: AuthContext,
+    State(state): State<AppState>,
+    Json(req): Json<ApproveSnapshotsRequest>,
+) -> Result<Json<ApiResponse<Vec<AcademicResultViewDto>>>, ApiError> {
+    let snapshots = if let Some(period_id) = req.period_id {
+        state
+            .assessment_service
+            .approve_class_term_snapshots(&ctx.0, req.section_id, period_id)
+            .await?
+    } else if let Some(calendar_id) = req.calendar_id {
+        state
+            .assessment_service
+            .approve_class_annual_snapshots(&ctx.0, req.section_id, calendar_id)
+            .await?
+    } else {
+        return Err(ApiError::bad_request(
+            "Either period_id or calendar_id is required to approve snapshots",
+        ));
+    };
+    let views = snapshots
+        .into_iter()
+        .map(|s| academic_result_view_to_dto(s.into()))
+        .collect();
+    Ok(ApiResponse::ok(views))
+}
+
+pub async fn publish_result_snapshots(
+    ctx: AuthContext,
+    State(state): State<AppState>,
+    Json(req): Json<PublishSnapshotsRequest>,
+) -> Result<Json<ApiResponse<SnapshotMutationResponse>>, ApiError> {
+    let count = state
+        .assessment_service
+        .publish_scope_snapshots(&ctx.0, req.period_id, req.calendar_id, &req.result_type)
+        .await?;
+    Ok(ApiResponse::ok(SnapshotMutationResponse { count }))
+}
+
+pub async fn revise_result_snapshots(
+    ctx: AuthContext,
+    State(state): State<AppState>,
+    Json(req): Json<ReviseSnapshotsRequest>,
+) -> Result<Json<ApiResponse<SnapshotMutationResponse>>, ApiError> {
+    let count = state
+        .assessment_service
+        .revise_scope_snapshots(
+            &ctx.0,
+            req.period_id,
+            req.calendar_id,
+            &req.result_type,
+            req.reason,
+        )
+        .await?;
+    Ok(ApiResponse::ok(SnapshotMutationResponse { count }))
+}
+
 pub async fn preview_configured_calculation(
     ctx: AuthContext,
     State(state): State<AppState>,
@@ -1138,6 +1246,22 @@ pub fn routes() -> Router<AppState> {
         .route(
             "/api/v1/academic-results/preview",
             post(preview_academic_result),
+        )
+        .route(
+            "/api/v1/academic-results/snapshots",
+            get(list_result_snapshots),
+        )
+        .route(
+            "/api/v1/academic-results/approve",
+            post(approve_result_snapshots),
+        )
+        .route(
+            "/api/v1/academic-results/publish",
+            post(publish_result_snapshots),
+        )
+        .route(
+            "/api/v1/academic-results/revise",
+            post(revise_result_snapshots),
         )
         .route(
             "/api/v1/academic-calculations/preview",

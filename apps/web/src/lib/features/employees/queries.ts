@@ -78,6 +78,7 @@ export function createEmployeesQuery(
 export function createAllEmployeesQuery(
   orgId: () => string,
   filter?: () => Omit<EmployeeFilterInput, "page" | "page_size"> | undefined,
+  enabled?: () => boolean,
 ) {
   return createQuery(() => ({
     queryKey: queryKeys.employee.list(orgId(), {
@@ -85,7 +86,7 @@ export function createAllEmployeesQuery(
       allPages: true,
     }),
     queryFn: () => listAllEmployees(filter?.()),
-    enabled: !!orgId(),
+    enabled: !!orgId() && (enabled?.() ?? true),
     staleTime: 60 * 1000,
   }));
 }

@@ -472,6 +472,8 @@ impl OrganizationService {
             .check(ctx, Permission::OrganizationWrite)
             .await?;
 
+        settings.security.validate()?;
+
         if settings.finance.cashier_cash_accounts.is_none() {
             settings.finance.cashier_cash_accounts = self
                 .settings_repo

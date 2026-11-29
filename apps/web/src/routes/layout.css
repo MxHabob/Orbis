@@ -19,6 +19,7 @@ body {
 html {
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
+  font-optical-sizing: auto;
 }
 
 body,
@@ -72,6 +73,28 @@ html[data-font-size="large"] {
 
 html[data-font-size="larger"] {
   font-size: 125%;
+}
+
+/* ── Font Weight Preferences ─────────────────────────────────────── */
+/* Overrides the Tailwind v4 default --font-weight-* theme variables.
+   Because Tailwind generates `font-weight: var(--font-weight-medium)`
+   (not a static `500`), overriding these CSS custom properties on the
+   <html> element cascades to ALL text — including @apply expansions,
+   @utility blocks, and component-scoped styles. Rubik Variable supports
+   weight 300-900, so all shifted values are safe. */
+
+html[data-font-weight="medium"] {
+  --font-weight-normal: 450;
+  --font-weight-medium: 550;
+  --font-weight-semibold: 650;
+  --font-weight-bold: 750;
+}
+
+html[data-font-weight="bold"] {
+  --font-weight-normal: 500;
+  --font-weight-medium: 600;
+  --font-weight-semibold: 700;
+  --font-weight-bold: 800;
 }
 
 html[data-contrast="high"]:not(.dark) {

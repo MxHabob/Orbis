@@ -23,6 +23,16 @@ pub async fn sync_master_templates_for_org<C: ConnectionTrait>(
     admin_id: Uuid,
     now: &str,
 ) -> Result<SyncDefaultsSummary, DomainError> {
+    sync_master_templates_for_org_with_options(db, org_id, admin_id, now, false).await
+}
+
+pub async fn sync_master_templates_for_org_with_options<C: ConnectionTrait>(
+    db: &C,
+    org_id: Uuid,
+    admin_id: Uuid,
+    now: &str,
+    force_reset: bool,
+) -> Result<SyncDefaultsSummary, DomainError> {
     let templates = get_master_template_definitions();
     let mut summary = SyncDefaultsSummary::default();
 
@@ -71,7 +81,24 @@ pub async fn sync_master_templates_for_org<C: ConnectionTrait>(
                 let is_untouched: bool = row.try_get("", "is_untouched").unwrap_or(false);
                 let is_deleted: bool = row.try_get("", "is_deleted").unwrap_or(false);
 
-                if is_system
+                if is_system && force_reset {
+                    db.execute(Statement::from_sql_and_values(
+                        db.get_database_backend(),
+                        "UPDATE report_templates \
+                         SET name = $3, name_ar = $4, page_size = $5, orientation = $6, margins_json = $7, document_json = $8, \
+                             status = 'published', version = 1, published_version = 1, deleted_at = NULL, updated_at = created_at \
+                         WHERE org_id = $1 AND code = $2 AND is_system = TRUE",
+                        vec![
+                            org_id.into(), (*code).into(),
+                            (*name_en).into(), (*name_ar).into(),
+                            (*page_sz).into(), (*page_or).into(),
+                            margins.into(), doc_str.into(),
+                        ],
+                    ))
+                    .await
+                    .map_err(|error| DomainError::Internal(format!("Failed to reset template {code}: {error}")))?;
+                    summary.templates_updated += 1;
+                } else if is_system
                     && !is_deleted
                     && status == "published"
                     && version == 1
@@ -612,12 +639,14 @@ pub fn get_master_template_definitions() -> Vec<(
                             "id": "grades-table",
                             "props": {
                                 "dataSource": "grades",
+                                "columnsSource": "tableColumns",
+                                "fitToBounds": true,
                                 "columns": [
-                                    { "header": "المادة الدراسية", "headerAr": "المادة الدراسية", "field": "subjectName", "width": "35%" },
-                                    { "header": "أعمال الفصل", "headerAr": "أعمال الفصل (40)", "field": "courseworkScore", "width": "15%" },
-                                    { "header": "اختبار الفصل", "headerAr": "اختبار الفصل (60)", "field": "examScore", "width": "15%" },
-                                    { "header": "المجموع الكلي", "headerAr": "المجموع (100)", "field": "totalScore", "width": "15%" },
-                                    { "header": "التقدير", "headerAr": "التقدير", "field": "gradeLetter", "width": "20%" }
+                                    { "header": "Subject", "headerAr": "المادة الدراسية", "field": "subjectName", "width": "35%", "alignment": "start", "total": "label", "totalLabel": "المجموع الكلي" },
+                                    { "header": "Continuous Assessment", "headerAr": "التقييم المستمر", "field": "courseworkScore", "width": "15%", "alignment": "center", "total": "sum" },
+                                    { "header": "Final Exam", "headerAr": "الاختبار النهائي", "field": "examScore", "width": "15%", "alignment": "center", "total": "sum" },
+                                    { "header": "Total", "headerAr": "المجموع الكلي", "field": "totalScore", "width": "15%", "alignment": "center", "total": "sum" },
+                                    { "header": "Grade", "headerAr": "التقدير", "field": "gradeLetter", "width": "20%", "alignment": "center" }
                                 ],
                                 "showHeader": true,
                                 "showGrid": true,
@@ -641,7 +670,7 @@ pub fn get_master_template_definitions() -> Vec<(
                         {
                             "type": "Text",
                             "id": "sum-rank",
-                            "props": { "content": "الترتيب على الشعبة: {{summary.rank}}", "fontSize": 10, "fontFamily": "Rubik", "fontWeight": "bold", "color": "#2563eb", "textAlign": "start", "direction": "rtl" },
+                            "props": { "content": "المجموع النهائي: {{summary.totalScore}} ({{summary.totalInWords}})   |   الترتيب: {{summary.rankText}}   |   النتيجة: {{summary.resultText}}", "fontSize": 9.5, "fontFamily": "Rubik", "fontWeight": "bold", "color": "#2563eb", "textAlign": "start", "direction": "rtl" },
                             "position": { "x": 15, "y": 204, "width": 80, "height": 6 }
                         },
                         {
@@ -878,6 +907,8 @@ pub fn get_master_template_definitions() -> Vec<(
                             "id": "transcript-table",
                             "props": {
                                 "dataSource": "transcriptCourses",
+                                "columnsSource": "tableColumns",
+                                "fitToBounds": true,
                                 "columns": [
                                     { "header": "Course Code", "headerAr": "رمز المقرر", "field": "courseCode", "width": "15%", "alignment": "center" },
                                     { "header": "Course Title", "headerAr": "اسم المقرر الدراسي", "field": "courseName", "width": "40%", "alignment": "right", "total": "label", "totalLabel": "إجمالي الساعات المعتمدة" },
@@ -950,6 +981,8 @@ pub fn get_master_template_definitions() -> Vec<(
     templates.extend(default_grade_certificate_templates());
     templates.push(default_class_schedule_template());
     templates.push(default_account_statement_template());
+    templates.extend(build_school_period_certificates());
+    templates.push(build_gov_official_certificate());
     for (_, _, _, _, _, _, _, document) in &mut templates {
         if let Some(pages) = document
             .get_mut("pages")
@@ -1507,11 +1540,11 @@ fn default_grade_certificate_templates() -> Vec<(
                         "columnsSource": "tableColumns",
                         "fitToBounds": true,
                         "columns": [
-                            { "header": "المادة", "headerAr": "المادة", "field": "subjectName", "width": "32%", "alignment": "right", "total": "label", "totalLabel": "المجموع الكلي" },
-                            { "header": "أعمال الفصل", "headerAr": "أعمال الفصل", "field": "courseworkScore", "width": "17%", "alignment": "center", "total": "sum" },
-                            { "header": "الاختبار", "headerAr": "الاختبار", "field": "examScore", "width": "17%", "alignment": "center", "total": "sum" },
-                            { "header": "المجموع", "headerAr": "المجموع", "field": "totalScore", "width": "17%", "alignment": "center", "total": "sum" },
-                            { "header": "التقدير", "headerAr": "التقدير", "field": "gradeLetter", "width": "17%", "alignment": "center" }
+                            { "header": "Subject", "headerAr": "المادة", "field": "subjectName", "width": "32%", "alignment": "start", "total": "label", "totalLabel": "المجموع الكلي" },
+                            { "header": "Continuous Assessment", "headerAr": "التقييم المستمر", "field": "courseworkScore", "width": "17%", "alignment": "center", "total": "sum" },
+                            { "header": "Final Exam", "headerAr": "الاختبار النهائي", "field": "examScore", "width": "17%", "alignment": "center", "total": "sum" },
+                            { "header": "Total", "headerAr": "المجموع", "field": "totalScore", "width": "17%", "alignment": "center", "total": "sum" },
+                            { "header": "Grade", "headerAr": "التقدير", "field": "gradeLetter", "width": "17%", "alignment": "center" }
                         ],
                         "showHeader": true,
                         "showTotals": true,
@@ -1921,6 +1954,7 @@ fn default_yemeni_academic_certificate_template() -> (
                         "id": "cert-subjects-table",
                         "props": {
                             "dataSource": "subjects",
+                            "columnsSource": "tableColumns",
                             "fitToBounds": true,
                             "columns": [
                                 { "field": "seq", "header": "No", "headerAr": "م", "width": "5%", "alignment": "center" },
@@ -2806,6 +2840,388 @@ fn default_account_statement_template() -> (
                         "id": "stmt-sig-3",
                         "props": { "content": "المدير المالي والختم\n...............................", "fontSize": 8.0, "fontFamily": "Rubik", "fontWeight": "bold", "color": "#0f172a", "textAlign": "center", "direction": "rtl" },
                         "position": { "x": 12, "y": 268, "width": 60, "height": 14 }
+                    }
+                ]
+            }]
+        }),
+    )
+}
+
+type MasterTemplateTuple = (
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+    serde_json::Value,
+);
+
+fn build_school_period_certificates() -> Vec<MasterTemplateTuple> {
+    [
+        (
+            "academic.monthly-report-card",
+            "Monthly Evaluation Report Card",
+            "الشهادة الشهرية الافتراضية",
+            "MONTHLY_CERTIFICATE",
+            "تقرير التقييم الشهري — {{report.periodName}}",
+        ),
+        (
+            "academic.midterm-report-card",
+            "Midterm / First Term Report Card",
+            "شهادة نصف العام الافتراضية",
+            "MIDTERM_CERTIFICATE",
+            "تقرير نصف العام — {{report.periodName}}",
+        ),
+        (
+            "academic.annual-report-card",
+            "Annual Final Report Card",
+            "شهادة نهاية العام الافتراضية",
+            "ANNUAL_CERTIFICATE",
+            "تقرير نهاية العام الدراسي",
+        ),
+    ]
+    .into_iter()
+    .map(|(code, name, name_ar, doc_type, report_heading)| {
+        (
+            code,
+            name,
+            name_ar,
+            "student",
+            doc_type,
+            "A5",
+            "landscape",
+            json!({
+                "version": "2.0",
+                "meta": {
+                    "name": name,
+                    "nameAr": name_ar,
+                    "documentType": doc_type,
+                    "entityType": "student",
+                    "locale": "ar",
+                    "pageSetup": {
+                        "size": "A5",
+                        "orientation": "landscape",
+                        "margins": { "top": 6, "bottom": 6, "left": 8, "right": 8 },
+                        "unit": "mm"
+                    }
+                },
+                "variables": {
+                    "student.name": { "source": "student.name", "type": "string", "label": "Student Name", "labelAr": "اسم الطالب" },
+                    "student.studentNumber": { "source": "student.student_number", "type": "string", "label": "Academic Number", "labelAr": "الرقم الأكاديمي" },
+                    "student.className": { "source": "student.class_name", "type": "string", "label": "Class & Section", "labelAr": "الصف والشعبة" },
+                    "AcademicCalendar.name": { "source": "academic_calendar.name", "type": "string", "label": "Academic Year", "labelAr": "العام الدراسي" },
+                    "report.periodName": { "source": "report.period_name", "type": "string", "label": "Period", "labelAr": "الفترة الدراسية" },
+                    "summary.totalScore": { "source": "summary.total_score", "type": "number", "label": "Total (Numbers)", "labelAr": "المجموع رقماً" },
+                    "summary.totalInWords": { "source": "summary.total_in_words", "type": "string", "label": "Total (Words)", "labelAr": "المجموع كتابةً" },
+                    "summary.resultText": { "source": "summary.result_text", "type": "string", "label": "Final Result", "labelAr": "النتيجة النهائية" },
+                    "summary.rankText": { "source": "summary.rank_text", "type": "string", "label": "Rank", "labelAr": "الترتيب" }
+                },
+                "assets": {},
+                "pages": [{
+                    "type": "Page",
+                    "id": "p1",
+                    "children": [
+                        {
+                            "type": "Image",
+                            "id": "org-logo",
+                            "props": { "src": "{{$org.logo_url}}", "fit": "contain" },
+                            "position": { "x": 10, "y": 5, "width": 18, "height": 18 }
+                        },
+                        {
+                            "type": "Text",
+                            "id": "bismillah",
+                            "props": { "content": "بسم الله الرحمن الرحيم", "fontSize": 8, "fontFamily": "Rubik", "fontWeight": "bold", "color": "#0f172a", "textAlign": "center", "direction": "rtl" },
+                            "position": { "x": 65, "y": 4, "width": 80, "height": 5 }
+                        },
+                        {
+                            "type": "Text",
+                            "id": "ministry-header",
+                            "props": { "content": "{{$org.country_name}}\n{{$org.ministry_name}}\n{{$org.region_name}}\n{{$org.name_ar}}", "fontSize": 7, "fontFamily": "Rubik", "fontWeight": "bold", "color": "#0f172a", "textAlign": "center", "direction": "rtl", "lineHeight": 1.25 },
+                            "position": { "x": 146, "y": 5, "width": 56, "height": 22 }
+                        },
+                        {
+                            "type": "Text",
+                            "id": "report-title",
+                            "props": { "content": format!("{report_heading}\nللعام الدراسي: {{{{AcademicCalendar.name}}}}"), "fontSize": 10.5, "fontFamily": "Rubik", "fontWeight": "bold", "color": "#0f172a", "textAlign": "center", "direction": "rtl", "lineHeight": 1.35 },
+                            "position": { "x": 42, "y": 14, "width": 102, "height": 13 }
+                        },
+                        {
+                            "type": "Text",
+                            "id": "student-meta-right",
+                            "props": { "content": "اسم الطالب: {{student.name}}\nالصف والشعبة: {{student.className}}", "fontSize": 8.5, "fontFamily": "Rubik", "fontWeight": "bold", "color": "#1e293b", "textAlign": "start", "direction": "rtl", "lineHeight": 1.5 },
+                            "position": { "x": 106, "y": 29, "width": 96, "height": 11 }
+                        },
+                        {
+                            "type": "Text",
+                            "id": "student-meta-left",
+                            "props": { "content": "الرقم الأكاديمي: {{student.studentNumber}}\nالفترة: {{report.periodName}}", "fontSize": 8.5, "fontFamily": "Rubik", "fontWeight": "bold", "color": "#1e293b", "textAlign": "start", "direction": "rtl", "lineHeight": 1.5 },
+                            "position": { "x": 10, "y": 29, "width": 90, "height": 11 }
+                        },
+                        {
+                            "type": "Table",
+                            "id": "grades-table",
+                            "props": {
+                                "dataSource": "grades",
+                                "columnsSource": "tableColumns",
+                                "fitToBounds": true,
+                                "columns": [
+                                    { "header": "Subject", "headerAr": "المادة", "field": "subjectName", "width": "30%", "alignment": "start", "total": "label", "totalLabel": "المجموع" },
+                                    { "header": "Continuous Assessment", "headerAr": "التقييم المستمر", "field": "courseworkScore", "width": "18%", "alignment": "center", "total": "sum" },
+                                    { "header": "Final Exam", "headerAr": "الاختبار النهائي", "field": "examScore", "width": "18%", "alignment": "center", "total": "sum" },
+                                    { "header": "Total", "headerAr": "المجموع", "field": "totalScore", "width": "18%", "alignment": "center", "total": "sum" },
+                                    { "header": "Grade", "headerAr": "التقدير", "field": "gradeLetter", "width": "16%", "alignment": "center" }
+                                ],
+                                "showHeader": true,
+                                "showTotals": true,
+                                "showGrid": true,
+                                "showBorder": true,
+                                "direction": "rtl",
+                                "style": {
+                                    "headerBgColor": "#e2e8f0",
+                                    "headerTextColor": "#0f172a",
+                                    "alternateRowBgColor": "#f8fafc",
+                                    "borderColor": "#475569",
+                                    "borderWidth": 0.6,
+                                    "headerFontSize": 8.0,
+                                    "fontSize": 8.0,
+                                    "rowHeight": 16.0,
+                                    "padding": 3
+                                }
+                            },
+                            "position": { "x": 10, "y": 42, "width": 192, "height": 58 }
+                        },
+                        {
+                            "type": "Shape",
+                            "id": "summary-strip-1",
+                            "props": { "shapeType": "rectangle", "fillColor": "#f1f5f9", "strokeColor": "#cbd5e1", "strokeWidth": 0.4, "borderRadius": 1 },
+                            "position": { "x": 10, "y": 102, "width": 192, "height": 6.5 }
+                        },
+                        {
+                            "type": "Text",
+                            "id": "summary-totals-text",
+                            "props": { "content": "المجموع النهائي للدرجات   |   رقماً: {{summary.totalScore}}   |   كتابةً: {{summary.totalInWords}}", "fontSize": 8.5, "fontFamily": "Rubik", "fontWeight": "bold", "color": "#0f172a", "textAlign": "center", "direction": "rtl" },
+                            "position": { "x": 12, "y": 103.2, "width": 188, "height": 4.5 }
+                        },
+                        {
+                            "type": "Shape",
+                            "id": "summary-strip-2",
+                            "props": { "shapeType": "rectangle", "fillColor": "#f8fafc", "strokeColor": "#cbd5e1", "strokeWidth": 0.4, "borderRadius": 1 },
+                            "position": { "x": 10, "y": 109.5, "width": 192, "height": 6.5 }
+                        },
+                        {
+                            "type": "Text",
+                            "id": "summary-result-rank",
+                            "props": { "content": "النتيجة النهائية: {{summary.resultText}}          |          الترتيب: {{summary.rankText}}", "fontSize": 8.5, "fontFamily": "Rubik", "fontWeight": "bold", "color": "#0f172a", "textAlign": "center", "direction": "rtl" },
+                            "position": { "x": 12, "y": 110.7, "width": 188, "height": 4.5 }
+                        },
+                        {
+                            "type": "Shape",
+                            "id": "teacher-notes-box",
+                            "props": { "shapeType": "rectangle", "fillColor": "#ffffff", "strokeColor": "#64748b", "strokeWidth": 0.4, "borderRadius": 1 },
+                            "position": { "x": 112, "y": 118, "width": 90, "height": 15 }
+                        },
+                        {
+                            "type": "Text",
+                            "id": "teacher-notes-label",
+                            "props": { "content": "ملاحظات مربي الصف", "fontSize": 7.5, "fontFamily": "Rubik", "fontWeight": "bold", "color": "#334155", "textAlign": "center", "direction": "rtl" },
+                            "position": { "x": 114, "y": 119, "width": 86, "height": 4 }
+                        },
+                        {
+                            "type": "Shape",
+                            "id": "guardian-notes-box",
+                            "props": { "shapeType": "rectangle", "fillColor": "#ffffff", "strokeColor": "#64748b", "strokeWidth": 0.4, "borderRadius": 1 },
+                            "position": { "x": 10, "y": 118, "width": 90, "height": 15 }
+                        },
+                        {
+                            "type": "Text",
+                            "id": "guardian-notes-label",
+                            "props": { "content": "ملاحظات ولي الأمر", "fontSize": 7.5, "fontFamily": "Rubik", "fontWeight": "bold", "color": "#334155", "textAlign": "center", "direction": "rtl" },
+                            "position": { "x": 12, "y": 119, "width": 86, "height": 4 }
+                        },
+                        {
+                            "type": "Text",
+                            "id": "deputy-sig",
+                            "props": { "content": "وكيل المدرسة", "fontSize": 8.0, "fontFamily": "Rubik", "fontWeight": "bold", "color": "#0f172a", "textAlign": "center", "direction": "rtl" },
+                            "position": { "x": 135, "y": 136, "width": 50, "height": 5 }
+                        },
+                        {
+                            "type": "Text",
+                            "id": "admin-sig",
+                            "props": { "content": "إدارة المدرسة", "fontSize": 8.0, "fontFamily": "Rubik", "fontWeight": "bold", "color": "#0f172a", "textAlign": "center", "direction": "rtl" },
+                            "position": { "x": 28, "y": 136, "width": 50, "height": 5 }
+                        }
+                    ]
+                }]
+            }),
+        )
+    })
+    .collect()
+}
+
+fn build_gov_official_certificate() -> MasterTemplateTuple {
+    (
+        "academic.gov-official-certificate",
+        "Official Bilingual Government Evaluation Certificate",
+        "الشهادة الحكومية الرسمية (عربي / إنجليزي)",
+        "student",
+        "CERTIFICATE",
+        "A4",
+        "landscape",
+        json!({
+            "version": "2.0",
+            "meta": {
+                "name": "Official Bilingual Government Evaluation Certificate",
+                "nameAr": "الشهادة الحكومية الرسمية (عربي / إنجليزي)",
+                "documentType": "CERTIFICATE",
+                "entityType": "student",
+                "locale": "ar",
+                "pageSetup": {
+                    "size": "A4",
+                    "orientation": "landscape",
+                    "margins": { "top": 8, "bottom": 8, "left": 10, "right": 10 },
+                    "unit": "mm"
+                }
+            },
+            "variables": {
+                "student.name": { "source": "student.name", "type": "string", "label": "Student Name", "labelAr": "اسم الطالب" },
+                "student.studentNumber": { "source": "student.student_number", "type": "string", "label": "Academic No.", "labelAr": "الرقم الأكاديمي" },
+                "student.className": { "source": "student.class_name", "type": "string", "label": "Class & Section", "labelAr": "الصف والشعبة" },
+                "student.nationality": { "source": "student.nationality", "type": "string", "label": "Nationality", "labelAr": "الجنسية" },
+                "AcademicCalendar.name": { "source": "academic_calendar.name", "type": "string", "label": "Academic Year", "labelAr": "العام الدراسي" },
+                "summary.totalScore": { "source": "summary.total_score", "type": "number", "label": "Total (Numbers)", "labelAr": "المجموع رقماً" },
+                "summary.totalInWords": { "source": "summary.total_in_words", "type": "string", "label": "Total (Arabic Words)", "labelAr": "المجموع كتابةً" },
+                "summary.totalInWordsEn": { "source": "summary.total_in_words_en", "type": "string", "label": "Total (English Words)", "labelAr": "المجموع بالإنجليزية" },
+                "summary.percentage": { "source": "summary.percentage", "type": "string", "label": "Percentage", "labelAr": "النسبة المئوية" },
+                "summary.appreciation": { "source": "summary.appreciation", "type": "string", "label": "Grade (Arabic)", "labelAr": "التقدير" },
+                "summary.appreciationEn": { "source": "summary.appreciation_en", "type": "string", "label": "Grade (English)", "labelAr": "التقدير بالإنجليزية" },
+                "summary.resultText": { "source": "summary.result_text", "type": "string", "label": "Result (Arabic)", "labelAr": "النتيجة" },
+                "summary.resultTextEn": { "source": "summary.result_text_en", "type": "string", "label": "Result (English)", "labelAr": "النتيجة بالإنجليزية" },
+                "summary.rankText": { "source": "summary.rank_text", "type": "string", "label": "Rank", "labelAr": "الترتيب" },
+                "report.issuedDate": { "source": "report.issued_date", "type": "string", "label": "Date of Issue", "labelAr": "تاريخ الإصدار" }
+            },
+            "assets": {},
+            "pages": [{
+                "type": "Page",
+                "id": "p1",
+                "children": [
+                    {
+                        "type": "Shape",
+                        "id": "gov-outer-frame",
+                        "props": { "shapeType": "rectangle", "fillColor": "#ffffff", "strokeColor": "#0f766e", "strokeWidth": 1.2, "borderRadius": 2 },
+                        "position": { "x": 8, "y": 6, "width": 281, "height": 196 }
+                    },
+                    {
+                        "type": "Text",
+                        "id": "gov-header-ar",
+                        "props": { "content": "{{$org.country_name}}\n{{$org.ministry_name}}\n{{$org.region_name}}\n{{$org.name_ar}}", "fontSize": 7.5, "fontFamily": "Rubik", "fontWeight": "bold", "color": "#0f172a", "textAlign": "start", "direction": "rtl", "lineHeight": 1.3 },
+                        "position": { "x": 205, "y": 10, "width": 78, "height": 22 }
+                    },
+                    {
+                        "type": "Image",
+                        "id": "gov-logo",
+                        "props": { "src": "{{$org.logo_url}}", "fit": "contain" },
+                        "position": { "x": 138, "y": 9, "width": 20, "height": 18 }
+                    },
+                    {
+                        "type": "Text",
+                        "id": "gov-header-en",
+                        "props": { "content": "Ministry of Education\nGeneral Directorate of Education\n{{$org.name}}", "fontSize": 7.5, "fontFamily": "Rubik", "fontWeight": "bold", "color": "#0f172a", "textAlign": "start", "direction": "ltr", "lineHeight": 1.3 },
+                        "position": { "x": 14, "y": 10, "width": 78, "height": 22 }
+                    },
+                    {
+                        "type": "Text",
+                        "id": "gov-title-bilingual",
+                        "props": { "content": "شهادة تقييم التلميذ في أعمال السنة والاختبارات النهائية\nSTUDENT'S ACADEMIC CONDUCT AND FINAL EXAM EVALUATION\nالعام الدراسي / Academic Year: {{AcademicCalendar.name}}", "fontSize": 9.5, "fontFamily": "Rubik", "fontWeight": "bold", "color": "#0f766e", "textAlign": "center", "direction": "rtl", "lineHeight": 1.35 },
+                        "position": { "x": 40, "y": 29, "width": 216, "height": 16 }
+                    },
+                    {
+                        "type": "Shape",
+                        "id": "gov-student-box",
+                        "props": { "shapeType": "rectangle", "fillColor": "#f8fafc", "strokeColor": "#64748b", "strokeWidth": 0.5, "borderRadius": 1 },
+                        "position": { "x": 14, "y": 47, "width": 269, "height": 18 }
+                    },
+                    {
+                        "type": "Text",
+                        "id": "gov-student-ar",
+                        "props": { "content": "الاسم: {{student.name}}   |   الرقم الأكاديمي: {{student.studentNumber}}\nالصف والشعبة: {{student.className}}   |   الجنسية: {{student.nationality}}", "fontSize": 8.0, "fontFamily": "Rubik", "fontWeight": "bold", "color": "#0f172a", "textAlign": "start", "direction": "rtl", "lineHeight": 1.55 },
+                        "position": { "x": 148, "y": 49, "width": 131, "height": 14 }
+                    },
+                    {
+                        "type": "Text",
+                        "id": "gov-student-en",
+                        "props": { "content": "Name: {{student.name}}   |   Academic No.: {{student.studentNumber}}\nClass/Section: {{student.className}}   |   Nationality: {{student.nationality}}", "fontSize": 7.5, "fontFamily": "Rubik", "fontWeight": "normal", "color": "#334155", "textAlign": "start", "direction": "ltr", "lineHeight": 1.55 },
+                        "position": { "x": 18, "y": 49, "width": 126, "height": 14 }
+                    },
+                    {
+                        "type": "Table",
+                        "id": "gov-grades-table",
+                        "props": {
+                            "dataSource": "grades",
+                            "columnsSource": "tableColumns",
+                            "fitToBounds": true,
+                            "columns": [
+                                { "header": "Subjects", "headerAr": "المواد الدراسية", "field": "subjectName", "width": "30%", "alignment": "start", "total": "label", "totalLabel": "المجموع العام / Total" },
+                                { "header": "Continuous Assessment", "headerAr": "التقييم المستمر", "field": "courseworkScore", "width": "18%", "alignment": "center", "total": "sum" },
+                                { "header": "Final Exam", "headerAr": "الاختبار النهائي", "field": "examScore", "width": "18%", "alignment": "center", "total": "sum" },
+                                { "header": "Total", "headerAr": "الإجمالي", "field": "totalScore", "width": "18%", "alignment": "center", "total": "sum" },
+                                { "header": "Grade", "headerAr": "التقدير", "field": "gradeLetter", "width": "16%", "alignment": "center" }
+                            ],
+                            "showHeader": true,
+                            "showTotals": true,
+                            "showGrid": true,
+                            "showBorder": true,
+                            "direction": "rtl",
+                            "style": {
+                                "headerBgColor": "#0f766e",
+                                "headerTextColor": "#ffffff",
+                                "alternateRowBgColor": "#f0fdfa",
+                                "borderColor": "#475569",
+                                "borderWidth": 0.5,
+                                "headerFontSize": 8.0,
+                                "fontSize": 8.0,
+                                "rowHeight": 15.0,
+                                "padding": 3
+                            }
+                        },
+                        "position": { "x": 14, "y": 67, "width": 269, "height": 84 }
+                    },
+                    {
+                        "type": "Shape",
+                        "id": "gov-summary-box",
+                        "props": { "shapeType": "rectangle", "fillColor": "#f0fdfa", "strokeColor": "#0f766e", "strokeWidth": 0.6, "borderRadius": 1 },
+                        "position": { "x": 14, "y": 153, "width": 269, "height": 18 }
+                    },
+                    {
+                        "type": "Text",
+                        "id": "gov-summary-ar",
+                        "props": { "content": "مجموع الدرجات رقماً: {{summary.totalScore}}   |   كتابةً: {{summary.totalInWords}}\nالنتيجة: {{summary.resultText}}   |   التقدير: {{summary.appreciation}}   |   النسبة: {{summary.percentage}}   |   الترتيب: {{summary.rankText}}", "fontSize": 8.0, "fontFamily": "Rubik", "fontWeight": "bold", "color": "#0f172a", "textAlign": "center", "direction": "rtl", "lineHeight": 1.55 },
+                        "position": { "x": 16, "y": 154.5, "width": 265, "height": 8 }
+                    },
+                    {
+                        "type": "Text",
+                        "id": "gov-summary-en",
+                        "props": { "content": "TOTAL IN NUMBERS: {{summary.totalScore}}   |   IN WORDS: {{summary.totalInWordsEn}}   |   RESULT: {{summary.resultTextEn}}   |   GRADE: {{summary.appreciationEn}}   |   RANK: {{summary.rankInClass}}", "fontSize": 7.0, "fontFamily": "Rubik", "fontWeight": "bold", "color": "#334155", "textAlign": "center", "direction": "ltr" },
+                        "position": { "x": 16, "y": 164, "width": 265, "height": 5 }
+                    },
+                    {
+                        "type": "Text",
+                        "id": "gov-sig-school",
+                        "props": { "content": "اعتماد إدارة المدرسة\nSchool Principal Approval\nتاريخ الإصدار / Date: {{report.issuedDate}}", "fontSize": 7.5, "fontFamily": "Rubik", "fontWeight": "bold", "color": "#0f172a", "textAlign": "center", "direction": "rtl", "lineHeight": 1.4 },
+                        "position": { "x": 200, "y": 175, "width": 78, "height": 20 }
+                    },
+                    {
+                        "type": "Text",
+                        "id": "gov-sig-district",
+                        "props": { "content": "ملاحظات مكتب التربية بالمديرية\nDistrict Education Office Approval\n........................................", "fontSize": 7.5, "fontFamily": "Rubik", "fontWeight": "bold", "color": "#0f172a", "textAlign": "center", "direction": "rtl", "lineHeight": 1.4 },
+                        "position": { "x": 109, "y": 175, "width": 78, "height": 20 }
+                    },
+                    {
+                        "type": "Text",
+                        "id": "gov-sig-governorate",
+                        "props": { "content": "ملاحظات مكتب التربية بالمحافظة\nGovernorate Education Office Approval\n........................................", "fontSize": 7.5, "fontFamily": "Rubik", "fontWeight": "bold", "color": "#0f172a", "textAlign": "center", "direction": "rtl", "lineHeight": 1.4 },
+                        "position": { "x": 18, "y": 175, "width": 78, "height": 20 }
                     }
                 ]
             }]

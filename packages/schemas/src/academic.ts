@@ -125,7 +125,7 @@ export const classFormInputSchema = z
     code: z.string().trim().max(50).default(""),
     grade_level: z.string().trim().max(50).default(""),
     track: z.string().trim().max(50).default(""),
-    capacity: z.number().int().min(1).max(100),
+    capacity: z.number().int().min(1),
     color: z.string().trim().default(""),
   })
   .refine((value) => Boolean(value.name || value.name_ar), {
@@ -136,9 +136,9 @@ export const classFormInputSchema = z
 export const classSubjectFormInputSchema = z.object({
   class_id: z.string().trim().min(1),
   subject_id: z.string().trim().min(1),
-  teacher_id: z.string().trim().min(1),
+  teacher_id: z.string().trim().default(""),
   period_id: z.string().trim().min(1),
-  weekly_hours: z.number().int().min(1).max(30),
+  weekly_hours: z.number().int().min(0).max(60),
 });
 
 export const lessonFormInputSchema = z.object({

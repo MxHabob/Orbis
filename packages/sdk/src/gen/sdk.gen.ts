@@ -34,6 +34,8 @@ import type {
   AssignSecretResponses,
   AssignSectionSubjectData,
   AssignSectionSubjectResponses,
+  AuthorizeIdentityProviderData,
+  AuthorizeIdentityProviderResponses,
   BatchCreateTimeSlotsData,
   BatchCreateTimeSlotsResponses,
   BatchMarkAttendanceData,
@@ -42,6 +44,8 @@ import type {
   BatchPrintResponses,
   BatchRecordGradesData,
   BatchRecordGradesResponses,
+  BatchUpdateSectionSubjectsData,
+  BatchUpdateSectionSubjectsResponses,
   BulkAssignGroupData,
   BulkAssignGroupResponses,
   BulkRegisterEmployeesData,
@@ -78,6 +82,8 @@ import type {
   ConnectAppResponses,
   ConnectData,
   ConnectResponses,
+  CopyPeriodSectionSubjectsData,
+  CopyPeriodSectionSubjectsResponses,
   CreateAccountData,
   CreateAccountResponses,
   CreateCalendarData,
@@ -182,6 +188,8 @@ import type {
   DeleteSecretResponses,
   DeleteSectionData,
   DeleteSectionResponses,
+  DeleteSectionSubjectData,
+  DeleteSectionSubjectResponses,
   DeleteSessionData,
   DeleteSessionResponses,
   DeleteStudentData,
@@ -198,6 +206,9 @@ import type {
   DisconnectAppResponses,
   DisconnectData,
   DisconnectResponses,
+  DismissAllNotificationsData,
+  DismissAllNotificationsErrors,
+  DismissAllNotificationsResponses,
   DismissNotificationData,
   DismissNotificationErrors,
   DismissNotificationResponses,
@@ -274,6 +285,8 @@ import type {
   GetIntegrationStatusData,
   GetIntegrationStatusResponses,
   GetJobData,
+  GetJobDetailsData,
+  GetJobDetailsResponses,
   GetJobResponses,
   GetJournalEntryData,
   GetJournalEntryResponses,
@@ -349,6 +362,11 @@ import type {
   GoogleLinkResponses,
   GoogleLoginData,
   GoogleLoginResponses,
+  HeartbeatSessionData,
+  HeartbeatSessionErrors,
+  HeartbeatSessionResponses,
+  LinkIdentityProviderData,
+  LinkIdentityProviderResponses,
   ListAccountsData,
   ListAccountsResponses,
   ListAllBehaviorData,
@@ -407,6 +425,8 @@ import type {
   ListJournalEntriesResponses,
   ListLessonsData,
   ListLessonsResponses,
+  ListMyIdentitiesData,
+  ListMyIdentitiesResponses,
   ListNotificationIntegrationsData,
   ListNotificationIntegrationsResponses,
   ListNotificationsData,
@@ -428,6 +448,8 @@ import type {
   ListPermissionsResponses,
   ListProctorsData,
   ListProctorsResponses,
+  ListPublicIdentityProvidersData,
+  ListPublicIdentityProvidersResponses,
   ListReportDefinitionsData,
   ListReportDefinitionsResponses,
   ListRolesData,
@@ -448,6 +470,8 @@ import type {
   ListSectionSubjects2Responses,
   ListSectionSubjectsData,
   ListSectionSubjectsResponses,
+  ListSessions2Data,
+  ListSessions2Responses,
   ListSessionsData,
   ListSessionsResponses,
   ListStudentAttendanceData,
@@ -472,6 +496,8 @@ import type {
   ListTrashDocumentsData,
   ListTrashDocumentsResponses,
   ListUsersData,
+  ListUserSessionsData,
+  ListUserSessionsResponses,
   ListUsersResponses,
   ListYearsData,
   ListYearsResponses,
@@ -479,7 +505,11 @@ import type {
   LockPeriodResponses,
   LoginData,
   LoginErrors,
+  LoginIdentityProviderData,
+  LoginIdentityProviderResponses,
   LoginResponses,
+  LogoutSessionData,
+  LogoutSessionResponses,
   MarkAllReadData,
   MarkAllReadErrors,
   MarkAllReadResponses,
@@ -526,6 +556,9 @@ import type {
   RecordBehaviorResponses,
   RecordGradeData,
   RecordGradeResponses,
+  RefreshSessionData,
+  RefreshSessionErrors,
+  RefreshSessionResponses,
   RefundFeeData,
   RefundFeeResponses,
   RegisterEmployeeData,
@@ -560,6 +593,16 @@ import type {
   RevertTemplateVersionResponses,
   RevokeDeviceData,
   RevokeDeviceResponses,
+  RevokeOtherSessionsData,
+  RevokeOtherSessionsResponses,
+  RevokeSessionData,
+  RevokeSessionResponses,
+  RevokeUserSessionData,
+  RevokeUserSessionResponses,
+  RevokeUserSessionsData,
+  RevokeUserSessionsResponses,
+  RollbackJobData,
+  RollbackJobResponses,
   RunTickData,
   RunTickErrors,
   RunTickResponses,
@@ -588,8 +631,12 @@ import type {
   TrashDocumentData,
   TrashDocumentErrors,
   TrashDocumentResponses,
+  UnlinkMyIdentityData,
+  UnlinkMyIdentityResponses,
   UnlockPeriodData,
   UnlockPeriodResponses,
+  UnlockUserData,
+  UnlockUserResponses,
   UpdateAccountData,
   UpdateAccountResponses,
   UpdateCurrencyData,
@@ -1256,6 +1303,19 @@ export const revokeDevice = <ThrowOnError extends boolean = false>(
     ThrowOnError
   >({ url: "/api/v1/auth/devices/{id}", ...options });
 
+export const heartbeatSession = <ThrowOnError extends boolean = false>(
+  options?: Options<HeartbeatSessionData, ThrowOnError>,
+): RequestResult<
+  HeartbeatSessionResponses,
+  HeartbeatSessionErrors,
+  ThrowOnError
+> =>
+  (options?.client ?? client).post<
+    HeartbeatSessionResponses,
+    HeartbeatSessionErrors,
+    ThrowOnError
+  >({ url: "/api/v1/auth/heartbeat", ...options });
+
 export const googleLink = <ThrowOnError extends boolean = false>(
   options: Options<GoogleLinkData, ThrowOnError>,
 ): RequestResult<GoogleLinkResponses, unknown, ThrowOnError> =>
@@ -1280,6 +1340,83 @@ export const googleLogin = <ThrowOnError extends boolean = false>(
     },
   });
 
+export const listMyIdentities = <ThrowOnError extends boolean = false>(
+  options?: Options<ListMyIdentitiesData, ThrowOnError>,
+): RequestResult<ListMyIdentitiesResponses, unknown, ThrowOnError> =>
+  (options?.client ?? client).get<
+    ListMyIdentitiesResponses,
+    unknown,
+    ThrowOnError
+  >({ url: "/api/v1/auth/identities/my", ...options });
+
+export const listPublicIdentityProviders = <
+  ThrowOnError extends boolean = false,
+>(
+  options?: Options<ListPublicIdentityProvidersData, ThrowOnError>,
+): RequestResult<ListPublicIdentityProvidersResponses, unknown, ThrowOnError> =>
+  (options?.client ?? client).get<
+    ListPublicIdentityProvidersResponses,
+    unknown,
+    ThrowOnError
+  >({ url: "/api/v1/auth/identities/providers", ...options });
+
+export const unlinkMyIdentity = <ThrowOnError extends boolean = false>(
+  options: Options<UnlinkMyIdentityData, ThrowOnError>,
+): RequestResult<UnlinkMyIdentityResponses, unknown, ThrowOnError> =>
+  (options.client ?? client).delete<
+    UnlinkMyIdentityResponses,
+    unknown,
+    ThrowOnError
+  >({ url: "/api/v1/auth/identities/{provider}", ...options });
+
+export const authorizeIdentityProvider = <ThrowOnError extends boolean = false>(
+  options: Options<AuthorizeIdentityProviderData, ThrowOnError>,
+): RequestResult<AuthorizeIdentityProviderResponses, unknown, ThrowOnError> =>
+  (options.client ?? client).post<
+    AuthorizeIdentityProviderResponses,
+    unknown,
+    ThrowOnError
+  >({
+    url: "/api/v1/auth/identities/{provider}/authorize",
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...options.headers,
+    },
+  });
+
+export const linkIdentityProvider = <ThrowOnError extends boolean = false>(
+  options: Options<LinkIdentityProviderData, ThrowOnError>,
+): RequestResult<LinkIdentityProviderResponses, unknown, ThrowOnError> =>
+  (options.client ?? client).post<
+    LinkIdentityProviderResponses,
+    unknown,
+    ThrowOnError
+  >({
+    url: "/api/v1/auth/identities/{provider}/link",
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...options.headers,
+    },
+  });
+
+export const loginIdentityProvider = <ThrowOnError extends boolean = false>(
+  options: Options<LoginIdentityProviderData, ThrowOnError>,
+): RequestResult<LoginIdentityProviderResponses, unknown, ThrowOnError> =>
+  (options.client ?? client).post<
+    LoginIdentityProviderResponses,
+    unknown,
+    ThrowOnError
+  >({
+    url: "/api/v1/auth/identities/{provider}/login",
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...options.headers,
+    },
+  });
+
 export const login = <ThrowOnError extends boolean = false>(
   options: Options<LoginData, ThrowOnError>,
 ): RequestResult<LoginResponses, LoginErrors, ThrowOnError> =>
@@ -1289,6 +1426,22 @@ export const login = <ThrowOnError extends boolean = false>(
     headers: {
       "Content-Type": "application/json",
       ...options.headers,
+    },
+  });
+
+export const logoutSession = <ThrowOnError extends boolean = false>(
+  options?: Options<LogoutSessionData, ThrowOnError>,
+): RequestResult<LogoutSessionResponses, unknown, ThrowOnError> =>
+  (options?.client ?? client).post<
+    LogoutSessionResponses,
+    unknown,
+    ThrowOnError
+  >({
+    url: "/api/v1/auth/logout",
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...options?.headers,
     },
   });
 
@@ -1334,6 +1487,22 @@ export const mfaVerifyEnrollment = <ThrowOnError extends boolean = false>(
     },
   });
 
+export const refreshSession = <ThrowOnError extends boolean = false>(
+  options: Options<RefreshSessionData, ThrowOnError>,
+): RequestResult<RefreshSessionResponses, RefreshSessionErrors, ThrowOnError> =>
+  (options.client ?? client).post<
+    RefreshSessionResponses,
+    RefreshSessionErrors,
+    ThrowOnError
+  >({
+    url: "/api/v1/auth/refresh",
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...options.headers,
+    },
+  });
+
 export const getSession = <ThrowOnError extends boolean = false>(
   options?: Options<GetSessionData, ThrowOnError>,
 ): RequestResult<GetSessionResponses, GetSessionErrors, ThrowOnError> =>
@@ -1342,6 +1511,31 @@ export const getSession = <ThrowOnError extends boolean = false>(
     GetSessionErrors,
     ThrowOnError
   >({ url: "/api/v1/auth/session", ...options });
+
+export const listSessions = <ThrowOnError extends boolean = false>(
+  options?: Options<ListSessionsData, ThrowOnError>,
+): RequestResult<ListSessionsResponses, unknown, ThrowOnError> =>
+  (options?.client ?? client).get<ListSessionsResponses, unknown, ThrowOnError>(
+    { url: "/api/v1/auth/sessions", ...options },
+  );
+
+export const revokeOtherSessions = <ThrowOnError extends boolean = false>(
+  options?: Options<RevokeOtherSessionsData, ThrowOnError>,
+): RequestResult<RevokeOtherSessionsResponses, unknown, ThrowOnError> =>
+  (options?.client ?? client).post<
+    RevokeOtherSessionsResponses,
+    unknown,
+    ThrowOnError
+  >({ url: "/api/v1/auth/sessions/revoke-others", ...options });
+
+export const revokeSession = <ThrowOnError extends boolean = false>(
+  options: Options<RevokeSessionData, ThrowOnError>,
+): RequestResult<RevokeSessionResponses, unknown, ThrowOnError> =>
+  (options.client ?? client).delete<
+    RevokeSessionResponses,
+    unknown,
+    ThrowOnError
+  >({ url: "/api/v1/auth/sessions/{id}", ...options });
 
 /**
  * Get Autopilot system diagnostics and health status
@@ -2073,12 +2267,14 @@ export const deleteSecret = <ThrowOnError extends boolean = false>(
     ThrowOnError
   >({ url: "/api/v1/exam-secrets/{id}", ...options });
 
-export const listSessions = <ThrowOnError extends boolean = false>(
-  options?: Options<ListSessionsData, ThrowOnError>,
-): RequestResult<ListSessionsResponses, unknown, ThrowOnError> =>
-  (options?.client ?? client).get<ListSessionsResponses, unknown, ThrowOnError>(
-    { url: "/api/v1/exam-sessions", ...options },
-  );
+export const listSessions2 = <ThrowOnError extends boolean = false>(
+  options?: Options<ListSessions2Data, ThrowOnError>,
+): RequestResult<ListSessions2Responses, unknown, ThrowOnError> =>
+  (options?.client ?? client).get<
+    ListSessions2Responses,
+    unknown,
+    ThrowOnError
+  >({ url: "/api/v1/exam-sessions", ...options });
 
 export const createSession = <ThrowOnError extends boolean = false>(
   options: Options<CreateSessionData, ThrowOnError>,
@@ -2624,6 +2820,41 @@ export const resetUserPassword = <ThrowOnError extends boolean = false>(
     ThrowOnError
   >({ url: "/api/v1/iam/users/{id}/reset-password", ...options });
 
+export const revokeUserSessions = <ThrowOnError extends boolean = false>(
+  options: Options<RevokeUserSessionsData, ThrowOnError>,
+): RequestResult<RevokeUserSessionsResponses, unknown, ThrowOnError> =>
+  (options.client ?? client).post<
+    RevokeUserSessionsResponses,
+    unknown,
+    ThrowOnError
+  >({ url: "/api/v1/iam/users/{id}/revoke-sessions", ...options });
+
+export const listUserSessions = <ThrowOnError extends boolean = false>(
+  options: Options<ListUserSessionsData, ThrowOnError>,
+): RequestResult<ListUserSessionsResponses, unknown, ThrowOnError> =>
+  (options.client ?? client).get<
+    ListUserSessionsResponses,
+    unknown,
+    ThrowOnError
+  >({ url: "/api/v1/iam/users/{id}/sessions", ...options });
+
+export const revokeUserSession = <ThrowOnError extends boolean = false>(
+  options: Options<RevokeUserSessionData, ThrowOnError>,
+): RequestResult<RevokeUserSessionResponses, unknown, ThrowOnError> =>
+  (options.client ?? client).delete<
+    RevokeUserSessionResponses,
+    unknown,
+    ThrowOnError
+  >({ url: "/api/v1/iam/users/{id}/sessions/{session_id}", ...options });
+
+export const unlockUser = <ThrowOnError extends boolean = false>(
+  options: Options<UnlockUserData, ThrowOnError>,
+): RequestResult<UnlockUserResponses, unknown, ThrowOnError> =>
+  (options.client ?? client).post<UnlockUserResponses, unknown, ThrowOnError>({
+    url: "/api/v1/iam/users/{id}/unlock",
+    ...options,
+  });
+
 export const listIntegrations = <ThrowOnError extends boolean = false>(
   options?: Options<ListIntegrationsData, ThrowOnError>,
 ): RequestResult<ListIntegrationsResponses, unknown, ThrowOnError> =>
@@ -2768,6 +2999,22 @@ export const listNotifications = <ThrowOnError extends boolean = false>(
     ListNotificationsErrors,
     ThrowOnError
   >({ url: "/api/v1/notifications", ...options });
+
+/**
+ * Dismiss (archive) all non-dismissed notifications for the authenticated user.
+ */
+export const dismissAllNotifications = <ThrowOnError extends boolean = false>(
+  options?: Options<DismissAllNotificationsData, ThrowOnError>,
+): RequestResult<
+  DismissAllNotificationsResponses,
+  DismissAllNotificationsErrors,
+  ThrowOnError
+> =>
+  (options?.client ?? client).post<
+    DismissAllNotificationsResponses,
+    DismissAllNotificationsErrors,
+    ThrowOnError
+  >({ url: "/api/v1/notifications/dismiss-all", ...options });
 
 /**
  * Get user's notification channel preferences.
@@ -3293,6 +3540,21 @@ export const getJob = <ThrowOnError extends boolean = false>(
     ...options,
   });
 
+export const getJobDetails = <ThrowOnError extends boolean = false>(
+  options: Options<GetJobDetailsData, ThrowOnError>,
+): RequestResult<GetJobDetailsResponses, unknown, ThrowOnError> =>
+  (options.client ?? client).get<GetJobDetailsResponses, unknown, ThrowOnError>(
+    { url: "/api/v1/progression/jobs/{id}/details", ...options },
+  );
+
+export const rollbackJob = <ThrowOnError extends boolean = false>(
+  options: Options<RollbackJobData, ThrowOnError>,
+): RequestResult<RollbackJobResponses, unknown, ThrowOnError> =>
+  (options.client ?? client).post<RollbackJobResponses, unknown, ThrowOnError>({
+    url: "/api/v1/progression/jobs/{id}/rollback",
+    ...options,
+  });
+
 export const promoteCohort = <ThrowOnError extends boolean = false>(
   options: Options<PromoteCohortData, ThrowOnError>,
 ): RequestResult<PromoteCohortResponses, unknown, ThrowOnError> =>
@@ -3554,9 +3816,9 @@ export const updateLesson = <ThrowOnError extends boolean = false>(
   });
 
 export const listSectionSubjects2 = <ThrowOnError extends boolean = false>(
-  options: Options<ListSectionSubjects2Data, ThrowOnError>,
+  options?: Options<ListSectionSubjects2Data, ThrowOnError>,
 ): RequestResult<ListSectionSubjects2Responses, unknown, ThrowOnError> =>
-  (options.client ?? client).get<
+  (options?.client ?? client).get<
     ListSectionSubjects2Responses,
     unknown,
     ThrowOnError
@@ -3577,6 +3839,49 @@ export const assignSectionSubject = <ThrowOnError extends boolean = false>(
       ...options.headers,
     },
   });
+
+export const batchUpdateSectionSubjects = <
+  ThrowOnError extends boolean = false,
+>(
+  options: Options<BatchUpdateSectionSubjectsData, ThrowOnError>,
+): RequestResult<BatchUpdateSectionSubjectsResponses, unknown, ThrowOnError> =>
+  (options.client ?? client).post<
+    BatchUpdateSectionSubjectsResponses,
+    unknown,
+    ThrowOnError
+  >({
+    url: "/api/v1/section-subjects/batch-update",
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...options.headers,
+    },
+  });
+
+export const copyPeriodSectionSubjects = <ThrowOnError extends boolean = false>(
+  options: Options<CopyPeriodSectionSubjectsData, ThrowOnError>,
+): RequestResult<CopyPeriodSectionSubjectsResponses, unknown, ThrowOnError> =>
+  (options.client ?? client).post<
+    CopyPeriodSectionSubjectsResponses,
+    unknown,
+    ThrowOnError
+  >({
+    url: "/api/v1/section-subjects/copy-period",
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...options.headers,
+    },
+  });
+
+export const deleteSectionSubject = <ThrowOnError extends boolean = false>(
+  options: Options<DeleteSectionSubjectData, ThrowOnError>,
+): RequestResult<DeleteSectionSubjectResponses, unknown, ThrowOnError> =>
+  (options.client ?? client).delete<
+    DeleteSectionSubjectResponses,
+    unknown,
+    ThrowOnError
+  >({ url: "/api/v1/section-subjects/{id}", ...options });
 
 export const getSectionSubject = <ThrowOnError extends boolean = false>(
   options: Options<GetSectionSubjectData, ThrowOnError>,

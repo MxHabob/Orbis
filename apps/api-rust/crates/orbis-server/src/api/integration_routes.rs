@@ -194,6 +194,34 @@ async fn get_integration_status(
                     Ok(()) => (Some(true), None),
                     Err(error) => (Some(false), Some(error.to_string())),
                 }
+            } else if c.category.eq_ignore_ascii_case("identity")
+                && !c.provider_name.eq_ignore_ascii_case("orbis_mobile")
+            {
+                let secret_rows = state
+                    .integration_repo
+                    .get_secrets_by_config(c.id)
+                    .await
+                    .unwrap_or_default();
+                let mut secrets_map = HashMap::new();
+                for s in secret_rows {
+                    secrets_map.insert(s.key_name, s.secret_key);
+                }
+                let settings_val = c.settings.clone().unwrap_or(serde_json::Value::Null);
+                match orbis_infra::adapters::verification::verify_integration_connection(
+                    &ctx,
+                    &c.provider_name,
+                    &c.category,
+                    &settings_val,
+                    &secrets_map,
+                    &state.integration_resolver,
+                    &state.notification_adapter,
+                    &state.storage_resolver,
+                )
+                .await
+                {
+                    Ok(()) => (Some(true), None),
+                    Err(error) => (Some(false), Some(error.to_string())),
+                }
             } else {
                 (None, None)
             };

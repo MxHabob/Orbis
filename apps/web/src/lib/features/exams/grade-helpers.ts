@@ -152,7 +152,6 @@ export function buildGradeColumns(
       type: "avatar",
       readonly: true,
       pin: "left",
-      sort: true,
     },
   ];
 
@@ -179,7 +178,6 @@ export function buildGradeColumns(
               type: "text",
               config: { min: 0, max: comp.max_score },
             },
-        sort: true,
       });
     }
   } else {
@@ -216,7 +214,6 @@ export function buildGradeColumns(
               type: "text",
               config: { min: 0, max },
             },
-        sort: true,
       });
     }
   }
@@ -233,7 +230,6 @@ export function buildGradeColumns(
       type: "number",
       align: "center",
       readonly: true,
-      sort: true,
     },
     {
       id: "percentage",
@@ -246,7 +242,6 @@ export function buildGradeColumns(
       type: "percentage",
       align: "center",
       readonly: true,
-      sort: true,
     },
     {
       id: "grade_letter",
@@ -259,7 +254,6 @@ export function buildGradeColumns(
       type: "badge",
       align: "center",
       readonly: true,
-      sort: true,
     },
   );
 

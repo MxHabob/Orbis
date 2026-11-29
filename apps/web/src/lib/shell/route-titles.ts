@@ -53,6 +53,7 @@ const ROUTE_TREE: RouteNode[] = [
         ],
       },
       { segment: "classes", label: () => m.common_search_group_classes() },
+      { segment: "assignments", label: () => m.academics_nav_assignments() },
       { segment: "schedule", label: () => m.common_exams_detail_schedule() },
       {
         segment: "exams",
@@ -141,7 +142,16 @@ const ROUTE_TREE: RouteNode[] = [
       },
       { segment: "mulverse", label: () => m.settings_nav_orbis_mobile() },
       { segment: "database", label: () => m.settings_nav_database() },
-      { segment: "bulk-input", label: () => m.settings_nav_import_export() },
+      {
+        segment: "bulk-input",
+        label: () => m.settings_nav_import_export(),
+        children: [
+          {
+            segment: "teacher-subjects",
+            label: () => m.ui_page_bulk_entry_teacher_subjects(),
+          },
+        ],
+      },
       {
         segment: "calculation-engine",
         label: () => m.settings_nav_calculation_engine(),

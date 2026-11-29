@@ -1,0 +1,791 @@
+.orbis-grid {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  background: transparent;
+  color: var(--card-foreground);
+  border: 0;
+  border-radius: 0;
+  overflow: hidden;
+  font-family: var(--font-sans, "Rubik", system-ui, sans-serif);
+  font-size: 0.75rem;
+  line-height: 1.25;
+  outline: none;
+}
+
+.orbis-grid:focus-visible:not(.has-active-cell) {
+  outline: none;
+}
+
+.orbis-grid.is-selecting {
+  user-select: none;
+  cursor: cell;
+}
+
+/* ── Toolbar ──────────────────────────────────────────────────────────────── */
+.orbis-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+  padding: 0.375rem 0.5rem;
+  min-height: 2.5rem;
+  flex: 0 0 auto;
+  min-width: 0;
+  border-bottom: 1px solid var(--border);
+  background: transparent;
+}
+
+.orbis-toolbar-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+
+.orbis-toolbar-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+  flex: 0 1 auto;
+  min-width: 0;
+  margin-inline-start: auto;
+}
+
+.orbis-toolbar-actions.has-query-controls {
+  justify-content: flex-end;
+}
+
+.orbis-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  flex: 0 1 16rem;
+  min-width: min(11rem, 100%);
+  min-height: 2rem;
+  padding: 0 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--card);
+  color: var(--foreground);
+}
+
+.orbis-search:focus-within {
+  border-color: var(--ring);
+  box-shadow: 0 0 0 1px var(--ring);
+}
+
+.orbis-search svg {
+  width: 0.875rem;
+  height: 0.875rem;
+  flex: 0 0 auto;
+  color: var(--muted-foreground);
+}
+
+.orbis-search input {
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--foreground);
+  font: inherit;
+  font-size: 0.75rem;
+  appearance: none;
+}
+
+.orbis-search input::placeholder {
+  color: var(--muted-foreground);
+}
+
+.orbis-toolbar-clear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.25rem;
+  height: 1.25rem;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--muted-foreground);
+  font: inherit;
+  font-size: 1rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.orbis-toolbar-clear:hover {
+  background: var(--accent);
+  color: var(--foreground);
+}
+
+.orbis-toolbar-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+  min-height: 2rem;
+  padding: 0 0.625rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--card);
+  color: var(--foreground);
+  font: inherit;
+  font-size: 0.75rem;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.orbis-toolbar-button:hover,
+.orbis-toolbar-button.active {
+  background: var(--muted);
+}
+
+.orbis-toolbar-button:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 0;
+}
+
+.orbis-toolbar-button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.orbis-add-row > span {
+  color: var(--primary);
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.orbis-paste-banner {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  padding: 0.375rem 0.75rem;
+  font-size: 0.6875rem;
+  font-weight: 500;
+  background: var(--secondary);
+  color: var(--secondary-foreground);
+  border-bottom: 1px solid var(--border);
+}
+
+.orbis-paste-banner .ok {
+  color: var(--brand-lime-dark, var(--foreground));
+}
+
+.orbis-paste-banner .rej {
+  color: var(--destructive);
+}
+
+.banner-dismiss {
+  margin-inline-start: auto;
+  border: 0;
+  background: transparent;
+  color: var(--muted-foreground);
+  font: inherit;
+  cursor: pointer;
+  border-radius: var(--radius-sm);
+  padding: 0.125rem 0.375rem;
+}
+
+.banner-dismiss:hover {
+  background: var(--accent);
+  color: var(--accent-foreground);
+}
+
+/* ── Static Header Viewport (decoupled from vertical scroll) ──────────────── */
+.orbis-grid-head-viewport {
+  flex: 0 0 auto;
+  overflow: hidden;
+  background: var(--muted);
+  border: 1px solid color-mix(in oklab, var(--border) 80%, transparent);
+  border-bottom: 1px solid var(--border);
+  border-start-start-radius: var(--radius-sm);
+  border-start-end-radius: var(--radius-sm);
+  scrollbar-gutter: stable;
+  position: relative;
+  z-index: 3;
+}
+
+.orbis-grid-head {
+  display: flex;
+  min-width: 100%;
+  height: var(--header-h);
+  background: var(--muted);
+  color: var(--foreground);
+  flex-shrink: 0;
+}
+
+.orbis-grid-head--multi {
+  display: grid;
+  grid-auto-flow: row dense;
+  align-items: stretch;
+}
+
+.orbis-hcell {
+  position: relative;
+  display: flex;
+  align-items: center;
+  padding: 0 0.625rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  border-inline-end: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  user-select: none;
+  flex: 0 0 auto;
+  min-width: 0;
+  cursor: default;
+  height: 100%;
+  box-sizing: border-box;
+  background: var(--muted);
+}
+
+.orbis-grid-head--multi .orbis-hcell {
+  flex-shrink: 1;
+  width: auto;
+}
+
+.orbis-header-pane {
+  flex: none;
+}
+
+.orbis-header-pane.pinned,
+.orbis-cell.pinned {
+  position: sticky;
+}
+
+.orbis-header-pane.pinned {
+  inset-inline-start: 0;
+  z-index: 2;
+}
+
+.orbis-cell.pinned {
+  z-index: 1;
+  background: var(--card);
+}
+
+.orbis-row:hover
+  .orbis-cell.pinned:not(.is-ranged):not(.is-error):not(.emphasis) {
+  background: linear-gradient(var(--accent), var(--accent)), var(--card);
+}
+
+.orbis-row.selected
+  .orbis-cell.pinned:not(.is-ranged):not(.is-error):not(.emphasis) {
+  background: color-mix(in oklab, var(--primary) 8%, var(--card));
+}
+
+.orbis-row.selected:hover
+  .orbis-cell.pinned:not(.is-ranged):not(.is-error):not(.emphasis) {
+  background: color-mix(in oklab, var(--primary) 12%, var(--accent));
+}
+
+.orbis-cell.pinned.is-ranged {
+  background: color-mix(in oklab, var(--primary) 14%, var(--card));
+}
+
+.orbis-hcell.emphasis,
+.orbis-cell.emphasis:not(.is-ranged):not(.is-error) {
+  background: color-mix(in oklab, var(--primary) 10%, var(--card));
+  font-weight: 600;
+}
+
+.orbis-hcell--group {
+  background: color-mix(in oklab, var(--primary) 8%, var(--muted));
+  justify-content: center;
+  text-align: center;
+  font-weight: 700;
+}
+
+.orbis-hcell--sub {
+  justify-content: center;
+  text-align: center;
+  font-size: 11px;
+  font-weight: 500;
+  opacity: 0.85;
+}
+
+.hlabel--static {
+  width: 100%;
+  text-align: center;
+}
+
+.orbis-hcell--sortable {
+  cursor: pointer;
+}
+
+.orbis-hcell--sortable:hover {
+  color: var(--foreground);
+  background: color-mix(in oklab, var(--accent) 80%, var(--muted));
+}
+
+.orbis-hcell.align-end {
+  justify-content: flex-end;
+  padding-inline-end: 0.875rem;
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+
+.orbis-hcell.align-center {
+  justify-content: center;
+  text-align: center;
+}
+
+.hlabel {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.resize-handle {
+  position: absolute;
+  inset-inline-end: 0;
+  top: 0;
+  width: 6px;
+  height: 100%;
+  cursor: col-resize;
+  border: 0;
+  background: transparent;
+}
+
+.resize-handle:hover {
+  background: color-mix(in oklab, var(--ring) 45%, transparent);
+}
+
+/* ── Virtual Scroll Viewport ──────────────────────────────────────────────── */
+.orbis-grid-body {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow: auto;
+  position: relative;
+  background: var(--card);
+  border: 1px solid color-mix(in oklab, var(--border) 80%, transparent);
+  border-top: 0;
+  border-end-start-radius: var(--radius-sm);
+  border-end-end-radius: var(--radius-sm);
+  overscroll-behavior: contain;
+  overflow-anchor: none;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+  scroll-behavior: auto;
+}
+
+.orbis-grid-body::-webkit-scrollbar {
+  width: 0.625rem;
+  height: 0.625rem;
+}
+
+.orbis-grid-body::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.orbis-grid-body::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: var(--radius-sm);
+  background: var(--border);
+}
+
+.orbis-grid-body::-webkit-scrollbar-thumb:hover {
+  background: var(--muted-foreground);
+}
+
+.orbis-grid-body::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+.orbis-load-status {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+  min-height: 36px;
+  padding: 0.4rem 0.75rem;
+  border: 1px solid color-mix(in oklab, var(--border) 80%, transparent);
+  border-top: 1px solid var(--border);
+  background: color-mix(in oklab, var(--card) 96%, transparent);
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+}
+
+.orbis-load-retry {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--card);
+  padding: 0.25rem 0.5rem;
+  color: var(--foreground);
+  cursor: pointer;
+}
+
+.orbis-spacer {
+  position: relative;
+  min-width: 100%;
+  display: block;
+}
+
+.orbis-scroll-sentinel {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  height: 1px;
+  pointer-events: none;
+}
+
+.orbis-row {
+  position: absolute;
+  inset-inline: 0;
+  box-sizing: border-box;
+  display: flex;
+  height: var(--row-h);
+  border-bottom: 1px solid var(--border);
+  background: transparent;
+}
+
+.orbis-row:hover {
+  background: var(--accent);
+}
+
+.orbis-row.selected {
+  background: color-mix(in oklab, var(--primary) 8%, transparent);
+}
+
+.orbis-row.selected:hover {
+  background: color-mix(in oklab, var(--primary) 12%, var(--accent));
+}
+
+.orbis-cell {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  height: 100%;
+  padding: 0 0.625rem;
+  border-inline-end: 1px solid var(--border);
+  min-width: 0;
+  overflow: hidden;
+  flex: 0 0 auto;
+  color: var(--foreground);
+}
+
+.orbis-cell.align-end {
+  justify-content: flex-end;
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+
+.orbis-cell.align-center {
+  justify-content: center;
+  text-align: center;
+}
+
+.orbis-cell.is-ranged {
+  background: color-mix(in oklab, var(--primary) 14%, transparent);
+}
+
+.orbis-grid:focus-visible .orbis-cell.is-active {
+  box-shadow: none;
+}
+
+.orbis-cell.is-editing {
+  padding: 0;
+}
+
+.orbis-cell.is-error {
+  background: color-mix(in oklab, var(--destructive) 16%, var(--card));
+  box-shadow: inset 0 0 0 1px var(--destructive);
+}
+
+.orbis-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  width: 100%;
+}
+
+.orbis-index-text {
+  font-family: var(--font-mono, monospace);
+  color: var(--muted-foreground);
+}
+
+.orbis-editor {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  box-sizing: border-box;
+  background: transparent;
+  color: var(--foreground);
+  font: inherit;
+  outline: none;
+  border-radius: 0;
+  padding: 0 0.625rem;
+}
+
+.orbis-editor.invalid {
+  color: var(--destructive);
+}
+
+.orbis-cell.is-editing.is-error {
+  box-shadow: inset 0 0 0 1px var(--destructive);
+}
+
+.orbis-grid-badge {
+  display: inline-flex;
+  align-items: center;
+  text-transform: capitalize;
+  font-size: 0.6875rem;
+  line-height: 1;
+  padding: 0.125rem 0.375rem;
+}
+
+.orbis-tags-group {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  overflow: hidden;
+  max-width: 100%;
+}
+
+/* Avatar Cell — keep images visible immediately so cached avatars never flash during scroll */
+.orbis-avatar-cell {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  min-width: 0;
+}
+
+.orbis-avatar-circle {
+  position: relative;
+  width: 1.375rem;
+  height: 1.375rem;
+  border-radius: 9999px;
+  background: var(--muted);
+  color: var(--muted-foreground);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  flex-shrink: 0;
+  font-size: 0.5625rem;
+  font-weight: 700;
+  border: 1px solid var(--border);
+}
+
+.orbis-avatar-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.orbis-avatar-fallback {
+  text-transform: uppercase;
+}
+
+.orbis-avatar-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+  color: var(--foreground);
+}
+
+.orbis-grid-checkbox {
+  accent-color: var(--primary);
+  cursor: pointer;
+  inline-size: 1rem;
+  block-size: 1rem;
+  margin: 0;
+}
+
+.orbis-grid-checkbox:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+/* Actions Group */
+.orbis-actions-group {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  width: 100%;
+  justify-content: flex-start;
+}
+
+.orbis-action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  padding: 0;
+  border-radius: var(--radius-sm, 3px);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted-foreground);
+  cursor: pointer;
+  font-size: 0.6875rem;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease,
+    border-color 0.15s ease;
+}
+
+.orbis-action-btn:hover:not(:disabled) {
+  background: var(--accent);
+  color: var(--accent-foreground);
+}
+
+.orbis-action-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.orbis-action-btn.orbis-action-destructive:hover:not(:disabled) {
+  background: color-mix(in oklab, var(--destructive) 15%, transparent);
+  color: var(--destructive);
+}
+
+.orbis-action-btn.orbis-action-lime:hover:not(:disabled) {
+  background: color-mix(in oklab, var(--brand-lime) 18%, transparent);
+  color: var(--brand-lime-dark);
+}
+
+.orbis-action-btn.orbis-action-labeled {
+  width: auto;
+  min-width: 1.5rem;
+  padding: 0 0.45rem;
+  white-space: nowrap;
+  font-weight: 500;
+  border-color: var(--border);
+}
+
+.orbis-action-btn.orbis-action-outline {
+  border-color: var(--border);
+  color: var(--foreground);
+}
+
+.orbis-action-btn.orbis-action-destructive {
+  color: var(--destructive);
+  border-color: color-mix(in oklab, var(--destructive) 35%, transparent);
+}
+
+.orbis-action-icon {
+  width: 0.8125rem;
+  height: 0.8125rem;
+}
+
+/* Skeleton Loading State */
+.orbis-skeleton-wrap {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+.orbis-skeleton-row {
+  display: flex;
+  align-items: center;
+  height: var(--row-h, 36px);
+  border-bottom: 1px solid var(--border);
+  padding: 0 0.75rem;
+  gap: 1rem;
+}
+
+.orbis-skeleton-bar {
+  height: 0.625rem;
+  border-radius: var(--radius-sm, 4px);
+  background: linear-gradient(
+    90deg,
+    var(--muted) 25%,
+    color-mix(in oklab, var(--accent) 70%, var(--muted)) 50%,
+    var(--muted) 75%
+  );
+  background-size: 200% 100%;
+  animation: orbis-shimmer 1.8s infinite;
+}
+
+@keyframes orbis-shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+/* Empty State */
+.orbis-empty-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  padding: 2rem;
+  gap: 0.375rem;
+  color: var(--muted-foreground);
+  text-align: center;
+}
+
+.orbis-empty-title {
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--foreground);
+}
+
+.orbis-empty-desc {
+  font-size: 0.75rem;
+  max-width: 20rem;
+}
+
+/* Context Menu */
+.orbis-menu {
+  position: fixed;
+  z-index: 80;
+  margin: 0;
+  padding: 0.25rem;
+  list-style: none;
+  min-width: 11.5rem;
+  background: var(--popover);
+  color: var(--popover-foreground);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  box-shadow: 0 10px 28px var(--overlay);
+}
+
+.orbis-menu button {
+  display: block;
+  width: 100%;
+  text-align: start;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 0.75rem;
+  padding: 0.375rem 0.5rem;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+.orbis-menu button:hover {
+  background: var(--accent);
+  color: var(--accent-foreground);
+}
+
+.orbis-menu button.danger {
+  color: var(--destructive);
+}
+
+.orbis-menu button.danger:hover {
+  background: color-mix(in oklab, var(--destructive) 12%, var(--popover));
+}

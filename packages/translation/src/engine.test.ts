@@ -50,7 +50,7 @@ describe("offline translation engine", () => {
       }),
     ).toMatchObject({
       status: "suggestion",
-      text: "qa'h alkwakb",
+      text: "qaah alkwakb",
       method: "transliteration",
       approximate: true,
     });

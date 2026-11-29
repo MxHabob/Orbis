@@ -15,6 +15,7 @@ import { appearanceStore } from "$lib/stores/appearance.svelte";
 import { themeStore } from "$lib/stores/theme.svelte";
 
 let fontSize = $derived(appearanceStore.fontSize);
+let fontWeight = $derived(appearanceStore.fontWeight);
 let highContrast = $derived(appearanceStore.highContrast);
 let motion = $derived(appearanceStore.motion);
 let toastPosition = $derived(appearanceStore.toastPosition);
@@ -97,6 +98,39 @@ function resetPreferences() {
               <SelectItem value="default">{m.appearance_font_size_default()}</SelectItem>
               <SelectItem value="large">{m.appearance_font_size_large()}</SelectItem>
               <SelectItem value="larger">{m.appearance_font_size_larger()}</SelectItem>
+            </SelectContent>
+          </Select>
+        {/snippet}
+      </SettingsRow>
+
+      <SettingsRow
+        title={m.appearance_font_weight_label()}
+        description={m.appearance_font_weight_description()}
+        labelFor="appearance-font-weight"
+      >
+        {#snippet children()}
+          <Select
+            type="single"
+            value={fontWeight}
+            onValueChange={(value) => {
+              if (value === "default" || value === "medium" || value === "bold") {
+                appearanceStore.setFontWeight(value);
+              }
+            }}
+          >
+            <SelectTrigger id="appearance-font-weight" class="h-9 w-full">
+              {#if fontWeight === "medium"}
+                {m.appearance_font_weight_medium()}
+              {:else if fontWeight === "bold"}
+                {m.appearance_font_weight_bold()}
+              {:else}
+                {m.appearance_font_weight_default()}
+              {/if}
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="default">{m.appearance_font_weight_default()}</SelectItem>
+              <SelectItem value="medium">{m.appearance_font_weight_medium()}</SelectItem>
+              <SelectItem value="bold">{m.appearance_font_weight_bold()}</SelectItem>
             </SelectContent>
           </Select>
         {/snippet}

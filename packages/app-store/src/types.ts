@@ -64,6 +64,20 @@ export interface AppSetting {
   };
 }
 
+/** Structured step-by-step setup guide rendered in the integration details sheet */
+export interface AppSetupGuideStep {
+  title: string;
+  title_ar: string;
+  detail: string;
+  detail_ar: string;
+}
+
+export interface AppSetupGuide {
+  docs_url?: string;
+  callback_path?: string;
+  steps: AppSetupGuideStep[];
+}
+
 /** Unified app/integration definition */
 export interface OrbisApp {
   // ── Identity ──────────────────────────────────────────────────
@@ -117,17 +131,23 @@ export interface OrbisApp {
   legacy_provider_name?: string;
   /**
    * Which provider trait this app implements:
-   * LlmProvider, IntegrationProvider, NotificationProvider, StorageProvider
+   * LlmProvider, IdentityProvider, IntegrationProvider, NotificationProvider, StorageProvider
    */
   provider_trait?: string;
+  /** Unified gateway wire protocol (e.g. "google_oidc", "microsoft_entra", "oidc_generic", "openai_compatible") */
+  protocol?: string;
   /** Message channels this provider can deliver, used by notification routing and defaults. */
   notification_channels?: string[];
 
-  // ── Capabilities ──────────────────────────────────────────────
+  // ── Capabilities & Setup Guides ───────────────────────────────
   /** Whether this app supports live video streaming */
   supports_live?: boolean;
+  /** Whether this identity integration supports SSO login */
+  supports_sso?: boolean;
   /** Whether connection requires OAuth flow */
   requires_oauth?: boolean;
+  /** Structured bilingual setup instructions and redirect callback URL */
+  setup_guide?: AppSetupGuide;
 
   // ── Runtime (populated by frontend from backend data) ─────────
   /** Current connection status — filled at runtime, not in config */

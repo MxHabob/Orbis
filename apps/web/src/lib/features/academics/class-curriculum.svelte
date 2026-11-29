@@ -31,6 +31,8 @@ import {
 } from "@orbis/svelte-grid";
 import { goto } from "$app/navigation";
 import { BookOpen, Plus, Refresh } from "@orbis/icons";
+import { getTeacherDisplayName } from "$lib/features/academics/components/teacher-select.svelte";
+import { createAllEmployeesQuery } from "$lib/features/employees/queries";
 import SectionSubjectSheet from "$lib/features/academics/components/class-subject-sheet.svelte";
 
 interface EnrichedSectionSubject extends SectionSubjectDto {
@@ -42,6 +44,7 @@ let { orgId, classId }: { orgId: string; classId: string } = $props();
 
 const periodId = $derived(academicContext.effectivePeriodId);
 let showSubjectSheet = $state(false);
+let editingSubject = $state<SectionSubjectDto | null>(null);
 
 const subjectsQuery = createQuery(() => ({
   queryKey: ["class-subjects-natural", classId, periodId],
@@ -57,6 +60,14 @@ const subjectsQuery = createQuery(() => ({
   enabled: !!classId && !!periodId,
   staleTime: 5 * 60 * 1000,
 }));
+
+const teachersQuery = createAllEmployeesQuery(
+  () => orgId,
+  () => ({ employee_type: "teacher", status: "active" }),
+);
+const teachersById = $derived(
+  new Map((teachersQuery.data?.items ?? []).map((t: any) => [String(t.id), t])),
+);
 
 const subjects = $derived(
   (subjectsQuery.data || []) as EnrichedSectionSubject[],
@@ -110,19 +121,53 @@ const columns: OrbisColumnDef[] = [
     type: "badge",
     align: "center",
   },
+  {
+    id: "actions",
+    prop: "actions",
+    header: m.academics_studio_actions(),
+    name: m.academics_studio_actions(),
+    width: 96,
+    size: 96,
+    type: "action",
+    readonly: true,
+    sort: false,
+    meta: {
+      items: [{ id: "edit", icon: "Pencil", label: m.common_action_edit() }],
+    },
+  },
 ];
 
 const gridSource = $derived(
   subjects.map((subject) => ({
     ...subject,
     subject_name: subjectName(subject),
-    teacher_display: subject.teacher_name || subject.instructor_id || "-",
-    weekly_hours: subject.weekly_hours || "-",
+    teacher_display:
+      subject.teacher_name ||
+      getTeacherDisplayName(
+        subject.instructor_id
+          ? teachersById.get(String(subject.instructor_id))
+          : null,
+      ) ||
+      m.academics_studio_unassigned(),
+    weekly_hours: subject.weekly_hours ?? "-",
     status: subject.is_active === false ? "inactive" : "active",
   })),
 );
 
+function openCreateSubjectSheet() {
+  editingSubject = null;
+  showSubjectSheet = true;
+}
+
 function handleGridAction(event: GridActionEvent) {
+  if (event.actionId === "edit" && event.row.id) {
+    editingSubject =
+      subjects.find((item) => String(item.id) === String(event.row.id)) ?? null;
+    if (editingSubject) {
+      showSubjectSheet = true;
+    }
+    return;
+  }
   if (event.actionId === "dblclick" && event.row.id) {
     goto(
       localizeHref(
@@ -162,10 +207,20 @@ function handleGridAction(event: GridActionEvent) {
           </Button>
 
           <Button
+            variant="outline"
+            size="sm"
+            class="h-8 gap-1.5 text-xs"
+            onclick={() =>
+              goto(localizeHref(`/${orgId}/academics/assignments?classId=${classId}`))}
+          >
+            {m.academics_nav_assignments()}
+          </Button>
+
+          <Button
             variant="default"
             size="sm"
             class="h-8 gap-1.5 text-xs font-bold shadow-sm"
-            onclick={() => (showSubjectSheet = true)}
+            onclick={openCreateSubjectSheet}
           >
             <Plus size={14} />
             {m.common_search_add()}
@@ -204,6 +259,10 @@ function handleGridAction(event: GridActionEvent) {
     {orgId}
     {classId}
     periodId={periodId}
-    onSuccess={() => subjectsQuery.refetch()}
+    editData={editingSubject}
+    onSuccess={() => {
+      editingSubject = null;
+      void subjectsQuery.refetch();
+    }}
   />
 </div>

@@ -498,11 +498,12 @@ impl IdentityProvisioningService {
         user.updated_at = Utc::now();
         self.user_repo.save(&user).await?;
 
-        // If disabling user, invalidate any active sessions
+        // If disabling user, revoke all active sessions immediately
         if !is_active {
             if let Some(ref sr) = self.session_repo {
-                // Invalidate all tokens for user
-                let _ = sr.invalidate(&user_id.to_string()).await;
+                let _ = sr
+                    .revoke_all_for_user(user_id, None, "account_disabled")
+                    .await;
             }
         }
 

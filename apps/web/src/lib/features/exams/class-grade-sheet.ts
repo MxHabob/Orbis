@@ -355,7 +355,6 @@ export function buildGradeGridColumns(
       width: 210,
       pin: "colPinStart",
       readonly: true,
-      sort: true,
     },
   ];
   for (const subject of visibleSubjects) {
@@ -371,7 +370,6 @@ export function buildGradeGridColumns(
         width: 118,
         editor: "text",
         readonly: !validate || component.historical,
-        sort: true,
         validate: validate
           ? (value, row) => validate(value, row as SheetRow, component)
           : undefined,

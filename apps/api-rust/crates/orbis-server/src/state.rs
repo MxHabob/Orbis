@@ -206,6 +206,9 @@ impl AppState {
         let override_repo = Arc::new(
             orbis_infra::repositories::override_repos::OverrideRepoImpl { db: db.clone() },
         );
+        let result_snapshot_repo = Arc::new(
+            orbis_infra::repositories::result_snapshot_repo::PgResultSnapshotRepo::new(db.clone()),
+        );
         let progression_repo = Arc::new(
             orbis_infra::repositories::progression_repos::ProgressionRepoImpl { db: db.clone() },
         );
@@ -387,7 +390,8 @@ impl AppState {
                 Some(settings_repo.clone()),
             )
             .with_attendance_scope_repos(employee_repo.clone(), scheduling_repo.clone())
-            .with_override_repo(override_repo.clone()),
+            .with_override_repo(override_repo.clone())
+            .with_result_snapshot_repo(result_snapshot_repo.clone()),
         );
 
         let auth_service = Arc::new(
@@ -407,6 +411,8 @@ impl AppState {
                 event_bus.clone(),
                 permission_checker.clone(),
             )
+            .with_settings_repo(settings_repo.clone())
+            .with_org_repo(org_repo.clone())
             .with_context_repos(
                 Some(calendar_repo.clone()),
                 Some(student_repo.clone()),

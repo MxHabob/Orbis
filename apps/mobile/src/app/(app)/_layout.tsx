@@ -11,6 +11,7 @@ import { LoadingIndicator } from "@/components/ui/loading-indicator";
 import { useAuth } from "@/lib/api";
 import { useEffectiveContext } from "@/providers/effective-context";
 import { useNotificationsStream } from "@/hooks/use-notifications-stream";
+import { MobileReauthModal } from "@/components/auth/reauth-modal";
 
 export default function AppProtectedLayout() {
   const { isAuthenticated, isInitializing } = useAuth();
@@ -39,20 +40,23 @@ export default function AppProtectedLayout() {
   }
 
   return (
-    <Stack
-      screenOptions={{
-        headerShown: false,
-        animation: "slide_from_right",
-      }}
-    >
-      <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-      <Stack.Screen name="(modal)" options={{ headerShown: false }} />
-      <Stack.Screen name="student/[id]" options={{ headerShown: false }} />
-      <Stack.Screen name="class/[id]" options={{ headerShown: false }} />
-      <Stack.Screen name="profile" options={{ headerShown: false }} />
-      <Stack.Screen name="approvals" options={{ headerShown: false }} />
-      <Stack.Screen name="ai-chat" options={{ headerShown: false }} />
-      <Stack.Screen name="webviewer" options={{ headerShown: false }} />
-    </Stack>
+    <>
+      <Stack
+        screenOptions={{
+          headerShown: false,
+          animation: "slide_from_right",
+        }}
+      >
+        <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+        <Stack.Screen name="(modal)" options={{ headerShown: false }} />
+        <Stack.Screen name="student/[id]" options={{ headerShown: false }} />
+        <Stack.Screen name="class/[id]" options={{ headerShown: false }} />
+        <Stack.Screen name="profile" options={{ headerShown: false }} />
+        <Stack.Screen name="approvals" options={{ headerShown: false }} />
+        <Stack.Screen name="ai-chat" options={{ headerShown: false }} />
+        <Stack.Screen name="webviewer" options={{ headerShown: false }} />
+      </Stack>
+      <MobileReauthModal />
+    </>
   );
 }

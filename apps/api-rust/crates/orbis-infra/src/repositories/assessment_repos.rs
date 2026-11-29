@@ -7,10 +7,10 @@ use orbis_domain::entities::attendance::Attendance as DomainAttendance;
 use orbis_domain::entities::behavior_record::BehaviorRecord as DomainBehaviorRecord;
 use orbis_domain::entities::grade::Grade as DomainGrade;
 use orbis_domain::errors::DomainError;
-use sea_orm::sea_query::OnConflict;
+use sea_orm::sea_query::{Expr, OnConflict};
 use sea_orm::{
-    ActiveModelTrait, ColumnTrait, DatabaseConnection, EntityTrait, PaginatorTrait, QueryFilter,
-    Set, TransactionTrait,
+    ActiveModelTrait, ColumnTrait, DatabaseConnection, EntityTrait, JoinType, PaginatorTrait,
+    QueryFilter, QueryOrder, QuerySelect, RelationTrait, Set, TransactionTrait,
 };
 use uuid::Uuid;
 
@@ -19,7 +19,18 @@ use crate::models::{
     attendance::{self, Entity as AttendanceEntity},
     behavior_record::{self, Entity as BehaviorRecordEntity},
     grade::{self, Entity as GradeEntity},
+    section_subject, subject,
 };
+
+fn order_grades_by_subject(query: sea_orm::Select<GradeEntity>) -> sea_orm::Select<GradeEntity> {
+    query
+        .join(JoinType::LeftJoin, grade::Relation::SectionSubject.def())
+        .join(JoinType::LeftJoin, section_subject::Relation::Subject.def())
+        .order_by_asc(Expr::col((subject::Entity, subject::Column::SortOrder)).if_null(i32::MAX))
+        .order_by_asc(Expr::col((subject::Entity, subject::Column::Name)))
+        .order_by_asc(Expr::col((subject::Entity, subject::Column::Code)))
+        .order_by_asc(grade::Column::CreatedAt)
+}
 
 use orbis_domain::entities::assessment_scheme::{
     AssessmentComponent, AssessmentLevel, InstitutionScope,
@@ -151,21 +162,24 @@ impl GradeRepository for AssessmentRepoImpl {
         org_id: Uuid,
         student_id: Uuid,
     ) -> Result<Vec<DomainGrade>, DomainError> {
-        let models = GradeEntity::find()
-            .filter(grade::Column::OrgId.eq(org_id))
-            .filter(grade::Column::StudentId.eq(student_id))
-            .all(&self.db)
-            .await
-            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        let models = order_grades_by_subject(
+            GradeEntity::find()
+                .filter(grade::Column::OrgId.eq(org_id))
+                .filter(grade::Column::StudentId.eq(student_id)),
+        )
+        .all(&self.db)
+        .await
+        .map_err(|e| DomainError::Internal(e.to_string()))?;
         Ok(models.into_iter().map(map_grade_model_to_domain).collect())
     }
 
     async fn find_by_student(&self, student_id: Uuid) -> Result<Vec<DomainGrade>, DomainError> {
-        let models = GradeEntity::find()
-            .filter(grade::Column::StudentId.eq(student_id))
-            .all(&self.db)
-            .await
-            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        let models = order_grades_by_subject(
+            GradeEntity::find().filter(grade::Column::StudentId.eq(student_id)),
+        )
+        .all(&self.db)
+        .await
+        .map_err(|e| DomainError::Internal(e.to_string()))?;
         Ok(models.into_iter().map(map_grade_model_to_domain).collect())
     }
 
@@ -206,13 +220,15 @@ impl GradeRepository for AssessmentRepoImpl {
         student_id: Uuid,
         period_id: Uuid,
     ) -> Result<Vec<DomainGrade>, DomainError> {
-        let models = GradeEntity::find()
-            .filter(grade::Column::OrgId.eq(org_id))
-            .filter(grade::Column::StudentId.eq(student_id))
-            .filter(grade::Column::PeriodId.eq(period_id))
-            .all(&self.db)
-            .await
-            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        let models = order_grades_by_subject(
+            GradeEntity::find()
+                .filter(grade::Column::OrgId.eq(org_id))
+                .filter(grade::Column::StudentId.eq(student_id))
+                .filter(grade::Column::PeriodId.eq(period_id)),
+        )
+        .all(&self.db)
+        .await
+        .map_err(|e| DomainError::Internal(e.to_string()))?;
         Ok(models.into_iter().map(map_grade_model_to_domain).collect())
     }
 
@@ -221,12 +237,14 @@ impl GradeRepository for AssessmentRepoImpl {
         student_id: Uuid,
         period_id: Uuid,
     ) -> Result<Vec<DomainGrade>, DomainError> {
-        let models = GradeEntity::find()
-            .filter(grade::Column::StudentId.eq(student_id))
-            .filter(grade::Column::PeriodId.eq(period_id))
-            .all(&self.db)
-            .await
-            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        let models = order_grades_by_subject(
+            GradeEntity::find()
+                .filter(grade::Column::StudentId.eq(student_id))
+                .filter(grade::Column::PeriodId.eq(period_id)),
+        )
+        .all(&self.db)
+        .await
+        .map_err(|e| DomainError::Internal(e.to_string()))?;
         Ok(models.into_iter().map(map_grade_model_to_domain).collect())
     }
 
@@ -283,6 +301,7 @@ impl GradeRepository for AssessmentRepoImpl {
         if let Some(section_subject_id) = filter.section_subject_id {
             query = query.filter(grade::Column::SectionSubjectId.eq(section_subject_id));
         }
+        query = order_grades_by_subject(query);
         let pagination = filter.pagination.unwrap_or_default();
         let page = pagination.page();
         let page_size = pagination.page_size();

@@ -43,6 +43,7 @@ pub mod attendance;
 pub mod behavior_record;
 pub mod gpa_record;
 pub mod grade;
+pub mod result_snapshot;
 
 // === Exams ===
 pub mod exam_proctor;

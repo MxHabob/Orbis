@@ -118,12 +118,12 @@ pub struct AssignSectionSubjectInput {
     pub status: Option<String>,
 }
 
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct UpdateSectionSubjectInput {
-    pub instructor_id: Option<Uuid>,
-    pub assistant_instructor_id: Option<Uuid>,
-    pub substitute_instructor_id: Option<Uuid>,
-    pub scheme_id: Option<Uuid>,
+    pub instructor_id: Option<Option<Uuid>>,
+    pub assistant_instructor_id: Option<Option<Uuid>>,
+    pub substitute_instructor_id: Option<Option<Uuid>>,
+    pub scheme_id: Option<Option<Uuid>>,
     pub weekly_hours: Option<i32>,
     pub theory_hours: Option<i32>,
     pub practical_hours: Option<i32>,
@@ -132,6 +132,33 @@ pub struct UpdateSectionSubjectInput {
     pub capacity: Option<i32>,
     pub status: Option<String>,
     pub is_active: Option<bool>,
+}
+
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct BatchUpdateSectionSubjectsInput {
+    pub ids: Vec<Uuid>,
+    pub instructor_id: Option<Option<Uuid>>,
+    pub assistant_instructor_id: Option<Option<Uuid>>,
+    pub substitute_instructor_id: Option<Option<Uuid>>,
+    pub scheme_id: Option<Option<Uuid>>,
+    pub weekly_hours: Option<i32>,
+    pub is_active: Option<bool>,
+    pub status: Option<String>,
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct CopyPeriodSectionSubjectsInput {
+    pub source_period_id: Uuid,
+    pub target_period_id: Uuid,
+    pub section_ids: Option<Vec<Uuid>>,
+    pub include_teachers: bool,
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct CopyPeriodSectionSubjectsResult {
+    pub copied_count: usize,
+    pub skipped_count: usize,
+    pub items: Vec<SectionSubject>,
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -347,6 +374,11 @@ impl AcademicService {
         filter: SubjectFilter,
     ) -> Result<PaginatedList<Subject>, DomainError> {
         self.subject_repo.list(org_id, filter).await
+    }
+
+    /// List all subjects for an organization in configured system order
+    pub async fn list_all_subjects(&self, org_id: Uuid) -> Result<Vec<Subject>, DomainError> {
+        self.subject_repo.find_by_org(org_id).await
     }
 
     /// Get subject by ID
@@ -594,6 +626,37 @@ impl AcademicService {
             .await?;
 
         let now = Utc::now();
+        if let Some(mut existing) = self
+            .section_subject_repo
+            .find_by_section_subject_period(input.section_id, input.subject_id, input.period_id)
+            .await?
+        {
+            if existing.org_id != ctx.tenant_id {
+                return Err(DomainError::Unauthorized("Organization mismatch".into()));
+            }
+            if existing.is_active {
+                return Err(DomainError::Conflict(
+                    "This subject is already assigned to this section for the selected period"
+                        .into(),
+                ));
+            }
+            existing.instructor_id = input.instructor_id;
+            existing.assistant_instructor_id = input.assistant_instructor_id;
+            existing.substitute_instructor_id = input.substitute_instructor_id;
+            existing.scheme_id = input.scheme_id;
+            existing.weekly_hours = input.weekly_hours;
+            existing.theory_hours = input.theory_hours;
+            existing.practical_hours = input.practical_hours;
+            existing.assessment_config = input.assessment_config;
+            existing.grade_groups = input.grade_groups;
+            existing.capacity = input.capacity;
+            existing.status = input.status.unwrap_or_else(|| "active".to_string());
+            existing.is_active = true;
+            existing.updated_at = Some(now);
+            self.section_subject_repo.save(&existing).await?;
+            return Ok(existing);
+        }
+
         let cs_id = Uuid::new_v4();
 
         let cs = SectionSubject {
@@ -644,7 +707,7 @@ impl AcademicService {
         self.section_subject_repo.find_by_id(id).await
     }
 
-    /// Update SectionSubject
+    /// Update SectionSubject (supports clearing nullable fields such as instructor_id)
     pub async fn update_section_subject(
         &self,
         ctx: &RequestContext,
@@ -659,48 +722,190 @@ impl AcademicService {
             .section_subject_repo
             .find_by_id(id)
             .await?
+            .filter(|item| item.org_id == ctx.tenant_id)
             .ok_or_else(|| DomainError::NotFound(format!("SectionSubject {} not found", id)))?;
 
-        if let Some(ins) = input.instructor_id {
-            cs.instructor_id = Some(ins);
-        }
-        if let Some(asst) = input.assistant_instructor_id {
-            cs.assistant_instructor_id = Some(asst);
-        }
-        if let Some(sub) = input.substitute_instructor_id {
-            cs.substitute_instructor_id = Some(sub);
-        }
-        if let Some(scheme) = input.scheme_id {
-            cs.scheme_id = Some(scheme);
-        }
-        if let Some(wh) = input.weekly_hours {
-            cs.weekly_hours = Some(wh);
-        }
-        if let Some(th) = input.theory_hours {
-            cs.theory_hours = Some(th);
-        }
-        if let Some(ph) = input.practical_hours {
-            cs.practical_hours = Some(ph);
-        }
-        if let Some(cfg) = input.assessment_config {
-            cs.assessment_config = Some(cfg);
-        }
-        if let Some(gg) = input.grade_groups {
-            cs.grade_groups = Some(gg);
-        }
-        if let Some(cap) = input.capacity {
-            cs.capacity = Some(cap);
-        }
-        if let Some(status) = input.status {
-            cs.status = status;
-        }
-        if let Some(active) = input.is_active {
-            cs.is_active = active;
-        }
-
+        apply_section_subject_update(&mut cs, &input)?;
         cs.updated_at = Some(Utc::now());
         self.section_subject_repo.save(&cs).await?;
         Ok(cs)
+    }
+
+    /// Batch update multiple SectionSubject assignments (assign/unassign teachers, hours, status)
+    pub async fn batch_update_section_subjects(
+        &self,
+        ctx: &RequestContext,
+        input: BatchUpdateSectionSubjectsInput,
+    ) -> Result<Vec<SectionSubject>, DomainError> {
+        self.permission_checker
+            .check(ctx, Permission::SectionWrite)
+            .await?;
+
+        if input.ids.is_empty() {
+            return Err(DomainError::Validation(
+                "At least one assignment ID is required".into(),
+            ));
+        }
+
+        let patch = UpdateSectionSubjectInput {
+            instructor_id: input.instructor_id,
+            assistant_instructor_id: input.assistant_instructor_id,
+            substitute_instructor_id: input.substitute_instructor_id,
+            scheme_id: input.scheme_id,
+            weekly_hours: input.weekly_hours,
+            status: input.status,
+            is_active: input.is_active,
+            ..Default::default()
+        };
+
+        let mut updated = Vec::with_capacity(input.ids.len());
+        let now = Utc::now();
+        for id in input.ids {
+            let mut cs = self
+                .section_subject_repo
+                .find_by_id(id)
+                .await?
+                .filter(|item| item.org_id == ctx.tenant_id)
+                .ok_or_else(|| DomainError::NotFound(format!("SectionSubject {} not found", id)))?;
+            apply_section_subject_update(&mut cs, &patch)?;
+            cs.updated_at = Some(now);
+            self.section_subject_repo.save(&cs).await?;
+            updated.push(cs);
+        }
+
+        Ok(updated)
+    }
+
+    /// Copy active SectionSubject assignments from one academic period to another
+    pub async fn copy_period_section_subjects(
+        &self,
+        ctx: &RequestContext,
+        input: CopyPeriodSectionSubjectsInput,
+    ) -> Result<CopyPeriodSectionSubjectsResult, DomainError> {
+        self.permission_checker
+            .check(ctx, Permission::SectionWrite)
+            .await?;
+
+        if input.source_period_id == input.target_period_id {
+            return Err(DomainError::Validation(
+                "Source and target academic periods must be different".into(),
+            ));
+        }
+
+        let source_items = self
+            .list_all_section_subjects(
+                ctx.tenant_id,
+                SectionSubjectFilter {
+                    period_id: Some(input.source_period_id),
+                    ..Default::default()
+                },
+            )
+            .await?;
+
+        let target_items = self
+            .list_all_section_subjects(
+                ctx.tenant_id,
+                SectionSubjectFilter {
+                    period_id: Some(input.target_period_id),
+                    ..Default::default()
+                },
+            )
+            .await?;
+
+        let existing_keys: std::collections::HashSet<(Uuid, Uuid)> = target_items
+            .into_iter()
+            .map(|item| (item.section_id, item.subject_id))
+            .collect();
+
+        let section_filter: Option<std::collections::HashSet<Uuid>> = input
+            .section_ids
+            .filter(|ids| !ids.is_empty())
+            .map(|ids| ids.into_iter().collect());
+
+        let now = Utc::now();
+        let mut created = Vec::new();
+        let mut skipped_count = 0usize;
+
+        for source in source_items.into_iter().filter(|item| item.is_active) {
+            if let Some(ref allowed) = section_filter {
+                if !allowed.contains(&source.section_id) {
+                    continue;
+                }
+            }
+            if existing_keys.contains(&(source.section_id, source.subject_id)) {
+                skipped_count += 1;
+                continue;
+            }
+
+            let cs = SectionSubject {
+                id: Uuid::new_v4(),
+                org_id: ctx.tenant_id,
+                section_id: source.section_id,
+                subject_id: source.subject_id,
+                period_id: input.target_period_id,
+                instructor_id: if input.include_teachers {
+                    source.instructor_id
+                } else {
+                    None
+                },
+                assistant_instructor_id: if input.include_teachers {
+                    source.assistant_instructor_id
+                } else {
+                    None
+                },
+                substitute_instructor_id: if input.include_teachers {
+                    source.substitute_instructor_id
+                } else {
+                    None
+                },
+                scheme_id: source.scheme_id,
+                weekly_hours: source.weekly_hours,
+                theory_hours: source.theory_hours,
+                practical_hours: source.practical_hours,
+                assessment_config: source.assessment_config,
+                grade_groups: source.grade_groups,
+                capacity: source.capacity,
+                status: "active".to_string(),
+                is_active: true,
+                created_at: Some(now),
+                updated_at: Some(now),
+            };
+            self.section_subject_repo.save(&cs).await?;
+            created.push(cs);
+        }
+
+        Ok(CopyPeriodSectionSubjectsResult {
+            copied_count: created.len(),
+            skipped_count,
+            items: created,
+        })
+    }
+
+    /// Delete a SectionSubject assignment when it has no dependent lessons, grades, attendance, or exams
+    pub async fn delete_section_subject(
+        &self,
+        ctx: &RequestContext,
+        id: Uuid,
+    ) -> Result<(), DomainError> {
+        self.permission_checker
+            .check(ctx, Permission::SectionWrite)
+            .await?;
+
+        let _cs = self
+            .section_subject_repo
+            .find_by_id(id)
+            .await?
+            .filter(|item| item.org_id == ctx.tenant_id)
+            .ok_or_else(|| DomainError::NotFound(format!("SectionSubject {} not found", id)))?;
+
+        if self.section_subject_repo.has_dependencies(id).await? {
+            return Err(DomainError::Conflict(
+                "Cannot delete an assignment with existing scheduled lessons, grades, attendance records, or exam schedules. Unassign the teacher or deactivate it instead."
+                    .into(),
+            ));
+        }
+
+        self.section_subject_repo.delete(id).await
     }
 
     /// List Section subjects
@@ -825,5 +1030,601 @@ impl AcademicService {
         }
 
         Ok(results)
+    }
+}
+
+fn apply_section_subject_update(
+    cs: &mut SectionSubject,
+    input: &UpdateSectionSubjectInput,
+) -> Result<(), DomainError> {
+    if let Some(ins) = input.instructor_id {
+        cs.instructor_id = ins;
+    }
+    if let Some(asst) = input.assistant_instructor_id {
+        cs.assistant_instructor_id = asst;
+    }
+    if let Some(sub) = input.substitute_instructor_id {
+        cs.substitute_instructor_id = sub;
+    }
+    if let Some(scheme) = input.scheme_id {
+        cs.scheme_id = scheme;
+    }
+    if let Some(wh) = input.weekly_hours {
+        if !(0..=60).contains(&wh) {
+            return Err(DomainError::Validation(
+                "Weekly hours must be between 0 and 60".into(),
+            ));
+        }
+        cs.weekly_hours = Some(wh);
+    }
+    if let Some(th) = input.theory_hours {
+        cs.theory_hours = Some(th);
+    }
+    if let Some(ph) = input.practical_hours {
+        cs.practical_hours = Some(ph);
+    }
+    if let Some(ref cfg) = input.assessment_config {
+        cs.assessment_config = Some(cfg.clone());
+    }
+    if let Some(ref gg) = input.grade_groups {
+        cs.grade_groups = Some(gg.clone());
+    }
+    if let Some(cap) = input.capacity {
+        cs.capacity = Some(cap);
+    }
+    if let Some(ref status) = input.status {
+        cs.status = status.clone();
+    }
+    if let Some(active) = input.is_active {
+        cs.is_active = active;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod academic_service_tests {
+    use super::*;
+    use std::sync::Mutex;
+
+    struct AllowPermissions;
+
+    #[async_trait::async_trait]
+    impl PermissionCheckerPort for AllowPermissions {
+        async fn check(
+            &self,
+            _ctx: &RequestContext,
+            _permission: Permission,
+        ) -> Result<(), DomainError> {
+            Ok(())
+        }
+    }
+
+    struct NoopEventBus;
+
+    #[async_trait::async_trait]
+    impl EventBus for NoopEventBus {
+        async fn publish(
+            &self,
+            _ctx: &RequestContext,
+            _event: &DomainEvent,
+        ) -> Result<(), DomainError> {
+            Ok(())
+        }
+    }
+
+    struct InMemorySubjectRepo {
+        subjects: Mutex<Vec<Subject>>,
+    }
+
+    #[async_trait::async_trait]
+    impl SubjectRepository for InMemorySubjectRepo {
+        async fn find_by_id(&self, id: Uuid) -> Result<Option<Subject>, DomainError> {
+            Ok(self
+                .subjects
+                .lock()
+                .unwrap()
+                .iter()
+                .find(|s| s.id == id)
+                .cloned())
+        }
+        async fn find_by_org(&self, org_id: Uuid) -> Result<Vec<Subject>, DomainError> {
+            let mut list: Vec<Subject> = self
+                .subjects
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|s| s.org_id == org_id)
+                .cloned()
+                .collect();
+            list.sort_by_key(|s| (s.sort_order.unwrap_or(i32::MAX), s.name.clone()));
+            Ok(list)
+        }
+        async fn list(
+            &self,
+            org_id: Uuid,
+            _filter: SubjectFilter,
+        ) -> Result<PaginatedList<Subject>, DomainError> {
+            let items = self.find_by_org(org_id).await?;
+            let total = items.len() as u64;
+            Ok(PaginatedList::new(items, total, 1, 100))
+        }
+        async fn save(&self, subject: &Subject) -> Result<(), DomainError> {
+            let mut guard = self.subjects.lock().unwrap();
+            if let Some(existing) = guard.iter_mut().find(|s| s.id == subject.id) {
+                *existing = subject.clone();
+            } else {
+                guard.push(subject.clone());
+            }
+            Ok(())
+        }
+    }
+
+    struct EmptySectionRepo;
+    #[async_trait::async_trait]
+    impl SectionRepository for EmptySectionRepo {
+        async fn find_by_id(&self, _id: Uuid) -> Result<Option<Section>, DomainError> {
+            Ok(None)
+        }
+        async fn find_by_period(&self, _period_id: Uuid) -> Result<Vec<Section>, DomainError> {
+            Ok(vec![])
+        }
+        async fn find_by_org(&self, _org_id: Uuid) -> Result<Vec<Section>, DomainError> {
+            Ok(vec![])
+        }
+        async fn list(
+            &self,
+            _org_id: Uuid,
+            _filter: SectionFilter,
+        ) -> Result<PaginatedList<Section>, DomainError> {
+            Ok(PaginatedList::empty(20))
+        }
+        async fn get_summary(
+            &self,
+            _org_id: Uuid,
+            period_id: Option<Uuid>,
+        ) -> Result<crate::ports::repositories::SectionsSummary, DomainError> {
+            Ok(crate::ports::repositories::SectionsSummary {
+                period_id,
+                ..Default::default()
+            })
+        }
+        async fn save(&self, _section: &Section) -> Result<(), DomainError> {
+            Ok(())
+        }
+    }
+
+    struct InMemorySectionSubjectRepo {
+        items: Mutex<Vec<SectionSubject>>,
+        dependencies: Mutex<std::collections::HashSet<Uuid>>,
+    }
+
+    #[async_trait::async_trait]
+    impl SectionSubjectRepository for InMemorySectionSubjectRepo {
+        async fn find_by_id(&self, id: Uuid) -> Result<Option<SectionSubject>, DomainError> {
+            Ok(self
+                .items
+                .lock()
+                .unwrap()
+                .iter()
+                .find(|i| i.id == id)
+                .cloned())
+        }
+        async fn find_by_section_subject_period(
+            &self,
+            section_id: Uuid,
+            subject_id: Uuid,
+            period_id: Uuid,
+        ) -> Result<Option<SectionSubject>, DomainError> {
+            Ok(self
+                .items
+                .lock()
+                .unwrap()
+                .iter()
+                .find(|i| {
+                    i.section_id == section_id
+                        && i.subject_id == subject_id
+                        && i.period_id == period_id
+                })
+                .cloned())
+        }
+        async fn find_by_section(
+            &self,
+            section_id: Uuid,
+        ) -> Result<Vec<SectionSubject>, DomainError> {
+            Ok(self
+                .items
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|i| i.section_id == section_id)
+                .cloned()
+                .collect())
+        }
+        async fn find_by_section_and_period(
+            &self,
+            section_id: Uuid,
+            period_id: Uuid,
+        ) -> Result<Vec<SectionSubject>, DomainError> {
+            Ok(self
+                .items
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|i| i.section_id == section_id && i.period_id == period_id)
+                .cloned()
+                .collect())
+        }
+        async fn find_by_period(
+            &self,
+            period_id: Uuid,
+        ) -> Result<Vec<SectionSubject>, DomainError> {
+            Ok(self
+                .items
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|i| i.period_id == period_id)
+                .cloned()
+                .collect())
+        }
+        async fn find_by_teacher(
+            &self,
+            teacher_id: Uuid,
+            period_id: Uuid,
+        ) -> Result<Vec<SectionSubject>, DomainError> {
+            Ok(self
+                .items
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|i| i.period_id == period_id && i.instructor_id == Some(teacher_id))
+                .cloned()
+                .collect())
+        }
+        async fn list(
+            &self,
+            org_id: Uuid,
+            filter: SectionSubjectFilter,
+        ) -> Result<PaginatedList<SectionSubject>, DomainError> {
+            let items: Vec<SectionSubject> = self
+                .items
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|i| {
+                    i.org_id == org_id
+                        && filter.section_id.is_none_or(|sid| i.section_id == sid)
+                        && filter.subject_id.is_none_or(|sub| i.subject_id == sub)
+                        && filter.period_id.is_none_or(|pid| i.period_id == pid)
+                })
+                .cloned()
+                .collect();
+            let total = items.len() as u64;
+            Ok(PaginatedList::new(items, total, 1, 100))
+        }
+        async fn has_dependencies(&self, id: Uuid) -> Result<bool, DomainError> {
+            Ok(self.dependencies.lock().unwrap().contains(&id))
+        }
+        async fn delete(&self, id: Uuid) -> Result<(), DomainError> {
+            self.items.lock().unwrap().retain(|i| i.id != id);
+            Ok(())
+        }
+        async fn save(&self, section_subject: &SectionSubject) -> Result<(), DomainError> {
+            let mut guard = self.items.lock().unwrap();
+            if let Some(existing) = guard.iter_mut().find(|i| i.id == section_subject.id) {
+                *existing = section_subject.clone();
+            } else {
+                guard.push(section_subject.clone());
+            }
+            Ok(())
+        }
+    }
+
+    struct EmptyPrereqRepo;
+    #[async_trait::async_trait]
+    impl PrerequisiteRepository for EmptyPrereqRepo {
+        async fn find_by_subject(
+            &self,
+            _subject_id: Uuid,
+        ) -> Result<Vec<orbis_domain::entities::prerequisite::Prerequisite>, DomainError> {
+            Ok(vec![])
+        }
+        async fn find_by_org(
+            &self,
+            _org_id: Uuid,
+        ) -> Result<Vec<orbis_domain::entities::prerequisite::Prerequisite>, DomainError> {
+            Ok(vec![])
+        }
+        async fn save(
+            &self,
+            _prereq: &orbis_domain::entities::prerequisite::Prerequisite,
+        ) -> Result<(), DomainError> {
+            Ok(())
+        }
+        async fn delete(&self, _id: Uuid) -> Result<(), DomainError> {
+            Ok(())
+        }
+    }
+
+    struct EmptyGradeRepo;
+    #[async_trait::async_trait]
+    impl GradeRepository for EmptyGradeRepo {
+        async fn find_by_id(
+            &self,
+            _id: Uuid,
+        ) -> Result<Option<orbis_domain::entities::grade::Grade>, DomainError> {
+            Ok(None)
+        }
+        async fn find_by_org_and_student(
+            &self,
+            _org_id: Uuid,
+            _student_id: Uuid,
+        ) -> Result<Vec<orbis_domain::entities::grade::Grade>, DomainError> {
+            Ok(vec![])
+        }
+        async fn find_by_student(
+            &self,
+            _student_id: Uuid,
+        ) -> Result<Vec<orbis_domain::entities::grade::Grade>, DomainError> {
+            Ok(vec![])
+        }
+        async fn find_by_org_student_and_subject(
+            &self,
+            _org_id: Uuid,
+            _student_id: Uuid,
+            _cs_id: Uuid,
+        ) -> Result<Vec<orbis_domain::entities::grade::Grade>, DomainError> {
+            Ok(vec![])
+        }
+        async fn find_by_student_and_subject(
+            &self,
+            _student_id: Uuid,
+            _cs_id: Uuid,
+        ) -> Result<Vec<orbis_domain::entities::grade::Grade>, DomainError> {
+            Ok(vec![])
+        }
+        async fn find_by_org_student_and_period(
+            &self,
+            _org_id: Uuid,
+            _student_id: Uuid,
+            _period_id: Uuid,
+        ) -> Result<Vec<orbis_domain::entities::grade::Grade>, DomainError> {
+            Ok(vec![])
+        }
+        async fn find_by_student_and_period(
+            &self,
+            _student_id: Uuid,
+            _period_id: Uuid,
+        ) -> Result<Vec<orbis_domain::entities::grade::Grade>, DomainError> {
+            Ok(vec![])
+        }
+        async fn find_by_enrollment(
+            &self,
+            _enrollment_id: Uuid,
+        ) -> Result<Vec<orbis_domain::entities::grade::Grade>, DomainError> {
+            Ok(vec![])
+        }
+        async fn find_by_org_and_section_subject(
+            &self,
+            _org_id: Uuid,
+            _section_subject_id: Uuid,
+        ) -> Result<Vec<orbis_domain::entities::grade::Grade>, DomainError> {
+            Ok(vec![])
+        }
+        async fn find_by_section_subject(
+            &self,
+            _section_subject_id: Uuid,
+        ) -> Result<Vec<orbis_domain::entities::grade::Grade>, DomainError> {
+            Ok(vec![])
+        }
+        async fn list(
+            &self,
+            _org_id: Uuid,
+            _filter: orbis_domain::queries::filters::GradeFilter,
+        ) -> Result<PaginatedList<orbis_domain::entities::grade::Grade>, DomainError> {
+            Ok(PaginatedList::empty(20))
+        }
+        async fn save(
+            &self,
+            _grade: &orbis_domain::entities::grade::Grade,
+        ) -> Result<(), DomainError> {
+            Ok(())
+        }
+        async fn save_batch(
+            &self,
+            _grades: &[orbis_domain::entities::grade::Grade],
+        ) -> Result<(), DomainError> {
+            Ok(())
+        }
+        async fn delete(&self, _id: Uuid) -> Result<(), DomainError> {
+            Ok(())
+        }
+    }
+
+    fn build_service() -> (AcademicService, Arc<InMemorySectionSubjectRepo>) {
+        let ss_repo = Arc::new(InMemorySectionSubjectRepo {
+            items: Mutex::new(Vec::new()),
+            dependencies: Mutex::new(std::collections::HashSet::new()),
+        });
+        let service = AcademicService::new(
+            Arc::new(InMemorySubjectRepo {
+                subjects: Mutex::new(Vec::new()),
+            }),
+            Arc::new(EmptySectionRepo),
+            ss_repo.clone(),
+            Arc::new(EmptyPrereqRepo),
+            Arc::new(EmptyGradeRepo),
+            Arc::new(NoopEventBus),
+            Arc::new(AllowPermissions),
+        );
+        (service, ss_repo)
+    }
+
+    fn ctx_for(org_id: Uuid) -> RequestContext {
+        RequestContext {
+            tenant_id: org_id,
+            actor: orbis_domain::iam::actor::Actor::User(Uuid::new_v4()),
+            request_id: "test".into(),
+            source: crate::context::ActionSource::Api,
+            org_unit_path: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn update_section_subject_can_unassign_and_reassign_teacher() {
+        let org_id = Uuid::new_v4();
+        let ctx = ctx_for(org_id);
+        let (service, _) = build_service();
+        let teacher_id = Uuid::new_v4();
+        let created = service
+            .assign_section_subject(
+                &ctx,
+                AssignSectionSubjectInput {
+                    section_id: Uuid::new_v4(),
+                    subject_id: Uuid::new_v4(),
+                    period_id: Uuid::new_v4(),
+                    instructor_id: Some(teacher_id),
+                    assistant_instructor_id: None,
+                    substitute_instructor_id: None,
+                    scheme_id: None,
+                    weekly_hours: Some(4),
+                    theory_hours: None,
+                    practical_hours: None,
+                    assessment_config: None,
+                    grade_groups: None,
+                    capacity: None,
+                    status: None,
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(created.instructor_id, Some(teacher_id));
+
+        // Omitting instructor_id keeps it
+        let kept = service
+            .update_section_subject(
+                &ctx,
+                created.id,
+                UpdateSectionSubjectInput {
+                    weekly_hours: Some(5),
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(kept.instructor_id, Some(teacher_id));
+        assert_eq!(kept.weekly_hours, Some(5));
+
+        // Passing Some(None) unassigns the teacher
+        let unassigned = service
+            .update_section_subject(
+                &ctx,
+                created.id,
+                UpdateSectionSubjectInput {
+                    instructor_id: Some(None),
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(unassigned.instructor_id, None);
+    }
+
+    #[tokio::test]
+    async fn delete_and_batch_and_copy_section_subjects_work() {
+        let org_id = Uuid::new_v4();
+        let ctx = ctx_for(org_id);
+        let (service, ss_repo) = build_service();
+        let period_1 = Uuid::new_v4();
+        let period_2 = Uuid::new_v4();
+        let section_id = Uuid::new_v4();
+        let subject_id = Uuid::new_v4();
+        let teacher_id = Uuid::new_v4();
+
+        let cs = service
+            .assign_section_subject(
+                &ctx,
+                AssignSectionSubjectInput {
+                    section_id,
+                    subject_id,
+                    period_id: period_1,
+                    instructor_id: Some(teacher_id),
+                    assistant_instructor_id: None,
+                    substitute_instructor_id: None,
+                    scheme_id: None,
+                    weekly_hours: Some(3),
+                    theory_hours: None,
+                    practical_hours: None,
+                    assessment_config: None,
+                    grade_groups: None,
+                    capacity: None,
+                    status: None,
+                },
+            )
+            .await
+            .unwrap();
+
+        // Duplicate active assignment returns conflict
+        let dup = service
+            .assign_section_subject(
+                &ctx,
+                AssignSectionSubjectInput {
+                    section_id,
+                    subject_id,
+                    period_id: period_1,
+                    instructor_id: None,
+                    assistant_instructor_id: None,
+                    substitute_instructor_id: None,
+                    scheme_id: None,
+                    weekly_hours: Some(3),
+                    theory_hours: None,
+                    practical_hours: None,
+                    assessment_config: None,
+                    grade_groups: None,
+                    capacity: None,
+                    status: None,
+                },
+            )
+            .await;
+        assert!(matches!(dup, Err(DomainError::Conflict(_))));
+
+        // Copy period 1 -> period 2
+        let copied = service
+            .copy_period_section_subjects(
+                &ctx,
+                CopyPeriodSectionSubjectsInput {
+                    source_period_id: period_1,
+                    target_period_id: period_2,
+                    section_ids: None,
+                    include_teachers: true,
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(copied.copied_count, 1);
+        assert_eq!(copied.items[0].instructor_id, Some(teacher_id));
+
+        // Batch unassign
+        let batch = service
+            .batch_update_section_subjects(
+                &ctx,
+                BatchUpdateSectionSubjectsInput {
+                    ids: vec![cs.id, copied.items[0].id],
+                    instructor_id: Some(None),
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+        assert!(batch.iter().all(|item| item.instructor_id.is_none()));
+
+        // Dependency blocks delete; removing dependency allows delete
+        ss_repo.dependencies.lock().unwrap().insert(cs.id);
+        assert!(matches!(
+            service.delete_section_subject(&ctx, cs.id).await,
+            Err(DomainError::Conflict(_))
+        ));
+        ss_repo.dependencies.lock().unwrap().remove(&cs.id);
+        service.delete_section_subject(&ctx, cs.id).await.unwrap();
     }
 }

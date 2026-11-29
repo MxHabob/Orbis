@@ -172,6 +172,13 @@ const directoryItems = $derived([
     badge: String(sections.length),
   },
   {
+    path: `/${orgId}/academics/assignments`,
+    title: m.academics_nav_assignments(),
+    desc: m.academics_assignments_desc(),
+    icon: UserBadgeCheck,
+    badge: m.academics_assignments_overview_badge(),
+  },
+  {
     path: `/${orgId}/academics/schedule`,
     title: m.common_exams_detail_schedule(),
     desc: m.academics_overview_card_schedule_desc(),

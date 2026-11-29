@@ -31,7 +31,10 @@ pub use academic_framework_service::AcademicFrameworkService;
 pub use academic_service::AcademicService;
 pub use ai_service::AiOrchestrationService;
 pub use assessment_service::AssessmentService;
-pub use auth_service::{AuthService, GoogleLoginResult, LoginResponse, VerifiedSessionResponse};
+pub use auth_service::{
+    ActiveSessionInfoDto, AuthService, GoogleLoginResult, LoginResponse, RefreshSessionResponse,
+    SessionClientMetadata, SessionMetadataDto, VerifiedSessionResponse,
+};
 pub use autopilot_service::{AutopilotDiagnostics, AutopilotService};
 pub use bootstrap_service::{
     BootstrapRequest, BootstrapResult, BootstrapService, BootstrapStatus, BootstrapStatusResponse,

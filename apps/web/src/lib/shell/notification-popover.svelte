@@ -492,7 +492,7 @@ function getOverrideStatusLabel(status: string): string {
           <span>{m.notifications_popover_view_all_requests()}</span>
         </Button>
       </footer>
-    {:else if activeView === "inbox" && notificationStore.items.length > 0}
+    {:else if activeView === "inbox" && !notificationStore.isLoading && notificationStore.items.length > 0}
       <footer
         class="flex shrink-0 justify-center border-t border-border px-3 py-2"
       >
@@ -500,9 +500,14 @@ function getOverrideStatusLabel(status: string): string {
           variant="ghost"
           size="sm"
           class="gap-2 text-xs text-muted-foreground hover:text-foreground"
+          disabled={notificationStore.isArchiving}
           onclick={() => void notificationStore.archiveAll()}
         >
-          <ArchiveBox size={14} />
+          {#if notificationStore.isArchiving}
+            <LoadingIndicator size={14} />
+          {:else}
+            <ArchiveBox size={14} />
+          {/if}
           <span>{m.notifications_popover_archive_all()}</span>
         </Button>
       </footer>

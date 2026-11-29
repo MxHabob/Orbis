@@ -182,6 +182,22 @@ export type AccountProvisioningResultDto = {
   username: string;
 };
 
+export type ActiveSessionDto = {
+  absolute_expires_at: string;
+  client_ip?: string | null;
+  created_at: string;
+  device_browser?: string | null;
+  device_name?: string | null;
+  device_os?: string | null;
+  expires_at: string;
+  id: string;
+  is_current: boolean;
+  is_mfa_verified: boolean;
+  is_trusted: boolean;
+  last_active_at?: string | null;
+  platform: ClientPlatform;
+};
+
 export type AddGroupMemberRequest = {
   user_id: string;
 };
@@ -470,6 +486,18 @@ export type AuditLogDto = {
   user_id?: string | null;
 };
 
+export type AuthorizeIdentityRequest = {
+  code_challenge?: string | null;
+  nonce?: string | null;
+  org_id?: string | null;
+  redirect_uri: string;
+  state: string;
+};
+
+export type AuthorizeIdentityResponse = {
+  authorization_url: string;
+};
+
 export type AutopilotDiagnosticsDto = {
   completed_tasks_count: number;
   failed_tasks_count: number;
@@ -558,6 +586,17 @@ export type BatchRecordGradesRequest = {
 export type BatchRecordGradesResponseDto = {
   count: number;
   grades: Array<GradeDto>;
+};
+
+export type BatchUpdateSectionSubjectsRequest = {
+  assistant_instructor_id?: string | null;
+  ids: Array<string>;
+  instructor_id?: string | null;
+  is_active?: boolean | null;
+  scheme_id?: string | null;
+  status?: string | null;
+  substitute_instructor_id?: string | null;
+  weekly_hours?: number | null;
 };
 
 export type BehaviorRecordDto = {
@@ -857,6 +896,8 @@ export type ChangeStudyModeRequest = {
   reason?: string | null;
 };
 
+export type ClientPlatform = "web" | "desktop" | "mobile";
+
 export type ConnectAppRequest = {
   category: string;
   env: string;
@@ -869,6 +910,19 @@ export type ConnectAppRequest = {
 
 export type ConnectMulverseRequest = {
   api_key: string;
+};
+
+export type CopyPeriodSectionSubjectsRequest = {
+  include_teachers?: boolean;
+  section_ids?: Array<string> | null;
+  source_period_id: string;
+  target_period_id: string;
+};
+
+export type CopyPeriodSectionSubjectsResponse = {
+  copied_count: number;
+  items: Array<SectionSubjectDto>;
+  skipped_count: number;
 };
 
 export type CourseDto = {
@@ -1487,6 +1541,7 @@ export type EnrollmentSettingsDto = {
 
 export type EvaluateCohortRequest = {
   source_period_id: string;
+  target_period_id?: string | null;
 };
 
 export type ExamScheduleDto = {
@@ -1512,6 +1567,18 @@ export type ExamSessionDto = {
   start_date: string;
   status: string;
   updated_at: string;
+};
+
+export type ExternalIdentityAuthRequest = {
+  client_platform?: ClientPlatform | null;
+  code?: string | null;
+  code_verifier?: string | null;
+  device_id?: string | null;
+  device_name?: string | null;
+  id_token?: string | null;
+  org_id?: string | null;
+  redirect_uri?: string | null;
+  stay_signed_in?: boolean | null;
 };
 
 export type FeeTemplateDto = {
@@ -1673,6 +1740,9 @@ export type GenerateSecretsRequest = {
 };
 
 export type GoogleAuthRequest = {
+  client_platform?: ClientPlatform | null;
+  device_id?: string | null;
+  device_name?: string | null;
   id_token: string;
 };
 
@@ -1833,17 +1903,27 @@ export type ListTasksResponse = {
 };
 
 export type LoginRequest = {
+  client_platform?: ClientPlatform | null;
+  device_id?: string | null;
+  device_name?: string | null;
   email: string;
   password: string;
+  stay_signed_in?: boolean | null;
 };
 
 export type LoginResponse = {
   effective_context?: EffectiveContextDto | null;
+  mfa_enrollment_required?: boolean;
   mfa_required: boolean;
   mfa_token?: string | null;
   refresh_token?: string | null;
+  session?: SessionMetadataDto | null;
   token?: string | null;
   user: UserDto;
+};
+
+export type LogoutRequest = {
+  all_sessions?: boolean;
 };
 
 export type MarkAllReadDto = {
@@ -1867,8 +1947,10 @@ export type MarkAttendanceRequest = {
 };
 
 export type MfaChallengeRequest = {
+  client_platform?: ClientPlatform | null;
   code: string;
   device_id?: string | null;
+  device_name?: string | null;
   mfa_token: string;
   remember_device?: boolean | null;
 };
@@ -2057,6 +2139,8 @@ export type OrganizationSettingsDto = {
   enrollment?: EnrollmentSettingsDto;
   finance?: FinanceSettingsDto;
   notifications?: NotificationSettingsDto;
+  promotion?: unknown;
+  security?: SecuritySettings;
   student_sort?: StudentSortSettingsDto;
 };
 
@@ -2183,6 +2267,33 @@ export type PermissionRuleDto = {
   role: string;
 };
 
+export type PlatformSessionPolicy = {
+  /**
+   * Hard maximum session lifetime in hours from initial login regardless of activity.
+   */
+  absolute_lifetime_hours?: number;
+  /**
+   * Short-lived access JWT lifetime in minutes (silently rotated while active).
+   */
+  access_token_ttl_minutes?: number;
+  /**
+   * Whether users on this platform may keep persistent sessions across restarts.
+   */
+  allow_stay_signed_in?: boolean;
+  /**
+   * Inactivity timeout in minutes; 0 disables idle expiry (bounded by absolute_lifetime_hours).
+   */
+  idle_timeout_minutes?: number;
+  /**
+   * Days to remember a trusted MFA device for this platform.
+   */
+  remember_trusted_device_days?: number;
+  /**
+   * Countdown warning window in seconds before idle or absolute expiry.
+   */
+  warning_before_expiry_seconds?: number;
+};
+
 export type PresignRequest = {
   expires_in_seconds?: number | null;
 };
@@ -2230,6 +2341,23 @@ export type ProctorDto = {
   updated_at: string;
 };
 
+export type ProgressionDetailDto = {
+  attendance_rate?: string | null;
+  created_at: string;
+  decision: string;
+  enrollment_id: string;
+  final_gpa?: string | null;
+  id: string;
+  job_id: string;
+  manual_override: boolean;
+  override_by?: string | null;
+  override_reason?: string | null;
+  reason: string;
+  source_section_id?: string | null;
+  student_id: string;
+  target_section_id?: string | null;
+};
+
 export type ProgressionJobDto = {
   created_at: string;
   excluded_count: number;
@@ -2249,6 +2377,7 @@ export type ProgressionJobDto = {
 };
 
 export type PromoteCohortRequest = {
+  auto_assess_fees?: boolean | null;
   items: Array<StudentProgressionItemInput>;
   job_name: string;
   source_period_id: string;
@@ -2321,6 +2450,16 @@ export type ProvisionUserRequest = {
   student_id?: string | null;
 };
 
+export type PublicIdentityProviderDto = {
+  app_id: string;
+  display_name?: string | null;
+  enabled: boolean;
+  id: string;
+  name: string;
+  protocol: string;
+  supports_pkce: boolean;
+};
+
 export type RankingItemDto = {
   id: string;
   rank: string;
@@ -2367,6 +2506,16 @@ export type RecordGradeRequest = {
   score: string;
   section_subject_id: string;
   student_id: string;
+};
+
+export type RefreshTokenRequest = {
+  refresh_token: string;
+};
+
+export type RefreshTokenResponse = {
+  refresh_token: string;
+  session: SessionMetadataDto;
+  token: string;
 };
 
 export type RefundStudentFeeRequest = {
@@ -2486,6 +2635,10 @@ export type ReverseJournalRequest = {
 
 export type RevertVersionRequest = {
   version: number;
+};
+
+export type RevokeSessionsResponse = {
+  revoked_count: number;
 };
 
 export type RoleDto = {
@@ -2632,9 +2785,65 @@ export type SectionsSummaryDto = {
   total_sections: number;
 };
 
+export type SecuritySettings = {
+  /**
+   * Allow Google OIDC sign-in.
+   */
+  allow_google_sso?: boolean;
+  /**
+   * Allow email/password sign-in.
+   */
+  allow_password_login?: boolean;
+  concurrency_strategy?: SessionConcurrencyStrategy;
+  desktop?: PlatformSessionPolicy;
+  /**
+   * Minimum seconds between DB updates to session.last_active_at.
+   */
+  idle_activity_touch_interval_seconds?: number;
+  /**
+   * Lockout duration in minutes; 0 requires manual administrator unlock.
+   */
+  lockout_duration_minutes?: number;
+  /**
+   * Maximum concurrent active sessions per user; 0 = unlimited.
+   */
+  max_concurrent_sessions_per_user?: number;
+  /**
+   * Failed password attempts before temporary/manual lockout; 0 disables lockout.
+   */
+  max_failed_login_attempts?: number;
+  mobile?: PlatformSessionPolicy;
+  /**
+   * Grace window in seconds for concurrent refresh token retries (multi-tab / spotty network).
+   */
+  refresh_rotation_grace_seconds?: number;
+  /**
+   * Require MFA enrollment/verification for admin roles.
+   */
+  require_mfa_for_admins?: boolean;
+  web?: PlatformSessionPolicy;
+};
+
+export type SessionConcurrencyStrategy =
+  | "evict_oldest"
+  | "reject_new"
+  | "unlimited";
+
+export type SessionMetadataDto = {
+  absolute_expires_at: string;
+  expires_at: string;
+  idle_expires_at?: string | null;
+  idle_timeout_minutes: number;
+  platform: ClientPlatform;
+  server_time: string;
+  session_id: string;
+  warning_before_expiry_seconds: number;
+};
+
 export type SessionResponse = {
   effective_context: EffectiveContextDto;
   org_id: string;
+  session?: SessionMetadataDto | null;
   user: UserDto;
 };
 
@@ -2744,11 +2953,22 @@ export type StudentFeeSummaryDto = {
 };
 
 export type StudentProgressionItemInput = {
+  already_enrolled_in_target?: boolean;
+  attendance_rate?: string | null;
   decision: string;
   enrollment_id: string;
+  failed_subjects_count?: number;
+  final_gpa?: string | null;
+  financial_balance_due?: string;
+  has_financial_hold?: boolean;
+  manual_override?: boolean;
+  overall_percentage?: string | null;
+  override_reason?: string | null;
   reason?: string;
   source_section_id?: string | null;
   student_id: string;
+  student_name?: string | null;
+  student_name_ar?: string | null;
   student_number?: string | null;
   target_section_id?: string | null;
 };
@@ -3290,6 +3510,7 @@ export type UserDto = {
   created_at: string;
   created_by?: string | null;
   email?: string | null;
+  failed_login_attempts?: number;
   full_name: string;
   full_name_ar?: string | null;
   gender?: string | null;
@@ -3298,6 +3519,7 @@ export type UserDto = {
   is_email_verified: boolean;
   is_mfa_enabled: boolean;
   is_phone_verified: boolean;
+  locked_until?: string | null;
   national_id?: string | null;
   org_id: string;
   person_id: string;
@@ -4231,6 +4453,30 @@ export type RevokeDeviceResponses = {
   200: unknown;
 };
 
+export type HeartbeatSessionData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: "/api/v1/auth/heartbeat";
+};
+
+export type HeartbeatSessionErrors = {
+  /**
+   * Session expired or revoked
+   */
+  401: unknown;
+};
+
+export type HeartbeatSessionResponses = {
+  /**
+   * Session activity extended
+   */
+  200: SessionMetadataDto;
+};
+
+export type HeartbeatSessionResponse =
+  HeartbeatSessionResponses[keyof HeartbeatSessionResponses];
+
 export type GoogleLinkData = {
   body: GoogleAuthRequest;
   path?: never;
@@ -4264,6 +4510,130 @@ export type GoogleLoginResponses = {
 export type GoogleLoginResponse =
   GoogleLoginResponses[keyof GoogleLoginResponses];
 
+export type ListMyIdentitiesData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: "/api/v1/auth/identities/my";
+};
+
+export type ListMyIdentitiesResponses = {
+  /**
+   * External identities linked to current user
+   */
+  200: Array<UserIdentityDto>;
+};
+
+export type ListMyIdentitiesResponse =
+  ListMyIdentitiesResponses[keyof ListMyIdentitiesResponses];
+
+export type ListPublicIdentityProvidersData = {
+  body?: never;
+  path?: never;
+  query?: {
+    org_id?: string | null;
+  };
+  url: "/api/v1/auth/identities/providers";
+};
+
+export type ListPublicIdentityProvidersResponses = {
+  /**
+   * Enabled SSO providers for the organization
+   */
+  200: Array<PublicIdentityProviderDto>;
+};
+
+export type ListPublicIdentityProvidersResponse =
+  ListPublicIdentityProvidersResponses[keyof ListPublicIdentityProvidersResponses];
+
+export type UnlinkMyIdentityData = {
+  body?: never;
+  path: {
+    /**
+     * Identity provider key (google, microsoft, oidc)
+     */
+    provider: string;
+  };
+  query?: never;
+  url: "/api/v1/auth/identities/{provider}";
+};
+
+export type UnlinkMyIdentityResponses = {
+  /**
+   * External identity unlinked
+   */
+  200: boolean;
+};
+
+export type UnlinkMyIdentityResponse =
+  UnlinkMyIdentityResponses[keyof UnlinkMyIdentityResponses];
+
+export type AuthorizeIdentityProviderData = {
+  body: AuthorizeIdentityRequest;
+  path: {
+    /**
+     * Identity provider key (google, microsoft, oidc)
+     */
+    provider: string;
+  };
+  query?: never;
+  url: "/api/v1/auth/identities/{provider}/authorize";
+};
+
+export type AuthorizeIdentityProviderResponses = {
+  /**
+   * OAuth2 / OIDC authorization URL
+   */
+  200: AuthorizeIdentityResponse;
+};
+
+export type AuthorizeIdentityProviderResponse =
+  AuthorizeIdentityProviderResponses[keyof AuthorizeIdentityProviderResponses];
+
+export type LinkIdentityProviderData = {
+  body: ExternalIdentityAuthRequest;
+  path: {
+    /**
+     * Identity provider key (google, microsoft, oidc)
+     */
+    provider: string;
+  };
+  query?: never;
+  url: "/api/v1/auth/identities/{provider}/link";
+};
+
+export type LinkIdentityProviderResponses = {
+  /**
+   * External identity linked successfully
+   */
+  200: UserIdentityDto;
+};
+
+export type LinkIdentityProviderResponse =
+  LinkIdentityProviderResponses[keyof LinkIdentityProviderResponses];
+
+export type LoginIdentityProviderData = {
+  body: ExternalIdentityAuthRequest;
+  path: {
+    /**
+     * Identity provider key (google, microsoft, oidc)
+     */
+    provider: string;
+  };
+  query?: never;
+  url: "/api/v1/auth/identities/{provider}/login";
+};
+
+export type LoginIdentityProviderResponses = {
+  /**
+   * Signed in with external identity provider
+   */
+  200: LoginResponse;
+};
+
+export type LoginIdentityProviderResponse =
+  LoginIdentityProviderResponses[keyof LoginIdentityProviderResponses];
+
 export type LoginData = {
   body: LoginRequest;
   path?: never;
@@ -4276,6 +4646,10 @@ export type LoginErrors = {
    * Invalid credentials
    */
   401: unknown;
+  /**
+   * Account temporarily locked
+   */
+  423: unknown;
 };
 
 export type LoginResponses = {
@@ -4286,6 +4660,23 @@ export type LoginResponses = {
 };
 
 export type LoginResponse2 = LoginResponses[keyof LoginResponses];
+
+export type LogoutSessionData = {
+  body?: LogoutRequest | null;
+  path?: never;
+  query?: never;
+  url: "/api/v1/auth/logout";
+};
+
+export type LogoutSessionResponses = {
+  /**
+   * Session invalidated
+   */
+  200: boolean;
+};
+
+export type LogoutSessionResponse =
+  LogoutSessionResponses[keyof LogoutSessionResponses];
 
 export type MfaChallengeData = {
   body: MfaChallengeRequest;
@@ -4337,6 +4728,30 @@ export type MfaVerifyEnrollmentResponses = {
 export type MfaVerifyEnrollmentResponse =
   MfaVerifyEnrollmentResponses[keyof MfaVerifyEnrollmentResponses];
 
+export type RefreshSessionData = {
+  body: RefreshTokenRequest;
+  path?: never;
+  query?: never;
+  url: "/api/v1/auth/refresh";
+};
+
+export type RefreshSessionErrors = {
+  /**
+   * Refresh token expired, revoked, or reused
+   */
+  401: unknown;
+};
+
+export type RefreshSessionResponses = {
+  /**
+   * Session refreshed and rotated
+   */
+  200: RefreshTokenResponse;
+};
+
+export type RefreshSessionResponse =
+  RefreshSessionResponses[keyof RefreshSessionResponses];
+
 export type GetSessionData = {
   body?: never;
   path?: never;
@@ -4359,6 +4774,62 @@ export type GetSessionResponses = {
 };
 
 export type GetSessionResponse = GetSessionResponses[keyof GetSessionResponses];
+
+export type ListSessionsData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: "/api/v1/auth/sessions";
+};
+
+export type ListSessionsResponses = {
+  /**
+   * Active sessions for current user
+   */
+  200: Array<ActiveSessionDto>;
+};
+
+export type ListSessionsResponse =
+  ListSessionsResponses[keyof ListSessionsResponses];
+
+export type RevokeOtherSessionsData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: "/api/v1/auth/sessions/revoke-others";
+};
+
+export type RevokeOtherSessionsResponses = {
+  /**
+   * Other sessions revoked
+   */
+  200: RevokeSessionsResponse;
+};
+
+export type RevokeOtherSessionsResponse =
+  RevokeOtherSessionsResponses[keyof RevokeOtherSessionsResponses];
+
+export type RevokeSessionData = {
+  body?: never;
+  path: {
+    /**
+     * Session ID to revoke
+     */
+    id: string;
+  };
+  query?: never;
+  url: "/api/v1/auth/sessions/{id}";
+};
+
+export type RevokeSessionResponses = {
+  /**
+   * Session revoked
+   */
+  200: boolean;
+};
+
+export type RevokeSessionResponse =
+  RevokeSessionResponses[keyof RevokeSessionResponses];
 
 export type GetDiagnosticsData = {
   body?: never;
@@ -5462,19 +5933,19 @@ export type DeleteSecretResponses = {
   200: unknown;
 };
 
-export type ListSessionsData = {
+export type ListSessions2Data = {
   body?: never;
   path?: never;
   query?: never;
   url: "/api/v1/exam-sessions";
 };
 
-export type ListSessionsResponses = {
+export type ListSessions2Responses = {
   200: Array<ExamSessionDto>;
 };
 
-export type ListSessionsResponse =
-  ListSessionsResponses[keyof ListSessionsResponses];
+export type ListSessions2Response =
+  ListSessions2Responses[keyof ListSessions2Responses];
 
 export type CreateSessionData = {
   body: CreateExamSessionRequest;
@@ -6302,6 +6773,97 @@ export type ResetUserPasswordResponses = {
 export type ResetUserPasswordResponse =
   ResetUserPasswordResponses[keyof ResetUserPasswordResponses];
 
+export type RevokeUserSessionsData = {
+  body?: never;
+  path: {
+    /**
+     * User ID
+     */
+    id: string;
+  };
+  query?: never;
+  url: "/api/v1/iam/users/{id}/revoke-sessions";
+};
+
+export type RevokeUserSessionsResponses = {
+  /**
+   * All user sessions revoked
+   */
+  200: RevokeSessionsResponse;
+};
+
+export type RevokeUserSessionsResponse =
+  RevokeUserSessionsResponses[keyof RevokeUserSessionsResponses];
+
+export type ListUserSessionsData = {
+  body?: never;
+  path: {
+    /**
+     * User ID
+     */
+    id: string;
+  };
+  query?: never;
+  url: "/api/v1/iam/users/{id}/sessions";
+};
+
+export type ListUserSessionsResponses = {
+  /**
+   * Active sessions for target user
+   */
+  200: Array<ActiveSessionDto>;
+};
+
+export type ListUserSessionsResponse =
+  ListUserSessionsResponses[keyof ListUserSessionsResponses];
+
+export type RevokeUserSessionData = {
+  body?: never;
+  path: {
+    /**
+     * User ID
+     */
+    id: string;
+    /**
+     * Session ID
+     */
+    session_id: string;
+  };
+  query?: never;
+  url: "/api/v1/iam/users/{id}/sessions/{session_id}";
+};
+
+export type RevokeUserSessionResponses = {
+  /**
+   * User session revoked
+   */
+  200: boolean;
+};
+
+export type RevokeUserSessionResponse =
+  RevokeUserSessionResponses[keyof RevokeUserSessionResponses];
+
+export type UnlockUserData = {
+  body?: never;
+  path: {
+    /**
+     * User ID
+     */
+    id: string;
+  };
+  query?: never;
+  url: "/api/v1/iam/users/{id}/unlock";
+};
+
+export type UnlockUserResponses = {
+  /**
+   * User account unlocked
+   */
+  200: UserDto;
+};
+
+export type UnlockUserResponse = UnlockUserResponses[keyof UnlockUserResponses];
+
 export type ListIntegrationsData = {
   body?: never;
   path?: never;
@@ -6501,6 +7063,27 @@ export type ListNotificationsErrors = {
 export type ListNotificationsResponses = {
   /**
    * List of user notifications
+   */
+  200: unknown;
+};
+
+export type DismissAllNotificationsData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: "/api/v1/notifications/dismiss-all";
+};
+
+export type DismissAllNotificationsErrors = {
+  /**
+   * Unauthorized
+   */
+  401: unknown;
+};
+
+export type DismissAllNotificationsResponses = {
+  /**
+   * All notifications dismissed
    */
   200: unknown;
 };
@@ -7284,6 +7867,44 @@ export type GetJobResponses = {
 
 export type GetJobResponse = GetJobResponses[keyof GetJobResponses];
 
+export type GetJobDetailsData = {
+  body?: never;
+  path: {
+    /**
+     * Promotion Job ID
+     */
+    id: string;
+  };
+  query?: never;
+  url: "/api/v1/progression/jobs/{id}/details";
+};
+
+export type GetJobDetailsResponses = {
+  200: Array<ProgressionDetailDto>;
+};
+
+export type GetJobDetailsResponse =
+  GetJobDetailsResponses[keyof GetJobDetailsResponses];
+
+export type RollbackJobData = {
+  body?: never;
+  path: {
+    /**
+     * Promotion Job ID
+     */
+    id: string;
+  };
+  query?: never;
+  url: "/api/v1/progression/jobs/{id}/rollback";
+};
+
+export type RollbackJobResponses = {
+  200: ProgressionJobDto;
+};
+
+export type RollbackJobResponse =
+  RollbackJobResponses[keyof RollbackJobResponses];
+
 export type PromoteCohortData = {
   body: PromoteCohortRequest;
   path?: never;
@@ -7689,15 +8310,15 @@ export type UpdateLessonResponse =
 export type ListSectionSubjects2Data = {
   body?: never;
   path?: never;
-  query: {
+  query?: {
     /**
      * Section ID
      */
-    section_id: string;
+    section_id?: string | null;
     /**
      * Period ID
      */
-    period_id: string;
+    period_id?: string | null;
   };
   url: "/api/v1/section-subjects";
 };
@@ -7722,6 +8343,53 @@ export type AssignSectionSubjectResponses = {
 
 export type AssignSectionSubjectResponse =
   AssignSectionSubjectResponses[keyof AssignSectionSubjectResponses];
+
+export type BatchUpdateSectionSubjectsData = {
+  body: BatchUpdateSectionSubjectsRequest;
+  path?: never;
+  query?: never;
+  url: "/api/v1/section-subjects/batch-update";
+};
+
+export type BatchUpdateSectionSubjectsResponses = {
+  200: Array<SectionSubjectDto>;
+};
+
+export type BatchUpdateSectionSubjectsResponse =
+  BatchUpdateSectionSubjectsResponses[keyof BatchUpdateSectionSubjectsResponses];
+
+export type CopyPeriodSectionSubjectsData = {
+  body: CopyPeriodSectionSubjectsRequest;
+  path?: never;
+  query?: never;
+  url: "/api/v1/section-subjects/copy-period";
+};
+
+export type CopyPeriodSectionSubjectsResponses = {
+  200: CopyPeriodSectionSubjectsResponse;
+};
+
+export type CopyPeriodSectionSubjectsResponse2 =
+  CopyPeriodSectionSubjectsResponses[keyof CopyPeriodSectionSubjectsResponses];
+
+export type DeleteSectionSubjectData = {
+  body?: never;
+  path: {
+    /**
+     * SectionSubject ID
+     */
+    id: string;
+  };
+  query?: never;
+  url: "/api/v1/section-subjects/{id}";
+};
+
+export type DeleteSectionSubjectResponses = {
+  200: boolean;
+};
+
+export type DeleteSectionSubjectResponse =
+  DeleteSectionSubjectResponses[keyof DeleteSectionSubjectResponses];
 
 export type GetSectionSubjectData = {
   body?: never;

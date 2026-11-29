@@ -3,14 +3,23 @@
  *
  * Unified API Client for Orbis Mobile.
  * Configures the @orbis/sdk client with dynamic baseUrl,
- * automatic Bearer token injection from SecureStore, and 401 Unauthorized handling.
+ * automatic Bearer token & platform header injection from SecureStore,
+ * single-flight refresh token rotation, and in-place re-authentication recovery.
  */
 
-import { createOrbisClient } from "@orbis/sdk";
+import {
+  createOrbisClient,
+  type AuthRecoveryContext,
+  type RefreshTokenResponse,
+} from "@orbis/sdk";
 import { Platform } from "react-native";
 import { authStorage } from "./storage";
 import { isAllowedInstitutionEndpoint } from "./institution-discovery";
-import { notifySessionInvalidated } from "./session-events";
+import {
+  notifySessionInvalidated,
+  notifyTokensUpdated,
+  requestMobileReauth,
+} from "./session-events";
 import { OrbisError } from "./types";
 import { onlineManager } from "@/lib/network/online-manager";
 
@@ -21,6 +30,18 @@ export const API_BASE_URL =
     ios: "http://localhost:3000",
     default: "http://localhost:3000",
   });
+
+const NON_REFRESHABLE_CODES = new Set([
+  "SESSION_IDLE_EXPIRED",
+  "SESSION_ABSOLUTE_EXPIRED",
+  "SESSION_REVOKED",
+  "TOKEN_REUSE_DETECTED",
+  "SESSION_NOT_FOUND",
+  "SESSION_INVALIDATED",
+  "ACCOUNT_LOCKED",
+  "ACCOUNT_SUSPENDED",
+  "ACCOUNT_DELETED",
+]);
 
 export function configureApiBaseUrl(baseUrl: string): void {
   const parsedUrl = new URL(baseUrl);
@@ -39,17 +60,108 @@ export function configureApiBaseUrl(baseUrl: string): void {
   api.client.setConfig({ baseUrl: parsedUrl.toString().replace(/\/+$/, "") });
 }
 
+let inFlightMobileRefresh: Promise<string | null> | null = null;
+
+export async function refreshMobileAccessToken(): Promise<string | null> {
+  if (inFlightMobileRefresh) {
+    return inFlightMobileRefresh;
+  }
+
+  inFlightMobileRefresh = (async () => {
+    const refreshToken = await authStorage.getRefreshToken();
+    if (!refreshToken) return null;
+
+    const baseUrl = api.client.getConfig().baseUrl || API_BASE_URL;
+    const deviceId = await authStorage.getOrCreateDeviceId();
+
+    try {
+      const response = await fetch(`${baseUrl}/api/v1/auth/refresh`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Orbis-Client": "mobile",
+          "X-Orbis-Device-Id": deviceId,
+          "X-Orbis-Device-Os": Platform.OS,
+          "X-Orbis-Device-Name": `Orbis Mobile (${Platform.OS})`,
+        },
+        body: JSON.stringify({ refresh_token: refreshToken }),
+      });
+
+      if (response.status === 409) {
+        await new Promise((resolve) => setTimeout(resolve, 150));
+        const [latestAccess, latestRefresh] = await Promise.all([
+          authStorage.getAccessToken(),
+          authStorage.getRefreshToken(),
+        ]);
+        if (latestAccess && latestRefresh && latestRefresh !== refreshToken) {
+          return latestAccess;
+        }
+        return null;
+      }
+
+      if (!response.ok) {
+        return null;
+      }
+
+      const envelope = (await response.json()) as {
+        data?: RefreshTokenResponse;
+      } & Partial<RefreshTokenResponse>;
+      const payload = envelope.data ?? (envelope as RefreshTokenResponse);
+      if (!payload?.token || !payload?.refresh_token) {
+        return null;
+      }
+
+      await Promise.all([
+        authStorage.setAccessToken(payload.token),
+        authStorage.setRefreshToken(payload.refresh_token),
+      ]);
+      notifyTokensUpdated({
+        token: payload.token,
+        refreshToken: payload.refresh_token,
+        session: payload.session ?? null,
+      });
+      return payload.token;
+    } catch {
+      return null;
+    }
+  })();
+
+  try {
+    return await inFlightMobileRefresh;
+  } finally {
+    inFlightMobileRefresh = null;
+  }
+}
+
+async function recoverMobileSession(
+  context: AuthRecoveryContext,
+): Promise<string | null> {
+  if (!context.code || !NON_REFRESHABLE_CODES.has(context.code)) {
+    const refreshed = await refreshMobileAccessToken();
+    if (refreshed) return refreshed;
+  }
+  return requestMobileReauth(context);
+}
+
 export const api = createOrbisClient({
   baseUrl: API_BASE_URL,
   headers: async (): Promise<Record<string, string>> => {
-    const token = await authStorage.getAccessToken();
+    const [token, deviceId] = await Promise.all([
+      authStorage.getAccessToken(),
+      authStorage.getOrCreateDeviceId(),
+    ]);
+    const h: Record<string, string> = {
+      "X-Orbis-Client": "mobile",
+      "X-Orbis-Device-Id": deviceId,
+      "X-Orbis-Device-Os": Platform.OS,
+      "X-Orbis-Device-Name": `Orbis Mobile (${Platform.OS})`,
+    };
     if (token) {
-      return {
-        Authorization: `Bearer ${token}`,
-      };
+      h["Authorization"] = `Bearer ${token}`;
     }
-    return {};
+    return h;
   },
+  refreshAccessToken: recoverMobileSession,
   onTokenRefreshed: async (token: string) => {
     await authStorage.setAccessToken(token);
   },

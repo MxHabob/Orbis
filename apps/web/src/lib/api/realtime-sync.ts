@@ -81,6 +81,7 @@ class RealtimeInvalidationClient {
         headers: {
           Accept: "text/event-stream",
           Authorization: `Bearer ${this.token}`,
+          "X-Orbis-Passive": "1",
         },
         signal: controller.signal,
       });

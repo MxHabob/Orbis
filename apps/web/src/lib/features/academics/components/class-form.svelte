@@ -232,7 +232,7 @@ async function handleSubmit(e: SubmitEvent) {
 				bind:value={form.values.capacity}
 				onblur={() => form.markTouched("capacity")}
 				min="1"
-				max="100"
+				step="1"
 			/>
 			{/snippet}
 		</FormField>

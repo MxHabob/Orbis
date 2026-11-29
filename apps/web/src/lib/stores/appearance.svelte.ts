@@ -1,4 +1,5 @@
 export type FontSize = "default" | "large" | "larger";
+export type FontWeight = "default" | "medium" | "bold";
 export type MotionPreference = "system" | "reduce" | "full";
 export type ToastPosition =
   | "top-left"
@@ -10,6 +11,7 @@ export type ToastPosition =
 
 interface AppearancePreferences {
   fontSize: FontSize;
+  fontWeight: FontWeight;
   highContrast: boolean;
   motion: MotionPreference;
   toastPosition: ToastPosition;
@@ -19,6 +21,7 @@ const STORAGE_KEY = "orbis_appearance_preferences";
 
 const DEFAULTS: AppearancePreferences = {
   fontSize: "default",
+  fontWeight: "default",
   highContrast: false,
   motion: "system",
   toastPosition: "top-center",
@@ -26,6 +29,10 @@ const DEFAULTS: AppearancePreferences = {
 
 function isFontSize(value: unknown): value is FontSize {
   return value === "default" || value === "large" || value === "larger";
+}
+
+function isFontWeight(value: unknown): value is FontWeight {
+  return value === "default" || value === "medium" || value === "bold";
 }
 
 function isMotionPreference(value: unknown): value is MotionPreference {
@@ -45,6 +52,7 @@ function isToastPosition(value: unknown): value is ToastPosition {
 
 class AppearanceStore {
   fontSize = $state<FontSize>(DEFAULTS.fontSize);
+  fontWeight = $state<FontWeight>(DEFAULTS.fontWeight);
   highContrast = $state(DEFAULTS.highContrast);
   motion = $state<MotionPreference>(DEFAULTS.motion);
   toastPosition = $state<ToastPosition>(DEFAULTS.toastPosition);
@@ -55,6 +63,11 @@ class AppearanceStore {
 
   setFontSize(value: FontSize) {
     this.fontSize = value;
+    this.persist();
+  }
+
+  setFontWeight(value: FontWeight) {
+    this.fontWeight = value;
     this.persist();
   }
 
@@ -75,6 +88,7 @@ class AppearanceStore {
 
   reset() {
     this.fontSize = DEFAULTS.fontSize;
+    this.fontWeight = DEFAULTS.fontWeight;
     this.highContrast = DEFAULTS.highContrast;
     this.motion = DEFAULTS.motion;
     this.toastPosition = DEFAULTS.toastPosition;
@@ -92,6 +106,8 @@ class AppearanceStore {
           const preferences = parsed as Partial<AppearancePreferences>;
           if (isFontSize(preferences.fontSize))
             this.fontSize = preferences.fontSize;
+          if (isFontWeight(preferences.fontWeight))
+            this.fontWeight = preferences.fontWeight;
           if (typeof preferences.highContrast === "boolean") {
             this.highContrast = preferences.highContrast;
           }
@@ -119,6 +135,7 @@ class AppearanceStore {
         STORAGE_KEY,
         JSON.stringify({
           fontSize: this.fontSize,
+          fontWeight: this.fontWeight,
           highContrast: this.highContrast,
           motion: this.motion,
           toastPosition: this.toastPosition,
@@ -134,6 +151,7 @@ class AppearanceStore {
 
     const root = document.documentElement;
     root.dataset.fontSize = this.fontSize;
+    root.dataset.fontWeight = this.fontWeight;
     root.dataset.contrast = this.highContrast ? "high" : "normal";
     root.dataset.motion = this.motion;
   }

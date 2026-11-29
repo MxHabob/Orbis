@@ -4,37 +4,71 @@ import { onMount } from "svelte";
 import { goto } from "$app/navigation";
 import { page } from "$app/state";
 import { localizeHref } from "$lib/paraglide/runtime";
-import { api } from "$lib/api";
+
+import {
+  api,
+  type PublicIdentityProviderDto,
+  type UserIdentityDto,
+} from "$lib/api";
 import { authStore } from "$lib/stores";
 import { Button } from "@orbis/ui/button";
 import { Badge } from "@orbis/ui/badge";
 import { Label } from "@orbis/ui/label";
 import { toast } from "@orbis/ui";
-import { ArrowForward, LinkSlash, UserBadgeCheck } from "@orbis/icons";
+import { ArrowForward, LinkSlash } from "@orbis/icons";
 import { Card, CardHeader, CardTitle, CardContent } from "@orbis/ui/card";
 import SettingsRow from "$lib/shared/components/settings-row.svelte";
 
 interface Props {
-  isGoogleLinked?: boolean;
-  googleEmail?: string | null;
-  isMicrosoftLinked?: boolean;
-  microsoftEmail?: string | null;
+  identities?: UserIdentityDto[];
+  unlinkingProvider?: string | null;
+  onUnlink?: (provider: string) => void | Promise<void>;
   onRefresh?: () => void;
 }
 
 let {
-  isGoogleLinked = false,
-  googleEmail = null,
-  isMicrosoftLinked = false,
-  microsoftEmail = null,
+  identities = [],
+  unlinkingProvider = null,
+  onUnlink,
   onRefresh,
 }: Props = $props();
 
-let isLinkingGoogle = $state(false);
-let isLinkingMicrosoft = $state(false);
+interface ProviderDescriptor {
+  id: "google" | "microsoft" | "oidc";
+  title: string;
+  description: string;
+  connectLabel: string;
+  linkedDescription: (email: string) => string;
+}
 
-let isGoogleOrgEnabled = $state(true);
-let isMicrosoftOrgEnabled = $state(true);
+const PROVIDER_ROWS: ProviderDescriptor[] = [
+  {
+    id: "google",
+    title: m.common_account_identities_google_title(),
+    description: m.common_account_identities_google_desc(),
+    connectLabel: m.common_account_identities_connect_google(),
+    linkedDescription: (email) =>
+      m.common_account_identities_google_linked_desc({ email }),
+  },
+  {
+    id: "microsoft",
+    title: m.common_account_identities_microsoft_title(),
+    description: m.common_account_identities_microsoft_desc(),
+    connectLabel: m.common_account_identities_connect_microsoft(),
+    linkedDescription: (email) =>
+      m.common_account_identities_microsoft_linked_desc({ email }),
+  },
+  {
+    id: "oidc",
+    title: m.auth_ui_oidc_title(),
+    description: m.auth_ui_oidc_description(),
+    connectLabel: m.auth_ui_oidc_connect_sso(),
+    linkedDescription: (email) => m.auth_ui_oidc_linked_description({ email }),
+  },
+];
+
+let linkingProvider = $state<string | null>(null);
+let publicProviders = $state<PublicIdentityProviderDto[]>([]);
 
 const orgId = $derived(page.params.orgId || authStore.orgId || "");
 const integrationsUrl = $derived(
@@ -42,69 +76,47 @@ const integrationsUrl = $derived(
 );
 
 onMount(async () => {
-  // Check organization integration statuses
   try {
-    const googleStatus = await api
-      .getIntegrationStatus("google-workspace")
-      .catch(() => null);
-    if (googleStatus !== null) {
-      isGoogleOrgEnabled = !!googleStatus?.connected;
-    }
+    publicProviders = await api.listPublicIdentityProviders();
   } catch {
-    // default to true
-  }
-
-  try {
-    const msStatus = await api
-      .getIntegrationStatus("microsoft-365")
-      .catch(() => null);
-    if (msStatus !== null) {
-      isMicrosoftOrgEnabled = !!msStatus?.connected;
-    }
-  } catch {
-    // default to true
-  }
-
-  const cachedMsLinked =
-    typeof window !== "undefined" &&
-    localStorage.getItem("orbis_microsoft_linked") === "true";
-  const cachedMsEmail =
-    typeof window !== "undefined"
-      ? localStorage.getItem("orbis_microsoft_email")
-      : null;
-  if (cachedMsLinked) {
-    isMicrosoftLinked = true;
-    microsoftEmail = cachedMsEmail;
+    publicProviders = [];
   }
 });
 
-async function handleLinkProvider(provider: "google" | "microsoft") {
-  if (provider === "google") isLinkingGoogle = true;
-  if (provider === "microsoft") isLinkingMicrosoft = true;
+function findLinkedIdentity(providerId: string): UserIdentityDto | undefined {
+  return identities.find(
+    (item) => item.provider.toLowerCase() === providerId.toLowerCase(),
+  );
+}
 
+function findPublicConfig(
+  providerId: string,
+): PublicIdentityProviderDto | undefined {
+  return publicProviders.find(
+    (item) => item.id.toLowerCase() === providerId.toLowerCase(),
+  );
+}
+
+async function handleLinkProvider(provider: string) {
+  linkingProvider = provider;
   try {
     const authUrl = `/login/${provider}?mode=link`;
     await goto(localizeHref(authUrl));
   } catch (err: any) {
-    toast.error(err.message || m.auth_ui_identity_connect_failed({ provider }));
+    toast.error(
+      err?.message || m.auth_ui_identity_connect_failed({ provider }),
+    );
   } finally {
-    if (provider === "google") isLinkingGoogle = false;
-    if (provider === "microsoft") isLinkingMicrosoft = false;
+    linkingProvider = null;
   }
 }
 
-function handleDisconnectProvider(provider: "google" | "microsoft") {
-  if (provider === "google") {
-    isGoogleLinked = false;
-    googleEmail = null;
-    localStorage.removeItem("orbis_google_linked");
-    localStorage.removeItem("orbis_google_email");
-  } else {
-    isMicrosoftLinked = false;
-    microsoftEmail = null;
-    localStorage.removeItem("orbis_microsoft_linked");
-    localStorage.removeItem("orbis_microsoft_email");
+async function handleDisconnectProvider(provider: string) {
+  if (onUnlink) {
+    await onUnlink(provider);
+    return;
   }
+  await api.unlinkMyIdentity(provider);
   toast.success(m.common_account_identities_disconnect_success());
   onRefresh?.();
 }
@@ -126,131 +138,84 @@ function handleDisconnectProvider(provider: "google" | "microsoft") {
     {/if}
   </CardHeader>
   <CardContent>
-    <!-- Google Workspace Identity Row -->
-    <SettingsRow
-      description={isGoogleLinked
-        ? m.common_account_identities_google_linked_desc({ email: googleEmail || "Google Workspace" })
-        : m.common_account_identities_google_desc()}
-    >
-    {#snippet headerSlot()}
-      <div class="flex items-center gap-2">
-        <!-- Google Colored SVG Icon -->
-        <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24">
-          <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
-          <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" />
-          <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z" />
-          <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z" />
-        </svg>
-        <Label class="text-xs font-semibold text-foreground">
-          {m.common_account_identities_google_title()}
-        </Label>
-        {#if isGoogleLinked}
-          <Badge variant="default" class="text-[10px] font-medium py-0 px-2 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
-            {m.common_account_identities_connected()}
-          </Badge>
-        {:else if isGoogleOrgEnabled}
-          <Badge variant="secondary" class="text-[10px] font-normal py-0 px-2 text-muted-foreground border">
-            {m.common_account_identities_org_enabled()}
-          </Badge>
-        {/if}
-      </div>
-    {/snippet}
+    {#each PROVIDER_ROWS as row, index (row.id)}
+      {@const linked = findLinkedIdentity(row.id)}
+      {@const orgProvider = findPublicConfig(row.id)}
+      {@const isLinked = Boolean(linked)}
+      {@const isOrgEnabled = Boolean(orgProvider?.enabled)}
+      {@const displayEmail =
+        linked?.email || linked?.provider_user_id || row.title}
+      <SettingsRow
+        description={isLinked ? row.linkedDescription(displayEmail) : row.description}
+        last={index === PROVIDER_ROWS.length - 1}
+      >
+        {#snippet headerSlot()}
+          <div class="flex items-center gap-2">
+            {#if row.id === "google"}
+              <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
+                <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" />
+                <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z" />
+                <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z" />
+              </svg>
+            {:else if row.id === "microsoft"}
+              <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                <path fill="#F25022" d="M1 1h10v10H1z" />
+                <path fill="#00A4EF" d="M1 13h10v10H1z" />
+                <path fill="#7FBA00" d="M13 1h10v10H13z" />
+                <path fill="#FFB900" d="M13 13h10v10H13z" />
+              </svg>
+            {:else}
+              <span class="flex w-4 h-4 shrink-0 items-center justify-center rounded bg-primary/15 text-[10px] font-bold text-primary">
+                {(orgProvider?.display_name || "S").charAt(0)}
+              </span>
+            {/if}
+            <Label class="text-xs font-semibold text-foreground">
+              {orgProvider?.display_name || row.title}
+            </Label>
+            {#if isLinked}
+              <Badge variant="default" class="text-[10px] font-medium py-0 px-2 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
+                {m.common_account_identities_connected()}
+              </Badge>
+            {:else if isOrgEnabled}
+              <Badge variant="secondary" class="text-[10px] font-normal py-0 px-2 text-muted-foreground border">
+                {m.common_account_identities_org_enabled()}
+              </Badge>
+            {/if}
+          </div>
+        {/snippet}
 
-    {#snippet children()}
-      {#if isGoogleLinked}
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          class="h-9 px-4 text-xs font-medium text-destructive hover:bg-destructive/10 hover:text-destructive hover:border-destructive/30"
-          onclick={() => handleDisconnectProvider("google")}
-        >
-          <LinkSlash class="w-3.5 h-3.5 me-1.5" />
-          <span>{m.common_account_identities_disconnect()}</span>
-        </Button>
-      {:else}
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          disabled={isLinkingGoogle}
-          class="h-9 px-4 text-xs font-semibold gap-2"
-          onclick={() => handleLinkProvider("google")}
-        >
-          <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24">
-            <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
-            <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" />
-            <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z" />
-            <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z" />
-          </svg>
-          <span>{isLinkingGoogle ? m.common_account_identities_connecting() : m.common_account_identities_connect_google()}</span>
-        </Button>
-      {/if}
-    {/snippet}
-  </SettingsRow>
-
-  <!-- Microsoft 365 Identity Row -->
-  <SettingsRow
-    description={isMicrosoftLinked
-      ? m.common_account_identities_microsoft_linked_desc({ email: microsoftEmail || "Microsoft 365" })
-      : m.common_account_identities_microsoft_desc()}
-    last
-  >
-    {#snippet headerSlot()}
-      <div class="flex items-center gap-2">
-        <!-- Microsoft Colored SVG Icon -->
-        <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24">
-          <path fill="#F25022" d="M1 1h10v10H1z" />
-          <path fill="#00A4EF" d="M1 13h10v10H1z" />
-          <path fill="#7FBA00" d="M13 1h10v10H13z" />
-          <path fill="#FFB900" d="M13 13h10v10H13z" />
-        </svg>
-        <Label class="text-xs font-semibold text-foreground">
-          {m.common_account_identities_microsoft_title()}
-        </Label>
-        {#if isMicrosoftLinked}
-          <Badge variant="default" class="text-[10px] font-medium py-0 px-2 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
-            {m.common_account_identities_connected()}
-          </Badge>
-        {:else if isMicrosoftOrgEnabled}
-          <Badge variant="secondary" class="text-[10px] font-normal py-0 px-2 text-muted-foreground border">
-            {m.common_account_identities_org_enabled()}
-          </Badge>
-        {/if}
-      </div>
-    {/snippet}
-
-    {#snippet children()}
-      {#if isMicrosoftLinked}
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          class="h-9 px-4 text-xs font-medium text-destructive hover:bg-destructive/10 hover:text-destructive hover:border-destructive/30"
-          onclick={() => handleDisconnectProvider("microsoft")}
-        >
-          <LinkSlash class="w-3.5 h-3.5 me-1.5" />
-          <span>{m.common_account_identities_disconnect()}</span>
-        </Button>
-      {:else}
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          disabled={isLinkingMicrosoft}
-          class="h-9 px-4 text-xs font-semibold gap-2"
-          onclick={() => handleLinkProvider("microsoft")}
-        >
-          <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24">
-            <path fill="#F25022" d="M1 1h10v10H1z" />
-            <path fill="#00A4EF" d="M1 13h10v10H1z" />
-            <path fill="#7FBA00" d="M13 1h10v10H13z" />
-            <path fill="#FFB900" d="M13 13h10v10H13z" />
-          </svg>
-          <span>{isLinkingMicrosoft ? m.common_account_identities_connecting() : m.common_account_identities_connect_microsoft()}</span>
-        </Button>
-      {/if}
-    {/snippet}
-  </SettingsRow>
+        {#snippet children()}
+          {#if isLinked}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={unlinkingProvider === row.id}
+              class="h-9 px-4 text-xs font-medium text-destructive hover:bg-destructive/10 hover:text-destructive hover:border-destructive/30"
+              onclick={() => handleDisconnectProvider(row.id)}
+            >
+              <LinkSlash class="w-3.5 h-3.5 me-1.5" />
+              <span>{m.common_account_identities_disconnect()}</span>
+            </Button>
+          {:else}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={linkingProvider === row.id || (!isOrgEnabled && row.id === "oidc")}
+              class="h-9 px-4 text-xs font-semibold gap-2"
+              onclick={() => handleLinkProvider(row.id)}
+            >
+              <span>
+                {linkingProvider === row.id
+                  ? m.common_account_identities_connecting()
+                  : row.connectLabel}
+              </span>
+            </Button>
+          {/if}
+        {/snippet}
+      </SettingsRow>
+    {/each}
   </CardContent>
 </Card>

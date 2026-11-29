@@ -18,6 +18,7 @@ use orbis_domain::queries::filters::{EnrollmentFilter, PaginatedList, StudentFil
 use sea_orm::{
     ActiveModelTrait, ColumnTrait, Condition, DatabaseConnection, EntityTrait, Order,
     PaginatorTrait, QueryFilter, QueryOrder, Set, TransactionTrait,
+    sea_query::{Expr, SimpleExpr},
 };
 use uuid::Uuid;
 
@@ -32,6 +33,23 @@ use crate::models::{
 
 pub struct StudentRepoImpl {
     pub db: DatabaseConnection,
+}
+
+fn person_name_sort_expr(ar_col: person::Column, en_col: person::Column) -> SimpleExpr {
+    Expr::cust_with_exprs(
+        "LOWER(COALESCE(NULLIF(TRIM($1), ''), NULLIF(TRIM($2), ''), ''))",
+        [
+            Expr::col((person::Entity, ar_col)).into(),
+            Expr::col((person::Entity, en_col)).into(),
+        ],
+    )
+}
+
+fn student_number_length_expr() -> SimpleExpr {
+    Expr::cust_with_exprs(
+        "LENGTH($1)",
+        [Expr::col((student::Entity, student::Column::StudentNumber)).into()],
+    )
 }
 
 #[async_trait]
@@ -80,6 +98,9 @@ impl StudentRepository for StudentRepoImpl {
         let models = StudentEntity::find()
             .filter(student::Column::OrgId.eq(org_id))
             .filter(student::Column::IsDeleted.eq(false))
+            .order_by_asc(student_number_length_expr())
+            .order_by_asc(student::Column::StudentNumber)
+            .order_by_asc(student::Column::Id)
             .all(&self.db)
             .await
             .map_err(|e| DomainError::Internal(e.to_string()))?;
@@ -188,13 +209,28 @@ impl StudentRepository for StudentRepoImpl {
                 StudentSortDirection::Desc => Order::Desc,
             };
             query = match criterion.field {
-                StudentSortField::StudentNumber => {
-                    query.order_by(student::Column::StudentNumber, order)
-                }
+                StudentSortField::StudentNumber => query
+                    .order_by(student_number_length_expr(), order.clone())
+                    .order_by(student::Column::StudentNumber, order),
                 StudentSortField::Name => query
-                    .order_by(person::Column::FirstName, order.clone())
-                    .order_by(person::Column::MiddleName, order.clone())
-                    .order_by(person::Column::LastName, order),
+                    .order_by(
+                        person_name_sort_expr(
+                            person::Column::FirstNameAr,
+                            person::Column::FirstName,
+                        ),
+                        order.clone(),
+                    )
+                    .order_by(
+                        person_name_sort_expr(
+                            person::Column::MiddleNameAr,
+                            person::Column::MiddleName,
+                        ),
+                        order.clone(),
+                    )
+                    .order_by(
+                        person_name_sort_expr(person::Column::LastNameAr, person::Column::LastName),
+                        order,
+                    ),
                 StudentSortField::CreatedAt => query.order_by(student::Column::CreatedAt, order),
                 StudentSortField::AdmittedAt => query.order_by(student::Column::AdmittedAt, order),
                 StudentSortField::Status => query.order_by(student::Column::Status, order),
@@ -206,7 +242,9 @@ impl StudentRepository for StudentRepoImpl {
             .iter()
             .any(|criterion| criterion.field == StudentSortField::StudentNumber)
         {
-            query = query.order_by_asc(student::Column::StudentNumber);
+            query = query
+                .order_by_asc(student_number_length_expr())
+                .order_by_asc(student::Column::StudentNumber);
         }
         query = query.order_by_asc(student::Column::Id);
 

@@ -1,11 +1,12 @@
 import type {
   BulkCellError,
   BulkResult,
+  CellEditEvent,
   CellRange,
   GridRow,
   OrbisColumnDef,
 } from "../types";
-import { columnId, getCellValue } from "../types";
+import { columnId, getCellValue, isEditableColumn } from "../types";
 import { normalizeRange } from "./selection";
 import { coerceValue } from "./coerce";
 
@@ -103,9 +104,8 @@ export function applyPaste(args: {
     const errors: BulkCellError[] = [];
     for (let c = 0; c < line.length; c++) {
       const col = columns[startCol + c];
-      if (!col || col.readonly) continue;
+      if (!col || !isEditableColumn(col)) continue;
       const id = columnId(col);
-      if (!id || id.startsWith("__")) continue;
       const raw = line[c] ?? "";
       const coerced = coerceValue(raw, col, next);
       if (!coerced.ok) {
@@ -153,7 +153,7 @@ export function fillDown(
     const row = { ...next[r] };
     for (let c = n.startCol; c <= n.endCol && c < columns.length; c++) {
       const col = columns[c]!;
-      if (col.readonly) continue;
+      if (!isEditableColumn(col)) continue;
       const value = coerceValue(getCellValue(source, col), col, row);
       if (value.ok) row[columnId(col)] = value.value;
     }
@@ -176,7 +176,7 @@ export function fillRight(
     const sourceVal = getCellValue(row, sourceCol);
     for (let c = n.startCol + 1; c <= n.endCol && c < columns.length; c++) {
       const col = columns[c]!;
-      if (col.readonly) continue;
+      if (!isEditableColumn(col)) continue;
       const value = coerceValue(sourceVal, col, row);
       if (value.ok) row[columnId(col)] = value.value;
     }
@@ -206,22 +206,88 @@ export function duplicateRows(
   return next;
 }
 
+export interface ClearRangeResult {
+  rows: GridRow[];
+  edits: CellEditEvent[];
+  changedRows: GridRow[];
+}
+
+export function clearRangeDetailed(
+  rows: GridRow[],
+  columns: OrbisColumnDef[],
+  range: CellRange,
+  canClearCell?: (event: CellEditEvent) => boolean,
+): ClearRangeResult {
+  const n = normalizeRange(range);
+  const next = rows.slice();
+  const edits: CellEditEvent[] = [];
+  const changedRows: GridRow[] = [];
+
+  for (let r = n.startRow; r <= n.endRow && r < next.length; r++) {
+    const currentRow = next[r]!;
+    const updatedRow: GridRow = { ...currentRow };
+    const existingErrors =
+      currentRow.__errors instanceof Map
+        ? new Map<string, string>(currentRow.__errors)
+        : null;
+    let rowChanged = false;
+
+    for (let c = n.startCol; c <= n.endCol && c < columns.length; c++) {
+      const col = columns[c]!;
+      if (!isEditableColumn(col)) continue;
+      const id = columnId(col);
+      const oldValue = getCellValue(updatedRow, col);
+      const coerced = coerceValue(null, col, updatedRow);
+      if (!coerced.ok) {
+        if (coerced.message) {
+          const nextErrors = existingErrors ?? new Map<string, string>();
+          nextErrors.set(id, coerced.message);
+          updatedRow.__errors = nextErrors;
+          rowChanged = true;
+        }
+        continue;
+      }
+
+      const nextValue = coerced.value === undefined ? null : coerced.value;
+      const evt: CellEditEvent = {
+        row: { ...updatedRow, [id]: nextValue },
+        rowIndex: r,
+        columnId: id,
+        prop: id,
+        oldValue,
+        newValue: nextValue,
+        action: "delete",
+      };
+      if (canClearCell && !canClearCell(evt)) continue;
+
+      const hadError = existingErrors?.delete(id) ?? false;
+      const valueChanged =
+        !(oldValue == null && nextValue == null) &&
+        !Object.is(oldValue, nextValue);
+      if (!valueChanged && !hadError) continue;
+
+      updatedRow[id] = nextValue;
+      rowChanged = true;
+      if (valueChanged) edits.push(evt);
+    }
+
+    if (rowChanged) {
+      if (existingErrors) {
+        if (existingErrors.size > 0) updatedRow.__errors = existingErrors;
+        else delete updatedRow.__errors;
+      }
+      next[r] = updatedRow;
+      changedRows.push(updatedRow);
+    }
+  }
+
+  return { rows: next, edits, changedRows };
+}
+
 export function clearRange(
   rows: GridRow[],
   columns: OrbisColumnDef[],
   range: CellRange,
 ): GridRow[] {
-  const n = normalizeRange(range);
-  const next = rows.slice();
-  for (let r = n.startRow; r <= n.endRow && r < next.length; r++) {
-    const row = { ...next[r] };
-    for (let c = n.startCol; c <= n.endCol && c < columns.length; c++) {
-      const col = columns[c]!;
-      if (col.readonly) continue;
-      const value = coerceValue(null, col, row);
-      if (value.ok) row[columnId(col)] = null;
-    }
-    next[r] = row;
-  }
-  return next;
+  return clearRangeDetailed(rows, columns, range).rows;
 }

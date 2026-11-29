@@ -26,6 +26,41 @@ export function visibleWindow(
   };
 }
 
+/**
+ * Compute a stepped virtual row window with hysteresis so normal scrolling
+ * keeps existing DOM rows mounted across multiple scroll steps while preserving
+ * a full overscan buffer above and below the viewport.
+ */
+export function steppedVisibleWindow(
+  scroll: number,
+  viewport: number,
+  itemSize: number,
+  total: number,
+  overscan = 12,
+  step = 6,
+): VirtualWindow {
+  if (itemSize <= 0 || total <= 0 || viewport < 0) {
+    return { start: 0, end: 0, offset: 0, count: 0 };
+  }
+  const safeOverscan = Math.max(0, Math.floor(overscan));
+  const safeStep = Math.max(1, Math.min(safeOverscan || 1, Math.floor(step)));
+  const maxScroll = Math.max(0, total * itemSize - viewport);
+  const rawStart = Math.min(
+    total - 1,
+    Math.floor(Math.max(0, Math.min(scroll, maxScroll)) / itemSize),
+  );
+  const visible = Math.ceil(viewport / itemSize) + 1;
+  const anchorStart = Math.floor(rawStart / safeStep) * safeStep;
+  const start = Math.max(0, anchorStart - safeOverscan);
+  const end = Math.min(total, anchorStart + visible + safeStep + safeOverscan);
+  return {
+    start,
+    end,
+    offset: start * itemSize,
+    count: Math.max(0, end - start),
+  };
+}
+
 export function visibleVariableWindow(
   scroll: number,
   viewport: number,
@@ -121,4 +156,17 @@ export function countFrozenColumns(
     count++;
   }
   return count;
+}
+
+/** Scale row overscan with viewport height while preserving a smooth minimum buffer. */
+export function resolveRowOverscan(
+  viewportHeight: number,
+  itemSize: number,
+  minOverscan = 8,
+): number {
+  if (itemSize <= 0 || viewportHeight <= 0) return minOverscan;
+  return Math.min(
+    24,
+    Math.max(minOverscan, Math.ceil(viewportHeight / itemSize)),
+  );
 }

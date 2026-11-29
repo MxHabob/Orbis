@@ -15,3 +15,9 @@ export type WithoutChildrenOrChild<T> = WithoutChildren<WithoutChild<T>>;
 export type WithElementRef<T, U extends HTMLElement = HTMLElement> = T & {
   ref?: U | null;
 };
+
+export {
+  handleListSearchKeydown,
+  scrollListOptionIntoView,
+  type ListKeydownOptions,
+} from "./utils/list-navigation.js";

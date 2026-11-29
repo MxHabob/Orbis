@@ -8,9 +8,11 @@ import * as m from "$lib/paraglide/messages";
 import {
   api,
   extractErrorMessage,
+  type AcademicResultSnapshotDto,
   type StudentAnnualReportCard,
   type StudentTermReportCard,
 } from "$lib/api";
+import { toast } from "@orbis/ui";
 import { formatDecimal, formatNumber, formatPercent } from "$lib/core/i18n";
 import { academicContext, orgContext } from "$lib/stores";
 import {
@@ -71,6 +73,107 @@ let printDialogOpen = $state(false);
 let pdfViewerOpen = $state(false);
 let pdfReportCode = $state("rep.academic.student-term-report-card");
 let pdfReportTitle = $state("");
+let snapshots = $state<AcademicResultSnapshotDto[]>([]);
+let isSnapshotWorking = $state(false);
+
+const activeResultType = $derived(
+  viewMode === "annual" ? "annual_report_card" : "term_report_card",
+);
+
+const snapshotSummary = $derived.by(() => {
+  if (snapshots.length === 0) return null;
+  const approvedCount = snapshots.filter((s) => s.state === "approved").length;
+  const publishedCount = snapshots.filter(
+    (s) => s.state === "published",
+  ).length;
+  const maxRevision = Math.max(...snapshots.map((s) => s.revision));
+  const state =
+    publishedCount > 0 ? "published" : approvedCount > 0 ? "approved" : "draft";
+  return { state, maxRevision, count: snapshots.length };
+});
+
+async function loadSnapshots() {
+  if (!orgId) return;
+  try {
+    snapshots = await api.listResultSnapshots({
+      period_id:
+        viewMode === "period" ? selectedPeriodId || undefined : undefined,
+      calendar_id:
+        viewMode === "annual" ? selectedYearId || undefined : undefined,
+      result_type: activeResultType,
+    });
+  } catch {
+    snapshots = [];
+  }
+}
+
+async function handleApproveSnapshots() {
+  if (!selectedClassId || isSnapshotWorking) return;
+  isSnapshotWorking = true;
+  try {
+    await api.approveResultSnapshots({
+      section_id: selectedClassId,
+      period_id:
+        viewMode === "period" ? selectedPeriodId || undefined : undefined,
+      calendar_id:
+        viewMode === "annual" ? selectedYearId || undefined : undefined,
+    });
+    toast.success(m.academics_results_approve_freeze_success());
+    await Promise.all([loadResults(), loadSnapshots()]);
+  } catch (err) {
+    toast.error(extractErrorMessage(err));
+  } finally {
+    isSnapshotWorking = false;
+  }
+}
+
+async function handlePublishSnapshots() {
+  if (isSnapshotWorking) return;
+  isSnapshotWorking = true;
+  try {
+    await api.publishResultSnapshots({
+      period_id:
+        viewMode === "period" ? selectedPeriodId || undefined : undefined,
+      calendar_id:
+        viewMode === "annual" ? selectedYearId || undefined : undefined,
+      result_type: activeResultType,
+    });
+    toast.success(m.academics_results_publish_success());
+    await loadSnapshots();
+  } catch (err) {
+    toast.error(extractErrorMessage(err));
+  } finally {
+    isSnapshotWorking = false;
+  }
+}
+
+async function handleReviseSnapshots() {
+  if (isSnapshotWorking) return;
+  isSnapshotWorking = true;
+  try {
+    await api.reviseResultSnapshots({
+      period_id:
+        viewMode === "period" ? selectedPeriodId || undefined : undefined,
+      calendar_id:
+        viewMode === "annual" ? selectedYearId || undefined : undefined,
+      result_type: activeResultType,
+      reason: m.academics_results_revision_reason(),
+    });
+    toast.success(m.academics_results_revision_opened());
+    await Promise.all([loadResults(), loadSnapshots()]);
+  } catch (err) {
+    toast.error(extractErrorMessage(err));
+  } finally {
+    isSnapshotWorking = false;
+  }
+}
+
+$effect(() => {
+  void viewMode;
+  void selectedPeriodId;
+  void selectedYearId;
+  void loadSnapshots();
+});
 
 const periodsQuery = createPeriodsQuery(() => orgId);
 const sectionsQuery = createSectionsQuery(() => orgId);
@@ -194,7 +297,6 @@ const columns = $derived.by<OrbisColumnDef[]>(() => {
       size: 200,
       readonly: true,
       pin: "left",
-      sort: true,
     },
     {
       id: "total_score",
@@ -206,7 +308,6 @@ const columns = $derived.by<OrbisColumnDef[]>(() => {
       type: "number",
       align: "end",
       readonly: true,
-      sort: true,
     },
     {
       id: "overall_percentage",
@@ -218,7 +319,6 @@ const columns = $derived.by<OrbisColumnDef[]>(() => {
       type: "percentage",
       align: "end",
       readonly: true,
-      sort: true,
     },
   ];
 
@@ -233,7 +333,6 @@ const columns = $derived.by<OrbisColumnDef[]>(() => {
       type: "number",
       align: "end",
       readonly: true,
-      sort: true,
     });
   }
 
@@ -248,7 +347,6 @@ const columns = $derived.by<OrbisColumnDef[]>(() => {
       type: "number",
       align: "center",
       readonly: true,
-      sort: true,
     },
     {
       id: "status",
@@ -260,7 +358,6 @@ const columns = $derived.by<OrbisColumnDef[]>(() => {
       type: "badge",
       align: "center",
       readonly: true,
-      sort: true,
     },
   );
   return cols;
@@ -386,10 +483,12 @@ const targetStudentContexts = $derived.by<Record<string, unknown>[]>(() => {
         subjectName,
         subjectCode: subj.subject_code,
         creditHours: Number(subj.credit_hours ?? 0),
+        term1Coursework: Number(subj.term_1_result?.monthly_contribution ?? 0),
+        term1Exam: Number(subj.term_1_result?.term_final_exam ?? 0),
         term1Score: Number(subj.term_1_result?.term_total ?? 0),
+        term2Coursework: Number(subj.term_2_result?.monthly_contribution ?? 0),
+        term2Exam: Number(subj.term_2_result?.term_final_exam ?? 0),
         term2Score: Number(subj.term_2_result?.term_total ?? 0),
-        courseworkScore: Number(subj.term_1_result?.term_total ?? 0),
-        examScore: Number(subj.term_2_result?.term_total ?? 0),
         totalScore: Number(subj.annual_total ?? 0),
         maxScore: Number(subj.annual_max ?? 0),
         percentage: Number(subj.percentage ?? 0),
@@ -476,7 +575,68 @@ function openClassPdfReport() {
       </div>
 
       <div class="flex flex-wrap items-center gap-2">
+        {#if snapshotSummary}
+          <Badge
+            variant={snapshotSummary.state === "published"
+              ? "default"
+              : snapshotSummary.state === "approved"
+                ? "secondary"
+                : "outline"}
+            class="text-[11px] font-medium"
+          >
+            {snapshotSummary.state === "published"
+              ? m.academics_results_state_published()
+              : snapshotSummary.state === "approved"
+                ? m.academics_results_state_approved()
+                : m.academics_results_state_draft()}
+            · v{snapshotSummary.maxRevision}
+          </Badge>
+        {/if}
+
         {#if selectedClassId && activeResults.length > 0}
+          {#if !snapshotSummary || snapshotSummary.state === "draft"}
+            <Button
+              variant="outline"
+              size="sm"
+              class="h-8 gap-1.5 text-xs font-medium"
+              disabled={isSnapshotWorking}
+              onclick={handleApproveSnapshots}
+            >
+              <CheckCircle size={13} />
+              <span>{m.academics_results_approve_freeze()}</span>
+            </Button>
+          {:else if snapshotSummary.state === "approved"}
+            <Button
+              variant="outline"
+              size="sm"
+              class="h-8 gap-1.5 text-xs font-medium"
+              disabled={isSnapshotWorking}
+              onclick={handlePublishSnapshots}
+            >
+              <DocumentCheck size={13} />
+              <span>{m.academics_results_publish()}</span>
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              class="h-8 gap-1.5 text-xs"
+              disabled={isSnapshotWorking}
+              onclick={handleReviseSnapshots}
+            >
+              <span>{m.academics_results_open_revision()}</span>
+            </Button>
+          {:else if snapshotSummary.state === "published"}
+            <Button
+              variant="ghost"
+              size="sm"
+              class="h-8 gap-1.5 text-xs"
+              disabled={isSnapshotWorking}
+              onclick={handleReviseSnapshots}
+            >
+              <span>{m.academics_results_open_revision()}</span>
+            </Button>
+          {/if}
+
           <Button
             variant="outline"
             size="sm"

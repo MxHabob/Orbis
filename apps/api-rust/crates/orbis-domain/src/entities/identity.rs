@@ -2,12 +2,48 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum IdentityProtocol {
+    GoogleOidc,
+    MicrosoftEntra,
+    OidcGeneric,
+    LdapBind,
+}
+
+impl IdentityProtocol {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::GoogleOidc => "google_oidc",
+            Self::MicrosoftEntra => "microsoft_entra",
+            Self::OidcGeneric => "oidc_generic",
+            Self::LdapBind => "ldap_bind",
+        }
+    }
+
+    pub fn from_provider_name(provider: &str) -> Option<Self> {
+        match provider.trim().to_ascii_lowercase().as_str() {
+            "google" | "google-workspace" | "google_workspace" => Some(Self::GoogleOidc),
+            "microsoft" | "microsoft-365" | "microsoft_365" | "entra" | "azure-ad" => {
+                Some(Self::MicrosoftEntra)
+            }
+            "oidc" | "oidc-sso" | "oidc_sso" | "sso" | "keycloak" | "okta" | "auth0" => {
+                Some(Self::OidcGeneric)
+            }
+            "active-directory" | "active_directory" | "ad" | "ldap" => Some(Self::LdapBind),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum IdentityProvider {
     Password,
     Google,
     Apple,
     Microsoft,
+    Oidc,
+    ActiveDirectory,
     Custom(String),
 }
 
@@ -18,6 +54,8 @@ impl std::fmt::Display for IdentityProvider {
             Self::Google => write!(f, "google"),
             Self::Apple => write!(f, "apple"),
             Self::Microsoft => write!(f, "microsoft"),
+            Self::Oidc => write!(f, "oidc"),
+            Self::ActiveDirectory => write!(f, "active-directory"),
             Self::Custom(s) => write!(f, "{}", s),
         }
     }
@@ -25,11 +63,13 @@ impl std::fmt::Display for IdentityProvider {
 
 impl From<&str> for IdentityProvider {
     fn from(s: &str) -> Self {
-        match s.to_lowercase().as_str() {
+        match s.trim().to_lowercase().as_str() {
             "password" => Self::Password,
-            "google" => Self::Google,
+            "google" | "google-workspace" | "google_workspace" => Self::Google,
             "apple" => Self::Apple,
-            "microsoft" => Self::Microsoft,
+            "microsoft" | "microsoft-365" | "microsoft_365" => Self::Microsoft,
+            "oidc" | "oidc-sso" | "oidc_sso" => Self::Oidc,
+            "active-directory" | "active_directory" | "ldap" => Self::ActiveDirectory,
             other => Self::Custom(other.to_string()),
         }
     }
@@ -37,6 +77,8 @@ impl From<&str> for IdentityProvider {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct IdentityProfile {
+    #[serde(default)]
+    pub subject: Option<String>,
     pub name: Option<String>,
     pub given_name: Option<String>,
     pub family_name: Option<String>,

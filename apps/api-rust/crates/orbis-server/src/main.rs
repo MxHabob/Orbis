@@ -126,14 +126,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             .ok()
             .filter(|count| *count > 0)
             .ok_or("ORBIS_DB_MAX_CONNECTIONS must be a positive integer")?,
-        Err(std::env::VarError::NotPresent) => 10,
+        Err(std::env::VarError::NotPresent) => 25,
         Err(error) => return Err(error.into()),
     };
     let mut database_options = ConnectOptions::new(db_url);
     database_options
         .max_connections(max_connections)
-        .connect_timeout(std::time::Duration::from_secs(5))
-        .acquire_timeout(std::time::Duration::from_secs(3))
+        .connect_timeout(std::time::Duration::from_secs(10))
+        .acquire_timeout(std::time::Duration::from_secs(15))
         .sqlx_logging(false);
     let db = Database::connect(database_options).await?;
 
@@ -222,8 +222,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     });
 
-    // Spawn Notification cleanup background task (every 6 hours)
+    // Spawn Notification and expired-session cleanup background task (every 6 hours)
     let notification_cleanup = state.notification_service.clone();
+    let session_cleanup_repo = state.session_repo.clone();
     tokio::spawn(async move {
         let mut interval = tokio::time::interval(std::time::Duration::from_secs(6 * 60 * 60));
         loop {
@@ -235,6 +236,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 Ok(_) => {}
                 Err(error) => {
                     tracing::error!(error = %error, "Expired notification cleanup failed");
+                }
+            }
+            let cutoff = chrono::Utc::now() - chrono::Duration::days(7);
+            match session_cleanup_repo.cleanup_expired(cutoff).await {
+                Ok(removed) if removed > 0 => {
+                    tracing::info!(removed, "Expired user sessions cleaned up");
+                }
+                Ok(_) => {}
+                Err(error) => {
+                    tracing::error!(error = %error, "Expired user session cleanup failed");
                 }
             }
         }

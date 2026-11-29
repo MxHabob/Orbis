@@ -1357,6 +1357,24 @@
         "security": [{ "bearer": [] }]
       }
     },
+    "/api/v1/auth/heartbeat": {
+      "post": {
+        "tags": ["Auth"],
+        "operationId": "heartbeat_session",
+        "responses": {
+          "200": {
+            "description": "Session activity extended",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/SessionMetadataDto" }
+              }
+            }
+          },
+          "401": { "description": "Session expired or revoked" }
+        },
+        "security": [{ "bearer": [] }]
+      }
+    },
     "/api/v1/auth/identities/google/link": {
       "post": {
         "tags": ["Auth"],
@@ -1406,6 +1424,185 @@
         }
       }
     },
+    "/api/v1/auth/identities/my": {
+      "get": {
+        "tags": ["Auth"],
+        "operationId": "list_my_identities",
+        "responses": {
+          "200": {
+            "description": "External identities linked to current user",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": { "$ref": "#/components/schemas/UserIdentityDto" }
+                }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      }
+    },
+    "/api/v1/auth/identities/providers": {
+      "get": {
+        "tags": ["Auth"],
+        "operationId": "list_public_identity_providers",
+        "parameters": [
+          {
+            "name": "org_id",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string", "format": "uuid", "nullable": true }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Enabled SSO providers for the organization",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PublicIdentityProviderDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/identities/{provider}": {
+      "delete": {
+        "tags": ["Auth"],
+        "operationId": "unlink_my_identity",
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "description": "Identity provider key (google, microsoft, oidc)",
+            "required": true,
+            "schema": { "type": "string" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "External identity unlinked",
+            "content": { "text/plain": { "schema": { "type": "boolean" } } }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      }
+    },
+    "/api/v1/auth/identities/{provider}/authorize": {
+      "post": {
+        "tags": ["Auth"],
+        "operationId": "authorize_identity_provider",
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "description": "Identity provider key (google, microsoft, oidc)",
+            "required": true,
+            "schema": { "type": "string" }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AuthorizeIdentityRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OAuth2 / OIDC authorization URL",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthorizeIdentityResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/identities/{provider}/link": {
+      "post": {
+        "tags": ["Auth"],
+        "operationId": "link_identity_provider",
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "description": "Identity provider key (google, microsoft, oidc)",
+            "required": true,
+            "schema": { "type": "string" }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExternalIdentityAuthRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "External identity linked successfully",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/UserIdentityDto" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      }
+    },
+    "/api/v1/auth/identities/{provider}/login": {
+      "post": {
+        "tags": ["Auth"],
+        "operationId": "login_identity_provider",
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "description": "Identity provider key (google, microsoft, oidc)",
+            "required": true,
+            "schema": { "type": "string" }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExternalIdentityAuthRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Signed in with external identity provider",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/LoginResponse" }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/auth/login": {
       "post": {
         "tags": ["Auth"],
@@ -1427,8 +1624,33 @@
               }
             }
           },
-          "401": { "description": "Invalid credentials" }
+          "401": { "description": "Invalid credentials" },
+          "423": { "description": "Account temporarily locked" }
         }
+      }
+    },
+    "/api/v1/auth/logout": {
+      "post": {
+        "tags": ["Auth"],
+        "operationId": "logout_session",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [{ "$ref": "#/components/schemas/LogoutRequest" }],
+                "nullable": true
+              }
+            }
+          },
+          "required": false
+        },
+        "responses": {
+          "200": {
+            "description": "Session invalidated",
+            "content": { "text/plain": { "schema": { "type": "boolean" } } }
+          }
+        },
+        "security": [{ "bearer": [] }]
       }
     },
     "/api/v1/auth/mfa/challenge": {
@@ -1507,6 +1729,33 @@
         "security": [{ "bearer": [] }]
       }
     },
+    "/api/v1/auth/refresh": {
+      "post": {
+        "tags": ["Auth"],
+        "operationId": "refresh_session",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/RefreshTokenRequest" }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Session refreshed and rotated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RefreshTokenResponse"
+                }
+              }
+            }
+          },
+          "401": { "description": "Refresh token expired, revoked, or reused" }
+        }
+      }
+    },
     "/api/v1/auth/session": {
       "get": {
         "tags": ["Auth"],
@@ -1521,6 +1770,67 @@
             }
           },
           "401": { "description": "Not authenticated" }
+        },
+        "security": [{ "bearer": [] }]
+      }
+    },
+    "/api/v1/auth/sessions": {
+      "get": {
+        "tags": ["Auth"],
+        "operationId": "list_sessions",
+        "responses": {
+          "200": {
+            "description": "Active sessions for current user",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": { "$ref": "#/components/schemas/ActiveSessionDto" }
+                }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      }
+    },
+    "/api/v1/auth/sessions/revoke-others": {
+      "post": {
+        "tags": ["Auth"],
+        "operationId": "revoke_other_sessions",
+        "responses": {
+          "200": {
+            "description": "Other sessions revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RevokeSessionsResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      }
+    },
+    "/api/v1/auth/sessions/{id}": {
+      "delete": {
+        "tags": ["Auth"],
+        "operationId": "revoke_session",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Session ID to revoke",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Session revoked",
+            "content": { "text/plain": { "schema": { "type": "boolean" } } }
+          }
         },
         "security": [{ "bearer": [] }]
       }
@@ -4370,6 +4680,118 @@
         "security": [{ "bearer": [] }]
       }
     },
+    "/api/v1/iam/users/{id}/revoke-sessions": {
+      "post": {
+        "tags": ["IAM"],
+        "operationId": "revoke_user_sessions",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "User ID",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "All user sessions revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RevokeSessionsResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      }
+    },
+    "/api/v1/iam/users/{id}/sessions": {
+      "get": {
+        "tags": ["IAM"],
+        "operationId": "list_user_sessions",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "User ID",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Active sessions for target user",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": { "$ref": "#/components/schemas/ActiveSessionDto" }
+                }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      }
+    },
+    "/api/v1/iam/users/{id}/sessions/{session_id}": {
+      "delete": {
+        "tags": ["IAM"],
+        "operationId": "revoke_user_session",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "User ID",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          },
+          {
+            "name": "session_id",
+            "in": "path",
+            "description": "Session ID",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "User session revoked",
+            "content": { "text/plain": { "schema": { "type": "boolean" } } }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      }
+    },
+    "/api/v1/iam/users/{id}/unlock": {
+      "post": {
+        "tags": ["IAM"],
+        "operationId": "unlock_user",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "User ID",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "User account unlocked",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/UserDto" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      }
+    },
     "/api/v1/integrations": {
       "get": {
         "tags": ["Integration"],
@@ -4697,6 +5119,24 @@
         "responses": {
           "200": {
             "description": "List of user notifications",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ApiResponse" }
+              }
+            }
+          },
+          "401": { "description": "Unauthorized" }
+        }
+      }
+    },
+    "/api/v1/notifications/dismiss-all": {
+      "post": {
+        "tags": ["Notifications"],
+        "summary": "Dismiss (archive) all non-dismissed notifications for the authenticated user.",
+        "operationId": "dismiss_all_notifications",
+        "responses": {
+          "200": {
+            "description": "All notifications dismissed",
             "content": {
               "application/json": {
                 "schema": { "$ref": "#/components/schemas/ApiResponse" }
@@ -5734,6 +6174,63 @@
         "security": [{ "bearer": [] }]
       }
     },
+    "/api/v1/progression/jobs/{id}/details": {
+      "get": {
+        "tags": ["Progression"],
+        "operationId": "get_job_details",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Promotion Job ID",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ProgressionDetailDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      }
+    },
+    "/api/v1/progression/jobs/{id}/rollback": {
+      "post": {
+        "tags": ["Progression"],
+        "operationId": "rollback_job",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Promotion Job ID",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ProgressionJobDto" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      }
+    },
     "/api/v1/progression/promote": {
       "post": {
         "tags": ["Progression"],
@@ -6380,15 +6877,15 @@
             "name": "section_id",
             "in": "query",
             "description": "Section ID",
-            "required": true,
-            "schema": { "type": "string", "format": "uuid" }
+            "required": false,
+            "schema": { "type": "string", "format": "uuid", "nullable": true }
           },
           {
             "name": "period_id",
             "in": "query",
             "description": "Period ID",
-            "required": true,
-            "schema": { "type": "string", "format": "uuid" }
+            "required": false,
+            "schema": { "type": "string", "format": "uuid", "nullable": true }
           }
         ],
         "responses": {
@@ -6425,6 +6922,65 @@
             "content": {
               "application/json": {
                 "schema": { "$ref": "#/components/schemas/SectionSubjectDto" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      }
+    },
+    "/api/v1/section-subjects/batch-update": {
+      "post": {
+        "tags": ["Academic"],
+        "operationId": "batch_update_section_subjects",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BatchUpdateSectionSubjectsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": { "$ref": "#/components/schemas/SectionSubjectDto" }
+                }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      }
+    },
+    "/api/v1/section-subjects/copy-period": {
+      "post": {
+        "tags": ["Academic"],
+        "operationId": "copy_period_section_subjects",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CopyPeriodSectionSubjectsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CopyPeriodSectionSubjectsResponse"
+                }
               }
             }
           }
@@ -6487,6 +7043,26 @@
                 "schema": { "$ref": "#/components/schemas/SectionSubjectDto" }
               }
             }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      },
+      "delete": {
+        "tags": ["Academic"],
+        "operationId": "delete_section_subject",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "SectionSubject ID",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": { "text/plain": { "schema": { "type": "boolean" } } }
           }
         },
         "security": [{ "bearer": [] }]
@@ -8616,6 +9192,38 @@
           "username": { "type": "string" }
         }
       },
+      "ActiveSessionDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "platform",
+          "is_current",
+          "is_trusted",
+          "is_mfa_verified",
+          "expires_at",
+          "absolute_expires_at",
+          "created_at"
+        ],
+        "properties": {
+          "absolute_expires_at": { "type": "string", "format": "date-time" },
+          "client_ip": { "type": "string", "nullable": true },
+          "created_at": { "type": "string", "format": "date-time" },
+          "device_browser": { "type": "string", "nullable": true },
+          "device_name": { "type": "string", "nullable": true },
+          "device_os": { "type": "string", "nullable": true },
+          "expires_at": { "type": "string", "format": "date-time" },
+          "id": { "type": "string", "format": "uuid" },
+          "is_current": { "type": "boolean" },
+          "is_mfa_verified": { "type": "boolean" },
+          "is_trusted": { "type": "boolean" },
+          "last_active_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "platform": { "$ref": "#/components/schemas/ClientPlatform" }
+        }
+      },
       "AddGroupMemberRequest": {
         "type": "object",
         "required": ["user_id"],
@@ -9150,6 +9758,22 @@
           "user_id": { "type": "string", "format": "uuid", "nullable": true }
         }
       },
+      "AuthorizeIdentityRequest": {
+        "type": "object",
+        "required": ["redirect_uri", "state"],
+        "properties": {
+          "code_challenge": { "type": "string", "nullable": true },
+          "nonce": { "type": "string", "nullable": true },
+          "org_id": { "type": "string", "format": "uuid", "nullable": true },
+          "redirect_uri": { "type": "string" },
+          "state": { "type": "string" }
+        }
+      },
+      "AuthorizeIdentityResponse": {
+        "type": "object",
+        "required": ["authorization_url"],
+        "properties": { "authorization_url": { "type": "string" } }
+      },
       "AutopilotDiagnosticsDto": {
         "type": "object",
         "required": [
@@ -9360,6 +9984,39 @@
           "grades": {
             "type": "array",
             "items": { "$ref": "#/components/schemas/GradeDto" }
+          }
+        }
+      },
+      "BatchUpdateSectionSubjectsRequest": {
+        "type": "object",
+        "required": ["ids"],
+        "properties": {
+          "assistant_instructor_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "ids": {
+            "type": "array",
+            "items": { "type": "string", "format": "uuid" }
+          },
+          "instructor_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "is_active": { "type": "boolean", "nullable": true },
+          "scheme_id": { "type": "string", "format": "uuid", "nullable": true },
+          "status": { "type": "string", "nullable": true },
+          "substitute_instructor_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "weekly_hours": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
           }
         }
       },
@@ -9883,6 +10540,10 @@
           "reason": { "type": "string", "nullable": true }
         }
       },
+      "ClientPlatform": {
+        "type": "string",
+        "enum": ["web", "desktop", "mobile"]
+      },
       "ConnectAppRequest": {
         "type": "object",
         "required": ["provider_name", "category", "env", "settings", "secrets"],
@@ -9901,6 +10562,32 @@
         "type": "object",
         "required": ["api_key"],
         "properties": { "api_key": { "type": "string" } }
+      },
+      "CopyPeriodSectionSubjectsRequest": {
+        "type": "object",
+        "required": ["source_period_id", "target_period_id"],
+        "properties": {
+          "include_teachers": { "type": "boolean" },
+          "section_ids": {
+            "type": "array",
+            "items": { "type": "string", "format": "uuid" },
+            "nullable": true
+          },
+          "source_period_id": { "type": "string", "format": "uuid" },
+          "target_period_id": { "type": "string", "format": "uuid" }
+        }
+      },
+      "CopyPeriodSectionSubjectsResponse": {
+        "type": "object",
+        "required": ["copied_count", "skipped_count", "items"],
+        "properties": {
+          "copied_count": { "type": "integer", "minimum": 0 },
+          "items": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/SectionSubjectDto" }
+          },
+          "skipped_count": { "type": "integer", "minimum": 0 }
+        }
       },
       "CourseDto": {
         "type": "object",
@@ -11129,7 +11816,12 @@
         "type": "object",
         "required": ["source_period_id"],
         "properties": {
-          "source_period_id": { "type": "string", "format": "uuid" }
+          "source_period_id": { "type": "string", "format": "uuid" },
+          "target_period_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          }
         }
       },
       "ExamScheduleDto": {
@@ -11181,6 +11873,23 @@
           "start_date": { "type": "string", "format": "date" },
           "status": { "type": "string" },
           "updated_at": { "type": "string", "format": "date-time" }
+        }
+      },
+      "ExternalIdentityAuthRequest": {
+        "type": "object",
+        "properties": {
+          "client_platform": {
+            "allOf": [{ "$ref": "#/components/schemas/ClientPlatform" }],
+            "nullable": true
+          },
+          "code": { "type": "string", "nullable": true },
+          "code_verifier": { "type": "string", "nullable": true },
+          "device_id": { "type": "string", "nullable": true },
+          "device_name": { "type": "string", "nullable": true },
+          "id_token": { "type": "string", "nullable": true },
+          "org_id": { "type": "string", "format": "uuid", "nullable": true },
+          "redirect_uri": { "type": "string", "nullable": true },
+          "stay_signed_in": { "type": "boolean", "nullable": true }
         }
       },
       "FeeTemplateDto": {
@@ -11539,7 +12248,15 @@
       "GoogleAuthRequest": {
         "type": "object",
         "required": ["id_token"],
-        "properties": { "id_token": { "type": "string" } }
+        "properties": {
+          "client_platform": {
+            "allOf": [{ "$ref": "#/components/schemas/ClientPlatform" }],
+            "nullable": true
+          },
+          "device_id": { "type": "string", "nullable": true },
+          "device_name": { "type": "string", "nullable": true },
+          "id_token": { "type": "string" }
+        }
       },
       "GradeDto": {
         "type": "object",
@@ -11862,8 +12579,15 @@
         "type": "object",
         "required": ["email", "password"],
         "properties": {
+          "client_platform": {
+            "allOf": [{ "$ref": "#/components/schemas/ClientPlatform" }],
+            "nullable": true
+          },
+          "device_id": { "type": "string", "nullable": true },
+          "device_name": { "type": "string", "nullable": true },
           "email": { "type": "string" },
-          "password": { "type": "string" }
+          "password": { "type": "string" },
+          "stay_signed_in": { "type": "boolean", "nullable": true }
         }
       },
       "LoginResponse": {
@@ -11874,12 +12598,21 @@
             "allOf": [{ "$ref": "#/components/schemas/EffectiveContextDto" }],
             "nullable": true
           },
+          "mfa_enrollment_required": { "type": "boolean" },
           "mfa_required": { "type": "boolean" },
           "mfa_token": { "type": "string", "nullable": true },
           "refresh_token": { "type": "string", "nullable": true },
+          "session": {
+            "allOf": [{ "$ref": "#/components/schemas/SessionMetadataDto" }],
+            "nullable": true
+          },
           "token": { "type": "string", "nullable": true },
           "user": { "$ref": "#/components/schemas/UserDto" }
         }
+      },
+      "LogoutRequest": {
+        "type": "object",
+        "properties": { "all_sessions": { "type": "boolean" } }
       },
       "MarkAllReadDto": {
         "type": "object",
@@ -11922,8 +12655,13 @@
         "type": "object",
         "required": ["mfa_token", "code"],
         "properties": {
+          "client_platform": {
+            "allOf": [{ "$ref": "#/components/schemas/ClientPlatform" }],
+            "nullable": true
+          },
           "code": { "type": "string" },
           "device_id": { "type": "string", "nullable": true },
+          "device_name": { "type": "string", "nullable": true },
           "mfa_token": { "type": "string" },
           "remember_device": { "type": "boolean", "nullable": true }
         }
@@ -12294,6 +13032,10 @@
           "notifications": {
             "$ref": "#/components/schemas/NotificationSettingsDto"
           },
+          "promotion": {
+            "$ref": "#/components/schemas/orbis_domain.entities.settings.PromotionSettings"
+          },
+          "security": { "$ref": "#/components/schemas/SecuritySettings" },
           "student_sort": {
             "$ref": "#/components/schemas/StudentSortSettingsDto"
           }
@@ -12503,6 +13245,51 @@
           "role": { "type": "string" }
         }
       },
+      "PlatformSessionPolicy": {
+        "type": "object",
+        "properties": {
+          "absolute_lifetime_hours": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Hard maximum session lifetime in hours from initial login regardless of activity.",
+            "default": 12,
+            "minimum": 0
+          },
+          "access_token_ttl_minutes": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Short-lived access JWT lifetime in minutes (silently rotated while active).",
+            "default": 15,
+            "minimum": 0
+          },
+          "allow_stay_signed_in": {
+            "type": "boolean",
+            "description": "Whether users on this platform may keep persistent sessions across restarts.",
+            "default": true
+          },
+          "idle_timeout_minutes": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Inactivity timeout in minutes; 0 disables idle expiry (bounded by absolute_lifetime_hours).",
+            "default": 30,
+            "minimum": 0
+          },
+          "remember_trusted_device_days": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Days to remember a trusted MFA device for this platform.",
+            "default": 14,
+            "minimum": 0
+          },
+          "warning_before_expiry_seconds": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Countdown warning window in seconds before idle or absolute expiry.",
+            "default": 120,
+            "minimum": 0
+          }
+        }
+      },
       "PresignRequest": {
         "type": "object",
         "properties": {
@@ -12601,6 +13388,47 @@
           "updated_at": { "type": "string", "format": "date-time" }
         }
       },
+      "ProgressionDetailDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "job_id",
+          "student_id",
+          "enrollment_id",
+          "decision",
+          "reason",
+          "manual_override",
+          "created_at"
+        ],
+        "properties": {
+          "attendance_rate": { "type": "string", "nullable": true },
+          "created_at": { "type": "string", "format": "date-time" },
+          "decision": { "type": "string" },
+          "enrollment_id": { "type": "string", "format": "uuid" },
+          "final_gpa": { "type": "string", "nullable": true },
+          "id": { "type": "string", "format": "uuid" },
+          "job_id": { "type": "string", "format": "uuid" },
+          "manual_override": { "type": "boolean" },
+          "override_by": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "override_reason": { "type": "string", "nullable": true },
+          "reason": { "type": "string" },
+          "source_section_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "student_id": { "type": "string", "format": "uuid" },
+          "target_section_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          }
+        }
+      },
       "ProgressionJobDto": {
         "type": "object",
         "required": [
@@ -12676,6 +13504,7 @@
           "items"
         ],
         "properties": {
+          "auto_assess_fees": { "type": "boolean", "nullable": true },
           "items": {
             "type": "array",
             "items": {
@@ -12837,6 +13666,26 @@
           "student_id": { "type": "string", "format": "uuid", "nullable": true }
         }
       },
+      "PublicIdentityProviderDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "app_id",
+          "name",
+          "protocol",
+          "enabled",
+          "supports_pkce"
+        ],
+        "properties": {
+          "app_id": { "type": "string" },
+          "display_name": { "type": "string", "nullable": true },
+          "enabled": { "type": "boolean" },
+          "id": { "type": "string" },
+          "name": { "type": "string" },
+          "protocol": { "type": "string" },
+          "supports_pkce": { "type": "boolean" }
+        }
+      },
       "RankingItemDto": {
         "type": "object",
         "required": ["id", "rank"],
@@ -12914,6 +13763,20 @@
           "score": { "type": "string" },
           "section_subject_id": { "type": "string", "format": "uuid" },
           "student_id": { "type": "string", "format": "uuid" }
+        }
+      },
+      "RefreshTokenRequest": {
+        "type": "object",
+        "required": ["refresh_token"],
+        "properties": { "refresh_token": { "type": "string" } }
+      },
+      "RefreshTokenResponse": {
+        "type": "object",
+        "required": ["token", "refresh_token", "session"],
+        "properties": {
+          "refresh_token": { "type": "string" },
+          "session": { "$ref": "#/components/schemas/SessionMetadataDto" },
+          "token": { "type": "string" }
         }
       },
       "RefundStudentFeeRequest": {
@@ -13114,6 +13977,17 @@
         "type": "object",
         "required": ["version"],
         "properties": { "version": { "type": "integer", "format": "int32" } }
+      },
+      "RevokeSessionsResponse": {
+        "type": "object",
+        "required": ["revoked_count"],
+        "properties": {
+          "revoked_count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
       },
       "RoleDto": {
         "type": "object",
@@ -13427,6 +14301,138 @@
           "total_sections": { "type": "integer", "format": "int64" }
         }
       },
+      "SecuritySettings": {
+        "type": "object",
+        "properties": {
+          "allow_google_sso": {
+            "type": "boolean",
+            "description": "Allow Google OIDC sign-in.",
+            "default": true
+          },
+          "allow_password_login": {
+            "type": "boolean",
+            "description": "Allow email/password sign-in.",
+            "default": true
+          },
+          "concurrency_strategy": {
+            "allOf": [
+              { "$ref": "#/components/schemas/SessionConcurrencyStrategy" }
+            ],
+            "default": "evict_oldest"
+          },
+          "desktop": {
+            "allOf": [{ "$ref": "#/components/schemas/PlatformSessionPolicy" }],
+            "default": {
+              "absolute_lifetime_hours": 168,
+              "access_token_ttl_minutes": 30,
+              "allow_stay_signed_in": true,
+              "idle_timeout_minutes": 120,
+              "remember_trusted_device_days": 30,
+              "warning_before_expiry_seconds": 300
+            }
+          },
+          "idle_activity_touch_interval_seconds": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Minimum seconds between DB updates to session.last_active_at.",
+            "default": 60,
+            "minimum": 0
+          },
+          "lockout_duration_minutes": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Lockout duration in minutes; 0 requires manual administrator unlock.",
+            "default": 15,
+            "minimum": 0
+          },
+          "max_concurrent_sessions_per_user": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Maximum concurrent active sessions per user; 0 = unlimited.",
+            "default": 5,
+            "minimum": 0
+          },
+          "max_failed_login_attempts": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Failed password attempts before temporary/manual lockout; 0 disables lockout.",
+            "default": 5,
+            "minimum": 0
+          },
+          "mobile": {
+            "allOf": [{ "$ref": "#/components/schemas/PlatformSessionPolicy" }],
+            "default": {
+              "absolute_lifetime_hours": 720,
+              "access_token_ttl_minutes": 15,
+              "allow_stay_signed_in": true,
+              "idle_timeout_minutes": 10080,
+              "remember_trusted_device_days": 30,
+              "warning_before_expiry_seconds": 300
+            }
+          },
+          "refresh_rotation_grace_seconds": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Grace window in seconds for concurrent refresh token retries (multi-tab / spotty network).",
+            "default": 10,
+            "minimum": 0
+          },
+          "require_mfa_for_admins": {
+            "type": "boolean",
+            "description": "Require MFA enrollment/verification for admin roles.",
+            "default": false
+          },
+          "web": {
+            "allOf": [{ "$ref": "#/components/schemas/PlatformSessionPolicy" }],
+            "default": {
+              "absolute_lifetime_hours": 12,
+              "access_token_ttl_minutes": 15,
+              "allow_stay_signed_in": true,
+              "idle_timeout_minutes": 30,
+              "remember_trusted_device_days": 14,
+              "warning_before_expiry_seconds": 120
+            }
+          }
+        }
+      },
+      "SessionConcurrencyStrategy": {
+        "type": "string",
+        "enum": ["evict_oldest", "reject_new", "unlimited"]
+      },
+      "SessionMetadataDto": {
+        "type": "object",
+        "required": [
+          "session_id",
+          "platform",
+          "expires_at",
+          "absolute_expires_at",
+          "idle_timeout_minutes",
+          "warning_before_expiry_seconds",
+          "server_time"
+        ],
+        "properties": {
+          "absolute_expires_at": { "type": "string", "format": "date-time" },
+          "expires_at": { "type": "string", "format": "date-time" },
+          "idle_expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "idle_timeout_minutes": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "platform": { "$ref": "#/components/schemas/ClientPlatform" },
+          "server_time": { "type": "string", "format": "date-time" },
+          "session_id": { "type": "string", "format": "uuid" },
+          "warning_before_expiry_seconds": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
       "SessionResponse": {
         "type": "object",
         "required": ["user", "org_id", "effective_context"],
@@ -13435,6 +14441,10 @@
             "$ref": "#/components/schemas/EffectiveContextDto"
           },
           "org_id": { "type": "string", "format": "uuid" },
+          "session": {
+            "allOf": [{ "$ref": "#/components/schemas/SessionMetadataDto" }],
+            "nullable": true
+          },
           "user": { "$ref": "#/components/schemas/UserDto" }
         }
       },
@@ -13664,8 +14674,21 @@
         "type": "object",
         "required": ["student_id", "enrollment_id", "decision"],
         "properties": {
+          "already_enrolled_in_target": { "type": "boolean" },
+          "attendance_rate": { "type": "string", "nullable": true },
           "decision": { "type": "string" },
           "enrollment_id": { "type": "string", "format": "uuid" },
+          "failed_subjects_count": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "final_gpa": { "type": "string", "nullable": true },
+          "financial_balance_due": { "type": "string" },
+          "has_financial_hold": { "type": "boolean" },
+          "manual_override": { "type": "boolean" },
+          "overall_percentage": { "type": "string", "nullable": true },
+          "override_reason": { "type": "string", "nullable": true },
           "reason": { "type": "string" },
           "source_section_id": {
             "type": "string",
@@ -13673,6 +14696,8 @@
             "nullable": true
           },
           "student_id": { "type": "string", "format": "uuid" },
+          "student_name": { "type": "string", "nullable": true },
+          "student_name_ar": { "type": "string", "nullable": true },
           "student_number": { "type": "string", "nullable": true },
           "target_section_id": {
             "type": "string",
@@ -14649,6 +15674,7 @@
             "nullable": true
           },
           "email": { "type": "string", "nullable": true },
+          "failed_login_attempts": { "type": "integer", "format": "int32" },
           "full_name": { "type": "string" },
           "full_name_ar": { "type": "string", "nullable": true },
           "gender": { "type": "string", "nullable": true },
@@ -14657,6 +15683,11 @@
           "is_email_verified": { "type": "boolean" },
           "is_mfa_enabled": { "type": "boolean" },
           "is_phone_verified": { "type": "boolean" },
+          "locked_until": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
           "national_id": { "type": "string", "nullable": true },
           "org_id": { "type": "string", "format": "uuid" },
           "person_id": { "type": "string", "format": "uuid" },

@@ -1,8 +1,9 @@
-import type { OrbisApp } from "./types";
+import type { AppSetupGuide, OrbisApp } from "./types";
 
 const websites: Record<string, string> = {
   "active-directory":
     "https://learn.microsoft.com/windows-server/identity/ad-ds/get-started/virtual-dc/active-directory-domain-services-overview",
+  "oidc-sso": "https://openid.net/specs/openid-connect-core-1_0.html",
   alkuraimi: "https://kuraimibank.com/en/services/50",
   anthropic: "https://console.anthropic.com/",
   authen: "https://app.authen.io/",
@@ -107,8 +108,16 @@ const appSpecificSummaries: Record<string, { en: string; ar: string }> = {
     ar: "يتحقق أوربيس من خدمة OpenID Connect لدى Google ومن صحة نطاق المؤسسة وتوافق وجود معرّف OAuth ومفتاحه السري معاً. لا يتم التحقق من بيانات OAuth نفسها إلا عند تنفيذ تسجيل الدخول.",
   },
   "microsoft-365": {
-    en: "Orbis validates the tenant, client ID, and secret by requesting an application access token from Microsoft. This does not verify permissions for every Microsoft 365 feature.",
-    ar: "يتحقق أوربيس من المستأجر ومعرّف التطبيق والمفتاح السري بطلب رمز وصول للتطبيق من Microsoft؛ ولا يؤكد ذلك صلاحيات جميع ميزات Microsoft 365.",
+    en: "Orbis validates the tenant, client ID, and secret by fetching Entra OpenID discovery and requesting an application token from Microsoft before saving.",
+    ar: "يتحقق أوربيس من المستأجر ومعرّف التطبيق والمفتاح السري عبر فحص نقطة OpenID لدى Entra وطلب رمز تطبيق من Microsoft قبل الحفظ.",
+  },
+  "oidc-sso": {
+    en: "Orbis verifies your OIDC Issuer /.well-known/openid-configuration discovery document, authorization/token endpoints, and JWKS keys before saving.",
+    ar: "يتحقق أوربيس من ملف OpenID Discovery عند رابط المُصدر ونقاط التفويض والـ JWKS قبل حفظ التكامل.",
+  },
+  "active-directory": {
+    en: "Orbis validates LDAP/LDAPS server URL, bind parameters, and checks TCP network reachability to your directory host.",
+    ar: "يتحقق أوربيس من عنوان خادم LDAP/LDAPS وإعدادات الربط وإمكانية الوصول الشبكي إلى الخادم.",
   },
   "orbis-ai": {
     en: "Orbis validates your Mulverse API key using its connection endpoint without sending a model inference request.",
@@ -177,6 +186,7 @@ const appSpecificSummaries: Record<string, { en: string; ar: string }> = {
 };
 
 const appsWithLiveVerifier = new Set([
+  "active-directory",
   "authen",
   "anthropic",
   "cloud-storage",
@@ -192,6 +202,7 @@ const appsWithLiveVerifier = new Set([
   "mistral",
   "moyasar",
   "microsoft-365",
+  "oidc-sso",
   "ollama",
   "openai",
   "openrouter",
@@ -205,6 +216,32 @@ const appsWithLiveVerifier = new Set([
   "hyperpay",
   "whatsapp-business",
 ]);
+
+function defaultSetupGuide(app: OrbisApp, website: string): AppSetupGuide {
+  const summary =
+    appSpecificSummaries[app.id] ?? connectionSummaries[app.category];
+  return {
+    docs_url: website,
+    steps: [
+      {
+        title: "Prepare Provider Credentials",
+        title_ar: "تجهيز بيانات الاعتماد لدى المزود",
+        detail: summary.en,
+        detail_ar: summary.ar,
+      },
+      {
+        title: "Configure & Verify in Orbis",
+        title_ar: "إدخال الإعدادات والتحقق في Orbis",
+        detail: appsWithLiveVerifier.has(app.id)
+          ? "Click Connect, fill in the fields, and save. Orbis runs a live verification check and encrypts all secrets at rest."
+          : "Enter the required fields below. Secrets are encrypted at rest inside the organization vault.",
+        detail_ar: appsWithLiveVerifier.has(app.id)
+          ? "اضغط ربط ثم أدخل الحقول المطلوبة. يجري Orbis فحصاً حياً للاتصال ويحفظ المفاتيح السرية مشفرة."
+          : "أدخل الإعدادات المطلوبة أدناه، وتُحفظ المفاتيح السرية مشفرة داخل خزينة المؤسسة.",
+      },
+    ],
+  };
+}
 
 export function addConnectionSummary(app: OrbisApp): OrbisApp {
   const website = websites[app.id];
@@ -228,6 +265,9 @@ export function addConnectionSummary(app: OrbisApp): OrbisApp {
 
   return {
     ...app,
+    setup_guide: app.setup_guide
+      ? { docs_url: website, ...app.setup_guide }
+      : defaultSetupGuide(app, website),
     description: `${app.description}\n\n**Connect:** ${summary.en} ${moreEn}${verificationNoteEn}`,
     description_ar: `${app.description_ar ?? ""}\n\n**طريقة الربط:** ${summary.ar} ${moreAr}${verificationNoteAr}`,
   };

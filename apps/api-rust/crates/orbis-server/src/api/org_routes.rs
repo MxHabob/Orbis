@@ -18,8 +18,8 @@ use orbis_domain::entities::academic_policy::{
     PolicyGradeBand, RankingScope, RoundingMode, TiePolicy,
 };
 use orbis_domain::entities::settings::{
-    OrganizationSettings, StudentSortCriterion, StudentSortDirection, StudentSortField,
-    StudentSortSettings,
+    OrganizationSettings, SecuritySettings, StudentSortCriterion, StudentSortDirection,
+    StudentSortField, StudentSortSettings,
 };
 use rust_decimal::Decimal;
 
@@ -362,6 +362,8 @@ pub struct OrganizationSettingsDto {
     pub ai: AiSettingsDto,
     #[serde(default)]
     pub autopilot: AutopilotSettingsDto,
+    #[serde(default)]
+    pub security: SecuritySettings,
 }
 
 #[derive(Serialize, Deserialize, ToSchema, Default)]
@@ -690,6 +692,7 @@ impl From<OrganizationSettings> for OrganizationSettingsDto {
                 grade_entry_auto_close_days: s.autopilot.grade_entry_auto_close_days,
                 allow_grade_edit_after_close: s.autopilot.allow_grade_edit_after_close,
             },
+            security: s.security,
         }
     }
 }
@@ -821,6 +824,7 @@ impl From<OrganizationSettingsDto> for OrganizationSettings {
                 grade_entry_auto_close_days: s.autopilot.grade_entry_auto_close_days,
                 allow_grade_edit_after_close: s.autopilot.allow_grade_edit_after_close,
             },
+            security: s.security,
         }
     }
 }
@@ -854,6 +858,10 @@ async fn update_settings(
         .organization_service
         .update_settings(&ctx, ctx.tenant_id, payload.into())
         .await?;
+    state
+        .auth_service
+        .invalidate_security_cache(ctx.tenant_id)
+        .await;
     Ok(ApiResponse::ok(settings.into()))
 }
 

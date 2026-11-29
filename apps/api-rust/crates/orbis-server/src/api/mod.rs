@@ -189,6 +189,20 @@ impl From<DomainError> for ApiError {
             },
             DomainError::AuthenticationFailed => Self::unauthorized("Authentication failed"),
             DomainError::Unauthorized(_) => Self::unauthorized(err.to_string()),
+            DomainError::AuthPolicy {
+                code,
+                message,
+                status,
+                details,
+            } => Self {
+                status: StatusCode::from_u16(*status).unwrap_or(StatusCode::UNAUTHORIZED),
+                body: OrbisErrorBody {
+                    code: code.clone(),
+                    message: message.clone(),
+                    details: details.clone(),
+                    request_id: None,
+                },
+            },
             DomainError::Forbidden(_) => Self::forbidden(err.to_string()),
             DomainError::LicenseRequired(msg) => {
                 Self::payment_required(format!("License required: {msg}"))

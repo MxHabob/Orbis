@@ -44,7 +44,6 @@ let {
   settings,
   initialValues = {},
   submitting = false,
-  authenticationRequired = false,
   onsubmit,
   onsolverdownload,
 }: {
@@ -53,7 +52,6 @@ let {
   settings: AppSetting[];
   initialValues?: Record<string, unknown>;
   submitting?: boolean;
-  authenticationRequired?: boolean;
   onsubmit?: (values: Record<string, unknown>) => void;
   onsolverdownload?: (values: Record<string, unknown>) => void;
 } = $props();
@@ -104,14 +102,11 @@ const effectiveSettings = $derived(
 const visibleSettings = $derived(
   effectiveSettings
     .filter((setting) => {
-      if (setting.id === "use_authentication") return !authenticationRequired;
       if (setting.id === "username" || setting.id === "password") {
         return (
           !settings.some(
             (candidate) => candidate.id === "use_authentication",
-          ) ||
-          values.use_authentication === true ||
-          authenticationRequired
+          ) || values.use_authentication === true
         );
       }
       if (

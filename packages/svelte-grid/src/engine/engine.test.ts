@@ -16,7 +16,9 @@ import {
   toTsv,
   fillDown,
   duplicateRows,
+  clearRangeDetailed,
 } from "./clipboard";
+import { isColumnSortable, type GridRow, type OrbisColumnDef } from "../types";
 import {
   interpretEditorKey,
   interpretKey,
@@ -26,7 +28,9 @@ import {
 } from "./keyboard";
 import {
   countFrozenColumns,
+  resolveRowOverscan,
   scrollForColumn,
+  steppedVisibleWindow,
   visibleVariableWindow,
   visibleWindow,
 } from "./virtual";
@@ -35,7 +39,6 @@ import { queryClient } from "./query";
 import { autoscrollDelta, colFromOffset, rowFromOffset } from "./pointer";
 import { coerceValue } from "./coerce";
 import { headerLayout } from "./headers";
-import type { GridRow, OrbisColumnDef } from "../types";
 
 const cols: OrbisColumnDef[] = [
   { id: "name", header: "Name", type: "text" },
@@ -487,6 +490,23 @@ describe("virtualization", () => {
     expect(w.count).toBeLessThan(50);
     expect(w.start).toBeGreaterThan(39_000);
   });
+  test("resolveRowOverscan scales with viewport height and clamps within bounds", () => {
+    expect(resolveRowOverscan(0, 36)).toBe(8);
+    expect(resolveRowOverscan(360, 0)).toBe(8);
+    expect(resolveRowOverscan(160, 40)).toBe(8);
+    expect(resolveRowOverscan(720, 36)).toBe(20);
+    expect(resolveRowOverscan(2400, 36)).toBe(24);
+    expect(resolveRowOverscan(160, 40, 12)).toBe(12);
+  });
+  test("steppedVisibleWindow keeps DOM window stable within a step bucket", () => {
+    const first = steppedVisibleWindow(0, 640, 40, 200, 12, 6);
+    const sameBucket = steppedVisibleWindow(200, 640, 40, 200, 12, 6);
+    expect(sameBucket).toEqual(first);
+    const nextBucket = steppedVisibleWindow(720, 640, 40, 200, 12, 6);
+    expect(nextBucket.start).toBe(6);
+    expect(nextBucket.offset).toBe(240);
+    expect(nextBucket.end).toBe(53);
+  });
   test("variable-width columns keep the horizontal offset aligned", () => {
     const sizes = [80, 120, 160, 200, 240];
     const window = visibleVariableWindow(220, 180, sizes, 1);
@@ -699,5 +719,55 @@ describe("worksheet layout", () => {
     expect(pasted).toHaveLength(1);
     expect(pasted[0]?.score).toBe(7);
     expect(result.rejectedCount).toBe(1);
+  });
+
+  test("clearRangeDetailed clears editable cells cleanly and skips utility/readonly columns", () => {
+    const columns: OrbisColumnDef[] = [
+      { id: "__rowIndex", header: "#", readonly: true },
+      { id: "student_name", header: "Student", readonly: true },
+      { id: "score", header: "Score", type: "number" },
+      { id: "active", header: "Active", type: "boolean" },
+      { id: "total", header: "Total", type: "computed" },
+    ];
+    const errs = new Map([["score", "Out of range"]]);
+    const sheetRows: GridRow[] = [
+      {
+        id: "s1",
+        __rowIndex: 1,
+        student_name: "Ahmad",
+        score: 18,
+        active: true,
+        total: 18,
+        __errors: errs,
+      },
+    ];
+    const cleared = clearRangeDetailed(sheetRows, columns, {
+      startRow: 0,
+      startCol: 0,
+      endRow: 0,
+      endCol: 4,
+    });
+    expect(cleared.changedRows).toHaveLength(1);
+    expect(cleared.edits).toHaveLength(2);
+    expect(cleared.rows[0]?.__rowIndex).toBe(1);
+    expect(cleared.rows[0]?.student_name).toBe("Ahmad");
+    expect(cleared.rows[0]?.total).toBe(18);
+    expect(cleared.rows[0]?.score).toBeNull();
+    expect(cleared.rows[0]?.active).toBe(false);
+    expect(cleared.rows[0]?.__errors).toBeUndefined();
+  });
+
+  test("isColumnSortable requires explicit opt-in instead of column type", () => {
+    expect(isColumnSortable({ id: "score", type: "number" })).toBe(false);
+    expect(isColumnSortable({ id: "student", type: "avatar" })).toBe(false);
+    expect(
+      isColumnSortable({ id: "score", type: "number", sortable: true }),
+    ).toBe(true);
+    expect(isColumnSortable({ id: "score", type: "number", sort: true })).toBe(
+      true,
+    );
+    expect(isColumnSortable({ id: "score", sortable: true, sort: false })).toBe(
+      false,
+    );
   });
 });

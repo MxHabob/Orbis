@@ -1,5 +1,6 @@
 // ── Core Stores (loaded eagerly — used on every page) ─────────────
 export { authStore } from "./auth.svelte";
+export { sessionManager } from "./session-manager.svelte";
 export { systemStore } from "./system.svelte";
 export { licenseStore } from "./license.svelte";
 export { themeStore } from "./theme.svelte";
