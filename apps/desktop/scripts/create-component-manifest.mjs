@@ -8,6 +8,7 @@ const MAX_ARTIFACT_BYTES = 512 * 1024 * 1024;
 const PLATFORMS = [
   ["x86_64-pc-windows-msvc", ".exe"],
   ["aarch64-apple-darwin", ""],
+  ["x86_64-unknown-linux-gnu", ""],
 ];
 
 export function createComponentPayload({

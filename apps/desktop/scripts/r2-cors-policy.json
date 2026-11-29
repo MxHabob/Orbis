@@ -1,0 +1,26 @@
+[
+  {
+    "AllowedOrigins": [
+      "https://orbis.mulverse.com",
+      "https://*.mulverse.com",
+      "https://tauri.localhost",
+      "tauri://localhost",
+      "http://localhost:*",
+      "http://127.0.0.1:*"
+    ],
+    "AllowedMethods": ["GET", "HEAD"],
+    "AllowedHeaders": [
+      "Range",
+      "If-None-Match",
+      "If-Modified-Since",
+      "Content-Type"
+    ],
+    "ExposeHeaders": [
+      "ETag",
+      "Content-Length",
+      "Content-Range",
+      "Accept-Ranges"
+    ],
+    "MaxAgeSeconds": 3600
+  }
+]

@@ -444,6 +444,29 @@ pub async fn system_install_update(
         .try_state::<AppState>()
         .map(|state| state.solver_sidecar.begin_application_update())
         .transpose()?;
+
+    // Take an automatic safety backup of the local SQLite database before applying an update.
+    if let (Some(app_state), Some(conn_state)) = (
+        app.try_state::<AppState>(),
+        app.try_state::<super::connection_cmds::ConnectionState>(),
+    ) {
+        let config_opt = conn_state.config.read().ok().map(|guard| guard.clone());
+        if let Some(config) = config_opt
+            && config.mode == crate::connection::ConnectionMode::Local
+        {
+            if let Err(error) = crate::features::database_manager::execute_backup(
+                &conn_state.app_data_dir,
+                &config,
+                &app_state.db,
+                None,
+            )
+            .await
+            {
+                tracing::warn!(%error, "Pre-update SQLite safety backup failed; continuing update");
+            }
+        }
+    }
+
     let pending_update = pending
         .pending
         .lock()

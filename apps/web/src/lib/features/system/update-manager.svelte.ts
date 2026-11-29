@@ -21,6 +21,7 @@ class UpdateManager {
   private hasChecked = false;
   private listenerPromise: Promise<UnlistenFn> | null = null;
   private networkCleanup: (() => void) | null = null;
+  private periodicCheckTimer: number | null = null;
   isOnline = $state(typeof navigator === "undefined" ? true : navigator.onLine);
 
   async initialize() {
@@ -28,6 +29,7 @@ class UpdateManager {
 
     try {
       this.bindNetworkEvents();
+      this.bindPeriodicCheck();
       await this.ensureProgressListener();
       if (!this.isOnline) {
         this.error = null;
@@ -200,6 +202,25 @@ class UpdateManager {
       return m.ui_update_unavailable();
     }
     return m.ui_update_check_failed();
+  }
+
+  private bindPeriodicCheck() {
+    if (typeof window === "undefined" || this.periodicCheckTimer !== null) {
+      return;
+    }
+    this.periodicCheckTimer = window.setInterval(
+      () => {
+        if (
+          this.isOnline &&
+          !this.isChecking &&
+          !this.isDownloading &&
+          !this.isApplying
+        ) {
+          void this.checkForUpdates().catch(() => {});
+        }
+      },
+      12 * 60 * 60 * 1000,
+    );
   }
 
   private bindNetworkEvents() {

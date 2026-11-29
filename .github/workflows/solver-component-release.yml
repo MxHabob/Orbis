@@ -78,6 +78,9 @@ jobs:
           - platform: macos-latest
             target: aarch64-apple-darwin
             extension: ""
+          - platform: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            extension: ""
     runs-on: ${{ matrix.platform }}
     steps:
       - name: Checkout release tag
@@ -205,7 +208,7 @@ jobs:
               throw new Error(`Artifact integrity check failed for ${target}.`);
             }
           }
-          if (Object.keys(payload.platforms).length !== 2) throw new Error("Expected both supported Solver platforms.");
+          if (Object.keys(payload.platforms).length !== 3) throw new Error("Expected all three supported Solver platforms.");
           NODE
 
       - name: Create or update GitHub Release
@@ -217,10 +220,11 @@ jobs:
         run: |
           windows="solver-output/orbis-solver-${VERSION}-x86_64-pc-windows-msvc.exe"
           macos="solver-output/orbis-solver-${VERSION}-aarch64-apple-darwin"
+          linux="solver-output/orbis-solver-${VERSION}-x86_64-unknown-linux-gnu"
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             is_draft="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)"
             if [[ "$is_draft" == "true" ]]; then
-              gh release upload "$TAG" "$windows" "$macos" solver-output/orbis-solver.json \
+              gh release upload "$TAG" "$windows" "$macos" "$linux" solver-output/orbis-solver.json \
                 --repo "$GITHUB_REPOSITORY" --clobber
             else
               release_id="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq .id)"
@@ -229,7 +233,7 @@ jobs:
               mkdir -p published-solver
               gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir published-solver \
                 --pattern "orbis-solver-${VERSION}-*" --pattern orbis-solver.json
-              for file in "$windows" "$macos" solver-output/orbis-solver.json; do
+              for file in "$windows" "$macos" "$linux" solver-output/orbis-solver.json; do
                 if ! cmp --silent "$file" "published-solver/$(basename "$file")"; then
                   echo "::error::Published immutable Solver release $TAG differs from the rebuilt artifacts."
                   exit 1
@@ -237,13 +241,13 @@ jobs:
               done
             fi
           else
-            gh release create "$TAG" "$windows" "$macos" solver-output/orbis-solver.json \
+            gh release create "$TAG" "$windows" "$macos" "$linux" solver-output/orbis-solver.json \
               --repo "$GITHUB_REPOSITORY" --draft --title "Orbis Solver $VERSION" \
               --notes "Independently versioned, signed Orbis scheduling component."
             is_draft="true"
           fi
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,assets > release.json
-          node -e "const r=require('./release.json'); const names=r.assets.map(a=>a.name); for (const n of ['$(basename "$windows")','$(basename "$macos")','orbis-solver.json']) if (!names.includes(n)) throw new Error('Solver release is missing '+n)"
+          node -e "const r=require('./release.json'); const names=r.assets.map(a=>a.name); for (const n of ['$(basename "$windows")','$(basename "$macos")','$(basename "$linux")','orbis-solver.json']) if (!names.includes(n)) throw new Error('Solver release is missing '+n)"
           echo "is_draft=$is_draft" >> "$GITHUB_OUTPUT"
 
       - name: Publish validated GitHub Release

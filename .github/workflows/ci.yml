@@ -25,6 +25,25 @@ concurrency:
 # ─────────────────────────────────────────────────────────────
 
 jobs:
+  # ── Job 0: Detect changed areas to skip heavy Rust builds when untouched ──
+  changes:
+    name: Detect Changes
+    runs-on: ubuntu-latest
+    outputs:
+      desktop_rust: ${{ steps.filter.outputs.desktop_rust }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          filters: |
+            desktop_rust:
+              - 'apps/desktop/src-tauri/**'
+              - 'apps/api-rust/**'
+              - '.github/workflows/ci.yml'
+
   # ── Job 1: JavaScript / TypeScript (fast, no Rust, no Postgres) ──
   js-checks:
     name: JS · Lint, Typecheck & Test
@@ -59,8 +78,10 @@ jobs:
       - name: Typecheck
         run: bun run typecheck
 
-      - name: Run JavaScript tests
-        run: bun test
+      - name: Run JavaScript & Desktop script tests
+        run: |
+          bun test
+          bun test apps/desktop/scripts/
 
   # ── Job 2: Rust compile checks & unit tests (no Postgres) ────────
   rust-checks:
@@ -85,6 +106,7 @@ jobs:
         run: |
           echo "SCCACHE_GHA_ENABLED=true" >> "$GITHUB_ENV"
           echo "RUSTC_WRAPPER=sccache" >> "$GITHUB_ENV"
+          echo "CARGO_INCREMENTAL=0" >> "$GITHUB_ENV"
 
       - name: Install Linux native dependencies
         run: |
@@ -152,6 +174,7 @@ jobs:
         run: |
           echo "SCCACHE_GHA_ENABLED=true" >> "$GITHUB_ENV"
           echo "RUSTC_WRAPPER=sccache" >> "$GITHUB_ENV"
+          echo "CARGO_INCREMENTAL=0" >> "$GITHUB_ENV"
 
       - name: Install Linux native dependencies
         run: |
@@ -171,3 +194,52 @@ jobs:
           CARGO_PROFILE_TEST_DEBUG: "0"
           ORBIS_TEST_POSTGRES_URL: postgresql://orbis_ci:orbis_ci@127.0.0.1:${{ job.services.postgres.ports[5432] }}/orbis_ci
         run: cargo test -p orbis-infra postgres_migrations_dashboard_and_autopilot -- --ignored
+
+  # ── Job 4: Desktop Tauri Rust checks (only when Desktop/API Rust files change) ──
+  desktop-checks:
+    name: Desktop · Tauri Unit Tests
+    needs: changes
+    if: needs.changes.outputs.desktop_rust == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Setup sccache
+        id: sccache
+        uses: mozilla-actions/sccache-action@v0.0.11
+        continue-on-error: true
+
+      - name: Enable sccache
+        if: steps.sccache.outcome == 'success'
+        run: |
+          echo "SCCACHE_GHA_ENABLED=true" >> "$GITHUB_ENV"
+          echo "RUSTC_WRAPPER=sccache" >> "$GITHUB_ENV"
+          echo "CARGO_INCREMENTAL=0" >> "$GITHUB_ENV"
+
+      - name: Install Linux Tauri dependencies & lld
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install --yes --no-install-recommends \
+            pkg-config libdbus-1-dev libssl-dev lld \
+            libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev
+
+      - name: Cache Desktop Rust build outputs
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            apps/desktop/src-tauri -> target
+          shared-key: orbis-desktop-ci
+
+      - name: Test Desktop Tauri crate
+        env:
+          CARGO_PROFILE_TEST_DEBUG: "0"
+          RUSTFLAGS: "-C link-arg=-fuse-ld=lld"
+        run: |
+          mkdir -p apps/web/build
+          cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --lib

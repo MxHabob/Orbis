@@ -641,8 +641,8 @@ function handleLinkClick(href: string) {
 <div
   bind:this={sidebarDiv}
   class={isStandalone
-    ? "relative flex w-full h-full flex-col overflow-hidden"
-    : "orbis-surface-floating relative flex h-full w-full shrink-0 flex-col overflow-hidden border-s border-border/60 text-card-foreground shadow-xl select-none"}
+    ? "relative flex w-full h-full flex-col overflow-hidden bg-background"
+    : "relative flex h-full w-full shrink-0 flex-col overflow-hidden rounded-lg border border-border/60 bg-background/85 backdrop-blur-xl supports-[backdrop-filter]:bg-background/75 text-card-foreground shadow-xl select-none"}
   style:width={isStandalone ? "100%" : `${preferredWidth}rem`}
   style:min-width={isStandalone ? "100%" : `${preferredWidth}rem`}
   style:max-width={isStandalone ? "100%" : `${preferredWidth}rem`}

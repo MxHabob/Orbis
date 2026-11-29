@@ -1418,13 +1418,18 @@ async fn published_template_document(
     template: &ReportTemplate,
 ) -> Result<String, ApiError> {
     if let Some(version) = template.published_version {
-        return state
+        if let Some(found) = state
             .report_template_repo
             .find_version(template.id, version)
             .await
             .map_err(|error| ApiError::internal(error.to_string()))?
-            .map(|version| version.document_json)
-            .ok_or_else(|| ApiError::not_found("Published template version not found"));
+        {
+            return Ok(found.document_json);
+        }
+        if !template.document_json.trim().is_empty() {
+            return Ok(template.document_json.clone());
+        }
+        return Err(ApiError::not_found("Published template version not found"));
     }
     Ok(template.document_json.clone())
 }
