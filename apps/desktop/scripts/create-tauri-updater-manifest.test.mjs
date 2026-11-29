@@ -322,7 +322,10 @@ test("validates R2 retention policy floor and uploads installers + downloads.jso
       plan.at(-2).cacheControl,
       "no-cache, no-store, must-revalidate",
     );
-    assert.equal(plan.at(-1).cacheControl, "no-cache, no-store, must-revalidate");
+    assert.equal(
+      plan.at(-1).cacheControl,
+      "no-cache, no-store, must-revalidate",
+    );
   } finally {
     rmSync(packageDir, { recursive: true, force: true });
   }

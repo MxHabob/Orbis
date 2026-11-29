@@ -51,7 +51,11 @@ const installerSpecs = [
 export function resolveRetainedReleaseCount(
   rawValue = process.env.R2_RETAINED_RELEASES,
 ) {
-  if (rawValue === undefined || rawValue === null || String(rawValue).trim() === "") {
+  if (
+    rawValue === undefined ||
+    rawValue === null ||
+    String(rawValue).trim() === ""
+  ) {
     return defaultRetainedReleaseCount;
   }
   const parsed = Number(rawValue);

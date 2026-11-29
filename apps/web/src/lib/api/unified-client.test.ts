@@ -78,7 +78,10 @@ describe("normalizeIpcBinaryFrame", () => {
     const slice = backing.subarray(1, 7);
     const normalized = normalizeIpcBinaryFrame(slice);
     assert.ok(normalized instanceof ArrayBuffer);
-    assert.deepEqual(Array.from(new Uint8Array(normalized)), [0, 0, 0, 2, 123, 125]);
+    assert.deepEqual(
+      Array.from(new Uint8Array(normalized)),
+      [0, 0, 0, 2, 123, 125],
+    );
     assert.equal(new DataView(normalized).getUint32(0, false), 2);
   });
 

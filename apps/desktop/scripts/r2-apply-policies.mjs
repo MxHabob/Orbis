@@ -67,7 +67,9 @@ function main() {
       "--bucket",
       bucket,
       "--cors-configuration",
-      JSON.stringify({ CORSRules: JSON.parse(fs.readFileSync(corsPath, "utf8")) }),
+      JSON.stringify({
+        CORSRules: JSON.parse(fs.readFileSync(corsPath, "utf8")),
+      }),
       "--endpoint-url",
       endpointUrl,
       "--region",
