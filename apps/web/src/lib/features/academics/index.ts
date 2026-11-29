@@ -14,6 +14,7 @@ export { default as SectionSubjectResults } from "./class-subject-results.svelte
 export { default as AcademicsReports } from "./academics-reports.svelte";
 export { default as ResultsReview } from "./results-review.svelte";
 export { default as ScheduleWorkspace } from "./schedule-workspace.svelte";
+export { default as AssignmentsWorkspace } from "./assignments-workspace.svelte";
 
 export { default as PromotionWizard } from "./promotion-wizard.svelte";
 export { default as PromotionHistory } from "./promotion-history.svelte";

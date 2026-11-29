@@ -18,7 +18,8 @@ import { onMount } from "svelte";
 import type { Snippet } from "svelte";
 import type { LayoutData } from "./$types";
 import { localeState } from "$lib/core/i18n";
-import { LoadingIndicator } from "@orbis/ui";
+import { LoadingIndicator, toast } from "@orbis/ui";
+import * as m from "$lib/paraglide/messages";
 import LicenseFeatureGate from "$lib/shell/license-feature-gate.svelte";
 import {
   isStandaloneWindow,
@@ -60,6 +61,9 @@ onMount(() => {
     ]);
     licenseReady = true;
     authReady = true;
+    if (authStore.mfaEnrollmentRequired) {
+      toast.warning(m.auth_mfa_admin_enrollment_warning());
+    }
   };
 
   void initialize();

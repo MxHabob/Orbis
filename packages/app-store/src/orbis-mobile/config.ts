@@ -32,6 +32,20 @@ The directory publishes only active public HTTPS endpoints. It does not grant an
     "عناوين الإنتاج العامة النشطة فقط",
   ],
   settings: [],
+  adapter_name: "orbis_mobile",
+  provider_trait: "MobileDirectory",
+  protocol: "mulverse_directory",
+  setup_guide: {
+    docs_url: "https://www.mulverse.com/",
+    steps: [
+      {
+        title: "Enable Mobile Directory Listing",
+        title_ar: "تفعيل ربط تطبيق الجوال",
+        detail: "Activate this integration, then manage your public HTTPS server endpoint from Settings → Orbis Mobile.",
+        detail_ar: "فعّل هذا التكامل ثم أدر عنوان HTTPS العام لمدرستك من صفحة الإعدادات ← أوربيس موبايل.",
+      },
+    ],
+  },
 };
 
 export default config;

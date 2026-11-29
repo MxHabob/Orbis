@@ -797,8 +797,8 @@ pub fn layout_table_elements(
                             .iter()
                             .filter_map(|r| r.get(&col.field).and_then(|v| v.as_f64()))
                             .sum();
-                        if sum.fract() == 0.0 {
-                            format!("{:.0}", sum)
+                        if (sum - sum.round()).abs() < 1e-6 {
+                            format!("{:.0}", sum.round())
                         } else {
                             format!("{:.1}", sum)
                         }

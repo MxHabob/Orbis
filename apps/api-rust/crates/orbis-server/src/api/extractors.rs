@@ -29,6 +29,42 @@ impl std::ops::Deref for AuthContext {
     }
 }
 
+/// Authenticated bearer session metadata attached to request extensions.
+#[derive(Clone)]
+pub struct AuthenticatedSessionInfo {
+    pub session_id: Uuid,
+    pub raw_token: String,
+}
+
+pub fn extract_bearer_token(parts: &Parts) -> Option<String> {
+    let token_header = parts
+        .headers
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("Bearer "))
+        .map(|s| s.to_string());
+
+    token_header.or_else(|| {
+        if parts.uri.path() != "/api/v1/notifications/stream"
+            && parts.uri.path() != "/api/v1/events/stream"
+        {
+            return None;
+        }
+        parts.uri.query().and_then(|q| {
+            q.split('&').find_map(|pair| {
+                let mut split = pair.splitn(2, '=');
+                let key = split.next()?;
+                let val = split.next()?;
+                if key == "token" {
+                    Some(val.to_string())
+                } else {
+                    None
+                }
+            })
+        })
+    })
+}
+
 #[axum::async_trait]
 impl FromRequestParts<AppState> for AuthContext {
     type Rejection = ApiError;
@@ -41,38 +77,21 @@ impl FromRequestParts<AppState> for AuthContext {
             return Ok(context.clone());
         }
         let request_id = Uuid::new_v4();
+        let token = extract_bearer_token(parts);
 
-        // EventSource clients cannot supply an Authorization header.
-        let token_header = parts
+        let is_passive = parts
             .headers
-            .get(header::AUTHORIZATION)
+            .get("x-orbis-passive")
             .and_then(|v| v.to_str().ok())
-            .and_then(|v| v.strip_prefix("Bearer "))
-            .map(|s| s.to_string());
-
-        let token = token_header.or_else(|| {
-            if parts.uri.path() != "/api/v1/notifications/stream" {
-                return None;
-            }
-            parts.uri.query().and_then(|q| {
-                q.split('&').find_map(|pair| {
-                    let mut split = pair.splitn(2, '=');
-                    let key = split.next()?;
-                    let val = split.next()?;
-                    if key == "token" {
-                        Some(val.to_string())
-                    } else {
-                        None
-                    }
-                })
-            })
-        });
+            .is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+            || parts.uri.path() == "/api/v1/events/stream"
+            || parts.uri.path() == "/api/v1/notifications/stream";
 
         match token.as_deref() {
             Some(token_str) => {
-                let user = state
+                let (user, session) = state
                     .auth_service
-                    .authenticated_user(token_str)
+                    .authenticated_session(token_str, !is_passive)
                     .await
                     .map_err(|error| {
                         ApiError::from(error).with_request_id(request_id.to_string())
@@ -86,6 +105,10 @@ impl FromRequestParts<AppState> for AuthContext {
                     org_unit_path: None,
                 });
                 parts.extensions.insert(context.clone());
+                parts.extensions.insert(AuthenticatedSessionInfo {
+                    session_id: session.id,
+                    raw_token: token_str.to_string(),
+                });
                 Ok(context)
             }
             None => Err(ApiError::unauthorized("Missing Authorization header")

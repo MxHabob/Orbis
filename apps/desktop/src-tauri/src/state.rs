@@ -1,4 +1,7 @@
-use sea_orm::{ConnectOptions, ConnectionTrait, Database, DatabaseConnection};
+use sea_orm::{
+    ConnectOptions, Database, DatabaseConnection, SqlxSqliteConnector,
+};
+use std::str::FromStr;
 use std::sync::Arc;
 
 #[derive(Clone)]
@@ -22,20 +25,37 @@ impl AppState {
         db_url: &str,
         migrate: bool,
     ) -> Result<Self, String> {
-        let mut connect_options = ConnectOptions::new(db_url.to_owned());
-        connect_options
-            .max_connections(1)
-            .connect_timeout(std::time::Duration::from_secs(5))
-            .acquire_timeout(std::time::Duration::from_secs(3))
-            .sqlx_logging(false);
+        let db = if db_url.starts_with("sqlite:") {
+            let sqlite_opts = sea_orm::sqlx::sqlite::SqliteConnectOptions::from_str(db_url)
+                .map_err(|e| format!("Invalid SQLite URL: {e}"))?
+                .journal_mode(sea_orm::sqlx::sqlite::SqliteJournalMode::Wal)
+                .synchronous(sea_orm::sqlx::sqlite::SqliteSynchronous::Normal)
+                .foreign_keys(true)
+                .busy_timeout(std::time::Duration::from_secs(15))
+                .pragma("temp_store", "MEMORY")
+                .pragma("cache_size", "-64000")
+                .pragma("mmap_size", "268435456");
 
-        let db = Database::connect(connect_options)
-            .await
-            .map_err(|e| e.to_string())?;
+            let pool = sea_orm::sqlx::sqlite::SqlitePoolOptions::new()
+                .max_connections(6)
+                .acquire_timeout(std::time::Duration::from_secs(15))
+                .connect_with(sqlite_opts)
+                .await
+                .map_err(|e| e.to_string())?;
 
-        if db_url.starts_with("sqlite:") {
-            Self::configure_sqlite_pragmas(&db).await?;
-        }
+            SqlxSqliteConnector::from_sqlx_sqlite_pool(pool)
+        } else {
+            let mut connect_options = ConnectOptions::new(db_url.to_owned());
+            connect_options
+                .max_connections(20)
+                .connect_timeout(std::time::Duration::from_secs(10))
+                .acquire_timeout(std::time::Duration::from_secs(15))
+                .sqlx_logging(false);
+
+            Database::connect(connect_options)
+                .await
+                .map_err(|e| e.to_string())?
+        };
 
         let mfa_encryption_key = Self::load_or_generate_mfa_encryption_key(app_data_dir)?;
 
@@ -114,6 +134,19 @@ impl AppState {
         let _license_sync_handle =
             orbis_infra::adapters::license_runtime::spawn_background_sync(license_runtime, 30);
 
+        let desktop_session_repo = server_state.session_repo.clone();
+        tauri::async_runtime::spawn(async move {
+            let mut interval = tokio::time::interval(std::time::Duration::from_secs(60 * 60 * 6));
+            interval.tick().await;
+            loop {
+                interval.tick().await;
+                let cutoff = chrono::Utc::now() - chrono::Duration::days(7);
+                if let Err(err) = desktop_session_repo.cleanup_expired(cutoff).await {
+                    tracing::warn!("Desktop expired session cleanup failed: {err}");
+                }
+            }
+        });
+
         Ok(Self {
             db,
             database_target: Arc::from(db_url),
@@ -123,24 +156,6 @@ impl AppState {
             camera_stream_manager,
             app_data_dir: app_data_dir.to_path_buf(),
         })
-    }
-
-    async fn configure_sqlite_pragmas(db: &DatabaseConnection) -> Result<(), String> {
-        let pragmas = [
-            "PRAGMA journal_mode = WAL;",
-            "PRAGMA synchronous = NORMAL;",
-            "PRAGMA foreign_keys = ON;",
-            "PRAGMA busy_timeout = 5000;",
-            "PRAGMA temp_store = MEMORY;",
-            "PRAGMA cache_size = -64000;",
-            "PRAGMA mmap_size = 268435456;",
-        ];
-        for pragma in pragmas {
-            db.execute_unprepared(pragma)
-                .await
-                .map_err(|e| format!("Failed to apply SQLite pragma '{pragma}': {e}"))?;
-        }
-        Ok(())
     }
 
     /// Load or generate a per-installation JWT secret.

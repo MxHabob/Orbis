@@ -10,42 +10,34 @@ const config: OrbisApp = {
   active: true,
   icon: "AppWindow",
   short_description:
-    "Sync users, Teams, and enable Microsoft SSO for your organization.",
+    "Sync users, Teams, and enable Microsoft SSO (Entra ID) for your organization.",
   short_description_ar:
-    "مزامنة المستخدمين وفصول Teams وتفعيل تسجيل الدخول الموحد عبر Microsoft.",
-  description: `Integrate with Microsoft 365 for Education and Azure Active Directory (Entra ID) for centralized enterprise identity management.
+    "مزامنة المستخدمين وفصول Teams وتفعيل تسجيل الدخول الموحد عبر Microsoft Entra ID.",
+  description: `Integrate with Microsoft 365 for Education and Microsoft Entra ID (Azure AD) through Orbis Unified Identity Gateway.
 
 **Microsoft SSO**
-Allow staff and students to authenticate securely using their organization Microsoft accounts.
+Allow staff and students to authenticate securely using their organization Microsoft accounts with full JWKS and tenant validation.
 
-**Azure AD / Entra ID Sync**
-Synchronize users, security groups, and roles directly with Azure Active Directory.
-
-**Teams & Calendar Integration**
-Automatically generate Microsoft Teams classes and sync academic timetables to Outlook calendars.`,
-  description_ar: `تكامل كامل مع Microsoft 365 للتعليم و Azure AD (Entra ID) لإدارة الهوية الرقمية.
+**Azure AD / Entra ID Verification**
+Orbis validates your Tenant ID, Client ID, and Client Secret directly against Microsoft's token endpoint.`,
+  description_ar: `تكامل كامل مع Microsoft 365 للتعليم و Microsoft Entra ID (Azure AD) عبر بوابة الهوية الموحدة في Orbis.
 
 **تسجيل الدخول الموحد (Microsoft SSO)**
-تمكين الطلاب والمعلمين والموظفين من تسجيل الدخول الآمن بحسابات مايكروسوفت المؤسسية.
+تمكين الطلاب والمعلمين والموظفين من تسجيل الدخول الآمن بحسابات مايكروسوفت المؤسسية مع تحقق كامل من توقيع JWKS والمستأجر.
 
-**مزامنة دليل المستخدمين (Azure AD / Entra ID)**
-مزامنة الحسابات والمجموعات والصلاحيات تلقائياً مع خوادم مايكروسوفت السحابية.
-
-**تكامل الفصول مع Microsoft Teams**
-إنشاء فصول وقنوات Teams آلياً ومزامنة الجداول والتقويم مع Outlook.`,
+**تحقق مباشر من Entra ID**
+يتحقق أوربيس من Tenant ID ومعرّف التطبيق والمفتاح السري مباشرة مع خادم مصادقة مايكروسوفت قبل الحفظ.`,
   features: [
-    "Microsoft SSO & Azure AD Login",
-    "Azure Active Directory user sync",
-    "Microsoft Teams classes sync",
-    "Outlook calendar sync",
-    "OneDrive document storage integration",
+    "Unified Gateway Microsoft Entra OIDC + PKCE login",
+    "Strict Tenant ID & JWKS cryptographic verification",
+    "Live OAuth2 client credential validation on connect",
+    "Microsoft Teams & Outlook readiness",
   ],
   features_ar: [
-    "تسجيل الدخول الموحد عبر حساب مايكروسوفت",
-    "مزامنة المستخدمين مع Azure Active Directory",
-    "مزامنة الفصول وقنوات Microsoft Teams",
-    "مزامنة التقويم وجداول الحصص مع Outlook",
-    "مشاركة المستندات مع OneDrive",
+    "تسجيل دخول موحد عبر Microsoft Entra ID + PKCE",
+    "تحقق صارم من معرّف المستأجر وتوقيع JWKS",
+    "اختبار حي ومباشر لبيانات الاعتماد عند الربط",
+    "جاهزية المزامنة مع Microsoft Teams وOutlook",
   ],
   settings: [
     {
@@ -56,8 +48,8 @@ Automatically generate Microsoft Teams classes and sync academic timetables to O
       required: true,
       value: "",
       description:
-        "Azure Active Directory / Microsoft Entra Directory (Tenant) ID.",
-      description_ar: "معرّف دليل المستأجر في Azure Active Directory.",
+        "Azure Active Directory / Microsoft Entra Directory (Tenant) UUID.",
+      description_ar: "معرّف دليل المستأجر (Directory Tenant ID) في Microsoft Entra.",
       placeholder: "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx",
     },
     {
@@ -68,7 +60,7 @@ Automatically generate Microsoft Teams classes and sync academic timetables to O
       required: true,
       value: "",
       description: "Azure App Registration Application (Client) ID.",
-      description_ar: "معرّف تطبيق Azure App Registration.",
+      description_ar: "معرّف تطبيق Microsoft Entra App Registration.",
       placeholder: "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx",
     },
     {
@@ -78,8 +70,8 @@ Automatically generate Microsoft Teams classes and sync academic timetables to O
       type: "password",
       required: true,
       value: "",
-      description: "Azure App Registration client secret.",
-      description_ar: "المفتاح السري للعميل المسجل في بوابة Azure.",
+      description: "Azure App Registration client secret (Value, not Secret ID).",
+      description_ar: "قيمة المفتاح السري للعميل (Value) من بوابة Microsoft Entra.",
     },
     {
       id: "domain",
@@ -89,9 +81,9 @@ Automatically generate Microsoft Teams classes and sync academic timetables to O
       required: false,
       value: "",
       description:
-        "Primary Microsoft 365 domain (e.g., school.onmicrosoft.com).",
+        "Optional primary Microsoft 365 email domain restriction (e.g., school.edu).",
       description_ar:
-        "نطاق البريد المعتمد للمؤسسة (مثال: school.edu أو school.onmicrosoft.com).",
+        "اختياري: تقييد الدخول بنطاق بريد المؤسسة (مثال: school.edu أو school.onmicrosoft.com).",
       placeholder: "school.edu.sa",
     },
     {
@@ -102,9 +94,21 @@ Automatically generate Microsoft Teams classes and sync academic timetables to O
       required: false,
       value: true,
       description:
-        "Allow users to authenticate using organization Microsoft 365 credentials.",
+        "Allow users to authenticate and link accounts using Microsoft 365.",
       description_ar:
         "تمكين المستخدمين من تسجيل الدخول وربط الحسابات ببريد مايكروسوفت المؤسسي.",
+    },
+    {
+      id: "auto_link_by_email",
+      label: "Auto-link Verified Email Accounts",
+      label_ar: "ربط الحساب تلقائياً بالبريد الموثق",
+      type: "switch",
+      required: false,
+      value: true,
+      description:
+        "Automatically match verified Microsoft emails to existing Orbis user accounts.",
+      description_ar:
+        "ربط بريد مايكروسوفت الموثق تلقائياً بالحساب المطابق في Orbis عند أول دخول.",
     },
     {
       id: "sync_teams",
@@ -119,7 +123,35 @@ Automatically generate Microsoft Teams classes and sync academic timetables to O
         "إنشاء الفصول والمجموعات الدراسية تلقائياً في Microsoft Teams.",
     },
   ],
+  adapter_name: "microsoft-365",
+  provider_trait: "IdentityProvider",
+  protocol: "microsoft_entra",
   requires_oauth: true,
+  supports_sso: true,
+  setup_guide: {
+    docs_url: "https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade",
+    callback_path: "/login/microsoft",
+    steps: [
+      {
+        title: "Register an App in Microsoft Entra ID",
+        title_ar: "تسجيل تطبيق في بوابة Microsoft Entra ID",
+        detail: "Go to Microsoft Entra Admin Center → App registrations → New registration.",
+        detail_ar: "ادخل إلى Microsoft Entra Admin Center ثم App registrations ← New registration.",
+      },
+      {
+        title: "Configure Web Redirect URI",
+        title_ar: "إضافة رابط العودة (Web Redirect URI)",
+        detail: "Select Web platform and paste the Orbis Redirect URI shown below, then create a Client Secret under Certificates & secrets.",
+        detail_ar: "اختر منصة Web وألصق رابط العودة الموضح أدناه، ثم أنشئ Client Secret وانسخ حقل Value.",
+      },
+      {
+        title: "Enter Tenant, Client ID & Secret",
+        title_ar: "إدخال البيانات والتحقق الفوري",
+        detail: "Fill in Tenant ID, Client ID, and Client Secret below. Orbis acquires a test token from Microsoft immediately before saving.",
+        detail_ar: "أدخل المعرفات أدناه، وسيختبر أوربيس جلب رمز مصادقة من مايكروسوفت مباشرةً قبل حفظ التكامل.",
+      },
+    ],
+  },
 };
 
 export default config;

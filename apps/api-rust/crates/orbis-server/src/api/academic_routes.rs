@@ -13,10 +13,11 @@ use super::extractors::AuthContext;
 use super::{ApiError, ApiResponse};
 use crate::state::AppState;
 use orbis_app::services::academic_service::{
-    AssignSectionSubjectInput, CreateSectionInput, CreateSubjectInput, UpdateSectionInput,
-    UpdateSectionSubjectInput, UpdateSubjectInput,
+    AssignSectionSubjectInput, BatchUpdateSectionSubjectsInput, CopyPeriodSectionSubjectsInput,
+    CreateSectionInput, CreateSubjectInput, UpdateSectionInput, UpdateSectionSubjectInput,
+    UpdateSubjectInput,
 };
-use orbis_domain::queries::filters::{SectionFilter, SectionSubjectFilter, SubjectFilter};
+use orbis_domain::queries::filters::{SectionFilter, SectionSubjectFilter};
 
 use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
@@ -204,12 +205,24 @@ pub struct AssignSectionSubjectRequest {
     pub status: Option<String>,
 }
 
+fn deserialize_nullable_field<'de, D, T>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    Option::<T>::deserialize(deserializer).map(Some)
+}
+
 #[derive(Deserialize, ToSchema)]
 pub struct UpdateSectionSubjectRequest {
-    pub instructor_id: Option<Uuid>,
-    pub assistant_instructor_id: Option<Uuid>,
-    pub substitute_instructor_id: Option<Uuid>,
-    pub scheme_id: Option<Uuid>,
+    #[serde(default, deserialize_with = "deserialize_nullable_field")]
+    pub instructor_id: Option<Option<Uuid>>,
+    #[serde(default, deserialize_with = "deserialize_nullable_field")]
+    pub assistant_instructor_id: Option<Option<Uuid>>,
+    #[serde(default, deserialize_with = "deserialize_nullable_field")]
+    pub substitute_instructor_id: Option<Option<Uuid>>,
+    #[serde(default, deserialize_with = "deserialize_nullable_field")]
+    pub scheme_id: Option<Option<Uuid>>,
     pub weekly_hours: Option<i32>,
     pub theory_hours: Option<i32>,
     pub practical_hours: Option<i32>,
@@ -218,6 +231,42 @@ pub struct UpdateSectionSubjectRequest {
     pub capacity: Option<i32>,
     pub status: Option<String>,
     pub is_active: Option<bool>,
+}
+
+#[derive(Deserialize, ToSchema)]
+pub struct BatchUpdateSectionSubjectsRequest {
+    pub ids: Vec<Uuid>,
+    #[serde(default, deserialize_with = "deserialize_nullable_field")]
+    pub instructor_id: Option<Option<Uuid>>,
+    #[serde(default, deserialize_with = "deserialize_nullable_field")]
+    pub assistant_instructor_id: Option<Option<Uuid>>,
+    #[serde(default, deserialize_with = "deserialize_nullable_field")]
+    pub substitute_instructor_id: Option<Option<Uuid>>,
+    #[serde(default, deserialize_with = "deserialize_nullable_field")]
+    pub scheme_id: Option<Option<Uuid>>,
+    pub weekly_hours: Option<i32>,
+    pub status: Option<String>,
+    pub is_active: Option<bool>,
+}
+
+#[derive(Deserialize, ToSchema)]
+pub struct CopyPeriodSectionSubjectsRequest {
+    pub source_period_id: Uuid,
+    pub target_period_id: Uuid,
+    pub section_ids: Option<Vec<Uuid>>,
+    #[serde(default = "default_true")]
+    pub include_teachers: bool,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct CopyPeriodSectionSubjectsResponse {
+    pub copied_count: usize,
+    pub skipped_count: usize,
+    pub items: Vec<SectionSubjectDto>,
 }
 
 // ── Helpers ─────────────────────────────────────────────────────
@@ -388,9 +437,9 @@ async fn list_subjects(
 ) -> Result<Json<ApiResponse<Vec<SubjectDto>>>, ApiError> {
     let subjects = state
         .academic_service
-        .list_subjects(ctx.tenant_id, SubjectFilter::default())
+        .list_all_subjects(ctx.tenant_id)
         .await?;
-    let dtos = subjects.items.into_iter().map(subject_to_dto).collect();
+    let dtos = subjects.into_iter().map(subject_to_dto).collect();
     Ok(ApiResponse::ok(dtos))
 }
 
@@ -647,7 +696,7 @@ async fn update_section_subject(
 }
 
 #[utoipa::path(get, path = "/api/v1/section-subjects",
-    params(("section_id" = Uuid, Query, description = "Section ID"), ("period_id" = Uuid, Query, description = "Period ID")),
+    params(("section_id" = Option<Uuid>, Query, description = "Section ID"), ("period_id" = Option<Uuid>, Query, description = "Period ID")),
     responses((status = 200, body = Vec<SectionSubjectDto>)),
     security(("bearer" = [])), tag = "Academic")]
 async fn list_section_subjects(
@@ -656,8 +705,8 @@ async fn list_section_subjects(
     axum::extract::Query(params): axum::extract::Query<SectionSubjectQuery>,
 ) -> Result<Json<ApiResponse<Vec<SectionSubjectDto>>>, ApiError> {
     let filter = SectionSubjectFilter {
-        section_id: Some(params.section_id),
-        period_id: Some(params.period_id),
+        section_id: params.section_id,
+        period_id: params.period_id,
         ..Default::default()
     };
     let items = state
@@ -668,10 +717,83 @@ async fn list_section_subjects(
     Ok(ApiResponse::ok(dtos))
 }
 
+#[utoipa::path(delete, path = "/api/v1/section-subjects/{id}",
+    params(("id" = Uuid, Path, description = "SectionSubject ID")),
+    responses((status = 200, body = bool)),
+    security(("bearer" = [])), tag = "Academic")]
+async fn delete_section_subject(
+    ctx: AuthContext,
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+) -> Result<Json<ApiResponse<bool>>, ApiError> {
+    state
+        .academic_service
+        .delete_section_subject(&ctx, id)
+        .await?;
+    Ok(ApiResponse::ok(true))
+}
+
+#[utoipa::path(post, path = "/api/v1/section-subjects/batch-update",
+    request_body = BatchUpdateSectionSubjectsRequest,
+    responses((status = 200, body = Vec<SectionSubjectDto>)),
+    security(("bearer" = [])), tag = "Academic")]
+async fn batch_update_section_subjects(
+    ctx: AuthContext,
+    State(state): State<AppState>,
+    Json(p): Json<BatchUpdateSectionSubjectsRequest>,
+) -> Result<Json<ApiResponse<Vec<SectionSubjectDto>>>, ApiError> {
+    let items = state
+        .academic_service
+        .batch_update_section_subjects(
+            &ctx,
+            BatchUpdateSectionSubjectsInput {
+                ids: p.ids,
+                instructor_id: p.instructor_id,
+                assistant_instructor_id: p.assistant_instructor_id,
+                substitute_instructor_id: p.substitute_instructor_id,
+                scheme_id: p.scheme_id,
+                weekly_hours: p.weekly_hours,
+                status: p.status,
+                is_active: p.is_active,
+            },
+        )
+        .await?;
+    let dtos = items.into_iter().map(section_subject_to_dto).collect();
+    Ok(ApiResponse::ok(dtos))
+}
+
+#[utoipa::path(post, path = "/api/v1/section-subjects/copy-period",
+    request_body = CopyPeriodSectionSubjectsRequest,
+    responses((status = 200, body = CopyPeriodSectionSubjectsResponse)),
+    security(("bearer" = [])), tag = "Academic")]
+async fn copy_period_section_subjects(
+    ctx: AuthContext,
+    State(state): State<AppState>,
+    Json(p): Json<CopyPeriodSectionSubjectsRequest>,
+) -> Result<Json<ApiResponse<CopyPeriodSectionSubjectsResponse>>, ApiError> {
+    let result = state
+        .academic_service
+        .copy_period_section_subjects(
+            &ctx,
+            CopyPeriodSectionSubjectsInput {
+                source_period_id: p.source_period_id,
+                target_period_id: p.target_period_id,
+                section_ids: p.section_ids,
+                include_teachers: p.include_teachers,
+            },
+        )
+        .await?;
+    Ok(ApiResponse::ok(CopyPeriodSectionSubjectsResponse {
+        copied_count: result.copied_count,
+        skipped_count: result.skipped_count,
+        items: result.items.into_iter().map(section_subject_to_dto).collect(),
+    }))
+}
+
 #[derive(Deserialize)]
 pub struct SectionSubjectQuery {
-    pub section_id: Uuid,
-    pub period_id: Uuid,
+    pub section_id: Option<Uuid>,
+    pub period_id: Option<Uuid>,
 }
 
 // ── Router ──────────────────────────────────────────────────────
@@ -691,8 +813,18 @@ pub fn routes() -> Router<AppState> {
             post(assign_section_subject).get(list_section_subjects),
         )
         .route(
+            "/api/v1/section-subjects/batch-update",
+            post(batch_update_section_subjects),
+        )
+        .route(
+            "/api/v1/section-subjects/copy-period",
+            post(copy_period_section_subjects),
+        )
+        .route(
             "/api/v1/section-subjects/:id",
-            get(get_section_subject).put(update_section_subject),
+            get(get_section_subject)
+                .put(update_section_subject)
+                .delete(delete_section_subject),
         )
         // Backward-compatibility alias
         .route(

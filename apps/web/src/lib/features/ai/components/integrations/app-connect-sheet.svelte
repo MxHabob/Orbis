@@ -5,27 +5,46 @@ import { l } from "$lib/core/i18n";
 import { Button } from "@orbis/ui/button";
 import AppConnectForm from "./app-connect-form.svelte";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@orbis/ui/sheet";
+import { confirmStore } from "$lib/stores/confirm.svelte";
 
 let {
   open = $bindable(false),
   app,
   initialValues = {},
   submitting = false,
+  disconnecting = false,
+  connected = false,
   error = null,
   onsubmit,
   onsolverdownload,
+  ondisconnect,
 }: {
   open: boolean;
   app: OrbisApp;
   initialValues?: Record<string, unknown>;
   submitting?: boolean;
+  disconnecting?: boolean;
+  connected?: boolean;
   error?: string | null;
   onsubmit: (values: Record<string, unknown>) => void;
   onsolverdownload: (values: Record<string, unknown>) => void;
+  ondisconnect?: () => void;
 } = $props();
 
 const appName = $derived(l(app.name_ar, app.name) ?? app.name);
 const formId = $derived(`app-connect-form-${app.id}`);
+
+async function handleDisconnectClick() {
+  const confirmed = await confirmStore.prompt({
+    title: m.ui_integration_disconnect_confirm_title({ name: appName }),
+    description: m.ui_integration_disconnect_confirm_description(),
+    confirmText: m.ui_copy_disconnect_c584faa5(),
+    cancelText: m.common_action_cancel(),
+    variant: "destructive",
+  });
+  if (!confirmed) return;
+  ondisconnect?.();
+}
 </script>
 
 <Sheet bind:open={open}>
@@ -53,22 +72,35 @@ const formId = $derived(`app-connect-form-${app.id}`);
           settings={app.settings}
           {initialValues}
           {submitting}
-          authenticationRequired={error?.toLowerCase().includes("authentication") ?? false}
           {onsubmit}
           {onsolverdownload}
         />
       {/key}
     </div>
     <footer class="shrink-0 border-t border-border/50 bg-background px-6 py-4">
-      <Button
-        type="submit"
-        form={formId}
-        class="w-full"
-        size="sm"
-        disabled={submitting}
-      >
-        {submitting ? m.setup_connection_connecting() : m.ui_copy_save_connect_3d45edcd()}
-      </Button>
+      <div class="flex items-center gap-2">
+        <Button
+          type="submit"
+          form={formId}
+          class="flex-1"
+          size="sm"
+          disabled={submitting || disconnecting}
+        >
+          {submitting ? m.setup_connection_connecting() : m.ui_copy_save_connect_3d45edcd()}
+        </Button>
+        {#if connected && ondisconnect}
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            class="text-destructive hover:bg-destructive/10 hover:text-destructive border-destructive/30"
+            disabled={disconnecting || submitting}
+            onclick={handleDisconnectClick}
+          >
+            {disconnecting ? m.setup_connection_connecting() : m.ui_copy_disconnect_c584faa5()}
+          </Button>
+        {/if}
+      </div>
     </footer>
   </SheetContent>
 </Sheet>

@@ -6,6 +6,7 @@ import { createQuery, useQueryClient } from "@tanstack/svelte-query";
 import type { OrbisApp } from "@orbis/app-store";
 import { api, extractErrorMessage } from "$lib/api";
 import { l } from "$lib/core/i18n";
+// NOTE: l() is kept only for dynamic app data (name_ar/description_ar etc.), not for static UI strings.
 import { renderReleaseMarkdown } from "$lib/utils/release-markdown";
 import {
   Accordion,
@@ -51,15 +52,9 @@ let isConnecting = $state(false);
 let isDisconnecting = $state(false);
 let connectSheetOpen = $state(false);
 let connectError = $state<string | null>(null);
-let openAccordionItems = $state(["description", "features"]);
-
 function handleOpenChange(value: boolean) {
   open = value;
-  if (value) {
-    openAccordionItems = ["description", "features"];
-  } else {
-    onclose?.();
-  }
+  if (!value) onclose?.();
 }
 
 const statusQuery = createQuery(() => ({
@@ -205,6 +200,7 @@ async function handleDisconnect() {
       queryClient.invalidateQueries({ queryKey: ["integration"] }),
     ]);
     toast.success(m.ui_integration_disconnected({ name: app.name }));
+    connectSheetOpen = false;
     onChange?.();
   } catch (error) {
     toast.error(extractErrorMessage(error));
@@ -280,20 +276,17 @@ function settingsRecord(value: unknown): Record<string, unknown> {
         </div>
         <div class="flex gap-2 pt-3">
           {#if isConnected}
-            {#if app.category === "surveillance"}
-              <Button
-                variant="outline"
-                size="sm"
-                onclick={() => {
-                  connectError = null;
-                  connectSheetOpen = true;
-                }}
-              >
-                {m.ui_copy_configuration_9ecff7d2()}
-              </Button>
-            {/if}
-            <Button variant="outline" size="sm" disabled={isDisconnecting} onclick={handleDisconnect}>
-              {m.ui_copy_disconnect_c584faa5()}
+            <Button
+              variant="outline"
+              size="sm"
+              onclick={() => {
+                connectError = null;
+                connectSheetOpen = true;
+              }}
+            >
+              {app.settings.length > 0
+                ? m.ui_copy_configuration_9ecff7d2()
+                : m.ui_copy_disconnect_c584faa5()}
             </Button>
           {:else}
             <Button
@@ -312,7 +305,7 @@ function settingsRecord(value: unknown): Record<string, unknown> {
         </div>
       </SheetHeader>
 
-      {#if app.category === "storage" && isConnected && statusQuery.data?.is_healthy === false}
+      {#if isConnected && statusQuery.data?.is_healthy === false}
         <div class="mx-6 mt-4 flex items-start justify-between gap-3 rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-xs text-destructive" role="alert">
           <span>{statusQuery.data.health_error || m.common_action_failed()}</span>
           <Button
@@ -328,7 +321,7 @@ function settingsRecord(value: unknown): Record<string, unknown> {
       <div class="min-h-0 flex-1 overflow-y-auto scrollbar-hide px-6 pb-6">
         <Accordion
           type="multiple"
-          bind:value={openAccordionItems}
+          value={["description", "features"]}
           class="mt-3"
         >
           {#if app.description || app.short_description}
@@ -374,8 +367,11 @@ function settingsRecord(value: unknown): Record<string, unknown> {
     {app}
     initialValues={settingsRecord(statusQuery.data?.config?.settings)}
     submitting={isConnecting}
+    disconnecting={isDisconnecting}
+    connected={isConnected}
     error={connectError}
     onsubmit={handleConnect}
     onsolverdownload={handleSolverDownload}
+    ondisconnect={handleDisconnect}
   />
 {/if}

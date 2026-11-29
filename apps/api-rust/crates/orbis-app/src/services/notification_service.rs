@@ -263,6 +263,17 @@ impl NotificationService {
             .await
     }
 
+    /// Dismiss all non-dismissed notifications for the authenticated user.
+    pub async fn dismiss_all(&self, ctx: &RequestContext) -> Result<u64, DomainError> {
+        let user_id = ctx
+            .user_id()
+            .ok_or_else(|| DomainError::Unauthorized("User context required".into()))?;
+
+        self.notification_repo
+            .dismiss_all(ctx.tenant_id, user_id)
+            .await
+    }
+
     // ── Preferences ────────────────────────────────────────────
 
     /// Get the authenticated user's notification preferences.

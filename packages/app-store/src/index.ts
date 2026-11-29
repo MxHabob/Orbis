@@ -31,6 +31,7 @@ import smsProvider from "./sms-provider/config";
 import pushNotifications from "./push-notifications/config";
 import googleWorkspace from "./google-workspace/config";
 import microsoft365 from "./microsoft-365/config";
+import oidcSso from "./oidc-sso/config";
 import activeDirectory from "./active-directory/config";
 import fingerprint from "./fingerprint/config";
 import rfid from "./rfid/config";
@@ -95,6 +96,7 @@ const appDefinitions: OrbisApp[] = [
   // Identity
   googleWorkspace,
   microsoft365,
+  oidcSso,
   activeDirectory,
   // Hardware
   fingerprint,

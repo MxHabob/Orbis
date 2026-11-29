@@ -11,7 +11,8 @@
     "tauri:prod": "tauri dev",
     "tauri:build:dev": "tauri build --config src-tauri/tauri.dev.conf.json",
     "tauri:build:staging": "tauri build --config src-tauri/tauri.staging.conf.json",
-    "tauri:build:prod": "tauri build"
+    "tauri:build:prod": "tauri build",
+    "format": "cargo fmt --manifest-path src-tauri/Cargo.toml"
   },
   "devDependencies": {
     "@orbis/web": "workspace:*",

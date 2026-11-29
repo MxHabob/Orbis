@@ -47,6 +47,15 @@ pub enum Commands {
     Backup,
     /// Restore the configured database from a backup file
     Restore { file: std::path::PathBuf },
+    /// Reset an administrator password (requires physical/SSH access to the server)
+    ResetPassword {
+        /// Email of the admin account to reset (interactive selection if omitted)
+        #[arg(long)]
+        email: Option<String>,
+        /// Generate a random secure password instead of prompting interactively
+        #[arg(long)]
+        generate: bool,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -61,6 +70,7 @@ enum MenuChoice {
     Backup,
     LaunchDesktop,
     ResetDatabase,
+    ResetPassword,
     Exit,
 }
 
@@ -81,6 +91,9 @@ async fn handle_command(command: &Commands) -> Result<()> {
         Commands::Doctor => commands::doctor::execute().await,
         Commands::Backup => commands::backup::execute().await,
         Commands::Restore { file } => commands::backup::restore(file).await,
+        Commands::ResetPassword { email, generate } => {
+            commands::reset_password::execute(email.clone(), *generate).await
+        }
     }
 }
 
@@ -104,6 +117,7 @@ fn build_menu(has_state: bool, status: &core::database::SystemStatus) -> Vec<Men
         push("Run Diagnostics (Doctor)", MenuChoice::Doctor);
         push("Backup Database", MenuChoice::Backup);
         push("Launch Desktop App", MenuChoice::LaunchDesktop);
+        push("Reset Admin Password", MenuChoice::ResetPassword);
         push("Reconfigure Environment (Init)", MenuChoice::Init);
         if status.db_exists {
             push("Reset Database Store", MenuChoice::ResetDatabase);
@@ -178,6 +192,9 @@ async fn main() -> Result<()> {
             MenuChoice::Doctor => commands::doctor::execute().await,
             MenuChoice::Backup => commands::backup::execute().await,
             MenuChoice::LaunchDesktop => commands::start::launch_desktop(),
+            MenuChoice::ResetPassword => {
+                commands::reset_password::execute(None, false).await
+            }
             MenuChoice::ResetDatabase => {
                 handle_reset_database().await;
                 Ok(())

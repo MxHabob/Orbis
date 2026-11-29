@@ -25,12 +25,12 @@ import {
   BookOpen,
   ClockRotateRight,
   Pin,
-  User,
   UserBadgeCheck,
   Users,
 } from "@orbis/icons";
 import { toast } from "@orbis/ui";
 import { FormController } from "$lib/shared/forms/form-controller.svelte";
+import TeacherSelect from "$lib/features/academics/components/teacher-select.svelte";
 import { FormField } from "@orbis/ui";
 
 type Props = {
@@ -267,10 +267,18 @@ async function handleSubmit(event: SubmitEvent) {
           </FormField>
           <FormField id="lesson-teacher" label={m.common_lesson_label_teacher()} error={form.errors.teacher_id?.[0]}>
             {#snippet children()}
-            <Select type="single" value={selectedTeacherId} onValueChange={(value: string | undefined) => (selectedTeacherId = value ?? "")} disabled={availableTeachers.length === 0}>
-              <SelectTrigger id="lesson-teacher" class="h-9 w-full text-sm"><div class="flex items-center gap-1.5 truncate"><User size={13} class="text-muted-foreground" /><span>{teachers.find((item) => String(item.id) === selectedTeacherId) ? l(teachers.find((item) => String(item.id) === selectedTeacherId).name_ar, teachers.find((item) => String(item.id) === selectedTeacherId).full_name) : m.common_lesson_option_no_teacher()}</span></div></SelectTrigger>
-              <SelectContent><SelectItem value="">{m.common_lesson_option_no_teacher()}</SelectItem>{#each availableTeachers as item (item.id)}<SelectItem value={String(item.id)}>{l(item.name_ar, item.full_name)}</SelectItem>{/each}</SelectContent>
-            </Select>
+            <TeacherSelect
+              orgId={_orgId}
+              id="lesson-teacher"
+              items={availableTeachers}
+              value={selectedTeacherId || null}
+              allowClear
+              clearLabel={m.common_lesson_option_no_teacher()}
+              placeholder={m.common_lesson_option_no_teacher()}
+              disabled={availableTeachers.length === 0}
+              class="h-9 text-sm"
+              onchange={(val) => (selectedTeacherId = val ?? "")}
+            />
             {/snippet}
           </FormField>
           <FormField id="lesson-room" label={m.common_lesson_label_room()}>

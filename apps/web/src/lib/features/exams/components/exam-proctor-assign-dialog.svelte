@@ -21,6 +21,8 @@ import { toast } from "@orbis/ui";
 import { z } from "zod";
 
 import { api, extractErrorMessage } from "$lib/api";
+import TeacherSelect from "$lib/features/academics/components/teacher-select.svelte";
+import { createAllEmployeesQuery } from "$lib/features/employees/queries";
 import { formatDate } from "$lib/core/i18n";
 import { FormController } from "$lib/shared/forms/form-controller.svelte";
 
@@ -71,17 +73,11 @@ const roomsQuery = createQuery(() => ({
   staleTime: 5 * 60 * 1000,
 }));
 
-const teachersQuery = createQuery(() => ({
-  queryKey: ["exam-proctor-teachers", orgId],
-  queryFn: () =>
-    api.listEmployees({
-      employee_type: "teacher",
-      status: "active",
-      page_size: 500,
-    }),
-  enabled: open && !!orgId,
-  staleTime: 5 * 60 * 1000,
-}));
+const teachersQuery = createAllEmployeesQuery(
+  () => orgId,
+  () => ({ employee_type: "teacher", status: "active" }),
+  () => open && !!orgId,
+);
 
 const assignMutation = createMutation(() => ({
   mutationFn: (payload: z.infer<typeof assignmentSchema>) =>
@@ -183,25 +179,17 @@ async function handleSubmit() {
           error={form.errors.teacher_id?.[0]}
           required
         >
-          <Select
-            type="single"
-            value={form.values.teacher_id}
-            onValueChange={(value) => form.setField("teacher_id", value ?? "")}
+          <TeacherSelect
+            {orgId}
+            id="proctor-teacher"
+            items={teachers}
+            value={form.values.teacher_id || null}
+            placeholder={m.operations_ui_proctor_select_teacher()}
+            required
             disabled={isLoadingOptions || isSaving || teachers.length === 0}
-          >
-            <SelectTrigger id="proctor-teacher" class="h-9 w-full text-sm">
-              {teachers.find((teacher) => teacher.id === form.values.teacher_id)?.full_name_ar
-                || teachers.find((teacher) => teacher.id === form.values.teacher_id)?.full_name
-                || m.operations_ui_proctor_select_teacher()}
-            </SelectTrigger>
-            <SelectContent>
-              {#each teachers as teacher (teacher.id)}
-                <SelectItem value={teacher.id}>
-                  {teacher.full_name_ar || teacher.full_name || teacher.display_name || teacher.employee_number}
-                </SelectItem>
-              {/each}
-            </SelectContent>
-          </Select>
+            class="h-9 text-sm"
+            onchange={(value) => form.setField("teacher_id", value ?? "")}
+          />
         </FormField>
 
         <label class="flex items-center justify-between gap-4 rounded-lg border border-border/60 px-3 py-3 text-sm">

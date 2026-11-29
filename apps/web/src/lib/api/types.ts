@@ -15,11 +15,25 @@ import type {
   LoginRequest,
   LoginResponse,
   SessionResponse,
+  SessionMetadataDto,
+  RefreshTokenRequest,
+  RefreshTokenResponse,
+  LogoutRequest,
+  ActiveSessionDto,
+  RevokeSessionsResponse,
+  ClientPlatform,
+  SecuritySettings,
+  PlatformSessionPolicy,
+  SessionConcurrencyStrategy,
   MfaEnrollRequest,
   MfaEnrollResponse,
   MfaVerifyEnrollmentRequest,
   MfaChallengeRequest,
   GoogleAuthRequest,
+  AuthorizeIdentityRequest,
+  AuthorizeIdentityResponse,
+  ExternalIdentityAuthRequest,
+  PublicIdentityProviderDto,
   UserDeviceDto,
   UserIdentityDto,
   RegisterUserRequest,
@@ -57,6 +71,9 @@ import type {
   UpdateSubjectRequest,
   AssignSectionSubjectRequest,
   UpdateSectionSubjectRequest,
+  BatchUpdateSectionSubjectsRequest,
+  CopyPeriodSectionSubjectsRequest,
+  CopyPeriodSectionSubjectsResponse,
   EnrollmentDto,
   StudentDto,
   EnrollStudentRequest,
@@ -820,6 +837,7 @@ export interface PromotionSettingsDto {
 
 export type OrganizationSettingsDto = SdkOrganizationSettingsDto & {
   promotion?: PromotionSettingsDto;
+  security?: SecuritySettings;
 };
 
 export interface StudentProgressionItemDto {
@@ -1932,12 +1950,36 @@ export interface OrbisApiClient {
   // ── Auth & MFA & Devices ────────────────────────────────────
   login(req: LoginRequest): Promise<LoginResponse>;
   getSession(): Promise<SessionResponse>;
-  logout(): Promise<void>;
+  refreshSession(refreshToken: string): Promise<RefreshTokenResponse>;
+  heartbeatSession(): Promise<SessionMetadataDto>;
+  logout(allSessions?: boolean): Promise<void>;
+  listSessions(): Promise<ActiveSessionDto[]>;
+  revokeSession(id: string): Promise<boolean>;
+  revokeOtherSessions(): Promise<RevokeSessionsResponse>;
   mfaEnroll(req?: MfaEnrollRequest): Promise<MfaEnrollResponse>;
   mfaVerifyEnrollment(req: MfaVerifyEnrollmentRequest): Promise<string[]>;
   mfaChallenge(req: MfaChallengeRequest): Promise<LoginResponse>;
   linkGoogle(req: GoogleAuthRequest): Promise<UserIdentityDto>;
   loginWithGoogle(req: GoogleAuthRequest): Promise<LoginResponse>;
+  listPublicIdentityProviders(orgId?: string): Promise<PublicIdentityProviderDto[]>;
+  listMyIdentities(): Promise<UserIdentityDto[]>;
+  unlinkMyIdentity(provider: string): Promise<void>;
+  authorizeIdentity(
+    provider: string,
+    req: AuthorizeIdentityRequest,
+  ): Promise<AuthorizeIdentityResponse>;
+  linkIdentity(
+    provider: string,
+    req: ExternalIdentityAuthRequest,
+  ): Promise<UserIdentityDto>;
+  loginWithIdentity(
+    provider: string,
+    req: ExternalIdentityAuthRequest,
+  ): Promise<LoginResponse>;
+  callbackIdentity(
+    provider: string,
+    req: ExternalIdentityAuthRequest,
+  ): Promise<LoginResponse>;
   listDevices(): Promise<UserDeviceDto[]>;
   revokeDevice(id: string): Promise<boolean>;
 
@@ -1951,6 +1993,10 @@ export interface OrbisApiClient {
   updateUser(id: string, req: UpdateUserRequest): Promise<UserDto>;
   deleteUser(id: string): Promise<void>;
   resetUserPassword(userId: string): Promise<AccountProvisioningResultDto>;
+  unlockUser(userId: string): Promise<UserDto>;
+  listUserSessions(userId: string): Promise<ActiveSessionDto[]>;
+  revokeUserSession(userId: string, sessionId: string): Promise<boolean>;
+  revokeUserSessions(userId: string): Promise<RevokeSessionsResponse>;
   listRoles(): Promise<RoleDto[]>;
   saveRole(req: SaveRoleRequest): Promise<RoleDto>;
   deleteRole(id: string): Promise<boolean>;
@@ -2033,9 +2079,16 @@ export interface OrbisApiClient {
     id: string,
     req: UpdateSectionSubjectRequest,
   ): Promise<SectionSubjectDto>;
+  deleteSectionSubject(id: string): Promise<void>;
+  batchUpdateSectionSubjects(
+    req: BatchUpdateSectionSubjectsRequest,
+  ): Promise<SectionSubjectDto[]>;
+  copyPeriodSectionSubjects(
+    req: CopyPeriodSectionSubjectsRequest,
+  ): Promise<CopyPeriodSectionSubjectsResponse>;
   listSectionSubjects(
-    classId: string,
-    periodId: string,
+    classId?: string,
+    periodId?: string,
   ): Promise<SectionSubjectDto[]>;
   checkPrerequisites(
     studentId: string,
@@ -2439,7 +2492,7 @@ export interface OrbisApiClient {
     locale?: string,
   ): Promise<Uint8Array>;
   validateTemplate(documentJson: string): Promise<ValidationResultDto>;
-  syncDefaultTemplates(): Promise<{
+  syncDefaultTemplates(options?: { reset?: boolean }): Promise<{
     templates_inserted: number;
     templates_updated: number;
     templates_skipped_customized: number;
@@ -2612,6 +2665,7 @@ export interface OrbisApiClient {
   markNotificationRead(id: string): Promise<void>;
   markAllNotificationsRead(): Promise<{ updated: number }>;
   dismissNotification(id: string): Promise<void>;
+  dismissAllNotifications(): Promise<{ updated: number }>;
   getNotificationPreferences(): Promise<NotificationPreferenceResponseDto[]>;
   updateNotificationPreferences(
     preferences: NotificationPreferenceDto[],

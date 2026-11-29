@@ -6,8 +6,9 @@ use orbis_app::ports::repositories::{
 use orbis_domain::entities::{section::Section, section_subject::SectionSubject, subject::Subject};
 use orbis_domain::errors::DomainError;
 use sea_orm::{
-    ActiveModelTrait, ColumnTrait, ConnectionTrait, DatabaseConnection, EntityTrait,
-    PaginatorTrait, QueryFilter, QueryOrder, Set, Statement,
+    ActiveModelTrait, ColumnTrait, ConnectionTrait, DatabaseConnection, EntityTrait, JoinType,
+    PaginatorTrait, QueryFilter, QueryOrder, QuerySelect, RelationTrait, Set, Statement,
+    sea_query::{Expr, SimpleExpr},
 };
 use std::collections::HashMap;
 use uuid::Uuid;
@@ -79,6 +80,21 @@ impl AcademicRepoImpl {
     }
 }
 
+fn subject_sort_order_expr() -> SimpleExpr {
+    Expr::col((subject::Entity, subject::Column::SortOrder)).if_null(i32::MAX)
+}
+
+fn order_section_subjects_by_subject(
+    query: sea_orm::Select<SectionSubjectEntity>,
+) -> sea_orm::Select<SectionSubjectEntity> {
+    query
+        .join(JoinType::LeftJoin, section_subject::Relation::Subject.def())
+        .order_by_asc(subject_sort_order_expr())
+        .order_by_asc(Expr::col((subject::Entity, subject::Column::Name)))
+        .order_by_asc(Expr::col((subject::Entity, subject::Column::Code)))
+        .order_by_asc(section_subject::Column::CreatedAt)
+}
+
 #[async_trait]
 impl SubjectRepository for AcademicRepoImpl {
     async fn find_by_id(&self, id: Uuid) -> Result<Option<Subject>, DomainError> {
@@ -92,8 +108,9 @@ impl SubjectRepository for AcademicRepoImpl {
     async fn find_by_org(&self, org_id: Uuid) -> Result<Vec<Subject>, DomainError> {
         let models = SubjectEntity::find()
             .filter(subject::Column::OrgId.eq(org_id))
-            .order_by_asc(subject::Column::SortOrder)
+            .order_by_asc(subject_sort_order_expr())
             .order_by_asc(subject::Column::Name)
+            .order_by_asc(subject::Column::Code)
             .all(&self.db)
             .await
             .map_err(|e| DomainError::Internal(e.to_string()))?;
@@ -123,8 +140,9 @@ impl SubjectRepository for AcademicRepoImpl {
             }
         }
         query = query
-            .order_by_asc(subject::Column::SortOrder)
-            .order_by_asc(subject::Column::Name);
+            .order_by_asc(subject_sort_order_expr())
+            .order_by_asc(subject::Column::Name)
+            .order_by_asc(subject::Column::Code);
         let pagination = filter.pagination.unwrap_or_default();
         let page = pagination.page();
         let page_size = pagination.page_size();
@@ -466,12 +484,30 @@ impl SectionSubjectRepository for AcademicRepoImpl {
         Ok(model.map(map_section_subject_model_to_domain))
     }
 
-    async fn find_by_section(&self, section_id: Uuid) -> Result<Vec<SectionSubject>, DomainError> {
-        let models = SectionSubjectEntity::find()
+    async fn find_by_section_subject_period(
+        &self,
+        section_id: Uuid,
+        subject_id: Uuid,
+        period_id: Uuid,
+    ) -> Result<Option<SectionSubject>, DomainError> {
+        let model = SectionSubjectEntity::find()
             .filter(section_subject::Column::SectionId.eq(section_id))
-            .all(&self.db)
+            .filter(section_subject::Column::SubjectId.eq(subject_id))
+            .filter(section_subject::Column::PeriodId.eq(period_id))
+            .one(&self.db)
             .await
             .map_err(|e| DomainError::Internal(e.to_string()))?;
+        Ok(model.map(map_section_subject_model_to_domain))
+    }
+
+    async fn find_by_section(&self, section_id: Uuid) -> Result<Vec<SectionSubject>, DomainError> {
+        let models = order_section_subjects_by_subject(
+            SectionSubjectEntity::find()
+                .filter(section_subject::Column::SectionId.eq(section_id)),
+        )
+        .all(&self.db)
+        .await
+        .map_err(|e| DomainError::Internal(e.to_string()))?;
         Ok(models
             .into_iter()
             .map(map_section_subject_model_to_domain)
@@ -483,12 +519,27 @@ impl SectionSubjectRepository for AcademicRepoImpl {
         section_id: Uuid,
         period_id: Uuid,
     ) -> Result<Vec<SectionSubject>, DomainError> {
-        let models = SectionSubjectEntity::find()
-            .filter(section_subject::Column::SectionId.eq(section_id))
-            .filter(section_subject::Column::PeriodId.eq(period_id))
-            .all(&self.db)
-            .await
-            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        let models = order_section_subjects_by_subject(
+            SectionSubjectEntity::find()
+                .filter(section_subject::Column::SectionId.eq(section_id))
+                .filter(section_subject::Column::PeriodId.eq(period_id)),
+        )
+        .all(&self.db)
+        .await
+        .map_err(|e| DomainError::Internal(e.to_string()))?;
+        Ok(models
+            .into_iter()
+            .map(map_section_subject_model_to_domain)
+            .collect())
+    }
+
+    async fn find_by_period(&self, period_id: Uuid) -> Result<Vec<SectionSubject>, DomainError> {
+        let models = order_section_subjects_by_subject(
+            SectionSubjectEntity::find().filter(section_subject::Column::PeriodId.eq(period_id)),
+        )
+        .all(&self.db)
+        .await
+        .map_err(|e| DomainError::Internal(e.to_string()))?;
         Ok(models
             .into_iter()
             .map(map_section_subject_model_to_domain)
@@ -500,17 +551,19 @@ impl SectionSubjectRepository for AcademicRepoImpl {
         teacher_id: Uuid,
         period_id: Uuid,
     ) -> Result<Vec<SectionSubject>, DomainError> {
-        let models = SectionSubjectEntity::find()
-            .filter(
-                section_subject::Column::InstructorId
-                    .eq(teacher_id)
-                    .or(section_subject::Column::AssistantInstructorId.eq(teacher_id))
-                    .or(section_subject::Column::SubstituteInstructorId.eq(teacher_id)),
-            )
-            .filter(section_subject::Column::PeriodId.eq(period_id))
-            .all(&self.db)
-            .await
-            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        let models = order_section_subjects_by_subject(
+            SectionSubjectEntity::find()
+                .filter(
+                    section_subject::Column::InstructorId
+                        .eq(teacher_id)
+                        .or(section_subject::Column::AssistantInstructorId.eq(teacher_id))
+                        .or(section_subject::Column::SubstituteInstructorId.eq(teacher_id)),
+                )
+                .filter(section_subject::Column::PeriodId.eq(period_id)),
+        )
+        .all(&self.db)
+        .await
+        .map_err(|e| DomainError::Internal(e.to_string()))?;
         Ok(models
             .into_iter()
             .map(map_section_subject_model_to_domain)
@@ -519,10 +572,11 @@ impl SectionSubjectRepository for AcademicRepoImpl {
 
     async fn list(
         &self,
-        _org_id: Uuid,
+        org_id: Uuid,
         filter: orbis_domain::queries::filters::SectionSubjectFilter,
     ) -> Result<orbis_domain::queries::filters::PaginatedList<SectionSubject>, DomainError> {
-        let mut query = SectionSubjectEntity::find();
+        let mut query =
+            SectionSubjectEntity::find().filter(section_subject::Column::OrgId.eq(org_id));
         if let Some(class_id) = filter.section_id {
             query = query.filter(section_subject::Column::SectionId.eq(class_id));
         }
@@ -540,6 +594,7 @@ impl SectionSubjectRepository for AcademicRepoImpl {
                     .or(section_subject::Column::SubstituteInstructorId.eq(teacher_id)),
             );
         }
+        query = order_section_subjects_by_subject(query);
         let pagination = filter.pagination.unwrap_or_default();
         let page = pagination.page();
         let page_size = pagination.page_size();
@@ -562,6 +617,45 @@ impl SectionSubjectRepository for AcademicRepoImpl {
             page,
             page_size,
         ))
+    }
+
+    async fn has_dependencies(&self, id: Uuid) -> Result<bool, DomainError> {
+        use crate::models::{attendance, exam_schedule, grade, scheduled_lesson};
+        use sea_orm::QuerySelect;
+
+        let (lessons, grades, attendances, exams) = tokio::try_join!(
+            scheduled_lesson::Entity::find()
+                .select_only()
+                .column(scheduled_lesson::Column::Id)
+                .filter(scheduled_lesson::Column::SectionSubjectId.eq(id))
+                .count(&self.db),
+            grade::Entity::find()
+                .select_only()
+                .column(grade::Column::Id)
+                .filter(grade::Column::SectionSubjectId.eq(id))
+                .count(&self.db),
+            attendance::Entity::find()
+                .select_only()
+                .column(attendance::Column::Id)
+                .filter(attendance::Column::SectionSubjectId.eq(Some(id)))
+                .count(&self.db),
+            exam_schedule::Entity::find()
+                .select_only()
+                .column(exam_schedule::Column::Id)
+                .filter(exam_schedule::Column::SectionSubjectId.eq(id))
+                .count(&self.db),
+        )
+        .map_err(|e| DomainError::Internal(e.to_string()))?;
+
+        Ok(lessons > 0 || grades > 0 || attendances > 0 || exams > 0)
+    }
+
+    async fn delete(&self, id: Uuid) -> Result<(), DomainError> {
+        SectionSubjectEntity::delete_by_id(id)
+            .exec(&self.db)
+            .await
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        Ok(())
     }
 
     async fn save(&self, section_subject: &SectionSubject) -> Result<(), DomainError> {
@@ -772,5 +866,127 @@ impl orbis_app::ports::repositories::PrerequisiteRepository for AcademicRepoImpl
             .await
             .map_err(|e| DomainError::Internal(e.to_string()))?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sea_orm::{ConnectionTrait, Database};
+
+    async fn setup_sqlite() -> DatabaseConnection {
+        let db = Database::connect("sqlite::memory:").await.unwrap();
+        let backend = db.get_database_backend();
+        for sql in [
+            "CREATE TABLE subjects (id BLOB PRIMARY KEY, org_id BLOB NOT NULL, unit_id BLOB, code TEXT NOT NULL, name TEXT NOT NULL, name_ar TEXT, description TEXT, subject_type TEXT NOT NULL, is_core INTEGER NOT NULL, is_elective INTEGER NOT NULL, credit_units REAL, workload_units REAL, theory_hours REAL, practical_hours REAL, is_lab_required INTEGER NOT NULL, max_students_per_section INTEGER, color TEXT, icon TEXT, sort_order INTEGER, is_active INTEGER NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)",
+            "CREATE TABLE section_subjects (id BLOB PRIMARY KEY, org_id BLOB NOT NULL, section_id BLOB NOT NULL, subject_id BLOB NOT NULL, period_id BLOB NOT NULL, instructor_id BLOB, assistant_instructor_id BLOB, substitute_instructor_id BLOB, scheme_id BLOB, weekly_hours INTEGER, theory_hours INTEGER, practical_hours INTEGER, assessment_config TEXT, grade_groups TEXT, capacity INTEGER, status TEXT NOT NULL, is_active INTEGER NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)",
+            "CREATE TABLE scheduled_lessons (id BLOB PRIMARY KEY, section_subject_id BLOB NOT NULL)",
+            "CREATE TABLE grades (id BLOB PRIMARY KEY, section_subject_id BLOB NOT NULL)",
+            "CREATE TABLE attendances (id BLOB PRIMARY KEY, section_subject_id BLOB)",
+            "CREATE TABLE exam_schedules (id BLOB PRIMARY KEY, section_subject_id BLOB NOT NULL)",
+        ] {
+            db.execute(Statement::from_string(backend, sql)).await.unwrap();
+        }
+        db
+    }
+
+    fn make_subject(org_id: Uuid, code: &str, name: &str, sort_order: Option<i32>) -> Subject {
+        let now = chrono::Utc::now();
+        Subject {
+            id: Uuid::new_v4(),
+            org_id,
+            unit_id: None,
+            code: code.to_string(),
+            name: name.to_string(),
+            name_ar: None,
+            description: None,
+            subject_type: "subject".to_string(),
+            is_core: true,
+            is_elective: false,
+            credit_units: None,
+            workload_units: None,
+            theory_hours: None,
+            practical_hours: None,
+            is_lab_required: false,
+            max_students_per_section: None,
+            color: None,
+            icon: None,
+            sort_order,
+            is_active: true,
+            created_at: now,
+            updated_at: now,
+        }
+    }
+
+    #[tokio::test]
+    async fn subjects_and_section_subjects_order_by_sort_order_with_nulls_last() {
+        let db = setup_sqlite().await;
+        let repo = AcademicRepoImpl { db };
+        let org_id = Uuid::new_v4();
+        let section_id = Uuid::new_v4();
+        let period_id = Uuid::new_v4();
+
+        let s_unordered = make_subject(org_id, "ART", "Art", None);
+        let s_second = make_subject(org_id, "ARB", "Arabic", Some(2));
+        let s_first = make_subject(org_id, "QUR", "Quran", Some(1));
+
+        for s in [&s_unordered, &s_second, &s_first] {
+            SubjectRepository::save(&repo, s).await.unwrap();
+        }
+
+        let listed_subjects = SubjectRepository::find_by_org(&repo, org_id).await.unwrap();
+        let subject_codes: Vec<&str> = listed_subjects.iter().map(|s| s.code.as_str()).collect();
+        assert_eq!(subject_codes, vec!["QUR", "ARB", "ART"]);
+
+        let now = chrono::Utc::now();
+        for s in [&s_unordered, &s_second, &s_first] {
+            let ss = SectionSubject {
+                id: Uuid::new_v4(),
+                org_id,
+                section_id,
+                subject_id: s.id,
+                period_id,
+                instructor_id: None,
+                assistant_instructor_id: None,
+                substitute_instructor_id: None,
+                scheme_id: None,
+                weekly_hours: Some(3),
+                theory_hours: None,
+                practical_hours: None,
+                assessment_config: None,
+                grade_groups: None,
+                capacity: None,
+                status: "active".to_string(),
+                is_active: true,
+                created_at: Some(now),
+                updated_at: Some(now),
+            };
+            SectionSubjectRepository::save(&repo, &ss).await.unwrap();
+        }
+
+        let ordered_offerings =
+            SectionSubjectRepository::find_by_section_and_period(&repo, section_id, period_id)
+                .await
+                .unwrap();
+        let offering_subject_ids: Vec<Uuid> =
+            ordered_offerings.iter().map(|o| o.subject_id).collect();
+        assert_eq!(
+            offering_subject_ids,
+            vec![s_first.id, s_second.id, s_unordered.id]
+        );
+
+        assert!(!SectionSubjectRepository::has_dependencies(&repo, ordered_offerings[0].id)
+            .await
+            .unwrap());
+        SectionSubjectRepository::delete(&repo, ordered_offerings[0].id)
+            .await
+            .unwrap();
+        assert_eq!(
+            SectionSubjectRepository::find_by_section_and_period(&repo, section_id, period_id)
+                .await
+                .unwrap()
+                .len(),
+            2
+        );
     }
 }

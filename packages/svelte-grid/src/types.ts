@@ -293,7 +293,21 @@ export function isColumnPinnedRight(col: OrbisColumnDef): boolean {
 
 export function isColumnSortable(col: OrbisColumnDef): boolean {
   if (col.sortable === false || col.sort === false) return false;
-  return col.sort !== undefined || col.sortable === true || !!col.type;
+  return (
+    col.sortable === true || col.sort === true || typeof col.sort === "function"
+  );
+}
+
+export function isEditableColumn(col: OrbisColumnDef): boolean {
+  const id = columnId(col);
+  return (
+    Boolean(id) &&
+    !col.readonly &&
+    !id.startsWith("__") &&
+    col.type !== "action" &&
+    col.type !== "computed" &&
+    col.type !== "formula"
+  );
 }
 
 export function getCellValue(row: GridRow, col: OrbisColumnDef): unknown {

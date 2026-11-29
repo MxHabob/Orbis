@@ -19,6 +19,8 @@ import { toast } from "@orbis/ui";
 import { z } from "zod";
 
 import { api, extractErrorMessage } from "$lib/api";
+import TeacherSelect, { getTeacherDisplayName } from "$lib/features/academics/components/teacher-select.svelte";
+import { createAllEmployeesQuery } from "$lib/features/employees/queries";
 import { FormController } from "$lib/shared/forms/form-controller.svelte";
 
 let {
@@ -131,25 +133,11 @@ const subjectsQuery = createQuery(() => ({
   enabled: open && !!orgId,
   staleTime: 10 * 60 * 1000,
 }));
-const teachersQuery = createQuery(() => ({
-  queryKey: ["exam-session-teachers", orgId],
-  queryFn: async () => {
-    const employees = [];
-    for (let page = 1; ; page += 1) {
-      const result = await api.listEmployees({
-        employee_type: "teacher",
-        status: "active",
-        page,
-        page_size: 500,
-      });
-      employees.push(...result.items);
-      if (page >= result.total_pages) break;
-    }
-    return employees;
-  },
-  enabled: open && !!orgId,
-  staleTime: 5 * 60 * 1000,
-}));
+const teachersQuery = createAllEmployeesQuery(
+  () => orgId,
+  () => ({ employee_type: "teacher", status: "active" }),
+  () => open && !!orgId,
+);
 const offeringsQuery = createQuery(() => ({
   queryKey: ["exam-session-subject-offerings", orgId, periodId, sectionId],
   queryFn: () => api.listSectionSubjects(sectionId, periodId),
@@ -162,7 +150,7 @@ const sections = $derived(
 );
 const offerings = $derived(offeringsQuery.data ?? []);
 const subjects = $derived(subjectsQuery.data ?? []);
-const teachers = $derived(teachersQuery.data ?? []);
+const teachers = $derived(teachersQuery.data?.items ?? []);
 const subjectOptions = $derived(
   subjects
     .filter((subject) => subject.is_active)
@@ -190,16 +178,9 @@ const optionsError = $derived(
     offeringsQuery.error,
 );
 
-function getTeacherName(teacherId: string | null | undefined) {
-  const teacher = teachers.find(
-    (item) => String(item.id) === String(teacherId),
-  );
-  return (
-    teacher?.full_name_ar ||
-    teacher?.full_name ||
-    teacher?.display_name ||
-    teacher?.employee_number ||
-    ""
+function getTeacherName(id: string | null | undefined) {
+  return getTeacherDisplayName(
+    teachers.find((item) => String(item.id) === String(id)),
   );
 }
 
@@ -526,27 +507,18 @@ async function handleSubmit() {
             label={m.operations_ui_exam_subject_teacher()}
           >
             {#snippet children()}
-              <Select
-                type="single"
-                value={teacherId}
-                onValueChange={(value) => (teacherId = value ?? "")}
+              <TeacherSelect
+                {orgId}
+                id="exam-teacher"
+                items={teachers}
+                value={teacherId || null}
+                allowClear
+                clearLabel={m.operations_ui_exam_subject_teacher_optional()}
+                placeholder={m.operations_ui_exam_subject_teacher_optional()}
                 disabled={isSaving || isLoadingOptions}
-              >
-                <SelectTrigger id="exam-teacher" class="h-9 w-full text-sm">
-                  {getTeacherName(teacherId) ||
-                    m.operations_ui_exam_subject_teacher_optional()}
-                </SelectTrigger>
-                <SelectContent>
-                  {#each teachers as teacher (teacher.id)}
-                    <SelectItem value={teacher.id}>
-                      {teacher.full_name_ar ||
-                        teacher.full_name ||
-                        teacher.display_name ||
-                        teacher.employee_number}
-                    </SelectItem>
-                  {/each}
-                </SelectContent>
-              </Select>
+                class="h-9 text-sm"
+                onchange={(value) => (teacherId = value ?? "")}
+              />
             {/snippet}
           </FormField>
         {/if}

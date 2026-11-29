@@ -26,8 +26,8 @@ import {
   SelectTrigger,
 } from "@orbis/ui/select";
 import { toast } from "@orbis/ui";
-import { l } from "$lib/core/i18n";
-import { Pencil, UserGroup } from "@orbis/icons";
+import { formatDate, l } from "$lib/core/i18n";
+import { Lock, Pencil, UserGroup } from "@orbis/icons";
 import { createUserQuery } from "$lib/features/settings/queries";
 import {
   createMutation,
@@ -243,6 +243,21 @@ const saveProfileMutation = createMutation(() => ({
 const isSaving = $derived(
   saveProfileMutation.isPending || toggleStatusMutation.isPending,
 );
+
+const isUserLocked = $derived(
+  Boolean(user?.locked_until && Date.parse(user.locked_until) > Date.now()),
+);
+
+const unlockMutation = createMutation(() => ({
+  mutationFn: () => api.unlockUser(userId),
+  onSuccess: async () => {
+    await invalidateUserQueries(queryClient, orgId, userId);
+    toast.success(m.settings_user_unlock_success());
+  },
+  onError: (e: unknown) => {
+    toast.error(extractErrorMessage(e));
+  },
+}));
 </script>
 
 {#if isLoading}
@@ -253,6 +268,38 @@ const isSaving = $derived(
   </div>
 {:else}
   <div class="flex flex-col gap-5 text-start">
+    {#if isUserLocked || (user?.failed_login_attempts ?? 0) > 0}
+      <div class="flex flex-wrap items-center justify-between gap-3 rounded-md border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-xs">
+        <div class="flex items-start gap-2.5">
+          <Lock size={16} class="mt-0.5 shrink-0 text-amber-600 dark:text-amber-400" />
+          <div class="flex flex-col gap-0.5">
+            <span class="font-semibold text-foreground">
+              {isUserLocked
+                ? m.settings_user_locked_title()
+                : m.settings_user_failed_attempts_title()}
+            </span>
+            <span class="text-[11px] text-muted-foreground">
+              {m.settings_user_failed_attempts_count({
+                count: user?.failed_login_attempts ?? 0,
+              })}{#if user?.locked_until}{m.settings_user_locked_until_suffix({
+                  date: formatDate(user.locked_until, "datetime"),
+                })}{/if}
+            </span>
+          </div>
+        </div>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          class="h-8 text-xs"
+          disabled={unlockMutation.isPending}
+          onclick={() => unlockMutation.mutate()}
+        >
+          {m.settings_user_unlock_action()}
+        </Button>
+      </div>
+    {/if}
+
     <!-- Identity & Account -->
     <Card>
       <div class="border-b border-border bg-muted/20 px-4 py-3 sm:px-6">

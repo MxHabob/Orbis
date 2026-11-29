@@ -15,6 +15,8 @@ import { Button } from "@orbis/ui/button";
 import { Card } from "@orbis/ui/card";
 import { CheckCircle, InfoCircle, Refresh } from "@orbis/icons";
 import { localizeHref } from "$lib/paraglide/runtime";
+
+import { isDesktopApp } from "$lib/api/runtime";
 import BackgroundPattern from "$lib/features/auth/components/background-pattern.svelte";
 import MfaChallengeModal from "$lib/features/auth/components/mfa-challenge-modal.svelte";
 
@@ -50,6 +52,11 @@ const providerConfig = $derived.by(() => {
         name: "Microsoft",
         brandColor: "#00A4EF",
       };
+    case "oidc":
+      return {
+        name: "OpenID Connect (SSO)",
+        brandColor: "#6366f1",
+      };
     case "github":
       return {
         name: "GitHub",
@@ -68,6 +75,54 @@ const providerConfig = $derived.by(() => {
   }
 });
 
+const PKCE_STORAGE_KEY = "orbis_oauth_pkce";
+
+interface StoredPkceState {
+  state: string;
+  verifier: string;
+  provider: string;
+  mode: "link" | "login";
+  redirectUri: string;
+}
+
+function toBase64Url(bytes: Uint8Array): string {
+  let binary = "";
+  for (let i = 0; i < bytes.length; i++) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+function generateRandomToken(byteLength = 32): string {
+  const bytes = new Uint8Array(byteLength);
+  crypto.getRandomValues(bytes);
+  return toBase64Url(bytes);
+}
+
+async function computePkceChallenge(verifier: string): Promise<string | undefined> {
+  if (typeof crypto === "undefined" || !crypto.subtle) return undefined;
+  const encoded = new TextEncoder().encode(verifier);
+  const digest = await crypto.subtle.digest("SHA-256", encoded);
+  return toBase64Url(new Uint8Array(digest));
+}
+
+function readStoredPkce(): StoredPkceState | null {
+  if (typeof sessionStorage === "undefined") return null;
+  try {
+    const raw = sessionStorage.getItem(PKCE_STORAGE_KEY);
+    if (!raw) return null;
+    return JSON.parse(raw) as StoredPkceState;
+  } catch {
+    return null;
+  }
+}
+
+function clearStoredPkce() {
+  if (typeof sessionStorage !== "undefined") {
+    sessionStorage.removeItem(PKCE_STORAGE_KEY);
+  }
+}
+
 async function completeProviderLogin(res: any) {
   if (res?.mfa_required && res?.mfa_token) {
     mfaToken = res.mfa_token;
@@ -80,15 +135,6 @@ async function completeProviderLogin(res: any) {
   }
 
   await authStore.setSession(res);
-  if (typeof window !== "undefined") {
-    localStorage.setItem(`orbis_${providerParam}_linked`, "true");
-    if (res.user.email) {
-      localStorage.setItem(`orbis_${providerParam}_email`, res.user.email);
-    }
-    if (res.user.is_mfa_enabled) {
-      localStorage.setItem("orbis_mfa_enabled", "true");
-    }
-  }
   status = "success";
   toast.success(
     m.auth_provider_login_success({ provider: providerConfig.name }),
@@ -115,24 +161,16 @@ function parseHashParams(hash: string): Record<string, string> {
   return params;
 }
 
-function createDevIdToken(email: string, name: string) {
-  const header = btoa(JSON.stringify({ alg: "RS256", typ: "JWT" }));
-  const payload = btoa(
-    JSON.stringify({
-      email,
-      email_verified: true,
-      name,
-      given_name: name.split(" ")[0] || name,
-      family_name: name.split(" ")[1] || "",
-      picture: "https://lh3.googleusercontent.com/a/default-user",
-      locale: "ar",
-      sub: `google-${Date.now()}`,
-      aud: "orbis-app",
-      iss: "https://accounts.google.com",
-      exp: Math.floor(Date.now() / 1000) + 3600,
-    }),
-  );
-  return `${header}.${payload}.dev_signature`;
+function navigateAfterLink() {
+  setTimeout(() => {
+    if (window.opener) {
+      window.close();
+    } else {
+      const orgId = authStore.orgId;
+      const targetUrl = orgId ? `/${orgId}/account/security` : "/";
+      goto(localizeHref(targetUrl), { replaceState: true });
+    }
+  }, 1200);
 }
 
 async function processAuth() {
@@ -143,73 +181,51 @@ async function processAuth() {
   const hashParams =
     typeof window !== "undefined" ? parseHashParams(window.location.hash) : {};
 
-  // Check for error parameters
+  // Check for error parameters returned by the external IdP
   const errorParam = urlParams.get("error") || hashParams.error;
   const errorDesc =
     urlParams.get("error_description") || hashParams.error_description;
   if (errorParam) {
+    clearStoredPkce();
     status = "error";
     errorMessage = errorDesc || errorParam || m.auth_provider_failed();
     return;
   }
 
-  // Extract tokens / codes
   const idToken =
     urlParams.get("id_token") ||
     hashParams.id_token ||
-    urlParams.get("token") ||
-    hashParams.access_token;
+    urlParams.get("token");
   const code = urlParams.get("code");
+  const returnedState = urlParams.get("state");
   const mode = urlParams.get("mode") || urlParams.get("action");
 
   await authStore.restore();
+  const storedPkce = readStoredPkce();
+  const effectiveMode =
+    mode ||
+    (returnedState && storedPkce?.state === returnedState ? storedPkce.mode : null);
   isLinking =
-    mode === "link" || (authStore.isAuthenticated && mode !== "login");
+    effectiveMode === "link" ||
+    (authStore.isAuthenticated && effectiveMode !== "login");
 
   if (idToken) {
     try {
       if (isLinking) {
         status = "linking";
-        if (providerParam === "google") {
-          await api.linkGoogle({ id_token: idToken });
-        } else {
-          await (api as any).post(
-            `/api/v1/auth/identities/${providerParam}/link`,
-            { id_token: idToken },
-          );
-        }
+        await api.linkIdentity(providerParam, { id_token: idToken });
         status = "success";
-        if (typeof window !== "undefined") {
-          localStorage.setItem(`orbis_${providerParam}_linked`, "true");
-          const userEmail =
-            authStore.user?.email || m.auth_ui_provider_account_fallback();
-          localStorage.setItem(`orbis_${providerParam}_email`, userEmail);
-        }
         toast.success(
           m.auth_provider_linking_success({ provider: providerConfig.name }),
         );
-
-        setTimeout(() => {
-          if (window.opener) {
-            window.close();
-          } else {
-            const orgId = authStore.orgId;
-            const targetUrl = orgId ? `/${orgId}/account/security` : "/";
-            goto(localizeHref(targetUrl), { replaceState: true });
-          }
-        }, 1200);
+        navigateAfterLink();
       } else {
         status = "authenticating";
-        let res: any;
-        if (providerParam === "google") {
-          res = await api.loginWithGoogle({ id_token: idToken });
-        } else {
-          res = await (api as any).post(
-            `/api/v1/auth/identities/${providerParam}/login`,
-            { id_token: idToken },
-          );
-        }
-
+        const res = await api.loginWithIdentity(providerParam, {
+          id_token: idToken,
+          client_platform: isDesktopApp ? "desktop" : "web",
+          stay_signed_in: true,
+        });
         await completeProviderLogin(res);
       }
     } catch (err: any) {
@@ -217,40 +233,58 @@ async function processAuth() {
       errorMessage = err?.message || m.auth_provider_failed();
       toast.error(errorMessage);
     }
-  } else if (code) {
-    status = "authenticating";
+    return;
+  }
+
+  if (code) {
+    status = isLinking ? "linking" : "authenticating";
     try {
-      if (isLinking) {
-        status = "linking";
-        await (api as any).post(
-          `/api/v1/auth/identities/${providerParam}/callback`,
-          { code },
-        );
-        status = "success";
-        if (typeof window !== "undefined") {
-          localStorage.setItem(`orbis_${providerParam}_linked`, "true");
+      if (storedPkce && storedPkce.provider === providerParam) {
+        if (!returnedState || storedPkce.state !== returnedState) {
+          throw new Error(
+            m.auth_ui_oauth_state_mismatch(),
+          );
         }
+      }
+      const redirectUri =
+        storedPkce?.redirectUri ||
+        (typeof window !== "undefined"
+          ? `${window.location.origin}/login/${providerParam}`
+          : `/login/${providerParam}`);
+      const codeVerifier = storedPkce?.verifier;
+      clearStoredPkce();
+
+      if (isLinking) {
+        await api.linkIdentity(providerParam, {
+          code,
+          redirect_uri: redirectUri,
+          code_verifier: codeVerifier,
+        });
+        status = "success";
         toast.success(
           m.auth_provider_linking_success({ provider: providerConfig.name }),
         );
-        setTimeout(() => {
-          const orgId = authStore.orgId;
-          goto(localizeHref(orgId ? `/${orgId}/account/security` : "/"), {
-            replaceState: true,
-          });
-        }, 1200);
+        navigateAfterLink();
       } else {
-        const res = await (api as any).post(
-          `/api/v1/auth/identities/${providerParam}/callback`,
-          { code },
-        );
+        const res = await api.callbackIdentity(providerParam, {
+          code,
+          redirect_uri: redirectUri,
+          code_verifier: codeVerifier,
+          client_platform: isDesktopApp ? "desktop" : "web",
+          stay_signed_in: true,
+        });
         await completeProviderLogin(res);
       }
     } catch (err: any) {
+      clearStoredPkce();
       status = "error";
       errorMessage = err?.message || m.auth_provider_failed();
+      toast.error(errorMessage);
     }
-  } else if (mode === "link") {
+    return;
+  }
+
+  if (mode === "link" || mode === "login") {
     await handleInitiateOAuth();
   } else {
     status = "idle";
@@ -261,70 +295,39 @@ async function handleInitiateOAuth() {
   status = isLinking ? "linking" : "authenticating";
   errorMessage = "";
 
-  const configuredClientId =
-    typeof window !== "undefined"
-      ? (window as any).__ORBIS_GOOGLE_CLIENT_ID__
-      : null;
-
-  if (configuredClientId && providerParam === "google") {
-    const redirectUri = `${window.location.origin}/auth/google`;
-    const state = isLinking ? "link" : "login";
-    const googleOAuthUrl = `https://accounts.google.com/o/oauth2/v2/auth?client_id=${configuredClientId}&redirect_uri=${encodeURIComponent(redirectUri)}&response_type=id_token&scope=openid%20email%20profile&nonce=${Date.now()}&state=${state}`;
-    window.location.href = googleOAuthUrl;
-    return;
-  }
-
   try {
-    const targetEmail = authStore.user?.email || "user@gmail.com";
-    const targetName = authStore.user?.full_name || "Google User";
-    const devToken = createDevIdToken(targetEmail, targetName);
+    const redirectUri =
+      typeof window !== "undefined"
+        ? `${window.location.origin}/login/${providerParam}`
+        : `/login/${providerParam}`;
+    const state = generateRandomToken(24);
+    const verifier = generateRandomToken(48);
+    const codeChallenge = await computePkceChallenge(verifier);
+    const nonce = generateRandomToken(16);
 
-    if (isLinking) {
-      if (providerParam === "google") {
-        await api.linkGoogle({ id_token: devToken });
-      } else {
-        await (api as any).post(
-          `/api/v1/auth/identities/${providerParam}/link`,
-          { id_token: devToken },
-        );
-      }
-      status = "success";
-      if (typeof window !== "undefined") {
-        localStorage.setItem(`orbis_${providerParam}_linked`, "true");
-        localStorage.setItem(`orbis_${providerParam}_email`, targetEmail);
-      }
-      toast.success(
-        m.auth_provider_linking_success({ provider: providerConfig.name }),
-      );
-
-      setTimeout(() => {
-        if (window.opener) {
-          window.close();
-        } else {
-          const orgId = authStore.orgId;
-          const targetUrl = orgId ? `/${orgId}/account/security` : "/";
-          goto(localizeHref(targetUrl), { replaceState: true });
-        }
-      }, 1200);
-    } else {
-      let res: any;
-      if (providerParam === "google") {
-        res = await api.loginWithGoogle({ id_token: devToken });
-      } else {
-        res = await (api as any).post(
-          `/api/v1/auth/identities/${providerParam}/login`,
-          { id_token: devToken },
-        );
-      }
-
-      await completeProviderLogin(res);
+    if (typeof sessionStorage !== "undefined") {
+      const pkcePayload: StoredPkceState = {
+        state,
+        verifier,
+        provider: providerParam,
+        mode: isLinking ? "link" : "login",
+        redirectUri,
+      };
+      sessionStorage.setItem(PKCE_STORAGE_KEY, JSON.stringify(pkcePayload));
     }
+
+    const { authorization_url } = await api.authorizeIdentity(providerParam, {
+      redirect_uri: redirectUri,
+      state,
+      code_challenge: codeChallenge,
+      nonce,
+    });
+    window.location.assign(authorization_url);
   } catch (err: any) {
-    if (!showMfaChallenge) {
-      status = "error";
-      errorMessage = err?.message || m.auth_provider_failed();
-      toast.error(errorMessage);
-    }
+    clearStoredPkce();
+    status = "error";
+    errorMessage = err?.message || m.auth_provider_failed();
+    toast.error(errorMessage);
   }
 }
 
@@ -468,9 +471,9 @@ onMount(() => {
   onSuccess={async (result) => {
     await authStore.setSession(result);
     if (typeof window !== "undefined") {
-      localStorage.setItem(`orbis_${providerParam}_linked`, "true");
+      // session state persisted cleanly via authStore.setSession
       if (result.user.email) {
-        localStorage.setItem(`orbis_${providerParam}_email`, result.user.email);
+      // email stored via authenticated identity record
       }
       localStorage.setItem("orbis_mfa_enabled", "true");
     }

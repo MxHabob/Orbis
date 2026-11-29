@@ -7,6 +7,7 @@
 export * from "./gen/index.js";
 export {
   createOrbisClient,
+  type AuthRecoveryContext,
   type OrbisClientOptions,
   type OrbisClient,
   type ClientOptions,

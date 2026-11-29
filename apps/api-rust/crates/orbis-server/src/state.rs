@@ -407,6 +407,8 @@ impl AppState {
                 event_bus.clone(),
                 permission_checker.clone(),
             )
+            .with_settings_repo(settings_repo.clone())
+            .with_org_repo(org_repo.clone())
             .with_context_repos(
                 Some(calendar_repo.clone()),
                 Some(student_repo.clone()),

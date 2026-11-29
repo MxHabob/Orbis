@@ -86,7 +86,7 @@ async function handleSyncDefaults() {
   if (isSyncingDefaults) return;
   isSyncingDefaults = true;
   try {
-    const res = await api.syncDefaultTemplates();
+    const res = await api.syncDefaultTemplates({ reset: true });
     toast.success(
       m.mulverse_intro_sync_success({
         updated: res.templates_updated,

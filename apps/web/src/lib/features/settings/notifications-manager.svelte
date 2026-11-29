@@ -10,8 +10,12 @@ import {
   SelectTrigger,
 } from "@orbis/ui/select";
 import { toast } from "@orbis/ui";
-import { api, extractErrorMessage } from "$lib/api";
-import type { IntegrationDto, OrganizationSettingsDto } from "@orbis/sdk";
+import {
+  api,
+  extractErrorMessage,
+  type OrganizationSettingsDto,
+} from "$lib/api";
+import type { IntegrationDto } from "@orbis/sdk";
 import SettingsBottomBar from "$lib/shared/components/settings-bottom-bar.svelte";
 import { AppNotification } from "@orbis/icons";
 import { isDesktopApp } from "$lib/api/runtime";

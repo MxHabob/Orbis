@@ -27,7 +27,10 @@ use orbis_domain::entities::enrollment::{Enrollment, EnrollmentStatus};
 use orbis_domain::entities::gpa_record::CumulativeGpaRecord;
 use orbis_domain::entities::grade::Grade;
 use orbis_domain::entities::section_subject::SectionSubject;
-use orbis_domain::entities::student::{AcademicStanding, Student};
+use orbis_domain::entities::settings::{
+    StudentSortDirection, StudentSortField, StudentSortSettings,
+};
+use orbis_domain::entities::student::{AcademicStanding, Student, StudentDetail};
 use orbis_domain::errors::{DomainError, PeriodOverrideTarget};
 use orbis_domain::events::DomainEvent;
 use orbis_domain::iam::permission::Permission;
@@ -140,6 +143,100 @@ fn resolve_grade_component(
         ));
     }
     Ok((Some(component.code.clone()), Some(component.max_score)))
+}
+
+fn compare_natural_student_number(a: &str, b: &str) -> std::cmp::Ordering {
+    let a = a.trim();
+    let b = b.trim();
+    a.chars().count().cmp(&b.chars().count()).then_with(|| a.cmp(b))
+}
+
+fn localized_name_part<'a>(ar: Option<&'a str>, en: &'a str) -> String {
+    let preferred = ar
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| en.trim());
+    preferred.to_lowercase()
+}
+
+fn compare_student_details(
+    a_id: Uuid,
+    a_fallback_number: Option<&str>,
+    a_detail: Option<&StudentDetail>,
+    b_id: Uuid,
+    b_fallback_number: Option<&str>,
+    b_detail: Option<&StudentDetail>,
+    settings: &StudentSortSettings,
+) -> std::cmp::Ordering {
+    let num_a = a_detail
+        .map(|d| d.student.student_number.as_str())
+        .or(a_fallback_number)
+        .unwrap_or("");
+    let num_b = b_detail
+        .map(|d| d.student.student_number.as_str())
+        .or(b_fallback_number)
+        .unwrap_or("");
+
+    let criteria = settings.criteria();
+    for criterion in &criteria {
+        let cmp = match criterion.field {
+            StudentSortField::StudentNumber => compare_natural_student_number(num_a, num_b),
+            StudentSortField::Name => match (a_detail, b_detail) {
+                (Some(da), Some(db)) => localized_name_part(
+                    da.person.first_name_ar.as_deref(),
+                    &da.person.first_name,
+                )
+                .cmp(&localized_name_part(
+                    db.person.first_name_ar.as_deref(),
+                    &db.person.first_name,
+                ))
+                .then_with(|| {
+                    localized_name_part(
+                        da.person.middle_name_ar.as_deref(),
+                        da.person.middle_name.as_deref().unwrap_or(""),
+                    )
+                    .cmp(&localized_name_part(
+                        db.person.middle_name_ar.as_deref(),
+                        db.person.middle_name.as_deref().unwrap_or(""),
+                    ))
+                })
+                .then_with(|| {
+                    localized_name_part(
+                        da.person.last_name_ar.as_deref(),
+                        &da.person.last_name,
+                    )
+                    .cmp(&localized_name_part(
+                        db.person.last_name_ar.as_deref(),
+                        &db.person.last_name,
+                    ))
+                }),
+                _ => std::cmp::Ordering::Equal,
+            },
+            StudentSortField::CreatedAt => {
+                a_detail.map(|d| d.student.created_at).cmp(&b_detail.map(|d| d.student.created_at))
+            }
+            StudentSortField::AdmittedAt => {
+                a_detail.map(|d| d.student.admitted_at).cmp(&b_detail.map(|d| d.student.admitted_at))
+            }
+            StudentSortField::Status => a_detail
+                .map(|d| d.student.status.to_string())
+                .cmp(&b_detail.map(|d| d.student.status.to_string())),
+            StudentSortField::BirthDate => {
+                a_detail.map(|d| d.person.birth_date).cmp(&b_detail.map(|d| d.person.birth_date))
+            }
+            StudentSortField::Gender => a_detail
+                .and_then(|d| d.person.gender.as_deref())
+                .cmp(&b_detail.and_then(|d| d.person.gender.as_deref())),
+        };
+        if cmp != std::cmp::Ordering::Equal {
+            return match criterion.direction {
+                StudentSortDirection::Asc => cmp,
+                StudentSortDirection::Desc => cmp.reverse(),
+            };
+        }
+    }
+
+    compare_natural_student_number(num_a, num_b).then_with(|| a_id.cmp(&b_id))
 }
 
 fn validate_assessment_components(
@@ -288,6 +385,30 @@ fn teacher_is_assigned_to_lesson(
     .contains(&Some(employee_id))
 }
 
+fn subject_sort_key(
+    subject: Option<&orbis_domain::entities::subject::Subject>,
+) -> (i32, String, String) {
+    match subject {
+        Some(s) => (
+            s.sort_order.unwrap_or(i32::MAX),
+            s.name.to_lowercase(),
+            s.code.to_lowercase(),
+        ),
+        None => (i32::MAX, String::new(), String::new()),
+    }
+}
+
+fn sort_section_subjects_by_catalog(
+    section_subjects: &mut [orbis_domain::entities::section_subject::SectionSubject],
+    subjects_by_id: &HashMap<Uuid, orbis_domain::entities::subject::Subject>,
+) {
+    section_subjects.sort_by(|left, right| {
+        subject_sort_key(subjects_by_id.get(&left.subject_id))
+            .cmp(&subject_sort_key(subjects_by_id.get(&right.subject_id)))
+            .then_with(|| left.created_at.cmp(&right.created_at))
+    });
+}
+
 async fn authorize_grade_access(
     permission_checker: &dyn PermissionCheckerPort,
     ctx: &RequestContext,
@@ -331,6 +452,16 @@ impl AssessmentService {
             .await
             .map(|s| s.academic.allow_grade_edit_after_close)
             .unwrap_or(false)
+    }
+
+    async fn resolve_student_sort(&self, org_id: Uuid) -> StudentSortSettings {
+        let Some(sr) = &self.settings_repo else {
+            return StudentSortSettings::default();
+        };
+        sr.get_settings(org_id)
+            .await
+            .map(|s| s.student_sort)
+            .unwrap_or_default()
     }
 
     async fn has_active_grade_override(
@@ -2133,8 +2264,16 @@ impl AssessmentService {
             "Class".to_string()
         };
 
-        // 4. Resolve class subjects
-        let section_subjects = if resolved_section_id != Uuid::nil() {
+        // 4. Resolve class subjects in configured system order
+        let subjects_by_id: HashMap<Uuid, orbis_domain::entities::subject::Subject> = self
+            .subject_repo
+            .find_by_org(org_id)
+            .await?
+            .into_iter()
+            .map(|s| (s.id, s))
+            .collect();
+
+        let mut section_subjects = if resolved_section_id != Uuid::nil() {
             let cs_list = self
                 .section_subject_repo
                 .find_by_section_and_period(resolved_section_id, period_id)
@@ -2149,12 +2288,16 @@ impl AssessmentService {
         } else {
             vec![]
         };
+        sort_section_subjects_by_catalog(&mut section_subjects, &subjects_by_id);
 
         // 5. Calculate subject term results
         let mut subject_results = Vec::with_capacity(section_subjects.len());
 
         for cs in &section_subjects {
-            let subject = self.subject_repo.find_by_id(cs.subject_id).await?;
+            let subject = match subjects_by_id.get(&cs.subject_id) {
+                Some(s) => Some(s.clone()),
+                None => self.subject_repo.find_by_id(cs.subject_id).await?,
+            };
             let (subject_code, subject_name, subject_name_ar, credit_units) = match &subject {
                 Some(s) => (
                     s.code.clone(),
@@ -2465,11 +2608,19 @@ impl AssessmentService {
             .or_else(|| term_2_card.as_ref().map(|c| c.class_name.clone()))
             .unwrap_or_else(|| "Class".into());
 
-        // Match subjects
-        let mut subject_map: std::collections::BTreeMap<
+        // Match subjects while preserving the organization's configured subject order
+        let subjects_by_id: HashMap<Uuid, orbis_domain::entities::subject::Subject> = self
+            .subject_repo
+            .find_by_org(org_id)
+            .await?
+            .into_iter()
+            .map(|s| (s.id, s))
+            .collect();
+
+        let mut subject_map: HashMap<
             Uuid,
             (Option<SubjectTermResult>, Option<SubjectTermResult>),
-        > = std::collections::BTreeMap::new();
+        > = HashMap::new();
 
         if let Some(t1) = &term_1_card {
             for s in &t1.subjects {
@@ -2501,6 +2652,11 @@ impl AssessmentService {
             )?;
             annual_subjects.push(annual_res);
         }
+        annual_subjects.sort_by(|left, right| {
+            subject_sort_key(subjects_by_id.get(&left.subject_id))
+                .cmp(&subject_sort_key(subjects_by_id.get(&right.subject_id)))
+                .then_with(|| left.subject_name.cmp(&right.subject_name))
+        });
 
         let total_score: Decimal = annual_subjects.iter().map(|s| s.annual_total).sum();
         let max_possible_score = Decimal::from(annual_subjects.len()) * policy.annual_max_score;
@@ -2626,7 +2782,15 @@ impl AssessmentService {
             "Class".to_string()
         };
 
-        let section_subjects = {
+        let subjects_by_id: HashMap<Uuid, orbis_domain::entities::subject::Subject> = self
+            .subject_repo
+            .find_by_org(org_id)
+            .await?
+            .into_iter()
+            .map(|s| (s.id, s))
+            .collect();
+
+        let mut section_subjects = {
             let cs_list = self
                 .section_subject_repo
                 .find_by_section_and_period(section_id, period_id)
@@ -2639,6 +2803,7 @@ impl AssessmentService {
                 cs_list
             }
         };
+        sort_section_subjects_by_catalog(&mut section_subjects, &subjects_by_id);
 
         struct CachedSubjectData {
             subject_id: Uuid,
@@ -2652,7 +2817,10 @@ impl AssessmentService {
 
         let mut cached_subjects = Vec::with_capacity(section_subjects.len());
         for cs in &section_subjects {
-            let subject = self.subject_repo.find_by_id(cs.subject_id).await?;
+            let subject = match subjects_by_id.get(&cs.subject_id) {
+                Some(s) => Some(s.clone()),
+                None => self.subject_repo.find_by_id(cs.subject_id).await?,
+            };
             let (subject_code, subject_name, subject_name_ar, credit_units) = match &subject {
                 Some(s) => (
                     s.code.clone(),
@@ -2695,14 +2863,19 @@ impl AssessmentService {
             });
         }
 
+        let mut student_details: HashMap<Uuid, StudentDetail> = HashMap::new();
         let mut cards = Vec::with_capacity(enrollments.len());
         for en in &enrollments {
             let (student_name, student_number) = if let Some(sr) = &self.student_repo {
                 match sr.find_detail_by_id(en.student_id).await? {
-                    Some(detail) if !detail.student.is_deleted => (
-                        detail.person.full_name(),
-                        Some(detail.student.student_number),
-                    ),
+                    Some(detail) if !detail.student.is_deleted => {
+                        let res = (
+                            detail.person.full_name(),
+                            Some(detail.student.student_number.clone()),
+                        );
+                        student_details.insert(en.student_id, detail);
+                        res
+                    }
                     _ => continue,
                 }
             } else {
@@ -2913,6 +3086,19 @@ impl AssessmentService {
             }
         }
 
+        let student_sort = self.resolve_student_sort(org_id).await;
+        cards.sort_by(|a, b| {
+            compare_student_details(
+                a.student_id,
+                a.student_number.as_deref(),
+                student_details.get(&a.student_id),
+                b.student_id,
+                b.student_number.as_deref(),
+                student_details.get(&b.student_id),
+                &student_sort,
+            )
+        });
+
         Ok(cards)
     }
 
@@ -2959,11 +3145,14 @@ impl AssessmentService {
             vec![]
         };
 
+        let mut student_details: HashMap<Uuid, StudentDetail> = HashMap::new();
         let mut cards = Vec::with_capacity(enrollments.len());
         for en in &enrollments {
             if let Some(sr) = &self.student_repo {
                 match sr.find_detail_by_id(en.student_id).await? {
-                    Some(detail) if !detail.student.is_deleted => {}
+                    Some(detail) if !detail.student.is_deleted => {
+                        student_details.insert(en.student_id, detail);
+                    }
                     _ => continue,
                 }
             }
@@ -3003,6 +3192,19 @@ impl AssessmentService {
                 c.total_students_in_class = total_students;
             }
         }
+
+        let student_sort = self.resolve_student_sort(org_id).await;
+        cards.sort_by(|a, b| {
+            compare_student_details(
+                a.student_id,
+                a.student_number.as_deref(),
+                student_details.get(&a.student_id),
+                b.student_id,
+                b.student_number.as_deref(),
+                student_details.get(&b.student_id),
+                &student_sort,
+            )
+        });
 
         Ok(cards)
     }
@@ -3084,20 +3286,32 @@ impl AssessmentService {
             "Academic Year".to_string()
         };
 
-        // 4. Get section subjects
-        let section_subjects = if resolved_section_id != Uuid::nil() {
+        // 4. Get section subjects in configured system order
+        let subjects_by_id: HashMap<Uuid, orbis_domain::entities::subject::Subject> = self
+            .subject_repo
+            .find_by_org(org_id)
+            .await?
+            .into_iter()
+            .map(|s| (s.id, s))
+            .collect();
+
+        let mut section_subjects = if resolved_section_id != Uuid::nil() {
             self.section_subject_repo
                 .find_by_section(resolved_section_id)
                 .await?
         } else {
             vec![]
         };
+        sort_section_subjects_by_catalog(&mut section_subjects, &subjects_by_id);
 
         // 5. Calculate certificate result per subject
         let mut subject_results = Vec::with_capacity(section_subjects.len());
 
         for cs in &section_subjects {
-            let subject = self.subject_repo.find_by_id(cs.subject_id).await?;
+            let subject = match subjects_by_id.get(&cs.subject_id) {
+                Some(s) => Some(s.clone()),
+                None => self.subject_repo.find_by_id(cs.subject_id).await?,
+            };
             let (subject_code, subject_name, subject_name_ar, credit_units) = match &subject {
                 Some(s) => (
                     s.code.clone(),
@@ -3514,5 +3728,69 @@ mod assessment_service_tests {
     fn resolve_grade_max_score_defaults_to_hundred_without_scheme_component() {
         let resolved = super::resolve_grade_max_score(None, None).unwrap();
         assert_eq!(resolved, Decimal::from(100));
+    }
+
+    #[test]
+    fn sort_section_subjects_follows_catalog_sort_order_instead_of_uuids() {
+        let org_id = Uuid::new_v4();
+        let now = Utc::now();
+        let make_subject = |id: Uuid, name: &str, code: &str, sort_order: Option<i32>| {
+            orbis_domain::entities::subject::Subject {
+                id,
+                org_id,
+                unit_id: None,
+                code: code.into(),
+                name: name.into(),
+                name_ar: None,
+                description: None,
+                subject_type: "subject".into(),
+                is_core: true,
+                is_elective: false,
+                credit_units: None,
+                workload_units: None,
+                theory_hours: None,
+                practical_hours: None,
+                is_lab_required: false,
+                max_students_per_section: None,
+                color: None,
+                icon: None,
+                sort_order,
+                is_active: true,
+                created_at: now,
+                updated_at: now,
+            }
+        };
+
+        let s_third = Uuid::parse_str("00000000-0000-0000-0000-000000000001").unwrap();
+        let s_first = Uuid::parse_str("ffffffff-ffff-ffff-ffff-ffffffffffff").unwrap();
+        let s_second = Uuid::parse_str("80000000-0000-0000-0000-000000000002").unwrap();
+
+        let subjects_by_id = HashMap::from([
+            (s_third, make_subject(s_third, "Science", "SCI", Some(3))),
+            (s_first, make_subject(s_first, "Quran", "QUR", Some(1))),
+            (s_second, make_subject(s_second, "Arabic", "ARB", Some(2))),
+        ]);
+
+        let mut offerings = vec![
+            {
+                let mut item = section_subject(Uuid::new_v4());
+                item.subject_id = s_third;
+                item
+            },
+            {
+                let mut item = section_subject(Uuid::new_v4());
+                item.subject_id = s_first;
+                item
+            },
+            {
+                let mut item = section_subject(Uuid::new_v4());
+                item.subject_id = s_second;
+                item
+            },
+        ];
+
+        super::sort_section_subjects_by_catalog(&mut offerings, &subjects_by_id);
+        let ordered_ids: Vec<Uuid> = offerings.into_iter().map(|o| o.subject_id).collect();
+        assert_eq!(ordered_ids, vec![s_first, s_second, s_third]);
     }
 }

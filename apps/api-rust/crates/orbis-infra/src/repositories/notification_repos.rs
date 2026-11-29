@@ -8,7 +8,7 @@ use orbis_domain::entities::notification_preference::UserNotificationPreference;
 use orbis_domain::errors::DomainError;
 use sea_orm::{
     ActiveModelTrait, ColumnTrait, DatabaseConnection, EntityTrait, PaginatorTrait, QueryFilter,
-    QueryOrder, Set,
+    QueryOrder, QuerySelect, Set,
 };
 use uuid::Uuid;
 
@@ -115,21 +115,13 @@ impl NotificationRepository for NotificationRepoImpl {
 
         let models = query
             .order_by_desc(notification::Column::CreatedAt)
+            .offset(filter.offset as u64)
+            .limit(filter.limit as u64)
             .all(&self.db)
             .await
             .map_err(|e| DomainError::Internal(e.to_string()))?;
 
-        // Apply offset/limit in Rust since SeaORM query builder chaining is
-        // cleanest this way for small result sets. For production scale,
-        // switch to .paginate() with cursor-based pagination.
-        let result: Vec<Notification> = models
-            .into_iter()
-            .skip(filter.offset as usize)
-            .take(filter.limit as usize)
-            .map(map_notification_model)
-            .collect();
-
-        Ok(result)
+        Ok(models.into_iter().map(map_notification_model).collect())
     }
 
     async fn count_unread(&self, org_id: Uuid, user_id: Uuid) -> Result<i64, DomainError> {
@@ -203,6 +195,25 @@ impl NotificationRepository for NotificationRepoImpl {
                 .map_err(|e| DomainError::Internal(e.to_string()))?;
         }
         Ok(())
+    }
+
+    async fn dismiss_all(&self, org_id: Uuid, user_id: Uuid) -> Result<u64, DomainError> {
+        use sea_orm::sea_query::Expr;
+
+        let now = Utc::now();
+        let result = notification::Entity::update_many()
+            .col_expr(notification::Column::IsDismissed, Expr::value(true))
+            .col_expr(notification::Column::DismissedAt, Expr::value(now))
+            .col_expr(notification::Column::IsRead, Expr::value(true))
+            .col_expr(notification::Column::ReadAt, Expr::value(now))
+            .filter(notification::Column::OrgId.eq(org_id))
+            .filter(notification::Column::RecipientUserId.eq(user_id))
+            .filter(notification::Column::IsDismissed.eq(false))
+            .exec(&self.db)
+            .await
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+
+        Ok(result.rows_affected)
     }
 
     async fn delete_expired(&self) -> Result<u64, DomainError> {

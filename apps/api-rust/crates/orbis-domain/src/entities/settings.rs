@@ -6,6 +6,8 @@ use super::academic_policy::{
     AcademicPolicy, PolicyGradeBand, RankingScope, RoundingMode, TiePolicy,
 };
 use super::admission::AdmissionConfiguration;
+use super::session::ClientPlatform;
+use crate::errors::DomainError;
 use rust_decimal::Decimal;
 use std::collections::HashMap;
 
@@ -63,6 +65,8 @@ pub struct OrganizationSettings {
     pub ai: AiSettings,
     #[serde(default)]
     pub autopilot: AutopilotSettings,
+    #[serde(default)]
+    pub security: SecuritySettings,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
@@ -197,6 +201,212 @@ impl StudentSortSettings {
 #[serde(default)]
 pub struct AiSettings {
     pub mobile_chat_enabled: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SessionConcurrencyStrategy {
+    EvictOldest,
+    RejectNew,
+    Unlimited,
+}
+
+impl Default for SessionConcurrencyStrategy {
+    fn default() -> Self {
+        Self::EvictOldest
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(default)]
+pub struct PlatformSessionPolicy {
+    /// Short-lived access JWT lifetime in minutes (silently rotated while active).
+    pub access_token_ttl_minutes: u32,
+    /// Inactivity timeout in minutes; 0 disables idle expiry (bounded by absolute_lifetime_hours).
+    pub idle_timeout_minutes: u32,
+    /// Hard maximum session lifetime in hours from initial login regardless of activity.
+    pub absolute_lifetime_hours: u32,
+    /// Countdown warning window in seconds before idle or absolute expiry.
+    pub warning_before_expiry_seconds: u32,
+    /// Days to remember a trusted MFA device for this platform.
+    pub remember_trusted_device_days: u32,
+    /// Whether users on this platform may keep persistent sessions across restarts.
+    pub allow_stay_signed_in: bool,
+}
+
+impl PlatformSessionPolicy {
+    pub fn web_default() -> Self {
+        Self {
+            access_token_ttl_minutes: 15,
+            idle_timeout_minutes: 30,
+            absolute_lifetime_hours: 12,
+            warning_before_expiry_seconds: 120,
+            remember_trusted_device_days: 14,
+            allow_stay_signed_in: true,
+        }
+    }
+
+    pub fn desktop_default() -> Self {
+        Self {
+            access_token_ttl_minutes: 30,
+            idle_timeout_minutes: 120,
+            absolute_lifetime_hours: 168,
+            warning_before_expiry_seconds: 300,
+            remember_trusted_device_days: 30,
+            allow_stay_signed_in: true,
+        }
+    }
+
+    pub fn mobile_default() -> Self {
+        Self {
+            access_token_ttl_minutes: 15,
+            idle_timeout_minutes: 10080,
+            absolute_lifetime_hours: 720,
+            warning_before_expiry_seconds: 300,
+            remember_trusted_device_days: 30,
+            allow_stay_signed_in: true,
+        }
+    }
+
+    pub fn validate(&self, platform_name: &str) -> Result<(), DomainError> {
+        if !(5..=240).contains(&self.access_token_ttl_minutes) {
+            return Err(DomainError::Validation(format!(
+                "{platform_name} access token TTL must be between 5 and 240 minutes"
+            )));
+        }
+        if self.idle_timeout_minutes > 43_200 {
+            return Err(DomainError::Validation(format!(
+                "{platform_name} idle timeout cannot exceed 30 days (43,200 minutes)"
+            )));
+        }
+        if !(1..=2160).contains(&self.absolute_lifetime_hours) {
+            return Err(DomainError::Validation(format!(
+                "{platform_name} absolute session lifetime must be between 1 and 2160 hours"
+            )));
+        }
+        if self.idle_timeout_minutes > 0
+            && u64::from(self.idle_timeout_minutes) > u64::from(self.absolute_lifetime_hours) * 60
+        {
+            return Err(DomainError::Validation(format!(
+                "{platform_name} idle timeout cannot exceed its absolute session lifetime"
+            )));
+        }
+        if self.warning_before_expiry_seconds > 1800 {
+            return Err(DomainError::Validation(format!(
+                "{platform_name} expiry warning window cannot exceed 1800 seconds"
+            )));
+        }
+        if self.remember_trusted_device_days > 365 {
+            return Err(DomainError::Validation(format!(
+                "{platform_name} trusted device window cannot exceed 365 days"
+            )));
+        }
+        Ok(())
+    }
+}
+
+impl Default for PlatformSessionPolicy {
+    fn default() -> Self {
+        Self::web_default()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(default)]
+pub struct SecuritySettings {
+    /// Failed password attempts before temporary/manual lockout; 0 disables lockout.
+    pub max_failed_login_attempts: u32,
+    /// Lockout duration in minutes; 0 requires manual administrator unlock.
+    pub lockout_duration_minutes: u32,
+    /// Require MFA enrollment/verification for admin roles.
+    pub require_mfa_for_admins: bool,
+    /// Allow email/password sign-in.
+    pub allow_password_login: bool,
+    /// Allow Google OIDC sign-in.
+    pub allow_google_sso: bool,
+    /// Maximum concurrent active sessions per user; 0 = unlimited.
+    pub max_concurrent_sessions_per_user: u32,
+    /// Strategy applied when max_concurrent_sessions_per_user is reached.
+    pub concurrency_strategy: SessionConcurrencyStrategy,
+    /// Grace window in seconds for concurrent refresh token retries (multi-tab / spotty network).
+    pub refresh_rotation_grace_seconds: u32,
+    /// Minimum seconds between DB updates to session.last_active_at.
+    pub idle_activity_touch_interval_seconds: u32,
+    /// Policy for Web Browser sessions.
+    #[serde(default = "PlatformSessionPolicy::web_default")]
+    pub web: PlatformSessionPolicy,
+    /// Policy for Native Desktop (Tauri) sessions.
+    #[serde(default = "PlatformSessionPolicy::desktop_default")]
+    pub desktop: PlatformSessionPolicy,
+    /// Policy for Mobile (iOS / Android) sessions.
+    #[serde(default = "PlatformSessionPolicy::mobile_default")]
+    pub mobile: PlatformSessionPolicy,
+}
+
+impl Default for SecuritySettings {
+    fn default() -> Self {
+        Self {
+            max_failed_login_attempts: 5,
+            lockout_duration_minutes: 15,
+            require_mfa_for_admins: false,
+            allow_password_login: true,
+            allow_google_sso: true,
+            max_concurrent_sessions_per_user: 5,
+            concurrency_strategy: SessionConcurrencyStrategy::EvictOldest,
+            refresh_rotation_grace_seconds: 10,
+            idle_activity_touch_interval_seconds: 60,
+            web: PlatformSessionPolicy::web_default(),
+            desktop: PlatformSessionPolicy::desktop_default(),
+            mobile: PlatformSessionPolicy::mobile_default(),
+        }
+    }
+}
+
+impl SecuritySettings {
+    pub fn policy_for(&self, platform: ClientPlatform) -> &PlatformSessionPolicy {
+        match platform {
+            ClientPlatform::Web => &self.web,
+            ClientPlatform::Desktop => &self.desktop,
+            ClientPlatform::Mobile => &self.mobile,
+        }
+    }
+
+    pub fn validate(&self) -> Result<(), DomainError> {
+        if self.max_failed_login_attempts > 25 {
+            return Err(DomainError::Validation(
+                "Max failed login attempts cannot exceed 25".into(),
+            ));
+        }
+        if self.lockout_duration_minutes > 1440 {
+            return Err(DomainError::Validation(
+                "Lockout duration cannot exceed 1440 minutes (24 hours)".into(),
+            ));
+        }
+        if !self.allow_password_login && !self.allow_google_sso {
+            return Err(DomainError::Validation(
+                "At least one sign-in method (password or Google SSO) must remain enabled".into(),
+            ));
+        }
+        if self.max_concurrent_sessions_per_user > 50 {
+            return Err(DomainError::Validation(
+                "Max concurrent sessions per user cannot exceed 50".into(),
+            ));
+        }
+        if self.refresh_rotation_grace_seconds > 60 {
+            return Err(DomainError::Validation(
+                "Refresh rotation grace window cannot exceed 60 seconds".into(),
+            ));
+        }
+        if !(15..=600).contains(&self.idle_activity_touch_interval_seconds) {
+            return Err(DomainError::Validation(
+                "Activity touch interval must be between 15 and 600 seconds".into(),
+            ));
+        }
+        self.web.validate("Web")?;
+        self.desktop.validate("Desktop")?;
+        self.mobile.validate("Mobile")?;
+        Ok(())
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -527,5 +737,28 @@ mod tests {
             serialized["student_sort"]["then_by"][0]["field"],
             "created_at"
         );
+    }
+
+    #[test]
+    fn security_settings_have_platform_specific_defaults_and_validate() {
+        let settings: OrganizationSettings = serde_json::from_value(serde_json::json!({}))
+            .expect("legacy organization settings should use default security policy");
+        assert_eq!(settings.security.web.idle_timeout_minutes, 30);
+        assert_eq!(settings.security.web.absolute_lifetime_hours, 12);
+        assert_eq!(settings.security.desktop.idle_timeout_minutes, 120);
+        assert_eq!(settings.security.desktop.absolute_lifetime_hours, 168);
+        assert_eq!(settings.security.mobile.idle_timeout_minutes, 10080);
+        assert_eq!(settings.security.mobile.absolute_lifetime_hours, 720);
+        assert!(settings.security.validate().is_ok());
+
+        let mut invalid = settings.security.clone();
+        invalid.allow_password_login = false;
+        invalid.allow_google_sso = false;
+        assert!(invalid.validate().is_err());
+
+        let mut bad_idle = settings.security.clone();
+        bad_idle.web.absolute_lifetime_hours = 1;
+        bad_idle.web.idle_timeout_minutes = 90;
+        assert!(bad_idle.validate().is_err());
     }
 }

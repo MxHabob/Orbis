@@ -48,6 +48,13 @@ pub enum DomainError {
     AuthenticationFailed,
     #[error("Unauthorized: {0}")]
     Unauthorized(String),
+    #[error("{message}")]
+    AuthPolicy {
+        code: String,
+        message: String,
+        status: u16,
+        details: Option<serde_json::Value>,
+    },
     #[error("Forbidden: {0}")]
     Forbidden(String),
     #[error("Internal error: {0}")]

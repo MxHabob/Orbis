@@ -1738,6 +1738,12 @@ pub fn routes() -> Router<AppState> {
         )
 }
 
+#[derive(Deserialize, Default)]
+pub struct SyncDefaultsRequest {
+    #[serde(default)]
+    pub reset: bool,
+}
+
 #[derive(Serialize, ToSchema)]
 pub struct SyncDefaultsResponse {
     pub templates_inserted: u64,
@@ -1749,6 +1755,7 @@ pub struct SyncDefaultsResponse {
 pub async fn sync_default_templates(
     State(state): State<AppState>,
     auth: AuthContext,
+    payload: Option<Json<SyncDefaultsRequest>>,
 ) -> Result<Json<ApiResponse<SyncDefaultsResponse>>, ApiError> {
     let ctx = auth.0;
     if state
@@ -1767,16 +1774,19 @@ pub async fn sync_default_templates(
         ));
     }
 
+    let force_reset = payload.map(|p| p.0.reset).unwrap_or(false);
     let actor_id = ctx.actor.id().unwrap_or_default();
     let now = Utc::now().to_rfc3339();
-    let tpl_summary = orbis_infra::repositories::template_catalog::sync_master_templates_for_org(
-        &state.db,
-        ctx.tenant_id,
-        actor_id,
-        &now,
-    )
-    .await
-    .map_err(|e| ApiError::internal(e.to_string()))?;
+    let tpl_summary =
+        orbis_infra::repositories::template_catalog::sync_master_templates_for_org_with_options(
+            &state.db,
+            ctx.tenant_id,
+            actor_id,
+            &now,
+            force_reset,
+        )
+        .await
+        .map_err(|e| ApiError::internal(e.to_string()))?;
 
     orbis_infra::repositories::report_catalog::provision_master_report_definitions(
         &state.db,
@@ -1785,8 +1795,6 @@ pub async fn sync_default_templates(
     )
     .await
     .map_err(|e| ApiError::internal(e.to_string()))?;
-    let reports_synced =
-        orbis_infra::repositories::report_catalog::get_master_report_catalog().len() as u64;
     let reports_synced =
         orbis_infra::repositories::report_catalog::get_master_report_catalog().len() as u64;
 

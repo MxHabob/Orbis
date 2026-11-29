@@ -61,6 +61,16 @@ function handleUserProvisioned(
 const userActions: ActionItem[] = [
   { id: "edit", label: m.common_action_edit(), icon: "Pencil" },
   {
+    id: "unlock",
+    label: m.settings_user_unlock_action(),
+    icon: "LockOpen",
+  },
+  {
+    id: "revoke_sessions",
+    label: m.settings_user_revoke_all_button(),
+    icon: "LogOut",
+  },
+  {
     id: "reset_password",
     label: m.settings_user_detail_btn_reset_pass(),
     icon: "LockClosed",
@@ -138,7 +148,11 @@ const gridSource = $derived(
     avatar_url: resolvedAvatarUrls[u.id] || undefined,
     full_name: l(u.name_ar, u.full_name) || u.full_name || "—",
     role: u.roles?.[0] || "staff",
-    status: u.is_deleted ? "inactive" : "active",
+    status: u.is_deleted
+      ? "inactive"
+      : u.locked_until && Date.parse(u.locked_until) > Date.now()
+        ? "locked"
+        : u.status || "active",
     created_at_display: u.created_at
       ? formatDate(u.created_at, "datetime")
       : "—",
@@ -261,6 +275,23 @@ async function handleAction(event: GridActionEvent) {
   if (event.actionId === "edit" || event.actionId === "dblclick") {
     tabsStore.markNextNavigationAsNewTab();
     goto(localizeHref(`/${orgId}/settings/users/${user.id}`));
+  } else if (event.actionId === "unlock") {
+    try {
+      await api.unlockUser(user.id);
+      toast.success(m.settings_user_unlock_success());
+      loadUsers();
+    } catch (e) {
+      toast.error((e as any)?.message || m.settings_user_unlock_failed());
+    }
+  } else if (event.actionId === "revoke_sessions") {
+    try {
+      const res = await api.revokeUserSessions(user.id);
+      toast.success(
+        m.settings_user_revoked_sessions_short({ count: res.revoked_count }),
+      );
+    } catch (e) {
+      toast.error((e as any)?.message || m.settings_user_revoke_all_failed());
+    }
   } else if (event.actionId === "reset_password") {
     const confirmed = await confirmStore.prompt({
       title: m.settings_user_detail_btn_reset_pass(),

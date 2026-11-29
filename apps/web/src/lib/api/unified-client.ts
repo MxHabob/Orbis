@@ -14,6 +14,10 @@ import { OrbisError } from "./index";
 import { invokeDesktopCommand } from "./desktop-command-performance";
 import { realtimeSync } from "./realtime-sync";
 import { isDesktopApp } from "./runtime";
+import {
+  invokeSessionRecovery,
+  notifyTokenUpdated,
+} from "./session-recovery";
 import appPackage from "../../../package.json";
 
 import type {
@@ -22,6 +26,10 @@ import type {
   LoginRequest,
   LoginResponse,
   SessionResponse,
+  SessionMetadataDto,
+  RefreshTokenResponse,
+  ActiveSessionDto,
+  RevokeSessionsResponse,
   RegisterUserRequest,
   UpdateUserRequest,
   UserDto,
@@ -60,6 +68,9 @@ import type {
   UpdateSectionRequest,
   AssignSectionSubjectRequest,
   UpdateSectionSubjectRequest,
+  BatchUpdateSectionSubjectsRequest,
+  CopyPeriodSectionSubjectsRequest,
+  CopyPeriodSectionSubjectsResponse,
   EnrollmentDto,
   GuardianDto,
   EnrollStudentRequest,
@@ -388,6 +399,55 @@ const tauriIpcFetch = (async (
   });
 }) as typeof fetch;
 
+function getOrCreateClientDeviceId(): string | null {
+  if (typeof localStorage === "undefined") return null;
+  try {
+    const key = "orbis_device_id";
+    let id = localStorage.getItem(key);
+    if (!id) {
+      id =
+        typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+          ? crypto.randomUUID()
+          : `dev-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+      localStorage.setItem(key, id);
+    }
+    return id;
+  } catch {
+    return null;
+  }
+}
+
+function detectDeviceSummary(): {
+  platform: "desktop" | "web";
+  os?: string;
+  browser?: string;
+  name?: string;
+} {
+  const platform = isDesktopApp ? "desktop" : "web";
+  if (typeof navigator === "undefined") return { platform };
+  const ua = navigator.userAgent || "";
+  let os = "Unknown OS";
+  if (ua.includes("Windows")) os = "Windows";
+  else if (ua.includes("Mac OS")) os = "macOS";
+  else if (ua.includes("Linux")) os = "Linux";
+  else if (ua.includes("Android")) os = "Android";
+  else if (ua.includes("iPhone") || ua.includes("iPad")) os = "iOS";
+
+  let browser = isDesktopApp ? "Orbis Desktop" : "Browser";
+  if (!isDesktopApp) {
+    if (ua.includes("Edg/")) browser = "Edge";
+    else if (ua.includes("Chrome/")) browser = "Chrome";
+    else if (ua.includes("Firefox/")) browser = "Firefox";
+    else if (ua.includes("Safari/")) browser = "Safari";
+  }
+  return {
+    platform,
+    os,
+    browser,
+    name: `${browser} on ${os}`,
+  };
+}
+
 export class UnifiedClient implements OrbisApiClient {
   private readonly mode: "ipc" | "http";
   private baseUrl: string;
@@ -410,14 +470,28 @@ export class UnifiedClient implements OrbisApiClient {
     this.orbisClient = createOrbisClient({
       baseUrl: this.baseUrl,
       fetch: this.mode === "ipc" ? tauriIpcFetch : undefined,
-      headers: (): Record<string, string> => {
-        const h: Record<string, string> = {};
-        if (this.token) {
-          h["Authorization"] = `Bearer ${this.token}`;
-        }
-        return h;
+      headers: (): Record<string, string> => this.buildRequestHeaders(),
+      refreshAccessToken: (context) => invokeSessionRecovery(context),
+      onTokenRefreshed: (token) => {
+        this.setToken(token);
+        notifyTokenUpdated(token);
       },
     });
+  }
+
+  private buildRequestHeaders(): Record<string, string> {
+    const h: Record<string, string> = {};
+    if (this.token) {
+      h["Authorization"] = `Bearer ${this.token}`;
+    }
+    const summary = detectDeviceSummary();
+    h["X-Orbis-Client"] = summary.platform;
+    const deviceId = getOrCreateClientDeviceId();
+    if (deviceId) h["X-Orbis-Device-Id"] = deviceId;
+    if (summary.name) h["X-Orbis-Device-Name"] = summary.name;
+    if (summary.os) h["X-Orbis-Device-Os"] = summary.os;
+    if (summary.browser) h["X-Orbis-Device-Browser"] = summary.browser;
+    return h;
   }
 
   setToken(token: string | null): void {
@@ -449,11 +523,9 @@ export class UnifiedClient implements OrbisApiClient {
     method: "GET" | "POST",
     path: string,
     body?: unknown,
+    isRetry = false,
   ): Promise<T> {
-    const headers: Record<string, string> = {};
-    if (this.token) {
-      headers["Authorization"] = `Bearer ${this.token}`;
-    }
+    const headers: Record<string, string> = this.buildRequestHeaders();
     if (body !== undefined) {
       headers["Content-Type"] = "application/json";
     }
@@ -471,6 +543,29 @@ export class UnifiedClient implements OrbisApiClient {
         parsed = JSON.parse(text);
       } catch {
         parsed = text;
+      }
+    }
+    if (
+      response.status === 401 &&
+      !isRetry &&
+      !path.includes("/api/v1/auth/")
+    ) {
+      const parsedObj =
+        typeof parsed === "object" && parsed !== null
+          ? (parsed as Record<string, unknown>)
+          : {};
+      const nextToken = await invokeSessionRecovery({
+        status: response.status,
+        url: `${this.baseUrl}${path}`,
+        code: typeof parsedObj.code === "string" ? parsedObj.code : undefined,
+        message:
+          typeof parsedObj.message === "string" ? parsedObj.message : undefined,
+        errorBody: parsed,
+      });
+      if (nextToken) {
+        this.setToken(nextToken);
+        notifyTokenUpdated(nextToken);
+        return this.requestJson<T>(method, path, body, true);
       }
     }
     if (!response.ok) {
@@ -497,8 +592,49 @@ export class UnifiedClient implements OrbisApiClient {
     return this.call(sdk.getSession({ client: this.client }));
   }
 
-  async logout(): Promise<void> {
-    this.setToken(null);
+  async refreshSession(refreshToken: string): Promise<RefreshTokenResponse> {
+    const res = await this.call(
+      sdk.refreshSession({
+        client: this.client,
+        body: { refresh_token: refreshToken },
+      }),
+    );
+    if (res?.token) this.setToken(res.token);
+    return res;
+  }
+
+  async heartbeatSession(): Promise<SessionMetadataDto> {
+    return this.call(sdk.heartbeatSession({ client: this.client }));
+  }
+
+  async logout(allSessions = false): Promise<void> {
+    try {
+      if (this.token) {
+        await this.call(
+          sdk.logoutSession({
+            client: this.client,
+            body: { all_sessions: allSessions },
+          }),
+        );
+      }
+    } catch {
+      // Ignore network/401 failures during logout cleanup.
+    } finally {
+      this.setToken(null);
+    }
+  }
+
+  async listSessions(): Promise<ActiveSessionDto[]> {
+    return this.call(sdk.listSessions({ client: this.client })) ?? [];
+  }
+
+  async revokeSession(id: string): Promise<boolean> {
+    await this.call(sdk.revokeSession({ client: this.client, path: { id } }));
+    return true;
+  }
+
+  async revokeOtherSessions(): Promise<RevokeSessionsResponse> {
+    return this.call(sdk.revokeOtherSessions({ client: this.client }));
   }
 
   async mfaEnroll(
@@ -539,6 +675,77 @@ export class UnifiedClient implements OrbisApiClient {
     );
     if (res?.token) this.setToken(res.token);
     return res;
+  }
+
+  async listPublicIdentityProviders(
+    orgId?: string,
+  ): Promise<import("./types").PublicIdentityProviderDto[]> {
+    return (
+      (await this.call(
+        sdk.listPublicIdentityProviders({
+          client: this.client,
+          query: orgId ? { org_id: orgId } : undefined,
+        }),
+      )) ?? []
+    );
+  }
+
+  async listMyIdentities(): Promise<import("./types").UserIdentityDto[]> {
+    return (await this.call(sdk.listMyIdentities({ client: this.client }))) ?? [];
+  }
+
+  async unlinkMyIdentity(provider: string): Promise<void> {
+    await this.call(
+      sdk.unlinkMyIdentity({ client: this.client, path: { provider } }),
+    );
+  }
+
+  async authorizeIdentity(
+    provider: string,
+    req: import("./types").AuthorizeIdentityRequest,
+  ): Promise<import("./types").AuthorizeIdentityResponse> {
+    return this.call(
+      sdk.authorizeIdentityProvider({
+        client: this.client,
+        path: { provider },
+        body: req,
+      }),
+    );
+  }
+
+  async linkIdentity(
+    provider: string,
+    req: import("./types").ExternalIdentityAuthRequest,
+  ): Promise<import("./types").UserIdentityDto> {
+    return this.call(
+      sdk.linkIdentityProvider({
+        client: this.client,
+        path: { provider },
+        body: req,
+      }),
+    );
+  }
+
+  async loginWithIdentity(
+    provider: string,
+    req: import("./types").ExternalIdentityAuthRequest,
+  ): Promise<LoginResponse> {
+    const res = await this.call(
+      sdk.loginIdentityProvider({
+        client: this.client,
+        path: { provider },
+        body: req,
+      }),
+    );
+    if (res?.token) this.setToken(res.token);
+    return res;
+  }
+
+  async callbackIdentity(
+    provider: string,
+    req: import("./types").ExternalIdentityAuthRequest,
+  ): Promise<LoginResponse> {
+    return this.loginWithIdentity(provider, req);
   }
 
   async listDevices(): Promise<import("./types").UserDeviceDto[]> {
@@ -593,6 +800,39 @@ export class UnifiedClient implements OrbisApiClient {
     );
   }
 
+  async unlockUser(userId: string): Promise<UserDto> {
+    return this.call(
+      sdk.unlockUser({ client: this.client, path: { id: userId } }),
+    );
+  }
+
+  async listUserSessions(userId: string): Promise<ActiveSessionDto[]> {
+    return (
+      this.call(
+        sdk.listUserSessions({ client: this.client, path: { id: userId } }),
+      ) ?? []
+    );
+  }
+
+  async revokeUserSession(
+    userId: string,
+    sessionId: string,
+  ): Promise<boolean> {
+    await this.call(
+      sdk.revokeUserSession({
+        client: this.client,
+        path: { id: userId, session_id: sessionId },
+      }),
+    );
+    return true;
+  }
+
+  async revokeUserSessions(userId: string): Promise<RevokeSessionsResponse> {
+    return this.call(
+      sdk.revokeUserSessions({ client: this.client, path: { id: userId } }),
+    );
+  }
+
   async listRoles(): Promise<RoleDto[]> {
     return this.call(sdk.listRoles({ client: this.client })) ?? [];
   }
@@ -625,7 +865,9 @@ export class UnifiedClient implements OrbisApiClient {
   }
 
   async getSettings(): Promise<OrganizationSettingsDto> {
-    return this.call(sdk.getSettings({ client: this.client }));
+    return this.call(
+      sdk.getSettings({ client: this.client }),
+    ) as Promise<OrganizationSettingsDto>;
   }
 
   async updateSettings(
@@ -633,7 +875,7 @@ export class UnifiedClient implements OrbisApiClient {
   ): Promise<OrganizationSettingsDto> {
     return this.call(
       sdk.updateSettings({ client: this.client, body: settings }),
-    );
+    ) as Promise<OrganizationSettingsDto>;
   }
 
   async getDashboard(orgUnitId?: string): Promise<DashboardCountsDto> {
@@ -954,15 +1196,51 @@ export class UnifiedClient implements OrbisApiClient {
     );
   }
 
+  async deleteSectionSubject(id: string): Promise<void> {
+    await this.call(
+      sdk.deleteSectionSubject({
+        client: this.client,
+        path: { id },
+      }),
+    );
+  }
+
+  async batchUpdateSectionSubjects(
+    req: BatchUpdateSectionSubjectsRequest,
+  ): Promise<SectionSubjectDto[]> {
+    return (
+      this.call(
+        sdk.batchUpdateSectionSubjects({
+          client: this.client,
+          body: req,
+        }),
+      ) ?? []
+    );
+  }
+
+  async copyPeriodSectionSubjects(
+    req: CopyPeriodSectionSubjectsRequest,
+  ): Promise<CopyPeriodSectionSubjectsResponse> {
+    return this.call(
+      sdk.copyPeriodSectionSubjects({
+        client: this.client,
+        body: req,
+      }),
+    );
+  }
+
   async listSectionSubjects(
-    classId: string,
-    periodId: string,
+    classId?: string,
+    periodId?: string,
   ): Promise<SectionSubjectDto[]> {
     return (
       this.call(
         sdk.listSectionSubjects2({
           client: this.client,
-          query: { section_id: classId, period_id: periodId },
+          query: {
+            section_id: classId || undefined,
+            period_id: periodId || undefined,
+          },
         }),
       ) ?? []
     );
@@ -1008,29 +1286,41 @@ export class UnifiedClient implements OrbisApiClient {
     const res = await this.call(
       sdk.listStudents({ client: this.client, query }),
     );
-    if (Array.isArray(res)) {
-      const items: StudentDetailDto[] = (res as StudentDto[]).map((student) =>
+    const mapItems = (raw: unknown[]): StudentDetailDto[] =>
+      raw.map((student) =>
         (student as any)?.student && (student as any)?.person
           ? (student as any)
-          : mapStudentDtoToDetail(student),
+          : mapStudentDtoToDetail(student as StudentDto),
       );
+
+    if (Array.isArray(res)) {
+      const items = mapItems(res);
+      const page = Number(filter?.page ?? 1);
+      const pageSize = Number(filter?.page_size ?? (items.length || 50));
       return {
         items,
         total_count: items.length,
-        page: filter?.page ?? 1,
-        page_size: filter?.page_size ?? (items.length || 50),
-        total_pages: 1,
+        page,
+        page_size: pageSize,
+        total_pages: pageSize > 0 && items.length >= pageSize ? page + 1 : page,
       };
     }
-    return (
-      (res as any) ?? {
-        items: [],
-        total_count: 0,
-        page: 1,
-        page_size: 50,
-        total_pages: 0,
-      }
-    );
+
+    if (res && typeof res === "object" && Array.isArray((res as any).items)) {
+      const envelope = res as any;
+      return {
+        ...envelope,
+        items: mapItems(envelope.items),
+      };
+    }
+
+    return {
+      items: [],
+      total_count: 0,
+      page: 1,
+      page_size: 50,
+      total_pages: 0,
+    };
   }
 
   async getStudent(id: string): Promise<StudentDetailDto> {
@@ -2139,7 +2429,7 @@ export class UnifiedClient implements OrbisApiClient {
   async listExamSessions(periodId: string): Promise<ExamSessionDto[]> {
     return (
       this.call(
-        sdk.listSessions({
+        sdk.listSessions2({
           client: this.client,
           query: { period_id: periodId } as any,
         }),
@@ -2808,7 +3098,7 @@ export class UnifiedClient implements OrbisApiClient {
     );
   }
 
-  async syncDefaultTemplates() {
+  async syncDefaultTemplates(options?: { reset?: boolean }) {
     return this.call(
       this.client.post<{
         200: {
@@ -2819,6 +3109,7 @@ export class UnifiedClient implements OrbisApiClient {
         };
       }>({
         url: "/api/v1/templates/sync-defaults",
+        body: { reset: options?.reset ?? false },
       }),
     );
   }
@@ -3892,6 +4183,16 @@ export class UnifiedClient implements OrbisApiClient {
   async dismissNotification(id: string): Promise<void> {
     await this.call(
       sdk.dismissNotification({ client: this.client, path: { id } }),
+    );
+  }
+
+  async dismissAllNotifications(): Promise<{ updated: number }> {
+    return (
+      ((await this.call(
+        this.client.post<{ 200: { updated: number } }>({
+          url: "/api/v1/notifications/dismiss-all",
+        }),
+      )) as any) ?? { updated: 0 }
     );
   }
 

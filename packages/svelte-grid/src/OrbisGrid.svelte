@@ -1,19 +1,66 @@
 <script lang="ts">
-import { setContext, type Snippet } from "svelte";
-import { Badge } from "@orbis/ui/badge";
+import { setContext, untrack, type Snippet } from "svelte";
 import {
-  FilterBuilder,
-  FilterDialogFrame,
   arabicFilterTranslations,
   defaultFilterTranslations,
   type FieldDefinition,
-  type FilterOperatorType,
   type FilterTranslations,
-  type FilterValue,
   type UniversalFilter,
 } from "@orbis/ui/filter-builder";
+import "./orbis-grid.css";
+import { DEFAULT_PAGE_SIZE } from "./data-source";
+import {
+  applyPaste,
+  autoscrollDelta,
+  clampIndex,
+  clearRangeDetailed,
+  coerceValue,
+  colFromOffset,
+  contextMenuItems,
+  countFrozenColumns,
+  defaultAlign,
+  detectEntryAxis,
+  duplicateRows,
+  emptySelection,
+  extendRange,
+  extractMatrix,
+  fillDown,
+  fillRight,
+  formatCell,
+  interpretKey,
+  isRowSelected,
+  normalizeRange,
+  parseClipboard,
+  queryClient,
+  resolveCellStep,
+  resolveRowOverscan,
+  rowFromOffset,
+  scrollForColumn,
+  selectedCount,
+  steppedVisibleWindow,
+  toggleId,
+  toggleSort,
+  toTsv,
+  visibleVariableWindow,
+  type ContextMenuItem,
+  type EditMode,
+  type EntryAxis,
+} from "./engine";
+import {
+  countFilterConditions,
+  isUtilityColumn,
+  toBuilderFilter,
+} from "./engine/cell-display";
+import { headerLayout } from "./engine/headers";
+import GridCellContent, {
+  type EditingState,
+} from "./components/GridCellContent.svelte";
+import GridContextMenu from "./components/GridContextMenu.svelte";
+import GridEmptyState from "./components/GridEmptyState.svelte";
+import GridHeader, { type HeaderPane } from "./components/GridHeader.svelte";
+import GridSkeleton from "./components/GridSkeleton.svelte";
+import GridToolbar from "./components/GridToolbar.svelte";
 import type {
-  ActionItem,
   BulkResult,
   CellEditEvent,
   CellRange,
@@ -33,47 +80,8 @@ import {
   getCellValue,
   isColumnPinnedLeft,
   isColumnSortable,
+  isEditableColumn,
 } from "./types";
-import {
-  applyPaste,
-  clampIndex,
-  clearRange,
-  coerceValue,
-  contextMenuItems,
-  defaultAlign,
-  detectEntryAxis,
-  duplicateRows,
-  emptySelection,
-  extendRange,
-  extractMatrix,
-  fillDown,
-  fillRight,
-  formatCell,
-  interpretEditorKey,
-  interpretKey,
-  isRowSelected,
-  normalizeRange,
-  parseClipboard,
-  queryClient,
-  rangeContains,
-  resolveCellStep,
-  selectedCount,
-  type EditMode,
-  type EntryAxis,
-  toggleId,
-  toggleSort,
-  toTsv,
-  visibleVariableWindow,
-  countFrozenColumns,
-  scrollForColumn,
-  visibleWindow,
-  autoscrollDelta,
-  colFromOffset,
-  rowFromOffset,
-  type ContextMenuItem,
-} from "./engine";
-import { headerLayout } from "./engine/headers";
-import { DEFAULT_PAGE_SIZE } from "./data-source";
 
 interface Props {
   columns: OrbisColumnDef[];
@@ -96,6 +104,7 @@ interface Props {
   autoFit?: boolean;
   clientQuery?: boolean;
   serverQuery?: boolean;
+  headerSort?: boolean;
   showSearch?: boolean;
   showFilterButton?: boolean;
   showAddRow?: boolean;
@@ -142,12 +151,13 @@ let {
   autoFit = true,
   clientQuery = false,
   serverQuery = false,
+  headerSort = false,
   showSearch = true,
   showFilterButton = true,
   showAddRow = false,
   toolbarFilters,
   filterTranslations,
-  uniformColumns = true,
+  uniformColumns = false,
   search = $bindable(""),
   searchPlaceholder,
   filter = $bindable(null),
@@ -168,12 +178,16 @@ let {
 }: Props = $props();
 
 let pinOverrides = $state<Record<string, boolean>>({});
+let hiddenOverrides = $state<Record<string, boolean>>({});
+let refreshVersion = $state(0);
+
 const visibleCols = $derived.by(() => {
+  void refreshVersion;
   const pinned: OrbisColumnDef[] = [];
   const scrolling: OrbisColumnDef[] = [];
   for (const column of columns) {
-    if (column.hidden) continue;
     const id = columnId(column);
+    if (hiddenOverrides[id] ?? column.hidden) continue;
     const requested =
       pinOverrides[id] ??
       (isColumnPinnedLeft(column) || (id === "__selected" && !column.pin));
@@ -185,22 +199,21 @@ const visibleCols = $derived.by(() => {
   }
   return [...pinned, ...scrolling];
 });
+
 let root: HTMLDivElement | null = $state(null);
+let headEl: HTMLDivElement | null = $state(null);
 let bodyEl: HTMLDivElement | null = $state(null);
+let sentinelEl: HTMLDivElement | null = $state(null);
 let scrollTop = $state(0);
+let virtualScrollTop = $state(0);
 let scrollLeft = $state(0);
+let measureRafId: number | null = null;
+let mountLoadRafId: number | null = null;
 let viewportH = $state(400);
 let viewportW = $state(800);
 let sorts = $state<SortSpec[]>([]);
 let selection = $state<SelectionSnapshot>(emptySelection());
-let editing = $state<{
-  row: number;
-  col: number;
-  draft: string;
-  mode: EditMode;
-  error?: string;
-} | null>(null);
-let editorEl: HTMLInputElement | HTMLSelectElement | null = $state(null);
+let editing = $state<EditingState | null>(null);
 let tabAnchorCol: number | null = null;
 let lastEditCell: { row: number; col: number } | null = null;
 let entryAxis: EntryAxis | null = null;
@@ -219,9 +232,15 @@ let menu = $state<{
 } | null>(null);
 let pasteBanner = $state<BulkResult | null>(null);
 let columnWidths = $state<Record<string, number>>({});
-let resizing = $state<{ id: string; startX: number; startW: number } | null>(
-  null,
-);
+let resizing = $state<{
+  id: string;
+  startX: number;
+  startW: number;
+  minW: number;
+  maxW: number;
+  pointerId: number;
+  handle: HTMLElement | null;
+} | null>(null);
 let origin = $state<{ row: number; col: number } | null>(null);
 let dragging = $state(false);
 let skipBlur = $state(false);
@@ -235,13 +254,17 @@ setContext("orbis-grid-onaction", (event: GridActionEvent) => {
 });
 
 const usesServerQuery = $derived(serverQuery || Boolean(onquerychange));
+const effectiveSorts = $derived(headerSort ? sorts : []);
 const shouldRunClientQuery = $derived(
   clientQuery ||
     (!usesServerQuery &&
-      (Boolean(search) || Boolean(filter) || sorts.length > 0)),
+      (Boolean(search) || Boolean(filter) || effectiveSorts.length > 0)),
 );
 
-const safeSource = $derived(Array.isArray(source) ? source : []);
+const safeSource = $derived.by(() => {
+  void refreshVersion;
+  return Array.isArray(source) ? source : [];
+});
 
 const filterableCols = $derived(
   visibleCols.filter(
@@ -251,6 +274,7 @@ const filterableCols = $derived(
       col.type !== "action",
   ),
 );
+
 const filterFields = $derived<FieldDefinition[]>(
   filterableCols.map((col) => ({
     id: columnId(col),
@@ -275,20 +299,24 @@ const filterFields = $derived<FieldDefinition[]>(
     })),
   })),
 );
+
 const activeFilterTranslations = $derived(
   filterTranslations ??
     (rtl ? arabicFilterTranslations : defaultFilterTranslations),
 );
 const filterCount = $derived(countFilterConditions(filter));
+
 const displayRows = $derived(
   shouldRunClientQuery
     ? queryClient(safeSource, visibleCols, {
         filter,
         search: usesServerQuery ? undefined : search,
-        sorts: usesServerQuery && !clientQuery ? [] : sorts,
+        sorts: usesServerQuery && !clientQuery ? [] : effectiveSorts,
       })
     : safeSource,
 );
+
+const DEFAULT_DATA_COLUMN_WIDTH = 144;
 
 const autoSizeWidths = $derived.by<Record<string, number>>(() => {
   if (!autoSize || displayRows.length === 0) return {};
@@ -315,66 +343,6 @@ const autoSizeWidths = $derived.by<Record<string, number>>(() => {
   }
   return widths;
 });
-
-function countFilterConditions(value: GridFilter | null | undefined): number {
-  if (!value) return 0;
-  return (
-    (value.conditions?.length ?? 0) +
-    (value.groups ?? []).reduce(
-      (count, group) => count + countFilterConditions(group),
-      0,
-    )
-  );
-}
-
-function resetQueryView() {
-  scrollTop = 0;
-  if (bodyEl) bodyEl.scrollTop = 0;
-}
-
-function notifyQueryChange() {
-  resetQueryView();
-  if (!usesServerQuery || !onquerychange) return;
-  const query: DataQuery = {
-    page: 1,
-    pageSize: DEFAULT_PAGE_SIZE,
-    filter: filter ?? undefined,
-    search: search || undefined,
-    sorts,
-  };
-  const queryKey = JSON.stringify(query);
-  if (serverQueryTimer) clearTimeout(serverQueryTimer);
-  if (queryKey === lastServerQueryKey) return;
-  serverQueryTimer = setTimeout(() => {
-    lastServerQueryKey = queryKey;
-    serverQueryTimer = null;
-    onquerychange?.(query);
-  }, 120);
-}
-
-function handleSearchInput(event: Event) {
-  search = (event.currentTarget as HTMLInputElement).value;
-  notifyQueryChange();
-}
-
-function clearSearch() {
-  search = "";
-  notifyQueryChange();
-}
-
-const DEFAULT_DATA_COLUMN_WIDTH = 144;
-
-function isUtilityColumn(col: OrbisColumnDef): boolean {
-  const id = columnId(col);
-  return (
-    id === "__idx" ||
-    id === "__rowIndex" ||
-    id === "__selected" ||
-    col.type === "action" ||
-    id === "actions" ||
-    col.prop === "actions"
-  );
-}
 
 const computedWidthMap = $derived.by<Record<string, number>>(() => {
   const map: Record<string, number> = {};
@@ -437,12 +405,10 @@ const computedWidthMap = $derived.by<Record<string, number>>(() => {
 
     return {
       id,
-      col,
       baseW: finalBaseW,
       minW,
       maxW,
       flex,
-      hasManualResize,
     };
   });
 
@@ -453,8 +419,7 @@ const computedWidthMap = $derived.by<Record<string, number>>(() => {
 
   if (extraW > 0 && totalFlex > 0) {
     let allocatedExtra = 0;
-    for (let i = 0; i < colDetails.length; i++) {
-      const item = colDetails[i]!;
+    for (const item of colDetails) {
       if (item.flex > 0) {
         const share = Math.floor((extraW * item.flex) / totalFlex);
         const targetW = Math.min(
@@ -516,13 +481,64 @@ const header = $derived(headerLayout(visibleCols, frozenCount));
 const headerRowCount = $derived(header.rowCount);
 const totalHeaderHeight = $derived(headerRowSize * headerRowCount);
 const totalHeight = $derived(displayRows.length * rowSize);
+
+$effect(() => {
+  const maxTop = Math.max(0, totalHeight - Math.max(0, viewportH));
+  if (scrollTop > maxTop + 1) {
+    scrollTop = maxTop;
+    virtualScrollTop = maxTop;
+    if (bodyEl) bodyEl.scrollTop = maxTop;
+  }
+});
+
+$effect(() => {
+  if (
+    !bodyEl ||
+    !hasMore ||
+    !onloadmore ||
+    loading ||
+    isLoadingMore ||
+    loadMoreError
+  ) {
+    return;
+  }
+  const remaining = totalHeight - scrollTop - viewportH;
+  if (remaining <= rowSize * 8) {
+    untrack(() => requestMoreIfNeeded());
+  }
+});
+
+$effect(() => {
+  if (!bodyEl || !sentinelEl || !hasMore || !onloadmore) return;
+  const observer = new IntersectionObserver(
+    (entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) {
+        requestMoreIfNeeded();
+      }
+    },
+    {
+      root: bodyEl,
+      rootMargin: `0px 0px ${Math.max(240, rowSize * 8)}px 0px`,
+      threshold: 0,
+    },
+  );
+  observer.observe(sentinelEl);
+  return () => observer.disconnect();
+});
+
+const viewportBodyHeight = $derived(Math.max(0, viewportH));
+const rowOverscan = $derived(
+  Math.max(12, resolveRowOverscan(viewportBodyHeight, rowSize)),
+);
+const rowStep = $derived(Math.max(4, Math.floor(rowOverscan / 2)));
 const rowWindow = $derived(
-  visibleWindow(
-    scrollTop,
-    Math.max(0, viewportH - totalHeaderHeight),
+  steppedVisibleWindow(
+    virtualScrollTop,
+    viewportBodyHeight,
     rowSize,
     displayRows.length,
-    10,
+    rowOverscan,
+    rowStep,
   ),
 );
 
@@ -564,9 +580,58 @@ const normalizedRange = $derived(
   selection.range ? normalizeRange(selection.range) : null,
 );
 
+const headerTracks = $derived(columnSizes.map((width) => `${width}px`));
+const headerGridTemplateColumns = $derived(headerTracks.join(" "));
+const headerPanes = $derived.by<HeaderPane[]>(() => {
+  const multi = headerRowCount > 1;
+  const start = multi ? frozenCount : firstScrollingColumn;
+  const end = multi ? visibleCols.length : lastScrollingColumn;
+  const panes = [
+    { start: 0, end: frozenCount, pinned: true, offset: 0 },
+    { start, end, pinned: false, offset: multi ? 0 : scrollingColumnOffset },
+  ];
+  return panes
+    .filter((pane) => pane.end > pane.start)
+    .map((pane) => ({
+      ...pane,
+      tracks: headerTracks.slice(pane.start, pane.end).join(" "),
+      cells: header.cells.filter(
+        (cell) => cell.colStart >= pane.start && cell.colStart < pane.end,
+      ),
+    }));
+});
+
 function rowKey(row: GridRow, index: number): string {
   const id = row[rowIdKey];
   return id == null ? `__i${index}` : String(id);
+}
+
+function resetQueryView() {
+  if (bodyEl) bodyEl.scrollTop = 0;
+  scrollTop = 0;
+  virtualScrollTop = 0;
+  requestMoreIfNeeded();
+}
+
+function notifyQueryChange() {
+  loadMoreError = null;
+  resetQueryView();
+  if (!usesServerQuery || !onquerychange) return;
+  const query: DataQuery = {
+    page: 1,
+    pageSize: DEFAULT_PAGE_SIZE,
+    filter: filter ?? undefined,
+    search: search || undefined,
+    sorts: effectiveSorts,
+  };
+  const queryKey = JSON.stringify(query);
+  if (serverQueryTimer) clearTimeout(serverQueryTimer);
+  if (queryKey === lastServerQueryKey) return;
+  serverQueryTimer = setTimeout(() => {
+    lastServerQueryKey = queryKey;
+    serverQueryTimer = null;
+    onquerychange?.(query);
+  }, 120);
 }
 
 function setFilter(next: GridFilter | null) {
@@ -575,40 +640,14 @@ function setFilter(next: GridFilter | null) {
   notifyQueryChange();
 }
 
-function normalizeFilterValue(value: unknown): FilterValue {
-  if (
-    value == null ||
-    typeof value === "string" ||
-    typeof value === "number" ||
-    typeof value === "boolean"
-  ) {
-    return value;
-  }
-  if (Array.isArray(value)) {
-    return value.map((item) =>
-      typeof item === "string" ||
-      typeof item === "number" ||
-      typeof item === "boolean"
-        ? item
-        : String(item),
-    );
-  }
-  if (value instanceof Date) return value.toISOString();
-  return String(value);
+function handleSearchInput(event: Event) {
+  search = (event.currentTarget as HTMLInputElement).value;
+  notifyQueryChange();
 }
 
-function toBuilderFilter(value: GridFilter | null): UniversalFilter {
-  if (!value) return { logic: "AND", conditions: [], groups: [] };
-  return {
-    logic: value.logic === "OR" ? "OR" : "AND",
-    search: value.search,
-    conditions: (value.conditions ?? []).map((condition) => ({
-      field: condition.field,
-      operator: condition.operator as FilterOperatorType,
-      value: normalizeFilterValue(condition.value),
-    })),
-    groups: (value.groups ?? []).map((group) => toBuilderFilter(group)),
-  };
+function clearSearch() {
+  search = "";
+  notifyQueryChange();
 }
 
 function openFilterBuilder() {
@@ -663,17 +702,6 @@ function appendEmptyRow(): GridRow {
   const newRow = createEmptyGridRow();
   updateRows([...safeSource, newRow], "insert", [newRow]);
   return newRow;
-}
-
-function isEditableColumn(col: OrbisColumnDef): boolean {
-  const id = columnId(col);
-  return (
-    !col.readonly &&
-    !id.startsWith("__") &&
-    col.type !== "action" &&
-    col.type !== "computed" &&
-    col.type !== "formula"
-  );
 }
 
 function firstEditableColumnIndex(): number {
@@ -753,14 +781,32 @@ function isGridRowSelected(row: GridRow, index: number) {
 const hasSelectionColumn = $derived(
   visibleCols.some((column) => columnId(column) === "__selected"),
 );
+
 const headerSelection = $derived.by(() => {
-  if (!hasSelectionColumn || !displayRows.length)
+  if (!hasSelectionColumn || !displayRows.length) {
     return { all: false, mixed: false };
+  }
+  if (selectedRowIds !== undefined && selectedRowIds.size === 0) {
+    return { all: false, mixed: false };
+  }
+  if (
+    selectedRowIds === undefined &&
+    !Object.hasOwn(displayRows[0]!, "__selected")
+  ) {
+    if (selection.mode === "explicit" && selection.ids.size === 0) {
+      return { all: false, mixed: false };
+    }
+    if (selection.mode === "allMatching" && selection.ids.size === 0) {
+      return { all: true, mixed: false };
+    }
+  }
   const first = isGridRowSelected(displayRows[0]!, 0);
-  const mixed = displayRows.some(
-    (row, index) => isGridRowSelected(row, index) !== first,
-  );
-  return { all: first && !mixed, mixed };
+  for (let i = 1; i < displayRows.length; i++) {
+    if (isGridRowSelected(displayRows[i]!, i) !== first) {
+      return { all: false, mixed: true };
+    }
+  }
+  return { all: first, mixed: false };
 });
 
 function selectDisplayedRows(
@@ -808,16 +854,52 @@ function toggleRowSelection(
 }
 
 function measure() {
+  if (measureRafId !== null) {
+    cancelAnimationFrame(measureRafId);
+    measureRafId = null;
+  }
   const target = bodyEl || root;
   if (!target) return;
-  if (target.clientHeight > 0) viewportH = target.clientHeight;
-  if (target.clientWidth > 0) viewportW = target.clientWidth;
+  if (target.clientHeight > 0 && target.clientHeight !== viewportH) {
+    viewportH = target.clientHeight;
+  }
+  if (target.clientWidth > 0 && target.clientWidth !== viewportW) {
+    viewportW = target.clientWidth;
+  }
 }
 
-function onScroll() {
+function scheduleMeasure() {
+  if (measureRafId !== null) return;
+  measureRafId = requestAnimationFrame(measure);
+}
+
+/**
+ * Sync horizontal header scroll directly in DOM and coalesce vertical virtualization
+ * updates to stepped row boundaries so native compositor scrolling stays flicker-free.
+ */
+function syncScrollNow() {
   if (!bodyEl) return;
-  scrollTop = bodyEl.scrollTop;
-  scrollLeft = bodyEl.scrollLeft;
+  const nextTop = bodyEl.scrollTop;
+  const nextLeft = bodyEl.scrollLeft;
+
+  if (headEl && headEl.scrollLeft !== nextLeft) {
+    headEl.scrollLeft = nextLeft;
+  }
+
+  if (visibleCols.length >= 24 && nextLeft !== scrollLeft) {
+    scrollLeft = nextLeft;
+  }
+
+  const stepPx = Math.max(1, rowStep * rowSize);
+  const currentBucket = Math.floor(virtualScrollTop / stepPx);
+  const nextBucket = Math.floor(nextTop / stepPx);
+  if (currentBucket !== nextBucket || nextTop === 0) {
+    virtualScrollTop = nextTop;
+    scrollTop = nextTop;
+  } else if (totalHeight - nextTop - bodyEl.clientHeight <= rowSize * 8) {
+    scrollTop = nextTop;
+  }
+
   requestMoreIfNeeded();
 }
 
@@ -849,14 +931,20 @@ function requestMoreIfNeeded(force = false) {
     })
     .finally(() => {
       isLoadingMore = false;
-      if (!loadMoreError && safeSource.length > previousCount)
+      if (!loadMoreError && safeSource.length > previousCount) {
         requestAnimationFrame(() => requestMoreIfNeeded());
+      }
     });
 }
 
 function setActive(row: number, col: number, extend = false, reveal = true) {
   tabAnchorCol = null;
-  const r = clampIndex(row, Math.max(0, displayRows.length - 1));
+  if (displayRows.length === 0 || visibleCols.length === 0) {
+    selection = emptySelection();
+    onselection?.(selection);
+    return;
+  }
+  const r = clampIndex(row, displayRows.length - 1);
   const c = clampIndex(col, Math.max(0, visibleCols.length - 1));
   if (extend && origin) {
     selection = {
@@ -883,13 +971,15 @@ function scrollActiveCellIntoView(row: number, col: number) {
 
   const top = row * rowSize;
   const visibleTop = bodyEl.scrollTop;
-  const visibleBottom = visibleTop + bodyEl.clientHeight - totalHeaderHeight;
+  const visibleBottom = visibleTop + bodyEl.clientHeight;
   if (top < visibleTop) {
     bodyEl.scrollTop = top;
   } else if (top + rowSize > visibleBottom) {
-    bodyEl.scrollTop = top + rowSize - bodyEl.clientHeight + totalHeaderHeight;
+    bodyEl.scrollTop = top + rowSize - bodyEl.clientHeight;
   }
+  virtualScrollTop = bodyEl.scrollTop;
   scrollTop = bodyEl.scrollTop;
+  syncScrollNow();
 
   revealColumn(col);
 }
@@ -906,7 +996,7 @@ function revealColumn(col: number) {
   });
   if (next !== bodyEl.scrollLeft) {
     bodyEl.scrollLeft = next;
-    scrollLeft = bodyEl.scrollLeft;
+    syncScrollNow();
   }
 }
 
@@ -928,7 +1018,13 @@ function commitOverlay(
   }
   const sourceIndex = source.indexOf(row);
   if (sourceIndex < 0) return false;
-  const updatedRow = { ...row, [id]: validation.value };
+  const updatedRow: GridRow = { ...row, [id]: validation.value };
+  if (updatedRow.__errors instanceof Map && updatedRow.__errors.has(id)) {
+    const nextErrors = new Map(updatedRow.__errors);
+    nextErrors.delete(id);
+    if (nextErrors.size > 0) updatedRow.__errors = nextErrors;
+    else delete updatedRow.__errors;
+  }
   const evt: CellEditEvent = {
     row: updatedRow,
     rowIndex,
@@ -1027,10 +1123,6 @@ function isGridControl(target: EventTarget | null): boolean {
   );
 }
 
-function focusEditor(node: HTMLElement) {
-  node.focus({ preventScroll: true });
-}
-
 function startEdit(row: number, col: number, seed?: string, mode?: EditMode) {
   const column = visibleCols[col];
   if (
@@ -1090,6 +1182,27 @@ function cancelEdit() {
   root?.focus({ preventScroll: true });
 }
 
+function handleEditorBlur() {
+  if (skipBlur) {
+    skipBlur = false;
+    return;
+  }
+  commitEdit();
+}
+
+function updateEditorDraft(draft: string) {
+  if (!editing) return;
+  editing = { ...editing, draft };
+}
+
+function toggleEditorMode() {
+  if (!editing) return;
+  editing = {
+    ...editing,
+    mode: editing.mode === "entry" ? "edit" : "entry",
+  };
+}
+
 function currentRange(): CellRange {
   return (
     selection.range ?? {
@@ -1108,17 +1221,50 @@ function copySelection() {
   void navigator.clipboard?.writeText(text);
 }
 
+function syncChangedDisplayRows(
+  updatedDisplayRows: GridRow[],
+  action: GridRowsChangeEvent["action"],
+  changedDisplayRows: GridRow[],
+) {
+  if (changedDisplayRows.length === 0) return;
+  const rows = safeSource.slice();
+  const sourceIndexes = new Map(
+    safeSource.map((row, index) => [row, index] as const),
+  );
+  const existingCount = Math.min(displayRows.length, updatedDisplayRows.length);
+  for (let index = 0; index < existingCount; index++) {
+    const sourceIndex = sourceIndexes.get(displayRows[index]!);
+    if (
+      sourceIndex !== undefined &&
+      updatedDisplayRows[index] !== displayRows[index]
+    ) {
+      rows[sourceIndex] = updatedDisplayRows[index]!;
+    }
+  }
+  updateRows(rows, action, changedDisplayRows);
+}
+
+function clearSelectedCells(action: "delete" | "cut" = "delete") {
+  if (readonly || displayRows.length === 0) return;
+  const selected = normalizeRange(currentRange());
+  const cleared = clearRangeDetailed(
+    displayRows,
+    visibleCols,
+    selected,
+    onbeforeedit
+      ? (evt) => onbeforeedit({ ...evt, action }) !== false
+      : undefined,
+  );
+  if (cleared.changedRows.length === 0) return;
+  syncChangedDisplayRows(cleared.rows, action, cleared.changedRows);
+  for (const evt of cleared.edits) {
+    oncelledit?.({ ...evt, action });
+  }
+}
+
 function cutSelection() {
   copySelection();
-  if (readonly) return;
-  const selected = normalizeRange(currentRange());
-  const rows = clearRange(displayRows, visibleCols, selected);
-  updateDisplayedRows(
-    rows,
-    "cut",
-    selected.startRow,
-    Math.min(selected.endRow + 1, rows.length),
-  );
+  clearSelectedCells("cut");
 }
 
 function pasteText(text: string) {
@@ -1170,7 +1316,7 @@ function hitFromEvent(e: PointerEvent): { row: number; col: number } | null {
   const relX =
     inlineX < frozenWidth ? inlineX : inlineX + Math.abs(bodyEl.scrollLeft);
   return {
-    row: rowFromOffset(relY, totalHeaderHeight, rowSize, displayRows.length),
+    row: rowFromOffset(relY, 0, rowSize, displayRows.length),
     col: colFromOffset(relX, columnSizes),
   };
 }
@@ -1180,7 +1326,7 @@ function maybeAutoScroll(e: PointerEvent) {
   const rect = bodyEl.getBoundingClientRect();
   const dy = autoscrollDelta(
     e.clientY,
-    rect.top + totalHeaderHeight,
+    rect.top,
     rect.bottom,
   );
   const dx = autoscrollDelta(e.clientX, rect.left, rect.right);
@@ -1233,12 +1379,8 @@ function handleRootKeydown(event: KeyboardEvent) {
   if (event.defaultPrevented || isGridControl(event.target)) return;
   if (
     event.target instanceof Element &&
-    event.target.closest(".orbis-grid-head")
-  )
-    return;
-  if (
-    event.target instanceof Element &&
-    event.target.closest(".orbis-toolbar")
+    (event.target.closest(".orbis-grid-head") ||
+      event.target.closest(".orbis-toolbar"))
   ) {
     return;
   }
@@ -1264,7 +1406,7 @@ function handleKeydown(e: KeyboardEvent) {
   if (cmd.preventDefault) e.preventDefault();
   const page = Math.max(
     1,
-    Math.floor((viewportH - totalHeaderHeight) / rowSize) - 1,
+    Math.floor(viewportH / rowSize) - 1,
   );
 
   switch (cmd.action) {
@@ -1301,16 +1443,7 @@ function handleKeydown(e: KeyboardEvent) {
       menu = null;
       break;
     case "delete":
-      if (!readonly) {
-        const selected = normalizeRange(currentRange());
-        const rows = clearRange(displayRows, visibleCols, selected);
-        updateDisplayedRows(
-          rows,
-          "delete",
-          selected.startRow,
-          Math.min(selected.endRow + 1, rows.length),
-        );
-      }
+      clearSelectedCells("delete");
       break;
     case "copy":
       copySelection();
@@ -1374,7 +1507,7 @@ function onHeaderClick(col: OrbisColumnDef, e: MouseEvent) {
 }
 
 function sortColumn(col: OrbisColumnDef, shiftKey = false) {
-  if (!isColumnSortable(col)) return;
+  if (!headerSort || !isColumnSortable(col)) return;
   sorts = toggleSort(sorts, columnId(col), shiftKey);
   notifyQueryChange();
 }
@@ -1395,7 +1528,7 @@ function onContext(row: number, col: number, e: MouseEvent) {
   }).filter(
     (item) =>
       (!fixedRows || (item.id !== "duplicate" && item.id !== "delete-row")) &&
-      (isColumnSortable(visibleCols[col] ?? {}) ||
+      ((headerSort && isColumnSortable(visibleCols[col] ?? {})) ||
         (item.id !== "sort-asc" && item.id !== "sort-desc")),
   );
   menu = {
@@ -1440,16 +1573,7 @@ function runMenu(id: string, event: MouseEvent) {
       startEdit(active.row, active.col);
       break;
     case "delete":
-      if (!readonly) {
-        const selected = normalizeRange(currentRange());
-        const rows = clearRange(displayRows, visibleCols, selected);
-        updateDisplayedRows(
-          rows,
-          "delete",
-          selected.startRow,
-          Math.min(selected.endRow + 1, rows.length),
-        );
-      }
+      clearSelectedCells("delete");
       break;
     case "delete-row":
       deleteSelectedRows();
@@ -1489,7 +1613,7 @@ function runMenu(id: string, event: MouseEvent) {
       }
       break;
     case "hide-column":
-      if (col) col.hidden = true;
+      if (col) hiddenOverrides[columnId(col)] = true;
       break;
     case "pin-column":
       if (col) {
@@ -1511,15 +1635,25 @@ function runMenu(id: string, event: MouseEvent) {
 function onResizeStart(col: OrbisColumnDef, e: PointerEvent) {
   e.preventDefault();
   e.stopPropagation();
-  resizing = { id: columnId(col), startX: e.clientX, startW: widthOf(col) };
+  const handle =
+    e.currentTarget instanceof HTMLElement ? e.currentTarget : null;
+  handle?.setPointerCapture?.(e.pointerId);
+  resizing = {
+    id: columnId(col),
+    startX: e.clientX,
+    startW: widthOf(col),
+    minW: col.minWidth ?? 48,
+    maxW: col.maxWidth ?? Infinity,
+    pointerId: e.pointerId,
+    handle,
+  };
 }
 
 function onResizeDblClick(col: OrbisColumnDef, e: MouseEvent) {
   e.preventDefault();
   e.stopPropagation();
   const id = columnId(col);
-  const headerStr = columnHeader(col);
-  let maxChars = headerStr.length;
+  let maxChars = columnHeader(col).length;
   const sample = displayRows.slice(0, 100);
   for (const row of sample) {
     const val = getCellValue(row, col);
@@ -1545,7 +1679,10 @@ function onPointerMove(e: PointerEvent) {
       : e.clientX - resizing.startX;
     columnWidths = {
       ...columnWidths,
-      [resizing.id]: Math.max(48, resizing.startW + delta),
+      [resizing.id]: Math.min(
+        resizing.maxW,
+        Math.max(resizing.minW, resizing.startW + delta),
+      ),
     };
     return;
   }
@@ -1561,25 +1698,15 @@ function onPointerMove(e: PointerEvent) {
 }
 
 function onPointerUp() {
+  if (resizing?.handle) {
+    try {
+      resizing.handle.releasePointerCapture?.(resizing.pointerId);
+    } catch {
+      // Handle may already be unmounted or capture released.
+    }
+  }
   resizing = null;
   dragging = false;
-}
-
-function editorInputType(col: OrbisColumnDef): string {
-  switch (col.type) {
-    case "integer":
-    case "number":
-    case "decimal":
-    case "currency":
-    case "percentage":
-      return "number";
-    case "date":
-      return "date";
-    case "datetime":
-      return "datetime-local";
-    default:
-      return "text";
-  }
 }
 
 function cellClass(
@@ -1615,172 +1742,6 @@ function cellClass(
   return parts.join(" ");
 }
 
-function getBadgeVariant(
-  val: unknown,
-): "lime" | "destructive" | "secondary" | "outline" {
-  const s = String(val ?? "")
-    .toLowerCase()
-    .trim();
-  if (
-    [
-      "active",
-      "present",
-      "paid",
-      "approved",
-      "open",
-      "success",
-      "ناجح",
-      "حاضر",
-      "نشط",
-      "مدفوع",
-      "passing",
-      "true",
-      "1",
-    ].includes(s)
-  )
-    return "lime";
-  if (
-    [
-      "inactive",
-      "absent",
-      "overdue",
-      "failed",
-      "closed",
-      "locked",
-      "withdrawn",
-      "error",
-      "راسب",
-      "غائب",
-      "غير نشط",
-      "معلق",
-      "false",
-      "0",
-    ].includes(s)
-  )
-    return "destructive";
-  if (
-    [
-      "pending",
-      "late",
-      "partial",
-      "warning",
-      "متأخر",
-      "جزئي",
-      "قيد الانتظار",
-    ].includes(s)
-  )
-    return "secondary";
-  return "outline";
-}
-
-function getInitials(name: string): string {
-  if (!name) return "";
-  const parts = name.trim().split(/\s+/);
-  if (parts.length === 1) return parts[0]!.slice(0, 2).toUpperCase();
-  const first = parts[0]?.slice(0, 1) || "";
-  const last = parts[parts.length - 1]?.slice(0, 1) || "";
-  return (first + last).toUpperCase();
-}
-
-function getAvatarSrc(row: GridRow): string {
-  return String(
-    row.avatar_url || row.avatar || row.photo_url || row.image || "",
-  );
-}
-
-function isIndexColumn(col: OrbisColumnDef): boolean {
-  const id = columnId(col);
-  return id === "__idx" || id === "__rowIndex";
-}
-
-function isCheckboxColumn(col: OrbisColumnDef): boolean {
-  const id = columnId(col);
-  return (
-    id === "__selected" || col.type === "boolean" || col.editor === "checkbox"
-  );
-}
-
-function isBadgeColumn(col: OrbisColumnDef, row?: GridRow): boolean {
-  const id = columnId(col);
-  if (col.type === "badge" || col.type === "status") return true;
-  if (
-    id === "status" ||
-    id === "payment_status" ||
-    id === "attendance" ||
-    id === "state" ||
-    id === "role" ||
-    id === "grade_letter"
-  )
-    return true;
-  if (row) {
-    const val = getCellValue(row, col);
-    if (
-      typeof val === "string" &&
-      [
-        "active",
-        "inactive",
-        "present",
-        "absent",
-        "late",
-        "excused",
-        "paid",
-        "pending",
-        "overdue",
-        "partial",
-        "draft",
-        "posted",
-        "unposted",
-        "approved",
-        "rejected",
-        "success",
-        "failed",
-        "warning",
-        "open",
-        "closed",
-        "ناجح",
-        "راسب",
-        "حاضر",
-        "غائب",
-        "متأخر",
-        "معذور",
-        "نشط",
-        "غير نشط",
-        "مدفوع",
-        "معلق",
-        "جزئي",
-        "مسودة",
-        "مرحل",
-        "ملغى",
-        "مقبول",
-        "مرفوض",
-      ].includes(val.toLowerCase().trim())
-    ) {
-      return true;
-    }
-  }
-  return false;
-}
-
-function isAvatarColumn(col: OrbisColumnDef): boolean {
-  const id = columnId(col);
-  if (col.type === "avatar") return true;
-  return (
-    id === "student_name" ||
-    id === "full_name" ||
-    id === "user" ||
-    id === "user_name" ||
-    id === "student" ||
-    id === "teacher"
-  );
-}
-
-function isActionColumn(col: OrbisColumnDef): boolean {
-  return (
-    col.type === "action" ||
-    (Array.isArray(col.meta?.items) && col.meta.items.length > 0)
-  );
-}
-
 export function getGridElement() {
   return root;
 }
@@ -1791,7 +1752,7 @@ export function getColumns() {
   return columns;
 }
 export function refresh() {
-  source = source;
+  refreshVersion += 1;
 }
 export function setDataAt(rowIndex: number, colId: string, val: unknown) {
   if (!source[rowIndex]) return;
@@ -1805,7 +1766,12 @@ export function clearFocus() {
   selection = emptySelection();
 }
 export function scrollToRow(index: number) {
-  if (bodyEl) bodyEl.scrollTop = index * rowSize;
+  if (!bodyEl) return;
+  const targetTop = index * rowSize;
+  bodyEl.scrollTop = targetTop;
+  virtualScrollTop = targetTop;
+  scrollTop = targetTop;
+  syncScrollNow();
 }
 export function scrollToColumnIndex(index: number) {
   revealColumn(index);
@@ -1814,27 +1780,6 @@ export function scrollToColumnProp(prop: string) {
   const i = visibleCols.findIndex((c) => columnId(c) === prop);
   if (i >= 0) scrollToColumnIndex(i);
 }
-
-const headerTracks = $derived(columnSizes.map((width) => width + "px"));
-const headerGridTemplateColumns = $derived(headerTracks.join(" "));
-const headerPanes = $derived.by(() => {
-  const multi = headerRowCount > 1;
-  const start = multi ? frozenCount : firstScrollingColumn;
-  const end = multi ? visibleCols.length : lastScrollingColumn;
-  const panes = [
-    { start: 0, end: frozenCount, pinned: true, offset: 0 },
-    { start, end, pinned: false, offset: multi ? 0 : scrollingColumnOffset },
-  ];
-  return panes
-    .filter((pane) => pane.end > pane.start)
-    .map((pane) => ({
-      ...pane,
-      tracks: headerTracks.slice(pane.start, pane.end).join(" "),
-      cells: header.cells.filter(
-        (cell) => cell.colStart >= pane.start && cell.colStart < pane.end,
-      ),
-    }));
-});
 </script>
 
 <svelte:window
@@ -1842,7 +1787,11 @@ const headerPanes = $derived.by(() => {
   onpointerup={onPointerUp}
   onpointercancel={onPointerUp}
   onpointerdown={(e) => {
-    if (menu && e.target instanceof Node && !(e.target as HTMLElement).closest(".orbis-menu")) {
+    if (
+      menu &&
+      e.target instanceof Node &&
+      !(e.target as HTMLElement).closest(".orbis-menu")
+    ) {
       menu = null;
     }
   }}
@@ -1856,7 +1805,8 @@ const headerPanes = $derived.by(() => {
   class:has-active-cell={selection.active !== null}
   style:height
   style:--row-h="{rowSize}px"
-  style:--header-h="{totalHeaderHeight}px" style:--header-row-h="{headerRowSize}px"
+  style:--header-h="{totalHeaderHeight}px"
+  style:--header-row-h="{headerRowSize}px"
   dir={rtl ? "rtl" : "ltr"}
   role="grid"
   tabindex="0"
@@ -1873,1177 +1823,224 @@ const headerPanes = $derived.by(() => {
   onfocus={() => measure()}
   {@attach (el) => {
     const node = el as HTMLDivElement;
-    root = node;
-    measure();
-    notifyQueryChange();
-    requestAnimationFrame(() => requestMoreIfNeeded());
-    const ro = new ResizeObserver(measure);
-    ro.observe(node);
-    return () => {
-      ro.disconnect();
-      if (root === node) root = null;
-    };
+    return untrack(() => {
+      root = node;
+      measure();
+      notifyQueryChange();
+      mountLoadRafId = requestAnimationFrame(() => {
+        mountLoadRafId = null;
+        requestMoreIfNeeded();
+      });
+      const ro = new ResizeObserver(scheduleMeasure);
+      ro.observe(node);
+      return () => {
+        ro.disconnect();
+        if (measureRafId !== null) {
+          cancelAnimationFrame(measureRafId);
+          measureRafId = null;
+        }
+        if (mountLoadRafId !== null) {
+          cancelAnimationFrame(mountLoadRafId);
+          mountLoadRafId = null;
+        }
+        if (serverQueryTimer !== null) {
+          clearTimeout(serverQueryTimer);
+          serverQueryTimer = null;
+        }
+        if (root === node) root = null;
+      };
+    });
   }}
 >
   {#if toolbar}
-    <div
-      class="orbis-toolbar"
-      role="toolbar"
-      aria-label={rtl ? "أدوات الجدول" : "Grid tools"}
-    >
-      {#if showSearch || showFilterButton || toolbarFilters}
-        <div class="orbis-toolbar-controls">
-          {#if showSearch}
-            <label class="orbis-search">
-              <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
-                <circle cx="8.75" cy="8.75" r="5.75" stroke="currentColor" stroke-width="1.5" />
-                <path d="m13 13 4 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
-              </svg>
-              <input
-                type="text"
-                value={search}
-                placeholder={searchPlaceholder ?? (rtl ? "بحث في السجلات…" : "Search records…")}
-                aria-label={rtl ? "بحث في جميع الأعمدة" : "Search all columns"}
-                oninput={handleSearchInput}
-                onkeydown={(event) => {
-                  if (event.key === "Enter") event.preventDefault();
-                  event.stopPropagation();
-                }}
-              />
-              {#if search}
-                <button
-                  type="button"
-                  class="orbis-toolbar-clear"
-                  aria-label={rtl ? "مسح البحث" : "Clear search"}
-                  onclick={clearSearch}
-                >أ—</button>
-              {/if}
-            </label>
-          {/if}
-          {#if showFilterButton}
-            <FilterDialogFrame
-              bind:open={filterPanelOpen}
-              title={activeFilterTranslations.advancedFilter}
-              triggerLabel={activeFilterTranslations.filter}
-              count={filterCount}
-              clearLabel={activeFilterTranslations.clearAll}
-              applyLabel={activeFilterTranslations.applyFilter}
-              disabled={filterableCols.length === 0 && filterCount === 0}
-              onOpen={openFilterBuilder}
-              onClear={clearGridFilter}
-              onApply={applyGridFilter}
-            >
-              <FilterBuilder
-                bind:filter={filterDraft}
-                fields={filterFields}
-                translations={activeFilterTranslations}
-              />
-            </FilterDialogFrame>
-          {/if}
-          {#if toolbarFilters}
-            {@render toolbarFilters()}
-          {/if}
-        </div>
-      {/if}
-      {#if toolbarActions || (!readonly && !fixedRows && showAddRow)}
-        <div
-          class="orbis-toolbar-actions"
-          class:has-query-controls={showSearch || showFilterButton || toolbarFilters}
-        >
-          {#if toolbarActions}
-            {@render toolbarActions()}
-          {/if}
-          {#if !readonly && !fixedRows && showAddRow}
-            <button
-              type="button"
-              class="orbis-toolbar-button orbis-add-row"
-              disabled={loading}
-              onclick={addRowFromToolbar}
-            >
-              <span aria-hidden="true">+</span>
-              {rtl ? "إضافة صف" : "Add row"}
-            </button>
-          {/if}
-        </div>
-      {/if}
-    </div>
-  {/if}
-
-  {#if pasteBanner}
-    <div class="orbis-paste-banner" role="status">
-      <span class="ok">{pasteBanner.acceptedCount} accepted</span>
-      {#if pasteBanner.rejectedCount}
-        <span class="rej">{pasteBanner.rejectedCount} rejected</span>
-      {/if}
-      <button type="button" class="banner-dismiss" onclick={() => (pasteBanner = null)}>Dismiss</button>
-    </div>
+    <GridToolbar
+      {rtl}
+      {search}
+      {searchPlaceholder}
+      {showSearch}
+      {showFilterButton}
+      {showAddRow}
+      {readonly}
+      {fixedRows}
+      {loading}
+      bind:filterPanelOpen
+      bind:filterDraft
+      {filterFields}
+      filterTranslations={activeFilterTranslations}
+      {filterCount}
+      {pasteBanner}
+      {toolbarFilters}
+      {toolbarActions}
+      onSearchInput={handleSearchInput}
+      onClearSearch={clearSearch}
+      onOpenFilter={openFilterBuilder}
+      onClearFilter={clearGridFilter}
+      onApplyFilter={applyGridFilter}
+      onAddRow={addRowFromToolbar}
+      onDismissPaste={() => (pasteBanner = null)}
+    />
   {/if}
 
   {#if loading}
-    <div class="orbis-skeleton-wrap">
-      <div
-        class="orbis-grid-head"
-        class:orbis-grid-head--multi={headerRowCount > 1}
-        role="row"
-        style:grid-template-columns={headerRowCount > 1 ? headerGridTemplateColumns : undefined}
-        style:grid-template-rows={headerRowCount > 1 ? `repeat(${headerRowCount}, var(--header-row-h))` : undefined}
-      >
-        {#if headerRowCount > 1}
-          {#each header.cells as hc (hc.key)}
-            <div
-              class="orbis-hcell"
-              class:orbis-hcell--group={hc.kind === "group"}
-              class:orbis-hcell--sub={hc.kind === "sub"}
-              class:orbis-hcell--span={hc.kind === "span"}
-              style:grid-column={`${hc.colStart + 1} / span ${hc.colSpan}`}
-              style:grid-row={`${hc.rowStart + 1} / span ${hc.rowSpan}`}
-            >
-              <div class="orbis-skeleton-bar" style:width="70%"></div>
-            </div>
-          {/each}
-        {:else}
-          {#each visibleCols as col (columnId(col))}
-            <div class="orbis-hcell" style:width="{widthOf(col)}px">
-              <div class="orbis-skeleton-bar" style:width="{Math.min(widthOf(col) * 0.7, 90)}px"></div>
-            </div>
-          {/each}
-        {/if}
-      </div>
-      {#each Array(8) as _, i (i)}
-        <div class="orbis-skeleton-row" style:opacity="{1 - i * 0.1}">
-          {#each visibleCols as col, j (columnId(col) || j)}
-            <div
-              class="orbis-skeleton-bar"
-              style:width="{Math.min(widthOf(col) * (j === 0 ? 0.4 : 0.75), 110)}px"
-            ></div>
-          {/each}
-        </div>
-      {/each}
-    </div>
+    <GridSkeleton
+      {headerRowCount}
+      {headerGridTemplateColumns}
+      {visibleCols}
+      headerCells={header.cells}
+      {widthOf}
+    />
   {:else if displayRows.length === 0}
-    {#if loadMoreError}
-      <div class="orbis-empty-wrap" role="alert">
-        <div class="orbis-empty-title">{rtl ? "تعذر تحميل السجلات" : "Couldn't load records"}</div>
-        <div class="orbis-empty-desc">
-          {loadMoreError instanceof Error ? loadMoreError.message : String(loadMoreError)}
-        </div>
-        <button type="button" class="orbis-load-retry" onclick={() => requestMoreIfNeeded(true)}>
-          {rtl ? "إعادة المحاولة" : "Retry"}
-        </button>
-      </div>
-    {:else}
-      <div class="orbis-empty-wrap">
-        <div class="orbis-empty-title">{emptyTitle}</div>
-        {#if emptyDescription}
-          <div class="orbis-empty-desc">{emptyDescription}</div>
-        {/if}
-        {#if emptyActions}
-          <div class="mt-3">{@render emptyActions()}</div>
-        {/if}
-      </div>
-    {/if}
+    <GridEmptyState
+      {rtl}
+      {loadMoreError}
+      {emptyTitle}
+      {emptyDescription}
+      {emptyActions}
+      onRetry={() => requestMoreIfNeeded(true)}
+    />
   {:else}
     <div
+      bind:this={headEl}
+      class="orbis-grid-head-viewport"
+      role="presentation"
+    >
+      <div style:width="{totalWidth}px" class="min-w-full">
+        <GridHeader
+          panes={headerPanes}
+          {headerRowCount}
+          {headerSort}
+          {sorts}
+          {rtl}
+          {headerSelection}
+          {isGridControl}
+          {onHeaderClick}
+          onSortColumn={sortColumn}
+          onSelectDisplayedRows={selectDisplayedRows}
+          {onResizeStart}
+          {onResizeDblClick}
+        />
+      </div>
+    </div>
+
+    <div
       class="orbis-grid-body"
-      onscroll={onScroll}
+      onscroll={syncScrollNow}
       {@attach (el) => {
         const node = el as HTMLDivElement;
-        bodyEl = node;
-        measure();
-        onScroll();
-        const ro = new ResizeObserver(measure);
-        ro.observe(node);
-        return () => {
-          ro.disconnect();
-          if (bodyEl === node) bodyEl = null;
-        };
+        return untrack(() => {
+          bodyEl = node;
+          measure();
+          syncScrollNow();
+          const ro = new ResizeObserver(scheduleMeasure);
+          ro.observe(node);
+          return () => {
+            ro.disconnect();
+            if (bodyEl === node) bodyEl = null;
+          };
+        });
       }}
     >
-      <div class="orbis-spacer" style:height="{totalHeaderHeight + totalHeight}px" style:width="{totalWidth}px">
-        <div class="orbis-grid-head" role="row">
-          {#each headerPanes as pane (pane.pinned)}
+      <div
+        class="orbis-spacer"
+        style:height="{totalHeight}px"
+        style:width="{totalWidth}px"
+      >
+        {#each { length: rowWindow.count } as _, i (rowWindow.start + i)}
+          {@const r = rowWindow.start + i}
+          {@const row = displayRows[r]}
+          {#if row}
+            {@const rowSelected = isGridRowSelected(row, r)}
             <div
-              class="orbis-header-pane orbis-grid-head--multi"
-              class:pinned={pane.pinned}
-              role="presentation"
-              style:margin-inline-start={pane.offset ? pane.offset + "px" : undefined}
-              style:grid-template-columns={pane.tracks}
-              style:grid-template-rows={"repeat(" + headerRowCount + ", var(--header-row-h))"}
+              class="orbis-row"
+              class:selected={rowSelected}
+              style:top="{r * rowSize}px"
+              role="row"
+              aria-rowindex={r + 1}
+              aria-selected={rowSelected}
+              data-row={rowKey(row, r)}
             >
-              {#each pane.cells as hc (hc.key)}
-                {@const id = columnId(hc.col)}
-                {@const Header = hc.col.headerCell}
-                {@const isFieldHeader = hc.kind === "leaf" || hc.kind === "span"}
-                {@const sortable = isFieldHeader && isColumnSortable(hc.col)}
+              {#each windowedCols as { col, index: c }, colPos (columnId(col) || c)}
+                {@const id = colIds[c] ?? columnId(col)}
+                {@const isEdit = editing?.row === r && editing?.col === c}
                 <div
-                  class="orbis-hcell align-{defaultAlign(hc.col)}"
-                  class:emphasis={hc.col.emphasis && hc.kind !== "group"}
-                  class:orbis-hcell--group={hc.kind === "group"}
-                  class:orbis-hcell--sub={hc.kind === "sub"}
-                  class:orbis-hcell--span={hc.kind === "span"}
-                  role="columnheader"
-                  tabindex={sortable ? 0 : undefined}
-                  aria-colindex={hc.colStart + 1}
-                  aria-colspan={hc.colSpan}
-                  aria-rowspan={hc.rowSpan}
-                  aria-sort={sortable ? (sorts.find((sort) => sort.id === id)?.dir === "desc" ? "descending" : sorts.some((sort) => sort.id === id) ? "ascending" : "none") : undefined}
-                  title={hc.label}
-                  style:grid-column={(hc.colStart - pane.start + 1) + " / span " + hc.colSpan}
-                  style:grid-row={(hc.rowStart + 1) + " / span " + hc.rowSpan}
-                  onclick={(event) => { if (sortable) onHeaderClick(hc.col, event); }}
-                  onkeydown={(event) => {
-                    if (sortable && !isGridControl(event.target) && (event.key === "Enter" || event.key === " ")) {
-                      event.preventDefault();
-                      sortColumn(hc.col, event.shiftKey);
-                    }
-                  }}
+                  class={cellClass(row, col, r, c)}
+                  class:is-editing={isEdit}
+                  class:pinned={c < frozenCount}
+                  style:inset-inline-start={c < frozenCount ? `${columnOffsets[c]}px` : undefined}
+                  class:emphasis={col.emphasis}
+                  style:margin-inline-start={colPos === frozenCount && scrollingColumnOffset ? `${scrollingColumnOffset}px` : undefined}
+                  role="gridcell"
+                  tabindex="-1"
+                  data-grid-r={r}
+                  data-grid-c={c}
+                  aria-colindex={c + 1}
+                  aria-selected={selection.active?.row === r && selection.active?.col === c}
+                  style:width="{widthOf(col)}px"
+                  title={row.__errors instanceof Map ? row.__errors.get(id) : undefined}
+                  onpointerdown={(e) => handlePointer(r, c, e)}
+                  ondblclick={(e) => handleDblClick(r, c, e)}
+                  oncontextmenu={(e) => onContext(r, c, e)}
                 >
-                  {#if isFieldHeader && Header}
-                    <Header row={{}} column={{ ...hc.col, id }} />
-                  {:else if isFieldHeader && id === "__selected"}
-                    <input type="checkbox" class="orbis-grid-checkbox"
-                      aria-label={rtl ? "تحديد كل الصفوف المعروضة" : "Select all displayed rows"}
-                      checked={headerSelection.all} indeterminate={headerSelection.mixed}
-                      onclick={(event) => {
-                        event.preventDefault();
-                        selectDisplayedRows(event, !headerSelection.all);
-                      }} />
-                  {:else}
-                    <span class="hlabel" class:hlabel--static={!isFieldHeader}>{hc.label}</span>
-                  {/if}
-                  {#if isFieldHeader && id !== "__selected" && hc.col.resizable !== false && hc.col.resize !== false}
-                    <button type="button" class="resize-handle" aria-label="Resize column"
-                      onpointerdown={(event) => onResizeStart(hc.col, event)}
-                      ondblclick={(event) => onResizeDblClick(hc.col, event)}
-                    ></button>
-                  {/if}
+                  <GridCellContent
+                    {row}
+                    {col}
+                    rowIndex={r}
+                    colId={id}
+                    {rtl}
+                    {readonly}
+                    isSelected={rowSelected}
+                    editing={isEdit ? editing : null}
+                    onAction={onaction}
+                    onToggleRowSelection={toggleRowSelection}
+                    onCommitOverlay={commitOverlay}
+                    onCommitEdit={commitEdit}
+                    onCancelEdit={cancelEdit}
+                    onEditorBlur={handleEditorBlur}
+                    onDraftChange={updateEditorDraft}
+                    onToggleEditorMode={toggleEditorMode}
+                  />
                 </div>
               {/each}
             </div>
-          {/each}
-        </div>
-        <div class="orbis-window" style:inset-block-start="{totalHeaderHeight + rowWindow.offset}px">
-          {#each { length: rowWindow.count } as _, i (rowWindow.start + i)}
-            {@const r = rowWindow.start + i}
-            {@const row = displayRows[r]}
-            {#if row}
-              <div
-                class="orbis-row"
-                class:selected={isGridRowSelected(row, r)}
-                role="row"
-                aria-rowindex={r + 1}
-                aria-selected={isGridRowSelected(row, r)}
-                data-row={rowKey(row, r)}
-              >
-                {#each windowedCols as { col, index: c }, i (columnId(col) || c)}
-                  {@const id = columnId(col)}
-                  {@const Cell = col.cell}
-                  {@const isEdit = editing?.row === r && editing?.col === c}
-                  <div
-                    class={cellClass(row, col, r, c)}
-                    class:is-editing={isEdit}
-                    class:pinned={c < frozenCount}
-                    style:inset-inline-start={c < frozenCount ? columnOffsets[c] + "px" : undefined}
-                    class:emphasis={col.emphasis}
-                    style:margin-inline-start={i === frozenCount && scrollingColumnOffset ? scrollingColumnOffset + "px" : undefined}
-                    role="gridcell"
-                    tabindex="-1"
-                    data-grid-r={r}
-                    data-grid-c={c}
-                    aria-colindex={c + 1}
-                    aria-selected={selection.active?.row === r && selection.active?.col === c}
-                    style:width="{widthOf(col)}px"
-                    title={row.__errors instanceof Map ? row.__errors.get(id) : undefined}
-                    onpointerdown={(e) => handlePointer(r, c, e)}
-                    ondblclick={(e) => handleDblClick(r, c, e)}
-                    oncontextmenu={(e) => onContext(r, c, e)}
-                  >
-                    {#if isEdit && editing}
-                      {#if col.options?.length}
-                        <select
-                          class="orbis-editor"
-                          class:invalid={!!editing.error}
-                          use:focusEditor
-                          bind:this={editorEl}
-                          bind:value={editing.draft}
-                          aria-invalid={!!editing.error}
-                          title={editing.error}
-                          onblur={() => {
-                            if (skipBlur) {
-                              skipBlur = false;
-                              return;
-                            }
-                            commitEdit();
-                          }}
-                          onkeydown={(e) => {
-                            if (e.key === "Enter") {
-                              e.preventDefault();
-                              commitEdit(e.shiftKey ? -1 : 1, 0);
-                            } else if (e.key === "Tab") {
-                              e.preventDefault();
-                              commitEdit(0, e.shiftKey ? -1 : 1);
-                            } else if (e.key === "Escape") {
-                              e.preventDefault();
-                              cancelEdit();
-                            }
-                            e.stopPropagation();
-                          }}
-                        >
-                          {#each col.options as opt (String(opt.value))}
-                            <option value={String(opt.value)}>{opt.label}</option>
-                          {/each}
-                        </select>
-                      {:else}
-                        <input
-                          class="orbis-editor"
-                          class:invalid={!!editing.error}
-                          type={editorInputType(col)}
-                          use:focusEditor
-                          bind:this={editorEl}
-                          bind:value={editing.draft}
-                          aria-invalid={!!editing.error}
-                          title={editing.error}
-                          onblur={() => {
-                            if (skipBlur) {
-                              skipBlur = false;
-                              return;
-                            }
-                            commitEdit();
-                          }}
-                          onkeydown={(e) => {
-                            if (!editing) return;
-                            const cmd = interpretEditorKey(e, editing.mode, rtl);
-                            if (cmd.preventDefault) e.preventDefault();
-                            if (cmd.action === "commit" || cmd.action === "tab") {
-                              commitEdit(cmd.rowDelta, cmd.colDelta, cmd.stepMode);
-                            } else if (cmd.action === "cancel") {
-                              cancelEdit();
-                            } else if (cmd.action === "toggleMode") {
-                              editing = {
-                                ...editing,
-                                mode: editing.mode === "entry" ? "edit" : "entry",
-                              };
-                            }
-                            e.stopPropagation();
-                          }}
-                        />
-                      {/if}
-                    {:else if Cell}
-                      <Cell {row} column={{ ...col, id }} />
-                    {:else if isIndexColumn(col)}
-                      <span class="orbis-index-text">{getCellValue(row, col) ?? (r + 1)}</span>
-                    {:else if isCheckboxColumn(col)}
-                      {@const isChecked = id === "__selected" ? isGridRowSelected(row, r) : getCellValue(row, col) === true || getCellValue(row, col) === 1 || getCellValue(row, col) === "true"}
-                      <input type="checkbox" class="orbis-grid-checkbox"
-                        checked={isChecked}
-                        disabled={id !== "__selected" && (readonly || col.readonly)}
-                        aria-label={id === "__selected" ? (rtl ? "تحديد الصف" : "Select row") : columnHeader(col)}
-                        onclick={(event) => {
-                          event.preventDefault();
-                          if (id === "__selected") toggleRowSelection(row, r, event);
-                          else commitOverlay(r, col, !isChecked);
-                        }}
-                      />
-                    {:else if isAvatarColumn(col)}
-                      {@const val = String(getCellValue(row, col) ?? "")}
-                      {@const src = getAvatarSrc(row)}
-                      <div class="orbis-avatar-cell">
-                        <div class="orbis-avatar-circle">
-                          <span class="orbis-avatar-fallback">{getInitials(val)}</span>
-                          {#if src}
-                            <img
-                              src={src}
-                              alt={val}
-                              loading="lazy"
-                              decoding="async"
-                              class="orbis-avatar-img"
-                              onload={(event) => {
-                                const image = event.currentTarget;
-                                if (image instanceof HTMLImageElement) {
-                                  image.style.opacity = "1";
-                                }
-                              }}
-                              onerror={(event) => {
-                                const image = event.currentTarget;
-                                if (image instanceof HTMLImageElement) image.hidden = true;
-                              }}
-                            />
-                          {/if}
-                        </div>
-                        <span class="orbis-avatar-text">{val}</span>
-                      </div>
-                    {:else if isBadgeColumn(col, row)}
-                      {@const val = getCellValue(row, col)}
-                      {@const formatted = formatCell(row, col, rtl ? "ar" : "en")}
-                      <Badge variant={getBadgeVariant(val)} class="orbis-grid-badge">
-                        {formatted || "—"}
-                      </Badge>
-                    {:else if Array.isArray(getCellValue(row, col))}
-                      {@const arr = getCellValue(row, col) as unknown[]}
-                      <div class="orbis-tags-group">
-                        {#each arr as item, index (index)}
-                          <Badge variant="outline" class="orbis-grid-badge">{typeof item === 'object' && item ? (item as any).name || (item as any).label || JSON.stringify(item) : String(item)}</Badge>
-                        {/each}
-                      </div>
-                    {:else if isActionColumn(col)}
-                      {@const items = (col.meta?.items as ActionItem[]) || []}
-                      <div class="orbis-actions-group">
-                        {#each items as action (action.id)}
-                          {#if !action.visible || action.visible(row)}
-                            <button
-                              type="button"
-                              class="orbis-action-btn orbis-action-{action.variant || 'ghost'} {!action.icon && action.label ? 'orbis-action-labeled' : ''}"
-                              disabled={action.disabled?.(row)}
-                              title={action.label || action.id}
-                              onclick={(e) => {
-                                e.stopPropagation();
-                                onaction?.({ actionId: action.id, row, rowIndex: r, prop: id, originalEvent: e });
-                              }}
-                            >
-                              {#if action.icon === "Pencil" || action.id === "edit"}
-                                <svg class="orbis-action-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>
-                              {:else if action.icon === "Clipboard" || action.id === "duplicate"}
-                                <svg class="orbis-action-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
-                              {:else if action.icon === "Trash2" || action.icon === "Trash" || action.id === "delete"}
-                                <svg class="orbis-action-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18m-2 0v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6m3 0V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>
-                              {:else if action.icon === "Eye" || action.id === "preview" || action.id === "view"}
-                                <svg class="orbis-action-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
-                              {:else if action.icon === "Download" || action.id === "download"}
-                                <svg class="orbis-action-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></svg>
-                              {:else if action.icon === "Refresh" || action.id === "restore"}
-                                <svg class="orbis-action-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 7v5h-5"/><path d="M4 17v-5h5"/><path d="M5.64 9A8 8 0 0 1 19 7l1 5"/><path d="M4 12l1 5a8 8 0 0 0 13.36-2"/></svg>
-                              {:else if action.icon === "ArchiveBox" || action.id === "archive"}
-                                <svg class="orbis-action-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="20" height="5" x="2" y="3" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/><path d="M10 12h4"/></svg>
-                              {:else if action.icon === "User" || action.icon === "UserCheck" || action.icon === "UserBadgeCheck" || action.id === "profile"}
-                                <svg class="orbis-action-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
-                              {:else if action.icon === "Lock" || action.icon === "LockClosed" || action.id === "reset_password"}
-                                <svg class="orbis-action-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
-                              {:else if action.icon === "Check" || action.icon === "CheckCircle" || action.id === "set_active"}
-                                <svg class="orbis-action-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><path d="m9 11 3 3L22 4"/></svg>
-                              {:else if action.icon === "Building" || action.icon === "BuildingOffice" || action.id === "set_on_leave"}
-                                <svg class="orbis-action-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 22V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v18Z"/><path d="M6 12H4a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2"/><path d="M18 9h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-2"/><path d="M10 6h4"/><path d="M10 10h4"/><path d="M10 14h4"/><path d="M10 18h4"/></svg>
-                              {:else if action.icon === "Shield" || action.icon === "ShieldAlert" || action.icon === "ShieldCheck" || action.id === "set_suspended"}
-                                <svg class="orbis-action-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/></svg>
-                              {:else if action.icon === "MoreHorizontal" || action.icon === "Ellipsis"}
-                                <svg class="orbis-action-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg>
-                              {:else if !action.icon && action.label}
-                                <span>{action.label}</span>
-                              {:else}
-                                <svg class="orbis-action-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg>
-                              {/if}
-                            </button>
-                          {/if}
-                        {/each}
-                      </div>
-                    {:else}
-                      <span class="orbis-text">{formatCell(row, col, rtl ? "ar" : "en")}</span>
-                    {/if}
-                  </div>
-                {/each}
-              </div>
-            {/if}
-          {/each}
-        </div>
-        {#if isLoadingMore || loadMoreError}
-          <div class="orbis-load-status" role={loadMoreError ? "alert" : "status"}>
-            {#if loadMoreError}
-              <span>
-                {rtl ? "تعذر تحميل المزيد" : "Couldn't load more"}
-                {loadMoreError instanceof Error ? `: ${loadMoreError.message}` : ""}
-              </span>
-              <button type="button" class="orbis-load-retry" onclick={() => requestMoreIfNeeded(true)}>
-                {rtl ? "إعادة المحاولة" : "Retry"}
-              </button>
-            {:else}
-              {rtl ? "جارٍ تحميل المزيد…" : "Loading more…"}
-            {/if}
-          </div>
+          {/if}
+        {/each}
+
+        {#if hasMore}
+          <div bind:this={sentinelEl} class="orbis-scroll-sentinel" aria-hidden="true"></div>
         {/if}
       </div>
     </div>
+
+    {#if isLoadingMore || loadMoreError}
+      <div
+        class="orbis-load-status"
+        role={loadMoreError ? "alert" : "status"}
+      >
+        {#if loadMoreError}
+          <span>
+            {rtl ? "تعذر تحميل المزيد" : "Couldn't load more"}
+            {loadMoreError instanceof Error ? `: ${loadMoreError.message}` : ""}
+          </span>
+          <button
+            type="button"
+            class="orbis-load-retry"
+            onclick={() => requestMoreIfNeeded(true)}
+          >
+            {rtl ? "إعادة المحاولة" : "Retry"}
+          </button>
+        {:else}
+          {rtl ? "جارٍ تحميل المزيد…" : "Loading more…"}
+        {/if}
+      </div>
+    {/if}
   {/if}
 </div>
 
 {#if menu}
-  <ul
-    class="orbis-menu"
-    style:left="{menu.x}px"
-    style:top="{menu.y}px"
-    role="menu"
-  >
-    {#each menu.items as item (item.id)}
-      <li role="none">
-        <button
-          type="button"
-          role="menuitem"
-          class:danger={item.danger}
-          disabled={item.disabled}
-          onclick={(event) => runMenu(item.id, event)}
-        >
-          {item.label}
-        </button>
-      </li>
-    {/each}
-  </ul>
+  <GridContextMenu
+    x={menu.x}
+    y={menu.y}
+    items={menu.items}
+    onRun={runMenu}
+  />
 {/if}
-
-<style>
-  .orbis-grid {
-    position: relative;
-    display: flex;
-    flex-direction: column;
-    width: 100%;
-    min-width: 0;
-    min-height: 0;
-    background: transparent;
-    color: var(--card-foreground);
-    border: 0;
-    border-radius: 0;
-    overflow: hidden;
-    font-family: var(--font-sans, "Rubik", system-ui, sans-serif);
-    font-size: 0.75rem;
-    line-height: 1.25;
-    outline: none;
-  }
-  .orbis-grid:focus-visible:not(.has-active-cell) {
-    outline: none;
-  }
-  .orbis-grid.is-selecting {
-    user-select: none;
-    cursor: cell;
-  }
-  .orbis-toolbar {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 0.375rem;
-    padding: 0.375rem 0.5rem;
-    min-height: 2.5rem;
-    flex: 0 0 auto;
-    min-width: 0;
-    border-bottom: 1px solid var(--border);
-    background: transparent;
-  }
-  .orbis-toolbar-controls {
-    display: flex;
-    align-items: center;
-    gap: 0.375rem;
-    flex: 1 1 16rem;
-    min-width: 0;
-  }
-  .orbis-toolbar-actions {
-    display: flex;
-    align-items: center;
-    gap: 0.375rem;
-    flex: 0 0 auto;
-  }
-  .orbis-toolbar-actions.has-query-controls {
-    margin-inline-start: 0.25rem;
-    padding-inline-start: 0.75rem;
-    border-inline-start: 1px solid
-      color-mix(in oklab, var(--border) 80%, transparent);
-  }
-  .orbis-search {
-    display: flex;
-    align-items: center;
-    gap: 0.375rem;
-    flex: 1 1 12rem;
-    max-width: 20rem;
-    min-width: 8rem;
-    height: 2rem;
-    padding-inline: 0.5rem;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
-    background: var(--card);
-    color: var(--muted-foreground);
-  }
-  .orbis-search:focus-within {
-    border-color: var(--ring);
-    box-shadow: inset 0 0 0 1px var(--ring);
-  }
-  .orbis-search > svg,
-  .orbis-toolbar-button > svg {
-    flex: 0 0 auto;
-    width: 0.875rem;
-    height: 0.875rem;
-  }
-  .orbis-search input {
-    width: 100%;
-    min-width: 0;
-    border: 0;
-    border-radius: 0;
-    padding: 0;
-    outline: 0;
-    background: transparent;
-    box-shadow: none;
-    color: var(--foreground);
-    font: inherit;
-    font-size: 0.75rem;
-    appearance: none;
-  }
-  .orbis-search input::placeholder {
-    color: var(--muted-foreground);
-  }
-  .orbis-toolbar-clear {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 1.25rem;
-    height: 1.25rem;
-    border: 0;
-    border-radius: var(--radius-sm);
-    background: transparent;
-    color: var(--muted-foreground);
-    font: inherit;
-    font-size: 1rem;
-    line-height: 1;
-    cursor: pointer;
-  }
-  .orbis-toolbar-clear:hover {
-    background: var(--accent);
-    color: var(--foreground);
-  }
-  .orbis-toolbar-button {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 0.375rem;
-    min-height: 2rem;
-    padding: 0 0.625rem;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
-    background: var(--card);
-    color: var(--foreground);
-    font: inherit;
-    font-size: 0.75rem;
-    white-space: nowrap;
-    cursor: pointer;
-  }
-  .orbis-toolbar-button:hover,
-  .orbis-toolbar-button.active {
-    background: var(--muted);
-  }
-  .orbis-toolbar-button:focus-visible {
-    outline: 2px solid var(--ring);
-    outline-offset: 0;
-  }
-  .orbis-toolbar-button:disabled {
-    opacity: 0.5;
-    cursor: not-allowed;
-  }
-  .orbis-add-row > span {
-    color: var(--primary);
-    font-size: 1rem;
-    font-weight: 600;
-  }
-  .orbis-paste-banner {
-    display: flex;
-    gap: 0.5rem;
-    align-items: center;
-    padding: 0.375rem 0.75rem;
-    font-size: 0.6875rem;
-    font-weight: 500;
-    background: var(--secondary);
-    color: var(--secondary-foreground);
-    border-bottom: 1px solid var(--border);
-  }
-  .orbis-paste-banner .ok {
-    color: var(--brand-lime-dark, var(--foreground));
-  }
-  .orbis-paste-banner .rej {
-    color: var(--destructive);
-  }
-  .banner-dismiss {
-    margin-inline-start: auto;
-    border: 0;
-    background: transparent;
-    color: var(--muted-foreground);
-    font: inherit;
-    cursor: pointer;
-    border-radius: var(--radius-sm);
-    padding: 0.125rem 0.375rem;
-  }
-  .banner-dismiss:hover {
-    background: var(--accent);
-    color: var(--accent-foreground);
-  }
-  .orbis-grid-head {
-    display: flex;
-    position: sticky;
-    top: 0;
-    height: var(--header-h);
-    background: var(--muted);
-    color: var(--foreground);
-    border-bottom: 1px solid var(--border);
-    flex-shrink: 0;
-    z-index: 3;
-  }
-  .orbis-grid-head--multi {
-    display: grid;
-    grid-auto-flow: row dense;
-    align-items: stretch;
-  }
-  .orbis-hcell {
-    position: relative;
-    display: flex;
-    align-items: center;
-    padding: 0 0.625rem;
-    font-weight: 600;
-    letter-spacing: 0.01em;
-    border-inline-end: 1px solid var(--border);
-    border-bottom: 1px solid var(--border);
-    user-select: none;
-    flex: 0 0 auto;
-    min-width: 0;
-    cursor: pointer;
-    height: 100%;
-    box-sizing: border-box;
-    background: var(--muted);
-  }
-  .orbis-grid-head--multi .orbis-hcell {
-    flex-shrink: 1;
-    width: auto;
-  }
-  .orbis-header-pane {
-    flex: none;
-  }
-  .orbis-header-pane.pinned,
-  .orbis-cell.pinned {
-    position: sticky;
-  }
-  .orbis-header-pane.pinned {
-    inset-inline-start: 0;
-  }
-  .orbis-header-pane.pinned {
-    z-index: 2;
-  }
-  .orbis-cell.pinned {
-    z-index: 1;
-    background: var(--card);
-  }
-  .orbis-row.selected .orbis-cell.pinned:not(.is-ranged):not(.is-error):not(.emphasis) {
-    background: color-mix(in oklab, var(--primary) 8%, var(--card));
-  }
-  .orbis-cell.pinned.is-ranged {
-    background: color-mix(in oklab, var(--primary) 14%, var(--card));
-  }
-  .orbis-hcell.emphasis,
-  .orbis-cell.emphasis:not(.is-ranged):not(.is-error) {
-    background: color-mix(in oklab, var(--primary) 10%, var(--card));
-    font-weight: 600;
-  }
-  .orbis-hcell--group {
-    background: color-mix(in oklab, var(--primary) 8%, var(--muted));
-    justify-content: center;
-    text-align: center;
-    font-weight: 700;
-  }
-  .orbis-hcell--sub {
-    justify-content: center;
-    text-align: center;
-    font-size: 11px;
-    font-weight: 500;
-    opacity: 0.85;
-  }
-  .hlabel--static {
-    width: 100%;
-    text-align: center;
-  }
-  .orbis-hcell:hover {
-    color: var(--foreground);
-    background: color-mix(in oklab, var(--accent) 80%, var(--muted));
-  }
-  .orbis-hcell.align-end {
-    justify-content: flex-end;
-    padding-inline-end: 0.875rem;
-    text-align: end;
-    font-variant-numeric: tabular-nums;
-  }
-  .orbis-hcell.align-center {
-    justify-content: center;
-    text-align: center;
-  }
-  .hlabel {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .resize-handle {
-    position: absolute;
-    inset-inline-end: 0;
-    top: 0;
-    width: 6px;
-    height: 100%;
-    cursor: col-resize;
-    border: 0;
-    background: transparent;
-  }
-  .resize-handle:hover {
-    background: color-mix(in oklab, var(--ring) 45%, transparent);
-  }
-  .orbis-grid-body {
-    flex: 1;
-    min-height: 0;
-    min-width: 0;
-    overflow: auto;
-    position: relative;
-    background: var(--card);
-    border: 1px solid color-mix(in oklab, var(--border) 80%, transparent);
-    border-radius: var(--radius-sm);
-    overscroll-behavior: contain;
-    overflow-anchor: none;
-    scrollbar-gutter: stable;
-    scrollbar-width: thin;
-    scrollbar-color: var(--border) transparent;
-    scroll-behavior: auto;
-  }
-  .orbis-grid-body::-webkit-scrollbar {
-    width: 0.625rem;
-    height: 0.625rem;
-  }
-  .orbis-grid-body::-webkit-scrollbar-track {
-    background: transparent;
-  }
-  .orbis-grid-body::-webkit-scrollbar-thumb {
-    border: 2px solid transparent;
-    border-radius: var(--radius-sm);
-    background: var(--border);
-  }
-  .orbis-grid-body::-webkit-scrollbar-thumb:hover {
-    background: var(--muted-foreground);
-  }
-  .orbis-grid-body::-webkit-scrollbar-corner {
-    background: transparent;
-  }
-  .orbis-load-status {
-    position: sticky;
-    bottom: 0;
-    margin-top: auto;
-    z-index: 20;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 0.75rem;
-    min-height: 36px;
-    padding: 0.4rem 0.75rem;
-    border-top: 1px solid var(--border);
-    background: color-mix(in oklab, var(--card) 94%, transparent);
-    color: var(--muted-foreground);
-    font-size: 0.75rem;
-  }
-  .orbis-load-retry {
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
-    background: var(--card);
-    padding: 0.25rem 0.5rem;
-    color: var(--foreground);
-    cursor: pointer;
-  }
-  .orbis-spacer {
-    position: relative;
-    min-width: 100%;
-    display: flex;
-    flex-direction: column;
-  }
-  .orbis-window {
-    position: absolute;
-    inset-inline: 0;
-  }
-  .orbis-row {
-    box-sizing: border-box;
-    display: flex;
-    height: var(--row-h);
-    border-bottom: 1px solid var(--border);
-    background: transparent;
-    contain: layout style;
-  }
-  .orbis-row:hover {
-    background: var(--accent);
-  }
-  .orbis-row.selected {
-    background: color-mix(in oklab, var(--primary) 8%, transparent);
-  }
-  .orbis-cell {
-    box-sizing: border-box;
-    display: flex;
-    align-items: center;
-    height: 100%;
-    padding: 0 0.625rem;
-    border-inline-end: 1px solid var(--border);
-    min-width: 0;
-    overflow: hidden;
-    flex: 0 0 auto;
-    color: var(--foreground);
-  }
-  .orbis-cell.align-end {
-    justify-content: flex-end;
-    text-align: end;
-    font-variant-numeric: tabular-nums;
-  }
-  .orbis-cell.align-center {
-    justify-content: center;
-    text-align: center;
-  }
-  .orbis-cell.is-ranged {
-    background: color-mix(in oklab, var(--primary) 14%, transparent);
-  }
-  .orbis-grid:focus-visible .orbis-cell.is-active {
-    box-shadow: none;
-  }
-  .orbis-cell.is-editing {
-    padding: 0;
-  }
-  .orbis-cell.is-error {
-    background: color-mix(in oklab, var(--destructive) 16%, var(--card));
-    box-shadow: inset 0 0 0 1px var(--destructive);
-  }
-  .orbis-text {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    width: 100%;
-  }
-  .orbis-index-text {
-    font-family: var(--font-mono, monospace);
-    color: var(--muted-foreground);
-  }
-  .orbis-editor {
-    width: 100%;
-    height: 100%;
-    border: 0;
-    box-sizing: border-box;
-    background: transparent;
-    color: var(--foreground);
-    font: inherit;
-    outline: none;
-    border-radius: 0;
-    padding: 0 0.625rem;
-  }
-  .orbis-editor.invalid {
-    color: var(--destructive);
-  }
-  .orbis-cell.is-editing.is-error {
-    box-shadow: inset 0 0 0 1px var(--destructive);
-  }
-
-  .orbis-grid-badge {
-    display: inline-flex;
-    align-items: center;
-    text-transform: capitalize;
-    font-size: 0.6875rem;
-    line-height: 1;
-    padding: 0.125rem 0.375rem;
-  }
-  .orbis-tags-group {
-    display: flex;
-    align-items: center;
-    gap: 0.25rem;
-    overflow: hidden;
-    max-width: 100%;
-  }
-
-  /* Avatar Cell */
-  .orbis-avatar-cell {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    width: 100%;
-    min-width: 0;
-  }
-  .orbis-avatar-circle {
-    position: relative;
-    width: 1.375rem;
-    height: 1.375rem;
-    border-radius: 9999px;
-    background: var(--muted);
-    color: var(--muted-foreground);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    overflow: hidden;
-    flex-shrink: 0;
-    font-size: 0.5625rem;
-    font-weight: 700;
-    border: 1px solid var(--border);
-  }
-  .orbis-avatar-img {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-    opacity: 0;
-    transition: opacity 180ms ease-out;
-  }
-  .orbis-avatar-fallback {
-    text-transform: uppercase;
-  }
-  .orbis-avatar-text {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-weight: 500;
-    color: var(--foreground);
-  }
-
-  .orbis-grid-checkbox {
-    accent-color: var(--primary);
-    cursor: pointer;
-    inline-size: 1rem;
-    block-size: 1rem;
-    margin: 0;
-  }
-
-  .orbis-grid-checkbox:focus-visible {
-    outline: 2px solid var(--ring);
-    outline-offset: 2px;
-  }
-
-  /* Actions Group */
-  .orbis-actions-group {
-    display: flex;
-    align-items: center;
-    gap: 0.25rem;
-    width: 100%;
-    justify-content: flex-start;
-  }
-  .orbis-action-btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 1.5rem;
-    height: 1.5rem;
-    padding: 0;
-    border-radius: var(--radius-sm, 3px);
-    border: 1px solid transparent;
-    background: transparent;
-    color: var(--muted-foreground);
-    cursor: pointer;
-    font-size: 0.6875rem;
-    transition: all 0.15s ease;
-  }
-  .orbis-action-btn:hover:not(:disabled) {
-    background: var(--accent);
-    color: var(--accent-foreground);
-  }
-  .orbis-action-btn:disabled {
-    opacity: 0.4;
-    cursor: not-allowed;
-  }
-  .orbis-action-btn.orbis-action-destructive:hover:not(:disabled) {
-    background: color-mix(in oklab, var(--destructive) 15%, transparent);
-    color: var(--destructive);
-  }
-  .orbis-action-btn.orbis-action-lime:hover:not(:disabled) {
-    background: color-mix(in oklab, var(--brand-lime) 18%, transparent);
-    color: var(--brand-lime-dark);
-  }
-  .orbis-action-btn.orbis-action-labeled {
-    width: auto;
-    min-width: 1.5rem;
-    padding: 0 0.45rem;
-    white-space: nowrap;
-    font-weight: 500;
-    border-color: var(--border);
-  }
-  .orbis-action-btn.orbis-action-outline {
-    border-color: var(--border);
-    color: var(--foreground);
-  }
-  .orbis-action-btn.orbis-action-destructive {
-    color: var(--destructive);
-    border-color: color-mix(in oklab, var(--destructive) 35%, transparent);
-  }
-  .orbis-action-icon {
-    width: 0.8125rem;
-    height: 0.8125rem;
-  }
-
-  /* Skeleton Loading State */
-  .orbis-skeleton-wrap {
-    display: flex;
-    flex-direction: column;
-    width: 100%;
-    height: 100%;
-    overflow: hidden;
-  }
-  .orbis-skeleton-row {
-    display: flex;
-    align-items: center;
-    height: var(--row-h, 36px);
-    border-bottom: 1px solid var(--border);
-    padding: 0 0.75rem;
-    gap: 1rem;
-  }
-  .orbis-skeleton-bar {
-    height: 0.625rem;
-    border-radius: var(--radius-sm, 4px);
-    background: linear-gradient(90deg, var(--muted) 25%, color-mix(in oklab, var(--accent) 70%, var(--muted)) 50%, var(--muted) 75%);
-    background-size: 200% 100%;
-    animation: orbis-shimmer 1.8s infinite;
-  }
-  @keyframes orbis-shimmer {
-    0% { background-position: 200% 0; }
-    100% { background-position: -200% 0; }
-  }
-
-  /* Empty State */
-  .orbis-empty-wrap {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    width: 100%;
-    height: 100%;
-    padding: 2rem;
-    gap: 0.375rem;
-    color: var(--muted-foreground);
-    text-align: center;
-  }
-  .orbis-empty-title {
-    font-size: 0.875rem;
-    font-weight: 600;
-    color: var(--foreground);
-  }
-  .orbis-empty-desc {
-    font-size: 0.75rem;
-    max-width: 20rem;
-  }
-
-  .orbis-menu {
-    position: fixed;
-    z-index: 80;
-    margin: 0;
-    padding: 0.25rem;
-    list-style: none;
-    min-width: 11.5rem;
-    background: var(--popover);
-    color: var(--popover-foreground);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-md);
-    box-shadow: 0 10px 28px var(--overlay);
-  }
-  .orbis-menu button {
-    display: block;
-    width: 100%;
-    text-align: start;
-    border: 0;
-    background: transparent;
-    color: inherit;
-    font: inherit;
-    font-size: 0.75rem;
-    padding: 0.375rem 0.5rem;
-    border-radius: var(--radius-sm);
-    cursor: pointer;
-  }
-  .orbis-menu button:hover {
-    background: var(--accent);
-    color: var(--accent-foreground);
-  }
-  .orbis-menu button.danger {
-    color: var(--destructive);
-  }
-  .orbis-menu button.danger:hover {
-    background: color-mix(in oklab, var(--destructive) 12%, var(--popover));
-  }
-</style>

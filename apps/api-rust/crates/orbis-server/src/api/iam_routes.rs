@@ -1,10 +1,13 @@
 //! IAM routes — Authentication, users, roles, permissions.
 
 use axum::{
-    Json, Router,
+    Extension, Json, Router,
     extract::State,
+    http::HeaderMap,
     routing::{get, post},
 };
+use orbis_app::services::{SessionClientMetadata, SessionMetadataDto as ServiceSessionMetadataDto};
+use orbis_domain::entities::session::ClientPlatform;
 use orbis_infra::adapters::iam::role_administration::{
     protect_administrator, replace_organization_roles, require_role_administrator,
     validate_role_change,
@@ -14,7 +17,7 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use super::employee_routes::AccountProvisioningResultDto;
-use super::extractors::AuthContext;
+use super::extractors::{AuthContext, AuthenticatedSessionInfo};
 use super::{ApiError, ApiResponse};
 use crate::state::AppState;
 use orbis_domain::iam::permission::Permission;
@@ -92,10 +95,45 @@ impl From<orbis_app::services::auth_service::EffectiveContextDto> for EffectiveC
 
 // ── DTOs ────────────────────────────────────────────────────────
 
+#[derive(Serialize, Deserialize, ToSchema, Clone, Debug)]
+pub struct SessionMetadataDto {
+    pub session_id: Uuid,
+    pub platform: ClientPlatform,
+    pub expires_at: chrono::DateTime<chrono::Utc>,
+    pub idle_expires_at: Option<chrono::DateTime<chrono::Utc>>,
+    pub absolute_expires_at: chrono::DateTime<chrono::Utc>,
+    pub idle_timeout_minutes: u32,
+    pub warning_before_expiry_seconds: u32,
+    pub server_time: chrono::DateTime<chrono::Utc>,
+}
+
+impl From<ServiceSessionMetadataDto> for SessionMetadataDto {
+    fn from(s: ServiceSessionMetadataDto) -> Self {
+        Self {
+            session_id: s.session_id,
+            platform: s.platform,
+            expires_at: s.expires_at,
+            idle_expires_at: s.idle_expires_at,
+            absolute_expires_at: s.absolute_expires_at,
+            idle_timeout_minutes: s.idle_timeout_minutes,
+            warning_before_expiry_seconds: s.warning_before_expiry_seconds,
+            server_time: s.server_time,
+        }
+    }
+}
+
 #[derive(Deserialize, ToSchema)]
 pub struct LoginRequest {
     pub email: String,
     pub password: String,
+    #[serde(default)]
+    pub stay_signed_in: Option<bool>,
+    #[serde(default)]
+    pub client_platform: Option<ClientPlatform>,
+    #[serde(default)]
+    pub device_id: Option<String>,
+    #[serde(default)]
+    pub device_name: Option<String>,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -106,6 +144,49 @@ pub struct LoginResponse {
     pub effective_context: Option<EffectiveContextDto>,
     pub mfa_required: bool,
     pub mfa_token: Option<String>,
+    #[serde(default)]
+    pub mfa_enrollment_required: bool,
+    pub session: Option<SessionMetadataDto>,
+}
+
+#[derive(Deserialize, ToSchema)]
+pub struct RefreshTokenRequest {
+    pub refresh_token: String,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct RefreshTokenResponse {
+    pub token: String,
+    pub refresh_token: String,
+    pub session: SessionMetadataDto,
+}
+
+#[derive(Deserialize, ToSchema, Default)]
+pub struct LogoutRequest {
+    #[serde(default)]
+    pub all_sessions: bool,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct ActiveSessionDto {
+    pub id: Uuid,
+    pub platform: ClientPlatform,
+    pub device_name: Option<String>,
+    pub device_os: Option<String>,
+    pub device_browser: Option<String>,
+    pub client_ip: Option<String>,
+    pub is_current: bool,
+    pub is_trusted: bool,
+    pub is_mfa_verified: bool,
+    pub last_active_at: Option<chrono::DateTime<chrono::Utc>>,
+    pub expires_at: chrono::DateTime<chrono::Utc>,
+    pub absolute_expires_at: chrono::DateTime<chrono::Utc>,
+    pub created_at: chrono::DateTime<chrono::Utc>,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct RevokeSessionsResponse {
+    pub revoked_count: u64,
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -157,6 +238,9 @@ pub struct UserDto {
     pub birth_date: Option<String>,
     pub address: Option<String>,
     pub is_active: bool,
+    #[serde(default)]
+    pub failed_login_attempts: i32,
+    pub locked_until: Option<chrono::DateTime<chrono::Utc>>,
     pub created_by: Option<Uuid>,
     pub updated_by: Option<Uuid>,
     pub created_at: chrono::DateTime<chrono::Utc>,
@@ -183,6 +267,8 @@ pub fn user_to_dto(
             None => (String::new(), None, None, None, None, None, None, None),
         };
     let is_active = u.status == "active";
+    let failed_login_attempts = u.failed_login_attempts;
+    let locked_until = u.locked_until;
     UserDto {
         id: u.id,
         org_id: u.org_id,
@@ -202,6 +288,8 @@ pub fn user_to_dto(
         birth_date,
         address,
         is_active,
+        failed_login_attempts,
+        locked_until,
         created_by: u.created_by,
         updated_by: u.updated_by,
         created_at: u.created_at,
@@ -214,6 +302,42 @@ pub struct SessionResponse {
     pub user: UserDto,
     pub org_id: Uuid,
     pub effective_context: EffectiveContextDto,
+    pub session: Option<SessionMetadataDto>,
+}
+
+fn header_str(headers: &HeaderMap, name: &str) -> Option<String> {
+    headers
+        .get(name)
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToOwned::to_owned)
+}
+
+fn extract_client_metadata(
+    headers: &HeaderMap,
+    explicit_platform: Option<ClientPlatform>,
+    device_id: Option<String>,
+    device_name: Option<String>,
+) -> SessionClientMetadata {
+    let user_agent = header_str(headers, "user-agent");
+    let platform_header = header_str(headers, "x-orbis-client");
+    let platform = explicit_platform.unwrap_or_else(|| {
+        ClientPlatform::from_header_or_ua(platform_header.as_deref(), user_agent.as_deref())
+    });
+    let client_ip = header_str(headers, "x-forwarded-for")
+        .and_then(|v| v.split(',').next().map(|s| s.trim().to_string()))
+        .or_else(|| header_str(headers, "x-real-ip"));
+
+    SessionClientMetadata {
+        platform,
+        device_id: device_id.or_else(|| header_str(headers, "x-orbis-device-id")),
+        device_name: device_name.or_else(|| header_str(headers, "x-orbis-device-name")),
+        device_os: header_str(headers, "x-orbis-device-os"),
+        device_browser: header_str(headers, "x-orbis-device-browser"),
+        client_ip,
+        user_agent,
+    }
 }
 
 fn canonicalize_resource(res: &str) -> String {
@@ -268,12 +392,14 @@ pub struct PermissionRuleDto {
     request_body = LoginRequest,
     responses(
         (status = 200, description = "Login successful", body = LoginResponse),
-        (status = 401, description = "Invalid credentials")
+        (status = 401, description = "Invalid credentials"),
+        (status = 423, description = "Account temporarily locked")
     ),
     tag = "Auth"
 )]
 async fn login(
     State(state): State<AppState>,
+    headers: HeaderMap,
     Json(payload): Json<LoginRequest>,
 ) -> Result<Json<ApiResponse<LoginResponse>>, ApiError> {
     let ctx = orbis_app::context::RequestContext {
@@ -283,10 +409,22 @@ async fn login(
         source: orbis_app::context::ActionSource::Api,
         org_unit_path: None,
     };
+    let client_meta = extract_client_metadata(
+        &headers,
+        payload.client_platform,
+        payload.device_id,
+        payload.device_name,
+    );
 
     let res = state
         .auth_service
-        .login(&ctx, &payload.email, &payload.password)
+        .login_with_meta_opts(
+            &ctx,
+            &payload.email,
+            &payload.password,
+            &client_meta,
+            payload.stay_signed_in.unwrap_or(true),
+        )
         .await?;
     let roles = res
         .effective_context
@@ -302,6 +440,8 @@ async fn login(
         effective_context: res.effective_context.map(Into::into),
         mfa_required: res.mfa_required,
         mfa_token: res.mfa_token,
+        mfa_enrollment_required: res.mfa_enrollment_required,
+        session: res.session.map(Into::into),
     }))
 }
 
@@ -317,6 +457,7 @@ async fn login(
 )]
 async fn get_session(
     ctx: AuthContext,
+    Extension(session_info): Extension<AuthenticatedSessionInfo>,
     State(state): State<AppState>,
 ) -> Result<Json<ApiResponse<SessionResponse>>, ApiError> {
     let user_id = ctx
@@ -330,6 +471,22 @@ async fn get_session(
         .await?
         .ok_or_else(|| ApiError::not_found("User not found"))?;
 
+    let session_meta = if let Some(s) = state
+        .session_repo
+        .find_by_id(session_info.session_id)
+        .await?
+    {
+        Some(
+            state
+                .auth_service
+                .session_metadata_for(&user, &s)
+                .await
+                .into(),
+        )
+    } else {
+        None
+    };
+
     let person = state.person_repo.find_by_id(user.person_id).await?;
     let effective_context = state
         .auth_service
@@ -342,7 +499,172 @@ async fn get_session(
         org_id: ctx.tenant_id,
         user: user_dto,
         effective_context: effective_context.into(),
+        session: session_meta,
     }))
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/v1/auth/refresh",
+    request_body = RefreshTokenRequest,
+    responses(
+        (status = 200, description = "Session refreshed and rotated", body = RefreshTokenResponse),
+        (status = 401, description = "Refresh token expired, revoked, or reused")
+    ),
+    tag = "Auth"
+)]
+async fn refresh_session(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(payload): Json<RefreshTokenRequest>,
+) -> Result<Json<ApiResponse<RefreshTokenResponse>>, ApiError> {
+    let client_meta = extract_client_metadata(&headers, None, None, None);
+    let res = state
+        .auth_service
+        .refresh_session(&payload.refresh_token, &client_meta)
+        .await?;
+    Ok(ApiResponse::ok(RefreshTokenResponse {
+        token: res.token,
+        refresh_token: res.refresh_token,
+        session: res.session.into(),
+    }))
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/v1/auth/heartbeat",
+    responses(
+        (status = 200, description = "Session activity extended", body = SessionMetadataDto),
+        (status = 401, description = "Session expired or revoked")
+    ),
+    security(("bearer" = [])),
+    tag = "Auth"
+)]
+async fn heartbeat_session(
+    _ctx: AuthContext,
+    Extension(session_info): Extension<AuthenticatedSessionInfo>,
+    State(state): State<AppState>,
+) -> Result<Json<ApiResponse<SessionMetadataDto>>, ApiError> {
+    let meta = state
+        .auth_service
+        .heartbeat(&session_info.raw_token)
+        .await?;
+    Ok(ApiResponse::ok(meta.into()))
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/v1/auth/logout",
+    request_body = Option<LogoutRequest>,
+    responses(
+        (status = 200, description = "Session invalidated", body = bool)
+    ),
+    security(("bearer" = [])),
+    tag = "Auth"
+)]
+async fn logout_session(
+    _ctx: AuthContext,
+    Extension(session_info): Extension<AuthenticatedSessionInfo>,
+    State(state): State<AppState>,
+    payload: Option<Json<LogoutRequest>>,
+) -> Result<Json<ApiResponse<bool>>, ApiError> {
+    let all_sessions = payload.is_some_and(|p| p.all_sessions);
+    state
+        .auth_service
+        .logout_with_scope(&session_info.raw_token, all_sessions)
+        .await?;
+    Ok(ApiResponse::ok(true))
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/v1/auth/sessions",
+    responses(
+        (status = 200, description = "Active sessions for current user", body = Vec<ActiveSessionDto>)
+    ),
+    security(("bearer" = [])),
+    tag = "Auth"
+)]
+async fn list_sessions(
+    ctx: AuthContext,
+    Extension(session_info): Extension<AuthenticatedSessionInfo>,
+    State(state): State<AppState>,
+) -> Result<Json<ApiResponse<Vec<ActiveSessionDto>>>, ApiError> {
+    let user_id = ctx
+        .actor
+        .id()
+        .ok_or_else(|| ApiError::unauthorized("Not authenticated"))?;
+    let sessions = state
+        .auth_service
+        .list_sessions(user_id, Some(session_info.session_id))
+        .await?;
+    Ok(ApiResponse::ok(
+        sessions
+            .into_iter()
+            .map(|s| ActiveSessionDto {
+                id: s.id,
+                platform: s.platform,
+                device_name: s.device_name,
+                device_os: s.device_os,
+                device_browser: s.device_browser,
+                client_ip: s.client_ip,
+                is_current: s.is_current,
+                is_trusted: s.is_trusted,
+                is_mfa_verified: s.is_mfa_verified,
+                last_active_at: s.last_active_at,
+                expires_at: s.expires_at,
+                absolute_expires_at: s.absolute_expires_at,
+                created_at: s.created_at,
+            })
+            .collect(),
+    ))
+}
+
+#[utoipa::path(
+    delete,
+    path = "/api/v1/auth/sessions/{id}",
+    params(("id" = Uuid, Path, description = "Session ID to revoke")),
+    responses((status = 200, description = "Session revoked", body = bool)),
+    security(("bearer" = [])),
+    tag = "Auth"
+)]
+async fn revoke_session(
+    ctx: AuthContext,
+    State(state): State<AppState>,
+    axum::extract::Path(id): axum::extract::Path<Uuid>,
+) -> Result<Json<ApiResponse<bool>>, ApiError> {
+    let user_id = ctx
+        .actor
+        .id()
+        .ok_or_else(|| ApiError::unauthorized("Not authenticated"))?;
+    let revoked = state
+        .auth_service
+        .revoke_session_by_id(user_id, id)
+        .await?;
+    Ok(ApiResponse::ok(revoked))
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/v1/auth/sessions/revoke-others",
+    responses((status = 200, description = "Other sessions revoked", body = RevokeSessionsResponse)),
+    security(("bearer" = [])),
+    tag = "Auth"
+)]
+async fn revoke_other_sessions(
+    ctx: AuthContext,
+    Extension(session_info): Extension<AuthenticatedSessionInfo>,
+    State(state): State<AppState>,
+) -> Result<Json<ApiResponse<RevokeSessionsResponse>>, ApiError> {
+    let user_id = ctx
+        .actor
+        .id()
+        .ok_or_else(|| ApiError::unauthorized("Not authenticated"))?;
+    let revoked_count = state
+        .auth_service
+        .revoke_other_sessions(user_id, session_info.session_id)
+        .await?;
+    Ok(ApiResponse::ok(RevokeSessionsResponse { revoked_count }))
 }
 
 #[utoipa::path(
@@ -723,10 +1045,23 @@ pub async fn update_user(
         };
         user.updated_at = chrono::Utc::now();
         state.user_repo.save(&user).await?;
+        if !is_active {
+            let _ = state
+                .auth_service
+                .revoke_all_user_sessions(id, "admin_deactivated")
+                .await;
+        }
     } else if let Some(status) = p.status {
+        let active = status.eq_ignore_ascii_case("active");
         user.status = status;
         user.updated_at = chrono::Utc::now();
         state.user_repo.save(&user).await?;
+        if !active {
+            let _ = state
+                .auth_service
+                .revoke_all_user_sessions(id, "admin_status_changed")
+                .await;
+        }
     }
 
     // Person updates
@@ -818,6 +1153,10 @@ pub async fn delete_user(
     user.updated_at = chrono::Utc::now();
     user.updated_by = Some(actor);
     state.user_repo.save(&user).await?;
+    let _ = state
+        .auth_service
+        .revoke_all_user_sessions(id, "user_deleted")
+        .await;
 
     Ok(ApiResponse::ok_with_id((), ctx.request_id.clone()))
 }
@@ -858,8 +1197,148 @@ pub async fn reset_user_password(
         .identity_provisioning_service
         .reset_password(&ctx, id, Some(DeliveryChannel::Manual))
         .await?;
+    let _ = state
+        .auth_service
+        .revoke_all_user_sessions(id, "password_reset")
+        .await;
 
     Ok(ApiResponse::ok(AccountProvisioningResultDto::from(res)))
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/v1/iam/users/{id}/unlock",
+    params(("id" = Uuid, Path, description = "User ID")),
+    responses((status = 200, description = "User account unlocked", body = UserDto)),
+    security(("bearer" = [])),
+    tag = "IAM"
+)]
+pub async fn unlock_user(
+    ctx: AuthContext,
+    State(state): State<AppState>,
+    axum::extract::Path(id): axum::extract::Path<Uuid>,
+) -> Result<Json<ApiResponse<UserDto>>, ApiError> {
+    let user = state.auth_service.unlock_user_account(&ctx, id).await?;
+    let person = state.person_repo.find_by_id(user.person_id).await?;
+    let roles = state
+        .permission_checker
+        .get_user_roles(user.id, user.org_id)
+        .await
+        .unwrap_or_default();
+    Ok(ApiResponse::ok(user_to_dto(user, person.as_ref(), roles)))
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/v1/iam/users/{id}/revoke-sessions",
+    params(("id" = Uuid, Path, description = "User ID")),
+    responses((status = 200, description = "All user sessions revoked", body = RevokeSessionsResponse)),
+    security(("bearer" = [])),
+    tag = "IAM"
+)]
+pub async fn revoke_user_sessions(
+    ctx: AuthContext,
+    State(state): State<AppState>,
+    axum::extract::Path(id): axum::extract::Path<Uuid>,
+) -> Result<Json<ApiResponse<RevokeSessionsResponse>>, ApiError> {
+    state
+        .permission_checker
+        .check(&ctx.0, Permission::UserWrite)
+        .await?;
+    let target = state
+        .user_repo
+        .find_by_id(id)
+        .await?
+        .filter(|u| u.org_id == ctx.tenant_id && !u.is_deleted)
+        .ok_or_else(|| ApiError::not_found(format!("User {} not found", id)))?;
+    let revoked_count = state
+        .auth_service
+        .revoke_all_user_sessions(target.id, "admin_revoked")
+        .await?;
+    Ok(ApiResponse::ok(RevokeSessionsResponse { revoked_count }))
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/v1/iam/users/{id}/sessions",
+    params(("id" = Uuid, Path, description = "User ID")),
+    responses((status = 200, description = "Active sessions for target user", body = Vec<ActiveSessionDto>)),
+    security(("bearer" = [])),
+    tag = "IAM"
+)]
+pub async fn list_user_sessions(
+    ctx: AuthContext,
+    Extension(session_info): Extension<AuthenticatedSessionInfo>,
+    State(state): State<AppState>,
+    axum::extract::Path(id): axum::extract::Path<Uuid>,
+) -> Result<Json<ApiResponse<Vec<ActiveSessionDto>>>, ApiError> {
+    state
+        .permission_checker
+        .check(&ctx.0, Permission::UserRead)
+        .await?;
+    let target = state
+        .user_repo
+        .find_by_id(id)
+        .await?
+        .filter(|u| u.org_id == ctx.tenant_id && !u.is_deleted)
+        .ok_or_else(|| ApiError::not_found(format!("User {} not found", id)))?;
+    let sessions = state
+        .auth_service
+        .list_sessions(target.id, Some(session_info.session_id))
+        .await?;
+    Ok(ApiResponse::ok(
+        sessions
+            .into_iter()
+            .map(|s| ActiveSessionDto {
+                id: s.id,
+                platform: s.platform,
+                device_name: s.device_name,
+                device_os: s.device_os,
+                device_browser: s.device_browser,
+                client_ip: s.client_ip,
+                is_current: s.is_current,
+                is_trusted: s.is_trusted,
+                is_mfa_verified: s.is_mfa_verified,
+                last_active_at: s.last_active_at,
+                expires_at: s.expires_at,
+                absolute_expires_at: s.absolute_expires_at,
+                created_at: s.created_at,
+            })
+            .collect(),
+    ))
+}
+
+#[utoipa::path(
+    delete,
+    path = "/api/v1/iam/users/{id}/sessions/{session_id}",
+    params(
+        ("id" = Uuid, Path, description = "User ID"),
+        ("session_id" = Uuid, Path, description = "Session ID")
+    ),
+    responses((status = 200, description = "User session revoked", body = bool)),
+    security(("bearer" = [])),
+    tag = "IAM"
+)]
+pub async fn revoke_user_session(
+    ctx: AuthContext,
+    State(state): State<AppState>,
+    axum::extract::Path((id, session_id)): axum::extract::Path<(Uuid, Uuid)>,
+) -> Result<Json<ApiResponse<bool>>, ApiError> {
+    state
+        .permission_checker
+        .check(&ctx.0, Permission::UserWrite)
+        .await?;
+    let target = state
+        .user_repo
+        .find_by_id(id)
+        .await?
+        .filter(|u| u.org_id == ctx.tenant_id && !u.is_deleted)
+        .ok_or_else(|| ApiError::not_found(format!("User {} not found", id)))?;
+    let revoked = state
+        .auth_service
+        .revoke_session_by_id(target.id, session_id)
+        .await?;
+    Ok(ApiResponse::ok(revoked))
 }
 
 #[utoipa::path(
@@ -1187,11 +1666,77 @@ pub struct MfaChallengeRequest {
     pub code: String,
     pub device_id: Option<String>,
     pub remember_device: Option<bool>,
+    #[serde(default)]
+    pub client_platform: Option<ClientPlatform>,
+    #[serde(default)]
+    pub device_name: Option<String>,
 }
 
 #[derive(Deserialize, ToSchema)]
 pub struct GoogleAuthRequest {
     pub id_token: String,
+    #[serde(default)]
+    pub client_platform: Option<ClientPlatform>,
+    #[serde(default)]
+    pub device_id: Option<String>,
+    #[serde(default)]
+    pub device_name: Option<String>,
+}
+
+#[derive(Deserialize, ToSchema)]
+pub struct ExternalIdentityAuthRequest {
+    #[serde(default)]
+    pub id_token: Option<String>,
+    #[serde(default)]
+    pub code: Option<String>,
+    #[serde(default)]
+    pub redirect_uri: Option<String>,
+    #[serde(default)]
+    pub code_verifier: Option<String>,
+    #[serde(default)]
+    pub org_id: Option<Uuid>,
+    #[serde(default)]
+    pub stay_signed_in: Option<bool>,
+    #[serde(default)]
+    pub client_platform: Option<ClientPlatform>,
+    #[serde(default)]
+    pub device_id: Option<String>,
+    #[serde(default)]
+    pub device_name: Option<String>,
+}
+
+#[derive(Deserialize, ToSchema)]
+pub struct AuthorizeIdentityRequest {
+    pub redirect_uri: String,
+    pub state: String,
+    #[serde(default)]
+    pub code_challenge: Option<String>,
+    #[serde(default)]
+    pub nonce: Option<String>,
+    #[serde(default)]
+    pub org_id: Option<Uuid>,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct AuthorizeIdentityResponse {
+    pub authorization_url: String,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct PublicIdentityProviderDto {
+    pub id: String,
+    pub app_id: String,
+    pub name: String,
+    pub protocol: String,
+    pub enabled: bool,
+    pub supports_pkce: bool,
+    pub display_name: Option<String>,
+}
+
+#[derive(Deserialize, ToSchema, utoipa::IntoParams)]
+pub struct PublicProvidersQuery {
+    #[serde(default)]
+    pub org_id: Option<Uuid>,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -1270,15 +1815,22 @@ async fn mfa_verify_enrollment(
 )]
 async fn mfa_challenge(
     State(state): State<AppState>,
+    headers: HeaderMap,
     Json(payload): Json<MfaChallengeRequest>,
 ) -> Result<Json<ApiResponse<LoginResponse>>, ApiError> {
+    let client_meta = extract_client_metadata(
+        &headers,
+        payload.client_platform,
+        payload.device_id,
+        payload.device_name,
+    );
     let res = state
         .auth_service
-        .verify_mfa_challenge(
+        .verify_mfa_challenge_with_meta(
             &payload.mfa_token,
             &payload.code,
-            payload.device_id,
             payload.remember_device.unwrap_or(false),
+            &client_meta,
         )
         .await?;
 
@@ -1301,7 +1853,241 @@ async fn mfa_challenge(
         effective_context: Some(effective_context.into()),
         mfa_required: false,
         mfa_token: None,
+        mfa_enrollment_required: false,
+        session: Some(res.session.into()),
     }))
+}
+
+fn identity_assertion_from_request(
+    payload: &ExternalIdentityAuthRequest,
+) -> Result<orbis_app::ports::security::IdentityAssertion, ApiError> {
+    if let Some(code) = payload.code.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        let redirect_uri = payload
+            .redirect_uri
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| {
+                ApiError::bad_request("redirect_uri is required when exchanging an OAuth code")
+            })?;
+        return Ok(orbis_app::ports::security::IdentityAssertion::AuthorizationCode {
+            code: code.to_string(),
+            redirect_uri: redirect_uri.to_string(),
+            code_verifier: payload.code_verifier.clone(),
+        });
+    }
+    if let Some(token) = payload
+        .id_token
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        return Ok(orbis_app::ports::security::IdentityAssertion::IdToken(
+            token.to_string(),
+        ));
+    }
+    Err(ApiError::bad_request(
+        "Either id_token or authorization code must be provided",
+    ))
+}
+
+async fn finish_external_login(
+    state: &AppState,
+    res: orbis_app::services::auth_service::GoogleLoginResult,
+) -> Result<Json<ApiResponse<LoginResponse>>, ApiError> {
+    let user = state
+        .user_repo
+        .find_by_id(res.user_id)
+        .await?
+        .ok_or_else(|| ApiError::not_found("User not found"))?;
+    let person = state.person_repo.find_by_id(user.person_id).await?;
+    let effective_context = state
+        .auth_service
+        .build_effective_context(&user, person.as_ref())
+        .await?;
+    let roles = effective_context.roles.clone();
+
+    Ok(ApiResponse::ok(LoginResponse {
+        token: res.token,
+        refresh_token: res.refresh_token,
+        user: user_to_dto(user, person.as_ref(), roles),
+        effective_context: Some(effective_context.into()),
+        mfa_required: res.mfa_required,
+        mfa_token: res.mfa_token,
+        mfa_enrollment_required: res.mfa_enrollment_required,
+        session: res.session.map(Into::into),
+    }))
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/v1/auth/identities/providers",
+    params(PublicProvidersQuery),
+    responses((status = 200, description = "Enabled SSO providers for the organization", body = Vec<PublicIdentityProviderDto>)),
+    tag = "Auth"
+)]
+async fn list_public_identity_providers(
+    State(state): State<AppState>,
+    axum::extract::Query(query): axum::extract::Query<PublicProvidersQuery>,
+) -> Result<Json<ApiResponse<Vec<PublicIdentityProviderDto>>>, ApiError> {
+    let providers = state
+        .auth_service
+        .list_public_identity_providers(query.org_id)
+        .await?;
+    Ok(ApiResponse::ok(
+        providers
+            .into_iter()
+            .map(|p| PublicIdentityProviderDto {
+                id: p.id,
+                app_id: p.app_id,
+                name: p.name,
+                protocol: p.protocol,
+                enabled: p.enabled,
+                supports_pkce: p.supports_pkce,
+                display_name: p.display_name,
+            })
+            .collect(),
+    ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/v1/auth/identities/my",
+    responses((status = 200, description = "External identities linked to current user", body = Vec<UserIdentityDto>)),
+    security(("bearer" = [])),
+    tag = "Auth"
+)]
+async fn list_my_identities(
+    ctx: AuthContext,
+    State(state): State<AppState>,
+) -> Result<Json<ApiResponse<Vec<UserIdentityDto>>>, ApiError> {
+    let user_id = ctx
+        .actor
+        .id()
+        .ok_or_else(|| ApiError::unauthorized("Not authenticated"))?;
+    let items = state.auth_service.list_user_identities(user_id).await?;
+    Ok(ApiResponse::ok(
+        items
+            .into_iter()
+            .map(|i| UserIdentityDto {
+                id: i.id,
+                provider: i.provider.to_string(),
+                provider_user_id: i.provider_user_id,
+                email: i.email,
+                connected_at: i.connected_at,
+            })
+            .collect(),
+    ))
+}
+
+#[utoipa::path(
+    delete,
+    path = "/api/v1/auth/identities/{provider}",
+    params(("provider" = String, Path, description = "Identity provider key (google, microsoft, oidc)")),
+    responses((status = 200, description = "External identity unlinked", body = bool)),
+    security(("bearer" = [])),
+    tag = "Auth"
+)]
+async fn unlink_my_identity(
+    ctx: AuthContext,
+    State(state): State<AppState>,
+    axum::extract::Path(provider): axum::extract::Path<String>,
+) -> Result<Json<ApiResponse<bool>>, ApiError> {
+    let removed = state
+        .auth_service
+        .unlink_user_identity(&ctx, &provider)
+        .await?;
+    Ok(ApiResponse::ok(removed))
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/v1/auth/identities/{provider}/authorize",
+    params(("provider" = String, Path, description = "Identity provider key (google, microsoft, oidc)")),
+    request_body = AuthorizeIdentityRequest,
+    responses((status = 200, description = "OAuth2 / OIDC authorization URL", body = AuthorizeIdentityResponse)),
+    tag = "Auth"
+)]
+async fn authorize_identity_provider(
+    State(state): State<AppState>,
+    axum::extract::Path(provider): axum::extract::Path<String>,
+    Json(payload): Json<AuthorizeIdentityRequest>,
+) -> Result<Json<ApiResponse<AuthorizeIdentityResponse>>, ApiError> {
+    let authorization_url = state
+        .auth_service
+        .authorize_external_identity(
+            payload.org_id,
+            &provider,
+            &payload.redirect_uri,
+            &payload.state,
+            payload.code_challenge.as_deref(),
+            payload.nonce.as_deref(),
+        )
+        .await?;
+    Ok(ApiResponse::ok(AuthorizeIdentityResponse { authorization_url }))
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/v1/auth/identities/{provider}/link",
+    params(("provider" = String, Path, description = "Identity provider key (google, microsoft, oidc)")),
+    request_body = ExternalIdentityAuthRequest,
+    responses((status = 200, description = "External identity linked successfully", body = UserIdentityDto)),
+    security(("bearer" = [])),
+    tag = "Auth"
+)]
+async fn link_identity_provider(
+    ctx: AuthContext,
+    State(state): State<AppState>,
+    axum::extract::Path(provider): axum::extract::Path<String>,
+    Json(payload): Json<ExternalIdentityAuthRequest>,
+) -> Result<Json<ApiResponse<UserIdentityDto>>, ApiError> {
+    let assertion = identity_assertion_from_request(&payload)?;
+    let identity = state
+        .auth_service
+        .link_external_identity(&ctx, &provider, assertion)
+        .await?;
+    Ok(ApiResponse::ok(UserIdentityDto {
+        id: identity.id,
+        provider: identity.provider.to_string(),
+        provider_user_id: identity.provider_user_id,
+        email: identity.email,
+        connected_at: identity.connected_at,
+    }))
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/v1/auth/identities/{provider}/login",
+    params(("provider" = String, Path, description = "Identity provider key (google, microsoft, oidc)")),
+    request_body = ExternalIdentityAuthRequest,
+    responses((status = 200, description = "Signed in with external identity provider", body = LoginResponse)),
+    tag = "Auth"
+)]
+async fn login_identity_provider(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    axum::extract::Path(provider): axum::extract::Path<String>,
+    Json(payload): Json<ExternalIdentityAuthRequest>,
+) -> Result<Json<ApiResponse<LoginResponse>>, ApiError> {
+    let assertion = identity_assertion_from_request(&payload)?;
+    let client_meta = extract_client_metadata(
+        &headers,
+        payload.client_platform,
+        payload.device_id,
+        payload.device_name,
+    );
+    let res = state
+        .auth_service
+        .login_external_identity(
+            &provider,
+            payload.org_id,
+            assertion,
+            &client_meta,
+            payload.stay_signed_in.unwrap_or(true),
+        )
+        .await?;
+    finish_external_login(&state, res).await
 }
 
 #[utoipa::path(
@@ -1339,29 +2125,20 @@ async fn google_link(
 )]
 async fn google_login(
     State(state): State<AppState>,
+    headers: HeaderMap,
     Json(payload): Json<GoogleAuthRequest>,
 ) -> Result<Json<ApiResponse<LoginResponse>>, ApiError> {
-    let res = state.auth_service.login_google(&payload.id_token).await?;
-    let user = state
-        .user_repo
-        .find_by_id(res.user_id)
-        .await?
-        .ok_or_else(|| ApiError::not_found("User not found"))?;
-    let person = state.person_repo.find_by_id(user.person_id).await?;
-    let effective_context = state
+    let client_meta = extract_client_metadata(
+        &headers,
+        payload.client_platform,
+        payload.device_id,
+        payload.device_name,
+    );
+    let res = state
         .auth_service
-        .build_effective_context(&user, person.as_ref())
+        .login_google_with_meta(&payload.id_token, &client_meta)
         .await?;
-    let roles = effective_context.roles.clone();
-
-    Ok(ApiResponse::ok(LoginResponse {
-        token: res.token,
-        refresh_token: res.refresh_token,
-        user: user_to_dto(user, person.as_ref(), roles),
-        effective_context: Some(effective_context.into()),
-        mfa_required: res.mfa_required,
-        mfa_token: res.mfa_token,
-    }))
+    finish_external_login(&state, res).await
 }
 
 #[utoipa::path(
@@ -1415,12 +2192,49 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/v1/auth/login", post(login))
         .route("/api/v1/auth/session", get(get_session))
+        .route("/api/v1/auth/refresh", post(refresh_session))
+        .route("/api/v1/auth/heartbeat", post(heartbeat_session))
+        .route("/api/v1/auth/logout", post(logout_session))
+        .route("/api/v1/auth/sessions", get(list_sessions))
+        .route(
+            "/api/v1/auth/sessions/revoke-others",
+            post(revoke_other_sessions),
+        )
+        .route(
+            "/api/v1/auth/sessions/:id",
+            axum::routing::delete(revoke_session),
+        )
         .route("/api/v1/auth/mfa/enroll", post(mfa_enroll))
         .route(
             "/api/v1/auth/mfa/verify-enrollment",
             post(mfa_verify_enrollment),
         )
         .route("/api/v1/auth/mfa/challenge", post(mfa_challenge))
+        .route(
+            "/api/v1/auth/identities/providers",
+            get(list_public_identity_providers),
+        )
+        .route("/api/v1/auth/identities/my", get(list_my_identities))
+        .route(
+            "/api/v1/auth/identities/:provider",
+            axum::routing::delete(unlink_my_identity),
+        )
+        .route(
+            "/api/v1/auth/identities/:provider/authorize",
+            post(authorize_identity_provider),
+        )
+        .route(
+            "/api/v1/auth/identities/:provider/login",
+            post(login_identity_provider),
+        )
+        .route(
+            "/api/v1/auth/identities/:provider/callback",
+            post(login_identity_provider),
+        )
+        .route(
+            "/api/v1/auth/identities/:provider/link",
+            post(link_identity_provider),
+        )
         .route("/api/v1/auth/identities/google/link", post(google_link))
         .route("/api/v1/auth/identities/google/login", post(google_login))
         .route("/api/v1/auth/devices", get(list_devices))
@@ -1437,6 +2251,19 @@ pub fn routes() -> Router<AppState> {
         .route(
             "/api/v1/iam/users/:id/reset-password",
             post(reset_user_password),
+        )
+        .route("/api/v1/iam/users/:id/unlock", post(unlock_user))
+        .route(
+            "/api/v1/iam/users/:id/sessions",
+            get(list_user_sessions),
+        )
+        .route(
+            "/api/v1/iam/users/:id/sessions/:session_id",
+            axum::routing::delete(revoke_user_session),
+        )
+        .route(
+            "/api/v1/iam/users/:id/revoke-sessions",
+            post(revoke_user_sessions),
         )
         .route("/api/v1/iam/roles", get(list_roles).post(save_role))
         .route("/api/v1/iam/roles/:id", axum::routing::delete(delete_role))

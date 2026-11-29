@@ -45,6 +45,11 @@ const navGroups = $derived([
         badge: sectionsCount > 0 ? sectionsCount : null,
       },
       {
+        path: "assignments",
+        label: m.academics_nav_assignments(),
+        icon: UserBadgeCheck,
+      },
+      {
         path: "calendar",
         label: m.academics_nav_calendar(),
         icon: Calendar,

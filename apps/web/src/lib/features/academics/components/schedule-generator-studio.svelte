@@ -7,6 +7,7 @@ import {
   api,
   extractErrorMessage,
   isDesktopApp,
+  type BatchUpdateSectionSubjectsRequest,
   type SectionSubjectDto,
   type TimetableProblem,
   type TimetableSolveStatusDto,
@@ -16,6 +17,15 @@ import { createQuery, useQueryClient } from "@tanstack/svelte-query";
 import { toast } from "@orbis/ui";
 import { Badge } from "@orbis/ui/badge";
 import { Button } from "@orbis/ui/button";
+import { Checkbox } from "@orbis/ui/checkbox";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@orbis/ui/dialog";
 import { Input } from "@orbis/ui/input";
 import {
   Select,
@@ -30,11 +40,25 @@ import {
   Calendar,
   Check,
   ClockRotateRight,
+  DocumentDuplicate,
   Eye,
+  EyeSlash,
   InfoCircle,
+  Pencil,
+  Plus,
+  Search,
   Sparkles,
+  Trash,
   User,
+  UserMinus,
+  UserPlus,
+  XMark,
 } from "@orbis/icons";
+import { confirmStore } from "$lib/stores/confirm.svelte";
+import AssignmentsWorkspace from "../assignments-workspace.svelte";
+import SectionSubjectSheet from "./class-subject-sheet.svelte";
+import { createAllEmployeesQuery } from "$lib/features/employees/queries";
+import { getTeacherDisplayName } from "./teacher-select.svelte";
 import TimeSlotSheet from "./time-slot-sheet.svelte";
 
 interface Props {
@@ -55,6 +79,8 @@ let showClassesLane = $state(true);
 let showTeachersLane = $state(true);
 let showCurriculumLane = $state(true);
 let isTimeSlotSheetOpen = $state(false);
+let isAssignmentSheetOpen = $state(false);
+let editingAssignment = $state<SectionSubjectDto | null>(null);
 let isSolving = $state(false);
 let isApplying = $state(false);
 let activeJobId = $state("");
@@ -88,17 +114,10 @@ const subjectsQuery = createQuery(() => ({
   staleTime: 10 * 60 * 1000,
 }));
 
-const teachersQuery = createQuery(() => ({
-  queryKey: [
-    "employees",
-    orgId,
-    { employee_type: "teacher", status: "active" },
-  ],
-  queryFn: () =>
-    api.listEmployees({ employee_type: "teacher", status: "active" }),
-  enabled: !!orgId,
-  staleTime: 5 * 60 * 1000,
-}));
+const teachersQuery = createAllEmployeesQuery(
+  () => orgId,
+  () => ({ employee_type: "teacher", status: "active" }),
+);
 
 const roomsQuery = createQuery(() => ({
   queryKey: ["rooms", orgId],
@@ -163,26 +182,21 @@ const sectionSubjectsQuery = createQuery(() => ({
     "all-class-subjects-matrix",
     orgId,
     effectiveActivePeriodId,
-    classes.map((section) => section.id).join(","),
   ],
-  queryFn: async () => {
-    if (!effectiveActivePeriodId || classes.length === 0) return [];
-    const result = await Promise.all(
-      classes.map((section) =>
-        api.listSectionSubjects(section.id, effectiveActivePeriodId),
-      ),
-    );
-    return result.flat();
-  },
-  enabled: !!orgId && !!effectiveActivePeriodId && classes.length > 0,
+  queryFn: () =>
+    effectiveActivePeriodId
+      ? api.listSectionSubjects(undefined, effectiveActivePeriodId)
+      : Promise.resolve([]),
+  enabled: !!orgId && !!effectiveActivePeriodId,
   staleTime: 30 * 1000,
 }));
 
 const timeSlots = $derived(timeSlotsQuery.data ?? []);
 const regularSlots = $derived(timeSlots.filter((slot) => !slot.is_break));
 const lessons = $derived(lessonsQuery.data ?? []);
+const allSectionSubjects = $derived(sectionSubjectsQuery.data ?? []);
 const sectionSubjects = $derived(
-  (sectionSubjectsQuery.data ?? []).filter((item) => item.is_active),
+  allSectionSubjects.filter((item) => item.is_active),
 );
 const classesWithCurriculum = $derived(
   classes.filter((section) =>
@@ -406,18 +420,6 @@ const weekdays = $derived.by(() => {
     .filter((day) => Number.isInteger(day) && day >= 1 && day <= 7)
     .sort((left, right) => (order.get(left) ?? 0) - (order.get(right) ?? 0));
 });
-const teacherWorkloads = $derived.by(() => {
-  const loads = new Map<string, number>();
-  for (const item of sectionSubjects) {
-    if (!item.instructor_id) continue;
-    loads.set(
-      item.instructor_id,
-      (loads.get(item.instructor_id) ?? 0) +
-        Math.max(0, Number(item.weekly_hours) || 0),
-    );
-  }
-  return loads;
-});
 const selectedScheduleClassId = $derived(
   (selectedClassId !== "all" ? selectedClassId : "") ||
     classesWithCurriculum[0]?.id ||
@@ -432,9 +434,17 @@ const visibleSubjects = $derived(
   ),
 );
 const visibleSectionSubjects = $derived(
-  sectionSubjects.filter((item) =>
-    visibleSubjects.some((subject) => subject.id === item.subject_id),
+  sectionSubjects.filter(
+    (item) =>
+      (selectedClassId === "all" || item.section_id === selectedClassId) &&
+      visibleSubjects.some((subject) => subject.id === item.subject_id),
   ),
+);
+const assignedCount = $derived(
+  sectionSubjects.filter((item) => Boolean(item.instructor_id)).length,
+);
+const unassignedCount = $derived(
+  sectionSubjects.filter((item) => !item.instructor_id).length,
 );
 const visiblePlannerLessons = $derived(
   lessons.filter((lesson) => {
@@ -473,10 +483,8 @@ function getSubjectName(subjectId: string): string {
 
 function getTeacherName(teacherId?: string | null): string {
   if (!teacherId) return m.academics_studio_unassigned();
-  const teacher = teachersById.get(teacherId);
   return (
-    teacher?.full_name_ar ||
-    teacher?.full_name ||
+    getTeacherDisplayName(teachersById.get(teacherId)) ||
     m.academics_studio_unassigned()
   );
 }
@@ -555,42 +563,23 @@ function handlePeriodChange(value: string | undefined) {
   activeJobApplied = false;
 }
 
-async function handleQuotaChange(item: SectionSubjectDto, value: string) {
-  const weeklyHours = Number(value);
-  if (!Number.isInteger(weeklyHours) || weeklyHours < 0 || weeklyHours > 60) {
-    toast.error(m.academics_studio_invalid_weekly_hours());
-    await queryClient.invalidateQueries({
-      queryKey: ["all-class-subjects-matrix", orgId, effectiveActivePeriodId],
-    });
-    return;
-  }
-
-  try {
-    await api.updateSectionSubject(item.id, { weekly_hours: weeklyHours });
-    toast.success(m.academics_studio_weekly_hours());
-    await queryClient.invalidateQueries({
+async function invalidateAssignments() {
+  await Promise.all([
+    queryClient.invalidateQueries({
       queryKey: ["all-class-subjects-matrix", orgId],
-    });
-  } catch (error) {
-    toast.error(extractErrorMessage(error));
-  }
+    }),
+    queryClient.invalidateQueries({
+      queryKey: ["class-subjects", orgId],
+    }),
+    queryClient.invalidateQueries({
+      queryKey: ["period-schedule", orgId, effectiveActivePeriodId],
+    }),
+  ]);
 }
 
-async function handleTeacherChange(
-  item: SectionSubjectDto,
-  value: string | undefined,
-) {
-  try {
-    await api.updateSectionSubject(item.id, {
-      instructor_id: value === "unassigned" ? null : (value ?? null),
-    });
-    toast.success(m.academics_studio_assigned_teacher());
-    await queryClient.invalidateQueries({
-      queryKey: ["all-class-subjects-matrix", orgId],
-    });
-  } catch (error) {
-    toast.error(extractErrorMessage(error));
-  }
+function openCreateAssignmentSheet() {
+  editingAssignment = null;
+  isAssignmentSheetOpen = true;
 }
 
 function buildTimetableProblem(): TimetableProblem {
@@ -978,6 +967,23 @@ const pageError = $derived(
               {/if}
             </div>
             <div class="flex flex-wrap items-center gap-2">
+              {#if unassignedCount > 0}
+                <Button
+                  variant="outline"
+                  size="sm"
+                  class="h-7 gap-1 border-amber-500/40 bg-amber-500/10 text-[10px] text-amber-700 hover:bg-amber-500/20 dark:text-amber-300"
+                  onclick={() => {
+                    activeTab = "curriculum";
+                  }}
+                >
+                  <UserMinus size={12} />
+                  {m.academics_studio_unassigned_count({ count: unassignedCount })}
+                </Button>
+              {/if}
+              <Button variant="outline" size="sm" class="h-7 gap-1 text-[10px]" disabled={!effectiveActivePeriodId} onclick={openCreateAssignmentSheet}>
+                <UserPlus size={12} />
+                {m.academics_studio_new_assignment()}
+              </Button>
               <Button variant="outline" size="sm" class="h-7 gap-1 text-[10px]" disabled={!effectiveActivePeriodId} onclick={() => (isTimeSlotSheetOpen = true)}>
                 <ClockRotateRight size={12} />
                 {m.academics_studio_manage_slots()}
@@ -1107,111 +1113,13 @@ const pageError = $derived(
           {/if}
         </div>
       {:else if activeTab === "curriculum"}
-        <div class="space-y-4">
-          <div class="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h2 class="text-base font-bold text-foreground">{m.academics_studio_quotas()}</h2>
-              <p class="mt-1 text-xs text-muted-foreground">
-                {m.academics_studio_assigned_subjects({ count: sectionSubjects.length })}
-              </p>
-            </div>
-            <Button variant="outline" size="sm" class="gap-2 text-xs" onclick={openPeriodSettings}>
-              <Calendar size={14} />
-              {m.academics_studio_manage_periods()}
-            </Button>
-          </div>
-
-          {#if sectionSubjects.length === 0}
-            <div class="rounded-xl border border-dashed border-border/70 p-10 text-center text-sm text-muted-foreground">
-              {m.academics_studio_no_curriculum()}
-            </div>
-          {:else}
-            <div class="overflow-x-auto rounded-xl border border-border/60 bg-card shadow-xs">
-              <table class="w-full min-w-[700px] border-collapse text-xs">
-                <thead class="bg-muted/30">
-                  <tr class="border-b border-border/60">
-                    <th class="p-3 text-start font-semibold text-foreground">{m.academics_studio_class()}</th>
-                    <th class="p-3 text-start font-semibold text-foreground">{m.academics_studio_subject()}</th>
-                    <th class="p-3 text-start font-semibold text-foreground">{m.academics_studio_assigned_teacher()}</th>
-                    <th class="w-36 p-3 text-center font-semibold text-foreground">{m.academics_studio_weekly_hours()}</th>
-                    <th class="w-32 p-3 text-center font-semibold text-foreground">{m.academics_studio_status()}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {#each sectionSubjects as item (item.id)}
-                    {@const scheduled = lessons.filter((lesson) => lesson.section_subject_id === item.id).length}
-                    {@const target = Number(item.weekly_hours) || 0}
-                    <tr class="border-b border-border/40 last:border-b-0 hover:bg-muted/10">
-                      <td class="p-3 font-medium text-foreground">{getClassName(item.section_id)}</td>
-                      <td class="p-3 text-foreground">{getSubjectName(item.subject_id)}</td>
-                      <td class="p-3">
-                        <Select
-                          type="single"
-                          value={item.instructor_id || "unassigned"}
-                          onValueChange={(value) => handleTeacherChange(item, value)}
-                        >
-                          <SelectTrigger class="h-8 w-52 bg-background text-xs">
-                            <span class="truncate">{getTeacherName(item.instructor_id)}</span>
-                          </SelectTrigger>
-                          <SelectContent class="max-h-60 text-start">
-                            <SelectItem value="unassigned" class="text-xs">{m.academics_studio_unassigned()}</SelectItem>
-                            {#each teachers as teacher (teacher.id)}
-                              <SelectItem value={teacher.id} class="text-xs">
-                                {teacher.full_name_ar || teacher.full_name}
-                              </SelectItem>
-                            {/each}
-                          </SelectContent>
-                        </Select>
-                      </td>
-                      <td class="p-3">
-                        <Input
-                          class="mx-auto h-8 w-20 text-center"
-                          type="number"
-                          min="0"
-                          max="60"
-                          step="1"
-                          value={String(target)}
-                          aria-label={`${m.academics_studio_weekly_hours()} — ${getClassName(item.section_id)} / ${getSubjectName(item.subject_id)}`}
-                          onchange={(event) => handleQuotaChange(item, event.currentTarget.value)}
-                        />
-                      </td>
-                      <td class="p-3 text-center">
-                        <Badge
-                          variant={scheduled >= target ? "default" : "outline"}
-                          class={scheduled >= target ? "bg-emerald-600 text-white" : ""}
-                        >
-                          {scheduled}/{target}
-                        </Badge>
-                      </td>
-                    </tr>
-                  {/each}
-                </tbody>
-              </table>
-            </div>
-          {/if}
-
-          <section class="rounded-xl border border-border/60 bg-card p-4 shadow-xs">
-            <div class="mb-3 flex items-center gap-2">
-              <User size={15} class="text-primary" />
-              <h3 class="text-sm font-bold text-foreground">{m.academics_studio_teacher_loads()}</h3>
-            </div>
-            {#if teachers.length === 0}
-              <p class="text-xs text-muted-foreground">{m.academics_studio_no_teacher()}</p>
-            {:else}
-              <div class="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
-                {#each teachers as teacher (teacher.id)}
-                  {@const load = teacherWorkloads.get(teacher.id) ?? 0}
-                  <div class="flex items-center justify-between gap-3 rounded-lg border border-border/50 px-3 py-2">
-                    <span class="truncate text-xs font-medium text-foreground">{teacher.full_name_ar || teacher.full_name}</span>
-                    <Badge variant="secondary" class="shrink-0 font-mono text-[10px]">
-                      {load} {m.academics_studio_hours()}
-                    </Badge>
-                  </div>
-                {/each}
-              </div>
-            {/if}
-          </section>
-        </div>
+        <AssignmentsWorkspace
+          {orgId}
+          embedded
+          bind:selectedYearId={activeYearId}
+          bind:selectedPeriodId={activePeriodId}
+          bind:selectedClassId
+        />
       {:else if activeTab === "schedule"}
         <div class="flex h-full min-h-[420px] flex-col gap-4">
           <div class="flex flex-wrap items-center justify-between gap-3">
@@ -1518,4 +1426,16 @@ const pageError = $derived(
       });
     }}
   />
+
+  <SectionSubjectSheet
+    bind:open={isAssignmentSheetOpen}
+    {orgId}
+    classId={selectedClassId !== "all" ? selectedClassId : ""}
+    periodId={effectiveActivePeriodId}
+    editData={editingAssignment}
+    onSuccess={() => {
+      void invalidateAssignments();
+    }}
+  />
+
 </div>

@@ -282,6 +282,9 @@ async function loadRosterAndAttendance() {
     const subjectById = new Map(
       subjects.map((subject) => [subject.id, subject]),
     );
+    const subjectOrderById = new Map(
+      subjects.map((subject, index) => [subject.id, index]),
+    );
     const timeSlotById = new Map(
       timeSlots.map((timeSlot) => [timeSlot.id, timeSlot]),
     );
@@ -312,6 +315,10 @@ async function loadRosterAndAttendance() {
           {
             id: lesson.id,
             sectionSubjectId: sectionSubject.id,
+            slotIndex: timeSlot.slot_index,
+            subjectOrder:
+              subjectOrderById.get(sectionSubject.subject_id) ??
+              Number.MAX_SAFE_INTEGER,
             label: [
               subjectName,
               `${timeSlot.start_time.slice(0, 5)} - ${timeSlot.end_time.slice(0, 5)}`,
@@ -321,7 +328,16 @@ async function loadRosterAndAttendance() {
           },
         ];
       })
-      .sort((left, right) => left.label.localeCompare(right.label));
+      .sort(
+        (left, right) =>
+          left.slotIndex - right.slotIndex ||
+          left.subjectOrder - right.subjectOrder,
+      )
+      .map(({ id, sectionSubjectId, label }) => ({
+        id,
+        sectionSubjectId,
+        label,
+      }));
 
     rosterStudents = students;
     existingAttendance = records;

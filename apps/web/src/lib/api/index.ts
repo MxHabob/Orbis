@@ -54,6 +54,10 @@ export class OrbisError extends Error {
 }
 
 export { dedup } from "./dedup";
+export {
+  registerSessionRecoveryHandler,
+  registerTokenUpdatedHandler,
+} from "./session-recovery";
 export { prefetchRouteData } from "./prefetch";
 export { loadPageBundle } from "./batch";
 export type { CursorRequest, CursorPage, PageBundleResult } from "./batch";

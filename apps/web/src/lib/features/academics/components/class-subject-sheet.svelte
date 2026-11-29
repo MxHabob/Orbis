@@ -35,13 +35,15 @@ function handleSuccess() {
     contentClass="data-[side=end]:sm:!max-w-md"
     class="flex h-full w-full flex-col gap-0 overflow-hidden p-0"
   >
-    <SectionSubjectForm
-      {orgId}
-      fixedClassId={classId}
-      fixedPeriodId={periodId}
-      {editData}
-      onSuccess={handleSuccess}
-      onCancel={() => (open = false)}
-    />
+    {#key `${editData?.id ?? "new"}-${classId}-${periodId}`}
+      <SectionSubjectForm
+        {orgId}
+        fixedClassId={classId}
+        fixedPeriodId={periodId}
+        {editData}
+        onSuccess={handleSuccess}
+        onCancel={() => (open = false)}
+      />
+    {/key}
   </Sheet.Content>
 </Sheet.Root>

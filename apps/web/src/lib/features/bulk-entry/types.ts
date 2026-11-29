@@ -62,10 +62,15 @@ export interface BulkReferenceData {
     }
   >;
   existingSectionSubjectAssignments: Array<{
+    id?: string;
     classId: string;
     subjectId: string;
     periodId: string;
     teacherId: string;
+    assistantTeacherId?: string;
+    substituteTeacherId?: string;
+    weeklyHours?: number | null;
+    isActive?: boolean;
   }>;
 }
 

@@ -263,6 +263,25 @@ pub async fn dismiss_notification(
     Ok(ApiResponse::ok(()))
 }
 
+/// Dismiss (archive) all non-dismissed notifications for the authenticated user.
+#[utoipa::path(
+    post,
+    path = "/api/v1/notifications/dismiss-all",
+    tag = "Notifications",
+    responses(
+        (status = 200, description = "All notifications dismissed", body = ApiResponse<MarkAllReadDto>),
+        (status = 401, description = "Unauthorized")
+    )
+)]
+pub async fn dismiss_all_notifications(
+    ctx: AuthContext,
+    State(state): State<AppState>,
+) -> Result<Json<ApiResponse<MarkAllReadDto>>, ApiError> {
+    let updated = state.notification_service.dismiss_all(&ctx.0).await?;
+
+    Ok(ApiResponse::ok(MarkAllReadDto { updated }))
+}
+
 /// Get user's notification channel preferences.
 #[utoipa::path(
     get,
@@ -360,6 +379,10 @@ pub fn routes() -> Router<AppState> {
         .route("/api/v1/notifications/stream", get(notification_stream))
         .route("/api/v1/notifications/unread-count", get(get_unread_count))
         .route("/api/v1/notifications/read-all", post(mark_all_read))
+        .route(
+            "/api/v1/notifications/dismiss-all",
+            post(dismiss_all_notifications),
+        )
         .route(
             "/api/v1/notifications/preferences",
             get(get_preferences).put(update_preferences),

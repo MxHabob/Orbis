@@ -17,6 +17,7 @@
     "date-fns": "^4.4.0"
   },
   "scripts": {
+    "clean": "rm -rf node_modules && rm -rf packages/*/node_modules && rm -rf apps/*/node_modules && rm -rf apps/*/target && rm -rf apps/*/src-tauri/target",
     "generate:api": "cargo run --manifest-path apps/api-rust/Cargo.toml -p orbis-server --bin export_openapi",
     "generate:sdk": "bun run --cwd packages/sdk generate",
     "generate": "bun run generate:api && bun run generate:sdk",
@@ -41,7 +42,7 @@
     "dev:desktop:prod": "turbo run tauri:prod --filter=@orbis/desktop",
     "build:desktop:staging": "turbo run tauri:build:staging --filter=@orbis/desktop",
     "build:desktop:prod": "turbo run tauri:build:prod --filter=@orbis/desktop",
-    "format": "biome format --write .",
+    "format": "biome format --write . && cargo fmt --manifest-path apps/api-rust/Cargo.toml --all && cargo fmt --manifest-path apps/cli/Cargo.toml && cargo fmt --manifest-path apps/desktop/src-tauri/Cargo.toml",
     "lint": "turbo run lint && manypkg check",
     "typecheck": "turbo run typecheck",
     "cli": "cargo run --manifest-path apps/cli/Cargo.toml",

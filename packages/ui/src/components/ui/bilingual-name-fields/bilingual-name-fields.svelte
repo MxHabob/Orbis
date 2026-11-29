@@ -1,12 +1,15 @@
 <script lang="ts">
-import { onDestroy } from "svelte";
+import { onDestroy, untrack } from "svelte";
 import type { Snippet } from "svelte";
 import type {
   SuggestionRequest,
   SuggestionResult,
   TranslationLanguage,
 } from "@orbis/translation";
-import { canApplyTranslationSuggestion } from "./suggestion-policy";
+import {
+  canApplyTranslationSuggestion,
+  detectDuplicateFallbackField,
+} from "./suggestion-policy";
 import { Input } from "../input/index.js";
 
 type FieldControlArgs = {
@@ -70,22 +73,30 @@ let {
   disabled = false,
   arRequired = false,
   enRequired = false,
-  debounceMs = 350,
+  debounceMs = 280,
   replaceUneditedInitialValues = false,
   loadingMessage,
   failureMessage,
 }: Props = $props();
 
-const initialArValue = arValue;
-const initialEnValue = enValue;
+// Strip DB fallback duplicates on initial mount (e.g. Arabic-only saved into both name & name_ar)
+const duplicateFallback = untrack(() =>
+  detectDuplicateFallbackField(arValue, enValue),
+);
+if (duplicateFallback === "en") {
+  enValue = "";
+} else if (duplicateFallback === "ar") {
+  arValue = "";
+}
+
+const initialArValue = untrack(() => arValue);
+const initialEnValue = untrack(() => enValue);
 let manuallyEditedAr = false;
 let manuallyEditedEn = false;
 let isLoading = $state(false);
 let requestFailed = $state(false);
 let generatedLanguage = $state<TranslationLanguage | null>(null);
 let generatedValue = "";
-let generatedSourceLanguage: TranslationLanguage | null = null;
-let generatedSourceValue = "";
 let requestSequence = 0;
 let debounceTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -116,11 +127,15 @@ function isGenerated(language: TranslationLanguage): boolean {
   );
 }
 
+function isElementFocused(elementId: string): boolean {
+  return (
+    typeof document !== "undefined" && document.activeElement?.id === elementId
+  );
+}
+
 function clearGeneratedLink() {
   generatedLanguage = null;
   generatedValue = "";
-  generatedSourceLanguage = null;
-  generatedSourceValue = "";
 }
 
 function invalidatePendingRequest() {
@@ -134,23 +149,25 @@ function invalidatePendingRequest() {
 function handleInput(text: string, sourceLanguage: TranslationLanguage) {
   if (sourceLanguage === "ar") manuallyEditedAr = true;
   else manuallyEditedEn = true;
+
   if (!text.trim()) {
     invalidatePendingRequest();
-    const pairedLanguage =
-      generatedLanguage === sourceLanguage
-        ? generatedSourceLanguage
-        : otherLanguage(sourceLanguage);
-    if (
-      pairedLanguage &&
-      ((generatedLanguage === pairedLanguage && isGenerated(pairedLanguage)) ||
-        (pairedLanguage === generatedSourceLanguage &&
-          valueFor(pairedLanguage) === generatedSourceValue))
-    ) {
-      setValue(pairedLanguage, "");
+    const targetLanguage = otherLanguage(sourceLanguage);
+    // Only clear the paired field if it currently holds an auto-generated suggestion
+    // (never wipe out user-authored text in the source field when clearing the target).
+    if (generatedLanguage === targetLanguage && isGenerated(targetLanguage)) {
+      setValue(targetLanguage, "");
     }
     clearGeneratedLink();
     return;
   }
+
+  // If the user is editing the auto-generated field directly, unlink it so
+  // it is treated as user-authored text from now on.
+  if (generatedLanguage === sourceLanguage) {
+    clearGeneratedLink();
+  }
+
   scheduleSuggestion(text, sourceLanguage);
 }
 
@@ -159,9 +176,9 @@ function scheduleSuggestion(text: string, sourceLanguage: TranslationLanguage) {
   if (disabled) return;
 
   const sequence = requestSequence;
-  const reverseGeneratedSource =
-    generatedLanguage === sourceLanguage ? generatedSourceLanguage : null;
-  const reverseGeneratedSourceValue = generatedSourceValue;
+  const targetLanguage = otherLanguage(sourceLanguage);
+  const targetElementId = targetLanguage === "ar" ? arId : enId;
+
   isLoading = true;
   debounceTimer = setTimeout(async () => {
     try {
@@ -170,24 +187,28 @@ function scheduleSuggestion(text: string, sourceLanguage: TranslationLanguage) {
         sourceLanguage,
         kind,
       });
-      if (sequence !== requestSequence || result.status !== "suggestion")
+      if (
+        sequence !== requestSequence ||
+        result.status !== "suggestion" ||
+        valueFor(sourceLanguage) !== text ||
+        isElementFocused(targetElementId)
+      ) {
         return;
+      }
 
-      const targetLanguage = otherLanguage(sourceLanguage);
       const targetValue = valueFor(targetLanguage);
-      const canReplaceLinkedSource =
-        reverseGeneratedSource === targetLanguage &&
-        targetValue === reverseGeneratedSourceValue;
       const canReplaceUneditedInitialValue =
         replaceUneditedInitialValues &&
         !hasBeenManuallyEdited(targetLanguage) &&
         targetValue === initialValueFor(targetLanguage);
+
       if (
         !canApplyTranslationSuggestion({
           targetValue,
           targetContainsCurrentSuggestion: isGenerated(targetLanguage),
-          linkedSourceStillMatches: canReplaceLinkedSource,
+          linkedSourceStillMatches: false,
           mayReplaceUneditedInitialValue: canReplaceUneditedInitialValue,
+          targetWasManuallyEdited: hasBeenManuallyEdited(targetLanguage),
         })
       ) {
         return;
@@ -196,8 +217,6 @@ function scheduleSuggestion(text: string, sourceLanguage: TranslationLanguage) {
       setValue(targetLanguage, result.text);
       generatedLanguage = targetLanguage;
       generatedValue = result.text;
-      generatedSourceLanguage = sourceLanguage;
-      generatedSourceValue = text;
     } catch {
       if (sequence === requestSequence) requestFailed = true;
     } finally {
@@ -212,7 +231,7 @@ onDestroy(() => {
 </script>
 
 <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
-  <div class="flex flex-col gap-2">
+  <div class="flex flex-col gap-1.5">
     <label for={arId} class="text-xs font-semibold text-muted-foreground">
       {arLabel}{#if arRequired}<span class="text-destructive" aria-hidden="true"> *</span>{/if}
     </label>
@@ -261,7 +280,7 @@ onDestroy(() => {
     {/if}
   </div>
 
-  <div class="flex flex-col gap-2">
+  <div class="flex flex-col gap-1.5">
     <label for={enId} class="text-xs font-semibold text-muted-foreground">
       {enLabel}{#if enRequired}<span class="text-destructive" aria-hidden="true"> *</span>{/if}
     </label>
@@ -295,10 +314,12 @@ onDestroy(() => {
   </div>
 </div>
 
-<div class="min-h-5" role="status" aria-live="polite" aria-atomic="true">
-  {#if isLoading}
-    <span class="sr-only">{loadingMessage}</span>
-  {:else if requestFailed}
-    <p class="text-xs text-muted-foreground">{failureMessage}</p>
-  {/if}
-</div>
+{#if isLoading || requestFailed}
+  <div class="mt-1" role="status" aria-live="polite" aria-atomic="true">
+    {#if isLoading}
+      <span class="sr-only">{loadingMessage}</span>
+    {:else if requestFailed}
+      <p class="text-xs text-muted-foreground">{failureMessage}</p>
+    {/if}
+  </div>
+{/if}

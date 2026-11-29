@@ -6,7 +6,7 @@
 import * as m from "$lib/paraglide/messages";
 import { onMount } from "svelte";
 import { authStore } from "$lib/stores";
-import { api } from "$lib/api";
+import { api, extractErrorMessage, type UserIdentityDto } from "$lib/api";
 import { toast } from "@orbis/ui";
 import { formatDate } from "$lib/core/i18n";
 
@@ -24,10 +24,8 @@ let newPassword = $state("");
 let confirmPassword = $state("");
 
 let isMfaEnabled = $state(false);
-let isGoogleLinked = $state(false);
-let googleEmail = $state<string | null>(null);
-let isMicrosoftLinked = $state(false);
-let microsoftEmail = $state<string | null>(null);
+let identities = $state<UserIdentityDto[]>([]);
+let unlinkingProvider = $state<string | null>(null);
 
 async function handleUpdatePassword(e: Event) {
   e.preventDefault();
@@ -65,66 +63,44 @@ async function loadSecurityData() {
       typeof window !== "undefined" &&
       localStorage.getItem("orbis_mfa_enabled") === "true";
     isMfaEnabled = authStore.user.is_mfa_enabled || cachedMfa;
-
-    const cachedGoogle =
-      typeof window !== "undefined" &&
-      localStorage.getItem("orbis_google_linked") === "true";
-    const cachedEmail =
-      typeof window !== "undefined"
-        ? localStorage.getItem("orbis_google_email")
-        : null;
-    isGoogleLinked = cachedGoogle;
-    googleEmail = cachedEmail;
-
-    const cachedMs =
-      typeof window !== "undefined" &&
-      localStorage.getItem("orbis_microsoft_linked") === "true";
-    const cachedMsEmail =
-      typeof window !== "undefined"
-        ? localStorage.getItem("orbis_microsoft_email")
-        : null;
-    isMicrosoftLinked = cachedMs;
-    microsoftEmail = cachedMsEmail;
   }
 
   if (!authStore.userId) return;
   try {
-    const devices = await api.listDevices().catch(() => []);
-    if (devices && devices.length > 0) {
-      activeSessions = devices.map((d) => {
-        const isMobile = d.device_type === "Mobile";
-        const icon = isMobile ? Computer : Computer;
-        return {
-          id: d.id,
-          device:
-            d.device_name ||
-            `${d.os || m.auth_ui_session_device_fallback()} (${d.browser || m.auth_ui_session_desktop_fallback()})`,
-          location: d.os
-            ? `${d.os} • ${d.browser || m.auth_ui_session_app_fallback()}`
-            : m.auth_ui_session_local_device(),
-          ip: m.auth_ui_session_current_device(),
-          isCurrent: true,
-          isTrusted: d.is_trusted,
-          lastActive: formatDate(d.last_active_at),
-          icon,
-        };
-      });
-    } else {
-      activeSessions = [
-        {
-          id: "current-desktop-session",
-          device: m.auth_ui_session_default_device(),
-          location: m.auth_ui_session_default_location(),
-          ip: m.auth_ui_session_localhost(),
-          isCurrent: true,
-          isTrusted: true,
-          lastActive: m.auth_ui_session_just_now(),
-          icon: Computer,
-        },
-      ];
-    }
+    const [sessionsRes, identitiesRes] = await Promise.allSettled([
+      api.listSessions(),
+      api.listMyIdentities(),
+    ]);
+    const sessions =
+      sessionsRes.status === "fulfilled" ? sessionsRes.value : [];
+    identities =
+      identitiesRes.status === "fulfilled" ? identitiesRes.value : [];
+    activeSessions = sessions.map((s) => ({
+      id: s.id,
+      platform: s.platform,
+      device:
+        s.device_name ||
+        [s.device_browser, s.device_os].filter(Boolean).join(" • ") ||
+        `${s.platform.toUpperCase()} Session`,
+      location:
+        [s.platform.toUpperCase(), s.device_os, s.device_browser]
+          .filter(Boolean)
+          .join(" • ") || m.auth_ui_session_local_device(),
+      ip:
+        s.client_ip ||
+        (s.platform === "desktop"
+          ? m.auth_session_local_desktop_ipc()
+          : m.auth_ui_session_localhost()),
+      isCurrent: s.is_current,
+      isTrusted: s.is_trusted,
+      lastActive: s.last_active_at
+        ? formatDate(s.last_active_at, "datetime")
+        : undefined,
+      expiresAt: formatDate(s.absolute_expires_at, "datetime"),
+      icon: Computer,
+    }));
   } catch (err) {
-    console.error("Failed to load security devices:", err);
+    console.error("Failed to load active sessions:", err);
   }
 }
 
@@ -147,11 +123,34 @@ async function handleMfaRefresh() {
 
 async function handleRevokeDevice(id: string) {
   try {
-    await api.revokeDevice(id);
+    await api.revokeSession(id);
     toast.success(m.common_account_sessions_revoke_success());
     activeSessions = activeSessions.filter((s) => s.id !== id);
   } catch (err: any) {
     toast.error(err.message || m.auth_ui_session_revoke_failed());
+  }
+}
+
+async function handleRevokeOthers() {
+  try {
+    await api.revokeOtherSessions();
+    toast.success(m.common_account_sessions_revoke_success());
+    await loadSecurityData();
+  } catch (err: any) {
+    toast.error(err.message || m.auth_ui_session_revoke_failed());
+  }
+}
+
+async function handleUnlinkIdentity(provider: string) {
+  unlinkingProvider = provider;
+  try {
+    await api.unlinkMyIdentity(provider);
+    toast.success(m.common_account_identities_disconnect_success());
+    await loadSecurityData();
+  } catch (err: unknown) {
+    toast.error(extractErrorMessage(err) || m.common_action_failed());
+  } finally {
+    unlinkingProvider = null;
   }
 }
 
@@ -161,12 +160,11 @@ onMount(() => {
 </script>
 
 <div class="flex flex-col gap-6">
-  <!-- Connected Identities & Social Logins (Google & Microsoft SSO) -->
+  <!-- Connected Identities & SSO Providers (Google, Microsoft, OpenID Connect) -->
   <AccountIdentitiesCard
-    {isGoogleLinked}
-    {googleEmail}
-    {isMicrosoftLinked}
-    {microsoftEmail}
+    {identities}
+    {unlinkingProvider}
+    onUnlink={handleUnlinkIdentity}
     onRefresh={loadSecurityData}
   />
 
@@ -189,5 +187,6 @@ onMount(() => {
   <AccountSessionsCard
     {activeSessions}
     onRevoke={handleRevokeDevice}
+    onRevokeOthers={handleRevokeOthers}
   />
 </div>

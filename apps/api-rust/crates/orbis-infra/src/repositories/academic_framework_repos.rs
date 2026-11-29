@@ -8,8 +8,9 @@ use orbis_domain::entities::section_subject::SectionSubject;
 use orbis_domain::entities::subject::Subject;
 use orbis_domain::errors::DomainError;
 use sea_orm::{
-    ActiveModelTrait, ColumnTrait, DatabaseConnection, EntityTrait, PaginatorTrait, QueryFilter,
-    QueryOrder, Set, TransactionTrait,
+    ActiveModelTrait, ColumnTrait, DatabaseConnection, EntityTrait, JoinType, PaginatorTrait,
+    QueryFilter, QueryOrder, QuerySelect, RelationTrait, Set, TransactionTrait,
+    sea_query::Expr,
 };
 use uuid::Uuid;
 
@@ -415,6 +416,8 @@ impl AcademicFrameworkRepository for AcademicFrameworkRepoImpl {
     async fn list_courses(&self, org_id: Uuid) -> Result<Vec<Subject>, DomainError> {
         SubjectEntity::find()
             .filter(subject::Column::OrgId.eq(org_id))
+            .order_by_asc(Expr::col(subject::Column::SortOrder).if_null(i32::MAX))
+            .order_by_asc(subject::Column::Name)
             .order_by_asc(subject::Column::Code)
             .all(&self.db)
             .await
@@ -489,6 +492,10 @@ impl AcademicFrameworkRepository for AcademicFrameworkRepoImpl {
             query = query.filter(section_subject::Column::SubjectId.eq(course_id));
         }
         query
+            .join(JoinType::LeftJoin, section_subject::Relation::Subject.def())
+            .order_by_asc(Expr::col((subject::Entity, subject::Column::SortOrder)).if_null(i32::MAX))
+            .order_by_asc(Expr::col((subject::Entity, subject::Column::Name)))
+            .order_by_asc(Expr::col((subject::Entity, subject::Column::Code)))
             .order_by_asc(section_subject::Column::CreatedAt)
             .all(&self.db)
             .await

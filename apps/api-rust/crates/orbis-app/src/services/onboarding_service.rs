@@ -2515,7 +2515,7 @@ impl OnboardingService {
                 Self::subjects_for_profile_and_type(&country_profile, &inst_type);
 
             let mut created_subjects = 0;
-            for (code, name, name_ar, is_core, hours) in subject_templates {
+            for (idx, (code, name, name_ar, is_core, hours)) in subject_templates.into_iter().enumerate() {
                 if existing_subjects
                     .items
                     .iter()
@@ -2542,7 +2542,7 @@ impl OnboardingService {
                     max_students_per_section: Some(30),
                     color: None,
                     icon: None,
-                    sort_order: None,
+                    sort_order: Some((idx + 1) as i32),
                     is_active: true,
                     created_at: now,
                     updated_at: now,

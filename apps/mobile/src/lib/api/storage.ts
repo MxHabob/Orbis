@@ -11,6 +11,9 @@ import { Platform } from "react-native";
 
 export const STORAGE_KEYS = {
   TOKEN: "orbis_token",
+  REFRESH_TOKEN: "orbis_refresh_token",
+  SESSION_META: "orbis_session_meta",
+  LOGIN_IDENTIFIER: "orbis_login_identifier",
   USER: "orbis_user",
   EFFECTIVE_CONTEXT: "orbis_effective_context",
   DEVICE_ID: "orbis_device_id",
@@ -24,6 +27,8 @@ export const STORAGE_KEYS = {
 
 export interface InstitutionSessionSnapshot {
   token: string;
+  refreshToken?: string | null;
+  sessionMeta?: string | null;
   user: string;
   effectiveContext: string | null;
   setupComplete: string | null;
@@ -176,9 +181,25 @@ export async function deleteInstitutionSession(
 export const authStorage = {
   getAccessToken: () => getSecureItem(STORAGE_KEYS.TOKEN),
   setAccessToken: (token: string) => setSecureItem(STORAGE_KEYS.TOKEN, token),
+  getRefreshToken: () => getSecureItem(STORAGE_KEYS.REFRESH_TOKEN),
+  setRefreshToken: (token: string) =>
+    setSecureItem(STORAGE_KEYS.REFRESH_TOKEN, token),
+  getLoginIdentifier: () => getSecureItem(STORAGE_KEYS.LOGIN_IDENTIFIER),
+  setLoginIdentifier: (identifier: string) =>
+    setSecureItem(STORAGE_KEYS.LOGIN_IDENTIFIER, identifier),
+  getOrCreateDeviceId: async (): Promise<string> => {
+    const existing = await getSecureItem(STORAGE_KEYS.DEVICE_ID);
+    if (existing) return existing;
+    const generated = `mob-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    await setSecureItem(STORAGE_KEYS.DEVICE_ID, generated);
+    return generated;
+  },
   clear: async () => {
     await Promise.all([
       deleteSecureItem(STORAGE_KEYS.TOKEN),
+      deleteSecureItem(STORAGE_KEYS.REFRESH_TOKEN),
+      deleteSecureItem(STORAGE_KEYS.SESSION_META),
+      deleteSecureItem(STORAGE_KEYS.LOGIN_IDENTIFIER),
       deleteSecureItem(STORAGE_KEYS.USER),
       deleteSecureItem(STORAGE_KEYS.EFFECTIVE_CONTEXT),
     ]);

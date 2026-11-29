@@ -194,7 +194,6 @@ const columns = $derived.by<OrbisColumnDef[]>(() => {
       size: 200,
       readonly: true,
       pin: "left",
-      sort: true,
     },
     {
       id: "total_score",
@@ -206,7 +205,6 @@ const columns = $derived.by<OrbisColumnDef[]>(() => {
       type: "number",
       align: "end",
       readonly: true,
-      sort: true,
     },
     {
       id: "overall_percentage",
@@ -218,7 +216,6 @@ const columns = $derived.by<OrbisColumnDef[]>(() => {
       type: "percentage",
       align: "end",
       readonly: true,
-      sort: true,
     },
   ];
 
@@ -233,7 +230,6 @@ const columns = $derived.by<OrbisColumnDef[]>(() => {
       type: "number",
       align: "end",
       readonly: true,
-      sort: true,
     });
   }
 
@@ -248,7 +244,6 @@ const columns = $derived.by<OrbisColumnDef[]>(() => {
       type: "number",
       align: "center",
       readonly: true,
-      sort: true,
     },
     {
       id: "status",
@@ -260,7 +255,6 @@ const columns = $derived.by<OrbisColumnDef[]>(() => {
       type: "badge",
       align: "center",
       readonly: true,
-      sort: true,
     },
   );
   return cols;
@@ -386,10 +380,12 @@ const targetStudentContexts = $derived.by<Record<string, unknown>[]>(() => {
         subjectName,
         subjectCode: subj.subject_code,
         creditHours: Number(subj.credit_hours ?? 0),
+        term1Coursework: Number(subj.term_1_result?.monthly_contribution ?? 0),
+        term1Exam: Number(subj.term_1_result?.term_final_exam ?? 0),
         term1Score: Number(subj.term_1_result?.term_total ?? 0),
+        term2Coursework: Number(subj.term_2_result?.monthly_contribution ?? 0),
+        term2Exam: Number(subj.term_2_result?.term_final_exam ?? 0),
         term2Score: Number(subj.term_2_result?.term_total ?? 0),
-        courseworkScore: Number(subj.term_1_result?.term_total ?? 0),
-        examScore: Number(subj.term_2_result?.term_total ?? 0),
         totalScore: Number(subj.annual_total ?? 0),
         maxScore: Number(subj.annual_max ?? 0),
         percentage: Number(subj.percentage ?? 0),

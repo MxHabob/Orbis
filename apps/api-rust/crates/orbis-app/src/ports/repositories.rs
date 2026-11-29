@@ -163,16 +163,45 @@ pub trait UserDeviceRepository: Send + Sync {
 
 #[async_trait]
 pub trait SessionRepository: Send + Sync {
+    async fn find_by_id(
+        &self,
+        id: Uuid,
+    ) -> Result<Option<orbis_domain::entities::session::Session>, DomainError>;
     async fn find_by_token(
         &self,
-        token: &str,
+        token_hash: &str,
     ) -> Result<Option<orbis_domain::entities::session::Session>, DomainError>;
+    async fn find_by_refresh_token(
+        &self,
+        refresh_token_hash: &str,
+    ) -> Result<Option<orbis_domain::entities::session::Session>, DomainError>;
+    async fn find_active_by_user(
+        &self,
+        user_id: Uuid,
+    ) -> Result<Vec<orbis_domain::entities::session::Session>, DomainError>;
     async fn save(
         &self,
         session: &orbis_domain::entities::session::Session,
     ) -> Result<(), DomainError>;
-    async fn invalidate(&self, token: &str) -> Result<(), DomainError>;
-    async fn consume_mfa_challenge(&self, token: &str) -> Result<bool, DomainError>;
+    async fn touch_last_active(
+        &self,
+        session_id: Uuid,
+        at: chrono::DateTime<chrono::Utc>,
+    ) -> Result<(), DomainError>;
+    async fn revoke_by_id(&self, session_id: Uuid, reason: &str) -> Result<bool, DomainError>;
+    async fn revoke_family(&self, family_id: &str, reason: &str) -> Result<u64, DomainError>;
+    async fn revoke_all_for_user(
+        &self,
+        user_id: Uuid,
+        except_session_id: Option<Uuid>,
+        reason: &str,
+    ) -> Result<u64, DomainError>;
+    async fn invalidate(&self, token_hash: &str) -> Result<(), DomainError>;
+    async fn consume_mfa_challenge(&self, token_hash: &str) -> Result<bool, DomainError>;
+    async fn cleanup_expired(
+        &self,
+        before: chrono::DateTime<chrono::Utc>,
+    ) -> Result<u64, DomainError>;
 }
 
 #[async_trait]
@@ -513,12 +542,19 @@ pub trait SectionRepository: Send + Sync {
 #[async_trait]
 pub trait SectionSubjectRepository: Send + Sync {
     async fn find_by_id(&self, id: Uuid) -> Result<Option<SectionSubject>, DomainError>;
+    async fn find_by_section_subject_period(
+        &self,
+        section_id: Uuid,
+        subject_id: Uuid,
+        period_id: Uuid,
+    ) -> Result<Option<SectionSubject>, DomainError>;
     async fn find_by_section(&self, section_id: Uuid) -> Result<Vec<SectionSubject>, DomainError>;
     async fn find_by_section_and_period(
         &self,
         section_id: Uuid,
         period_id: Uuid,
     ) -> Result<Vec<SectionSubject>, DomainError>;
+    async fn find_by_period(&self, period_id: Uuid) -> Result<Vec<SectionSubject>, DomainError>;
     async fn find_by_teacher(
         &self,
         teacher_id: Uuid,
@@ -529,6 +565,8 @@ pub trait SectionSubjectRepository: Send + Sync {
         org_id: Uuid,
         filter: orbis_domain::queries::filters::SectionSubjectFilter,
     ) -> Result<PaginatedList<SectionSubject>, DomainError>;
+    async fn has_dependencies(&self, id: Uuid) -> Result<bool, DomainError>;
+    async fn delete(&self, id: Uuid) -> Result<(), DomainError>;
     async fn save(&self, section_subject: &SectionSubject) -> Result<(), DomainError>;
 }
 
@@ -1418,6 +1456,8 @@ pub trait NotificationRepository: Send + Sync {
     async fn mark_all_read(&self, org_id: Uuid, user_id: Uuid) -> Result<u64, DomainError>;
 
     async fn dismiss(&self, org_id: Uuid, notification_id: Uuid) -> Result<(), DomainError>;
+
+    async fn dismiss_all(&self, org_id: Uuid, user_id: Uuid) -> Result<u64, DomainError>;
 
     async fn delete_expired(&self) -> Result<u64, DomainError>;
 }

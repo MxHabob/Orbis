@@ -19,7 +19,7 @@ use orbis_domain::entities::settings::{
     StudentSortCriterion, StudentSortDirection, StudentSortField,
 };
 use orbis_domain::entities::student::{AcademicStanding, StudentDetail, StudentStatus};
-use orbis_domain::queries::filters::{EnrollmentFilter, PaginationParams, StudentFilter};
+use orbis_domain::queries::filters::{EnrollmentFilter, PaginatedList, PaginationParams, StudentFilter};
 
 async fn record_student_audit(
     state: &AppState,
@@ -517,13 +517,13 @@ pub async fn register_student(
 
 #[utoipa::path(get, path = "/api/v1/students",
     params(StudentQuery),
-    responses((status = 200, body = Vec<StudentDto>)),
+    responses((status = 200, body = PaginatedList<StudentDto>)),
     security(("bearer" = [])), tag = "Student")]
 pub async fn list_students(
     ctx: AuthContext,
     State(state): State<AppState>,
     Query(q): Query<StudentQuery>,
-) -> Result<Json<ApiResponse<Vec<StudentDto>>>, ApiError> {
+) -> Result<Json<ApiResponse<PaginatedList<StudentDto>>>, ApiError> {
     let has_sort_override = q.sort_by.is_some() || q.sort_dir.is_some();
     let requested_sort_field = q.sort_by.as_deref().and_then(StudentSortField::from_key);
     let requested_sort_direction = q
@@ -589,8 +589,14 @@ pub async fn list_students(
         .student_service
         .list_students(ctx.tenant_id, domain_filter)
         .await?;
-    let dtos = paginated.items.into_iter().map(Into::into).collect();
-    Ok(ApiResponse::ok(dtos))
+    let dtos: Vec<StudentDto> = paginated.items.into_iter().map(Into::into).collect();
+    let response = PaginatedList::new(
+        dtos,
+        paginated.total_count,
+        paginated.page,
+        paginated.page_size,
+    );
+    Ok(ApiResponse::ok(response))
 }
 
 #[utoipa::path(get, path = "/api/v1/students/me",
