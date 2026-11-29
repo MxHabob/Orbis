@@ -42,11 +42,11 @@
     "dev:desktop:prod": "turbo run tauri:prod --filter=@orbis/desktop",
     "build:desktop:staging": "turbo run tauri:build:staging --filter=@orbis/desktop",
     "build:desktop:prod": "turbo run tauri:build:prod --filter=@orbis/desktop",
-    "format": "biome format --write . && cargo fmt --manifest-path apps/api-rust/Cargo.toml --all && cargo fmt --manifest-path apps/cli/Cargo.toml && cargo fmt --manifest-path apps/desktop/src-tauri/Cargo.toml",
+    "format": "biome format --write . && cargo fmt --manifest-path apps/api-rust/Cargo.toml --all && cargo fmt --manifest-path apps/desktop/src-tauri/Cargo.toml",
     "lint": "turbo run lint && manypkg check",
     "typecheck": "turbo run typecheck",
-    "cli": "cargo run --manifest-path apps/cli/Cargo.toml",
-    "cli:init": "cargo run --manifest-path apps/cli/Cargo.toml -- init"
+    "cli": "cargo run --manifest-path apps/api-rust/Cargo.toml -p orbis-cli --bin orbis",
+    "cli:init": "cargo run --manifest-path apps/api-rust/Cargo.toml -p orbis-cli --bin orbis -- init"
   },
   "devDependencies": {
     "@biomejs/biome": "2.3.13",

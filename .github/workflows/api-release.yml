@@ -305,7 +305,7 @@ jobs:
       - name: Cache CLI Rust build outputs
         uses: Swatinem/rust-cache@v2
         with:
-          workspaces: apps/cli -> target
+          workspaces: apps/api-rust -> target
           shared-key: orbis-cli-${{ matrix.target_name }}
 
       - name: Install Linux native dependencies
@@ -315,8 +315,8 @@ jobs:
           sudo apt-get install --yes --no-install-recommends pkg-config libdbus-1-dev
 
       - name: Build Orbis CLI
-        working-directory: apps/cli
-        run: cargo build --locked --release --bin orbis
+        working-directory: apps/api-rust
+        run: cargo build --locked --release -p orbis-cli --bin orbis
 
       - name: Package CLI archive (Unix)
         if: runner.os != 'Windows'
@@ -325,7 +325,7 @@ jobs:
           TARGET: ${{ matrix.target_name }}
         run: |
           mkdir -p cli-release
-          cp apps/cli/target/release/orbis cli-release/orbis
+          cp apps/api-rust/target/release/orbis cli-release/orbis
           chmod +x cli-release/orbis
           tar -czf "Orbis-CLI-${VERSION}-${TARGET}.tar.gz" -C cli-release .
 
@@ -337,7 +337,7 @@ jobs:
           TARGET: ${{ matrix.target_name }}
         run: |
           New-Item -ItemType Directory -Force -Path cli-release | Out-Null
-          Copy-Item apps/cli/target/release/orbis.exe cli-release/orbis.exe
+          Copy-Item apps/api-rust/target/release/orbis.exe cli-release/orbis.exe
           Compress-Archive -Path cli-release/* -DestinationPath "Orbis-CLI-$env:VERSION-$env:TARGET.zip" -Force
 
       - name: Upload CLI artifact

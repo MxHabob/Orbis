@@ -1,0 +1,31 @@
+[package]
+name = "orbis-cli"
+version = "0.1.0"
+edition = "2024"
+
+[[bin]]
+name = "orbis"
+path = "src/main.rs"
+
+[dependencies]
+clap = { version = "4.5", features = ["derive"] }
+tokio = { workspace = true }
+reqwest = { workspace = true, features = ["stream"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+inquire = "0.7"
+colored = "2.1"
+anyhow = "1.0"
+indicatif = "0.17"
+chrono = { workspace = true }
+futures-util = "0.3"
+tracing-subscriber = { workspace = true }
+bcrypt = { workspace = true }
+uuid = { workspace = true }
+regex = "1.10"
+
+orbis-domain = { workspace = true }
+orbis-infra = { workspace = true }
+orbis-app = { workspace = true }
+sea-orm = { workspace = true }
+sea-orm-migration = { version = "1.1.0", features = ["sqlx-postgres", "sqlx-sqlite", "runtime-tokio-native-tls"] }
