@@ -240,7 +240,7 @@ function onDoubleClick() {
 	.resizer {
 		position: absolute;
 		top: 0;
-		z-index: 2;
+		z-index: 30;
 		width: 10px;
 		height: 100%;
 		touch-action: none;

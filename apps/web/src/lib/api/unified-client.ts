@@ -16,6 +16,11 @@ import { realtimeSync } from "./realtime-sync";
 import { isDesktopApp } from "./runtime";
 import { invokeSessionRecovery, notifyTokenUpdated } from "./session-recovery";
 import appPackage from "../../../package.json";
+import type {
+  DocForgeDataSourceSchema,
+  EntityProfile,
+  StudentPeriodReportCard,
+} from "./entity-profile.types";
 
 import type {
   OrbisApiClient,
@@ -1004,7 +1009,7 @@ export class UnifiedClient implements OrbisApiClient {
   async deleteacademicCalendar(id: string): Promise<boolean> {
     return this.call<boolean>(
       this.client.delete<boolean>({
-        url: `/api/v1/academic-calendars/${encodeURIComponent(id)}`,
+        url: `/api/v1/academic-years/${encodeURIComponent(id)}`,
       }),
     );
   }
@@ -1131,10 +1136,10 @@ export class UnifiedClient implements OrbisApiClient {
     );
   }
 
-  async getCalendarDefaults(orgId?: string): Promise<CalendarDefaultsDto> {
+  async getOnboardingDefaults(orgId?: string): Promise<CalendarDefaultsDto> {
     return this.call<CalendarDefaultsDto>(
       this.client.get<CalendarDefaultsDto>({
-        url: "/api/v1/calendar/defaults",
+        url: "/api/v1/onboarding/defaults",
         query: orgId ? { org_id: orgId } : undefined,
       }),
     );
@@ -2221,6 +2226,107 @@ export class UnifiedClient implements OrbisApiClient {
     return json.data;
   }
 
+  async getEntityProfile(): Promise<EntityProfile> {
+    const url = `${this.baseUrl}/api/v1/entity-profile`;
+    const res = await this.transportFetch(url, {
+      headers: this.token
+        ? {
+            Authorization: `Bearer ${this.token}`,
+            "Content-Type": "application/json",
+          }
+        : { "Content-Type": "application/json" },
+    });
+    if (!res.ok)
+      throw new ApiRequestError(
+        res.status,
+        await res.json().catch(() => ({ message: res.statusText })),
+      );
+    const json = await res.json();
+    return json.data;
+  }
+
+  async updateEntityProfile(profile: EntityProfile): Promise<EntityProfile> {
+    const url = `${this.baseUrl}/api/v1/entity-profile`;
+    const res = await this.transportFetch(url, {
+      method: "PUT",
+      headers: this.token
+        ? {
+            Authorization: `Bearer ${this.token}`,
+            "Content-Type": "application/json",
+          }
+        : { "Content-Type": "application/json" },
+      body: JSON.stringify(profile),
+    });
+    if (!res.ok)
+      throw new ApiRequestError(
+        res.status,
+        await res.json().catch(() => ({ message: res.statusText })),
+      );
+    const json = await res.json();
+    return json.data;
+  }
+
+  async listEntityProfilePresets(): Promise<EntityProfile[]> {
+    const url = `${this.baseUrl}/api/v1/entity-profile/presets`;
+    const res = await this.transportFetch(url, {
+      headers: this.token
+        ? {
+            Authorization: `Bearer ${this.token}`,
+            "Content-Type": "application/json",
+          }
+        : { "Content-Type": "application/json" },
+    });
+    if (!res.ok)
+      throw new ApiRequestError(
+        res.status,
+        await res.json().catch(() => ({ message: res.statusText })),
+      );
+    const json = await res.json();
+    return json.data ?? [];
+  }
+
+  async listDocForgeSchemas(): Promise<DocForgeDataSourceSchema[]> {
+    const url = `${this.baseUrl}/api/v1/reports/schemas`;
+    const res = await this.transportFetch(url, {
+      headers: this.token
+        ? {
+            Authorization: `Bearer ${this.token}`,
+            "Content-Type": "application/json",
+          }
+        : { "Content-Type": "application/json" },
+    });
+    if (!res.ok)
+      throw new ApiRequestError(
+        res.status,
+        await res.json().catch(() => ({ message: res.statusText })),
+      );
+    const json = await res.json();
+    return json.data ?? [];
+  }
+
+  async getClassPeriodResults(
+    classId: string,
+    periodId: string,
+  ): Promise<StudentPeriodReportCard[]> {
+    const params = new URLSearchParams({ period_id: periodId });
+    const url = `${this.baseUrl}/api/v1/classes/${classId}/period-results?${params.toString()}`;
+    const res = await this.transportFetch(url, {
+      headers: this.token
+        ? {
+            Authorization: `Bearer ${this.token}`,
+            "Content-Type": "application/json",
+          }
+        : { "Content-Type": "application/json" },
+    });
+    if (!res.ok)
+      throw new ApiRequestError(
+        res.status,
+        await res.json().catch(() => ({ message: res.statusText })),
+      );
+    const json = await res.json();
+    return json.data ?? [];
+  }
+
   async getClassTermResults(
     classId: string,
     periodId: string,
@@ -3290,7 +3396,12 @@ export class UnifiedClient implements OrbisApiClient {
     const res = await this.call(
       sdk.downloadReportFile({ client: this.client, path: { id: jobId } }),
     );
-    return res instanceof Uint8Array ? res : new Uint8Array(res as any);
+    if (res instanceof Uint8Array) return res;
+    if (res instanceof ArrayBuffer) return new Uint8Array(res);
+    if (res && typeof (res as Blob).arrayBuffer === "function") {
+      return new Uint8Array(await (res as Blob).arrayBuffer());
+    }
+    return new Uint8Array(res as unknown as ArrayBufferLike);
   }
 
   async batchPrint(req: BatchPrintParams): Promise<Uint8Array> {

@@ -5,6 +5,8 @@ use serde_json::Value as JsonValue;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
+use super::entity_profile::{SubjectPolicyOverride, TermWeightConfig};
+
 /// Rounding mode used by the academic calculation engine.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
@@ -62,11 +64,15 @@ pub enum AcademicStatus {
     Passed,
     PassedWithHonors,
     ConditionalPass,
+    ResitEligible,
     Failed,
+    Deprived,
     Incomplete,
     Absent,
     Probation,
     Withdrawn,
+    Promoted,
+    Repeated,
 }
 
 impl std::fmt::Display for AcademicStatus {
@@ -75,13 +81,44 @@ impl std::fmt::Display for AcademicStatus {
             AcademicStatus::Passed => write!(f, "passed"),
             AcademicStatus::PassedWithHonors => write!(f, "passed_with_honors"),
             AcademicStatus::ConditionalPass => write!(f, "conditional_pass"),
+            AcademicStatus::ResitEligible => write!(f, "resit_eligible"),
             AcademicStatus::Failed => write!(f, "failed"),
+            AcademicStatus::Deprived => write!(f, "deprived"),
             AcademicStatus::Incomplete => write!(f, "incomplete"),
             AcademicStatus::Absent => write!(f, "absent"),
             AcademicStatus::Probation => write!(f, "probation"),
             AcademicStatus::Withdrawn => write!(f, "withdrawn"),
+            AcademicStatus::Promoted => write!(f, "promoted"),
+            AcademicStatus::Repeated => write!(f, "repeated"),
         }
     }
+}
+
+/// Explainable step inside a grade/result calculation trace.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, ToSchema)]
+pub struct CalculationTraceStep {
+    pub label: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label_ar: Option<String>,
+    pub formula: String,
+    pub raw_value: Decimal,
+    pub rounded_value: Decimal,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub weight: Option<Decimal>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_value: Option<Decimal>,
+}
+
+/// Full auditability & explainability trace showing how a score or final result was computed.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, ToSchema)]
+pub struct CalculationTrace {
+    pub policy_version: u32,
+    pub rounding_mode: RoundingMode,
+    pub decimal_places: u32,
+    pub round_intermediate_results: bool,
+    pub steps: Vec<CalculationTraceStep>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<String>,
 }
 
 /// A single component score within a period assessment.
@@ -190,6 +227,29 @@ pub struct SubjectTermResult {
     pub percentage: Decimal,
     pub letter_grade: Option<String>,
     pub status: AcademicStatus,
+    /// Whether this subject counts toward the student's overall total.
+    #[serde(default = "default_true")]
+    pub counts_in_total: bool,
+    /// Whether this subject counts toward GPA calculation.
+    #[serde(default = "default_true")]
+    pub counts_in_gpa: bool,
+    /// Full explainability trace showing raw & rounded computation steps.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trace: Option<CalculationTrace>,
+}
+
+/// Contribution of a single term (supports arbitrary N terms) toward an annual subject result.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct TermAnnualContribution {
+    pub period_id: Option<Uuid>,
+    pub term_code: String,
+    pub term_name: String,
+    pub term_name_ar: Option<String>,
+    pub weight: Decimal,
+    pub raw_score: Decimal,
+    pub raw_max: Decimal,
+    pub weighted_contribution: Decimal,
+    pub result: Option<SubjectTermResult>,
 }
 
 /// Result of evaluating a subject for an entire academic year.
@@ -202,11 +262,60 @@ pub struct SubjectAnnualResult {
     pub credit_hours: Decimal,
     pub term_1_result: Option<SubjectTermResult>,
     pub term_2_result: Option<SubjectTermResult>,
+    /// Dynamic N-term breakdown supporting 2-term, trimester, quarter, semester+summer, etc.
+    #[serde(default)]
+    pub term_results: Vec<TermAnnualContribution>,
     pub annual_total: Decimal,
     pub annual_max: Decimal,
     pub percentage: Decimal,
     pub letter_grade: Option<String>,
     pub status: AcademicStatus,
+    #[serde(default = "default_true")]
+    pub counts_in_total: bool,
+    #[serde(default = "default_true")]
+    pub counts_in_gpa: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trace: Option<CalculationTrace>,
+}
+
+/// Standalone monthly / sub-period report card (كشف الشهر / شهادة الفترة).
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct StudentPeriodReportCard {
+    pub student_id: Uuid,
+    pub student_name: String,
+    pub student_number: Option<String>,
+    pub section_id: Uuid,
+    pub class_name: String,
+    pub period_id: Uuid,
+    pub period_code: String,
+    pub period_name: String,
+    pub period_name_ar: Option<String>,
+    pub subjects: Vec<SubjectPeriodScoreRow>,
+    pub total_score: Decimal,
+    pub max_possible_score: Decimal,
+    pub overall_percentage: Decimal,
+    pub overall_letter_grade: Option<String>,
+    pub overall_letter_grade_ar: Option<String>,
+    pub rank_in_class: Option<u32>,
+    pub percentile_in_class: Option<Decimal>,
+    pub total_students_in_class: usize,
+    pub status: AcademicStatus,
+    pub policy_version: u32,
+    pub calculated_at: DateTime<Utc>,
+}
+
+/// Single subject row inside a monthly/period report card.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct SubjectPeriodScoreRow {
+    pub subject_id: Uuid,
+    pub subject_code: String,
+    pub subject_name: String,
+    pub subject_name_ar: Option<String>,
+    pub breakdown: PeriodComponentScores,
+    pub percentage: Decimal,
+    pub letter_grade: Option<String>,
+    pub status: AcademicStatus,
+    pub counts_in_total: bool,
 }
 
 /// Comprehensive student academic report card / result for a term.
@@ -232,8 +341,20 @@ pub struct StudentTermReportCard {
     pub gpa: Option<Decimal>,
     pub rank_in_class: Option<u32>,
     pub rank_in_grade: Option<u32>,
+    /// Percentile rank (0-100) within class, distinct from numeric rank.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub percentile_in_class: Option<Decimal>,
+    /// Percentile rank (0-100) within grade level, distinct from numeric rank.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub percentile_in_grade: Option<Decimal>,
     pub total_students_in_class: usize,
     pub total_students_in_grade: usize,
+    #[serde(default)]
+    pub failed_subjects_count: usize,
+    #[serde(default)]
+    pub is_resit_eligible: bool,
+    #[serde(default = "default_one_u32")]
+    pub policy_version: u32,
     pub status: AcademicStatus,
     pub calculated_at: DateTime<Utc>,
 }
@@ -259,8 +380,18 @@ pub struct StudentAnnualReportCard {
     pub cumulative_gpa: Option<Decimal>,
     pub rank_in_class: Option<u32>,
     pub rank_in_grade: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub percentile_in_class: Option<Decimal>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub percentile_in_grade: Option<Decimal>,
     pub total_students_in_class: usize,
     pub total_students_in_grade: usize,
+    #[serde(default)]
+    pub failed_subjects_count: usize,
+    #[serde(default)]
+    pub is_resit_eligible: bool,
+    #[serde(default = "default_one_u32")]
+    pub policy_version: u32,
     pub status: AcademicStatus,
     pub calculated_at: DateTime<Utc>,
 }
@@ -867,10 +998,56 @@ pub struct AcademicPolicy {
     /// When empty or absent, uses `default_grade_bands()`.
     #[serde(default = "default_grade_bands")]
     pub grade_bands: Vec<PolicyGradeBand>,
+    /// Version of the Entity Profile / Academic Policy that produced results.
+    #[serde(default = "default_one_u32")]
+    pub policy_version: u32,
+    /// When false (default), intermediate calculation steps keep full Decimal precision
+    /// and rounding is applied only at final output boundaries.
+    #[serde(default)]
+    pub round_intermediate_results: bool,
+    /// Whether resit / second-round exams (الدور الثاني) are enabled.
+    #[serde(default = "default_true")]
+    pub resit_enabled: bool,
+    /// Maximum failed subjects allowed for resit eligibility.
+    #[serde(default = "default_three_usize")]
+    pub max_failed_subjects_for_resit: usize,
+    /// Minimum attendance rate percentage before deprivation applies.
+    #[serde(default = "default_seventy_five")]
+    pub min_attendance_rate: Decimal,
+    /// Whether falling below min_attendance_rate marks the student Deprived (محروم).
+    #[serde(default)]
+    pub deprivation_on_absence_enabled: bool,
+    /// Whether percentile rank (الترتيب بالنسبة المئوية) is calculated separately from numeric rank.
+    #[serde(default)]
+    pub percentile_ranking_enabled: bool,
+    /// Whether GPA calculation & display are enabled by this institution's Entity Profile.
+    #[serde(default)]
+    pub gpa_enabled: bool,
+    /// Maximum GPA scale (e.g. 4.0 or 5.0).
+    #[serde(default = "default_four")]
+    pub gpa_scale: Decimal,
+    /// Configurable N-term annual aggregation weights (empty falls back to equal 2-term split).
+    #[serde(default)]
+    pub term_weights: Vec<TermWeightConfig>,
+    /// Per-subject or per-stage/grade-level overrides (passing threshold, counts_in_total, counts_in_gpa).
+    #[serde(default)]
+    pub subject_overrides: Vec<SubjectPolicyOverride>,
 }
 
 fn default_true() -> bool {
     true
+}
+
+fn default_one_u32() -> u32 {
+    1
+}
+
+fn default_four() -> Decimal {
+    Decimal::from(4)
+}
+
+fn default_seventy_five() -> Decimal {
+    Decimal::from(75)
 }
 
 fn default_twenty() -> Decimal {
@@ -919,6 +1096,17 @@ impl Default for AcademicPolicy {
             certificate_cumulative_max_score: Decimal::from(20),
             certificate_cumulative_year_count: 3,
             grade_bands: default_grade_bands(),
+            policy_version: 1,
+            round_intermediate_results: false,
+            resit_enabled: true,
+            max_failed_subjects_for_resit: 3,
+            min_attendance_rate: Decimal::from(75),
+            deprivation_on_absence_enabled: false,
+            percentile_ranking_enabled: false,
+            gpa_enabled: false,
+            gpa_scale: Decimal::from(4),
+            term_weights: Vec::new(),
+            subject_overrides: Vec::new(),
         }
     }
 }
@@ -926,52 +1114,55 @@ impl Default for AcademicPolicy {
 impl AcademicPolicy {
     /// University default policy: 40 coursework + 60 exam = 100, cohort ranking.
     pub fn university_default(org_id: Uuid) -> Self {
-        Self {
-            org_id,
-            passing_threshold_percentage: Decimal::from(50),
-            honors_threshold_percentage: Decimal::from(85),
-            minimum_final_exam_score: Some(Decimal::from(20)),
-            max_failed_subjects_for_conditional_pass: 0,
-            rounding_mode: RoundingMode::RoundHalfUp,
-            decimal_places: 2,
-            ranking_scope: RankingScope::Cohort,
-            tie_policy: TiePolicy::StandardCompetition,
-            ranking_enabled: true,
-            max_displayed_rank: None,
-            coursework_max_score: Decimal::from(40),
-            exam_max_score: Decimal::from(60),
-            term_max_score: Decimal::from(100),
-            annual_max_score: Decimal::from(100),
-            certificate_exam_max_score: Decimal::from(80),
-            certificate_cumulative_max_score: Decimal::from(20),
-            certificate_cumulative_year_count: 3,
-            grade_bands: default_grade_bands(),
-        }
+        super::entity_profile::EntityProfile::university_default().to_academic_policy(org_id)
     }
 
     /// Institute / vocational default policy: 40 theory + 60 practical = 100.
     pub fn institute_default(org_id: Uuid) -> Self {
-        Self {
-            org_id,
-            passing_threshold_percentage: Decimal::from(60),
-            honors_threshold_percentage: Decimal::from(85),
-            minimum_final_exam_score: Some(Decimal::from(35)),
-            max_failed_subjects_for_conditional_pass: 1,
-            rounding_mode: RoundingMode::RoundHalfUp,
-            decimal_places: 2,
-            ranking_scope: RankingScope::Class,
-            tie_policy: TiePolicy::StandardCompetition,
-            ranking_enabled: true,
-            max_displayed_rank: None,
-            coursework_max_score: Decimal::from(40),
-            exam_max_score: Decimal::from(60),
-            term_max_score: Decimal::from(100),
-            annual_max_score: Decimal::from(100),
-            certificate_exam_max_score: Decimal::from(80),
-            certificate_cumulative_max_score: Decimal::from(20),
-            certificate_cumulative_year_count: 3,
-            grade_bands: default_grade_bands(),
-        }
+        super::entity_profile::EntityProfile::institute_default().to_academic_policy(org_id)
+    }
+
+    /// Resolve per-subject policy override if configured (matches by subject_id or subject_code).
+    pub fn subject_override_for(
+        &self,
+        subject_id: Uuid,
+        subject_code: &str,
+    ) -> Option<&SubjectPolicyOverride> {
+        self.subject_overrides.iter().find(|ov| {
+            ov.subject_id == Some(subject_id)
+                || ov
+                    .subject_code
+                    .as_deref()
+                    .is_some_and(|c| c.eq_ignore_ascii_case(subject_code))
+        })
+    }
+
+    /// Effective passing threshold percentage for a specific subject (falls back to org threshold).
+    pub fn effective_passing_threshold(&self, subject_id: Uuid, subject_code: &str) -> Decimal {
+        self.subject_override_for(subject_id, subject_code)
+            .and_then(|ov| ov.passing_threshold_percentage)
+            .unwrap_or(self.passing_threshold_percentage)
+    }
+
+    /// Whether a subject counts in overall total (default true unless overridden).
+    pub fn subject_counts_in_total(&self, subject_id: Uuid, subject_code: &str) -> bool {
+        self.subject_override_for(subject_id, subject_code)
+            .map(|ov| ov.counts_in_total)
+            .unwrap_or(true)
+    }
+
+    /// Whether a subject counts in GPA calculation (default true unless overridden).
+    pub fn subject_counts_in_gpa(&self, subject_id: Uuid, subject_code: &str) -> bool {
+        self.subject_override_for(subject_id, subject_code)
+            .map(|ov| ov.counts_in_gpa)
+            .unwrap_or(true)
+    }
+
+    /// Whether failing a subject affects promotion / resit determination.
+    pub fn subject_affects_promotion(&self, subject_id: Uuid, subject_code: &str) -> bool {
+        self.subject_override_for(subject_id, subject_code)
+            .map(|ov| ov.affects_promotion)
+            .unwrap_or(true)
     }
 
     /// Evaluates a percentage mark and returns full evaluation details (letter, Arabic appreciation, grade points, pass/honors).

@@ -102,7 +102,7 @@ let { state }: { state: StudentFormState } = $props();
               id="nationality"
               bind:value={state.personal.nationality}
               required={state.requiredFields.nationality}
-              preferredCountry={String(orgContext.metadata?.country_code ?? "")}
+              preferredCountry={String(orgContext.metadata?.country_code ?? "")} autoSelectDefault={!state.isEditMode}
             />
           </FormField>
         {/if}

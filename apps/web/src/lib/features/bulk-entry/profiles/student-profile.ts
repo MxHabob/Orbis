@@ -7,6 +7,7 @@ import {
   normalizeRegistrationFieldKey,
 } from "$lib/features/students/registration-fields";
 import { splitPersonName } from "$lib/shared/utils/person-name";
+import { getOrgDefaultNationality } from "$lib/shared/utils/nationality";
 import {
   createBulkValidationContext,
   findDuplicateIndex,
@@ -819,7 +820,7 @@ export const studentImportProfile: BulkImportProfile<
             ? row.place_of_birth?.trim() || undefined
             : undefined,
           nationality: fieldActive("nationality")
-            ? row.nationality?.trim() || undefined
+            ? row.nationality?.trim() || getOrgDefaultNationality() || undefined
             : undefined,
           blood_type: fieldActive("blood_type")
             ? row.blood_type?.trim() || undefined

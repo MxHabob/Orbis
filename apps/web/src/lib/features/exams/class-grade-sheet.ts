@@ -10,7 +10,7 @@ import {
   extractSchemeComponents,
   scoreToGradeLetter,
   type AssessmentColumnConfig,
-  type GradeScaleItem,
+  type GradeScaleInput,
 } from "./grade-helpers";
 
 export type SheetScore = number | string | null;
@@ -109,7 +109,7 @@ export function parseSheetScore(
 export function withSheetTotals(
   row: SheetRow,
   subjects: SheetSubject[],
-  scale: GradeScaleItem[],
+  scale: GradeScaleInput[],
 ): SheetRow {
   let total = 0;
   let maximum = 0;

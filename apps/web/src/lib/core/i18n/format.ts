@@ -318,8 +318,14 @@ function formatWithOrganizationDateFormat(
   });
 }
 
-export function getWeekdayOptions(): Array<{ value: number; label: string }> {
-  return Array.from({ length: 7 }, (_, index) => {
+export function getWeekdayOptions(
+  weekStartsOn: number = 1,
+): Array<{ value: number; label: string }> {
+  const start =
+    Number.isInteger(weekStartsOn) && weekStartsOn >= 1 && weekStartsOn <= 7
+      ? weekStartsOn
+      : 1;
+  const base = Array.from({ length: 7 }, (_, index) => {
     const date = new Date(Date.UTC(2023, 0, index + 1));
     return {
       value: index + 1,
@@ -329,6 +335,8 @@ export function getWeekdayOptions(): Array<{ value: number; label: string }> {
       }),
     };
   });
+  const offset = start - 1;
+  return [...base.slice(offset), ...base.slice(0, offset)];
 }
 
 /**

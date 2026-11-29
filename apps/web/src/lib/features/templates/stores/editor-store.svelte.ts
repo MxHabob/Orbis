@@ -247,19 +247,137 @@ export function createEditorStore(initialDoc: TemplateDocument) {
     const newPage: PageNode = {
       type: "Page",
       id: generateNodeId("page"),
+      name: `Page ${pages.length + 1}`,
       children: [],
     };
-    executeCommand(new AddPageCommand(newPage, index));
-    activePageIndex = index ?? pages.length; // will be updated after execute
+    const insertAt =
+      index !== undefined
+        ? Math.max(0, Math.min(index, pages.length))
+        : pages.length;
+    executeCommand(new AddPageCommand(newPage, insertAt));
+    activePageIndex = Math.min(insertAt, Math.max(0, pages.length - 1));
+    selectedIds = [];
+  }
+
+  function duplicatePage(index: number): void {
+    const source = pages[index];
+    if (!source) return;
+    const clonedChildren = (source.children ?? []).map((child) =>
+      cloneNode(child),
+    );
+    const duplicated: PageNode = {
+      ...source,
+      id: generateNodeId("page"),
+      name: source.name ? `${source.name} (Copy)` : `Page ${pages.length + 1}`,
+      children: clonedChildren,
+    };
+    const insertAt = Math.min(index + 1, pages.length);
+    executeCommand(new AddPageCommand(duplicated, insertAt));
+    activePageIndex = Math.min(insertAt, Math.max(0, pages.length - 1));
+    selectedIds = [];
+  }
+
+  function movePage(fromIndex: number, toIndex: number): void {
+    if (
+      fromIndex === toIndex ||
+      fromIndex < 0 ||
+      toIndex < 0 ||
+      fromIndex >= pages.length ||
+      toIndex >= pages.length
+    ) {
+      return;
+    }
+    const previousPages = pages.map((p) => p);
+    const reordered = [...previousPages];
+    const [moved] = reordered.splice(fromIndex, 1);
+    if (!moved) return;
+    reordered.splice(toIndex, 0, moved);
+    executeCommand({
+      type: "reorder-pages",
+      description: m.template_page_reorder(),
+      descriptionAr: m.template_page_reorder(),
+      execute: (doc) => ({ ...doc, pages: reordered, root: reordered[0] }),
+      undo: (doc) => ({ ...doc, pages: previousPages, root: previousPages[0] }),
+    });
+    activePageIndex = toIndex;
   }
 
   function removePage(index: number): void {
     if (pages.length <= 1) return;
     executeCommand(new RemovePageCommand(index));
-    if (activePageIndex >= pages.length - 1) {
-      activePageIndex = Math.max(0, pages.length - 2);
+    if (activePageIndex >= pages.length) {
+      activePageIndex = Math.max(0, pages.length - 1);
+    } else if (activePageIndex > index) {
+      activePageIndex = Math.max(0, activePageIndex - 1);
     }
     selectedIds = [];
+  }
+
+  function moveNodesToPage(
+    nodeIds: string[],
+    targetPageIndex: number,
+    updates: Array<{ id: string; x: number; y: number }>,
+  ): void {
+    if (
+      nodeIds.length === 0 ||
+      targetPageIndex < 0 ||
+      targetPageIndex >= pages.length
+    ) {
+      return;
+    }
+    const idSet = new Set(nodeIds);
+    const posMap = new Map(updates.map((u) => [u.id, u]));
+    const prevPages = pages;
+
+    const extracted: TemplateNode[] = [];
+    const nextPages: PageNode[] = prevPages.map((p) => {
+      const remaining: TemplateNode[] = [];
+      for (const child of p.children ?? []) {
+        if (idSet.has(child.id)) {
+          const nextPos = posMap.get(child.id);
+          if (nextPos) {
+            const cloned = structuredClone(child) as any;
+            if (cloned.props?.position) {
+              cloned.props.position = {
+                ...cloned.props.position,
+                x: nextPos.x,
+                y: nextPos.y,
+              };
+            } else if (cloned.position) {
+              cloned.position = {
+                ...cloned.position,
+                x: nextPos.x,
+                y: nextPos.y,
+              };
+            }
+            extracted.push(cloned);
+          } else {
+            extracted.push(child);
+          }
+        } else {
+          remaining.push(child);
+        }
+      }
+      return { ...p, children: remaining };
+    });
+
+    if (extracted.length === 0) return;
+
+    const target = nextPages[targetPageIndex]!;
+    nextPages[targetPageIndex] = {
+      ...target,
+      children: [...(target.children ?? []), ...extracted],
+    };
+
+    executeCommand({
+      type: "move-nodes-to-page",
+      description: m.template_page_reorder(),
+      descriptionAr: m.template_page_reorder(),
+      execute: (doc) => ({ ...doc, pages: nextPages, root: nextPages[0] }),
+      undo: (doc) => ({ ...doc, pages: prevPages, root: prevPages[0] }),
+    });
+    activePageIndex = targetPageIndex;
+    selectedIds = [...nodeIds];
   }
 
   // ── Node Operations ──────────────────────────────────────
@@ -575,12 +693,19 @@ export function createEditorStore(initialDoc: TemplateDocument) {
     const setup = document.meta.pageSetup;
     const pageW = getEffectivePageWidth(setup);
     const pageH = getEffectivePageHeight(setup);
-    const zoom = calcZoomToFit(pageW, pageH, containerWidth, containerHeight);
-    viewport = { ...viewport, zoom, panX: 0, panY: 0 };
+    const rulerInset = rulersVisible ? 24 : 0;
+    const usableW = Math.max(200, containerWidth - rulerInset - 56);
+    const usableH = Math.max(200, containerHeight - rulerInset - 56);
+    const zoom = calcZoomToFit(pageW, pageH, usableW, usableH);
+    viewport = { ...viewport, zoom: clampZoom(zoom), panX: 0, panY: 0 };
   }
 
   function setPan(x: number, y: number): void {
     viewport = { ...viewport, panX: x, panY: y };
+  }
+
+  function setViewport(zoom: number, panX: number, panY: number): void {
+    viewport = { ...viewport, zoom: clampZoom(zoom), panX, panY };
   }
 
   function updatePageSetup(updates: Partial<PageSetup>): void {
@@ -794,6 +919,9 @@ export function createEditorStore(initialDoc: TemplateDocument) {
     // Pages
     setActivePage,
     addPage,
+    duplicatePage,
+    movePage,
+    moveNodesToPage,
     removePage,
 
     // Nodes
@@ -887,6 +1015,7 @@ export function createEditorStore(initialDoc: TemplateDocument) {
     zoomOut,
     zoomToFit,
     setPan,
+    setViewport,
     updatePageSetup,
 
     // FloppyDisk

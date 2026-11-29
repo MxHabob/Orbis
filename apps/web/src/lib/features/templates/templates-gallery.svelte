@@ -38,9 +38,12 @@ let isCreateDialogOpen = $state(false);
 let isReadyTemplatesOpen = $state(false);
 let newTemplateName = $state("");
 let newTemplateNameAr = $state("");
-let newTemplateDocType = $state("CERTIFICATE");
-let newTemplateEntityType = $state("enrollment");
+let newTemplateDocType = $state("TERM_CERTIFICATE");
+let newTemplateEntityType = $state("academic.term_result");
 let searchQuery = $state("");
+let filterCategory = $state<
+  "all" | "academic" | "exam" | "organizational" | "finance"
+>("all");
 let filterEntityType = $state("all");
 let filterDocType = $state("all");
 
@@ -84,14 +87,53 @@ function displayType(value: string): string {
     .join(" ");
 }
 
+function inferTemplateCategory(t: {
+  entity_type?: string | null;
+  document_type?: string | null;
+}): "academic" | "exam" | "organizational" | "finance" {
+  const entity = (t.entity_type ?? "").toLowerCase();
+  const doc = (t.document_type ?? "").toLowerCase();
+  if (
+    entity.startsWith("finance") ||
+    entity === "statement" ||
+    doc.includes("receipt") ||
+    doc.includes("voucher") ||
+    doc.includes("statement") ||
+    doc.includes("finance") ||
+    doc.includes("accounting")
+  ) {
+    return "finance";
+  }
+  if (entity.startsWith("exam") || doc.includes("exam")) {
+    return "exam";
+  }
+  if (
+    entity.startsWith("org.") ||
+    entity === "user" ||
+    entity === "employee" ||
+    entity === "organization" ||
+    doc.includes("id_card") ||
+    doc.includes("badge") ||
+    doc.includes("sign")
+  ) {
+    return "organizational";
+  }
+  return "academic";
+}
+
 const filteredTemplates = $derived.by(() => {
-  if (!searchQuery.trim()) return rawTemplates;
+  let list = rawTemplates;
+  if (filterCategory !== "all") {
+    list = list.filter((t) => inferTemplateCategory(t) === filterCategory);
+  }
+  if (!searchQuery.trim()) return list;
   const q = searchQuery.trim().toLowerCase();
-  return rawTemplates.filter(
+  return list.filter(
     (t) =>
       t.name.toLowerCase().includes(q) ||
       (t.name_ar && t.name_ar.includes(q)) ||
-      (t.description && t.description.toLowerCase().includes(q)),
+      (t.description && t.description.toLowerCase().includes(q)) ||
+      (t.description_ar && t.description_ar.includes(q)),
   );
 });
 
@@ -124,7 +166,7 @@ function buildInitialDocument() {
   const contentWidth = pageWidth - margin * 2;
   const header = createNode<TextNode>("Text", {
     props: {
-      content: "$org.name_ar",
+      content: isAr() ? "{{$org.name_ar}}" : "{{$org.name}}",
       fontSize: pageSetup.size === "ID_CARD" ? 7 : 12,
       fontFamily: "Rubik",
       fontWeight: "bold",
@@ -241,6 +283,26 @@ async function restoreTemplate(id: string) {
   }
 }
 
+async function duplicateTemplate(template: any) {
+  try {
+    const createRequest: CreateTemplateRequest = {
+      name: `${template.name} (2)`,
+      name_ar: template.name_ar ? `${template.name_ar} (2)` : null,
+      description: template.description ?? null,
+      document_type: template.document_type,
+      entity_type: template.entity_type,
+      page_size: template.page_size,
+      orientation: template.orientation,
+      document_json: template.document_json,
+      locale: template.locale ?? (isAr() ? "ar" : "en"),
+    };
+    await createMutation.mutateAsync(createRequest);
+    toast.success(m.template_card_duplicated());
+  } catch (e: unknown) {
+    toast.error(extractErrorMessage(e) || m.shared_ui_template_create_failed());
+  }
+}
+
 async function setDefaultTemplate(id: string) {
   try {
     await api.updateTemplate(id, { is_default: true });
@@ -308,6 +370,28 @@ async function setDefaultTemplate(id: string) {
       </div>
     </div>
 
+    <!-- Category Filter Pills -->
+    <div class="flex flex-wrap items-center gap-2">
+      {#each [
+        { id: "all", label: m.template_cat_all() },
+        { id: "academic", label: m.template_cat_academic() },
+        { id: "exam", label: m.template_cat_exam() },
+        { id: "organizational", label: m.template_cat_organizational() },
+        { id: "finance", label: m.template_cat_finance() },
+      ] as cat (cat.id)}
+        <Button
+          variant={filterCategory === cat.id ? "default" : "outline"}
+          size="xs"
+          class="h-8 px-3 text-xs rounded-md"
+          onclick={() => {
+            filterCategory = cat.id as typeof filterCategory;
+          }}
+        >
+          {cat.label}
+        </Button>
+      {/each}
+    </div>
+
     <!-- Templates Grid -->
     <TemplateGrid
       templates={filteredTemplates}
@@ -318,6 +402,7 @@ async function setDefaultTemplate(id: string) {
       onarchive={archiveTemplate}
       onrestore={restoreTemplate}
       onSetDefault={setDefaultTemplate}
+      onduplicate={duplicateTemplate}
       oncreatenew={() => (isCreateDialogOpen = true)}
     />
   </div>

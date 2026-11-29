@@ -1,9 +1,18 @@
 <script lang="ts">
-import { LoadingIndicator } from "@orbis/ui";
-import { onMount } from "svelte";
+import { LoadingIndicator, toast } from "@orbis/ui";
 import * as m from "$lib/paraglide/messages";
-import { toast } from "@orbis/ui";
-import { api, type OrgUnitDto, type RoomDto } from "$lib/api";
+import {
+  api,
+  extractErrorMessage,
+  queryKeys,
+  type OrgUnitDto,
+  type RoomDto,
+} from "$lib/api";
+import { createOrgUnitsQuery } from "$lib/features/settings/queries";
+import {
+  createOnboardingRoomsQuery,
+  useOnboardingQueryClient,
+} from "../onboarding-queries";
 import { Button } from "@orbis/ui/button";
 import { Input } from "@orbis/ui/input";
 import { Label } from "@orbis/ui/label";
@@ -15,6 +24,7 @@ import {
   SelectContent,
   SelectItem,
 } from "@orbis/ui/select";
+import { BuildingOffice, Pin } from "@orbis/icons";
 import OnboardingSection from "../onboarding-section.svelte";
 import OnboardingPresetBar from "../components/onboarding-preset-bar.svelte";
 import { refreshOnboardingState } from "../refresh-onboarding-state";
@@ -24,14 +34,16 @@ import DeleteRecordButton from "../components/delete-record-button.svelte";
 
 let { orgId }: { orgId: string } = $props();
 
-let isLoading = $state(true);
+const queryClient = useOnboardingQueryClient();
+const unitsQuery = createOrgUnitsQuery(() => orgId);
+const roomsQuery = createOnboardingRoomsQuery(() => orgId);
+
+const orgUnits = $derived(unitsQuery.data ?? []);
+const rooms = $derived(roomsQuery.data ?? []);
+const isLoading = $derived(unitsQuery.isLoading || roomsQuery.isLoading);
+
 let isSubmittingUnit = $state(false);
 let isSubmittingRoom = $state(false);
-let successMessage = $state<string | null>(null);
-
-// Existing Data
-let orgUnits = $state<OrgUnitDto[]>([]);
-let rooms = $state<RoomDto[]>([]);
 
 // Branch Creation State
 let unitName = $state("");
@@ -44,7 +56,7 @@ let unitCapacity = $state<number>(0);
 let roomName = $state("");
 let roomNameAr = $state("");
 let roomType = $state("classroom");
-let roomCapacity = $state<number>(0);
+let roomCapacity = $state<number>(30);
 let isExamHall = $state(false);
 
 const ROOM_TYPES = [
@@ -68,25 +80,12 @@ function applyRoomPreset() {
   roomCapacity = 30;
 }
 
-onMount(async () => {
-  await loadData();
-});
-
-async function loadData() {
-  try {
-    isLoading = true;
-    const [unitsRes, roomsRes] = await Promise.all([
-      api.listOrgUnits(),
-      api.listRooms(),
-    ]);
-    orgUnits = unitsRes;
-    rooms = roomsRes;
-  } catch (err: any) {
-    console.error("Failed to load structure data:", err);
-    toast.error(err?.message || m.common_action_failed());
-  } finally {
-    isLoading = false;
-  }
+async function invalidateStructure() {
+  await Promise.all([
+    queryClient.invalidateQueries({ queryKey: queryKeys.org.units(orgId) }),
+    queryClient.invalidateQueries({ queryKey: ["onboarding", "rooms", orgId] }),
+  ]);
+  await refreshOnboardingState(orgId, m.common_action_failed());
 }
 
 async function handleCreateUnit() {
@@ -96,10 +95,8 @@ async function handleCreateUnit() {
   }
 
   isSubmittingUnit = true;
-  successMessage = null;
-
   try {
-    const newUnit = await api.createOrgUnit({
+    await api.createOrgUnit({
       name: unitName.trim() || unitNameAr.trim(),
       name_ar: unitNameAr.trim() || undefined,
       code: unitCode.trim() || undefined,
@@ -107,17 +104,14 @@ async function handleCreateUnit() {
       capacity: unitCapacity > 0 ? unitCapacity : undefined,
       is_active: true,
     });
-
-    orgUnits = [...orgUnits, newUnit];
     unitName = "";
     unitNameAr = "";
     unitCode = "";
     unitCapacity = 0;
-    await refreshOnboardingState(orgId, m.common_action_failed());
-    successMessage = m.onboarding_step2_branch_created_success();
-  } catch (err: any) {
-    console.error("Failed to create unit:", err);
-    toast.error(err?.message || m.common_action_failed());
+    await invalidateStructure();
+    toast.success(m.onboarding_step2_branch_created_success());
+  } catch (err) {
+    toast.error(extractErrorMessage(err));
   } finally {
     isSubmittingUnit = false;
   }
@@ -130,27 +124,22 @@ async function handleCreateRoom() {
   }
 
   isSubmittingRoom = true;
-  successMessage = null;
-
   try {
-    const newRoom = await api.createRoom({
+    await api.createRoom({
       name: roomName.trim() || roomNameAr.trim(),
       name_ar: roomNameAr.trim() || undefined,
       room_type: roomType,
       is_exam_hall: isExamHall,
       capacity: Math.max(0, roomCapacity),
     });
-
-    rooms = [...rooms, newRoom];
     roomName = "";
     roomNameAr = "";
-    roomCapacity = 0;
+    roomCapacity = 30;
     isExamHall = false;
-    await refreshOnboardingState(orgId, m.common_action_failed());
-    successMessage = m.onboarding_step2_room_created_success();
-  } catch (err: any) {
-    console.error("Failed to create room:", err);
-    toast.error(err?.message || m.common_action_failed());
+    await invalidateStructure();
+    toast.success(m.onboarding_step2_room_created_success());
+  } catch (err) {
+    toast.error(extractErrorMessage(err));
   } finally {
     isSubmittingRoom = false;
   }
@@ -158,27 +147,18 @@ async function handleCreateRoom() {
 
 async function deleteUnit(unit: OrgUnitDto) {
   await api.deleteOrgUnit(String(unit.id));
-  orgUnits = orgUnits.filter((item) => item.id !== unit.id);
-  await refreshOnboardingState(orgId, m.common_action_failed());
+  await invalidateStructure();
 }
 
 async function deleteRoom(room: RoomDto) {
   await api.deleteRoom(String(room.id));
-  rooms = rooms.filter((item) => item.id !== room.id);
-  await refreshOnboardingState(orgId, m.common_action_failed());
+  await invalidateStructure();
 }
 </script>
 
-<div class="space-y-6">
-  {#if successMessage}
-    <div class="rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-4 text-sm text-emerald-600 dark:text-emerald-400 font-medium flex items-center justify-between">
-      <span>{successMessage}</span>
-      <Button variant="ghost" size="sm" onclick={() => successMessage = null}>✕</Button>
-    </div>
-  {/if}
-
+<div class="space-y-5">
   {#if isLoading}
-    <div class="flex items-center justify-center p-12 text-muted-foreground text-sm gap-2">
+    <div class="flex items-center justify-center gap-2 p-12 text-sm text-muted-foreground">
       <LoadingIndicator size={16} class="size-4 text-primary" />
       <span>{m.common_control_loading()}</span>
     </div>
@@ -203,8 +183,7 @@ async function deleteRoom(room: RoomDto) {
           </Button>
         </OnboardingPresetBar>
 
-        <!-- Branch Creation Form -->
-        <div class="rounded-lg border border-border/40 bg-muted/20 p-4 space-y-4">
+        <div class="space-y-4">
           <BilingualNameFields
             arId="branch-name-ar"
             enId="branch-name-en"
@@ -221,6 +200,7 @@ async function deleteRoom(room: RoomDto) {
             loadingMessage={m.bilingual_entry_loading()}
             failureMessage={m.bilingual_entry_failure()}
           />
+
           <div class="grid gap-3 sm:grid-cols-2">
             <div class="space-y-1.5">
               <Label class="text-xs font-medium">
@@ -244,21 +224,6 @@ async function deleteRoom(room: RoomDto) {
             </div>
           </div>
 
-          <label
-            for="onboarding-room-exam-committee"
-            class="flex items-start gap-2 rounded-lg border border-border/50 bg-background/60 p-3 text-xs"
-          >
-            <Checkbox
-              id="onboarding-room-exam-committee"
-              bind:checked={isExamHall}
-              disabled={isSubmittingRoom}
-            />
-            <span class="space-y-1">
-              <span class="block font-medium">{m.common_rooms_exam_committee()}</span>
-              <span class="block text-muted-foreground">{m.common_rooms_exam_committee_help()}</span>
-            </span>
-          </label>
-
           <div class="flex justify-end">
             <Button
               variant="default"
@@ -272,37 +237,33 @@ async function deleteRoom(room: RoomDto) {
           </div>
         </div>
 
-        <!-- Existing Branches List -->
         {#if orgUnits.length > 0}
-          <div class="space-y-2">
-            <span class="text-xs font-semibold text-muted-foreground uppercase">
+          <div class="space-y-2 border-t border-border/50 pt-4">
+            <span class="text-xs font-semibold text-muted-foreground">
               {m.onboarding_step2_configured_branches()}
             </span>
-            <div class="divide-y divide-border/40 rounded-lg border border-border/50 bg-card overflow-hidden">
+            <div class="divide-y divide-border/40 overflow-hidden rounded-md border border-border/60 bg-background">
               {#each orgUnits as unit (unit.id)}
-                <div class="flex items-center justify-between p-3 text-xs">
-                  <div class="flex items-center gap-3">
-                    <span class="flex size-7 items-center justify-center rounded-md bg-primary/10 font-bold text-primary text-[11px]">
-                      🏢
+                <div class="flex items-center justify-between gap-2 p-2.5 text-xs">
+                  <div class="flex min-w-0 items-center gap-2.5">
+                    <span class="flex size-7 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">
+                      <BuildingOffice size={14} />
                     </span>
-                    <div>
-                      <div class="font-medium text-foreground">
+                    <div class="min-w-0">
+                      <div class="truncate font-medium text-foreground">
                         {unit.name_ar || unit.name}
                       </div>
-                      <div class="text-[11px] font-mono text-muted-foreground">
-                        {unit.code || "—"} | {unit.unit_type || "branch"}
+                      <div class="font-mono text-[11px] text-muted-foreground">
+                        {unit.code || "—"}
                       </div>
                     </div>
                   </div>
-                  <div class="flex items-center gap-2">
+                  <div class="flex shrink-0 items-center gap-2">
                     {#if unit.capacity}
                       <Badge variant="secondary" class="text-[10px]">
                         {unit.capacity} {m.onboarding_step2_students_suffix()}
                       </Badge>
                     {/if}
-                    <Badge variant="outline" class="border-emerald-500/30 text-emerald-600 dark:text-emerald-400 text-[10px]">
-                      {m.onboarding_active_badge()}
-                    </Badge>
                     <DeleteRecordButton label={unit.name_ar || unit.name} onDelete={() => deleteUnit(unit)} />
                   </div>
                 </div>
@@ -313,7 +274,7 @@ async function deleteRoom(room: RoomDto) {
       </div>
     </OnboardingSection>
 
-    <!-- Section 2: Rooms & Physical Facilities -->
+    <!-- Section 2: Rooms & Venues -->
     <OnboardingSection
       title={m.onboarding_step2_room_title()}
       description={m.onboarding_step2_room_desc()}
@@ -333,8 +294,7 @@ async function deleteRoom(room: RoomDto) {
           </Button>
         </OnboardingPresetBar>
 
-        <!-- Room Form -->
-        <div class="rounded-lg border border-border/40 bg-muted/20 p-4 space-y-4">
+        <div class="space-y-4">
           <BilingualNameFields
             arId="room-name-ar"
             enId="room-name-en"
@@ -351,7 +311,8 @@ async function deleteRoom(room: RoomDto) {
             loadingMessage={m.bilingual_entry_loading()}
             failureMessage={m.bilingual_entry_failure()}
           />
-          <div class="grid gap-3 sm:grid-cols-3">
+
+          <div class="grid gap-3 sm:grid-cols-2">
             <div class="space-y-1.5">
               <Label class="text-xs font-medium">
                 {m.onboarding_step2_room_type()}
@@ -379,6 +340,18 @@ async function deleteRoom(room: RoomDto) {
             </div>
           </div>
 
+          <Label
+            for="onboarding-room-exam-committee"
+            class="flex cursor-pointer items-center gap-2.5 text-xs font-normal"
+          >
+            <Checkbox
+              id="onboarding-room-exam-committee"
+              bind:checked={isExamHall}
+              disabled={isSubmittingRoom}
+            />
+            <span class="font-medium text-foreground">{m.common_rooms_exam_committee()}</span>
+          </Label>
+
           <div class="flex justify-end">
             <Button
               variant="default"
@@ -392,32 +365,26 @@ async function deleteRoom(room: RoomDto) {
           </div>
         </div>
 
-        <!-- Existing Rooms List -->
         {#if rooms.length > 0}
-          <div class="space-y-2">
-            <span class="text-xs font-semibold text-muted-foreground uppercase">
+          <div class="space-y-2 border-t border-border/50 pt-4">
+            <span class="text-xs font-semibold text-muted-foreground">
               {m.onboarding_step2_configured_rooms()}
             </span>
             <div class="grid gap-2 sm:grid-cols-2">
               {#each rooms as room (room.id)}
-                <div class="flex items-center justify-between rounded-lg border border-border/50 bg-card p-3 text-xs">
-                  <div class="flex items-center gap-2">
-                    <span class="flex size-6 items-center justify-center rounded bg-primary/10 text-primary text-[10px] font-bold">
-                      🚪
+                <div class="flex items-center justify-between gap-2 rounded-md border border-border/60 bg-background p-2.5 text-xs">
+                  <div class="flex min-w-0 items-center gap-2">
+                    <span class="flex size-6 shrink-0 items-center justify-center rounded bg-primary/10 text-primary">
+                      <Pin size={12} />
                     </span>
-                    <div>
-                      <div class="font-medium text-foreground">{room.name_ar || room.name}</div>
-                      <div class="text-[10px] text-muted-foreground capitalize">
-                        {room.room_type || "classroom"}
+                    <div class="min-w-0">
+                      <div class="truncate font-medium text-foreground">{room.name_ar || room.name}</div>
+                      <div class="text-[10px] text-muted-foreground">
+                        {ROOM_TYPES.find((r) => r.value === room.room_type)?.label || room.room_type || "—"}
                       </div>
-                      {#if room.is_exam_hall}
-                        <Badge variant="outline" class="mt-1 text-[9px]">
-                          {m.common_rooms_exam_committee()}
-                        </Badge>
-                      {/if}
                     </div>
                   </div>
-                  <div class="flex items-center gap-2">
+                  <div class="flex shrink-0 items-center gap-1.5">
                     <Badge variant="secondary" class="text-[10px]">
                       {room.capacity || 30} {m.onboarding_step2_seats_suffix()}
                     </Badge>
@@ -430,6 +397,5 @@ async function deleteRoom(room: RoomDto) {
         {/if}
       </div>
     </OnboardingSection>
-
   {/if}
 </div>

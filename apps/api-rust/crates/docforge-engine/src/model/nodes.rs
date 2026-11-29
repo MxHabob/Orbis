@@ -319,6 +319,8 @@ impl TablePropsWrapper {
                     show_subtotals: false,
                     group_by: None,
                     sort_by: None,
+                    sort_direction: None,
+                    filter: None,
                     repeating_header: false,
                     position: None,
                     show_grid: true,
@@ -363,6 +365,12 @@ pub struct TableProps {
     /// Field name to sort rows by.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sort_by: Option<String>,
+    /// Sort direction: "asc" (default) or "desc".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sort_direction: Option<String>,
+    /// Optional row-level boolean filter expression (e.g. "score >= 50").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub filter: Option<String>,
     /// Whether the header repeats on every page.
     #[serde(default)]
     pub repeating_header: bool,
@@ -661,8 +669,11 @@ pub struct HeaderNode {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct HeaderProps {
     pub height: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub show_on_first_page: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -680,6 +691,8 @@ pub struct FooterNode {
 #[serde(rename_all = "camelCase")]
 pub struct FooterProps {
     pub height: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub show_on_first_page: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub show_page_number: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]

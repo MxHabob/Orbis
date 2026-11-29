@@ -1555,6 +1555,37 @@ export interface ApplyCalendarTemplateRequest {
   template_code: string;
 }
 
+export interface EducationLevelDto {
+  code: string;
+  name: string;
+  name_ar: string;
+  order: number;
+  track?: string | null;
+}
+
+export interface EducationStageDto {
+  code: string;
+  name: string;
+  name_ar: string;
+  order: number;
+  levels: EducationLevelDto[];
+}
+
+export interface RegulatoryAuthorityDto {
+  institution_type: string;
+  ministry_name: string;
+  ministry_name_ar: string;
+}
+
+export interface DefaultSubjectDto {
+  code: string;
+  name: string;
+  name_ar: string;
+  is_core: boolean;
+  credit_hours: number;
+  institution_type: string;
+}
+
 export interface CalendarDefaultsDto {
   suggested_name: string;
   suggested_name_ar: string;
@@ -1568,6 +1599,9 @@ export interface CalendarDefaultsDto {
   periods_summary: PeriodSummaryDto[];
   assessment_schemes: AssessmentSchemeSummaryDto[];
   timetable_slots: TimeSlotSummaryDto[];
+  education_stages?: EducationStageDto[];
+  default_subjects?: DefaultSubjectDto[];
+  authority?: RegulatoryAuthorityDto | null;
 }
 
 export interface PeriodSummaryDto {
@@ -2078,7 +2112,7 @@ export interface OrbisApiClient {
     yearId: string,
     req: ApplyCalendarTemplateRequest,
   ): Promise<AcademicPeriodDto[]>;
-  getCalendarDefaults(orgId?: string): Promise<CalendarDefaultsDto>;
+  getOnboardingDefaults(orgId?: string): Promise<CalendarDefaultsDto>;
 
   // ── Academic ────────────────────────────────────────────────
   createSubject(req: CreateSubjectRequest): Promise<SubjectDto>;
@@ -2265,6 +2299,20 @@ export interface OrbisApiClient {
     yearId: string,
     classId?: string,
   ): Promise<StudentAnnualReportCard>;
+  getEntityProfile(): Promise<import("./entity-profile.types").EntityProfile>;
+  updateEntityProfile(
+    profile: import("./entity-profile.types").EntityProfile,
+  ): Promise<import("./entity-profile.types").EntityProfile>;
+  listEntityProfilePresets(): Promise<
+    import("./entity-profile.types").EntityProfile[]
+  >;
+  listDocForgeSchemas(): Promise<
+    import("./entity-profile.types").DocForgeDataSourceSchema[]
+  >;
+  getClassPeriodResults(
+    classId: string,
+    periodId: string,
+  ): Promise<import("./entity-profile.types").StudentPeriodReportCard[]>;
   getClassTermResults(
     classId: string,
     periodId: string,

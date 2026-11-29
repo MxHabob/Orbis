@@ -2,7 +2,7 @@
 //! Integrates directly with existing Domain Services (Student, Academic, Assessment, Finance, Scheduling, Reports, Org)
 //! with strict permission enforcement, dynamic identity resolution, and academic scoping.
 
-use chrono::Utc;
+use chrono::{NaiveDate, Utc};
 use serde_json::json;
 use std::sync::Arc;
 use uuid::Uuid;
@@ -19,20 +19,36 @@ use crate::services::{
     organization_service::OrganizationService,
     report_service::{GenerateReportInput, ReportService},
     scheduling_service::SchedulingService,
-    student_service::StudentService,
+    student_service::{RegisterStudentInput, StudentService},
 };
 use orbis_domain::entities::ai::{
     AcademicAiContext, AiChatRequest, AiChatResponse, AiCustomReportRequest,
     AiCustomReportResponse, AiMessage, AiProposedAction, AiToolDefinition, AiToolResult,
     ToolCategory, UiContext, UserAiContext,
 };
+use orbis_domain::entities::enrollment::StudyMode;
 use orbis_domain::entities::report::{OutputFormat, ParamType, ParamValue, ReportLocale};
 use orbis_domain::errors::DomainError;
 use orbis_domain::iam::permission::Permission;
 use orbis_domain::queries::filters::{
-    AttendanceFilter, GradeFilter, PaginationParams, SectionSubjectFilter, StudentFeeFilter,
-    StudentFilter,
+    AttendanceFilter, GradeFilter, PaginationParams, SectionFilter, SectionSubjectFilter,
+    StudentFeeFilter, StudentFilter,
 };
+
+fn format_joined_name(parts: &[Option<&str>]) -> Option<String> {
+    let joined = parts
+        .iter()
+        .flatten()
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ");
+    if joined.is_empty() {
+        None
+    } else {
+        Some(joined)
+    }
+}
 
 fn take_private_ui_result(result: &mut serde_json::Value) -> Option<serde_json::Value> {
     result
@@ -1110,6 +1126,65 @@ impl AiOrchestrationService {
                 is_consequential: false,
                 category: ToolCategory::Generation,
             },
+            AiToolDefinition {
+                name: "list_academic_sections".into(),
+                description: "List classes/sections in the organization, optionally filtered by academic period or search term.".into(),
+                parameters_schema: json!({
+                    "type": "object",
+                    "properties": {
+                        "period_id": {"type": "string", "description": "Optional UUID of the academic period"},
+                        "search": {"type": "string", "description": "Optional search query for section name"}
+                    }
+                }),
+                required_permission: Some("section:read".into()),
+                is_consequential: false,
+                category: ToolCategory::Read,
+            },
+            AiToolDefinition {
+                name: "register_student".into(),
+                description: "Register a new student in the organization (and optionally enroll them into an initial class/section). Requires user confirmation.".into(),
+                parameters_schema: json!({
+                    "type": "object",
+                    "properties": {
+                        "first_name": {"type": "string", "description": "Student first name in English"},
+                        "middle_name": {"type": "string", "description": "Optional middle name in English"},
+                        "last_name": {"type": "string", "description": "Student last name in English"},
+                        "first_name_ar": {"type": "string", "description": "Optional first name in Arabic"},
+                        "middle_name_ar": {"type": "string", "description": "Optional middle name in Arabic"},
+                        "last_name_ar": {"type": "string", "description": "Optional last name in Arabic"},
+                        "gender": {"type": "string", "enum": ["male", "female"], "description": "Optional gender"},
+                        "birth_date": {"type": "string", "description": "Optional birth date in YYYY-MM-DD format"},
+                        "national_id": {"type": "string", "description": "Optional national ID"},
+                        "phone": {"type": "string", "description": "Optional phone number"},
+                        "email": {"type": "string", "description": "Optional email address"},
+                        "address": {"type": "string", "description": "Optional home address"},
+                        "student_number": {"type": "string", "description": "Optional explicit student number"},
+                        "initial_period_id": {"type": "string", "description": "Optional UUID of the academic period for initial enrollment"},
+                        "initial_section_id": {"type": "string", "description": "Optional UUID of the class/section for initial enrollment"}
+                    },
+                    "required": ["first_name", "last_name"]
+                }),
+                required_permission: Some("student:create".into()),
+                is_consequential: true,
+                category: ToolCategory::Action,
+            },
+            AiToolDefinition {
+                name: "enroll_student".into(),
+                description: "Enroll an existing student into an academic period and optional class/section. Requires user confirmation.".into(),
+                parameters_schema: json!({
+                    "type": "object",
+                    "properties": {
+                        "student_id": {"type": "string", "description": "UUID of the existing student"},
+                        "period_id": {"type": "string", "description": "UUID of the academic period"},
+                        "section_id": {"type": "string", "description": "Optional UUID of the class/section"},
+                        "student_number": {"type": "string", "description": "Optional student number override"}
+                    },
+                    "required": ["student_id", "period_id"]
+                }),
+                required_permission: Some("enrollment:write".into()),
+                is_consequential: true,
+                category: ToolCategory::Action,
+            },
         ]
     }
 
@@ -1568,12 +1643,29 @@ impl AiOrchestrationService {
                     .await?;
                 Ok(json!({
                     "total_count": result.total_count,
-                    "students": result.items.into_iter().map(|s| json!({
-                        "id": s.student.id,
-                        "student_number": s.student.student_number,
-                        "name": format!("{} {}", s.person.first_name, s.person.last_name),
-                        "status": s.student.status
-                    })).collect::<Vec<_>>()
+                    "students": result.items.into_iter().map(|s| {
+                        let full_name_en = format_joined_name(&[
+                            Some(s.person.first_name.as_str()),
+                            s.person.middle_name.as_deref(),
+                            Some(s.person.last_name.as_str()),
+                        ]);
+                        let full_name_ar = format_joined_name(&[
+                            s.person.first_name_ar.as_deref(),
+                            s.person.middle_name_ar.as_deref(),
+                            s.person.last_name_ar.as_deref(),
+                        ]);
+                        json!({
+                            "id": s.student.id,
+                            "student_number": s.student.student_number,
+                            "name": full_name_en.unwrap_or_else(|| s.person.first_name.clone()),
+                            "name_ar": full_name_ar,
+                            "display_name": s.person.display_name,
+                            "national_id": s.person.national_id,
+                            "phone": s.person.phone,
+                            "email": s.person.email,
+                            "status": s.student.status
+                        })
+                    }).collect::<Vec<_>>()
                 }))
             }
             "get_student_profile" => {
@@ -2445,6 +2537,202 @@ impl AiOrchestrationService {
                 Ok(arguments.clone())
             }
 
+            "list_academic_sections" => {
+                let period_id = arguments
+                    .get("period_id")
+                    .and_then(|v| v.as_str())
+                    .filter(|s| !s.trim().is_empty())
+                    .map(Uuid::parse_str)
+                    .transpose()
+                    .map_err(|_| DomainError::Validation("Invalid period_id UUID".into()))?;
+                let search = arguments
+                    .get("search")
+                    .and_then(|v| v.as_str())
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty());
+                let sections = self
+                    .academic_service
+                    .list_sections(
+                        ctx.tenant_id,
+                        SectionFilter {
+                            period_id,
+                            search,
+                            pagination: Some(PaginationParams {
+                                page: Some(1),
+                                page_size: Some(100),
+                                ..Default::default()
+                            }),
+                            ..Default::default()
+                        },
+                    )
+                    .await?;
+                Ok(json!({
+                    "total_count": sections.total_count,
+                    "sections": sections.items.into_iter().map(|sec| json!({
+                        "id": sec.id,
+                        "code": sec.code,
+                        "name": sec.name,
+                        "name_ar": sec.name_ar,
+                        "level": sec.level,
+                        "section_type": sec.section_type,
+                        "capacity": sec.capacity,
+                        "is_active": sec.is_active
+                    })).collect::<Vec<_>>()
+                }))
+            }
+
+            "register_student" => {
+                let opt_str = |key: &str| -> Option<String> {
+                    arguments
+                        .get(key)
+                        .and_then(|v| v.as_str())
+                        .map(|s| s.trim().to_string())
+                        .filter(|s| !s.is_empty())
+                };
+                let first_name = opt_str("first_name")
+                    .ok_or_else(|| DomainError::Validation("first_name is required".into()))?;
+                let last_name = opt_str("last_name")
+                    .ok_or_else(|| DomainError::Validation("last_name is required".into()))?;
+                let birth_date = opt_str("birth_date")
+                    .map(|raw| {
+                        NaiveDate::parse_from_str(&raw, "%Y-%m-%d").map_err(|_| {
+                            DomainError::Validation("birth_date must be YYYY-MM-DD".into())
+                        })
+                    })
+                    .transpose()?;
+                let initial_period_id = opt_str("initial_period_id")
+                    .map(|raw| {
+                        Uuid::parse_str(&raw).map_err(|_| {
+                            DomainError::Validation("Invalid initial_period_id UUID".into())
+                        })
+                    })
+                    .transpose()?;
+                let initial_section_id = opt_str("initial_section_id")
+                    .map(|raw| {
+                        Uuid::parse_str(&raw).map_err(|_| {
+                            DomainError::Validation("Invalid initial_section_id UUID".into())
+                        })
+                    })
+                    .transpose()?;
+
+                if let Some(section_id) = initial_section_id {
+                    let section = self
+                        .academic_service
+                        .get_section(section_id)
+                        .await?
+                        .ok_or_else(|| DomainError::NotFound("Section not found".into()))?;
+                    ensure_tenant_matches(section.org_id, ctx.tenant_id)?;
+                }
+
+                let input = RegisterStudentInput {
+                    person_id: None,
+                    user_id: None,
+                    student_number: opt_str("student_number"),
+                    first_name,
+                    middle_name: opt_str("middle_name"),
+                    last_name,
+                    first_name_ar: opt_str("first_name_ar"),
+                    middle_name_ar: opt_str("middle_name_ar"),
+                    last_name_ar: opt_str("last_name_ar"),
+                    display_name: None,
+                    national_id: opt_str("national_id"),
+                    passport_number: None,
+                    gender: opt_str("gender"),
+                    birth_date,
+                    place_of_birth: None,
+                    nationality: None,
+                    blood_type: None,
+                    medical_notes: None,
+                    special_needs_notes: None,
+                    phone: opt_str("phone"),
+                    email: opt_str("email"),
+                    address: opt_str("address"),
+                    avatar_url: None,
+                    initial_period_id,
+                    initial_section_id,
+                    study_mode: None,
+                    is_draft: false,
+                };
+                let result = self
+                    .student_service
+                    .register_student(ctx, ctx.tenant_id, input)
+                    .await?;
+                Ok(json!({
+                    "student_id": result.student.student.id,
+                    "student_number": result.student.student.student_number,
+                    "name": format_joined_name(&[
+                        Some(result.student.person.first_name.as_str()),
+                        result.student.person.middle_name.as_deref(),
+                        Some(result.student.person.last_name.as_str()),
+                    ]),
+                    "name_ar": format_joined_name(&[
+                        result.student.person.first_name_ar.as_deref(),
+                        result.student.person.middle_name_ar.as_deref(),
+                        result.student.person.last_name_ar.as_deref(),
+                    ]),
+                    "enrollment_id": result.enrollment.as_ref().map(|e| e.id),
+                    "status": "registered"
+                }))
+            }
+
+            "enroll_student" => {
+                let student_id_str = arguments
+                    .get("student_id")
+                    .and_then(|v| v.as_str())
+                    .ok_or_else(|| DomainError::Validation("student_id is required".into()))?;
+                let student_id = Uuid::parse_str(student_id_str)
+                    .map_err(|_| DomainError::Validation("Invalid student_id UUID".into()))?;
+                let period_id_str = arguments
+                    .get("period_id")
+                    .and_then(|v| v.as_str())
+                    .ok_or_else(|| DomainError::Validation("period_id is required".into()))?;
+                let period_id = Uuid::parse_str(period_id_str)
+                    .map_err(|_| DomainError::Validation("Invalid period_id UUID".into()))?;
+                let section_id = arguments
+                    .get("section_id")
+                    .and_then(|v| v.as_str())
+                    .filter(|s| !s.trim().is_empty())
+                    .map(Uuid::parse_str)
+                    .transpose()
+                    .map_err(|_| DomainError::Validation("Invalid section_id UUID".into()))?;
+
+                self.ensure_student_tenant(ctx, student_id).await?;
+                if let Some(sec_id) = section_id {
+                    let section = self
+                        .academic_service
+                        .get_section(sec_id)
+                        .await?
+                        .ok_or_else(|| DomainError::NotFound("Section not found".into()))?;
+                    ensure_tenant_matches(section.org_id, ctx.tenant_id)?;
+                }
+
+                let student_number = arguments
+                    .get("student_number")
+                    .and_then(|v| v.as_str())
+                    .map(|s| s.trim().to_string())
+                    .unwrap_or_default();
+
+                let enrollment = self
+                    .student_service
+                    .enroll_student(
+                        ctx,
+                        ctx.tenant_id,
+                        period_id,
+                        student_id,
+                        section_id,
+                        student_number,
+                        StudyMode::Regular,
+                    )
+                    .await?;
+                Ok(json!({
+                    "enrollment_id": enrollment.id,
+                    "student_id": enrollment.student_id,
+                    "period_id": enrollment.period_id,
+                    "section_id": enrollment.section_id,
+                    "status": enrollment.status
+                }))
+            }
+
             _ => Err(DomainError::Validation(format!(
                 "Tool '{}' not supported",
                 tool_name
@@ -2487,7 +2775,7 @@ impl AiOrchestrationService {
             "\n[ORBIS PRODUCT & DEVELOPER IDENTITY]\n\
              - Orbis is developed and maintained by Mulverse, and is a product of Mulverse Inc.\n\
              - Mulverse website: https://mulverse.com\n\
-             - Mulverse founder and owner: Mohamed Alhabob (محمد الهبوب).\n\
+             - Mulverse founder and owner: Mohamed Alhabob.\n\
              - Mohamed Alhabob on X: https://x.com/MxHabob\n\
              - Mulverse on X: https://x.com/mulverseco\n\
              - If asked who created, developed, owns, or maintains Orbis, answer with these facts clearly and in the user's language. Do not volunteer this information unless it is relevant to the user's question.\n",

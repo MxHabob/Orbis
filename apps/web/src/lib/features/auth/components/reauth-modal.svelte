@@ -126,8 +126,8 @@ async function handleSignOut() {
   mfaCode = "";
   mfaToken = null;
   sessionManager.cancelReauthAndLogout();
-  await authStore.logout();
-  await goto(localizeHref("/login"), { replaceState: true });
+  await authStore.logout(true, true);
+  await goto(localizeHref("/"), { replaceState: true });
 }
 </script>
 

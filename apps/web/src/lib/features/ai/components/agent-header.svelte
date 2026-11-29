@@ -1,12 +1,16 @@
+<!--
+@component AgentHeader
+Top header bar for the Ask Orbis sidebar and standalone agent window.
+-->
 <script lang="ts">
+import { l } from "$lib/core/i18n";
 import type { AiChatSession } from "$lib/features/ai/session-store";
 import * as m from "$lib/paraglide/messages";
 import type { OrbisApp } from "@orbis/app-store";
 import { getAppsByCategory } from "@orbis/app-store";
-import { ChartBar, Expand, Plus, Sparkles, XMark } from "@orbis/icons";
+import { Expand, Plus, Sparkles, Wrench, XMark } from "@orbis/icons";
 import { Badge } from "@orbis/ui/badge";
 import { Button } from "@orbis/ui/button";
-import { l } from "$lib/core/i18n";
 import ChatHistoryPopover from "./chat-history-popover.svelte";
 
 let {
@@ -86,25 +90,26 @@ const displayTitle = $derived.by(() => {
 </script>
 
 <div
-  class="flex items-center justify-between px-3 h-12 shrink-0 border-b border-border/40 select-none bg-transparent"
+  class="flex items-center justify-between px-3 h-12 shrink-0 border-b border-border select-none bg-card"
 >
-  <!-- Left/Start Side: Provider Avatar + Title + Status -->
+  <!-- Left/Start Side: Close + Provider Avatar + Title + Model -->
   <div class="flex items-center gap-2 min-w-0 flex-1 overflow-hidden">
-    <!-- Close Button (if docked sidebar) -->
     {#if !isStandalone}
       <Button
-        variant="secondary"
+        variant="ghost"
         size="icon-xs"
         onclick={onClose}
-        class="w-7 h-7 shrink-0 flex items-center justify-center active:scale-95 transition-all cursor-pointer"
+        class="size-7 shrink-0 flex items-center justify-center rounded-md text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer"
         title={m.ai_ui_close()}
+        aria-label={m.ai_ui_close()}
       >
         <XMark size={14} strokeWidth={2.2} />
       </Button>
     {/if}
 
-    <!-- Dynamic SVG Logo Avatar -->
-    <div class="w-6.5 h-6.5 rounded-lg flex items-center justify-center shrink-0">
+    <div
+      class="size-6 rounded-md border border-border/70 bg-muted/40 flex items-center justify-center shrink-0"
+    >
       {#if currentApp?.logo}
         {@html currentApp.logo(currentApp.id)}
       {:else}
@@ -112,61 +117,58 @@ const displayTitle = $derived.by(() => {
       {/if}
     </div>
 
-    <!-- Title, Model Badge & Status -->
     <div class="flex items-center gap-1.5 min-w-0 truncate">
-      <span class="text-[12px] font-bold text-foreground truncate">
+      <span class="text-xs font-semibold text-foreground truncate">
         {displayTitle}
       </span>
 
       {#if selectedModel}
         <Badge
           variant="outline"
-          class="text-[9px] font-mono px-1.5 py-0 h-4 border-border/80 text-muted-foreground bg-muted/40 truncate max-w-[90px] hidden sm:inline-flex"
+          class="text-[10px] font-mono px-1.5 py-0 h-4 border-border text-muted-foreground bg-muted/40 truncate max-w-[96px] hidden sm:inline-flex"
         >
           {selectedModel.includes("/")
             ? selectedModel.split("/")[1]
             : selectedModel}
         </Badge>
       {/if}
-
     </div>
   </div>
 
   <!-- Right/End Side: Header Action Buttons -->
   <div class="flex items-center gap-1 shrink-0">
-    <!-- View mode toggle (Chat <-> Cockpit Tools) -->
+    <!-- View mode toggle (Chat <-> Tools) -->
     <Button
-      variant="ghost"
+      variant={viewMode === "cockpit" ? "secondary" : "ghost"}
       size="icon-xs"
       onclick={onToggleView}
-      class="w-7 h-7 relative flex items-center justify-center rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted/80 active:scale-95 transition-all cursor-pointer {viewMode ===
+      class="size-7 relative flex items-center justify-center rounded-md cursor-pointer {viewMode ===
       'cockpit'
-        ? 'bg-primary/15 text-primary'
-        : ''}"
-      title={viewMode === "cockpit" ? m.ai_ui_return_to_chat() : m.ai_ui_operations_center()}
+        ? 'text-primary'
+        : 'text-muted-foreground hover:text-foreground hover:bg-muted'}"
+      title={viewMode === "cockpit"
+        ? m.ai_ui_return_to_chat()
+        : m.ai_ui_agent_tab_tools()}
+      aria-label={viewMode === "cockpit"
+        ? m.ai_ui_return_to_chat()
+        : m.ai_ui_agent_tab_tools()}
     >
-      <ChartBar size={13} />
-      {#if pendingActionsCount > 0}
-        <span
-          class="absolute -top-0.5 -end-0.5 w-2 h-2 rounded-full bg-amber-500 ring-2 ring-card animate-pulse"
-        ></span>
-      {/if}
+      <Wrench size={14} />
     </Button>
 
-    <!-- Standalone Window Expand (if docked) -->
     {#if !isStandalone}
       <Button
         variant="ghost"
         size="icon-xs"
         onclick={onOpenStandalone}
-        class="w-7 h-7 flex items-center justify-center rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted/80 active:scale-95 transition-all cursor-pointer"
+        class="size-7 flex items-center justify-center rounded-md text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer"
         title={m.ai_ui_open_standalone_window()}
+        aria-label={m.ai_ui_open_standalone_window()}
       >
         <Expand size={13} />
       </Button>
     {/if}
 
-    <!-- Chat History Popover -->
     <ChatHistoryPopover
       {sessions}
       {currentSessionId}
@@ -175,13 +177,13 @@ const displayTitle = $derived.by(() => {
       {onNewChat}
     />
 
-    <!-- New Chat Button -->
     <Button
       variant="ghost"
       size="icon-xs"
       onclick={onNewChat}
-      class="w-7 h-7 flex items-center justify-center rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted/80 active:scale-95 transition-all cursor-pointer"
+      class="size-7 flex items-center justify-center rounded-md text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer"
       title={m.ai_ui_new_chat()}
+      aria-label={m.ai_ui_new_chat()}
     >
       <Plus size={14} />
     </Button>

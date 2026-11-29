@@ -51,6 +51,8 @@ export interface GradeMatrixResponse {
   components?: AssessmentColumnConfig[];
 }
 
+import type { PolicyGradeBand } from "$lib/api/entity-profile.types";
+
 export interface GradeScaleItem {
   id: string;
   scale_id: string;
@@ -61,6 +63,35 @@ export interface GradeScaleItem {
   is_passing: number | boolean;
 }
 
+export type GradeScaleInput = GradeScaleItem | PolicyGradeBand;
+
+function normalizeScaleItems(scaleItems?: GradeScaleInput[]): GradeScaleItem[] {
+  if (!scaleItems || scaleItems.length === 0) return [];
+  if ("min_score" in scaleItems[0]) {
+    return scaleItems as GradeScaleItem[];
+  }
+  const bands = [...(scaleItems as PolicyGradeBand[])].sort(
+    (a, b) => Number(b.minimum_score) - Number(a.minimum_score),
+  );
+  return bands.map((band, index) => {
+    const min = Number(band.minimum_score) || 0;
+    const max =
+      index === 0
+        ? 100
+        : Math.max(min, Number(bands[index - 1].minimum_score) - 0.01);
+    const pts = Number(band.grade_points) || 0;
+    return {
+      id: band.code,
+      scale_id: "policy",
+      grade_label: band.code || band.label || band.label_ar,
+      min_score: min,
+      max_score: max,
+      gpa_points: pts,
+      is_passing: min >= 50,
+    };
+  });
+}
+
 /**
  * Resolve a grade letter from scaleItems if provided.
  * When no scaleItems exist, returns `fallbackLabel` (typically the
@@ -69,11 +100,12 @@ export interface GradeScaleItem {
  */
 export function scoreToGradeLetter(
   percentage: number,
-  scaleItems?: GradeScaleItem[],
+  scaleItems?: GradeScaleInput[],
   fallbackLabel?: string,
 ): string {
-  if (scaleItems && scaleItems.length > 0) {
-    const sorted = [...scaleItems].sort((a, b) => b.min_score - a.min_score);
+  const normalized = normalizeScaleItems(scaleItems);
+  if (normalized.length > 0) {
+    const sorted = [...normalized].sort((a, b) => b.min_score - a.min_score);
     for (const item of sorted) {
       if (percentage >= item.min_score && percentage <= item.max_score) {
         return item.grade_label;
@@ -92,11 +124,12 @@ export function scoreToGradeLetter(
  */
 export function scoreToGradeClass(
   percentage: number,
-  scaleItems?: GradeScaleItem[],
+  scaleItems?: GradeScaleInput[],
   passingThreshold = 50,
 ): string {
-  if (scaleItems && scaleItems.length > 0) {
-    const sorted = [...scaleItems].sort((a, b) => b.min_score - a.min_score);
+  const normalized = normalizeScaleItems(scaleItems);
+  if (normalized.length > 0) {
+    const sorted = [...normalized].sort((a, b) => b.min_score - a.min_score);
     for (let i = 0; i < sorted.length; i++) {
       const item = sorted[i];
       if (percentage >= item.min_score && percentage <= item.max_score) {
@@ -113,7 +146,7 @@ export function buildGradeColumns(
   opts: {
     readonly?: boolean;
     locale?: string;
-    scaleItems?: GradeScaleItem[];
+    scaleItems?: GradeScaleInput[];
     labels?: {
       rowIndex?: string;
       studentName?: string;
@@ -263,7 +296,7 @@ export function buildGradeColumns(
 export function transformMatrixToSource(
   matrix: GradeMatrixResponse,
   locale = "ar",
-  scaleItems?: GradeScaleItem[],
+  scaleItems?: GradeScaleInput[],
 ): Record<string, unknown>[] {
   return (matrix.students || []).map((student, i) => {
     const row: Record<string, unknown> = {
@@ -300,7 +333,7 @@ export function transformMatrixToSource(
 export function recalculateRowTotals(
   row: Record<string, unknown>,
   assessmentTypes: string[],
-  scaleItems?: GradeScaleItem[],
+  scaleItems?: GradeScaleInput[],
 ): Record<string, unknown> {
   let total = 0;
   let maxTotal = 0;

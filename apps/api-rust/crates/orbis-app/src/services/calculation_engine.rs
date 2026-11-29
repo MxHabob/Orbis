@@ -1,13 +1,15 @@
 pub use orbis_domain::entities::academic_calculation::{AstNode, WeightedItem};
 use orbis_domain::entities::academic_calculation::{
-    CalculatedMeasure, CalculatedOutcome, CalculationInput, CalculationOutput, CalculationPlan,
-    CalculationResult, CalculationUnit, OutcomePolicy, RoundingRule, WeightedMeasure,
+    CalculatedMeasure, CalculatedOutcome, CalculationInput, CalculationPlan, CalculationResult,
+    CalculationUnit, OutcomePolicy, RoundingRule, WeightedMeasure,
 };
 #[allow(unused_imports)] // ComponentScore used by tests via super::*
 use orbis_domain::entities::academic_policy::{
-    AcademicPolicy, AcademicStatus, ComponentScore, PeriodAssessmentResult, PeriodComponentScores,
-    RoundingMode, SubjectAnnualResult, SubjectTermResult, TiePolicy,
+    AcademicPolicy, AcademicStatus, CalculationTrace, CalculationTraceStep, ComponentScore,
+    PeriodAssessmentResult, PeriodComponentScores, RoundingMode, SubjectAnnualResult,
+    SubjectTermResult, TermAnnualContribution, TiePolicy,
 };
+use orbis_domain::entities::entity_profile::TermWeightConfig;
 use orbis_domain::errors::DomainError;
 use rust_decimal::Decimal;
 use rust_decimal::prelude::*;
@@ -434,26 +436,6 @@ fn ensure_same_unit(
     Ok(left)
 }
 
-fn rounding_rule(policy: &AcademicPolicy) -> RoundingRule {
-    RoundingRule {
-        mode: policy.rounding_mode,
-        decimal_places: policy.decimal_places,
-    }
-}
-
-fn output_value(result: &CalculationResult, name: &str) -> Result<Decimal, DomainError> {
-    result
-        .outputs
-        .iter()
-        .find(|output| output.name == name)
-        .map(|output| output.value)
-        .ok_or_else(|| {
-            DomainError::Internal(format!(
-                "Calculation plan did not produce the required output '{name}'"
-            ))
-        })
-}
-
 /// Applies rounding according to the specified policy and decimal precision.
 pub fn apply_rounding(value: Decimal, mode: RoundingMode, dp: u32) -> Decimal {
     match mode {
@@ -698,65 +680,32 @@ impl AcademicCalculationEngine {
         }))
     }
 
+    /// Raw unrounded monthly/period component sum (each component capped at its max_score).
+    pub fn calculate_monthly_total_raw(breakdown: &PeriodComponentScores) -> Decimal {
+        breakdown
+            .components
+            .iter()
+            .map(|c| c.score.max(Decimal::ZERO).min(c.max_score))
+            .sum()
+    }
+
     /// Compatibility adapter for legacy period score DTOs.
     pub fn calculate_monthly_total(
         breakdown: &PeriodComponentScores,
         policy: &AcademicPolicy,
     ) -> Result<Decimal, DomainError> {
-        let unit = CalculationUnit::Score {
-            scale: "period_total".into(),
-        };
-        let mut inputs = Vec::with_capacity(breakdown.components.len());
-        let mut values = HashMap::with_capacity(breakdown.components.len());
-        let mut capped_terms = Vec::with_capacity(breakdown.components.len());
-
-        for (index, component) in breakdown.components.iter().enumerate() {
-            let name = format!("component_{index}");
-            inputs.push(CalculationInput {
-                name: name.clone(),
-                unit: unit.clone(),
-                minimum: None,
-                maximum: None,
-                is_required: true,
-            });
-            values.insert(name.clone(), component.score);
-            capped_terms.push(AstNode::Min {
-                operands: vec![
-                    AstNode::Variable { name },
-                    AstNode::MeasureLiteral {
-                        value: component.max_score,
-                        unit: unit.clone(),
-                    },
-                ],
-            });
-        }
-        let expression = match capped_terms.len() {
-            0 => AstNode::MeasureLiteral {
-                value: Decimal::ZERO,
-                unit: unit.clone(),
-            },
-            1 => capped_terms.remove(0),
-            _ => AstNode::Add {
-                operands: capped_terms,
-                left: None,
-                right: None,
-            },
-        };
-        let plan = CalculationPlan {
-            version: 1,
-            inputs,
-            outputs: vec![CalculationOutput {
-                name: "period_total".into(),
-                unit,
-                expression,
-                rounding: Some(rounding_rule(policy)),
-            }],
-        };
-        let result = Self::calculate_plan(&plan, &values)?;
-        output_value(&result, "period_total")
+        let raw = Self::calculate_monthly_total_raw(breakdown);
+        Ok(apply_rounding(
+            raw,
+            policy.rounding_mode,
+            policy.decimal_places,
+        ))
     }
 
     /// Compatibility adapter that maps the legacy term DTO to a general calculation plan.
+    /// Preserves full Decimal precision through all intermediate steps unless
+    /// `policy.round_intermediate_results` is explicitly enabled, and attaches a
+    /// complete `CalculationTrace` for explainability.
     pub fn calculate_subject_term_result(
         subject_id: uuid::Uuid,
         subject_code: String,
@@ -767,55 +716,36 @@ impl AcademicCalculationEngine {
         term_final_exam: Option<Decimal>,
         policy: &AcademicPolicy,
     ) -> Result<SubjectTermResult, DomainError> {
-        let mut monthly_totals = Vec::new();
-        let mut monthly_total_max = Decimal::from(100); // Default, overridden by actual breakdown
+        let mut monthly_totals_raw = Vec::with_capacity(monthly_results.len());
+        let mut monthly_total_max = Decimal::from(100);
+        let mut trace_steps = Vec::new();
 
         for par in &monthly_results {
-            let total = Self::calculate_monthly_total(&par.breakdown, policy)?;
-            monthly_totals.push(total);
-            monthly_total_max = par.breakdown.total_max;
-        }
-
-        let monthly_unit = CalculationUnit::Score {
-            scale: "period_total".into(),
-        };
-        let exam_unit = CalculationUnit::Score {
-            scale: "term_exam".into(),
-        };
-        let term_unit = CalculationUnit::Score {
-            scale: "term_total".into(),
-        };
-        let mut inputs = Vec::with_capacity(monthly_totals.len() + 2);
-        let mut values = HashMap::with_capacity(monthly_totals.len() + 2);
-        let mut month_nodes = Vec::with_capacity(monthly_totals.len());
-        for (index, total) in monthly_totals.iter().enumerate() {
-            let name = format!("period_{index}");
-            inputs.push(CalculationInput {
-                name: name.clone(),
-                unit: monthly_unit.clone(),
-                minimum: None,
-                maximum: None,
-                is_required: true,
+            let raw_month = Self::calculate_monthly_total_raw(&par.breakdown);
+            let rounded_month =
+                apply_rounding(raw_month, policy.rounding_mode, policy.decimal_places);
+            let used_month = if policy.round_intermediate_results {
+                rounded_month
+            } else {
+                raw_month
+            };
+            monthly_totals_raw.push(used_month);
+            if par.breakdown.total_max > Decimal::ZERO {
+                monthly_total_max = par.breakdown.total_max;
+            }
+            trace_steps.push(CalculationTraceStep {
+                label: format!("Period {} total", par.period_name),
+                label_ar: par
+                    .period_name_ar
+                    .as_ref()
+                    .map(|ar| format!("مجموع فترة {}", ar)),
+                formula: "sum(min(component.score, component.max_score))".into(),
+                raw_value: raw_month,
+                rounded_value: rounded_month,
+                weight: None,
+                max_value: Some(par.breakdown.total_max),
             });
-            values.insert(name.clone(), *total);
-            month_nodes.push(AstNode::Variable { name });
         }
-        inputs.push(CalculationInput {
-            name: "period_total_max".into(),
-            unit: monthly_unit.clone(),
-            minimum: Some(Decimal::ZERO),
-            maximum: None,
-            is_required: true,
-        });
-        values.insert("period_total_max".into(), monthly_total_max);
-        inputs.push(CalculationInput {
-            name: "term_exam".into(),
-            unit: exam_unit.clone(),
-            minimum: None,
-            maximum: None,
-            is_required: true,
-        });
-        values.insert("term_exam".into(), term_final_exam.unwrap_or(Decimal::ZERO));
 
         let coursework_max = policy.coursework_max_score;
         let exam_max = policy.exam_max_score;
@@ -825,106 +755,102 @@ impl AcademicCalculationEngine {
             coursework_max + exam_max
         };
 
-        let monthly_average_expression = if month_nodes.is_empty() {
-            AstNode::MeasureLiteral {
-                value: Decimal::ZERO,
-                unit: monthly_unit.clone(),
-            }
+        // Step 1: Monthly average (unrounded unless round_intermediate_results == true)
+        let raw_monthly_avg = if monthly_totals_raw.is_empty() {
+            Decimal::ZERO
         } else {
-            AstNode::Average {
-                operands: month_nodes,
-            }
+            let sum: Decimal = monthly_totals_raw.iter().copied().sum();
+            sum / Decimal::from(monthly_totals_raw.len())
         };
-        let monthly_contribution_expression = AstNode::Multiply {
-            operands: vec![
-                AstNode::Divide {
-                    left: Box::new(monthly_average_expression.clone()),
-                    right: Box::new(AstNode::Variable {
-                        name: "period_total_max".into(),
-                    }),
-                },
-                AstNode::MeasureLiteral {
-                    value: coursework_max,
-                    unit: term_unit.clone(),
-                },
-            ],
-            left: None,
-            right: None,
+        let display_monthly_avg =
+            apply_rounding(raw_monthly_avg, policy.rounding_mode, policy.decimal_places);
+        let effective_monthly_avg = if policy.round_intermediate_results {
+            display_monthly_avg
+        } else {
+            raw_monthly_avg
         };
-        let capped_exam = AstNode::Min {
-            operands: vec![
-                AstNode::Variable {
-                    name: "term_exam".into(),
-                },
-                AstNode::MeasureLiteral {
-                    value: exam_max,
-                    unit: exam_unit.clone(),
-                },
-            ],
+        trace_steps.push(CalculationTraceStep {
+            label: "Monthly average".into(),
+            label_ar: Some("متوسط الأشهر".into()),
+            formula: format!("avg({} sub-periods)", monthly_totals_raw.len()),
+            raw_value: raw_monthly_avg,
+            rounded_value: display_monthly_avg,
+            weight: None,
+            max_value: Some(monthly_total_max),
+        });
+
+        // Step 2: Weighted coursework contribution
+        let raw_monthly_contribution = if monthly_total_max > Decimal::ZERO {
+            ((effective_monthly_avg / monthly_total_max) * coursework_max)
+                .max(Decimal::ZERO)
+                .min(coursework_max)
+        } else {
+            Decimal::ZERO
         };
-        let converted_exam = AstNode::Convert {
-            value: Box::new(capped_exam),
-            from: exam_unit,
-            to: term_unit.clone(),
-            factor: Decimal::ONE,
-            offset: Decimal::ZERO,
+        let display_monthly_contribution = apply_rounding(
+            raw_monthly_contribution,
+            policy.rounding_mode,
+            policy.decimal_places,
+        );
+        let effective_monthly_contribution = if policy.round_intermediate_results {
+            display_monthly_contribution
+        } else {
+            raw_monthly_contribution
         };
-        let raw_term_total = AstNode::Add {
-            operands: vec![monthly_contribution_expression.clone(), converted_exam],
-            left: None,
-            right: None,
+        trace_steps.push(CalculationTraceStep {
+            label: "Coursework contribution".into(),
+            label_ar: Some("محصلة أعمال السنة".into()),
+            formula: format!("(monthly_avg / {}) * {}", monthly_total_max, coursework_max),
+            raw_value: raw_monthly_contribution,
+            rounded_value: display_monthly_contribution,
+            weight: Some(coursework_max),
+            max_value: Some(coursework_max),
+        });
+
+        // Step 3: Capped term exam + raw term total
+        let capped_exam = term_final_exam
+            .unwrap_or(Decimal::ZERO)
+            .max(Decimal::ZERO)
+            .min(exam_max);
+        let raw_term_total = (effective_monthly_contribution + capped_exam).min(term_max);
+        let term_total =
+            apply_rounding(raw_term_total, policy.rounding_mode, policy.decimal_places);
+        let effective_term_total = if policy.round_intermediate_results {
+            term_total
+        } else {
+            raw_term_total
         };
-        let percentage_expression = AstNode::Multiply {
-            operands: vec![
-                AstNode::Divide {
-                    left: Box::new(raw_term_total.clone()),
-                    right: Box::new(AstNode::MeasureLiteral {
-                        value: term_max,
-                        unit: term_unit.clone(),
-                    }),
-                },
-                AstNode::Literal {
-                    value: Decimal::from(100),
-                },
-            ],
-            left: None,
-            right: None,
+        trace_steps.push(CalculationTraceStep {
+            label: "Term total".into(),
+            label_ar: Some("مجموع الفصل الدراسي".into()),
+            formula: format!("coursework_contribution + min(term_exam, {})", exam_max),
+            raw_value: raw_term_total,
+            rounded_value: term_total,
+            weight: None,
+            max_value: Some(term_max),
+        });
+
+        // Step 4: Final percentage (rounded at output boundary)
+        let raw_percentage = if term_max > Decimal::ZERO {
+            (effective_term_total / term_max) * Decimal::from(100)
+        } else {
+            Decimal::ZERO
         };
-        let plan = CalculationPlan {
-            version: 1,
-            inputs,
-            outputs: vec![
-                CalculationOutput {
-                    name: "monthly_average".into(),
-                    unit: monthly_unit,
-                    expression: monthly_average_expression,
-                    rounding: Some(rounding_rule(policy)),
-                },
-                CalculationOutput {
-                    name: "monthly_contribution".into(),
-                    unit: term_unit.clone(),
-                    expression: monthly_contribution_expression,
-                    rounding: Some(rounding_rule(policy)),
-                },
-                CalculationOutput {
-                    name: "term_total".into(),
-                    unit: term_unit,
-                    expression: raw_term_total,
-                    rounding: Some(rounding_rule(policy)),
-                },
-                CalculationOutput {
-                    name: "percentage".into(),
-                    unit: CalculationUnit::Dimensionless,
-                    expression: percentage_expression,
-                    rounding: Some(rounding_rule(policy)),
-                },
-            ],
-        };
-        let calculated = Self::calculate_plan(&plan, &values)?;
-        let monthly_avg = output_value(&calculated, "monthly_average")?;
-        let monthly_contribution = output_value(&calculated, "monthly_contribution")?;
-        let term_total = output_value(&calculated, "term_total")?;
-        let percentage = output_value(&calculated, "percentage")?;
+        let percentage =
+            apply_rounding(raw_percentage, policy.rounding_mode, policy.decimal_places);
+        trace_steps.push(CalculationTraceStep {
+            label: "Term percentage".into(),
+            label_ar: Some("النسبة المئوية للفصل".into()),
+            formula: format!("(term_total / {}) * 100", term_max),
+            raw_value: raw_percentage,
+            rounded_value: percentage,
+            weight: None,
+            max_value: Some(Decimal::from(100)),
+        });
+
+        let passing_threshold = policy.effective_passing_threshold(subject_id, &subject_code);
+        let counts_in_total = policy.subject_counts_in_total(subject_id, &subject_code);
+        let counts_in_gpa = policy.subject_counts_in_gpa(subject_id, &subject_code);
 
         let is_incomplete = term_final_exam.is_none();
         let failed_min_exam = if let (Some(min_exam), Some(exam_score)) =
@@ -941,13 +867,29 @@ impl AcademicCalculationEngine {
             AcademicStatus::Failed
         } else if percentage >= policy.honors_threshold_percentage {
             AcademicStatus::PassedWithHonors
-        } else if percentage >= policy.passing_threshold_percentage {
+        } else if percentage >= passing_threshold {
             AcademicStatus::Passed
         } else {
             AcademicStatus::Failed
         };
 
         let letter_grade = Self::resolve_letter_grade(percentage, policy);
+        let mut trace_notes = Vec::new();
+        if failed_min_exam {
+            trace_notes.push("Failed minimum final examination score requirement".into());
+        }
+        if !counts_in_total {
+            trace_notes.push("Excluded from overall total by policy".into());
+        }
+
+        let trace = CalculationTrace {
+            policy_version: policy.policy_version,
+            rounding_mode: policy.rounding_mode,
+            decimal_places: policy.decimal_places,
+            round_intermediate_results: policy.round_intermediate_results,
+            steps: trace_steps,
+            notes: trace_notes,
+        };
 
         Ok(SubjectTermResult {
             subject_id,
@@ -956,8 +898,8 @@ impl AcademicCalculationEngine {
             subject_name_ar,
             credit_hours,
             monthly_results,
-            monthly_average: monthly_avg,
-            monthly_contribution,
+            monthly_average: display_monthly_avg,
+            monthly_contribution: display_monthly_contribution,
             monthly_contribution_max: coursework_max,
             term_final_exam,
             term_final_exam_max: exam_max,
@@ -966,10 +908,204 @@ impl AcademicCalculationEngine {
             percentage,
             letter_grade: Some(letter_grade),
             status,
+            counts_in_total,
+            counts_in_gpa,
+            trace: Some(trace),
         })
     }
 
-    /// Compatibility adapter that maps the legacy annual DTO to a general calculation plan.
+    /// General N-term annual subject calculation supporting any number of terms
+    /// and custom per-term weights from the Entity Profile (2-term, trimester, quarter,
+    /// semester + summer, etc.). Keeps full Decimal precision until final output rounding.
+    pub fn calculate_subject_annual_result_multi_term(
+        subject_id: uuid::Uuid,
+        subject_code: String,
+        subject_name: String,
+        subject_name_ar: Option<String>,
+        credit_hours: Decimal,
+        terms: Vec<(
+            Option<uuid::Uuid>,
+            TermWeightConfig,
+            Option<SubjectTermResult>,
+        )>,
+        policy: &AcademicPolicy,
+    ) -> Result<SubjectAnnualResult, DomainError> {
+        let mut contributions = Vec::with_capacity(terms.len());
+        let mut trace_steps = Vec::new();
+        let mut raw_annual_total = Decimal::ZERO;
+        let mut configured_weight_sum = Decimal::ZERO;
+        let mut any_term_present = false;
+
+        for (period_id, weight_cfg, term_res) in terms {
+            if !weight_cfg.is_optional {
+                configured_weight_sum += weight_cfg.weight;
+            } else if term_res.is_some() && weight_cfg.weight > Decimal::ZERO {
+                configured_weight_sum += weight_cfg.weight;
+            }
+
+            let (raw_score, raw_max, weighted_raw) = if let Some(ref res) = term_res {
+                any_term_present = true;
+                // Prefer unrounded raw term_total from trace when !round_intermediate_results
+                // and term_total has not been manually overridden after trace generation.
+                let term_raw = if !policy.round_intermediate_results {
+                    res.trace
+                        .as_ref()
+                        .and_then(|t| t.steps.iter().find(|s| s.label == "Term total"))
+                        .filter(|s| s.rounded_value == res.term_total)
+                        .map(|s| s.raw_value)
+                        .unwrap_or(res.term_total)
+                } else {
+                    res.term_total
+                };
+                let contribution =
+                    if res.term_max > Decimal::ZERO && weight_cfg.weight > Decimal::ZERO {
+                        if res.term_max == weight_cfg.weight {
+                            term_raw
+                        } else {
+                            (term_raw / res.term_max) * weight_cfg.weight
+                        }
+                    } else {
+                        Decimal::ZERO
+                    };
+                (term_raw, res.term_max, contribution)
+            } else {
+                (Decimal::ZERO, policy.term_max_score, Decimal::ZERO)
+            };
+
+            let display_weighted =
+                apply_rounding(weighted_raw, policy.rounding_mode, policy.decimal_places);
+            let effective_weighted = if policy.round_intermediate_results {
+                display_weighted
+            } else {
+                weighted_raw
+            };
+            raw_annual_total += effective_weighted;
+
+            trace_steps.push(CalculationTraceStep {
+                label: format!("Term {} contribution", weight_cfg.name),
+                label_ar: Some(format!("محصلة {}", weight_cfg.name_ar)),
+                formula: format!("(term_raw / {}) * weight({})", raw_max, weight_cfg.weight),
+                raw_value: weighted_raw,
+                rounded_value: display_weighted,
+                weight: Some(weight_cfg.weight),
+                max_value: Some(weight_cfg.weight),
+            });
+
+            contributions.push(TermAnnualContribution {
+                period_id,
+                term_code: weight_cfg.code,
+                term_name: weight_cfg.name,
+                term_name_ar: Some(weight_cfg.name_ar),
+                weight: weight_cfg.weight,
+                raw_score,
+                raw_max,
+                weighted_contribution: display_weighted,
+                result: term_res,
+            });
+        }
+
+        let annual_max = if policy.annual_max_score > Decimal::ZERO {
+            policy.annual_max_score
+        } else if configured_weight_sum > Decimal::ZERO {
+            configured_weight_sum
+        } else {
+            Decimal::from(100)
+        };
+
+        // Normalize if configured weights sum differs from annual_max
+        let normalized_raw_total =
+            if configured_weight_sum > Decimal::ZERO && configured_weight_sum != annual_max {
+                (raw_annual_total / configured_weight_sum) * annual_max
+            } else {
+                raw_annual_total
+            }
+            .min(annual_max);
+
+        let annual_total = apply_rounding(
+            normalized_raw_total,
+            policy.rounding_mode,
+            policy.decimal_places,
+        );
+        let effective_annual = if policy.round_intermediate_results {
+            annual_total
+        } else {
+            normalized_raw_total
+        };
+        let raw_percentage = if annual_max > Decimal::ZERO {
+            (effective_annual / annual_max) * Decimal::from(100)
+        } else {
+            Decimal::ZERO
+        };
+        let percentage =
+            apply_rounding(raw_percentage, policy.rounding_mode, policy.decimal_places);
+
+        trace_steps.push(CalculationTraceStep {
+            label: "Annual total".into(),
+            label_ar: Some("المجموع السنوي".into()),
+            formula: format!("sum(term_contributions) / max({})", annual_max),
+            raw_value: normalized_raw_total,
+            rounded_value: annual_total,
+            weight: None,
+            max_value: Some(annual_max),
+        });
+        trace_steps.push(CalculationTraceStep {
+            label: "Annual percentage".into(),
+            label_ar: Some("النسبة المئوية السنوية".into()),
+            formula: format!("(annual_total / {}) * 100", annual_max),
+            raw_value: raw_percentage,
+            rounded_value: percentage,
+            weight: None,
+            max_value: Some(Decimal::from(100)),
+        });
+
+        let passing_threshold = policy.effective_passing_threshold(subject_id, &subject_code);
+        let counts_in_total = policy.subject_counts_in_total(subject_id, &subject_code);
+        let counts_in_gpa = policy.subject_counts_in_gpa(subject_id, &subject_code);
+
+        let status = if !any_term_present {
+            AcademicStatus::Incomplete
+        } else if percentage >= policy.honors_threshold_percentage {
+            AcademicStatus::PassedWithHonors
+        } else if percentage >= passing_threshold {
+            AcademicStatus::Passed
+        } else {
+            AcademicStatus::Failed
+        };
+
+        let letter_grade = Self::resolve_letter_grade(percentage, policy);
+        let term_1_result = contributions.first().and_then(|c| c.result.clone());
+        let term_2_result = contributions.get(1).and_then(|c| c.result.clone());
+
+        let trace = CalculationTrace {
+            policy_version: policy.policy_version,
+            rounding_mode: policy.rounding_mode,
+            decimal_places: policy.decimal_places,
+            round_intermediate_results: policy.round_intermediate_results,
+            steps: trace_steps,
+            notes: Vec::new(),
+        };
+
+        Ok(SubjectAnnualResult {
+            subject_id,
+            subject_code,
+            subject_name,
+            subject_name_ar,
+            credit_hours,
+            term_1_result,
+            term_2_result,
+            term_results: contributions,
+            annual_total,
+            annual_max,
+            percentage,
+            letter_grade: Some(letter_grade),
+            status,
+            counts_in_total,
+            counts_in_gpa,
+            trace: Some(trace),
+        })
+    }
+
+    /// Compatibility adapter that maps the legacy 2-term annual DTO to the N-term engine.
     pub fn calculate_subject_annual_result(
         subject_id: uuid::Uuid,
         subject_code: String,
@@ -980,126 +1116,38 @@ impl AcademicCalculationEngine {
         term_2_result: Option<SubjectTermResult>,
         policy: &AcademicPolicy,
     ) -> Result<SubjectAnnualResult, DomainError> {
-        let t1_score = term_1_result
-            .as_ref()
-            .map(|r| r.term_total)
-            .unwrap_or(Decimal::ZERO);
-        let t2_score = term_2_result
-            .as_ref()
-            .map(|r| r.term_total)
-            .unwrap_or(Decimal::ZERO);
-
-        let term_unit = CalculationUnit::Score {
-            scale: "term_total".into(),
-        };
-        let annual_unit = CalculationUnit::Score {
-            scale: "annual_total".into(),
-        };
-        let plan = CalculationPlan {
-            version: 1,
-            inputs: vec![
-                CalculationInput {
-                    name: "term_1".into(),
-                    unit: term_unit.clone(),
-                    minimum: None,
-                    maximum: None,
-                    is_required: true,
-                },
-                CalculationInput {
-                    name: "term_2".into(),
-                    unit: term_unit.clone(),
-                    minimum: None,
-                    maximum: None,
-                    is_required: true,
-                },
-            ],
-            outputs: vec![
-                CalculationOutput {
-                    name: "annual_total".into(),
-                    unit: annual_unit.clone(),
-                    expression: AstNode::Add {
-                        operands: vec![
-                            AstNode::Convert {
-                                value: Box::new(AstNode::Variable {
-                                    name: "term_1".into(),
-                                }),
-                                from: term_unit.clone(),
-                                to: annual_unit.clone(),
-                                factor: Decimal::ONE,
-                                offset: Decimal::ZERO,
-                            },
-                            AstNode::Convert {
-                                value: Box::new(AstNode::Variable {
-                                    name: "term_2".into(),
-                                }),
-                                from: term_unit.clone(),
-                                to: annual_unit.clone(),
-                                factor: Decimal::ONE,
-                                offset: Decimal::ZERO,
-                            },
-                        ],
-                        left: None,
-                        right: None,
-                    },
-                    rounding: Some(rounding_rule(policy)),
-                },
-                CalculationOutput {
-                    name: "percentage".into(),
-                    unit: CalculationUnit::Dimensionless,
-                    expression: AstNode::Multiply {
-                        operands: vec![
-                            AstNode::Divide {
-                                left: Box::new(AstNode::Variable {
-                                    name: "annual_total".into(),
-                                }),
-                                right: Box::new(AstNode::MeasureLiteral {
-                                    value: policy.annual_max_score,
-                                    unit: annual_unit.clone(),
-                                }),
-                            },
-                            AstNode::Literal {
-                                value: Decimal::from(100),
-                            },
-                        ],
-                        left: None,
-                        right: None,
-                    },
-                    rounding: Some(rounding_rule(policy)),
-                },
-            ],
-        };
-        let values = HashMap::from([("term_1".into(), t1_score), ("term_2".into(), t2_score)]);
-        let result = Self::calculate_plan(&plan, &values)?;
-        let annual_total = output_value(&result, "annual_total")?;
-        let percentage = output_value(&result, "percentage")?;
-
-        let is_incomplete = term_1_result.is_none() && term_2_result.is_none();
-        let status = if is_incomplete {
-            AcademicStatus::Incomplete
-        } else if percentage >= policy.honors_threshold_percentage {
-            AcademicStatus::PassedWithHonors
-        } else if percentage >= policy.passing_threshold_percentage {
-            AcademicStatus::Passed
-        } else {
-            AcademicStatus::Failed
-        };
-
-        let letter_grade = Self::resolve_letter_grade(percentage, policy);
-
-        Ok(SubjectAnnualResult {
+        let half = policy.annual_max_score / Decimal::from(2);
+        let w1 = policy
+            .term_weights
+            .first()
+            .cloned()
+            .unwrap_or(TermWeightConfig {
+                code: "T1".into(),
+                name: "Term 1".into(),
+                name_ar: "الفصل الأول".into(),
+                weight: half,
+                is_optional: false,
+            });
+        let w2 = policy
+            .term_weights
+            .get(1)
+            .cloned()
+            .unwrap_or(TermWeightConfig {
+                code: "T2".into(),
+                name: "Term 2".into(),
+                name_ar: "الفصل الثاني".into(),
+                weight: half,
+                is_optional: false,
+            });
+        Self::calculate_subject_annual_result_multi_term(
             subject_id,
             subject_code,
             subject_name,
             subject_name_ar,
             credit_hours,
-            term_1_result,
-            term_2_result,
-            annual_total,
-            annual_max: policy.annual_max_score,
-            percentage,
-            letter_grade: Some(letter_grade),
-            status,
-        })
+            vec![(None, w1, term_1_result), (None, w2, term_2_result)],
+            policy,
+        )
     }
 
     /// Calculates a vocational training module result combining theory, practical skills, and mandatory competency gate.
@@ -1150,6 +1198,8 @@ impl AcademicCalculationEngine {
         };
 
         let letter_grade = Self::resolve_letter_grade(percentage, policy);
+        let counts_in_total = policy.subject_counts_in_total(subject_id, &subject_code);
+        let counts_in_gpa = policy.subject_counts_in_gpa(subject_id, &subject_code);
 
         Ok(SubjectTermResult {
             subject_id,
@@ -1168,6 +1218,9 @@ impl AcademicCalculationEngine {
             percentage,
             letter_grade: Some(letter_grade),
             status,
+            counts_in_total,
+            counts_in_gpa,
+            trace: None,
         })
     }
 
@@ -1257,6 +1310,8 @@ impl AcademicCalculationEngine {
         };
 
         let letter_grade = Self::resolve_letter_grade(percentage, policy);
+        let counts_in_total = policy.subject_counts_in_total(subject_id, &subject_code);
+        let counts_in_gpa = policy.subject_counts_in_gpa(subject_id, &subject_code);
 
         // Map onto SubjectTermResult — reuse the existing structure:
         //   monthly_contribution = cumulative_score (prior-year contribution)
@@ -1279,6 +1334,9 @@ impl AcademicCalculationEngine {
             percentage,
             letter_grade: Some(letter_grade),
             status,
+            counts_in_total,
+            counts_in_gpa,
+            trace: None,
         })
     }
 
@@ -1329,6 +1387,108 @@ impl AcademicCalculationEngine {
                     })
             })
             .collect()
+    }
+
+    /// Computes percentile rank (0.00–100.00) strictly separate from numeric rank.
+    /// Percentile = ((count of students with strictly lower score + 0.5 * count tied) / N) * 100.
+    /// For N == 1, returns 100.00.
+    pub fn compute_percentile_ranks<T: Copy + Eq + std::hash::Hash>(
+        items: &[(T, Decimal)],
+        policy: &AcademicPolicy,
+    ) -> Vec<(T, Decimal)> {
+        let n = items.len();
+        if n == 0 {
+            return Vec::new();
+        }
+        if n == 1 {
+            return vec![(
+                items[0].0,
+                apply_rounding(
+                    Decimal::from(100),
+                    policy.rounding_mode,
+                    policy.decimal_places,
+                ),
+            )];
+        }
+        let n_dec = Decimal::from(n);
+        let half = Decimal::new(5, 1);
+        let hundred = Decimal::from(100);
+        items
+            .iter()
+            .map(|(id, score)| {
+                let below = items.iter().filter(|(_, other)| other < score).count();
+                let equal = items.iter().filter(|(_, other)| other == score).count();
+                let raw = ((Decimal::from(below) + half * Decimal::from(equal)) / n_dec) * hundred;
+                let rounded = apply_rounding(raw, policy.rounding_mode, policy.decimal_places);
+                (*id, rounded)
+            })
+            .collect()
+    }
+
+    /// Evaluates overall student academic status based on subject failures, resit policy,
+    /// deprivation, and overall percentage.
+    /// Returns `(AcademicStatus, failed_subjects_count, is_resit_eligible)`.
+    pub fn evaluate_overall_student_status(
+        subject_statuses: &[(uuid::Uuid, &str, AcademicStatus)],
+        overall_percentage: Decimal,
+        policy: &AcademicPolicy,
+    ) -> (AcademicStatus, usize, bool) {
+        if subject_statuses.is_empty() {
+            return (AcademicStatus::Incomplete, 0, false);
+        }
+
+        let any_deprived = subject_statuses.iter().any(|(id, code, st)| {
+            *st == AcademicStatus::Deprived && policy.subject_affects_promotion(*id, code)
+        });
+        if any_deprived {
+            let failed = subject_statuses
+                .iter()
+                .filter(|(id, code, st)| {
+                    matches!(st, AcademicStatus::Failed | AcademicStatus::Deprived)
+                        && policy.subject_affects_promotion(*id, code)
+                })
+                .count();
+            return (AcademicStatus::Deprived, failed, false);
+        }
+
+        let any_incomplete = subject_statuses.iter().any(|(id, code, st)| {
+            *st == AcademicStatus::Incomplete && policy.subject_affects_promotion(*id, code)
+        });
+
+        let failed_count = subject_statuses
+            .iter()
+            .filter(|(id, code, st)| {
+                *st == AcademicStatus::Failed && policy.subject_affects_promotion(*id, code)
+            })
+            .count();
+
+        if any_incomplete {
+            return (AcademicStatus::Incomplete, failed_count, false);
+        }
+
+        if failed_count == 0 {
+            if overall_percentage >= policy.honors_threshold_percentage {
+                (AcademicStatus::PassedWithHonors, 0, false)
+            } else if overall_percentage >= policy.passing_threshold_percentage {
+                (AcademicStatus::Passed, 0, false)
+            } else if policy.resit_enabled {
+                (AcademicStatus::ResitEligible, 0, true)
+            } else {
+                (AcademicStatus::Failed, 0, false)
+            }
+        } else if failed_count <= policy.max_failed_subjects_for_conditional_pass
+            && overall_percentage >= policy.passing_threshold_percentage
+        {
+            (
+                AcademicStatus::ConditionalPass,
+                failed_count,
+                policy.resit_enabled,
+            )
+        } else if policy.resit_enabled && failed_count <= policy.max_failed_subjects_for_resit {
+            (AcademicStatus::ResitEligible, failed_count, true)
+        } else {
+            (AcademicStatus::Failed, failed_count, false)
+        }
     }
 
     /// Resolve letter grade using the configurable grade bands from AcademicPolicy.
@@ -2156,5 +2316,354 @@ mod tests {
         .unwrap();
 
         assert_eq!(result.status, AcademicStatus::Incomplete);
+    }
+
+    #[test]
+    fn no_premature_intermediate_rounding_preserves_exact_term_and_annual_totals() {
+        use orbis_domain::entities::entity_profile::EntityProfile;
+        // 3 months: 83, 83, 84 -> exact avg = 250/3 = 83.333333...
+        // coursework weight = 20 -> exact contribution = (250/3)/100 * 20 = 50/3 = 16.666666...
+        // term exam = 25 -> exact term total = 41.666666...
+        // Two identical terms -> exact annual = 83.333333... -> rounded 83.33 (NOT 83.34 from premature 41.67 + 41.67!)
+        let mut policy = EntityProfile::school_default().to_academic_policy(Uuid::new_v4());
+        policy.round_intermediate_results = false;
+        policy.decimal_places = 2;
+
+        let make_month = |code: &str, total: Decimal| PeriodAssessmentResult {
+            period_id: Uuid::new_v4(),
+            period_code: code.into(),
+            period_name: code.into(),
+            period_name_ar: None,
+            breakdown: PeriodComponentScores {
+                components: vec![ComponentScore {
+                    code: "total".into(),
+                    name: "Total".into(),
+                    name_ar: None,
+                    score: total,
+                    max_score: d("100"),
+                }],
+                total,
+                total_max: d("100"),
+            },
+        };
+
+        let subj_id = Uuid::new_v4();
+        let t1 = AcademicCalculationEngine::calculate_subject_term_result(
+            subj_id,
+            "MATH".into(),
+            "Math".into(),
+            Some("الرياضيات".into()),
+            d("1"),
+            vec![
+                make_month("M1", d("83")),
+                make_month("M2", d("83")),
+                make_month("M3", d("84")),
+            ],
+            Some(d("25")),
+            &policy,
+        )
+        .unwrap();
+
+        assert_eq!(t1.term_total, d("41.67"));
+        assert!(t1.trace.is_some());
+        let trace = t1.trace.as_ref().unwrap();
+        assert!(!trace.round_intermediate_results);
+        assert!(trace.steps.len() >= 5);
+
+        let annual = AcademicCalculationEngine::calculate_subject_annual_result(
+            subj_id,
+            "MATH".into(),
+            "Math".into(),
+            Some("الرياضيات".into()),
+            d("1"),
+            Some(t1.clone()),
+            Some(t1),
+            &policy,
+        )
+        .unwrap();
+
+        // Without premature rounding: 41.6666... + 41.6666... = 83.3333... -> 83.33
+        assert_eq!(annual.annual_total, d("83.33"));
+        assert_eq!(annual.percentage, d("83.33"));
+        assert_eq!(annual.term_results.len(), 2);
+    }
+
+    #[test]
+    fn multi_term_trimester_custom_weights_calculate_accurately() {
+        use orbis_domain::entities::entity_profile::{EntityProfile, TermWeightConfig};
+        let mut profile = EntityProfile::school_default();
+        profile.grading.term_max_score = d("100");
+        profile.grading.coursework_max_score = d("40");
+        profile.grading.exam_max_score = d("60");
+        profile.grading.annual_max_score = d("100");
+        let policy = profile.to_academic_policy(Uuid::new_v4());
+
+        let make_term = |score: Decimal| SubjectTermResult {
+            subject_id: Uuid::new_v4(),
+            subject_code: "SCI".into(),
+            subject_name: "Science".into(),
+            subject_name_ar: None,
+            credit_hours: d("1"),
+            monthly_results: vec![],
+            monthly_average: d("0"),
+            monthly_contribution: d("0"),
+            monthly_contribution_max: d("40"),
+            term_final_exam: Some(score),
+            term_final_exam_max: d("60"),
+            term_total: score,
+            term_max: d("100"),
+            percentage: score,
+            letter_grade: None,
+            status: AcademicStatus::Passed,
+            counts_in_total: true,
+            counts_in_gpa: true,
+            trace: None,
+        };
+
+        let annual = AcademicCalculationEngine::calculate_subject_annual_result_multi_term(
+            Uuid::new_v4(),
+            "SCI".into(),
+            "Science".into(),
+            None,
+            d("1"),
+            vec![
+                (
+                    None,
+                    TermWeightConfig {
+                        code: "T1".into(),
+                        name: "Trimester 1".into(),
+                        name_ar: "الفصل 1".into(),
+                        weight: d("30"),
+                        is_optional: false,
+                    },
+                    Some(make_term(d("80"))),
+                ),
+                (
+                    None,
+                    TermWeightConfig {
+                        code: "T2".into(),
+                        name: "Trimester 2".into(),
+                        name_ar: "الفصل 2".into(),
+                        weight: d("30"),
+                        is_optional: false,
+                    },
+                    Some(make_term(d("90"))),
+                ),
+                (
+                    None,
+                    TermWeightConfig {
+                        code: "T3".into(),
+                        name: "Trimester 3".into(),
+                        name_ar: "الفصل 3".into(),
+                        weight: d("40"),
+                        is_optional: false,
+                    },
+                    Some(make_term(d("100"))),
+                ),
+            ],
+            &policy,
+        )
+        .unwrap();
+
+        // 0.3*80 + 0.3*90 + 0.4*100 = 24 + 27 + 40 = 91
+        assert_eq!(annual.annual_total, d("91.00"));
+        assert_eq!(annual.percentage, d("91.00"));
+        assert_eq!(annual.term_results.len(), 3);
+        assert_eq!(annual.status, AcademicStatus::PassedWithHonors);
+    }
+
+    #[test]
+    fn numeric_rank_and_percentile_rank_are_strictly_separate() {
+        let policy = AcademicPolicy::default();
+        let s1 = Uuid::new_v4();
+        let s2 = Uuid::new_v4();
+        let s3 = Uuid::new_v4();
+        let s4 = Uuid::new_v4();
+        let items = vec![(s1, d("95")), (s2, d("85")), (s3, d("85")), (s4, d("70"))];
+
+        let numeric =
+            AcademicCalculationEngine::compute_rankings(&items, TiePolicy::StandardCompetition);
+        let pcts = AcademicCalculationEngine::compute_percentile_ranks(&items, &policy);
+
+        let num_map: HashMap<Uuid, Decimal> = numeric.into_iter().collect();
+        let pct_map: HashMap<Uuid, Decimal> = pcts.into_iter().collect();
+
+        assert_eq!(num_map[&s1], d("1"));
+        assert_eq!(num_map[&s2], d("2"));
+        assert_eq!(num_map[&s3], d("2"));
+        assert_eq!(num_map[&s4], d("4"));
+
+        // Percentiles: s1=(3+0.5)/4*100=87.50, s2=s3=(1+1)/4*100=50.00, s4=(0+0.5)/4*100=12.50
+        assert_eq!(pct_map[&s1], d("87.50"));
+        assert_eq!(pct_map[&s2], d("50.00"));
+        assert_eq!(pct_map[&s3], d("50.00"));
+        assert_eq!(pct_map[&s4], d("12.50"));
+    }
+
+    #[test]
+    fn resit_deprivation_and_non_counted_subject_overrides_work() {
+        use orbis_domain::entities::entity_profile::{EntityProfile, SubjectPolicyOverride};
+        let pe_id = Uuid::new_v4();
+        let math_id = Uuid::new_v4();
+        let sci_id = Uuid::new_v4();
+
+        let mut profile = EntityProfile::school_default();
+        profile.policy.max_failed_subjects_for_conditional_pass = 1;
+        profile.policy.resit_enabled = true;
+        profile.policy.max_failed_subjects_for_resit = 2;
+        profile
+            .policy
+            .subject_overrides
+            .push(SubjectPolicyOverride {
+                subject_id: Some(pe_id),
+                subject_code: Some("PE".into()),
+                org_unit_id: None,
+                passing_threshold_percentage: None,
+                counts_in_total: false,
+                counts_in_gpa: false,
+                affects_promotion: false,
+            });
+        let policy = profile.to_academic_policy(Uuid::new_v4());
+
+        // Failing PE (affects_promotion = false) does not fail the student!
+        let (st1, failed1, resit1) = AcademicCalculationEngine::evaluate_overall_student_status(
+            &[
+                (math_id, "MATH", AcademicStatus::Passed),
+                (sci_id, "SCI", AcademicStatus::Passed),
+                (pe_id, "PE", AcademicStatus::Failed),
+            ],
+            d("82"),
+            &policy,
+        );
+        assert_eq!(st1, AcademicStatus::Passed);
+        assert_eq!(failed1, 0);
+        assert!(!resit1);
+
+        // Failing 2 core subjects (> conditional_pass=1, <= resit=2) -> ResitEligible
+        let (st2, failed2, resit2) = AcademicCalculationEngine::evaluate_overall_student_status(
+            &[
+                (math_id, "MATH", AcademicStatus::Failed),
+                (sci_id, "SCI", AcademicStatus::Failed),
+            ],
+            d("48"),
+            &policy,
+        );
+        assert_eq!(st2, AcademicStatus::ResitEligible);
+        assert_eq!(failed2, 2);
+        assert!(resit2);
+
+        // Deprived in a core subject -> Deprived (not resit eligible)
+        let (st3, _, resit3) = AcademicCalculationEngine::evaluate_overall_student_status(
+            &[
+                (math_id, "MATH", AcademicStatus::Deprived),
+                (sci_id, "SCI", AcademicStatus::Passed),
+            ],
+            d("60"),
+            &policy,
+        );
+        assert_eq!(st3, AcademicStatus::Deprived);
+        assert!(!resit3);
+    }
+
+    #[test]
+    fn scale_benchmark_and_multi_tenant_isolation_1000_students() {
+        use orbis_domain::entities::entity_profile::EntityProfile;
+        use std::time::Instant;
+
+        // 1. Multi-tenant isolation across School, University, and Institute Entity Profiles
+        let school_org = Uuid::new_v4();
+        let uni_org = Uuid::new_v4();
+        let inst_org = Uuid::new_v4();
+        let school_policy = EntityProfile::school_default().to_academic_policy(school_org);
+        let uni_policy = EntityProfile::university_default().to_academic_policy(uni_org);
+        let inst_policy = EntityProfile::institute_default().to_academic_policy(inst_org);
+
+        assert_eq!(school_policy.org_id, school_org);
+        assert_eq!(uni_policy.org_id, uni_org);
+        assert_eq!(inst_policy.org_id, inst_org);
+        assert_ne!(school_policy.term_max_score, uni_policy.term_max_score);
+        assert_ne!(
+            school_policy.passing_threshold_percentage,
+            inst_policy.passing_threshold_percentage
+        );
+
+        // 2. Scale benchmark: 1,000 students x 8 subjects x 4 months + term + annual + ranking + percentile
+        let started = Instant::now();
+        let subject_ids: Vec<Uuid> = (0..8).map(|_| Uuid::new_v4()).collect();
+        let mut student_scores: Vec<(Uuid, Decimal)> = Vec::with_capacity(1000);
+
+        for student_idx in 0..1000u32 {
+            let sid = Uuid::new_v4();
+            let base = Decimal::from(55 + (student_idx % 45));
+            let mut total_annual = Decimal::ZERO;
+            let mut total_max = Decimal::ZERO;
+
+            for (s_idx, subj_id) in subject_ids.iter().enumerate() {
+                let month_val = (base + Decimal::from(s_idx as u32 % 5)).min(d("100"));
+                let months: Vec<PeriodAssessmentResult> = (1..=4)
+                    .map(|m| PeriodAssessmentResult {
+                        period_id: Uuid::new_v4(),
+                        period_code: format!("M{m}"),
+                        period_name: format!("Month {m}"),
+                        period_name_ar: None,
+                        breakdown: PeriodComponentScores {
+                            components: vec![ComponentScore {
+                                code: "total".into(),
+                                name: "Total".into(),
+                                name_ar: None,
+                                score: month_val,
+                                max_score: d("100"),
+                            }],
+                            total: month_val,
+                            total_max: d("100"),
+                        },
+                    })
+                    .collect();
+
+                let exam = (Decimal::from(15 + (student_idx % 16))).min(d("30"));
+                let t1 = AcademicCalculationEngine::calculate_subject_term_result(
+                    *subj_id,
+                    format!("S{s_idx}"),
+                    format!("Subject {s_idx}"),
+                    None,
+                    d("1"),
+                    months,
+                    Some(exam),
+                    &school_policy,
+                )
+                .unwrap();
+
+                let annual = AcademicCalculationEngine::calculate_subject_annual_result(
+                    *subj_id,
+                    format!("S{s_idx}"),
+                    format!("Subject {s_idx}"),
+                    None,
+                    d("1"),
+                    Some(t1.clone()),
+                    Some(t1),
+                    &school_policy,
+                )
+                .unwrap();
+
+                total_annual += annual.annual_total;
+                total_max += annual.annual_max;
+            }
+            let overall_pct = (total_annual / total_max) * d("100");
+            student_scores.push((sid, overall_pct));
+        }
+
+        let ranks =
+            AcademicCalculationEngine::compute_rankings(&student_scores, school_policy.tie_policy);
+        let pcts =
+            AcademicCalculationEngine::compute_percentile_ranks(&student_scores, &school_policy);
+        let elapsed = started.elapsed();
+
+        assert_eq!(ranks.len(), 1000);
+        assert_eq!(pcts.len(), 1000);
+        assert!(
+            elapsed.as_secs() < 5,
+            "1,000-student cohort calculation took too long: {:?}",
+            elapsed
+        );
     }
 }

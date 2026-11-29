@@ -1424,7 +1424,9 @@ async fn published_template_document(
             .await
             .map_err(|error| ApiError::internal(error.to_string()))?
         {
-            return Ok(found.document_json);
+            if !found.document_json.trim().is_empty() {
+                return Ok(found.document_json);
+            }
         }
         if !template.document_json.trim().is_empty() {
             return Ok(template.document_json.clone());
@@ -1437,9 +1439,15 @@ async fn published_template_document(
 #[derive(Serialize, ToSchema)]
 pub struct ProviderSchemaResponse {
     pub provider_key: String,
+    pub category: orbis_domain::entities::docforge_schema::DocForgeCategory,
+    pub document_type: String,
     pub name: String,
     pub name_ar: String,
+    pub description: String,
+    pub description_ar: String,
+    pub allowed_relations: Vec<String>,
     pub fields: Vec<ProviderSchemaField>,
+    pub tables: Vec<orbis_domain::entities::docforge_schema::DocForgeTableDef>,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -1450,159 +1458,70 @@ pub struct ProviderSchemaField {
     pub data_type: String,
 }
 
+impl From<orbis_domain::entities::docforge_schema::DocForgeDataSourceSchema>
+    for ProviderSchemaResponse
+{
+    fn from(schema: orbis_domain::entities::docforge_schema::DocForgeDataSourceSchema) -> Self {
+        Self {
+            provider_key: schema.key,
+            category: schema.category,
+            document_type: schema.document_type,
+            name: schema.name,
+            name_ar: schema.name_ar,
+            description: schema.description,
+            description_ar: schema.description_ar,
+            allowed_relations: schema.allowed_relations,
+            fields: schema
+                .fields
+                .into_iter()
+                .map(|f| ProviderSchemaField {
+                    key: f.key,
+                    label: f.label,
+                    label_ar: f.label_ar,
+                    data_type: f.data_type,
+                })
+                .collect(),
+            tables: schema.tables,
+        }
+    }
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/v1/reports/schemas",
+    tag = "Report",
+    responses((status = 200, description = "List all typed DocForge data source schemas across Academic, Exam, Organizational, and Finance domains", body = Vec<ProviderSchemaResponse>)),
+    security(("bearer" = []))
+)]
+pub async fn list_provider_schemas(
+    _auth: AuthContext,
+) -> Result<Json<ApiResponse<Vec<ProviderSchemaResponse>>>, ApiError> {
+    let schemas = orbis_domain::entities::docforge_schema::list_docforge_data_sources()
+        .into_iter()
+        .map(ProviderSchemaResponse::from)
+        .collect();
+    Ok(ApiResponse::ok(schemas))
+}
+
 #[utoipa::path(
     get,
     path = "/api/v1/reports/schema/{key}",
     tag = "Report",
-    params(("key" = String, Path, description = "Data provider key (e.g. academic.term_result, exam.seating_plan)")),
-    responses((status = 200, description = "Get data provider schema for template discovery", body = ProviderSchemaResponse)),
+    params(("key" = String, Path, description = "Data provider key (e.g. academic.term_result, exam.seating_plan, finance.fee_collection)")),
+    responses((status = 200, description = "Get typed DocForge data source schema", body = ProviderSchemaResponse)),
     security(("bearer" = []))
 )]
 pub async fn get_provider_schema(
     _auth: AuthContext,
     Path(key): Path<String>,
 ) -> Result<Json<ApiResponse<ProviderSchemaResponse>>, ApiError> {
-    let (name, name_ar, fields) = match key.as_str() {
-        "academic.term_result" => (
-            "Term Student Certificate",
-            "شهادة نتائج الفصل الدراسي",
-            vec![
-                ProviderSchemaField {
-                    key: "student_name".into(),
-                    label: "Student Name".into(),
-                    label_ar: "اسم الطالب".into(),
-                    data_type: "text".into(),
-                },
-                ProviderSchemaField {
-                    key: "subject_name".into(),
-                    label: "Subject".into(),
-                    label_ar: "المادة".into(),
-                    data_type: "text".into(),
-                },
-                ProviderSchemaField {
-                    key: "score".into(),
-                    label: "Score".into(),
-                    label_ar: "الدرجة".into(),
-                    data_type: "decimal".into(),
-                },
-                ProviderSchemaField {
-                    key: "max_score".into(),
-                    label: "Max Score".into(),
-                    label_ar: "الدرجة العظمى".into(),
-                    data_type: "decimal".into(),
-                },
-                ProviderSchemaField {
-                    key: "percentage".into(),
-                    label: "Percentage".into(),
-                    label_ar: "النسبة المئوية".into(),
-                    data_type: "percentage".into(),
-                },
-                ProviderSchemaField {
-                    key: "status".into(),
-                    label: "Status".into(),
-                    label_ar: "الحالة".into(),
-                    data_type: "status".into(),
-                },
-            ],
-        ),
-        "exam.seating_plan" => (
-            "Exam Seating Plan",
-            "مخطط جلوس الطلاب في الاختبارات",
-            vec![
-                ProviderSchemaField {
-                    key: "seating_number".into(),
-                    label: "Seat #".into(),
-                    label_ar: "رقم الجلوس".into(),
-                    data_type: "text".into(),
-                },
-                ProviderSchemaField {
-                    key: "student_name".into(),
-                    label: "Student Name".into(),
-                    label_ar: "اسم الطالب".into(),
-                    data_type: "text".into(),
-                },
-                ProviderSchemaField {
-                    key: "room_name".into(),
-                    label: "Room".into(),
-                    label_ar: "القاعة".into(),
-                    data_type: "text".into(),
-                },
-                ProviderSchemaField {
-                    key: "session_name".into(),
-                    label: "Session".into(),
-                    label_ar: "جلسة الاختبار".into(),
-                    data_type: "text".into(),
-                },
-            ],
-        ),
-        "finance.payment_receipt" => (
-            "Payment Receipt",
-            "سند قبض مالي",
-            vec![
-                ProviderSchemaField {
-                    key: "receipt_number".into(),
-                    label: "Receipt #".into(),
-                    label_ar: "رقم السند".into(),
-                    data_type: "text".into(),
-                },
-                ProviderSchemaField {
-                    key: "student_name".into(),
-                    label: "Student Name".into(),
-                    label_ar: "اسم الطالب".into(),
-                    data_type: "text".into(),
-                },
-                ProviderSchemaField {
-                    key: "fee_name".into(),
-                    label: "Fee".into(),
-                    label_ar: "نوع الرسم".into(),
-                    data_type: "text".into(),
-                },
-                ProviderSchemaField {
-                    key: "amount".into(),
-                    label: "Amount".into(),
-                    label_ar: "المبلغ".into(),
-                    data_type: "currency".into(),
-                },
-                ProviderSchemaField {
-                    key: "payment_method".into(),
-                    label: "Payment Method".into(),
-                    label_ar: "طريقة الدفع".into(),
-                    data_type: "text".into(),
-                },
-            ],
-        ),
-        _ => (
-            "Standard Document Data",
-            "بيانات المستند",
-            vec![
-                ProviderSchemaField {
-                    key: "student_name".into(),
-                    label: "Student Name".into(),
-                    label_ar: "اسم الطالب".into(),
-                    data_type: "text".into(),
-                },
-                ProviderSchemaField {
-                    key: "class_name".into(),
-                    label: "Class".into(),
-                    label_ar: "الصف".into(),
-                    data_type: "text".into(),
-                },
-                ProviderSchemaField {
-                    key: "status".into(),
-                    label: "Status".into(),
-                    label_ar: "الحالة".into(),
-                    data_type: "status".into(),
-                },
-            ],
-        ),
-    };
-
-    Ok(ApiResponse::ok(ProviderSchemaResponse {
-        provider_key: key,
-        name: name.to_string(),
-        name_ar: name_ar.to_string(),
-        fields,
-    }))
+    if let Some(schema) = orbis_domain::entities::docforge_schema::find_docforge_data_source(&key) {
+        return Ok(ApiResponse::ok(ProviderSchemaResponse::from(schema)));
+    }
+    Err(ApiError::not_found(format!(
+        "Unknown DocForge data source schema '{}'",
+        key
+    )))
 }
 
 #[derive(Serialize, ToSchema)]
@@ -1735,6 +1654,7 @@ pub fn routes() -> Router<AppState> {
             get(download_report_file),
         )
         .route("/api/v1/reports/batch-print", post(batch_print))
+        .route("/api/v1/reports/schemas", get(list_provider_schemas))
         .route("/api/v1/reports/schema/:key", get(get_provider_schema))
         .route("/api/v1/reports/audit-logs", get(list_audit_logs))
         .route(

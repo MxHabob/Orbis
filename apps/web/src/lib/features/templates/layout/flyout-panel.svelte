@@ -69,7 +69,7 @@ function close() {
         <AssetPanel {store} />
 
       {:else if panel === "tools"}
-        <Tabs bind:value={toolsTab} class="flex flex-col h-full">
+        <Tabs bind:value={toolsTab} class="flex flex-col h-full min-h-0">
           <TabsList class="flex h-9 p-1 bg-muted/40 border border-border rounded-md shrink-0 mx-3 mt-3">
             <TabsTrigger value="layers" class="flex-1 text-[11px] gap-1.5 h-full rounded data-[state=active]:bg-card data-[state=active]:shadow-sm cursor-pointer">
               <Keyframes size={14} />
@@ -84,13 +84,13 @@ function close() {
               {m.template_panel_history()}
             </TabsTrigger>
           </TabsList>
-          <TabsContent value="layers" class="grow overflow-hidden mt-0">
+          <TabsContent value="layers" class="grow min-h-0 overflow-y-auto mt-0">
             <LayersPanel {store} />
           </TabsContent>
-          <TabsContent value="variables" class="grow overflow-hidden mt-0">
+          <TabsContent value="variables" class="grow min-h-0 overflow-y-auto mt-0">
             <VariablesPanel {store} />
           </TabsContent>
-          <TabsContent value="history" class="grow overflow-hidden mt-0">
+          <TabsContent value="history" class="grow min-h-0 overflow-y-auto mt-0">
             <HistoryPanel {store} />
           </TabsContent>
         </Tabs>

@@ -1,4 +1,9 @@
-import { createQuery, createMutation } from "@tanstack/svelte-query";
+import {
+  createQuery,
+  createMutation,
+  useQueryClient,
+  type QueryClient,
+} from "@tanstack/svelte-query";
 import {
   api,
   queryKeys,
@@ -21,6 +26,79 @@ import {
   type ReportDefinitionDto,
 } from "$lib/api";
 import { academicContext } from "$lib/stores";
+
+/** Invalidate all cached academic calendar (years & periods) queries. */
+export async function invalidateCalendarQueries(queryClient: QueryClient) {
+  await queryClient.invalidateQueries({ queryKey: queryKeys.calendar.all });
+}
+
+/** Lifecycle mutations for academic years with automatic cache & context sync. */
+export function createAcademicYearLifecycleMutations(orgId: () => string) {
+  const queryClient = useQueryClient();
+
+  async function syncCalendarState() {
+    await academicContext.resolveContext(orgId());
+    await invalidateCalendarQueries(queryClient);
+  }
+
+  const activateYear = createMutation(() => ({
+    mutationFn: (yearId: string) => api.activateacademicCalendar(yearId),
+    onSuccess: syncCalendarState,
+  }));
+
+  const closeYear = createMutation(() => ({
+    mutationFn: (yearId: string) => api.closeacademicCalendar(yearId),
+    onSuccess: syncCalendarState,
+  }));
+
+  const archiveYear = createMutation(() => ({
+    mutationFn: (yearId: string) => api.archiveacademicCalendar(yearId),
+    onSuccess: syncCalendarState,
+  }));
+
+  return {
+    activateYear,
+    closeYear,
+    archiveYear,
+    refresh: () => invalidateCalendarQueries(queryClient),
+  };
+}
+
+/** Lifecycle mutations for academic periods with automatic cache sync. */
+export function createPeriodLifecycleMutations() {
+  const queryClient = useQueryClient();
+
+  const activatePeriod = createMutation(() => ({
+    mutationFn: (periodId: string) => api.unlockAcademicPeriod(periodId),
+    onSuccess: () => invalidateCalendarQueries(queryClient),
+  }));
+
+  const lockPeriod = createMutation(() => ({
+    mutationFn: (periodId: string) => api.lockAcademicPeriod(periodId),
+    onSuccess: () => invalidateCalendarQueries(queryClient),
+  }));
+
+  const toggleGradeEntry = createMutation(() => ({
+    mutationFn: (period: AcademicPeriodDto) =>
+      period.is_grade_entry_open
+        ? api.closeGradeEntryWindow(period.id)
+        : api.openGradeEntryWindow(period.id),
+    onSuccess: () => invalidateCalendarQueries(queryClient),
+  }));
+
+  const deletePeriod = createMutation(() => ({
+    mutationFn: (periodId: string) => api.deleteAcademicPeriod(periodId),
+    onSuccess: () => invalidateCalendarQueries(queryClient),
+  }));
+
+  return {
+    activatePeriod,
+    lockPeriod,
+    toggleGradeEntry,
+    deletePeriod,
+    refresh: () => invalidateCalendarQueries(queryClient),
+  };
+}
 
 /** All academic years for current organization. */
 export function createacademicCalendarsQuery(orgId: () => string) {

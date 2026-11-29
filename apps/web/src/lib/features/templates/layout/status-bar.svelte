@@ -12,7 +12,7 @@ import {
   TooltipContent,
   TooltipProvider,
 } from "@orbis/ui/tooltip";
-import { AdjustmentsHorizontal, Collapse, Expand, Knobs } from "@orbis/icons";
+import { Collapse, Expand, Knobs } from "@orbis/icons";
 
 let {
   store,
@@ -50,7 +50,14 @@ let {
       class="zoom-slider"
     />
 
-    <span class="status-text font-mono">{store.zoomPercent}%</span>
+    <button
+      type="button"
+      class="status-zoom-pill font-mono"
+      title="100%"
+      onclick={() => store.setZoom(1)}
+    >
+      {store.zoomPercent}%
+    </button>
 
     <Tooltip>
       <TooltipTrigger>
@@ -154,6 +161,29 @@ let {
   .status-btn:hover {
     background: var(--color-accent);
     color: var(--color-foreground);
+  }
+
+  .status-btn:disabled {
+    opacity: 0.35;
+    cursor: not-allowed;
+  }
+
+  .status-zoom-pill {
+    min-width: 40px;
+    height: 22px;
+    padding: 0 5px;
+    border: 1px solid transparent;
+    border-radius: 5px;
+    background: transparent;
+    color: var(--color-foreground);
+    font-size: 10.5px;
+    cursor: pointer;
+    text-align: center;
+  }
+
+  .status-zoom-pill:hover {
+    background: var(--color-accent);
+    border-color: var(--color-border);
   }
 
   .status-btn.active {

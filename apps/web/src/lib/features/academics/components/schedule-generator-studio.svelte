@@ -55,6 +55,7 @@ import {
   XMark,
 } from "@orbis/icons";
 import { confirmStore } from "$lib/stores/confirm.svelte";
+import { academicContext } from "$lib/stores";
 import AssignmentsWorkspace from "../assignments-workspace.svelte";
 import SectionSubjectSheet from "./class-subject-sheet.svelte";
 import { createAllEmployeesQuery } from "$lib/features/employees/queries";
@@ -410,7 +411,10 @@ const slotIndexes = $derived(
 );
 const weekdays = $derived.by(() => {
   const order = new Map(
-    getWeekdayOptions().map((weekday, index) => [weekday.value, index]),
+    getWeekdayOptions(academicContext.weekStartsOn).map((weekday, index) => [
+      weekday.value,
+      index,
+    ]),
   );
   return [...new Set(timeSlots.map((slot) => slot.day_of_week))]
     .filter((day) => Number.isInteger(day) && day >= 1 && day <= 7)
@@ -713,6 +717,10 @@ function openPeriodSettings() {
   goto(resolve("/(app)/[orgId]/settings/periods", { orgId }));
 }
 
+function openIntegrations() {
+  goto(resolve("/(app)/[orgId]/ai-center/integrations", { orgId }));
+}
+
 const pageError = $derived(
   yearsQuery.error ||
     periodsQuery.error ||
@@ -727,22 +735,22 @@ const pageError = $derived(
 );
 </script>
 
-<div class="flex h-full w-full flex-col overflow-hidden bg-background text-start">
-  <header class="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border/60 bg-card px-5 py-2.5">
-    <div class="flex min-w-0 items-center gap-3">
-      <button type="button" class="text-xs text-muted-foreground hover:text-foreground" onclick={openSchedule}>
+<div class="flex h-full w-full flex-col overflow-hidden text-start">
+  <header class="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border/50 px-6 py-3">
+    <div class="flex min-w-0 items-center gap-2.5">
+      <button
+        type="button"
+        class="text-xs font-medium text-muted-foreground transition-colors hover:text-foreground cursor-pointer"
+        onclick={openSchedule}
+      >
         {m.academics_studio_back()}
       </button>
-      <span class="text-muted-foreground/50">/</span>
-      <h1 class="truncate text-base font-semibold text-foreground">{m.academics_planning_studio_title()}</h1>
+      <span class="text-muted-foreground/40">/</span>
+      <h1 class="truncate text-sm font-semibold text-foreground">
+        {m.academics_planning_studio_title()}
+      </h1>
     </div>
-    <div class="flex flex-wrap items-center gap-2">
-      <Badge variant="outline" class="max-w-52 truncate text-[10px]">
-        {activePeriod?.name_ar || activePeriod?.name || m.academics_studio_select_period()}
-      </Badge>
-      {#if activeTab === "overview"}
-        <Badge variant="secondary" class="text-[10px]">{m.academics_studio_weekly_template()}</Badge>
-      {/if}
+    <div class="flex items-center gap-2">
       <Button variant="outline" size="sm" class="h-8 gap-1.5 text-xs" onclick={openSchedule}>
         <Eye size={13} />
         {m.academics_studio_preview()}
@@ -760,7 +768,7 @@ const pageError = $derived(
   </header>
 
   <div class="flex min-h-0 flex-1 flex-col overflow-hidden @min-[46rem]/workspace:flex-row">
-    <aside class="flex max-h-[30dvh] w-full shrink-0 flex-col overflow-y-auto border-b border-border/60 bg-card @min-[46rem]/workspace:max-h-none @min-[46rem]/workspace:w-64 @min-[46rem]/workspace:border-e @min-[46rem]/workspace:border-b-0">
+    <aside class="flex max-h-[30dvh] w-full shrink-0 flex-col overflow-y-auto scrollbar-hide border-b border-border/60 bg-card @min-[46rem]/workspace:max-h-none @min-[46rem]/workspace:w-64 @min-[46rem]/workspace:border-e @min-[46rem]/workspace:border-b-0">
       <details open class="border-b border-border/50">
         <summary class="cursor-pointer px-4 py-3 text-xs font-semibold text-foreground">
           {m.academics_studio_data_filters()}
@@ -814,14 +822,14 @@ const pageError = $derived(
               </SelectContent>
             </Select>
           </label>
-          <div class="flex gap-2">
-            <Button variant="outline" size="sm" class="h-8 flex-1 gap-1 text-[10px]" onclick={openYearSettings}>
-              <Calendar size={12} />
-              {m.academics_studio_manage_years()}
+          <div class="grid grid-cols-1 gap-1.5">
+            <Button variant="outline" size="sm" class="h-8 w-full justify-start gap-1.5 px-2.5 text-[11px]" onclick={openYearSettings}>
+              <Calendar size={12} class="shrink-0" />
+              <span class="truncate">{m.academics_studio_manage_years()}</span>
             </Button>
-            <Button variant="outline" size="sm" class="h-8 flex-1 gap-1 text-[10px]" onclick={openPeriodSettings}>
-              <AdjustmentsHorizontal size={12} />
-              {m.academics_studio_manage_periods()}
+            <Button variant="outline" size="sm" class="h-8 w-full justify-start gap-1.5 px-2.5 text-[11px]" onclick={openPeriodSettings}>
+              <AdjustmentsHorizontal size={12} class="shrink-0" />
+              <span class="truncate">{m.academics_studio_manage_periods()}</span>
             </Button>
           </div>
         </div>
@@ -988,10 +996,6 @@ const pageError = $derived(
                 <BookOpen size={12} />
                 {m.academics_studio_quotas()}
               </Button>
-              <Button size="sm" class="h-7 gap-1 text-[10px]" disabled={!canGenerate} onclick={handleGenerate}>
-                <Sparkles size={12} />
-                {m.academics_schedule_generate()}
-              </Button>
             </div>
           </div>
 
@@ -1009,10 +1013,10 @@ const pageError = $derived(
             </div>
           {:else}
             <div class="min-w-0 flex-1 overflow-auto">
-              <div class="w-full" style:min-width={`max(100%, calc(48px + ${visibleDays.length} * 130px))`}>
+              <div class="w-full" style:min-width={`max(100%, calc(104px + ${visibleDays.length} * 130px))`}>
                 <div
                   class="sticky top-0 z-10 grid border-b border-border/60 bg-card"
-                  style={`grid-template-columns: 48px repeat(${visibleDays.length}, minmax(130px, 1fr))`}
+                  style={`grid-template-columns: 104px repeat(${visibleDays.length}, minmax(130px, 1fr))`}
                 >
                   <div class="border-e border-border/60 p-2"></div>
                   {#each visibleDays as day (day)}
@@ -1027,10 +1031,11 @@ const pageError = $derived(
                 {#if showClassesLane}
                   <section
                     class="grid border-b border-border/60"
-                    style={`grid-template-columns: 48px repeat(${visibleDays.length}, minmax(130px, 1fr))`}
+                    style={`grid-template-columns: 104px repeat(${visibleDays.length}, minmax(130px, 1fr))`}
                   >
-                    <div class="flex items-center justify-center border-e border-border/60 bg-violet-50/70 p-1 text-violet-700 dark:bg-violet-500/10 dark:text-violet-300">
-                      <span class="text-[10px] font-semibold" style="writing-mode:vertical-rl">{m.academics_studio_classes()}</span>
+                    <div class="flex flex-col items-center justify-center gap-1 border-e border-border/60 bg-violet-50/70 px-2 py-2 text-center text-violet-700 dark:bg-violet-500/10 dark:text-violet-300">
+                      <AcademicCap size={14} class="shrink-0 opacity-80" />
+                      <span class="text-[11px] font-semibold leading-tight">{m.academics_studio_classes()}</span>
                     </div>
                     {#each visibleDays as day (day)}
                       <div class="min-h-36 space-y-1.5 border-e border-border/50 p-1.5 last:border-e-0">
@@ -1057,10 +1062,11 @@ const pageError = $derived(
                 {#if showTeachersLane}
                   <section
                     class="grid border-b border-border/60"
-                    style={`grid-template-columns: 48px repeat(${visibleDays.length}, minmax(130px, 1fr))`}
+                    style={`grid-template-columns: 104px repeat(${visibleDays.length}, minmax(130px, 1fr))`}
                   >
-                    <div class="flex items-center justify-center border-e border-border/60 bg-sky-50/70 p-1 text-sky-700 dark:bg-sky-500/10 dark:text-sky-300">
-                      <span class="text-[10px] font-semibold" style="writing-mode:vertical-rl">{m.academics_studio_teachers()}</span>
+                    <div class="flex flex-col items-center justify-center gap-1 border-e border-border/60 bg-sky-50/70 px-2 py-2 text-center text-sky-700 dark:bg-sky-500/10 dark:text-sky-300">
+                      <User size={14} class="shrink-0 opacity-80" />
+                      <span class="text-[11px] font-semibold leading-tight">{m.academics_studio_teachers()}</span>
                     </div>
                     {#each visibleDays as day (day)}
                       <div class="min-h-32 space-y-1.5 border-e border-border/50 p-1.5 last:border-e-0">
@@ -1083,10 +1089,11 @@ const pageError = $derived(
                 {#if showCurriculumLane}
                   <section
                     class="grid"
-                    style={`grid-template-columns: 48px repeat(${visibleDays.length}, minmax(130px, 1fr))`}
+                    style={`grid-template-columns: 104px repeat(${visibleDays.length}, minmax(130px, 1fr))`}
                   >
-                    <div class="flex items-center justify-center border-e border-border/60 bg-emerald-50/70 p-1 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300">
-                      <span class="text-[10px] font-semibold" style="writing-mode:vertical-rl">{m.academics_studio_quotas()}</span>
+                    <div class="flex flex-col items-center justify-center gap-1 border-e border-border/60 bg-emerald-50/70 px-2 py-2 text-center text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300">
+                      <BookOpen size={14} class="shrink-0 opacity-80" />
+                      <span class="text-[11px] font-semibold leading-tight">{m.academics_studio_quotas()}</span>
                     </div>
                     {#each visibleDays as day (day)}
                       <div class="min-h-28 space-y-1.5 border-e border-border/50 p-1.5 last:border-e-0">
@@ -1142,15 +1149,11 @@ const pageError = $derived(
                   </SelectContent>
                 </Select>
               {/if}
-              <Button variant="outline" size="sm" class="h-9 gap-2 text-xs" onclick={openSchedule}>
-                <Eye size={14} />
-                {m.academics_studio_preview()}
-              </Button>
             </div>
           </div>
 
           {#if timeSlots.length === 0}
-            <div class="flex flex-1 flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-border/70 p-8 text-center">
+            <div class="flex flex-1 flex-col items-center justify-center gap-3 rounded-md border border-dashed border-border/70 p-8 text-center">
               <ClockRotateRight size={24} class="text-muted-foreground" />
               <p class="max-w-md text-sm text-muted-foreground">{m.academics_studio_no_time_slots()}</p>
               <Button
@@ -1163,53 +1166,77 @@ const pageError = $derived(
               </Button>
             </div>
           {:else}
-            <div class="flex-1 overflow-auto rounded-xl border border-border/60 bg-card shadow-xs">
-              <table class="w-full min-w-[760px] border-collapse text-xs">
-                <thead class="sticky top-0 z-10 bg-muted/50">
-                  <tr class="border-b border-border/60">
-                    <th class="w-28 p-3 text-start font-semibold text-foreground">{m.academics_schedule_time_slots_heading()}</th>
+            <div class="flex-1 overflow-auto scrollbar-hide rounded-md border border-border/60 bg-card">
+              <table class="w-full min-w-[680px] border-separate border-spacing-0 text-xs">
+                <thead class="sticky top-0 z-10 bg-card">
+                  <tr class="bg-muted/25">
+                    <th class="w-32 border-b border-e border-border/60 px-3 py-2.5 text-start text-[11px] font-semibold text-muted-foreground">
+                      {m.academics_studio_slots_label()}
+                    </th>
                     {#each weekdays as day (day)}
-                      <th class="p-3 text-center font-semibold text-foreground">{getDayName(day)}</th>
+                      <th class="border-b border-e border-border/50 px-3 py-2.5 text-center text-xs font-semibold text-foreground last:border-e-0">
+                        {getDayName(day)}
+                      </th>
                     {/each}
                   </tr>
                 </thead>
                 <tbody>
                   {#each slotIndexes as slotIndex (slotIndex)}
                     {@const firstSlot = timeSlots.find((slot) => slot.slot_index === slotIndex)}
-                    <tr class="border-b border-border/40 last:border-b-0">
-                      <th class="border-e border-border/40 p-3 text-start font-medium text-foreground">
-                        <span class="block">{firstSlot?.name_ar || firstSlot?.name || slotIndex}</span>
-                        <span class="mt-1 block whitespace-nowrap font-mono text-[10px] text-muted-foreground">
-                          {firstSlot?.start_time.slice(0, 5)} – {firstSlot?.end_time.slice(0, 5)}
-                        </span>
-                      </th>
-                      {#each weekdays as day (day)}
-                        {@const slot = timeSlots.find((item) => item.day_of_week === day && item.slot_index === slotIndex)}
-                        {@const lesson = slot
-                          ? lessons.find((item) => item.time_slot_id === slot.id && sectionSubjectById.get(item.section_subject_id)?.section_id === selectedScheduleClassId)
-                          : undefined}
-                        {@const link = lesson ? sectionSubjectById.get(lesson.section_subject_id) : undefined}
-                        <td class="min-w-32 p-1.5 align-top">
-                          {#if slot?.is_break}
-                            <div class="rounded-lg border border-amber-500/20 bg-amber-500/5 px-2 py-2 text-center text-[10px] text-muted-foreground">
-                              {slot.name_ar || slot.name || m.common_onboarding_break_recess()}
-                            </div>
-                          {:else if lesson && link}
-                            <div class="min-h-12 rounded-lg border border-primary/20 bg-primary/5 p-2">
-                              <p class="font-semibold text-foreground">{getSubjectName(link.subject_id)}</p>
-                              <p class="mt-1 truncate text-[10px] text-muted-foreground">
-                                {getTeacherName(lesson.teacher_id || link.instructor_id)}
-                              </p>
-                              {#if lesson.room_id}
-                                <p class="mt-0.5 truncate text-[10px] text-muted-foreground">{getRoomName(lesson.room_id)}</p>
-                              {/if}
-                            </div>
-                          {:else}
-                            <div class="min-h-12 rounded-lg border border-dashed border-border/50 bg-muted/10"></div>
-                          {/if}
+                    {@const isBreakRow = Boolean(firstSlot?.is_break)}
+                    {#if isBreakRow}
+                      <tr class="bg-amber-500/[0.06]">
+                        <th class="border-b border-e border-border/50 px-3 py-2 text-start font-medium text-amber-600 dark:text-amber-400">
+                          <span class="block text-xs font-semibold">{firstSlot?.name_ar || firstSlot?.name || m.common_onboarding_break_recess()}</span>
+                          <span class="mt-0.5 block whitespace-nowrap font-mono text-[10px] opacity-80">
+                            {firstSlot?.start_time.slice(0, 5)} – {firstSlot?.end_time.slice(0, 5)}
+                          </span>
+                        </th>
+                        <td colspan={weekdays.length} class="border-b border-border/50 px-3 py-2 text-center text-[11px] font-medium text-amber-600/80 dark:text-amber-400/80">
+                          {firstSlot?.name_ar || firstSlot?.name || m.common_onboarding_break_recess()}
                         </td>
-                      {/each}
-                    </tr>
+                      </tr>
+                    {:else}
+                      <tr class="transition-colors hover:bg-muted/10">
+                        <th class="border-b border-e border-border/50 px-3 py-2.5 text-start font-medium text-foreground">
+                          <span class="block text-xs font-semibold">{firstSlot?.name_ar || firstSlot?.name || slotIndex}</span>
+                          <span class="mt-0.5 block whitespace-nowrap font-mono text-[10px] text-muted-foreground">
+                            {firstSlot?.start_time.slice(0, 5)} – {firstSlot?.end_time.slice(0, 5)}
+                          </span>
+                        </th>
+                        {#each weekdays as day (day)}
+                          {@const slot = timeSlots.find((item) => item.day_of_week === day && item.slot_index === slotIndex)}
+                          {@const lesson = slot
+                            ? lessons.find((item) => item.time_slot_id === slot.id && sectionSubjectById.get(item.section_subject_id)?.section_id === selectedScheduleClassId)
+                            : undefined}
+                          {@const link = lesson ? sectionSubjectById.get(lesson.section_subject_id) : undefined}
+                          {@const subjectColor = link ? (subjects.find((s) => s.id === link.subject_id)?.color || "var(--color-primary)") : "var(--color-primary)"}
+                          <td class="min-w-32 border-b border-e border-border/40 p-1.5 align-top last:border-e-0">
+                            {#if lesson && link}
+                              <div
+                                class="relative min-h-14 overflow-hidden rounded-md border border-border/60 bg-background/80 p-2 text-start"
+                              >
+                                <div
+                                  class="absolute inset-s-0 top-0 bottom-0 w-1"
+                                  style={`background-color: ${subjectColor};`}
+                                ></div>
+                                <div class="ps-1.5">
+                                  <p class="truncate text-xs font-semibold text-foreground">{getSubjectName(link.subject_id)}</p>
+                                  <p class="mt-0.5 truncate text-[10px] text-muted-foreground">
+                                    {getTeacherName(lesson.teacher_id || link.instructor_id)}
+                                  </p>
+                                  {#if lesson.room_id}
+                                    <p class="mt-0.5 truncate text-[10px] font-medium text-primary">{getRoomName(lesson.room_id)}</p>
+                                  {/if}
+                                </div>
+                              </div>
+                            {:else}
+                              <div class="min-h-14"></div>
+                            {/if}
+                          </td>
+                        {/each}
+                      </tr>
+                    {/if}
                   {/each}
                 </tbody>
               </table>
@@ -1217,81 +1244,180 @@ const pageError = $derived(
           {/if}
         </div>
       {:else}
-        <div class="mx-auto max-w-4xl space-y-4">
-          <section class="rounded-xl border border-border/60 bg-card p-4 shadow-xs">
-            <div class="flex flex-wrap items-start justify-between gap-4">
-              <div>
-                <div class="flex items-center gap-2">
-                  <Sparkles size={17} class="text-primary" />
-                  <h2 class="text-base font-bold text-foreground">{m.academics_schedule_solver_title()}</h2>
+        {@const solverHealthy = Boolean(sidecarQuery.data?.is_healthy)}
+        {@const teachableSlotCount = timeSlots.filter((s) => !s.is_break).length}
+        {@const slotsReady = teachableSlotCount > 0}
+        {@const assignmentsReady = sectionSubjects.length > 0 && unassignedCount === 0}
+        <div class="mx-auto flex w-full max-w-4xl flex-col gap-4">
+          <!-- Slim Integration Guidance Banner (only when inactive) -->
+          {#if !solverHealthy && !sidecarQuery.isPending}
+            <div class="flex flex-wrap items-center justify-between gap-3 rounded-md border border-amber-500/30 bg-amber-500/[0.06] px-4 py-3">
+              <div class="flex items-center gap-2.5 min-w-0">
+                <InfoCircle size={16} class="shrink-0 text-amber-500" />
+                <div class="min-w-0">
+                  <p class="text-xs font-semibold text-foreground">
+                    {m.studio_solver_inactive_title()}
+                  </p>
+                  <p class="text-[11px] text-muted-foreground">
+                    {isDesktopApp
+                      ? m.studio_solver_inactive_desc()
+                      : m.studio_solver_desktop_only_desc()}
+                  </p>
                 </div>
-                <p class="mt-2 max-w-2xl text-xs leading-relaxed text-muted-foreground">
+              </div>
+              <div class="flex shrink-0 items-center gap-2">
+                {#if isDesktopApp}
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    class="h-7 px-2.5 text-xs text-muted-foreground hover:text-foreground"
+                    onclick={() => sidecarQuery.refetch()}
+                  >
+                    {m.studio_recheck_solver()}
+                  </Button>
+                {/if}
+                <Button
+                  variant="lime"
+                  size="sm"
+                  class="h-7 gap-1.5 px-3 text-xs font-semibold"
+                  onclick={openIntegrations}
+                >
+                  {m.studio_open_integrations()}
+                </Button>
+              </div>
+            </div>
+          {/if}
+
+          <!-- Unified Clean Generator Surface -->
+          <section class="divide-y divide-border/50 overflow-hidden rounded-md border border-border/60 bg-card">
+            <!-- Header -->
+            <div class="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
+              <div class="min-w-0">
+                <div class="flex items-center gap-2">
+                  <Sparkles size={15} class="text-primary" />
+                  <h2 class="text-sm font-semibold text-foreground">
+                    {m.academics_schedule_solver_title()}
+                  </h2>
+                </div>
+                <p class="mt-1 text-xs text-muted-foreground">
                   {m.academics_schedule_generate_desc()}
                 </p>
               </div>
-              <Badge variant={sidecarQuery.data?.is_healthy ? "default" : "outline"}>
-                {sidecarQuery.data?.is_healthy
-                  ? m.academics_studio_solver_ready()
-                  : !isDesktopApp
-                    ? m.academics_studio_solver_unavailable()
-                    : sidecarQuery.isPending
-                      ? m.academics_studio_solver_checking()
-                      : m.academics_studio_solver_not_ready()}
+              {#if solverHealthy}
+                <Button
+                  variant="lime"
+                  size="sm"
+                  disabled={!canGenerate}
+                  onclick={handleGenerate}
+                  class="h-8 shrink-0 gap-1.5 px-4 text-xs font-semibold"
+                >
+                  <Sparkles size={13} />
+                  {isSolving ? m.academics_schedule_computing() : m.academics_schedule_generate()}
+                </Button>
+              {/if}
+            </div>
+
+            <!-- Step 1: Time Slots -->
+            <div class="flex items-center justify-between gap-4 px-5 py-3.5">
+              <div class="flex items-start gap-3 min-w-0">
+                <span
+                  class="mt-1 h-2 w-2 shrink-0 rounded-full {slotsReady ? 'bg-emerald-500' : 'bg-amber-500'}"
+                ></span>
+                <div class="min-w-0">
+                  <p class="text-xs font-medium text-foreground">
+                    {m.studio_step_slots_title()}
+                  </p>
+                  <p class="mt-0.5 text-[11px] text-muted-foreground">
+                    {m.studio_step_slots_desc()}
+                  </p>
+                </div>
+              </div>
+              <Button
+                variant="ghost"
+                size="sm"
+                class="h-7 shrink-0 gap-1.5 px-2.5 text-xs text-muted-foreground hover:text-foreground"
+                disabled={!effectiveActivePeriodId}
+                onclick={() => (isTimeSlotSheetOpen = true)}
+              >
+                <ClockRotateRight size={13} />
+                <span>{m.academics_studio_manage_slots()}</span>
+              </Button>
+            </div>
+
+            <!-- Step 2: Quotas & Teachers -->
+            <div class="flex items-center justify-between gap-4 px-5 py-3.5">
+              <div class="flex items-start gap-3 min-w-0">
+                <span
+                  class="mt-1 h-2 w-2 shrink-0 rounded-full {assignmentsReady ? 'bg-emerald-500' : 'bg-amber-500'}"
+                ></span>
+                <div class="min-w-0">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <p class="text-xs font-medium text-foreground">
+                      {m.studio_step_assignments_title()}
+                    </p>
+                    <span class="font-mono text-[11px] text-muted-foreground">
+                      ({m.academics_studio_assigned_subjects({ count: sectionSubjects.length })} · {pendingLessonCount})
+                    </span>
+                  </div>
+                  <p class="mt-0.5 text-[11px] text-muted-foreground">
+                    {m.studio_step_assignments_desc()}
+                  </p>
+                </div>
+              </div>
+              <Button
+                variant="ghost"
+                size="sm"
+                class="h-7 shrink-0 gap-1.5 px-2.5 text-xs text-muted-foreground hover:text-foreground"
+                onclick={() => (activeTab = "curriculum")}
+              >
+                <BookOpen size={13} />
+                <span>{m.academics_studio_quotas()}</span>
+              </Button>
+            </div>
+
+            <!-- Step 3: Solver Engine -->
+            <div class="flex items-center justify-between gap-4 px-5 py-3.5">
+              <div class="flex items-start gap-3 min-w-0">
+                <span
+                  class="mt-1 h-2 w-2 shrink-0 rounded-full {solverHealthy ? 'bg-emerald-500' : 'bg-amber-500'}"
+                ></span>
+                <div class="min-w-0">
+                  <p class="text-xs font-medium text-foreground">
+                    {m.studio_step_engine_title()}
+                  </p>
+                  <p class="mt-0.5 text-[11px] text-muted-foreground">
+                    {m.studio_step_engine_desc()}
+                  </p>
+                </div>
+              </div>
+              <Badge
+                variant={solverHealthy ? "info" : "secondary"}
+                class="h-5 shrink-0 px-2 text-[10px] {solverHealthy ? 'border-emerald-500/20 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400' : ''}"
+              >
+                {solverHealthy ? m.studio_step_ready() : m.studio_step_needs_action()}
               </Badge>
             </div>
 
-            <div class="mt-4 grid gap-3 sm:grid-cols-3">
-              <div class="rounded-lg bg-muted/25 p-3">
-                <p class="text-[11px] text-muted-foreground">{m.academics_studio_academic_year()}</p>
-                <p class="mt-1 truncate text-sm font-semibold text-foreground">{activeYear?.name_ar || activeYear?.name || "—"}</p>
-              </div>
-              <div class="rounded-lg bg-muted/25 p-3">
-                <p class="text-[11px] text-muted-foreground">{m.academics_studio_select_period()}</p>
-                <p class="mt-1 truncate text-sm font-semibold text-foreground">{activePeriod?.name_ar || activePeriod?.name || "—"}</p>
-              </div>
-              <div class="rounded-lg bg-muted/25 p-3">
-                <p class="text-[11px] text-muted-foreground">{m.academics_studio_generate_incremental()}</p>
-                <p class="mt-1 text-sm font-semibold text-foreground">
-                  {lessons.length > 0 ? m.academics_schedule_generate_incremental() : m.academics_studio_generate_full()}
-                </p>
-              </div>
-            </div>
-
-            <div class="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-border/50 pt-4">
-              <div class="space-y-1 text-xs text-muted-foreground">
-                <p>{m.academics_studio_assigned_subjects({ count: sectionSubjects.length })}</p>
-                <p>{m.academics_schedule_items_created()}: {pendingLessonCount}</p>
-              </div>
-              <Button disabled={!canGenerate} onclick={handleGenerate} class="gap-2">
-                <Sparkles size={14} />
-                {isSolving ? m.academics_schedule_computing() : m.academics_schedule_generate()}
-              </Button>
-            </div>
-          </section>
-
-          <section class="rounded-xl border border-border/60 bg-card p-4 shadow-xs">
-            <div class="mb-3 flex items-center justify-between gap-3">
-              <h3 class="text-sm font-bold text-foreground">{m.academics_studio_readiness()}</h3>
-              {#if activePeriod?.is_locked}
-                <Badge variant="outline">{m.academics_studio_locked_period()}</Badge>
-              {/if}
-            </div>
+            <!-- Readiness Warnings (inline inside the same surface) -->
             {#if readinessIssues.length > 0}
-              <ul class="space-y-2">
-                {#each readinessIssues as issue (issue)}
-                  <li class="flex items-start gap-2 rounded-lg bg-amber-500/5 px-3 py-2 text-xs">
-                    <InfoCircle size={14} class="mt-0.5 shrink-0 text-amber-600" />
-                    <span>{issue}</span>
-                  </li>
-                {/each}
-              </ul>
-            {:else if pendingLessonCount === 0}
-              <div class="flex items-center gap-2 text-xs text-emerald-700 dark:text-emerald-400">
-                <Check size={14} />
-                {m.academics_studio_no_pending()}
+              <div class="bg-muted/20 px-5 py-3.5">
+                <p class="mb-2 text-[11px] font-semibold text-amber-600 dark:text-amber-400">
+                  {m.academics_studio_readiness()} ({readinessIssues.length})
+                </p>
+                <ul class="space-y-1.5">
+                  {#each readinessIssues as issue (issue)}
+                    <li class="flex items-center gap-2 text-xs text-muted-foreground">
+                      <InfoCircle size={13} class="shrink-0 text-amber-500" />
+                      <span>{issue}</span>
+                    </li>
+                  {/each}
+                </ul>
               </div>
-            {:else}
-              <p class="text-xs text-muted-foreground">{m.academics_studio_solution_ready()}</p>
+            {:else if pendingLessonCount === 0}
+              <div class="flex items-center gap-2 bg-emerald-500/[0.04] px-5 py-3 text-xs text-emerald-600 dark:text-emerald-400">
+                <Check size={14} />
+                <span>{m.academics_studio_no_pending()}</span>
+              </div>
             {/if}
           </section>
 

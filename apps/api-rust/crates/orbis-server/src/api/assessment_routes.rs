@@ -87,6 +87,7 @@ pub struct GradeDto {
     pub is_excused: bool,
     pub is_exempt: bool,
     pub is_absent: bool,
+    pub is_deprived: bool,
     pub change_reason: Option<String>,
     pub recorded_by: Option<Uuid>,
     pub updated_by: Option<Uuid>,
@@ -109,6 +110,8 @@ pub struct RecordGradeRequest {
     pub is_exempt: Option<bool>,
     #[serde(default)]
     pub is_absent: bool,
+    #[serde(default)]
+    pub is_deprived: bool,
     pub notes: Option<String>,
 }
 
@@ -126,6 +129,8 @@ pub struct RecordGradeItemRequest {
     pub is_exempt: Option<bool>,
     #[serde(default)]
     pub is_absent: bool,
+    #[serde(default)]
+    pub is_deprived: bool,
     pub notes: Option<String>,
 }
 
@@ -343,6 +348,7 @@ fn grade_to_dto(g: orbis_domain::entities::grade::Grade) -> GradeDto {
         is_excused: g.is_excused,
         is_exempt: g.is_exempt,
         is_absent: g.is_absent,
+        is_deprived: g.is_deprived,
         change_reason: g.change_reason,
         recorded_by: g.recorded_by,
         updated_by: g.updated_by,
@@ -533,7 +539,12 @@ pub async fn get_current_academic_policy(
     State(state): State<AppState>,
 ) -> Result<Json<ApiResponse<AcademicPolicyDto>>, ApiError> {
     let settings = state.settings_repo.get_settings(ctx.tenant_id).await?;
-    let policy = settings.academic.to_academic_policy(ctx.tenant_id);
+    let inst_type = settings
+        .entity_profile
+        .as_ref()
+        .map(|ep| ep.institution_type.as_str())
+        .unwrap_or("school");
+    let policy = settings.resolved_academic_policy(ctx.tenant_id, inst_type);
     Ok(ApiResponse::ok(academic_policy_to_dto(policy)))
 }
 
@@ -545,13 +556,18 @@ pub async fn preview_academic_result(
     Json(p): Json<AcademicResultPreviewRequest>,
 ) -> Result<Json<ApiResponse<AcademicResultViewDto>>, ApiError> {
     let settings = state.settings_repo.get_settings(ctx.tenant_id).await?;
-    let _policy = settings.academic.to_academic_policy(ctx.tenant_id);
+    let inst_type = settings
+        .entity_profile
+        .as_ref()
+        .map(|ep| ep.institution_type.as_str())
+        .unwrap_or("school");
+    let policy = settings.resolved_academic_policy(ctx.tenant_id, inst_type);
     let snapshot = ResultSnapshot::new(
         ctx.tenant_id,
         p.learner_id,
         p.result_type,
         p.result_key,
-        1,
+        policy.policy_version,
         Utc::now(),
         p.payload,
     )
@@ -759,6 +775,7 @@ pub async fn batch_record_grades(
             is_excused: i.is_excused.unwrap_or(false),
             is_exempt: i.is_exempt.unwrap_or(false),
             is_absent: i.is_absent,
+            is_deprived: i.is_deprived,
             notes: i.notes,
         })
         .collect();
@@ -1194,6 +1211,28 @@ pub async fn get_student_certificate_results(
     Ok(ApiResponse::ok(report))
 }
 
+#[utoipa::path(get, path = "/api/v1/classes/{id}/period-results",
+    params(
+        ("id" = Uuid, Path, description = "Class ID"),
+        ("period_id" = Uuid, Query, description = "Monthly / Sub-Period ID"),
+    ),
+    responses((status = 200, body = Vec<orbis_domain::entities::academic_policy::StudentPeriodReportCard>)), security(("bearer" = [])), tag = "Assessment")]
+pub async fn get_class_period_results(
+    ctx: AuthContext,
+    State(state): State<AppState>,
+    Path(section_id): Path<Uuid>,
+    Query(q): Query<ClassTermResultQuery>,
+) -> Result<
+    Json<ApiResponse<Vec<orbis_domain::entities::academic_policy::StudentPeriodReportCard>>>,
+    ApiError,
+> {
+    let reports = state
+        .assessment_service
+        .calculate_class_period_report_cards(&ctx, ctx.tenant_id, section_id, q.period_id, None)
+        .await?;
+    Ok(ApiResponse::ok(reports))
+}
+
 #[utoipa::path(get, path = "/api/v1/classes/{id}/term-results",
     params(
         ("id" = Uuid, Path, description = "Class ID"),
@@ -1293,6 +1332,10 @@ pub fn routes() -> Router<AppState> {
         .route(
             "/api/v1/students/:id/annual-results",
             get(get_student_annual_results),
+        )
+        .route(
+            "/api/v1/classes/:id/period-results",
+            get(get_class_period_results),
         )
         .route(
             "/api/v1/classes/:id/term-results",

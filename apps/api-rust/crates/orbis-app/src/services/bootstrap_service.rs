@@ -145,33 +145,52 @@ impl InstitutionBlueprintConfig {
                     ranking_scope: RankingScope::Class,
                     tie_policy: TiePolicy::StandardCompetition,
                     rounding_mode: RoundingMode::RoundHalfUp,
-                    decimal_places: 2,
+                    decimal_places: 0,
                     max_class_size_default: 30,
                     allow_late_enrollment: false,
                     number_prefix: "STD".to_string(),
                     grade_bands,
                 }
             }
-            InstitutionType::University => Self {
-                grading_system: "gpa".to_string(),
-                calculation_inputs: vec![
-                    ("continuous_assessment".to_string(), Decimal::new(4, 1)),
-                    ("final_assessment".to_string(), Decimal::new(6, 1)),
-                ],
-                passing_threshold_percentage: passing_score,
-                honors_threshold_percentage: honors_score,
-                minimum_final_exam_score: Some(Decimal::from(15)),
-                max_failed_subjects_for_conditional_pass: 1,
-                min_attendance_rate: Decimal::from(75),
-                ranking_scope: RankingScope::Cohort,
-                tie_policy: TiePolicy::StandardCompetition,
-                rounding_mode: RoundingMode::RoundHalfUp,
-                decimal_places: 2,
-                max_class_size_default: 50,
-                allow_late_enrollment: true,
-                number_prefix: "UNI".to_string(),
-                grade_bands,
-            },
+            InstitutionType::University => {
+                let (calculation_inputs, minimum_final_exam_score) = if profile.country_code == "YE"
+                {
+                    // Yemeni Ministry of Higher Education standard: 30% coursework/midterm + 70% final exam
+                    (
+                        vec![
+                            ("coursework".to_string(), Decimal::new(3, 1)),
+                            ("final_exam".to_string(), Decimal::new(7, 1)),
+                        ],
+                        None,
+                    )
+                } else {
+                    (
+                        vec![
+                            ("continuous_assessment".to_string(), Decimal::new(4, 1)),
+                            ("final_assessment".to_string(), Decimal::new(6, 1)),
+                        ],
+                        Some(Decimal::from(15)),
+                    )
+                };
+
+                Self {
+                    grading_system: "gpa".to_string(),
+                    calculation_inputs,
+                    passing_threshold_percentage: passing_score,
+                    honors_threshold_percentage: honors_score,
+                    minimum_final_exam_score,
+                    max_failed_subjects_for_conditional_pass: 1,
+                    min_attendance_rate: Decimal::from(75),
+                    ranking_scope: RankingScope::Cohort,
+                    tie_policy: TiePolicy::StandardCompetition,
+                    rounding_mode: RoundingMode::RoundHalfUp,
+                    decimal_places: 2,
+                    max_class_size_default: 50,
+                    allow_late_enrollment: true,
+                    number_prefix: "UNI".to_string(),
+                    grade_bands,
+                }
+            }
             InstitutionType::Institute => Self {
                 grading_system: "percentage".to_string(),
                 calculation_inputs: vec![
@@ -179,7 +198,7 @@ impl InstitutionBlueprintConfig {
                     ("practical".to_string(), Decimal::new(5, 1)),
                     ("competency".to_string(), Decimal::new(2, 1)),
                 ],
-                passing_threshold_percentage: passing_score,
+                passing_threshold_percentage: passing_score.max(Decimal::from(60)),
                 honors_threshold_percentage: honors_score,
                 minimum_final_exam_score: Some(Decimal::from(10)),
                 max_failed_subjects_for_conditional_pass: 2,
@@ -187,7 +206,7 @@ impl InstitutionBlueprintConfig {
                 ranking_scope: RankingScope::Class,
                 tie_policy: TiePolicy::StandardCompetition,
                 rounding_mode: RoundingMode::RoundHalfUp,
-                decimal_places: 2,
+                decimal_places: if profile.country_code == "YE" { 0 } else { 1 },
                 max_class_size_default: 25,
                 allow_late_enrollment: false,
                 number_prefix: "INS".to_string(),

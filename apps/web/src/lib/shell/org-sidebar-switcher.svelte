@@ -229,7 +229,7 @@ function handleAllBranchesSelect() {
       <DropdownMenuItem class="cursor-pointer px-3 py-1.5 text-xs rounded" onclick={() => handleNavigate(`/${orgId}/billing`)}>
         {m.common_header_org_billing()}
       </DropdownMenuItem>
-      <DropdownMenuItem class="cursor-pointer px-3 py-1.5 text-xs rounded" onclick={() => api.connectionOpenWindow()}>
+      <DropdownMenuItem class="cursor-pointer px-3 py-1.5 text-xs rounded" onclick={() => handleNavigate(`/${orgId}/settings/database?section=connection`)}>
         {m.settings_connection_settings()}
       </DropdownMenuItem>
     </div>

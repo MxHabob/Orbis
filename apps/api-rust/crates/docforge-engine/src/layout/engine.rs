@@ -5,10 +5,14 @@
 // ═══════════════════════════════════════════════════════════════
 
 use crate::error::DocforgeError;
+use crate::expr::evaluator::{
+    evaluate_computed_variables, evaluate_condition, evaluate_expression, resolve_path,
+};
+use crate::expr::formatters::format_value;
 use crate::layout::expr_eval::{evaluate_node_tree, EvaluatedNode, EvaluatedTable};
 use crate::model::document::{Orientation, PageSetup, PageSize, TemplateDocument};
-use crate::model::nodes::TextProps;
-use crate::render::font_cache::{create_font_system_for_font, FontCache};
+use crate::model::nodes::{TemplateNode, TextProps};
+use crate::render::font_cache::FontCache;
 use crate::render::types::*;
 use serde_json::Value;
 use std::collections::HashMap;
@@ -41,34 +45,64 @@ impl<'a> LayoutEngine<'a> {
         let content_width = page_width - left_margin - right_margin;
         let content_height = page_height - top_margin - bottom_margin;
 
-        // Step 1: Pre-evaluate the node tree (resolving conditionals/repeaters/expressions)
-        let evaluated_nodes = evaluate_node_tree(&doc.root, context);
+        // Step 1: Evaluate `$computed` variables and pre-evaluate node tree(s) across ALL pages
+        let effective_context = evaluate_computed_variables(&doc.variables, context);
+        let evaluated_nodes: Vec<EvaluatedNode> = if !doc.pages.is_empty() {
+            let mut all = Vec::new();
+            for (idx, page) in doc.pages.iter().enumerate() {
+                if idx > 0 {
+                    all.push(EvaluatedNode::PageBreak);
+                }
+                all.extend(evaluate_node_tree(
+                    &TemplateNode::Page(page.clone()),
+                    &effective_context,
+                ));
+            }
+            all
+        } else {
+            evaluate_node_tree(&doc.root, &effective_context)
+        };
 
-        // Step 2: Group nodes into pages based on PageBreak nodes
+        // Step 2: Group nodes into pages based on PageBreak nodes and extract Header/Footer/Watermark
         let mut pages_nodes = Vec::new();
         let mut current_page_nodes = Vec::new();
+        let mut doc_header: Option<crate::layout::expr_eval::EvaluatedHeader> = None;
+        let mut doc_footer: Option<crate::layout::expr_eval::EvaluatedFooter> = None;
+        let mut doc_watermark: Option<crate::layout::expr_eval::EvaluatedWatermark> = None;
+
+        let mut push_node = |child: EvaluatedNode,
+                             current: &mut Vec<EvaluatedNode>,
+                             pages: &mut Vec<Vec<EvaluatedNode>>| {
+            match child {
+                EvaluatedNode::PageBreak => {
+                    if !current.is_empty() {
+                        pages.push(std::mem::take(current));
+                    }
+                }
+                EvaluatedNode::Header(h) => {
+                    doc_header = Some(h);
+                }
+                EvaluatedNode::Footer(f) => {
+                    doc_footer = Some(f);
+                }
+                EvaluatedNode::Watermark(w) => {
+                    doc_watermark = Some(w);
+                }
+                other => {
+                    current.push(other);
+                }
+            }
+        };
 
         for node in evaluated_nodes {
             match node {
                 EvaluatedNode::Page(page) => {
-                    // If root is a page, split children into pages at PageBreak
                     for child in page.children {
-                        if let EvaluatedNode::PageBreak = child {
-                            if !current_page_nodes.is_empty() {
-                                pages_nodes.push(std::mem::take(&mut current_page_nodes));
-                            }
-                        } else {
-                            current_page_nodes.push(child);
-                        }
+                        push_node(child, &mut current_page_nodes, &mut pages_nodes);
                     }
                 }
-                EvaluatedNode::PageBreak => {
-                    if !current_page_nodes.is_empty() {
-                        pages_nodes.push(std::mem::take(&mut current_page_nodes));
-                    }
-                }
-                _ => {
-                    current_page_nodes.push(node);
+                other => {
+                    push_node(other, &mut current_page_nodes, &mut pages_nodes);
                 }
             }
         }
@@ -81,9 +115,10 @@ impl<'a> LayoutEngine<'a> {
         }
 
         // Step 3: Run layout computation for each page
+        let total_pages = pages_nodes.len();
         let mut pages = Vec::new();
 
-        for page_idx in 0..pages_nodes.len() {
+        for page_idx in 0..total_pages {
             let nodes = &pages_nodes[page_idx];
             let mut taffy = taffy::TaffyTree::<()>::new();
 
@@ -99,6 +134,80 @@ impl<'a> LayoutEngine<'a> {
             let mut taffy_children = Vec::new();
             let mut positioned_elements = Vec::new();
             let mut text_measure_registry = HashMap::new();
+
+            // Render document Watermark behind page content
+            if let Some(ref wm) = doc_watermark {
+                if let Some(ref text) = wm.props.text {
+                    let wm_size = wm.props.font_size.unwrap_or(42.0) as f32;
+                    let wm_color = wm
+                        .props
+                        .color
+                        .as_deref()
+                        .and_then(Color::from_hex)
+                        .unwrap_or(Color::new(220, 224, 230));
+                    positioned_elements.push(PositionedElement::Text(TextElement {
+                        x: left_margin,
+                        y: page_height * 0.45,
+                        width: content_width,
+                        height: wm_size * 1.5,
+                        content: text.clone(),
+                        font_family: "Amiri".into(),
+                        font_size: wm_size,
+                        font_weight: FontWeight::Bold,
+                        font_style: FontStyle::Normal,
+                        color: wm_color,
+                        text_align: TextAlign::Center,
+                        direction: TextDirection::Rtl,
+                        line_height: wm_size * 1.2,
+                    }));
+                }
+            }
+
+            // Render document Header if applicable to this page
+            if let Some(ref header) = doc_header {
+                let show = if page_idx == 0 {
+                    header.props.show_on_first_page.unwrap_or(true)
+                } else {
+                    true
+                };
+                if show {
+                    let header_h = mm_to_pt(header.props.height);
+                    for child in &header.children {
+                        if let EvaluatedNode::Text(t) = child {
+                            let content =
+                                substitute_page_vars(&t.props.content, page_idx + 1, total_pages);
+                            let font_size = t.props.font_size as f32;
+                            positioned_elements.push(PositionedElement::Text(TextElement {
+                                x: left_margin,
+                                y: (top_margin * 0.4).max(8.0),
+                                width: content_width,
+                                height: header_h.max(font_size * 1.4),
+                                content,
+                                font_family: t.props.font_family.clone(),
+                                font_size,
+                                font_weight: FontWeight::from_str_opt(
+                                    t.props.font_weight.as_deref(),
+                                ),
+                                font_style: FontStyle::Normal,
+                                color: t
+                                    .props
+                                    .color
+                                    .as_deref()
+                                    .and_then(Color::from_hex)
+                                    .unwrap_or(Color::BLACK),
+                                text_align: TextAlign::from_str_opt(t.props.text_align.as_deref()),
+                                direction: TextDirection::from_str_opt(
+                                    t.props.direction.as_deref(),
+                                ),
+                                line_height: resolve_text_line_height(
+                                    font_size,
+                                    t.props.line_height,
+                                ),
+                            }));
+                        }
+                    }
+                }
+            }
 
             for node in nodes {
                 // Check if the node has an absolute position. If so, layout absolute.
@@ -184,6 +293,76 @@ impl<'a> LayoutEngine<'a> {
                     top_margin,
                     &mut positioned_elements,
                 )?;
+            }
+
+            // Render document Footer (including {{page}} / {{total}} page numbering)
+            if let Some(ref footer) = doc_footer {
+                let show = if page_idx == 0 {
+                    footer.props.show_on_first_page.unwrap_or(true)
+                } else {
+                    true
+                };
+                if show {
+                    let footer_h = mm_to_pt(footer.props.height).max(16.0);
+                    let footer_y = (page_height - bottom_margin * 0.65).min(page_height - 14.0);
+                    for child in &footer.children {
+                        if let EvaluatedNode::Text(t) = child {
+                            let content =
+                                substitute_page_vars(&t.props.content, page_idx + 1, total_pages);
+                            let font_size = t.props.font_size as f32;
+                            positioned_elements.push(PositionedElement::Text(TextElement {
+                                x: left_margin,
+                                y: footer_y,
+                                width: content_width,
+                                height: footer_h,
+                                content,
+                                font_family: t.props.font_family.clone(),
+                                font_size,
+                                font_weight: FontWeight::from_str_opt(
+                                    t.props.font_weight.as_deref(),
+                                ),
+                                font_style: FontStyle::Normal,
+                                color: t
+                                    .props
+                                    .color
+                                    .as_deref()
+                                    .and_then(Color::from_hex)
+                                    .unwrap_or(Color::new(100, 116, 139)),
+                                text_align: TextAlign::from_str_opt(t.props.text_align.as_deref()),
+                                direction: TextDirection::from_str_opt(
+                                    t.props.direction.as_deref(),
+                                ),
+                                line_height: resolve_text_line_height(
+                                    font_size,
+                                    t.props.line_height,
+                                ),
+                            }));
+                        }
+                    }
+                    if footer.props.show_page_number.unwrap_or(false) {
+                        let fmt = footer
+                            .props
+                            .page_number_format
+                            .as_deref()
+                            .unwrap_or("{{page}} / {{total}}");
+                        let text = substitute_page_vars(fmt, page_idx + 1, total_pages);
+                        positioned_elements.push(PositionedElement::Text(TextElement {
+                            x: left_margin,
+                            y: footer_y,
+                            width: content_width,
+                            height: footer_h,
+                            content: text,
+                            font_family: "Amiri".into(),
+                            font_size: 8.5,
+                            font_weight: FontWeight::Normal,
+                            font_style: FontStyle::Normal,
+                            color: Color::new(100, 116, 139),
+                            text_align: TextAlign::Center,
+                            direction: TextDirection::Ltr,
+                            line_height: 11.0,
+                        }));
+                    }
+                }
             }
 
             pages.push(PageLayout {
@@ -463,7 +642,198 @@ fn layout_absolute_node(
     }
 }
 
+fn substitute_page_vars(template: &str, page: usize, total: usize) -> String {
+    let ctx = serde_json::json!({
+        "page": page,
+        "total": total,
+        "pageNumber": page,
+        "totalPages": total,
+        "$system": {
+            "page": page,
+            "totalPages": total,
+            "pageNumber": page,
+        }
+    });
+    evaluate_expression(template, &ctx)
+}
+
+fn format_table_cell(raw_val: Option<&Value>, col: &crate::model::nodes::TableColumnDef) -> String {
+    let val = match raw_val {
+        Some(v) if !v.is_null() => v,
+        _ => return col.default_value.clone().unwrap_or_else(|| "-".to_string()),
+    };
+
+    if let Some(ref fmt_spec) = col.format {
+        let trimmed = fmt_spec.trim();
+        if !trimmed.is_empty() {
+            let mut parts = trimmed.split(':');
+            let fmt_name = parts.next().unwrap_or("");
+            let args: Vec<String> = parts.map(|s| s.to_string()).collect();
+            let formatted = format_value(fmt_name, val, &args);
+            return match formatted {
+                Value::String(s) => s,
+                Value::Number(n) => n.to_string(),
+                Value::Bool(b) => b.to_string(),
+                Value::Null => col.default_value.clone().unwrap_or_else(|| "-".to_string()),
+                other => other.to_string(),
+            };
+        }
+    }
+
+    match val {
+        Value::String(s) => s.clone(),
+        Value::Number(n) => n.to_string(),
+        Value::Bool(b) => b.to_string(),
+        other => other.to_string(),
+    }
+}
+
+fn compute_column_aggregate(
+    rows: &[&Value],
+    col: &crate::model::nodes::TableColumnDef,
+    total_type: &str,
+    is_rtl: bool,
+    is_subtotal: bool,
+) -> String {
+    let nums = || -> Vec<f64> {
+        rows.iter()
+            .filter_map(|r| resolve_path(r, &col.field))
+            .filter_map(|v| match v {
+                Value::Number(n) => n.as_f64(),
+                Value::String(s) => s.trim().parse::<f64>().ok(),
+                _ => None,
+            })
+            .collect()
+    };
+
+    match total_type.to_lowercase().as_str() {
+        "sum" => {
+            let sum: f64 = nums().into_iter().sum();
+            if (sum - sum.round()).abs() < 1e-6 {
+                format!("{:.0}", sum.round())
+            } else {
+                format!("{:.2}", sum)
+            }
+        }
+        "avg" | "average" => {
+            let values = nums();
+            if !values.is_empty() {
+                let avg = values.iter().sum::<f64>() / values.len() as f64;
+                format!("{:.2}", avg)
+            } else {
+                "-".to_string()
+            }
+        }
+        "min" => {
+            let values = nums();
+            values
+                .into_iter()
+                .reduce(f64::min)
+                .map(|m| {
+                    if (m - m.round()).abs() < 1e-6 {
+                        format!("{:.0}", m.round())
+                    } else {
+                        format!("{:.2}", m)
+                    }
+                })
+                .unwrap_or_else(|| "-".to_string())
+        }
+        "max" => {
+            let values = nums();
+            values
+                .into_iter()
+                .reduce(f64::max)
+                .map(|m| {
+                    if (m - m.round()).abs() < 1e-6 {
+                        format!("{:.0}", m.round())
+                    } else {
+                        format!("{:.2}", m)
+                    }
+                })
+                .unwrap_or_else(|| "-".to_string())
+        }
+        "count" => rows
+            .iter()
+            .filter(|r| {
+                resolve_path(r, &col.field)
+                    .map(|v| !v.is_null())
+                    .unwrap_or(false)
+            })
+            .count()
+            .to_string(),
+        "label" => {
+            if is_subtotal {
+                if is_rtl {
+                    "المجموع الفرعي".to_string()
+                } else {
+                    "Subtotal".to_string()
+                }
+            } else if is_rtl {
+                "المجموع".to_string()
+            } else {
+                "Total".to_string()
+            }
+        }
+        _ => String::new(),
+    }
+}
+
+fn evaluate_conditional_format_style(
+    row: &Value,
+    rules: Option<&[crate::model::nodes::ConditionalFormat]>,
+) -> (Option<Color>, Option<Color>) {
+    let Some(rules) = rules else {
+        return (None, None);
+    };
+    for rule in rules {
+        let val = resolve_path(row, &rule.field).unwrap_or(Value::Null);
+        let matched = match rule.operator.to_lowercase().as_str() {
+            "eq" | "==" => val == rule.value,
+            "neq" | "!=" => val != rule.value,
+            "gt" | ">" => val
+                .as_f64()
+                .zip(rule.value.as_f64())
+                .is_some_and(|(a, b)| a > b),
+            "gte" | ">=" => val
+                .as_f64()
+                .zip(rule.value.as_f64())
+                .is_some_and(|(a, b)| a >= b),
+            "lt" | "<" => val
+                .as_f64()
+                .zip(rule.value.as_f64())
+                .is_some_and(|(a, b)| a < b),
+            "lte" | "<=" => val
+                .as_f64()
+                .zip(rule.value.as_f64())
+                .is_some_and(|(a, b)| a <= b),
+            "contains" => val
+                .as_str()
+                .zip(rule.value.as_str())
+                .is_some_and(|(a, b)| a.contains(b)),
+            _ => false,
+        };
+        if matched {
+            let bg = rule
+                .style
+                .get("backgroundColor")
+                .or_else(|| rule.style.get("bgColor"))
+                .and_then(Value::as_str)
+                .and_then(Color::from_hex);
+            let fg = rule
+                .style
+                .get("color")
+                .or_else(|| rule.style.get("textColor"))
+                .and_then(Value::as_str)
+                .and_then(Color::from_hex);
+            return (bg, fg);
+        }
+    }
+    (None, None)
+}
+
 /// Computes positioned elements for a table node.
+/// Supports dynamic visible columns, row filtering, sorting, grouping with subtotals,
+/// nested dot-path field lookup, cell formatters, conditional formatting, and full totals.
 pub fn layout_table_elements(
     table: &EvaluatedTable,
     x: f32,
@@ -471,10 +841,16 @@ pub fn layout_table_elements(
     table_w: f32,
     table_h: f32,
 ) -> Result<Vec<PositionedElement>, DocforgeError> {
-    let cols = &table.props.columns;
-    if cols.is_empty() {
+    let visible_cols: Vec<&crate::model::nodes::TableColumnDef> = table
+        .props
+        .columns
+        .iter()
+        .filter(|c| c.is_visible)
+        .collect();
+    if visible_cols.is_empty() {
         return Ok(Vec::new());
     }
+    let cols = &visible_cols;
 
     let mut elements = Vec::new();
     let num_cols = cols.len();
@@ -693,69 +1069,118 @@ pub fn layout_table_elements(
         current_y += header_h;
     }
 
-    // 6. Render Data Rows
-    let rows = table.props.rows.as_deref().unwrap_or(&[]);
-    for (row_idx, row) in rows.iter().enumerate() {
-        // Row background
-        let bg = if row_idx % 2 == 1 {
-            alt_row_bg_col.or(row_bg_col)
-        } else {
-            row_bg_col
-        };
+    // 6. Prepare Rows: Filter -> Sort -> Group (optional)
+    let raw_rows = table.props.rows.as_deref().unwrap_or(&[]);
+    let mut processed_rows: Vec<&Value> = raw_rows
+        .iter()
+        .filter(|row| {
+            table
+                .props
+                .filter
+                .as_deref()
+                .filter(|f| !f.trim().is_empty())
+                .map(|f| evaluate_condition(f, row))
+                .unwrap_or(true)
+        })
+        .collect();
 
-        if let Some(fill) = bg {
+    if let Some(ref sort_field) = table.props.sort_by {
+        if !sort_field.trim().is_empty() {
+            let desc = table
+                .props
+                .sort_direction
+                .as_deref()
+                .is_some_and(|d| d.eq_ignore_ascii_case("desc"));
+            processed_rows.sort_by(|a, b| {
+                let va = resolve_path(a, sort_field);
+                let vb = resolve_path(b, sort_field);
+                let cmp = match (
+                    va.as_ref().and_then(Value::as_f64),
+                    vb.as_ref().and_then(Value::as_f64),
+                ) {
+                    (Some(na), Some(nb)) => {
+                        na.partial_cmp(&nb).unwrap_or(std::cmp::Ordering::Equal)
+                    }
+                    _ => {
+                        let sa = va.map(|v| v.to_string()).unwrap_or_default();
+                        let sb = vb.map(|v| v.to_string()).unwrap_or_default();
+                        sa.cmp(&sb)
+                    }
+                };
+                if desc {
+                    cmp.reverse()
+                } else {
+                    cmp
+                }
+            });
+        }
+    }
+
+    // Group rows if group_by is specified (preserving first-seen group order)
+    let grouped_rows: Vec<(Option<String>, Vec<&Value>)> = if let Some(ref group_field) = table
+        .props
+        .group_by
+        .as_deref()
+        .filter(|g| !g.trim().is_empty())
+    {
+        let mut group_order: Vec<String> = Vec::new();
+        let mut group_map: HashMap<String, Vec<&Value>> = HashMap::new();
+        for row in &processed_rows {
+            let key = resolve_path(row, group_field)
+                .map(|v| match v {
+                    Value::String(s) => s,
+                    Value::Number(n) => n.to_string(),
+                    Value::Null => "-".to_string(),
+                    other => other.to_string(),
+                })
+                .unwrap_or_else(|| "-".to_string());
+            if !group_map.contains_key(&key) {
+                group_order.push(key.clone());
+            }
+            group_map.entry(key).or_default().push(*row);
+        }
+        group_order
+            .into_iter()
+            .map(|k| {
+                let items = group_map.remove(&k).unwrap_or_default();
+                (Some(k), items)
+            })
+            .collect()
+    } else {
+        vec![(None, processed_rows.clone())]
+    };
+
+    let mut global_row_idx = 0usize;
+    for (group_label_opt, group_items) in &grouped_rows {
+        // Render Group Header Row if grouped
+        if let Some(group_label) = group_label_opt {
             elements.push(PositionedElement::Rect(RectElement {
                 x,
                 y: current_y,
                 width: actual_table_w,
                 height: row_h,
-                fill: Some(fill),
+                fill: Some(Color::new(226, 232, 240)),
                 stroke: None,
                 stroke_width: 0.0,
                 border_radius: 0.0,
             }));
-        }
-
-        // Cell contents
-        for (i, col) in cols.iter().enumerate() {
-            let col_w = resolved_col_widths[i];
-            let cell_x = col_x[i];
-            let raw_val = row.get(&col.field);
-
-            let formatted = match raw_val {
-                Some(Value::String(s)) => s.clone(),
-                Some(Value::Number(n)) => n.to_string(),
-                Some(Value::Bool(b)) => b.to_string(),
-                Some(Value::Null) | None => {
-                    col.default_value.clone().unwrap_or_else(|| "-".to_string())
-                }
-                Some(other) => other.to_string(),
-            };
-
-            let align = if let Some(ref a) = col.alignment {
-                TextAlign::from_str_opt(Some(a.as_str()))
-            } else if raw_val.map(|v| v.is_number()).unwrap_or(false) {
-                TextAlign::Center
-            } else if is_rtl {
-                TextAlign::End
-            } else {
-                TextAlign::Start
-            };
-
             let text_y = current_y + ((row_h - font_size) * 0.35).max(1.0);
-
             elements.push(PositionedElement::Text(TextElement {
-                x: cell_x + padding,
+                x: x + padding,
                 y: text_y,
-                width: (col_w - 2.0 * padding).max(1.0),
+                width: (actual_table_w - 2.0 * padding).max(1.0),
                 height: row_h,
-                content: formatted,
+                content: group_label.clone(),
                 font_family: font_family.clone(),
                 font_size,
-                font_weight: FontWeight::Normal,
+                font_weight: FontWeight::Bold,
                 font_style: FontStyle::Normal,
-                color: Color::BLACK,
-                text_align: align,
+                color: Color::new(15, 23, 42),
+                text_align: if is_rtl {
+                    TextAlign::End
+                } else {
+                    TextAlign::Start
+                },
                 direction: if is_rtl {
                     TextDirection::Rtl
                 } else {
@@ -763,13 +1188,142 @@ pub fn layout_table_elements(
                 },
                 line_height: font_size * 1.2,
             }));
+            current_y += row_h;
         }
 
-        current_y += row_h;
+        // Render Data Rows in this group
+        for row in group_items {
+            let (cond_bg, cond_fg) = evaluate_conditional_format_style(
+                row,
+                table.props.conditional_formatting.as_deref(),
+            );
+            let bg = cond_bg.or_else(|| {
+                if global_row_idx % 2 == 1 {
+                    alt_row_bg_col.or(row_bg_col)
+                } else {
+                    row_bg_col
+                }
+            });
+            let text_color = cond_fg.unwrap_or(Color::BLACK);
+
+            if let Some(fill) = bg {
+                elements.push(PositionedElement::Rect(RectElement {
+                    x,
+                    y: current_y,
+                    width: actual_table_w,
+                    height: row_h,
+                    fill: Some(fill),
+                    stroke: None,
+                    stroke_width: 0.0,
+                    border_radius: 0.0,
+                }));
+            }
+
+            // Cell contents (supports nested dot-paths & col.format)
+            for (i, col) in cols.iter().enumerate() {
+                let col_w = resolved_col_widths[i];
+                let cell_x = col_x[i];
+                let raw_val = resolve_path(row, &col.field);
+                let formatted = format_table_cell(raw_val.as_ref(), col);
+
+                let align = if let Some(ref a) = col.alignment {
+                    TextAlign::from_str_opt(Some(a.as_str()))
+                } else if raw_val.as_ref().map(|v| v.is_number()).unwrap_or(false) {
+                    TextAlign::Center
+                } else if is_rtl {
+                    TextAlign::End
+                } else {
+                    TextAlign::Start
+                };
+
+                let text_y = current_y + ((row_h - font_size) * 0.35).max(1.0);
+
+                elements.push(PositionedElement::Text(TextElement {
+                    x: cell_x + padding,
+                    y: text_y,
+                    width: (col_w - 2.0 * padding).max(1.0),
+                    height: row_h,
+                    content: formatted,
+                    font_family: font_family.clone(),
+                    font_size,
+                    font_weight: FontWeight::Normal,
+                    font_style: FontStyle::Normal,
+                    color: text_color,
+                    text_align: align,
+                    direction: if is_rtl {
+                        TextDirection::Rtl
+                    } else {
+                        TextDirection::Ltr
+                    },
+                    line_height: font_size * 1.2,
+                }));
+            }
+
+            current_y += row_h;
+            global_row_idx += 1;
+        }
+
+        // Render Group Subtotal Row if grouped & show_subtotals
+        if group_label_opt.is_some() && table.props.show_subtotals && !group_items.is_empty() {
+            elements.push(PositionedElement::Rect(RectElement {
+                x,
+                y: current_y,
+                width: actual_table_w,
+                height: row_h,
+                fill: Some(Color::new(248, 250, 252)),
+                stroke: None,
+                stroke_width: 0.0,
+                border_radius: 0.0,
+            }));
+            let mut sub_label_placed = false;
+            for (i, col) in cols.iter().enumerate() {
+                let col_w = resolved_col_widths[i];
+                let cell_x = col_x[i];
+                let cell_text = if let Some(ref tt) = col.total_type {
+                    if tt.eq_ignore_ascii_case("label") {
+                        sub_label_placed = true;
+                    }
+                    compute_column_aggregate(group_items, col, tt, is_rtl, true)
+                } else if !sub_label_placed && i == 0 {
+                    sub_label_placed = true;
+                    if is_rtl {
+                        "المجموع الفرعي".to_string()
+                    } else {
+                        "Subtotal".to_string()
+                    }
+                } else {
+                    String::new()
+                };
+                if !cell_text.is_empty() {
+                    let align = TextAlign::from_str_opt(col.alignment.as_deref());
+                    let text_y = current_y + ((row_h - font_size) * 0.35).max(1.0);
+                    elements.push(PositionedElement::Text(TextElement {
+                        x: cell_x + padding,
+                        y: text_y,
+                        width: (col_w - 2.0 * padding).max(1.0),
+                        height: row_h,
+                        content: cell_text,
+                        font_family: font_family.clone(),
+                        font_size,
+                        font_weight: FontWeight::Bold,
+                        font_style: FontStyle::Normal,
+                        color: Color::new(30, 41, 59),
+                        text_align: align,
+                        direction: if is_rtl {
+                            TextDirection::Rtl
+                        } else {
+                            TextDirection::Ltr
+                        },
+                        line_height: font_size * 1.2,
+                    }));
+                }
+            }
+            current_y += row_h;
+        }
     }
 
-    // 7. Render Totals Row
-    if table.props.show_totals && !rows.is_empty() {
+    // 7. Render Totals Row (supports sum, avg/average, count, min, max, label)
+    if table.props.show_totals && !processed_rows.is_empty() {
         let totals_h = row_h;
         let totals_bg = Color::new(241, 245, 249);
 
@@ -791,47 +1345,10 @@ pub fn layout_table_elements(
             let cell_x = col_x[i];
 
             let cell_text = if let Some(ref total_type) = col.total_type {
-                match total_type.to_lowercase().as_str() {
-                    "sum" => {
-                        let sum: f64 = rows
-                            .iter()
-                            .filter_map(|r| r.get(&col.field).and_then(|v| v.as_f64()))
-                            .sum();
-                        if (sum - sum.round()).abs() < 1e-6 {
-                            format!("{:.0}", sum.round())
-                        } else {
-                            format!("{:.1}", sum)
-                        }
-                    }
-                    "avg" => {
-                        let nums: Vec<f64> = rows
-                            .iter()
-                            .filter_map(|r| r.get(&col.field).and_then(|v| v.as_f64()))
-                            .collect();
-                        if !nums.is_empty() {
-                            let avg = nums.iter().sum::<f64>() / nums.len() as f64;
-                            format!("{:.1}", avg)
-                        } else {
-                            "-".to_string()
-                        }
-                    }
-                    "count" => {
-                        let cnt = rows
-                            .iter()
-                            .filter(|r| r.get(&col.field).map(|v| !v.is_null()).unwrap_or(false))
-                            .count();
-                        cnt.to_string()
-                    }
-                    "label" => {
-                        label_placed = true;
-                        if is_rtl {
-                            "المجموع".to_string()
-                        } else {
-                            "Total".to_string()
-                        }
-                    }
-                    _ => String::new(),
+                if total_type.eq_ignore_ascii_case("label") {
+                    label_placed = true;
                 }
+                compute_column_aggregate(&processed_rows, col, total_type, is_rtl, false)
             } else if !label_placed && i == 0 {
                 label_placed = true;
                 if is_rtl {
@@ -889,7 +1406,22 @@ pub fn layout_table_elements(
             }));
         }
 
-        for _ in 0..rows.len() {
+        let rendered_body_rows = ((current_y
+            - y
+            - if table.props.show_header {
+                header_h
+            } else {
+                0.0
+            }
+            - if table.props.show_totals && !processed_rows.is_empty() {
+                row_h
+            } else {
+                0.0
+            })
+            / row_h.max(1.0))
+        .round()
+        .max(0.0) as usize;
+        for _ in 0..rendered_body_rows {
             row_cursor_y += row_h;
             elements.push(PositionedElement::Line(LineElement {
                 x1: x,
@@ -1058,7 +1590,7 @@ fn measure_text_height(
         400,
         crate::render::font_cache::FontStyleKind::Normal,
     ) {
-        create_font_system_for_font(cached_font)
+        crate::render::font_cache::create_font_system_with_fallbacks(fonts, cached_font)
     } else {
         (cosmic_text::FontSystem::new(), family.to_string())
     };
@@ -1101,7 +1633,7 @@ fn measure_text_size(
         400,
         crate::render::font_cache::FontStyleKind::Normal,
     ) {
-        create_font_system_for_font(cached_font)
+        crate::render::font_cache::create_font_system_with_fallbacks(fonts, cached_font)
     } else {
         (cosmic_text::FontSystem::new(), family.to_string())
     };
@@ -1425,6 +1957,7 @@ mod tests {
             },
             variables: HashMap::new(),
             assets: HashMap::new(),
+            pages: Vec::new(),
             root: TemplateNode::Page(PageNode {
                 id: "page-root".to_string(),
                 name: None,
@@ -1595,6 +2128,7 @@ mod tests {
             },
             variables: HashMap::new(),
             assets: HashMap::new(),
+            pages: Vec::new(),
             root: TemplateNode::Page(PageNode {
                 id: "page-root".to_string(),
                 children: vec![frame_node],
@@ -1739,6 +2273,8 @@ mod tests {
             show_subtotals: false,
             group_by: None,
             sort_by: None,
+            sort_direction: None,
+            filter: None,
             repeating_header: false,
             position: Some(Position {
                 x: 15.0,
@@ -1781,6 +2317,7 @@ mod tests {
             },
             variables: HashMap::new(),
             assets: HashMap::new(),
+            pages: Vec::new(),
             root: TemplateNode::Table(TableNode {
                 id: "academic-grades-table".to_string(),
                 name: Some("Grades Table".to_string()),
@@ -1876,5 +2413,162 @@ mod tests {
             pdf_output.bytes.starts_with(b"%PDF-"),
             "Output must be valid PDF"
         );
+    }
+
+    #[test]
+    fn test_multipage_v2_header_footer_watermark_and_dynamic_table_features() {
+        let doc_json = serde_json::json!({
+            "version": "2.0",
+            "meta": {
+                "name": "Dynamic Grade Report",
+                "documentType": "TERM_CERTIFICATE",
+                "entityType": "academic.term_result",
+                "locale": "ar",
+                "pageSetup": {
+                    "size": "A4",
+                    "orientation": "portrait",
+                    "margins": { "top": 15.0, "bottom": 15.0, "left": 15.0, "right": 15.0 },
+                    "unit": "mm"
+                }
+            },
+            "variables": {
+                "totalScore": {
+                    "source": "$computed",
+                    "type": "number",
+                    "expression": "sum(rows.score)"
+                }
+            },
+            "pages": [
+                {
+                    "id": "p1",
+                    "children": [
+                        {
+                            "type": "Header",
+                            "id": "hdr1",
+                            "props": { "height": 12.0 },
+                            "children": [
+                                {
+                                    "type": "Text",
+                                    "id": "hdr-txt",
+                                    "props": {
+                                        "content": "Orbis Report - Page {{page}} of {{total}}",
+                                        "fontSize": 9.0,
+                                        "fontFamily": "DejaVuSans"
+                                    }
+                                }
+                            ]
+                        },
+                        {
+                            "type": "Footer",
+                            "id": "ftr1",
+                            "props": {
+                                "height": 12.0,
+                                "showPageNumber": true,
+                                "pageNumberFormat": "{{page}} / {{total}}"
+                            },
+                            "children": []
+                        },
+                        {
+                            "type": "Watermark",
+                            "id": "wm1",
+                            "props": { "watermarkType": "text", "text": "OFFICIAL", "fontSize": 36.0 }
+                        },
+                        {
+                            "type": "Table",
+                            "id": "tbl1",
+                            "props": {
+                                "dataSource": "rows",
+                                "showHeader": true,
+                                "showTotals": true,
+                                "showSubtotals": true,
+                                "groupBy": "category",
+                                "sortBy": "score",
+                                "sortDirection": "desc",
+                                "filter": "score >= 50",
+                                "columns": [
+                                    { "id": "c1", "header": "Subject", "field": "subject.name", "totalType": "label" },
+                                    { "id": "c2", "header": "Score", "field": "score", "totalType": "sum" },
+                                    { "id": "c3", "header": "Hidden", "field": "secret", "isVisible": false }
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "id": "p2",
+                    "children": [
+                        {
+                            "type": "Text",
+                            "id": "p2-txt",
+                            "props": {
+                                "content": "Total computed: {{totalScore}}",
+                                "fontSize": 12.0,
+                                "fontFamily": "DejaVuSans"
+                            }
+                        }
+                    ]
+                }
+            ]
+        });
+
+        let doc: TemplateDocument =
+            serde_json::from_value(doc_json).expect("v2.0 doc should parse");
+        assert_eq!(doc.pages.len(), 2);
+
+        let ctx = serde_json::json!({
+            "rows": [
+                { "category": "Science", "subject": { "name": "Physics" }, "score": 90, "secret": "X" },
+                { "category": "Science", "subject": { "name": "Chemistry" }, "score": 80, "secret": "Y" },
+                { "category": "Arts", "subject": { "name": "History" }, "score": 40, "secret": "Z" },
+                { "category": "Arts", "subject": { "name": "Arabic" }, "score": 95, "secret": "W" }
+            ]
+        });
+
+        let fonts = FontCache::new("DejaVuSans");
+        let engine = LayoutEngine::new(&fonts);
+        let result = engine.layout(&doc, &ctx).expect("Layout should succeed");
+
+        assert_eq!(result.pages.len(), 2, "Both v2.0 pages must be rendered");
+
+        // Verify page 1 has header with "Page 1 of 2", watermark, grouped table, and filtered out History (40 < 50)
+        let p1_texts: Vec<String> = result.pages[0]
+            .elements
+            .iter()
+            .filter_map(|e| match e {
+                PositionedElement::Text(t) => Some(t.content.clone()),
+                _ => None,
+            })
+            .collect();
+        assert!(p1_texts.iter().any(|t| t.contains("Page 1 of 2")));
+        assert!(p1_texts.iter().any(|t| t == "1 / 2"));
+        assert!(p1_texts.iter().any(|t| t == "OFFICIAL"));
+        assert!(p1_texts.iter().any(|t| t == "Physics"));
+        assert!(p1_texts.iter().any(|t| t == "Arabic"));
+        assert!(
+            !p1_texts.iter().any(|t| t == "History"),
+            "Filtered row (score 40 < 50) must be excluded"
+        );
+        assert!(
+            !p1_texts.iter().any(|t| t == "X"),
+            "Hidden column must not render"
+        );
+        // Grand total of filtered rows: 90 + 80 + 95 = 265
+        assert!(
+            p1_texts.iter().any(|t| t == "265"),
+            "Grand total should be 265, got {:?}",
+            p1_texts
+        );
+
+        // Verify page 2 has computed variable totalScore = 90 + 80 + 40 + 95 = 305
+        let p2_texts: Vec<String> = result.pages[1]
+            .elements
+            .iter()
+            .filter_map(|e| match e {
+                PositionedElement::Text(t) => Some(t.content.clone()),
+                _ => None,
+            })
+            .collect();
+        assert!(p2_texts.iter().any(|t| t.contains("Page 2 of 2")));
+        assert!(p2_texts.iter().any(|t| t.contains("305")));
     }
 }

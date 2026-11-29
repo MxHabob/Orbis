@@ -12,7 +12,6 @@ use crate::services::finance_service::FinanceService;
 use chrono::{Datelike, NaiveDate, Utc};
 use orbis_domain::entities::academic_period::AcademicPeriodState;
 use orbis_domain::entities::enrollment::{Enrollment, EnrollmentStatus, StudyMode};
-use orbis_domain::entities::organization::InstitutionType;
 use orbis_domain::entities::override_request::{
     AcademicOverrideRequest, OverrideStatus, OverrideType, RiskLevel,
 };
@@ -813,22 +812,13 @@ impl StudentService {
         let resolved_period_id = if let Some(pid) = input.initial_period_id {
             Some(pid)
         } else if !is_draft {
-            // Auto-resolve for schools: find the Annual period in the active calendar
-            let org = self.org_repo.find_by_id(org_id).await?;
-            let institution_type = org
-                .as_ref()
-                .map(|o| InstitutionType::from_str_loose(&o.institution_type))
-                .unwrap_or(InstitutionType::School);
-            if institution_type == InstitutionType::School {
-                if let Some(calendar) = self.calendar_repo.find_current(org_id).await? {
-                    let periods = self.period_repo.find_by_year(calendar.id).await?;
-                    periods
-                        .into_iter()
-                        .find(|p| p.period_type.is_annual())
-                        .map(|p| p.id)
-                } else {
-                    None
-                }
+            // Auto-resolve to an Annual period in the active calendar if one exists (institution-agnostic)
+            if let Some(calendar) = self.calendar_repo.find_current(org_id).await? {
+                let periods = self.period_repo.find_by_year(calendar.id).await?;
+                periods
+                    .into_iter()
+                    .find(|p| p.period_type.is_annual())
+                    .map(|p| p.id)
             } else {
                 None
             }

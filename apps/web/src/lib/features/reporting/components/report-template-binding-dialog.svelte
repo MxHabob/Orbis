@@ -75,9 +75,7 @@ async function loadConfiguration(report: ReportDefinitionDto) {
       api.listTemplateBindings(report.id),
     ]);
     templates = availableTemplates.filter(
-      (template) =>
-        template.status.toLowerCase() === "published" &&
-        template.document_type.toLowerCase() === "report",
+      (template) => template.status.toLowerCase() === "published",
     );
     bindings = reportBindings;
   } catch (error: unknown) {

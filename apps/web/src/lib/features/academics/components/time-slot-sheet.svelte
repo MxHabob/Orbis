@@ -2,6 +2,7 @@
 import { toast } from "@orbis/ui";
 import { api, extractErrorMessage, type TimeSlotDto } from "$lib/api";
 import { getWeekdayOptions } from "$lib/core/i18n";
+import { academicContext } from "$lib/stores";
 import { Button } from "@orbis/ui/button";
 import { Checkbox } from "@orbis/ui/checkbox";
 import { Input } from "@orbis/ui/input";
@@ -48,8 +49,10 @@ let {
   onSuccess,
 }: Props = $props();
 
-const weekdays = getWeekdayOptions();
-const weekdayOrder = new Map(weekdays.map((day, idx) => [day.value, idx]));
+const weekdays = $derived(getWeekdayOptions(academicContext.weekStartsOn));
+const weekdayOrder = $derived(
+  new Map(weekdays.map((day, idx) => [day.value, idx])),
+);
 
 let mode = $state<"idle" | "single" | "generate">("idle");
 let editingSlot = $state<TimeSlotDto | null>(null);
@@ -246,7 +249,7 @@ async function handleDeleteGroup(slots: TimeSlotDto[]) {
       <SheetTitle>{m.academics_schedule_time_slots_heading()}</SheetTitle>
     </SheetHeader>
 
-    <div class="min-h-0 flex-1 space-y-4 overflow-y-auto p-5">
+    <div class="min-h-0 flex-1 space-y-4 overflow-y-auto scrollbar-hide p-5">
       {#if mode === "idle"}
         <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
           <Button

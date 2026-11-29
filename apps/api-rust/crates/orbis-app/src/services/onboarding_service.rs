@@ -205,6 +205,8 @@ pub struct ProvisionDefaultsRequest {
     pub hijri_month_lengths: Option<Vec<u8>>,
     pub provision_time_slots: Option<bool>,
     pub enable_period_autopilot: Option<bool>,
+    pub stage_codes: Option<Vec<String>>,
+    pub level_codes: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1573,129 +1575,27 @@ impl OnboardingService {
 
     /// Resolve educational subjects adapted to country profile and institution type
     pub fn subjects_for_profile_and_type(
-        _country_profile: &orbis_domain::entities::country_profile::CountryProfile,
+        country_profile: &orbis_domain::entities::country_profile::CountryProfile,
         inst_type: &InstitutionType,
     ) -> Vec<(String, String, Option<String>, bool, i32)> {
-        match inst_type {
-            InstitutionType::School => vec![
+        let inst_key = match inst_type {
+            InstitutionType::School => "school",
+            InstitutionType::University => "university",
+            InstitutionType::Institute => "institute",
+        };
+        country_profile
+            .subjects_for(inst_key)
+            .into_iter()
+            .map(|s| {
                 (
-                    "ISL-01".into(),
-                    "Islamic Studies".into(),
-                    Some("القرآن الكريم والتربية الإسلامية".into()),
-                    true,
-                    4,
-                ),
-                (
-                    "ARB-01".into(),
-                    "Arabic Language".into(),
-                    Some("اللغة العربية".into()),
-                    true,
-                    5,
-                ),
-                (
-                    "MATH-01".into(),
-                    "Mathematics".into(),
-                    Some("الرياضيات".into()),
-                    true,
-                    5,
-                ),
-                (
-                    "SCI-01".into(),
-                    "Science".into(),
-                    Some("العلوم العامة".into()),
-                    true,
-                    4,
-                ),
-                (
-                    "ENG-01".into(),
-                    "English Language".into(),
-                    Some("اللغة الإنجليزية".into()),
-                    true,
-                    4,
-                ),
-                (
-                    "SOC-01".into(),
-                    "Social Studies".into(),
-                    Some("الدراسات الاجتماعية".into()),
-                    true,
-                    3,
-                ),
-                (
-                    "COMP-01".into(),
-                    "Computer & IT".into(),
-                    Some("الحاسوب وتكنولوجيا المعلومات".into()),
-                    false,
-                    2,
-                ),
-            ],
-            InstitutionType::University => vec![
-                (
-                    "CS101".into(),
-                    "Introduction to Computer Science".into(),
-                    Some("مقدمة في علوم الحاسوب".into()),
-                    true,
-                    3,
-                ),
-                (
-                    "MATH101".into(),
-                    "Calculus I".into(),
-                    Some("تفاضل وتكامل 1".into()),
-                    true,
-                    3,
-                ),
-                (
-                    "ENG101".into(),
-                    "Academic English".into(),
-                    Some("لغة إنجليزية أكاديمية".into()),
-                    true,
-                    2,
-                ),
-                (
-                    "ISL101".into(),
-                    "Islamic Culture".into(),
-                    Some("الثقافة الإسلامية".into()),
-                    true,
-                    2,
-                ),
-                (
-                    "PHYS101".into(),
-                    "General Physics".into(),
-                    Some("فيزياء عامة".into()),
-                    true,
-                    3,
-                ),
-            ],
-            InstitutionType::Institute => vec![
-                (
-                    "VOC-SAF".into(),
-                    "Industrial Safety & Hazards".into(),
-                    Some("السلامة المهنية والصناعية".into()),
-                    true,
-                    2,
-                ),
-                (
-                    "VOC-ELEC".into(),
-                    "Principles of Electrical Circuits".into(),
-                    Some("مبادئ الدوائر الكهربائية".into()),
-                    true,
-                    3,
-                ),
-                (
-                    "VOC-PRAC".into(),
-                    "Applied Workshop Practice".into(),
-                    Some("التطبيقات والورش العملية".into()),
-                    true,
-                    4,
-                ),
-                (
-                    "VOC-DRAW".into(),
-                    "Technical Drawing & CAD".into(),
-                    Some("الرسم الهندسي والتقني".into()),
-                    false,
-                    2,
-                ),
-            ],
-        }
+                    s.code.clone(),
+                    s.name.clone(),
+                    Some(s.name_ar.clone()),
+                    s.is_core,
+                    s.credit_hours,
+                )
+            })
+            .collect()
     }
 
     /// Resolve educational sections/grades adapted to country profile and institution type
@@ -1703,30 +1603,61 @@ impl OnboardingService {
         country_profile: &orbis_domain::entities::country_profile::CountryProfile,
         inst_type: &InstitutionType,
     ) -> Vec<(String, Option<String>, String, String)> {
-        match inst_type {
-            InstitutionType::School => {
-                let stages = country_profile.stages_for("school");
-                let mut sections = Vec::new();
-                for stage in stages {
-                    for level in &stage.levels {
-                        sections.push((
-                            format!("{} - Section A", level.name),
-                            Some(format!("{} - شعبة أ", level.name_ar)),
-                            level.code.clone(),
-                            "A".to_string(),
-                        ));
+        Self::sections_for_profile_selection(country_profile, inst_type, None, None)
+    }
+
+    /// Resolve educational sections/grades filtered by optional stage/level selection.
+    pub fn sections_for_profile_selection(
+        country_profile: &orbis_domain::entities::country_profile::CountryProfile,
+        inst_type: &InstitutionType,
+        stage_codes: Option<&[String]>,
+        level_codes: Option<&[String]>,
+    ) -> Vec<(String, Option<String>, String, String)> {
+        let inst_key = match inst_type {
+            InstitutionType::School => "school",
+            InstitutionType::University => "university",
+            InstitutionType::Institute => "institute",
+        };
+        let stages = country_profile.stages_for(inst_key);
+        let mut sections = Vec::new();
+        for stage in stages {
+            if let Some(allowed_stages) = stage_codes {
+                if !allowed_stages.is_empty()
+                    && !allowed_stages
+                        .iter()
+                        .any(|c| c.eq_ignore_ascii_case(&stage.code))
+                {
+                    continue;
+                }
+            }
+            for level in &stage.levels {
+                if let Some(allowed_levels) = level_codes {
+                    if !allowed_levels.is_empty()
+                        && !allowed_levels
+                            .iter()
+                            .any(|c| c.eq_ignore_ascii_case(&level.code))
+                    {
+                        continue;
                     }
                 }
-                if sections.is_empty() {
-                    sections.push((
-                        "First Grade Basic - A".into(),
-                        Some("الصف الأول الأساسي - شعبة أ".into()),
-                        "G01".into(),
-                        "A".into(),
-                    ));
-                }
-                sections
+                sections.push((
+                    format!("{} - Section A", level.name),
+                    Some(format!("{} - شعبة أ", level.name_ar)),
+                    level.code.clone(),
+                    "A".to_string(),
+                ));
             }
+        }
+        if !sections.is_empty() {
+            return sections;
+        }
+        match inst_type {
+            InstitutionType::School => vec![(
+                "First Grade Basic - A".into(),
+                Some("الصف الأول الأساسي - شعبة أ".into()),
+                "G01".into(),
+                "A".into(),
+            )],
             InstitutionType::University => vec![
                 (
                     "CS101 - Section 01".into(),
@@ -1749,14 +1680,14 @@ impl OnboardingService {
             ],
             InstitutionType::Institute => vec![
                 (
-                    "Cohort 2026-A Group 1".into(),
-                    Some("الدفعة 2026-أ مجموعة 1".into()),
+                    "Cohort A Group 1".into(),
+                    Some("الدفعة أ مجموعة 1".into()),
                     "VOC_Y1".into(),
                     "G1".into(),
                 ),
                 (
-                    "Cohort 2026-A Group 2".into(),
-                    Some("الدفعة 2026-أ مجموعة 2".into()),
+                    "Cohort A Group 2".into(),
+                    Some("الدفعة أ مجموعة 2".into()),
                     "VOC_Y1".into(),
                     "G2".into(),
                 ),
@@ -2397,7 +2328,19 @@ impl OnboardingService {
                         .into(),
                 ));
             }
-            let hijri_start_year = req.hijri_start_year.unwrap_or(1448);
+            let cal_tpl = country_profile.calendar_template.as_ref();
+            let hijri_start_year = req
+                .hijri_start_year
+                .or_else(|| cal_tpl.map(|t| t.hijri_start_year))
+                .unwrap_or_else(orbis_domain::entities::country_profile::ye::current_hijri_year);
+            let hijri_start_month = req
+                .hijri_start_month
+                .or_else(|| cal_tpl.map(|t| t.hijri_start_month))
+                .unwrap_or(1);
+            let hijri_start_day = req
+                .hijri_start_day
+                .or_else(|| cal_tpl.map(|t| t.hijri_start_day))
+                .unwrap_or(9);
             let active_year_id = active_year_id.ok_or_else(|| {
                 DomainError::Validation(
                     "Create or select an academic year before provisioning calendar periods."
@@ -2409,16 +2352,15 @@ impl OnboardingService {
                     org_id,
                     active_year_id,
                     hijri_start_year,
-                    req.hijri_start_month.unwrap_or(1),
-                    req.hijri_start_day.unwrap_or(9),
+                    hijri_start_month,
+                    hijri_start_day,
                     req.hijri_month_lengths,
                     now,
                 )
                 .await?;
 
-            // Automatically provision official supplementary periods for Yemeni schools
-            // (admin registration opening, teacher prep, mid-year break, basic exams, secondary exams)
-            if country_profile.country_code == "YE" {
+            // Automatically provision official supplementary periods from the country's calendar template
+            if let Some(cal_tpl) = cal_tpl {
                 let existing_codes: Vec<String> = school_periods
                     .iter()
                     .filter_map(|p| p.code.clone())
@@ -2433,7 +2375,8 @@ impl OnboardingService {
                         .find(|p| p.code.as_deref() == Some("T2") && p.parent_id.is_none())
                         .map(|p| p.end_date.date_naive());
                     let supp =
-                        super::calendar_templates::yemen_1447_1448::build_supplementary_periods(
+                        super::calendar_templates::ye::build_supplementary_periods_from_template(
+                            cal_tpl,
                             org_id,
                             active_year_id,
                             year_obj.start_date.date_naive(),
@@ -2591,8 +2534,12 @@ impl OnboardingService {
                         "Create a teaching period before provisioning learning groups.".into(),
                     )
                 })?;
-            let generic_class_templates =
-                Self::sections_for_profile_and_type(&country_profile, &inst_type);
+            let generic_class_templates = Self::sections_for_profile_selection(
+                &country_profile,
+                &inst_type,
+                req.stage_codes.as_deref(),
+                req.level_codes.as_deref(),
+            );
 
             for (name, name_ar, level, div) in generic_class_templates {
                 if existing_classes
@@ -2632,7 +2579,7 @@ impl OnboardingService {
 
         // 5. Provision Assessment Schemes if requested & empty
         let existing_schemes = self.assessment_scheme_repo.find_by_org(org_id).await?;
-        if existing_schemes.is_empty() && req.provision_assessment_scheme.unwrap_or(false) {
+        if existing_schemes.is_empty() && req.provision_assessment_scheme.unwrap_or(true) {
             match inst_type {
                 InstitutionType::School => {
                     // 1. Monthly 100-point periodic scheme

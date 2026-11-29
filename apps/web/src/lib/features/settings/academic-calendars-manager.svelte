@@ -1,27 +1,33 @@
 <!--
-@component academicCalendarsManager
-Allows administrators to manage Academic Years, activate current school year,
-close completed years, archive historical years, and view period structure.
+@component AcademicCalendarsManager
+Clean, responsive Academic Years directory powered by TanStack Query.
 -->
 <script lang="ts">
-import { api, extractErrorMessage, queryKeys } from "$lib/api";
-import { formatDate } from "$lib/core/i18n";
+import { extractErrorMessage } from "$lib/api";
+import { formatDate, l } from "$lib/core/i18n";
+import { isPeriodActive, isPeriodLocked } from "$lib/api/period-override";
 import * as m from "$lib/paraglide/messages";
-import { academicContext, confirmStore } from "$lib/stores";
+import { confirmStore } from "$lib/stores";
 import {
   createacademicCalendarsQuery,
+  createAcademicYearLifecycleMutations,
   createPeriodsQuery,
 } from "$lib/features/academics/queries";
-import type { AcademicPeriodDto, AcademicCalendarDto } from "@orbis/sdk";
-import { useQueryClient } from "@tanstack/svelte-query";
+import type { AcademicCalendarDto, AcademicPeriodDto } from "@orbis/sdk";
 import { LoadingIndicator, toast } from "@orbis/ui";
 import { Badge } from "@orbis/ui/badge";
 import { Button } from "@orbis/ui/button";
-import { Card, CardContent } from "@orbis/ui/card";
 import { Input } from "@orbis/ui/input";
 import { Skeleton } from "@orbis/ui/skeleton";
 import {
-  AcademicCap,
+  Grid,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@orbis/ui/table";
+import {
   ArchiveBox,
   Calendar,
   CheckCircle,
@@ -37,36 +43,40 @@ import {
 import SearchableMultiFilter, {
   type SearchableMultiFilterGroup,
 } from "$lib/shared/components/searchable-multi-filter.svelte";
-import RelatedActions, {
-  type ActionGroup,
-} from "$lib/shared/components/related-actions.svelte";
 import YearCreateSheet from "./year-create-sheet.svelte";
 
 let { orgId }: { orgId: string } = $props();
 
-const queryClient = useQueryClient();
-
-// Queries
+// ── Queries & Mutations ──────────────────────────────────────
 const yearsQuery = createacademicCalendarsQuery(() => orgId);
 const periodsQuery = createPeriodsQuery(() => orgId);
+const yearActions = createAcademicYearLifecycleMutations(() => orgId);
 
-// Derived state from queries
 const years = $derived(yearsQuery.data ?? []);
 const periods = $derived(periodsQuery.data ?? []);
 const isLoading = $derived(yearsQuery.isLoading || periodsQuery.isLoading);
+const isError = $derived(yearsQuery.isError || periodsQuery.isError);
+const errorMessage = $derived(
+  yearsQuery.error
+    ? extractErrorMessage(yearsQuery.error)
+    : periodsQuery.error
+      ? extractErrorMessage(periodsQuery.error)
+      : "",
+);
 const isRefreshing = $derived(yearsQuery.isFetching || periodsQuery.isFetching);
+const isMutating = $derived(
+  yearActions.activateYear.isPending ||
+    yearActions.closeYear.isPending ||
+    yearActions.archiveYear.isPending,
+);
 
+// ── Local UI State ───────────────────────────────────────────
 let searchQuery = $state("");
 let selectedFilters = $state<string[]>([]);
-
-// Expanded year accordion items
 let expandedYears = $state<Record<string, boolean>>({});
-
-// Sheet Controls
 let isSheetOpen = $state(false);
 let editingYear = $state<AcademicCalendarDto | null>(null);
 
-// Auto expand active year if not yet set
 $effect(() => {
   const active = years.find((y) => y.status === "active");
   if (active && Object.keys(expandedYears).length === 0) {
@@ -74,11 +84,41 @@ $effect(() => {
   }
 });
 
-async function handleRefresh() {
-  await queryClient.invalidateQueries({ queryKey: queryKeys.calendar.all });
+// ── Derived Data ─────────────────────────────────────────────
+const periodsByYear = $derived.by(() => {
+  const map = new Map<string, AcademicPeriodDto[]>();
+  for (const period of periods) {
+    const list = map.get(period.year_id) ?? [];
+    list.push(period);
+    map.set(period.year_id, list);
+  }
+  for (const list of map.values()) {
+    list.sort((a, b) => (a.start_date || "").localeCompare(b.start_date || ""));
+  }
+  return map;
+});
+
+function getYearProgress(year: AcademicCalendarDto): number | null {
+  if (!year.start_date || !year.end_date) return null;
+  const start = new Date(year.start_date).getTime();
+  const end = new Date(year.end_date).getTime();
+  if (Number.isNaN(start) || Number.isNaN(end) || end <= start) return null;
+  if (year.status === "closed" || year.status === "archived") return 100;
+  const now = Date.now();
+  if (now <= start) return 0;
+  if (now >= end) return 100;
+  return Math.round(((now - start) / (end - start)) * 100);
 }
 
-// Filter Groups for SearchableMultiFilter
+const statusOrder: Record<string, number> = {
+  active: 0,
+  planning: 1,
+  closed: 2,
+  archived: 3,
+};
+
+const activeYear = $derived(years.find((y) => y.status === "active") ?? null);
+
 const filterGroups = $derived<SearchableMultiFilterGroup[]>([
   {
     id: "status",
@@ -98,33 +138,42 @@ const filterGroups = $derived<SearchableMultiFilterGroup[]>([
   },
 ]);
 
-const selectedStatusValues = $derived(
+const selectedStatuses = $derived(
   selectedFilters
     .filter((f) => f.startsWith("status:"))
     .map((f) => f.replace("status:", "")),
 );
 
-// Filtered Years
-let filteredYears = $derived(
-  years.filter((y) => {
-    const q = searchQuery.trim().toLowerCase();
-    const matchesSearch =
-      !q ||
-      (y.name && y.name.toLowerCase().includes(q)) ||
-      (y.name_ar && y.name_ar.toLowerCase().includes(q)) ||
-      (y.notes && y.notes.toLowerCase().includes(q));
-
-    const status = y.status || "planning";
-    const matchesStatus =
-      selectedStatusValues.length === 0 ||
-      selectedStatusValues.includes(status);
-
-    return matchesSearch && matchesStatus;
-  }),
+const hasActiveFilters = $derived(
+  searchQuery.trim().length > 0 || selectedFilters.length > 0,
 );
 
-function getPeriodsForYear(yearId: string) {
-  return periods.filter((p) => p.year_id === yearId);
+const filteredYears = $derived.by(() => {
+  const q = searchQuery.trim().toLowerCase();
+  return years
+    .filter((y) => {
+      const matchesSearch =
+        !q ||
+        (y.name && y.name.toLowerCase().includes(q)) ||
+        (y.name_ar && y.name_ar.toLowerCase().includes(q));
+      const status = y.status || "planning";
+      const matchesStatus =
+        selectedStatuses.length === 0 || selectedStatuses.includes(status);
+      return matchesSearch && matchesStatus;
+    })
+    .sort((a, b) => {
+      const diff =
+        (statusOrder[a.status || "planning"] ?? 1) -
+        (statusOrder[b.status || "planning"] ?? 1);
+      if (diff !== 0) return diff;
+      return (b.start_date || "").localeCompare(a.start_date || "");
+    });
+});
+
+// ── Handlers ─────────────────────────────────────────────────
+function clearFilters() {
+  searchQuery = "";
+  selectedFilters = [];
 }
 
 function toggleExpand(yearId: string) {
@@ -143,126 +192,206 @@ function openEditSheet(year: AcademicCalendarDto) {
 
 async function handleActivate(year: AcademicCalendarDto) {
   if (year.status === "active") return;
-
+  const displayName = l(year.name_ar, year.name) || year.name;
   const confirmed = await confirmStore.prompt({
     title: m.academic_calendars_activate_confirm_title(),
-    description: `${m.academic_calendars_activate_confirm_desc()} (${year.name_ar || year.name})`,
+    description: `${m.academic_calendars_activate_confirm_desc()} (${displayName})`,
     confirmText: m.academic_calendars_activate_btn(),
     variant: "default",
   });
-
   if (!confirmed) return;
 
   try {
-    await api.activateacademicCalendar(year.id);
+    await yearActions.activateYear.mutateAsync(year.id);
     toast.success(m.academic_calendars_activate_success());
-    await academicContext.resolveContext(orgId);
-    await queryClient.invalidateQueries({ queryKey: queryKeys.calendar.all });
   } catch (e: unknown) {
     toast.error(extractErrorMessage(e));
   }
 }
 
 async function handleClose(year: AcademicCalendarDto) {
+  const displayName = l(year.name_ar, year.name) || year.name;
   const confirmed = await confirmStore.prompt({
     title: m.academic_calendars_close_confirm_title(),
-    description: `${m.academic_calendars_close_confirm_desc()} (${year.name_ar || year.name})`,
+    description: `${m.academic_calendars_close_confirm_desc()} (${displayName})`,
     confirmText: m.academic_calendars_close_btn(),
     variant: "destructive",
   });
-
   if (!confirmed) return;
 
   try {
-    await api.closeacademicCalendar(year.id);
+    await yearActions.closeYear.mutateAsync(year.id);
     toast.success(m.academic_calendars_close_success());
-    await academicContext.resolveContext(orgId);
-    await queryClient.invalidateQueries({ queryKey: queryKeys.calendar.all });
   } catch (e: unknown) {
     toast.error(extractErrorMessage(e));
   }
 }
 
 async function handleArchive(year: AcademicCalendarDto) {
+  const displayName = l(year.name_ar, year.name) || year.name;
   const confirmed = await confirmStore.prompt({
     title: m.academic_calendars_archive_confirm_title(),
-    description: `${m.academic_calendars_archive_confirm_desc()} (${year.name_ar || year.name})`,
+    description: `${m.academic_calendars_archive_confirm_desc()} (${displayName})`,
     confirmText: m.academic_calendars_archive_btn(),
     variant: "destructive",
   });
-
   if (!confirmed) return;
 
   try {
-    await api.archiveacademicCalendar(year.id);
+    await yearActions.archiveYear.mutateAsync(year.id);
     toast.success(m.academic_calendars_archive_success());
-    await academicContext.resolveContext(orgId);
-    await queryClient.invalidateQueries({ queryKey: queryKeys.calendar.all });
   } catch (e: unknown) {
     toast.error(extractErrorMessage(e));
   }
 }
-
-let isApplyingTemplate = $state(false);
-
-async function handleApplyTemplate(year: AcademicCalendarDto) {
-  isApplyingTemplate = true;
-  try {
-    await api.applyCalendarTemplate(year.id, { template_code: "YE-1447-1448" });
-    toast.success("Official calendar template applied successfully.");
-    await queryClient.invalidateQueries({ queryKey: queryKeys.calendar.all });
-  } catch (e: unknown) {
-    toast.error(extractErrorMessage(e));
-  } finally {
-    isApplyingTemplate = false;
-  }
-}
-
-const relatedActionGroups = $derived<ActionGroup[]>([
-  {
-    id: "academic_calendar_navigation",
-    title: m.academic_calendar_title(),
-    icon: Calendar,
-    defaultExpanded: true,
-    subLinks: [
-      {
-        id: "periods_manager",
-        label: m.settings_nav_cycles(),
-        href: `/${orgId}/settings/periods`,
-      },
-      {
-        id: "visual_calendar",
-        label: m.academics_nav_calendar(),
-        href: `/${orgId}/academics/calendar`,
-      },
-      {
-        id: "academic_policies",
-        label: m.ui_copy_academic_policy_grading_73e34776(),
-        href: `/${orgId}/settings/academic-policy`,
-      },
-      {
-        id: "promotion_wizard",
-        label: m.ui_copy_student_promotion_wizard_e772861a(),
-        href: `/${orgId}/academics/promotion`,
-      },
-    ],
-  },
-]);
 </script>
 
-<div class="flex h-full w-full flex-col overflow-hidden bg-background font-sans text-start">
-  <header class="shrink-0 border-b border-border/50 bg-card/40 px-4 py-3 backdrop-blur-sm">
+{#snippet statusBadge(status: string | undefined)}
+  {#if status === "active"}
+    <Badge
+      variant="info"
+      class="h-5 gap-1.5 border-emerald-500/25 bg-emerald-500/10 px-2 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400"
+    >
+      <span class="h-1.5 w-1.5 rounded-full bg-emerald-500"></span>
+      {m.academic_calendar_active_badge()}
+    </Badge>
+  {:else if status === "closed"}
+    <Badge
+      variant="secondary"
+      class="h-5 border-amber-500/25 bg-amber-500/10 px-2 text-[10px] font-medium text-amber-600 dark:text-amber-400"
+    >
+      {m.academic_calendars_filter_closed()}
+    </Badge>
+  {:else if status === "archived"}
+    <Badge variant="outline" class="h-5 px-2 text-[10px] font-medium text-muted-foreground">
+      {m.academic_calendars_filter_archived()}
+    </Badge>
+  {:else}
+    <Badge variant="secondary" class="h-5 px-2 text-[10px] font-medium">
+      {m.academic_calendars_filter_planning()}
+    </Badge>
+  {/if}
+{/snippet}
+
+{#snippet yearRowActions(year: AcademicCalendarDto)}
+  {@const isActive = year.status === "active"}
+  {@const isArchived = year.status === "archived"}
+  <div class="inline-flex items-center gap-1">
+    {#if !isActive && !isArchived}
+      <Button
+        variant="ghost"
+        size="sm"
+        class="h-7 gap-1 px-2 text-[11px] font-medium text-emerald-600 hover:bg-emerald-500/10 dark:text-emerald-400"
+        disabled={isMutating}
+        onclick={() => handleActivate(year)}
+      >
+        <CheckCircle size={12} />
+        <span>{m.academic_calendars_activate_btn()}</span>
+      </Button>
+    {/if}
+
+    {#if isActive}
+      <Button
+        variant="ghost"
+        size="sm"
+        class="h-7 gap-1 px-2 text-[11px] font-medium text-amber-600 hover:bg-amber-500/10 dark:text-amber-400"
+        disabled={isMutating}
+        onclick={() => handleClose(year)}
+      >
+        <Lock size={12} />
+        <span>{m.academic_calendars_close_btn()}</span>
+      </Button>
+    {/if}
+
+    {#if !isArchived && !isActive}
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        class="h-7 w-7 text-muted-foreground hover:text-foreground"
+        disabled={isMutating}
+        onclick={() => handleArchive(year)}
+        title={m.academic_calendars_archive_btn()}
+      >
+        <ArchiveBox size={13} />
+      </Button>
+    {/if}
+
+    <Button
+      variant="ghost"
+      size="icon-sm"
+      class="h-7 w-7 text-muted-foreground hover:text-foreground"
+      onclick={() => openEditSheet(year)}
+      title={m.common_action_edit_simple()}
+    >
+      <Pencil size={13} />
+    </Button>
+  </div>
+{/snippet}
+
+{#snippet expandedPeriodsPanel(yearPeriods: AcademicPeriodDto[])}
+  <div class="border-t border-border/40 bg-muted/20 px-4 py-3 sm:px-6">
+    <div class="mb-2 flex items-center justify-between gap-2">
+      <span class="text-[11px] font-medium text-muted-foreground">
+        {m.academic_calendars_child_periods_title()} ({yearPeriods.length})
+      </span>
+      <a
+        href={`/${orgId}/settings/periods`}
+        class="inline-flex items-center gap-1 text-[11px] font-medium text-primary hover:underline"
+      >
+        <span>{m.academic_calendars_manage_periods_link()}</span>
+        <ChevronRight size={11} class="rtl:rotate-180" />
+      </a>
+    </div>
+
+    {#if yearPeriods.length === 0}
+      <p class="py-2 text-xs text-muted-foreground">
+        {m.academic_calendars_no_periods_configured()}
+      </p>
+    {:else}
+      <div class="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+        {#each yearPeriods as period (period.id)}
+          <div class="flex items-center justify-between gap-2 rounded-md border border-border/60 bg-background px-3 py-2">
+            <div class="min-w-0">
+              <p class="truncate text-xs font-medium text-foreground">
+                {l(period.name_ar, period.name) || period.name}
+              </p>
+              <p class="font-mono text-[10px] text-muted-foreground">
+                {formatDate(period.start_date)} — {formatDate(period.end_date)}
+              </p>
+            </div>
+            {#if isPeriodActive(period)}
+              <Badge
+                variant="info"
+                class="h-4 shrink-0 border-emerald-500/20 bg-emerald-500/10 px-1.5 text-[10px] text-emerald-600 dark:text-emerald-400"
+              >
+                {m.academic_calendar_active_badge()}
+              </Badge>
+            {:else if isPeriodLocked(period)}
+              <Badge variant="secondary" class="h-4 shrink-0 px-1.5 text-[10px]">
+                {m.academic_calendar_locked_badge()}
+              </Badge>
+            {/if}
+          </div>
+        {/each}
+      </div>
+    {/if}
+  </div>
+{/snippet}
+
+<div class="flex h-full w-full flex-col gap-4 overflow-y-auto p-6 scrollbar-hide font-sans text-start">
+  <!-- Clean Responsive Toolbar -->
+  <header class="shrink-0">
     <div class="flex flex-wrap items-center gap-2">
-      <div class="relative min-w-0 flex-1 basis-56 max-w-md">
+      <div class="relative min-w-0 flex-1 basis-48 max-w-sm">
         <Search
           size={14}
-          class="absolute inset-s-2.5 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none"
+          class="pointer-events-none absolute inset-s-2.5 top-1/2 -translate-y-1/2 text-muted-foreground"
         />
         <Input
           type="text"
           placeholder={m.academic_calendars_search_placeholder()}
           bind:value={searchQuery}
-          class="h-8 ps-8 text-xs bg-card border-border/60"
+          class="h-8 border-border/60 bg-card ps-8 text-xs"
         />
       </div>
 
@@ -277,9 +406,10 @@ const relatedActionGroups = $derived<ActionGroup[]>([
         <Button
           variant="ghost"
           size="icon-sm"
-          onclick={handleRefresh}
+          onclick={() => yearActions.refresh()}
           class="text-muted-foreground"
           disabled={isRefreshing}
+          aria-label={m.common_retry()}
         >
           {#if isRefreshing}
             <LoadingIndicator size={14} />
@@ -299,239 +429,223 @@ const relatedActionGroups = $derived<ActionGroup[]>([
     </div>
   </header>
 
-  <main class="min-h-0 flex-1 space-y-4 overflow-y-auto p-4 scrollbar-hide sm:p-6">
-  <!-- Content List / Year Cards -->
-  {#if isLoading}
-    <div class="flex flex-col gap-2.5">
-      <Skeleton class="h-16 w-full rounded-lg" />
-      <Skeleton class="h-16 w-full rounded-lg" />
-      <Skeleton class="h-16 w-full rounded-lg" />
-    </div>
-  {:else if filteredYears.length === 0}
-    <div class="flex flex-col items-center justify-center py-16 px-4 rounded-xl border border-dashed border-border/70 text-center">
-      <div class="p-2.5 rounded-full bg-muted text-muted-foreground mb-3">
-        <Calendar size={22} />
-      </div>
-      <h3 class="text-xs font-bold text-foreground mb-1">
-        {searchQuery || selectedFilters.length > 0
-          ? m.academic_calendars_empty_search()
-          : m.academic_calendars_empty_title()}
-      </h3>
-      {#if !searchQuery && selectedFilters.length === 0}
-        <Button size="sm" class="h-8 gap-1.5 px-3 text-xs font-semibold" onclick={openCreateSheet}>
-          <Plus size={13} />
-          {m.academic_calendars_add_btn()}
-        </Button>
+  <!-- Content Area -->
+  <div class="flex w-full flex-col gap-4">
+      <!-- Minimal Inline Meta Bar -->
+      {#if !isLoading && !isError && years.length > 0}
+        <div class="flex flex-wrap items-center gap-x-5 gap-y-1.5 text-xs text-muted-foreground">
+          <span>
+            {m.academic_years_stat_total()}:
+            <strong class="font-mono text-foreground">{years.length}</strong>
+          </span>
+          {#if activeYear}
+            <span class="inline-flex items-center gap-1.5">
+              <span class="h-1.5 w-1.5 rounded-full bg-emerald-500"></span>
+              {m.academic_years_stat_active()}:
+              <strong class="text-foreground">
+                {l(activeYear.name_ar, activeYear.name) || activeYear.name}
+              </strong>
+            </span>
+          {/if}
+          <span>
+            {m.academic_years_stat_periods()}:
+            <strong class="font-mono text-foreground">{periods.length}</strong>
+          </span>
+        </div>
       {/if}
-    </div>
-  {:else}
-    <div class="mx-auto flex w-full max-w-7xl flex-col gap-3">
-      {#each filteredYears as year (year.id)}
-        {@const yearPeriods = getPeriodsForYear(year.id)}
-        {@const isExpanded = !!expandedYears[year.id]}
-        {@const isActive = year.status === "active"}
-        {@const isClosed = year.status === "closed"}
-        {@const isArchived = year.status === "archived"}
-        {@const isPlanning = year.status === "planning" || !year.status}
 
-        <Card class="overflow-hidden border-border/60 shadow-xs transition-colors hover:border-border">
-          <CardContent class="p-0">
-          <div class="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
-            <div class="flex min-w-0 items-start gap-3">
-              <button
-                type="button"
-                class="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-border/50 bg-background text-muted-foreground transition-colors hover:bg-muted"
-                onclick={() => toggleExpand(year.id)}
-                title={m.academic_calendars_child_periods_title()}
-                aria-label={m.academic_calendars_child_periods_title()}
-              >
-                {#if isExpanded}
-                  <ChevronDown size={16} />
-                {:else}
-                  <ChevronRight size={16} class="rtl:rotate-180" />
-                {/if}
-              </button>
-
-              <div class="flex min-w-0 flex-1 flex-col gap-2">
-                <div class="flex min-w-0 flex-wrap items-center gap-2">
-                  <span class="text-sm font-semibold text-foreground">
-                    {year.name_ar || year.name}
-                  </span>
-                  {#if year.name && year.name_ar && year.name !== year.name_ar}
-                    <span class="text-xs text-muted-foreground">({year.name})</span>
-                  {/if}
-                  {#if isActive}
-                    <Badge variant="info" class="h-5 gap-1 border-emerald-500/20 bg-emerald-500/10 px-2 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
-                      <span class="h-1.5 w-1.5 rounded-full bg-emerald-500"></span>
-                      {m.academic_calendar_active_badge()}
-                    </Badge>
-                  {:else if isPlanning}
-                    <Badge variant="secondary" class="h-5 px-2 text-[10px] font-medium">
-                      {m.academic_calendars_filter_planning()}
-                    </Badge>
-                  {:else if isClosed}
-                    <Badge variant="secondary" class="h-5 border-amber-500/20 bg-amber-500/10 px-2 text-[10px] font-medium text-amber-600 dark:text-amber-400">
-                      {m.academic_calendars_filter_closed()}
-                    </Badge>
-                  {:else if isArchived}
-                    <Badge variant="secondary" class="h-5 px-2 text-[10px] font-medium text-muted-foreground">
-                      {m.academic_calendars_filter_archived()}
-                    </Badge>
-                  {/if}
-                </div>
-
-                <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-muted-foreground">
-                  <span class="inline-flex items-center gap-1.5 font-mono">
-                    <Calendar size={12} />
-                    {formatDate(year.start_date)} <span aria-hidden="true">↔</span> {formatDate(year.end_date)}
-                  </span>
-                  <span class="inline-flex items-center gap-1.5">
-                    <ClockRotateRight size={12} />
-                    {m.academic_calendars_count_tag({ count: yearPeriods.length })}
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            <div class="flex flex-wrap items-center gap-1 border-t border-border/40 pt-2 sm:shrink-0 sm:border-0 sm:pt-0">
-              {#if !isActive && !isArchived}
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  class="h-7 gap-1 px-2 text-[11px] font-medium text-emerald-600 hover:bg-emerald-500/10 dark:text-emerald-400"
-                  onclick={() => handleActivate(year)}
-                >
-                  <CheckCircle size={12} />
-                  <span>{m.academic_calendars_activate_btn()}</span>
-                </Button>
-              {/if}
-
-              {#if isActive}
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  class="h-7 gap-1 px-2 text-[11px] font-medium text-amber-600 hover:bg-amber-500/10 dark:text-amber-400"
-                  onclick={() => handleClose(year)}
-                >
-                  <Lock size={12} />
-                  <span>{m.academic_calendars_close_btn()}</span>
-                </Button>
-              {/if}
-
-              {#if !isArchived && !isActive}
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  class="text-muted-foreground hover:text-foreground h-7 w-7"
-                  onclick={() => handleArchive(year)}
-                  title={m.academic_calendars_archive_btn()}
-                >
-                  <ArchiveBox size={13} />
-                </Button>
-              {/if}
-
-              {#if !isArchived}
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  class="h-7 gap-1 px-2 text-[11px] font-medium text-indigo-600 hover:bg-indigo-500/10 dark:text-indigo-400"
-                  disabled={isApplyingTemplate}
-                  onclick={() => handleApplyTemplate(year)}
-                  title="Apply Official Yemen Calendar Template"
-                >
-                  <Calendar size={12} />
-                  <span>{isApplyingTemplate ? "Applying…" : "🇾🇪 Apply Template"}</span>
-                </Button>
-              {/if}
-
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                class="text-muted-foreground hover:text-foreground h-7 w-7"
-                onclick={() => openEditSheet(year)}
-                title={m.common_action_edit_simple()}
-              >
-                <Pencil size={13} />
-              </Button>
-            </div>
+      {#if isLoading}
+        <div class="flex flex-col gap-2 rounded-md border border-border/60 bg-card p-4">
+          <Skeleton class="h-10 w-full rounded-sm" />
+          <Skeleton class="h-12 w-full rounded-sm" />
+          <Skeleton class="h-12 w-full rounded-sm" />
+        </div>
+      {:else if isError}
+        <div class="flex flex-col items-center justify-center gap-2 rounded-md border border-destructive/25 bg-destructive/5 px-6 py-10 text-center">
+          <p class="text-xs font-semibold text-destructive">
+            {m.academic_years_load_error()}
+          </p>
+          {#if errorMessage}
+            <p class="max-w-md text-xs text-muted-foreground">{errorMessage}</p>
+          {/if}
+          <Button variant="outline" size="sm" class="mt-1 h-8 text-xs" onclick={() => yearActions.refresh()}>
+            {m.common_retry()}
+          </Button>
+        </div>
+      {:else if filteredYears.length === 0}
+        <div class="flex flex-col items-center justify-center gap-3 rounded-md border border-dashed border-border/70 bg-card/40 px-6 py-14 text-center">
+          <div class="flex h-10 w-10 items-center justify-center rounded-md bg-muted text-muted-foreground">
+            <Calendar size={20} />
           </div>
+          <p class="text-xs font-semibold text-foreground">
+            {hasActiveFilters
+              ? m.academic_calendars_empty_search()
+              : m.academic_calendars_empty_title()}
+          </p>
+          {#if hasActiveFilters}
+            <Button variant="outline" size="sm" class="h-8 text-xs" onclick={clearFilters}>
+              {m.academic_years_clear_filters()}
+            </Button>
+          {:else}
+            <Button variant="lime" size="sm" class="h-8 gap-1.5 px-3 text-xs font-semibold" onclick={openCreateSheet}>
+              <Plus size={13} />
+              {m.academic_calendars_add_btn()}
+            </Button>
+          {/if}
+        </div>
+      {:else}
+        <!-- Desktop Table (md+) -->
+        <div class="hidden overflow-hidden rounded-md border border-border/60 bg-card md:block">
+          <Grid>
+            <TableHeader>
+              <TableRow class="bg-muted/30 hover:bg-muted/30">
+                <TableHead class="text-start text-[11px] font-semibold text-muted-foreground">
+                  {m.academic_years_col_year()}
+                </TableHead>
+                <TableHead class="text-start text-[11px] font-semibold text-muted-foreground">
+                  {m.academic_years_col_range()}
+                </TableHead>
+                <TableHead class="w-32 text-start text-[11px] font-semibold text-muted-foreground">
+                  {m.academic_years_col_periods()}
+                </TableHead>
+                <TableHead class="w-48 text-end text-[11px] font-semibold text-muted-foreground">
+                  {m.settings_units_column_actions()}
+                </TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {#each filteredYears as year (year.id)}
+                {@const yearPeriods = periodsByYear.get(year.id) ?? []}
+                {@const isExpanded = !!expandedYears[year.id]}
+                {@const progress = getYearProgress(year)}
 
-          <!-- Nested Sub-Periods Breakdown -->
-          {#if isExpanded}
-            <div class="border-t border-border/50 bg-muted/20 px-4 py-3 sm:ps-14">
-              <div class="flex items-center justify-between mb-2">
-                <span class="text-[11px] font-semibold text-muted-foreground flex items-center gap-1.5">
-                  <ClockRotateRight size={12} />
-                  <span>{m.academic_calendars_child_periods_title()}</span>
-                  <span class="text-[10px] font-mono">({yearPeriods.length})</span>
-                </span>
-                <a
-                  href={`/${orgId}/settings/periods`}
-                  class="text-[11px] text-primary hover:underline font-medium flex items-center gap-1"
-                >
-                  <span>{m.academic_calendars_manage_periods_link()}</span>
-                  <ChevronRight size={11} class="rtl:rotate-180" />
-                </a>
-              </div>
+                <TableRow class="transition-colors hover:bg-muted/25">
+                  <TableCell class="py-3">
+                    <div class="flex items-center gap-2.5 min-w-0">
+                      <button
+                        type="button"
+                        class="flex h-6 w-6 shrink-0 items-center justify-center rounded border border-border/60 bg-background text-muted-foreground transition-colors hover:bg-muted hover:text-foreground cursor-pointer"
+                        onclick={() => toggleExpand(year.id)}
+                        aria-expanded={isExpanded}
+                      >
+                        {#if isExpanded}
+                          <ChevronDown size={13} />
+                        {:else}
+                          <ChevronRight size={13} class="rtl:rotate-180" />
+                        {/if}
+                      </button>
+                      <button
+                        type="button"
+                        class="truncate text-start text-xs font-semibold text-foreground hover:text-primary cursor-pointer"
+                        onclick={() => toggleExpand(year.id)}
+                      >
+                        {l(year.name_ar, year.name) || year.name}
+                      </button>
+                      {@render statusBadge(year.status)}
+                    </div>
+                  </TableCell>
 
-              {#if yearPeriods.length === 0}
-                <div class="py-3 text-center text-[11px] text-muted-foreground/70 border border-dashed border-border/50 rounded-lg bg-card/20">
-                  <span>{m.academic_calendars_no_periods_configured()}</span>
-                  <a
-                    href={`/${orgId}/settings/periods`}
-                    class="text-primary hover:underline font-medium ms-1"
-                  >
-                    {m.academic_calendars_add_periods_link()}
-                  </a>
-                </div>
-              {:else}
-                <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2">
-                  {#each yearPeriods as period (period.id)}
-                    {@const isPeriodActive = period.status === "active"}
-                    {@const isPeriodLocked = period.is_locked === true}
-                    <div class="flex items-center justify-between gap-2 rounded-lg border border-border/50 bg-background p-2.5 text-xs">
-                      <div class="flex flex-col min-w-0">
-                        <span class="font-medium text-foreground truncate text-[11px]">
-                          {period.name_ar || period.name}
-                        </span>
-                        <span class="text-[10px] text-muted-foreground font-mono">
-                          {formatDate(period.start_date)} ↔ {formatDate(period.end_date)}
-                        </span>
-                      </div>
-                      {#if isPeriodActive}
-                        <Badge variant="info" class="text-[9px] px-1.5 py-0 h-4 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 shrink-0">
-                          {m.academic_calendar_active_badge()}
-                        </Badge>
-                      {:else if isPeriodLocked}
-                        <Badge variant="secondary" class="text-[9px] px-1.5 py-0 h-4 rounded-full shrink-0">
-                          {m.academic_calendar_locked_badge()}
-                        </Badge>
+                  <TableCell class="py-3">
+                    <div class="flex flex-col gap-1.5 max-w-xs">
+                      <span class="font-mono text-xs text-muted-foreground">
+                        {formatDate(year.start_date)} — {formatDate(year.end_date)}
+                      </span>
+                      {#if progress !== null && year.status === "active"}
+                        <div class="flex items-center gap-2">
+                          <div class="h-1 flex-1 overflow-hidden rounded-full bg-muted">
+                            <div
+                              class="h-full rounded-full bg-emerald-500"
+                              style="width: {progress}%"
+                            ></div>
+                          </div>
+                          <span class="font-mono text-[10px] text-muted-foreground">
+                            {progress}%
+                          </span>
+                        </div>
                       {/if}
                     </div>
-                  {/each}
+                  </TableCell>
+
+                  <TableCell class="py-3">
+                    <button
+                      type="button"
+                      class="inline-flex items-center gap-1.5 rounded border border-border/60 bg-background px-2 py-0.5 text-[11px] font-medium text-foreground hover:bg-muted cursor-pointer"
+                      onclick={() => toggleExpand(year.id)}
+                    >
+                      <ClockRotateRight size={11} class="text-muted-foreground" />
+                      <span>{m.academic_calendars_count_tag({ count: yearPeriods.length })}</span>
+                    </button>
+                  </TableCell>
+
+                  <TableCell class="py-3 text-end">
+                    {@render yearRowActions(year)}
+                  </TableCell>
+                </TableRow>
+
+                {#if isExpanded}
+                  <TableRow class="hover:bg-transparent">
+                    <TableCell colspan={4} class="p-0">
+                      {@render expandedPeriodsPanel(yearPeriods)}
+                    </TableCell>
+                  </TableRow>
+                {/if}
+              {/each}
+            </TableBody>
+          </Grid>
+        </div>
+
+        <!-- Mobile / Compact Stacked List (< md) -->
+        <div class="divide-y divide-border/50 overflow-hidden rounded-md border border-border/60 bg-card md:hidden">
+          {#each filteredYears as year (year.id)}
+            {@const yearPeriods = periodsByYear.get(year.id) ?? []}
+            {@const isExpanded = !!expandedYears[year.id]}
+
+            <div>
+              <div class="flex flex-col gap-2.5 p-3.5">
+                <div class="flex items-start justify-between gap-2">
+                  <button
+                    type="button"
+                    class="flex min-w-0 items-center gap-2 text-start cursor-pointer"
+                    onclick={() => toggleExpand(year.id)}
+                  >
+                    {#if isExpanded}
+                      <ChevronDown size={14} class="shrink-0 text-muted-foreground" />
+                    {:else}
+                      <ChevronRight size={14} class="shrink-0 text-muted-foreground rtl:rotate-180" />
+                    {/if}
+                    <span class="truncate text-xs font-semibold text-foreground">
+                      {l(year.name_ar, year.name) || year.name}
+                    </span>
+                  </button>
+                  {@render statusBadge(year.status)}
                 </div>
+
+                <div class="flex flex-wrap items-center justify-between gap-2 ps-6 text-[11px] text-muted-foreground">
+                  <span class="font-mono">
+                    {formatDate(year.start_date)} — {formatDate(year.end_date)}
+                  </span>
+                  <span>{m.academic_calendars_count_tag({ count: yearPeriods.length })}</span>
+                </div>
+
+                <div class="flex items-center justify-end border-t border-border/40 pt-2">
+                  {@render yearRowActions(year)}
+                </div>
+              </div>
+
+              {#if isExpanded}
+                {@render expandedPeriodsPanel(yearPeriods)}
               {/if}
             </div>
-          {/if}
-          </CardContent>
-        </Card>
-      {/each}
-    </div>
-  {/if}
-
-  <!-- Related Support Actions -->
-  <RelatedActions
-    title={m.ui_copy_related_support_bf36e16f()}
-    groups={relatedActionGroups}
-  />
-  </main>
+          {/each}
+        </div>
+      {/if}
+  </div>
 </div>
 
-<!-- Year Create / Edit Sheet -->
 <YearCreateSheet
   bind:open={isSheetOpen}
   {orgId}
   year={editingYear}
   existingYears={years}
-  onSuccess={handleRefresh}
+  onSuccess={() => yearActions.refresh()}
 />

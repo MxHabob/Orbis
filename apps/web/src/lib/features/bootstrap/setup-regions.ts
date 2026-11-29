@@ -1,4 +1,4 @@
-import setupRegions from "../../../../../api-rust/crates/orbis-domain/src/entities/setup-regions.json";
+import setupRegions from "@orbis/location/setup-regions";
 import type { OnboardingFormModel } from "./types";
 
 type SetupRegion = (typeof setupRegions)[number];

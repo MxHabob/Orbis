@@ -2,6 +2,9 @@ use chrono::{DateTime, Datelike, Utc};
 use orbis_domain::entities::academic_calendar::{AcademicCalendar, AcademicCalendarStatus};
 use orbis_domain::entities::academic_period::{AcademicPeriod, AcademicPeriodState};
 use orbis_domain::entities::assessment_scheme::AssessmentScheme;
+use orbis_domain::entities::country_profile::{
+    CountryProfile, DefaultSubjectDef, EducationStage, RegulatoryAuthority, ye::current_hijri_year,
+};
 use orbis_domain::entities::period_type::PeriodType;
 use orbis_domain::errors::DomainError;
 use orbis_domain::events::DomainEvent;
@@ -838,7 +841,7 @@ impl CalendarService {
         let year_start = year.start_date.date_naive();
 
         // Build supplementary periods using the template
-        let new_periods = super::calendar_templates::yemen_1447_1448::build_supplementary_periods(
+        let new_periods = super::calendar_templates::ye::build_supplementary_periods(
             year.org_id,
             year_id,
             year_start,
@@ -859,8 +862,8 @@ impl CalendarService {
         let mut updated_year = year;
         updated_year.notes = Some(format!(
             "Official calendar: Ministerial Decision No. {} — {}",
-            super::calendar_templates::yemen_1447_1448::DECISION_NUMBER,
-            super::calendar_templates::yemen_1447_1448::DECISION_AUTHORITY,
+            super::calendar_templates::ye::DECISION_NUMBER,
+            super::calendar_templates::ye::DECISION_AUTHORITY,
         ));
         updated_year.updated_at = now;
         self.year_repo.save(&updated_year).await?;
@@ -876,11 +879,32 @@ impl CalendarService {
         inst_type: &str,
         country_code: &str,
     ) -> CalendarDefaultsDto {
+        let profile = CountryProfile::resolve(Some(country_code));
+        let education_stages: Vec<EducationStage> =
+            profile.stages_for(inst_type).into_iter().cloned().collect();
+        let default_subjects: Vec<DefaultSubjectDef> = profile
+            .subjects_for(inst_type)
+            .into_iter()
+            .cloned()
+            .collect();
+        let authority: Option<RegulatoryAuthority> = profile.authority_for(inst_type).cloned();
+        let passing_score = profile
+            .grading_policy
+            .as_ref()
+            .and_then(|g| g.passing_percentage.to_f64())
+            .unwrap_or(50.0);
+
+        let now = chrono::Utc::now();
+        let academic_start_year = if now.month() >= 6 {
+            now.year()
+        } else {
+            now.year() - 1
+        };
         let is_yemen_school =
             inst_type == "school" && (country_code == "YE" || country_code.is_empty());
 
         if is_yemen_school {
-            let supp_defs = super::calendar_templates::yemen_1447_1448::supplementary_period_defs();
+            let supp_defs = super::calendar_templates::ye::supplementary_period_defs();
 
             // 1. Authoritative Assessment Schemes directly from domain factories
             let monthly = AssessmentScheme::default_school_monthly(org_id);
@@ -972,18 +996,18 @@ impl CalendarService {
                 periods_summary.push(PeriodSummaryDto {
                     code: format!(
                         "H{}-M{:02}",
-                        super::calendar_templates::yemen_1447_1448::HIJRI_START_YEAR,
+                        super::calendar_templates::ye::HIJRI_START_YEAR,
                         m_num
                     ),
                     name: format!(
                         "{} {}",
                         m_en,
-                        super::calendar_templates::yemen_1447_1448::HIJRI_START_YEAR
+                        super::calendar_templates::ye::HIJRI_START_YEAR
                     ),
                     name_ar: format!(
                         "{} {}",
                         m_ar,
-                        super::calendar_templates::yemen_1447_1448::HIJRI_START_YEAR
+                        super::calendar_templates::ye::HIJRI_START_YEAR
                     ),
                     period_type: "month".to_string(),
                     period_kind: "teaching".to_string(),
@@ -994,7 +1018,7 @@ impl CalendarService {
                     periods_summary.push(PeriodSummaryDto {
                         code: format!(
                             "H{}-M{:02}-EXAM",
-                            super::calendar_templates::yemen_1447_1448::HIJRI_START_YEAR,
+                            super::calendar_templates::ye::HIJRI_START_YEAR,
                             m_num
                         ),
                         name: format!("{} Exam", m_en),
@@ -1047,18 +1071,18 @@ impl CalendarService {
                 periods_summary.push(PeriodSummaryDto {
                     code: format!(
                         "H{}-M{:02}",
-                        super::calendar_templates::yemen_1447_1448::HIJRI_START_YEAR,
+                        super::calendar_templates::ye::HIJRI_START_YEAR,
                         m_num
                     ),
                     name: format!(
                         "{} {}",
                         m_en,
-                        super::calendar_templates::yemen_1447_1448::HIJRI_START_YEAR
+                        super::calendar_templates::ye::HIJRI_START_YEAR
                     ),
                     name_ar: format!(
                         "{} {}",
                         m_ar,
-                        super::calendar_templates::yemen_1447_1448::HIJRI_START_YEAR
+                        super::calendar_templates::ye::HIJRI_START_YEAR
                     ),
                     period_type: "month".to_string(),
                     period_kind: "teaching".to_string(),
@@ -1069,7 +1093,7 @@ impl CalendarService {
                     periods_summary.push(PeriodSummaryDto {
                         code: format!(
                             "H{}-M{:02}-EXAM",
-                            super::calendar_templates::yemen_1447_1448::HIJRI_START_YEAR,
+                            super::calendar_templates::ye::HIJRI_START_YEAR,
                             m_num
                         ),
                         name: format!("{} Exam", m_en),
@@ -1195,30 +1219,62 @@ impl CalendarService {
                 },
             ];
 
+            let hijri_year = current_hijri_year();
+            let (suggested_name, suggested_name_ar) =
+                profile.format_academic_year_names(hijri_year, academic_start_year);
             CalendarDefaultsDto {
-                suggested_name: super::calendar_templates::yemen_1447_1448::TEMPLATE_NAME
-                    .to_string(),
-                suggested_name_ar: super::calendar_templates::yemen_1447_1448::TEMPLATE_NAME_AR
-                    .to_string(),
-                start_date: "2026-06-27T07:30".to_string(),
-                end_date: "2027-02-07T13:30".to_string(),
-                hijri_start_year: super::calendar_templates::yemen_1447_1448::HIJRI_START_YEAR,
-                hijri_start_month: super::calendar_templates::yemen_1447_1448::HIJRI_START_MONTH,
-                hijri_start_day: super::calendar_templates::yemen_1447_1448::HIJRI_START_DAY,
+                suggested_name,
+                suggested_name_ar,
+                start_date: format!("{}-06-27T07:30", academic_start_year),
+                end_date: format!("{}-02-07T13:30", academic_start_year + 1),
+                hijri_start_year: hijri_year,
+                hijri_start_month: super::calendar_templates::ye::HIJRI_START_MONTH,
+                hijri_start_day: super::calendar_templates::ye::HIJRI_START_DAY,
                 hijri_month_lengths: vec![30, 29, 30, 29, 30, 29, 30, 29],
                 selected_study_days: vec![7, 1, 2, 3, 4],
                 periods_summary,
                 assessment_schemes,
                 timetable_slots,
+                education_stages,
+                default_subjects,
+                authority,
             }
         } else {
-            let current_year = chrono::Utc::now().year();
+            let hijri_year = current_hijri_year();
+            let (suggested_name, suggested_name_ar) =
+                profile.format_academic_year_names(hijri_year, academic_start_year);
+            let assessment_schemes = match inst_type {
+                "university" => vec![AssessmentSchemeSummaryDto {
+                    name: "University Credit-Hour Assessment".to_string(),
+                    name_ar: "نظام الساعات المعتمدة الجامعي".to_string(),
+                    scheme_type: "credit_hour".to_string(),
+                    max_score: 100.0,
+                    passing_score,
+                    description_ar: "نظام تقييم الساعات المعتمدة (100 درجة)".to_string(),
+                }],
+                "institute" => vec![AssessmentSchemeSummaryDto {
+                    name: "Technical & Vocational Competency".to_string(),
+                    name_ar: "تقييم الكفاءة المهنية والتقنية".to_string(),
+                    scheme_type: "competency".to_string(),
+                    max_score: 100.0,
+                    passing_score: passing_score.max(60.0),
+                    description_ar: "تقييم نظري وعملي وكفاءة مهنية (100 درجة)".to_string(),
+                }],
+                _ => vec![AssessmentSchemeSummaryDto {
+                    name: "Standard School Assessment".to_string(),
+                    name_ar: "نظام التقييم المدرسي القياسي".to_string(),
+                    scheme_type: "term_aggregation".to_string(),
+                    max_score: 100.0,
+                    passing_score,
+                    description_ar: "أعمال السنة والاختبارات الفصلية (100 درجة)".to_string(),
+                }],
+            };
             CalendarDefaultsDto {
-                suggested_name: format!("{}-{}", current_year, current_year + 1),
-                suggested_name_ar: format!("{}-{} م", current_year, current_year + 1),
-                start_date: format!("{}-09-01T08:00", current_year),
-                end_date: format!("{}-06-30T14:00", current_year + 1),
-                hijri_start_year: 1448,
+                suggested_name,
+                suggested_name_ar,
+                start_date: format!("{}-09-01T08:00", academic_start_year),
+                end_date: format!("{}-06-30T14:00", academic_start_year + 1),
+                hijri_start_year: hijri_year,
                 hijri_start_month: 1,
                 hijri_start_day: 1,
                 hijri_month_lengths: vec![30, 29, 30, 29, 30, 29, 30, 29],
@@ -1243,15 +1299,11 @@ impl CalendarService {
                         parent_code: None,
                     },
                 ],
-                assessment_schemes: vec![AssessmentSchemeSummaryDto {
-                    name: "University Credit-Hour Assessment".to_string(),
-                    name_ar: "نظام الساعات المعتمدة الجامعي".to_string(),
-                    scheme_type: "credit_hour".to_string(),
-                    max_score: 100.0,
-                    passing_score: 60.0,
-                    description_ar: "نظام تقييم الساعات المعتمدة (100 درجة)".to_string(),
-                }],
+                assessment_schemes,
                 timetable_slots: vec![],
+                education_stages,
+                default_subjects,
+                authority,
             }
         }
     }
@@ -1271,6 +1323,9 @@ pub struct CalendarDefaultsDto {
     pub periods_summary: Vec<PeriodSummaryDto>,
     pub assessment_schemes: Vec<AssessmentSchemeSummaryDto>,
     pub timetable_slots: Vec<TimeSlotSummaryDto>,
+    pub education_stages: Vec<EducationStage>,
+    pub default_subjects: Vec<DefaultSubjectDef>,
+    pub authority: Option<RegulatoryAuthority>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -11,6 +11,7 @@ import { getLocale } from "$lib/paraglide/runtime";
 import { Input } from "@orbis/ui/input";
 import { Label } from "@orbis/ui/label";
 import { Checkbox } from "@orbis/ui/checkbox";
+import { Badge } from "@orbis/ui/badge";
 import {
   Select,
   SelectTrigger,
@@ -19,6 +20,7 @@ import {
 } from "@orbis/ui/select";
 import { Check } from "@orbis/icons";
 import { Card, CardContent } from "@orbis/ui/card";
+import SearchableSelect from "$lib/shared/components/searchable-select.svelte";
 import CurrencySelector from "$lib/shared/components/currency-selector.svelte";
 import TimezoneSettings from "$lib/shared/components/timezone-settings.svelte";
 
@@ -45,27 +47,38 @@ const language = $derived(getLocale());
 
   <Card>
     <CardContent class="space-y-6 p-5 sm:p-7">
+    {#if country}
+      <div class="flex flex-wrap items-center gap-2 rounded-lg border border-primary/20 bg-primary/5 px-3.5 py-2.5 text-xs">
+        <span class="font-medium text-foreground">
+          {regionName(country, language)}
+        </span>
+        <Badge variant="outline" class="font-mono text-[10px]">{form.baseCurrencyCode}</Badge>
+        <Badge variant="outline" class="font-mono text-[10px]">{form.timezone}</Badge>
+        <Badge variant="outline" class="font-mono text-[10px]">{form.dateFormat}</Badge>
+        {#if form.isHijriEnabled}
+          <Badge variant="secondary" class="text-[10px]">
+            {m.onboarding_step3_label()}
+          </Badge>
+        {/if}
+      </div>
+    {/if}
+
     <div class="grid grid-cols-1 gap-5 sm:grid-cols-2">
       <div class="space-y-1.5">
         <Label for="org-country" class="text-xs font-medium text-foreground">
           {m.ui_onboarding_organization_country_region()}
         </Label>
-        <Select
-          type="single"
+        <SearchableSelect
+          id="org-country"
           value={form.countryCode}
-          onValueChange={(value) => value && applySetupRegion(form, value)}
-        >
-          <SelectTrigger id="org-country" class="h-10 w-full">
-            {country ? regionName(country, language) : form.countryCode}
-          </SelectTrigger>
-          <SelectContent>
-            {#each setupRegions as region (region.code)}
-              <SelectItem value={region.code}>
-                {regionName(region, language)}
-              </SelectItem>
-            {/each}
-          </SelectContent>
-        </Select>
+          items={setupRegions}
+          getItemValue={(region) => region.code}
+          getItemLabel={(region) => regionName(region, language)}
+          getItemSearchText={(region) =>
+            `${region.code} ${region.name} ${region.name_ar} ${region.currency}`
+          }
+          onchange={(value) => value && applySetupRegion(form, value)}
+        />
       </div>
 
       <div class="space-y-1.5">

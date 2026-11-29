@@ -20,9 +20,13 @@ import SnapLinesOverlay from "./snap-lines-overlay.svelte";
 let {
   store,
   pageSizePx,
+  pageStrideMm = 0,
+  pageHeightMm = 297,
 }: {
   store: EditorStore;
   pageSizePx: { width: number; height: number };
+  pageStrideMm?: number;
+  pageHeightMm?: number;
 } = $props();
 
 const vp = $derived(store.viewport);
@@ -263,6 +267,51 @@ function onDragMove(e: MouseEvent) {
 }
 
 function onDragEnd() {
+  // Check if the user dragged the element(s) onto another page in the vertical Canva stack
+  if (
+    dragHandle === "move" &&
+    dragNodeId &&
+    pageStrideMm > 0 &&
+    store.pageCount > 1
+  ) {
+    const primary = findNode(store.document, dragNodeId);
+    const primaryPos =
+      (primary as any)?.props?.position ?? (primary as any)?.position;
+    if (primaryPos) {
+      const hMm =
+        typeof primaryPos.height === "number" ? primaryPos.height : 12;
+      const centerY = (primaryPos.y ?? 0) + hMm / 2;
+      const absoluteY = store.activePageIndex * pageStrideMm + centerY;
+      const targetPageIndex = Math.max(
+        0,
+        Math.min(store.pageCount - 1, Math.floor(absoluteY / pageStrideMm)),
+      );
+      if (targetPageIndex !== store.activePageIndex) {
+        const yShift = (targetPageIndex - store.activePageIndex) * pageStrideMm;
+        const updates: Array<{ id: string; x: number; y: number }> = [];
+        for (const id of store.selectedIds) {
+          const n = findNode(store.document, id);
+          const p = (n as any)?.props?.position ?? (n as any)?.position;
+          if (p) {
+            const localY = Math.max(
+              2,
+              Math.min(
+                pageHeightMm - 8,
+                Math.round(((p.y ?? 0) - yShift) * 10) / 10,
+              ),
+            );
+            updates.push({
+              id,
+              x: Math.round((p.x ?? 0) * 10) / 10,
+              y: localY,
+            });
+          }
+        }
+        store.moveNodesToPage([...store.selectedIds], targetPageIndex, updates);
+      }
+    }
+  }
+
   // Commit the drag as a single history entry
   store.commitLiveMove();
   isDragging = false;

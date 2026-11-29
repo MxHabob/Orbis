@@ -24,6 +24,9 @@ pub struct Grade {
     /// Whether the student was absent for this assessment (replaces magic "ABSENT" in notes/change_reason).
     #[serde(default)]
     pub is_absent: bool,
+    /// Whether the student is deprived (محروم) from this assessment/exam due to attendance or policy.
+    #[serde(default)]
+    pub is_deprived: bool,
     pub change_reason: Option<String>,
     pub recorded_by: Option<Uuid>,
     pub updated_by: Option<Uuid>,
@@ -42,7 +45,9 @@ impl Grade {
     }
 
     pub fn entry_status(&self) -> GradeEntryStatus {
-        if self.is_exempt {
+        if self.is_deprived {
+            GradeEntryStatus::Deprived
+        } else if self.is_exempt {
             GradeEntryStatus::Exempt
         } else if self.is_excused {
             GradeEntryStatus::Excused
@@ -54,7 +59,7 @@ impl Grade {
     }
 }
 
-/// Status of an individual assessment entry, distinguishing recorded, missing, excused, and absent marks.
+/// Status of an individual assessment entry, distinguishing recorded, missing, excused, absent, and deprived marks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum GradeEntryStatus {
@@ -63,4 +68,5 @@ pub enum GradeEntryStatus {
     Excused,
     Exempt,
     Absent,
+    Deprived,
 }

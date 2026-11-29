@@ -14,8 +14,9 @@
 // ═══════════════════════════════════════════════════════════════
 
 use crate::error::DocforgeError;
-use crate::render::font_cache::{create_font_system_for_font, FontCache, FontStyleKind};
+use crate::render::font_cache::{create_font_system_with_fallbacks, FontCache, FontStyleKind};
 use crate::render::types::*;
+use std::collections::HashMap;
 use std::ops::Range;
 
 /// Configuration for PDF rendering
@@ -266,7 +267,8 @@ fn render_text_to_surface(
     let krilla_font = krilla::text::Font::new(cached_font.data.as_ref().clone().into(), 0)
         .ok_or_else(|| DocforgeError::Render("Failed to load font in krilla".to_string()))?;
 
-    let (mut font_system, shaping_family) = create_font_system_for_font(cached_font);
+    let (mut font_system, shaping_family) = create_font_system_with_fallbacks(fonts, cached_font);
+    let mut krilla_fonts: HashMap<cosmic_text::fontdb::ID, krilla::text::Font> = HashMap::new();
 
     let mut attrs = cosmic_text::Attrs::new()
         .family(cosmic_text::Family::Name(&shaping_family))
@@ -322,9 +324,30 @@ fn render_text_to_surface(
     for run in buffer.layout_runs() {
         for glyph_range in glyph_run_ranges(run.glyphs) {
             let glyphs = &run.glyphs[glyph_range];
+            let run_font_id = glyphs[0].font_id;
+            let run_font = krilla_fonts
+                .entry(run_font_id)
+                .or_insert_with(|| {
+                    font_system
+                        .db()
+                        .with_face_data(run_font_id, |bytes, face_idx| {
+                            krilla::text::Font::new(bytes.to_vec().into(), face_idx)
+                        })
+                        .flatten()
+                        .unwrap_or_else(|| krilla_font.clone())
+                })
+                .clone();
+
             let krilla_glyphs: Vec<_> = glyphs
                 .iter()
                 .enumerate()
+                .filter(|(_, glyph)| {
+                    if glyph.glyph_id != 0 {
+                        return true;
+                    }
+                    let slice = run.text.get(glyph.start..glyph.end).unwrap_or("");
+                    !slice.chars().all(is_invisible_format_char)
+                })
                 .map(|(index, glyph)| {
                     let x_advance = glyphs.get(index + 1).map_or(0.0, |next| next.x - glyph.x);
 
@@ -340,10 +363,14 @@ fn render_text_to_surface(
                 })
                 .collect();
 
+            if krilla_glyphs.is_empty() {
+                continue;
+            }
+
             surface.draw_glyphs(
                 Point::from_xy(text_elem.x + glyphs[0].x, text_elem.y + run.line_y),
                 &krilla_glyphs,
-                krilla_font.clone(),
+                run_font,
                 run.text,
                 font_size,
                 false,
@@ -354,6 +381,13 @@ fn render_text_to_surface(
     Ok(())
 }
 
+fn is_invisible_format_char(ch: char) -> bool {
+    matches!(
+        ch,
+        '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{FEFF}'
+    )
+}
+
 fn glyph_run_ranges(glyphs: &[cosmic_text::LayoutGlyph]) -> Vec<Range<usize>> {
     let Some(first) = glyphs.first() else {
         return Vec::new();
@@ -362,12 +396,14 @@ fn glyph_run_ranges(glyphs: &[cosmic_text::LayoutGlyph]) -> Vec<Range<usize>> {
     let mut ranges = Vec::new();
     let mut start = 0;
     let mut level = first.level;
+    let mut font_id = first.font_id;
 
     for (index, glyph) in glyphs.iter().enumerate().skip(1) {
-        if glyph.level != level {
+        if glyph.level != level || glyph.font_id != font_id {
             ranges.push(start..index);
             start = index;
             level = glyph.level;
+            font_id = glyph.font_id;
         }
     }
 
@@ -711,7 +747,9 @@ mod tests {
         let cached_font = fonts
             .get_font("Tahoma", 400, FontStyleKind::Normal)
             .expect("System font cache should include Tahoma");
-        let (mut font_system, shaping_family) = create_font_system_for_font(cached_font);
+        let (mut font_system, shaping_family) =
+            create_font_system_with_fallbacks(&fonts, cached_font);
+        let _krilla_fonts: HashMap<cosmic_text::fontdb::ID, krilla::text::Font> = HashMap::new();
         assert_eq!(
             font_system.db().len(),
             1,

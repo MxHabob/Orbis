@@ -195,12 +195,12 @@ function handleContentClick(e: MouseEvent) {
         <div class="group relative flex flex-col items-end w-full">
           {#if editingMessageId === msg.id}
             <!-- Inline Edit Form -->
-            <div class="w-full max-w-[95%] flex flex-col gap-2 bg-card border border-primary/40 rounded-2xl p-3 shadow-md">
+            <div class="w-full max-w-[95%] flex flex-col gap-2 bg-card border border-primary/40 rounded-md p-3 shadow-sm">
               <textarea
                 dir="auto"
                 bind:value={editingText}
                 rows={3}
-                class="w-full p-2.5 text-[13px] bg-background border border-border rounded-xl focus:outline-none focus:ring-1 focus:ring-primary resize-none text-foreground font-sans leading-relaxed"
+                class="w-full p-2.5 text-[13px] bg-background border border-border rounded-md focus:outline-none focus:ring-0 focus-visible:outline-none focus-visible:ring-0 resize-none text-foreground font-sans leading-relaxed"
                 placeholder={m.ai_ui_edit_message()}
                 onkeydown={(e) => {
                   if (e.key === 'Enter' && !e.shiftKey) {
@@ -238,7 +238,7 @@ function handleContentClick(e: MouseEvent) {
             {@const isExpanded = !!expandedUserMessages[msg.id]}
 
             <!-- User Text Bubble (Vibrant Gradient / Solid with Expandable Long Message) -->
-            <div class="max-w-[88%] bg-primary text-primary-foreground px-4 py-3 rounded-2xl rounded-tr-xs rtl:rounded-tr-2xl rtl:rounded-tl-xs text-[13px] leading-relaxed break-words whitespace-pre-wrap font-medium shadow-2xs relative flex flex-col">
+            <div class="max-w-[88%] bg-primary text-primary-foreground px-3.5 py-2.5 rounded-md text-[13px] leading-relaxed break-words whitespace-pre-wrap font-medium relative flex flex-col">
               <!-- Content area with max-height truncation and bottom gradient -->
               <div class="relative transition-all duration-200 {isLong && !isExpanded ? 'max-h-[140px] sm:max-h-[160px] overflow-hidden' : ''}">
                 {msg.content}
@@ -304,7 +304,7 @@ function handleContentClick(e: MouseEvent) {
               {#each msg.executedTools as tool, tIdx (`${msg.id}_tool_${tIdx}`)}
                 {@const toolKey = `${msg.id}_tool_${tIdx}`}
                 {@const isExpanded = !!expandedTools[toolKey]}
-                <div class="border border-border/60 rounded-xl bg-card/60 hover:bg-card/90 overflow-hidden text-xs transition-colors shadow-2xs">
+                <div class="border border-border rounded-md bg-card hover:bg-muted/30 overflow-hidden text-xs transition-colors">
                   <button
                     type="button"
                     onclick={() => toggleTool(toolKey)}
@@ -334,7 +334,7 @@ function handleContentClick(e: MouseEvent) {
                 </div>
                 {#if tool.tool_name === "design_template" && !tool.is_error}
                   {@const designSummary = getTemplateDesignSummary(tool.content)}
-                  <div class="flex items-center justify-between gap-3 rounded-xl border border-primary/20 bg-primary/5 px-3 py-2.5">
+                  <div class="flex items-center justify-between gap-3 rounded-md border border-primary/25 bg-primary/5 px-3 py-2.5">
                     <div class="min-w-0">
                       <p class="text-xs font-semibold text-foreground">{m.template_ai_design_ready()}</p>
                       {#if designSummary}
@@ -360,7 +360,7 @@ function handleContentClick(e: MouseEvent) {
           {#if msg.uiData?.length}
             {#each msg.uiData as data, uiIndex (`${msg.id}_ui_${uiIndex}`)}
               {#if data.type === "unpaid_fees"}
-                <section class="w-full overflow-hidden rounded-2xl border border-border/70 bg-card/70 shadow-2xs">
+                <section class="w-full overflow-hidden rounded-md border border-border bg-card">
                   <h3 class="border-b border-border/60 px-4 py-3 text-sm font-semibold">
                     {m.ai_ui_unpaid_fees_heading()} ({data.items.length})
                   </h3>
@@ -393,7 +393,7 @@ function handleContentClick(e: MouseEvent) {
 
           <!-- Assistant Text Content Card -->
           {#if msg.content}
-            <div class="relative bg-card/65 hover:bg-card/90 border border-border/70 rounded-2xl p-3.5 sm:p-4 shadow-2xs transition-all">
+            <div class="relative bg-card border border-border rounded-md p-3.5 transition-colors">
               <!-- Rendered Markdown Container -->
               <!-- svelte-ignore a11y_click_events_have_key_events -->
               <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -409,7 +409,7 @@ function handleContentClick(e: MouseEvent) {
                   <button
                     type="button"
                     onclick={() => onRetry(msg.id)}
-                    class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium text-foreground/80 bg-muted/50 hover:bg-muted border border-border/60 hover:border-border transition-all cursor-pointer select-none"
+                    class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium text-foreground/80 bg-muted/50 hover:bg-muted border border-border transition-colors cursor-pointer select-none"
                   >
                     <Refresh size={12} class="shrink-0 text-muted-foreground" />
                     <span>{m.ai_ui_retry()}</span>

@@ -21,6 +21,7 @@ pub struct Model {
     pub is_exempt: Option<bool>,
     #[sea_orm(default_value = "false")]
     pub is_absent: bool,
+    pub is_deprived: bool,
     pub change_reason: Option<String>,
     pub recorded_by: Option<Uuid>,
     pub updated_by: Option<Uuid>,

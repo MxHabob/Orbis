@@ -8,6 +8,17 @@ use crate::expr::evaluator::{evaluate_condition, evaluate_expression, resolve_pa
 use crate::model::nodes::*;
 use serde_json::Value;
 
+fn with_deferred_page_vars(context: &Value) -> Value {
+    let mut cloned = context.clone();
+    if let Value::Object(ref mut map) = cloned {
+        map.insert("page".into(), Value::String("{{page}}".into()));
+        map.insert("total".into(), Value::String("{{total}}".into()));
+        map.insert("pageNumber".into(), Value::String("{{pageNumber}}".into()));
+        map.insert("totalPages".into(), Value::String("{{totalPages}}".into()));
+    }
+    cloned
+}
+
 fn resolve_brand_color(color: &mut Option<String>, context: &Value) {
     if color.as_deref() != Some("org-primary") {
         return;
@@ -297,9 +308,10 @@ pub fn evaluate_node_tree(node: &TemplateNode, context: &Value) -> Vec<Evaluated
             vec![EvaluatedNode::PageBreak]
         }
         TemplateNode::Header(n) => {
+            let hf_ctx = with_deferred_page_vars(context);
             let mut children = Vec::new();
             for child in &n.children {
-                children.extend(evaluate_node_tree(child, context));
+                children.extend(evaluate_node_tree(child, &hf_ctx));
             }
             vec![EvaluatedNode::Header(EvaluatedHeader {
                 id: n.id.clone(),
@@ -309,9 +321,10 @@ pub fn evaluate_node_tree(node: &TemplateNode, context: &Value) -> Vec<Evaluated
             })]
         }
         TemplateNode::Footer(n) => {
+            let hf_ctx = with_deferred_page_vars(context);
             let mut children = Vec::new();
             for child in &n.children {
-                children.extend(evaluate_node_tree(child, context));
+                children.extend(evaluate_node_tree(child, &hf_ctx));
             }
             vec![EvaluatedNode::Footer(EvaluatedFooter {
                 id: n.id.clone(),

@@ -13,7 +13,7 @@ use crate::ports::reporting::{
 use orbis_domain::entities::report::{
     ExportResult, JobStatus, OrgReportContext, OutputFormat, ParamType, ParamValue, ParameterDef,
     ReportAuditEntry, ReportDataset, ReportDefinition, ReportJob, ReportLocale, ReportTemplate,
-    TemplateStatus,
+    ReportTemplateVersion, TemplateStatus,
 };
 use orbis_domain::errors::DomainError;
 
@@ -210,10 +210,7 @@ impl ReportService {
             .list_by_org(ctx.tenant_id, Some("published"), None, None)
             .await?
             .into_iter()
-            .filter(|template| {
-                template.document_type.eq_ignore_ascii_case("report")
-                    && template.deleted_at.is_none()
-            })
+            .filter(|template| template.deleted_at.is_none())
             .collect();
 
         Ok((definition, dataset, templates))
@@ -810,6 +807,28 @@ impl ReportService {
         template.updated_at = Utc::now();
 
         self.template_repo.save(&template).await?;
+        if self
+            .template_repo
+            .find_version(template.id, template.version)
+            .await?
+            .is_none()
+        {
+            let version_snapshot = ReportTemplateVersion {
+                id: Uuid::new_v4(),
+                template_id: template.id,
+                version: template.version,
+                document_json: template.document_json.clone(),
+                page_size: Some(template.page_size.clone()),
+                page_width_mm: template.page_width_mm,
+                page_height_mm: template.page_height_mm,
+                orientation: Some(template.orientation.clone()),
+                margins_json: Some(template.margins_json.clone()),
+                change_summary: Some("Published".to_string()),
+                created_by: ctx.actor.id().unwrap_or(template.created_by),
+                created_at: Utc::now(),
+            };
+            self.template_repo.save_version(&version_snapshot).await?;
+        }
         Ok(template)
     }
 

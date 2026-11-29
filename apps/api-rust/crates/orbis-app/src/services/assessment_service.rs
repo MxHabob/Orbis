@@ -16,7 +16,7 @@ use orbis_domain::entities::academic_period::{AcademicPeriod, AcademicPeriodStat
 use orbis_domain::entities::academic_policy::{
     AcademicPolicy, AcademicStatus, ComponentScore, PeriodAssessmentResult, PeriodComponentScores,
     ResultLifecycleState, ResultSnapshot, StudentAnnualReportCard, StudentCertificateReportCard,
-    StudentTermReportCard, SubjectTermResult,
+    StudentPeriodReportCard, StudentTermReportCard, SubjectPeriodScoreRow, SubjectTermResult,
 };
 use orbis_domain::entities::assessment_scheme::{
     AssessmentComponent, AssessmentLevel, AssessmentScheme, InstitutionScope,
@@ -325,6 +325,7 @@ pub struct BatchGradeItem {
     pub is_excused: bool,
     pub is_exempt: bool,
     pub is_absent: bool,
+    pub is_deprived: bool,
     pub notes: Option<String>,
 }
 
@@ -635,14 +636,21 @@ impl AssessmentService {
         self
     }
 
-    /// Helper to resolve the authoritative AcademicPolicy for an organization
+    /// Helper to resolve the authoritative AcademicPolicy from the organization's Entity Profile.
     async fn resolve_policy(&self, org_id: Uuid, policy: Option<AcademicPolicy>) -> AcademicPolicy {
         if let Some(p) = policy {
             p
         } else if let Some(sr) = &self.settings_repo {
             sr.get_settings(org_id)
                 .await
-                .map(|s| s.academic.to_academic_policy(org_id))
+                .map(|s| {
+                    let inst_type = s
+                        .entity_profile
+                        .as_ref()
+                        .map(|ep| ep.institution_type.as_str())
+                        .unwrap_or("school");
+                    s.resolved_academic_policy(org_id, inst_type)
+                })
                 .unwrap_or_default()
         } else {
             AcademicPolicy::default()
@@ -848,6 +856,7 @@ impl AssessmentService {
             is_excused: false,
             is_exempt: false,
             is_absent: false,
+            is_deprived: false,
             change_reason: None,
             recorded_by: ctx.user_id(),
             updated_by: None,
@@ -1141,6 +1150,7 @@ impl AssessmentService {
                 is_excused: item.is_excused,
                 is_exempt: item.is_exempt,
                 is_absent: item.is_absent,
+                is_deprived: item.is_deprived,
                 change_reason: None,
                 recorded_by: existing
                     .as_ref()
@@ -2486,29 +2496,17 @@ impl AssessmentService {
         let overall_percentage =
             apply_rounding(raw_pct, policy.rounding_mode, policy.decimal_places);
 
-        let failed_count = subject_results
+        let status_inputs: Vec<(Uuid, &str, AcademicStatus)> = subject_results
             .iter()
-            .filter(|s| s.status == AcademicStatus::Failed)
-            .count();
-        let any_incomplete = subject_results
-            .iter()
-            .any(|s| s.status == AcademicStatus::Incomplete);
-
-        let status = if any_incomplete {
-            AcademicStatus::Incomplete
-        } else if failed_count == 0 {
-            if overall_percentage >= policy.honors_threshold_percentage {
-                AcademicStatus::PassedWithHonors
-            } else if overall_percentage >= policy.passing_threshold_percentage {
-                AcademicStatus::Passed
-            } else {
-                AcademicStatus::Failed
-            }
-        } else if failed_count <= policy.max_failed_subjects_for_conditional_pass {
-            AcademicStatus::ConditionalPass
-        } else {
-            AcademicStatus::Failed
-        };
+            .map(|s| (s.subject_id, s.subject_code.as_str(), s.status))
+            .collect();
+        let (status, failed_subjects_count, is_resit_eligible) =
+            AcademicCalculationEngine::evaluate_overall_student_status(
+                &status_inputs,
+                overall_percentage,
+                &policy,
+            );
+        let eval = policy.evaluate_percentage(overall_percentage);
 
         Ok(StudentTermReportCard {
             student_id,
@@ -2522,19 +2520,22 @@ impl AssessmentService {
             total_score,
             max_possible_score,
             overall_percentage,
-            overall_letter_grade: {
-                let eval = policy.evaluate_percentage(overall_percentage);
-                Some(eval.letter_grade)
+            overall_letter_grade: Some(eval.letter_grade),
+            overall_letter_grade_ar: Some(eval.letter_grade_ar),
+            gpa: if policy.gpa_enabled {
+                Some(eval.grade_points)
+            } else {
+                None
             },
-            overall_letter_grade_ar: {
-                let eval = policy.evaluate_percentage(overall_percentage);
-                Some(eval.letter_grade_ar)
-            },
-            gpa: None,
             rank_in_class: None,
             rank_in_grade: None,
+            percentile_in_class: None,
+            percentile_in_grade: None,
             total_students_in_class: 0,
             total_students_in_grade: 0,
+            failed_subjects_count,
+            is_resit_eligible,
+            policy_version: policy.policy_version,
             status,
             calculated_at: Utc::now(),
         })
@@ -2693,29 +2694,17 @@ impl AssessmentService {
         let overall_percentage =
             apply_rounding(raw_pct, policy.rounding_mode, policy.decimal_places);
 
-        let failed_count = annual_subjects
+        let status_inputs: Vec<(Uuid, &str, AcademicStatus)> = annual_subjects
             .iter()
-            .filter(|s| s.status == AcademicStatus::Failed)
-            .count();
-        let any_incomplete = annual_subjects
-            .iter()
-            .any(|s| s.status == AcademicStatus::Incomplete);
-
-        let status = if any_incomplete {
-            AcademicStatus::Incomplete
-        } else if failed_count == 0 {
-            if overall_percentage >= policy.honors_threshold_percentage {
-                AcademicStatus::PassedWithHonors
-            } else if overall_percentage >= policy.passing_threshold_percentage {
-                AcademicStatus::Passed
-            } else {
-                AcademicStatus::Failed
-            }
-        } else if failed_count <= policy.max_failed_subjects_for_conditional_pass {
-            AcademicStatus::ConditionalPass
-        } else {
-            AcademicStatus::Failed
-        };
+            .map(|s| (s.subject_id, s.subject_code.as_str(), s.status))
+            .collect();
+        let (status, failed_subjects_count, is_resit_eligible) =
+            AcademicCalculationEngine::evaluate_overall_student_status(
+                &status_inputs,
+                overall_percentage,
+                &policy,
+            );
+        let eval = policy.evaluate_percentage(overall_percentage);
 
         Ok(StudentAnnualReportCard {
             student_id,
@@ -2729,19 +2718,22 @@ impl AssessmentService {
             total_score,
             max_possible_score,
             overall_percentage,
-            overall_letter_grade: {
-                let eval = policy.evaluate_percentage(overall_percentage);
-                Some(eval.letter_grade)
+            overall_letter_grade: Some(eval.letter_grade),
+            overall_letter_grade_ar: Some(eval.letter_grade_ar),
+            cumulative_gpa: if policy.gpa_enabled {
+                Some(eval.grade_points)
+            } else {
+                None
             },
-            overall_letter_grade_ar: {
-                let eval = policy.evaluate_percentage(overall_percentage);
-                Some(eval.letter_grade_ar)
-            },
-            cumulative_gpa: None,
             rank_in_class: None,
             rank_in_grade: None,
+            percentile_in_class: None,
+            percentile_in_grade: None,
             total_students_in_class: 0,
             total_students_in_grade: 0,
+            failed_subjects_count,
+            is_resit_eligible,
+            policy_version: policy.policy_version,
             status,
             calculated_at: Utc::now(),
         })
@@ -3031,8 +3023,12 @@ impl AssessmentService {
                 subject_results.push(res);
             }
 
-            let total_score: Decimal = subject_results.iter().map(|s| s.term_total).sum();
-            let max_possible_score = Decimal::from(subject_results.len()) * policy.term_max_score;
+            let counted_subjects: Vec<&SubjectTermResult> = subject_results
+                .iter()
+                .filter(|s| s.counts_in_total)
+                .collect();
+            let total_score: Decimal = counted_subjects.iter().map(|s| s.term_total).sum();
+            let max_possible_score: Decimal = counted_subjects.iter().map(|s| s.term_max).sum();
             let raw_pct = if max_possible_score > Decimal::ZERO {
                 (total_score / max_possible_score) * Decimal::from(100)
             } else {
@@ -3041,27 +3037,39 @@ impl AssessmentService {
             let overall_percentage =
                 apply_rounding(raw_pct, policy.rounding_mode, policy.decimal_places);
             let overall_eval = policy.evaluate_percentage(overall_percentage);
-            let gpa = Some(overall_eval.grade_points);
-            let failed_count = subject_results
-                .iter()
-                .filter(|s| s.status == AcademicStatus::Failed)
-                .count();
-            let any_incomplete = subject_results
-                .iter()
-                .any(|s| s.status == AcademicStatus::Incomplete);
-            let overall_status = if any_incomplete && subject_results.is_empty() {
-                AcademicStatus::Incomplete
-            } else if failed_count == 0 {
-                if overall_percentage >= policy.honors_threshold_percentage {
-                    AcademicStatus::PassedWithHonors
+            let gpa = if policy.gpa_enabled {
+                let gpa_subjects: Vec<&SubjectTermResult> =
+                    subject_results.iter().filter(|s| s.counts_in_gpa).collect();
+                let total_credits: Decimal = gpa_subjects.iter().map(|s| s.credit_hours).sum();
+                if total_credits > Decimal::ZERO {
+                    let weighted_pts: Decimal = gpa_subjects
+                        .iter()
+                        .map(|s| {
+                            policy.evaluate_percentage(s.percentage).grade_points * s.credit_hours
+                        })
+                        .sum();
+                    Some(apply_rounding(
+                        weighted_pts / total_credits,
+                        policy.rounding_mode,
+                        policy.decimal_places,
+                    ))
                 } else {
-                    AcademicStatus::Passed
+                    Some(overall_eval.grade_points)
                 }
-            } else if failed_count <= policy.max_failed_subjects_for_conditional_pass {
-                AcademicStatus::ConditionalPass
             } else {
-                AcademicStatus::Failed
+                None
             };
+
+            let status_inputs: Vec<(Uuid, &str, AcademicStatus)> = subject_results
+                .iter()
+                .map(|s| (s.subject_id, s.subject_code.as_str(), s.status))
+                .collect();
+            let (overall_status, failed_subjects_count, is_resit_eligible) =
+                AcademicCalculationEngine::evaluate_overall_student_status(
+                    &status_inputs,
+                    overall_percentage,
+                    &policy,
+                );
 
             cards.push(StudentTermReportCard {
                 student_id: en.student_id,
@@ -3080,22 +3088,38 @@ impl AssessmentService {
                 gpa,
                 rank_in_class: None,
                 rank_in_grade: None,
+                percentile_in_class: None,
+                percentile_in_grade: None,
                 total_students_in_class: 0,
                 total_students_in_grade: 0,
+                failed_subjects_count,
+                is_resit_eligible,
+                policy_version: policy.policy_version,
                 status: overall_status,
                 calculated_at: chrono::Utc::now(),
             });
         }
 
         let total_students = cards.len();
-        if policy.ranking_enabled && !cards.is_empty() {
+        if !cards.is_empty() {
             let scores: Vec<(Uuid, Decimal)> = cards
                 .iter()
                 .map(|c| (c.student_id, c.overall_percentage))
                 .collect();
-            let rankings =
-                AcademicCalculationEngine::compute_rankings_legacy(&scores, policy.tie_policy)?;
-            let rank_map: std::collections::HashMap<Uuid, u32> = rankings.into_iter().collect();
+            let rank_map: HashMap<Uuid, u32> = if policy.ranking_enabled {
+                AcademicCalculationEngine::compute_rankings_legacy(&scores, policy.tie_policy)?
+                    .into_iter()
+                    .collect()
+            } else {
+                HashMap::new()
+            };
+            let percentile_map: HashMap<Uuid, Decimal> = if policy.percentile_ranking_enabled {
+                AcademicCalculationEngine::compute_percentile_ranks(&scores, &policy)
+                    .into_iter()
+                    .collect()
+            } else {
+                HashMap::new()
+            };
 
             for c in &mut cards {
                 if let Some(r) = rank_map.get(&c.student_id) {
@@ -3106,6 +3130,9 @@ impl AssessmentService {
                     } else {
                         c.rank_in_class = Some(*r);
                     }
+                }
+                if let Some(pct) = percentile_map.get(&c.student_id) {
+                    c.percentile_in_class = Some(*pct);
                 }
                 c.total_students_in_class = total_students;
             }
@@ -3130,7 +3157,7 @@ impl AssessmentService {
                 .await?;
             let locked_by_learner: HashMap<Uuid, StudentTermReportCard> = locked
                 .into_iter()
-                .filter(|s| s.is_approved())
+                .filter(|s| s.is_finalized())
                 .filter_map(|s| {
                     serde_json::from_value::<StudentTermReportCard>(s.payload)
                         .ok()
@@ -3147,7 +3174,8 @@ impl AssessmentService {
         Ok(cards)
     }
 
-    /// Calculate class annual results with rankings
+    /// Calculate class annual results with rankings in batch (eliminates N+1 student queries
+    /// and supports arbitrary N-term structures from Entity Profile).
     pub async fn calculate_class_annual_report_cards(
         &self,
         ctx: &RequestContext,
@@ -3162,15 +3190,57 @@ impl AssessmentService {
 
         let policy = self.resolve_policy(org_id, policy).await;
 
-        let year_period_ids: std::collections::HashSet<Uuid> = if let Some(pr) = &self.period_repo {
-            pr.find_by_year(calendar_id)
-                .await?
-                .into_iter()
-                .map(|p| p.id)
-                .collect()
+        let all_year_periods = if let Some(pr) = &self.period_repo {
+            pr.find_by_year(calendar_id).await?
         } else {
-            std::collections::HashSet::new()
+            vec![]
         };
+        let year_period_ids: std::collections::HashSet<Uuid> =
+            all_year_periods.iter().map(|p| p.id).collect();
+
+        // Collect all top-level terms in this academic year (supports 1, 2, 3, 4, or N terms)
+        let mut term_periods: Vec<AcademicPeriod> = all_year_periods
+            .into_iter()
+            .filter(|p| p.is_term())
+            .collect();
+        term_periods.sort_by_key(|p| p.sort_order.unwrap_or(i32::MAX));
+
+        let year_name = if let Some(yr) = &self.year_repo {
+            yr.find_by_id(calendar_id)
+                .await?
+                .map(|y| y.name)
+                .unwrap_or_else(|| "Academic Year".to_string())
+        } else {
+            "Academic Year".to_string()
+        };
+
+        let class_name = if let Some(cr) = &self.section_repo {
+            cr.find_by_id(section_id)
+                .await?
+                .map(|c| c.name)
+                .unwrap_or_else(|| "Class".to_string())
+        } else {
+            "Class".to_string()
+        };
+
+        // Pre-compute each term's class report cards ONCE per term (O(terms) instead of O(students * terms))
+        let mut term_cards_by_term: Vec<(AcademicPeriod, HashMap<Uuid, StudentTermReportCard>)> =
+            Vec::with_capacity(term_periods.len());
+        for term in term_periods {
+            let term_cards = self
+                .calculate_class_term_report_cards(
+                    ctx,
+                    org_id,
+                    section_id,
+                    term.id,
+                    Some(policy.clone()),
+                )
+                .await?;
+            let by_student: HashMap<Uuid, StudentTermReportCard> =
+                term_cards.into_iter().map(|c| (c.student_id, c)).collect();
+            term_cards_by_term.push((term, by_student));
+        }
+
         let enrollments = if let Some(er) = &self.enrollment_repo {
             let mut seen_students = std::collections::HashSet::new();
             er.find_by_section(section_id)
@@ -3192,37 +3262,189 @@ impl AssessmentService {
 
         let mut student_details: HashMap<Uuid, StudentDetail> = HashMap::new();
         let mut cards = Vec::with_capacity(enrollments.len());
+        let term_count = term_cards_by_term.len().max(1);
+        let default_equal_weight = policy.annual_max_score / Decimal::from(term_count);
+
         for en in &enrollments {
-            if let Some(sr) = &self.student_repo {
+            let (student_name, student_number) = if let Some(sr) = &self.student_repo {
                 match sr.find_detail_by_id(en.student_id).await? {
                     Some(detail) if !detail.student.is_deleted => {
+                        let res = (
+                            detail.person.full_name(),
+                            Some(detail.student.student_number.clone()),
+                        );
                         student_details.insert(en.student_id, detail);
+                        res
                     }
                     _ => continue,
                 }
+            } else {
+                ("Student".to_string(), Some(en.student_number.clone()))
+            };
+
+            // Collect ordered unique subjects appearing across any term for this student
+            let mut subject_order: Vec<Uuid> = Vec::new();
+            let mut subject_meta: HashMap<Uuid, (String, String, Option<String>, Decimal)> =
+                HashMap::new();
+            for (_, by_student) in &term_cards_by_term {
+                if let Some(tcard) = by_student.get(&en.student_id) {
+                    for s in &tcard.subjects {
+                        if !subject_meta.contains_key(&s.subject_id) {
+                            subject_order.push(s.subject_id);
+                            subject_meta.insert(
+                                s.subject_id,
+                                (
+                                    s.subject_code.clone(),
+                                    s.subject_name.clone(),
+                                    s.subject_name_ar.clone(),
+                                    s.credit_hours,
+                                ),
+                            );
+                        }
+                    }
+                }
             }
-            let card = self
-                .calculate_student_annual_report_card(
-                    ctx,
-                    org_id,
-                    en.student_id,
-                    calendar_id,
-                    Some(section_id),
-                    Some(policy.clone()),
-                )
-                .await?;
-            cards.push(card);
+
+            let mut annual_subjects = Vec::with_capacity(subject_order.len());
+            for subj_id in subject_order {
+                let (subj_code, subj_name, subj_name_ar, credit_hours) =
+                    subject_meta.remove(&subj_id).unwrap();
+
+                let mut term_inputs = Vec::with_capacity(term_cards_by_term.len());
+                for (idx, (term_period, by_student)) in term_cards_by_term.iter().enumerate() {
+                    let weight_cfg = policy.term_weights.get(idx).cloned().unwrap_or_else(|| {
+                        orbis_domain::entities::entity_profile::TermWeightConfig {
+                            code: term_period
+                                .code
+                                .clone()
+                                .unwrap_or_else(|| format!("T{}", idx + 1)),
+                            name: term_period.name.clone(),
+                            name_ar: term_period
+                                .name_ar
+                                .clone()
+                                .unwrap_or_else(|| term_period.name.clone()),
+                            weight: default_equal_weight,
+                            is_optional: false,
+                        }
+                    });
+                    let subj_term_res = by_student
+                        .get(&en.student_id)
+                        .and_then(|tc| tc.subjects.iter().find(|s| s.subject_id == subj_id))
+                        .cloned();
+                    term_inputs.push((Some(term_period.id), weight_cfg, subj_term_res));
+                }
+
+                let annual_subj =
+                    AcademicCalculationEngine::calculate_subject_annual_result_multi_term(
+                        subj_id,
+                        subj_code,
+                        subj_name,
+                        subj_name_ar,
+                        credit_hours,
+                        term_inputs,
+                        &policy,
+                    )?;
+                annual_subjects.push(annual_subj);
+            }
+
+            let counted: Vec<_> = annual_subjects
+                .iter()
+                .filter(|s| s.counts_in_total)
+                .collect();
+            let total_score: Decimal = counted.iter().map(|s| s.annual_total).sum();
+            let max_possible_score: Decimal = counted.iter().map(|s| s.annual_max).sum();
+            let raw_pct = if max_possible_score > Decimal::ZERO {
+                (total_score / max_possible_score) * Decimal::from(100)
+            } else {
+                Decimal::ZERO
+            };
+            let overall_percentage =
+                apply_rounding(raw_pct, policy.rounding_mode, policy.decimal_places);
+            let eval = policy.evaluate_percentage(overall_percentage);
+
+            let cumulative_gpa = if policy.gpa_enabled {
+                let gpa_subjs: Vec<_> =
+                    annual_subjects.iter().filter(|s| s.counts_in_gpa).collect();
+                let total_credits: Decimal = gpa_subjs.iter().map(|s| s.credit_hours).sum();
+                if total_credits > Decimal::ZERO {
+                    let weighted_pts: Decimal = gpa_subjs
+                        .iter()
+                        .map(|s| {
+                            policy.evaluate_percentage(s.percentage).grade_points * s.credit_hours
+                        })
+                        .sum();
+                    Some(apply_rounding(
+                        weighted_pts / total_credits,
+                        policy.rounding_mode,
+                        policy.decimal_places,
+                    ))
+                } else {
+                    Some(eval.grade_points)
+                }
+            } else {
+                None
+            };
+
+            let status_inputs: Vec<(Uuid, &str, AcademicStatus)> = annual_subjects
+                .iter()
+                .map(|s| (s.subject_id, s.subject_code.as_str(), s.status))
+                .collect();
+            let (status, failed_subjects_count, is_resit_eligible) =
+                AcademicCalculationEngine::evaluate_overall_student_status(
+                    &status_inputs,
+                    overall_percentage,
+                    &policy,
+                );
+
+            cards.push(StudentAnnualReportCard {
+                student_id: en.student_id,
+                student_name,
+                student_number,
+                section_id,
+                class_name: class_name.clone(),
+                calendar_id,
+                academic_calendar_name: year_name.clone(),
+                subjects: annual_subjects,
+                total_score,
+                max_possible_score,
+                overall_percentage,
+                overall_letter_grade: Some(eval.letter_grade),
+                overall_letter_grade_ar: Some(eval.letter_grade_ar),
+                cumulative_gpa,
+                rank_in_class: None,
+                rank_in_grade: None,
+                percentile_in_class: None,
+                percentile_in_grade: None,
+                total_students_in_class: 0,
+                total_students_in_grade: 0,
+                failed_subjects_count,
+                is_resit_eligible,
+                policy_version: policy.policy_version,
+                status,
+                calculated_at: Utc::now(),
+            });
         }
 
         let total_students = cards.len();
-        if policy.ranking_enabled && !cards.is_empty() {
+        if !cards.is_empty() {
             let scores: Vec<(Uuid, Decimal)> = cards
                 .iter()
                 .map(|c| (c.student_id, c.overall_percentage))
                 .collect();
-            let rankings =
-                AcademicCalculationEngine::compute_rankings_legacy(&scores, policy.tie_policy)?;
-            let rank_map: std::collections::HashMap<Uuid, u32> = rankings.into_iter().collect();
+            let rank_map: HashMap<Uuid, u32> = if policy.ranking_enabled {
+                AcademicCalculationEngine::compute_rankings_legacy(&scores, policy.tie_policy)?
+                    .into_iter()
+                    .collect()
+            } else {
+                HashMap::new()
+            };
+            let percentile_map: HashMap<Uuid, Decimal> = if policy.percentile_ranking_enabled {
+                AcademicCalculationEngine::compute_percentile_ranks(&scores, &policy)
+                    .into_iter()
+                    .collect()
+            } else {
+                HashMap::new()
+            };
 
             for c in &mut cards {
                 if let Some(r) = rank_map.get(&c.student_id) {
@@ -3233,6 +3455,9 @@ impl AssessmentService {
                     } else {
                         c.rank_in_class = Some(*r);
                     }
+                }
+                if let Some(pct) = percentile_map.get(&c.student_id) {
+                    c.percentile_in_class = Some(*pct);
                 }
                 c.total_students_in_class = total_students;
             }
@@ -3257,7 +3482,7 @@ impl AssessmentService {
                 .await?;
             let locked_by_learner: HashMap<Uuid, StudentAnnualReportCard> = locked
                 .into_iter()
-                .filter(|s| s.is_approved())
+                .filter(|s| s.is_finalized())
                 .filter_map(|s| {
                     serde_json::from_value::<StudentAnnualReportCard>(s.payload)
                         .ok()
@@ -3270,6 +3495,310 @@ impl AssessmentService {
                 }
             }
         }
+
+        Ok(cards)
+    }
+
+    /// Calculate standalone monthly / sub-period report cards (كشف الشهر / شهادة الفترة)
+    /// for an entire section in batch (zero N+1 grade queries).
+    pub async fn calculate_class_period_report_cards(
+        &self,
+        ctx: &RequestContext,
+        org_id: Uuid,
+        section_id: Uuid,
+        period_id: Uuid,
+        policy: Option<AcademicPolicy>,
+    ) -> Result<Vec<StudentPeriodReportCard>, DomainError> {
+        self.permission_checker
+            .check(ctx, Permission::GradeRead)
+            .await?;
+
+        let policy = self.resolve_policy(org_id, policy).await;
+        let valid_period_ids = self.resolve_period_and_ancestors(period_id).await?;
+        let enrollments = if let Some(er) = &self.enrollment_repo {
+            let mut seen = HashSet::new();
+            er.find_by_section(section_id)
+                .await?
+                .into_iter()
+                .filter(|en| {
+                    en.org_id == org_id
+                        && valid_period_ids.contains(&en.period_id)
+                        && matches!(
+                            en.status,
+                            EnrollmentStatus::Active | EnrollmentStatus::PendingApproval
+                        )
+                        && seen.insert(en.student_id)
+                })
+                .collect()
+        } else {
+            vec![]
+        };
+
+        let (period_code, period_name, period_name_ar) = if let Some(pr) = &self.period_repo {
+            let p = pr.find_by_id(period_id).await?.ok_or_else(|| {
+                DomainError::NotFound(format!("Academic period {} not found", period_id))
+            })?;
+            (p.code.unwrap_or_default(), p.name, p.name_ar)
+        } else {
+            (String::new(), "Period".to_string(), None)
+        };
+
+        let class_name = if let Some(cr) = &self.section_repo {
+            cr.find_by_id(section_id)
+                .await?
+                .map(|c| c.name)
+                .unwrap_or_else(|| "Class".to_string())
+        } else {
+            "Class".to_string()
+        };
+
+        let subjects_by_id: HashMap<Uuid, orbis_domain::entities::subject::Subject> = self
+            .subject_repo
+            .find_by_org(org_id)
+            .await?
+            .into_iter()
+            .map(|s| (s.id, s))
+            .collect();
+
+        let mut section_subjects = self
+            .section_subject_repo
+            .find_by_section(section_id)
+            .await?;
+        sort_section_subjects_by_catalog(&mut section_subjects, &subjects_by_id);
+
+        struct CachedPeriodSubject {
+            subject_id: Uuid,
+            subject_code: String,
+            subject_name: String,
+            subject_name_ar: Option<String>,
+            scheme_max: Option<Decimal>,
+            grades_by_student: HashMap<Uuid, Vec<Grade>>,
+        }
+
+        let mut cached_subjects = Vec::with_capacity(section_subjects.len());
+        for cs in &section_subjects {
+            let subj = subjects_by_id.get(&cs.subject_id);
+            let (subject_code, subject_name, subject_name_ar) = match subj {
+                Some(s) => (s.code.clone(), s.name.clone(), s.name_ar.clone()),
+                None => ("SUBJ".into(), "Subject".into(), None),
+            };
+            let scheme_max = if let Some(sid) = cs.scheme_id {
+                self.scheme_repo
+                    .find_by_id(sid)
+                    .await?
+                    .map(|sc| sc.max_score)
+                    .filter(|m| *m > Decimal::ZERO)
+            } else {
+                None
+            };
+            let all_grades = self
+                .grade_repo
+                .find_by_org_and_section_subject(org_id, cs.id)
+                .await?;
+            let mut grades_by_student: HashMap<Uuid, Vec<Grade>> = HashMap::new();
+            for g in all_grades.into_iter().filter(|g| g.period_id == period_id) {
+                grades_by_student.entry(g.student_id).or_default().push(g);
+            }
+            cached_subjects.push(CachedPeriodSubject {
+                subject_id: cs.subject_id,
+                subject_code,
+                subject_name,
+                subject_name_ar,
+                scheme_max,
+                grades_by_student,
+            });
+        }
+
+        let mut student_details: HashMap<Uuid, StudentDetail> = HashMap::new();
+        let mut cards = Vec::with_capacity(enrollments.len());
+
+        for en in &enrollments {
+            let (student_name, student_number) = if let Some(sr) = &self.student_repo {
+                match sr.find_detail_by_id(en.student_id).await? {
+                    Some(detail) if !detail.student.is_deleted => {
+                        let res = (
+                            detail.person.full_name(),
+                            Some(detail.student.student_number.clone()),
+                        );
+                        student_details.insert(en.student_id, detail);
+                        res
+                    }
+                    _ => continue,
+                }
+            } else {
+                ("Student".to_string(), Some(en.student_number.clone()))
+            };
+
+            let mut rows = Vec::with_capacity(cached_subjects.len());
+            for subj in &cached_subjects {
+                let s_grades = subj
+                    .grades_by_student
+                    .get(&en.student_id)
+                    .map(Vec::as_slice)
+                    .unwrap_or(&[]);
+
+                let any_deprived = s_grades.iter().any(|g| g.is_deprived);
+                let components: Vec<ComponentScore> = s_grades
+                    .iter()
+                    .filter(|g| !g.is_exempt)
+                    .map(|g| ComponentScore {
+                        code: g
+                            .component_code
+                            .clone()
+                            .or_else(|| g.component_id.map(|cid| cid.to_string()))
+                            .unwrap_or_else(|| "TOTAL".into()),
+                        name: g.notes.clone().unwrap_or_else(|| "Score".into()),
+                        name_ar: None,
+                        score: if g.is_absent || g.is_deprived {
+                            Decimal::ZERO
+                        } else {
+                            g.score
+                        },
+                        max_score: g.max_score,
+                    })
+                    .collect();
+
+                let computed_max: Decimal = components.iter().map(|c| c.max_score).sum();
+                let mut breakdown = PeriodComponentScores {
+                    components,
+                    total: Decimal::ZERO,
+                    total_max: subj.scheme_max.unwrap_or_else(|| {
+                        if computed_max > Decimal::ZERO {
+                            computed_max
+                        } else {
+                            Decimal::from(100)
+                        }
+                    }),
+                };
+                breakdown.compute_total();
+
+                let raw_pct = if breakdown.total_max > Decimal::ZERO {
+                    (breakdown.total / breakdown.total_max) * Decimal::from(100)
+                } else {
+                    Decimal::ZERO
+                };
+                let pct = apply_rounding(raw_pct, policy.rounding_mode, policy.decimal_places);
+                let pass_threshold =
+                    policy.effective_passing_threshold(subj.subject_id, &subj.subject_code);
+                let counts_in_total =
+                    policy.subject_counts_in_total(subj.subject_id, &subj.subject_code);
+                let status = if any_deprived {
+                    AcademicStatus::Deprived
+                } else if s_grades.is_empty() {
+                    AcademicStatus::Incomplete
+                } else if pct >= policy.honors_threshold_percentage {
+                    AcademicStatus::PassedWithHonors
+                } else if pct >= pass_threshold {
+                    AcademicStatus::Passed
+                } else {
+                    AcademicStatus::Failed
+                };
+
+                rows.push(SubjectPeriodScoreRow {
+                    subject_id: subj.subject_id,
+                    subject_code: subj.subject_code.clone(),
+                    subject_name: subj.subject_name.clone(),
+                    subject_name_ar: subj.subject_name_ar.clone(),
+                    breakdown,
+                    percentage: pct,
+                    letter_grade: Some(AcademicCalculationEngine::resolve_letter_grade(
+                        pct, &policy,
+                    )),
+                    status,
+                    counts_in_total,
+                });
+            }
+
+            let counted: Vec<&SubjectPeriodScoreRow> =
+                rows.iter().filter(|r| r.counts_in_total).collect();
+            let total_score: Decimal = counted.iter().map(|r| r.breakdown.total).sum();
+            let max_possible_score: Decimal = counted.iter().map(|r| r.breakdown.total_max).sum();
+            let raw_overall_pct = if max_possible_score > Decimal::ZERO {
+                (total_score / max_possible_score) * Decimal::from(100)
+            } else {
+                Decimal::ZERO
+            };
+            let overall_percentage =
+                apply_rounding(raw_overall_pct, policy.rounding_mode, policy.decimal_places);
+            let eval = policy.evaluate_percentage(overall_percentage);
+            let status_inputs: Vec<(Uuid, &str, AcademicStatus)> = rows
+                .iter()
+                .map(|r| (r.subject_id, r.subject_code.as_str(), r.status))
+                .collect();
+            let (overall_status, _, _) = AcademicCalculationEngine::evaluate_overall_student_status(
+                &status_inputs,
+                overall_percentage,
+                &policy,
+            );
+
+            cards.push(StudentPeriodReportCard {
+                student_id: en.student_id,
+                student_name,
+                student_number,
+                section_id,
+                class_name: class_name.clone(),
+                period_id,
+                period_code: period_code.clone(),
+                period_name: period_name.clone(),
+                period_name_ar: period_name_ar.clone(),
+                subjects: rows,
+                total_score,
+                max_possible_score,
+                overall_percentage,
+                overall_letter_grade: Some(eval.letter_grade),
+                overall_letter_grade_ar: Some(eval.letter_grade_ar),
+                rank_in_class: None,
+                percentile_in_class: None,
+                total_students_in_class: 0,
+                status: overall_status,
+                policy_version: policy.policy_version,
+                calculated_at: Utc::now(),
+            });
+        }
+
+        let total_students = cards.len();
+        if !cards.is_empty() {
+            let scores: Vec<(Uuid, Decimal)> = cards
+                .iter()
+                .map(|c| (c.student_id, c.overall_percentage))
+                .collect();
+            let rank_map: HashMap<Uuid, u32> = if policy.ranking_enabled {
+                AcademicCalculationEngine::compute_rankings_legacy(&scores, policy.tie_policy)?
+                    .into_iter()
+                    .collect()
+            } else {
+                HashMap::new()
+            };
+            let pct_map: HashMap<Uuid, Decimal> = if policy.percentile_ranking_enabled {
+                AcademicCalculationEngine::compute_percentile_ranks(&scores, &policy)
+                    .into_iter()
+                    .collect()
+            } else {
+                HashMap::new()
+            };
+            for c in &mut cards {
+                if let Some(r) = rank_map.get(&c.student_id) {
+                    if policy.max_displayed_rank.is_none_or(|max_r| *r <= max_r) {
+                        c.rank_in_class = Some(*r);
+                    }
+                }
+                c.percentile_in_class = pct_map.get(&c.student_id).copied();
+                c.total_students_in_class = total_students;
+            }
+        }
+
+        let student_sort = self.resolve_student_sort(org_id).await;
+        cards.sort_by(|a, b| {
+            compare_student_details(
+                a.student_id,
+                a.student_number.as_deref(),
+                student_details.get(&a.student_id),
+                b.student_id,
+                b.student_number.as_deref(),
+                student_details.get(&b.student_id),
+                &student_sort,
+            )
+        });
 
         Ok(cards)
     }

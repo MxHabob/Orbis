@@ -810,7 +810,7 @@ async function handleCopyPeriod() {
   {/if}
 
   <!-- Main Workspace Card -->
-  <Card class="flex flex-col overflow-hidden {embedded ? '' : 'min-h-0 flex-1'}">
+  <Card class="flex shrink-0 flex-col overflow-hidden">
     <CardHeader class="flex flex-row items-center justify-between gap-3 border-b border-border/60 px-4 py-3 shrink-0">
       <div class="flex min-w-0 items-center gap-2.5">
         <div class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
@@ -845,7 +845,7 @@ async function handleCopyPeriod() {
       </CardAction>
     </CardHeader>
 
-    <CardContent class="flex flex-col gap-4 p-4 {embedded ? '' : 'min-h-0 flex-1 overflow-y-auto overscroll-contain [scrollbar-gutter:stable]'}">
+    <CardContent class="flex flex-col gap-4 p-4">
       <!-- Filters Toolbar -->
       <div class="space-y-2.5">
         <div class="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-6">

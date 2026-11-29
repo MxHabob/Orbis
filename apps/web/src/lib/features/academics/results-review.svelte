@@ -322,7 +322,11 @@ const columns = $derived.by<OrbisColumnDef[]>(() => {
     },
   ];
 
-  if (orgContext.isUniversity) {
+  const showGpaColumn =
+    Boolean(academicContext.entityProfile?.grading.gpa_enabled) ||
+    termResults.some((c) => c.gpa != null) ||
+    annualResults.some((c) => c.cumulative_gpa != null);
+  if (showGpaColumn) {
     cols.push({
       id: "gpa",
       prop: "gpa",
@@ -475,24 +479,95 @@ const targetStudentContexts = $derived.by<Record<string, unknown>[]>(() => {
           totalScore: Number(subj.term_total ?? 0),
           maxScore: Number(subj.term_max ?? 0),
           percentage: Number(subj.percentage ?? 0),
-          gradeLetter: subj.letter_grade ?? "—",
+          gradeLetter: subj.letter_grade ?? "-",
           status: subj.status,
         };
       }
+      const subjExt = subj as unknown as {
+        term_results?: Array<{
+          term_code: string;
+          weighted_contribution: string | number;
+          result?: {
+            monthly_contribution?: string | number;
+            term_final_exam?: string | number | null;
+            term_total?: string | number;
+            monthly_results?: Array<{
+              breakdown?: {
+                components?: Array<{ code: string; score: string | number }>;
+              };
+            }>;
+          } | null;
+        }>;
+      };
+      const dynamicTerms =
+        Array.isArray(subjExt.term_results) && subjExt.term_results.length > 0
+          ? subjExt.term_results
+          : [
+              subj.term_1_result
+                ? {
+                    term_code: "T1",
+                    weighted_contribution: subj.term_1_result.term_total ?? 0,
+                    result: subj.term_1_result,
+                  }
+                : null,
+              subj.term_2_result
+                ? {
+                    term_code: "T2",
+                    weighted_contribution: subj.term_2_result.term_total ?? 0,
+                    result: subj.term_2_result,
+                  }
+                : null,
+            ].filter((t): t is NonNullable<typeof t> => t !== null);
+
+      const termScoresByCode: Record<string, number> = {};
+      const componentScores: Record<string, number> = {};
+      let totalCoursework = 0;
+      let totalExam = 0;
+
+      for (const termEntry of dynamicTerms) {
+        const cw = Number(termEntry.result?.monthly_contribution ?? 0);
+        const ex = Number(termEntry.result?.term_final_exam ?? 0);
+        totalCoursework += cw;
+        totalExam += ex;
+        termScoresByCode[`term_${termEntry.term_code}`] = Number(
+          termEntry.weighted_contribution ?? termEntry.result?.term_total ?? 0,
+        );
+        for (const periodRes of termEntry.result?.monthly_results ?? []) {
+          for (const comp of periodRes.breakdown?.components ?? []) {
+            componentScores[comp.code] =
+              (componentScores[comp.code] ?? 0) + Number(comp.score ?? 0);
+          }
+        }
+      }
+
+      const term1Coursework = Number(
+        subj.term_1_result?.monthly_contribution ?? 0,
+      );
+      const term1Exam = Number(subj.term_1_result?.term_final_exam ?? 0);
+      const term2Coursework = Number(
+        subj.term_2_result?.monthly_contribution ?? 0,
+      );
+      const term2Exam = Number(subj.term_2_result?.term_final_exam ?? 0);
+
       return {
+        ...componentScores,
+        ...termScoresByCode,
         subjectName,
         subjectCode: subj.subject_code,
         creditHours: Number(subj.credit_hours ?? 0),
-        term1Coursework: Number(subj.term_1_result?.monthly_contribution ?? 0),
-        term1Exam: Number(subj.term_1_result?.term_final_exam ?? 0),
+        courseworkScore: totalCoursework,
+        examScore: totalExam,
+        term1Coursework,
+        term1Exam,
         term1Score: Number(subj.term_1_result?.term_total ?? 0),
-        term2Coursework: Number(subj.term_2_result?.monthly_contribution ?? 0),
-        term2Exam: Number(subj.term_2_result?.term_final_exam ?? 0),
+        term2Coursework,
+        term2Exam,
         term2Score: Number(subj.term_2_result?.term_total ?? 0),
+        termResults: dynamicTerms,
         totalScore: Number(subj.annual_total ?? 0),
         maxScore: Number(subj.annual_max ?? 0),
         percentage: Number(subj.percentage ?? 0),
-        gradeLetter: subj.letter_grade ?? "—",
+        gradeLetter: subj.letter_grade ?? "-",
         status: subj.status,
       };
     });
@@ -510,13 +585,15 @@ const targetStudentContexts = $derived.by<Record<string, unknown>[]>(() => {
           class_name: className,
           sectionName: className,
           section_name: className,
-          rankInClass: card.rank_in_class ?? "—",
-          rank_in_class: card.rank_in_class ?? "—",
+          rankInClass: card.rank_in_class ?? "-",
+          rank_in_class: card.rank_in_class ?? "-",
           totalStudentsInClass: card.total_students_in_class,
           total_students_in_class: card.total_students_in_class,
           status: card.status,
         },
         report: {
+          periodId: viewMode === "period" ? selectedPeriodId : undefined,
+          period_id: viewMode === "period" ? selectedPeriodId : undefined,
           periodName,
           period_name: periodName,
           academicCalendarName: calendarName,
@@ -532,7 +609,7 @@ const targetStudentContexts = $derived.by<Record<string, unknown>[]>(() => {
               ? Number(card.gpa)
               : "cumulative_gpa" in card && card.cumulative_gpa != null
                 ? Number(card.cumulative_gpa)
-                : "—",
+                : "-",
           status: card.status,
           subjects,
         },

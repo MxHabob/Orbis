@@ -155,7 +155,7 @@ function handleKeyDown(e: KeyboardEvent) {
 				></button>
 				<div
 					class="z-50 max-w-[calc(100%-0.5rem)]"
-					style="position:absolute; inset-block-start:1.25rem; inset-block-end:1.25rem; inset-inline-end:0.25rem; inline-size:{askOrbisWidth + 0.875}rem;"
+					style="position:absolute; inset-block-start:1.25rem; inset-block-end:1.25rem; inset-inline-end:0.25rem; inline-size:{askOrbisWidth}rem;"
 				>
 					<LicenseFeatureGate
 						feature="ai_grading"

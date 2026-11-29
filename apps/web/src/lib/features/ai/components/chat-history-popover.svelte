@@ -64,7 +64,8 @@ function handleDelete(e: MouseEvent, sessionId: string) {
         {...props}
         variant="ghost"
         size="icon-xs"
-        class="w-6 h-6 flex items-center justify-center rounded-md cursor-pointer text-muted-foreground hover:text-foreground hover:bg-muted"
+        class="size-7 flex items-center justify-center rounded-md cursor-pointer text-muted-foreground hover:text-foreground hover:bg-muted"
+        aria-label={m.ai_ui_chat_history()}
         title={m.ai_ui_chat_history()}
       >
         <ClockRotateRight size={13} />

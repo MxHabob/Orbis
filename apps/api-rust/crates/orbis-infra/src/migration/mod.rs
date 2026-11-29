@@ -21,6 +21,7 @@ mod m20261127_000001_refresh_redesigned_stock_templates;
 mod m20261127_000002_remove_monthly_exam_periods;
 mod m20261128_000001_session_security_policies;
 mod m20261129_000001_result_snapshots;
+mod m20261129_000002_academic_scale_and_audit;
 
 pub struct Migrator;
 
@@ -48,6 +49,7 @@ impl MigratorTrait for Migrator {
             Box::new(m20261127_000002_remove_monthly_exam_periods::Migration),
             Box::new(m20261128_000001_session_security_policies::Migration),
             Box::new(m20261129_000001_result_snapshots::Migration),
+            Box::new(m20261129_000002_academic_scale_and_audit::Migration),
         ]
     }
 }

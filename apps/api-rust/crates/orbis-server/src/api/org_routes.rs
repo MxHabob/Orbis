@@ -17,6 +17,7 @@ use orbis_domain::entities::academic_calculation::{CalculationPlan, OutcomePolic
 use orbis_domain::entities::academic_policy::{
     PolicyGradeBand, RankingScope, RoundingMode, TiePolicy,
 };
+use orbis_domain::entities::entity_profile::EntityProfile;
 use orbis_domain::entities::settings::{
     OrganizationSettings, SecuritySettings, StudentSortCriterion, StudentSortDirection,
     StudentSortField, StudentSortSettings,
@@ -345,6 +346,8 @@ pub async fn get_system_has_org_endpoint(
 #[derive(Serialize, Deserialize, ToSchema, Default)]
 pub struct OrganizationSettingsDto {
     #[serde(default)]
+    pub entity_profile: Option<EntityProfile>,
+    #[serde(default)]
     pub academic: AcademicSettingsDto,
     #[serde(default)]
     pub promotion: orbis_domain::entities::settings::PromotionSettings,
@@ -568,6 +571,7 @@ pub struct DashboardCountsDto {
 impl From<OrganizationSettings> for OrganizationSettingsDto {
     fn from(s: OrganizationSettings) -> Self {
         Self {
+            entity_profile: s.entity_profile,
             academic: AcademicSettingsDto {
                 default_grading_system: s.academic.default_grading_system,
                 default_passing_score: s.academic.default_passing_score,
@@ -700,6 +704,7 @@ impl From<OrganizationSettings> for OrganizationSettingsDto {
 impl From<OrganizationSettingsDto> for OrganizationSettings {
     fn from(s: OrganizationSettingsDto) -> Self {
         Self {
+            entity_profile: s.entity_profile,
             academic: orbis_domain::entities::settings::AcademicSettings {
                 default_grading_system: s.academic.default_grading_system,
                 default_passing_score: s.academic.default_passing_score,
@@ -863,6 +868,86 @@ async fn update_settings(
         .invalidate_security_cache(ctx.tenant_id)
         .await;
     Ok(ApiResponse::ok(settings.into()))
+}
+
+#[utoipa::path(get, path = "/api/v1/entity-profile",
+    responses((status = 200, description = "Resolved Entity Profile (single source of truth)", body = EntityProfile)),
+    security(("bearer" = [])), tag = "Organization")]
+async fn get_entity_profile(
+    ctx: AuthContext,
+    State(state): State<AppState>,
+) -> Result<Json<ApiResponse<EntityProfile>>, ApiError> {
+    let org = state
+        .organization_service
+        .get_organization(ctx.tenant_id)
+        .await?
+        .ok_or_else(|| ApiError::not_found("Organization not found"))?;
+    let institution_type = org
+        .metadata
+        .as_ref()
+        .and_then(|m| m.get("institution_type"))
+        .and_then(|v| v.as_str())
+        .unwrap_or(&org.institution_type);
+    let settings = state
+        .organization_service
+        .get_settings(ctx.tenant_id)
+        .await?;
+    Ok(ApiResponse::ok(
+        settings.resolved_entity_profile(institution_type),
+    ))
+}
+
+#[utoipa::path(put, path = "/api/v1/entity-profile",
+    request_body = EntityProfile,
+    responses((status = 200, description = "Entity Profile updated and synced", body = EntityProfile)),
+    security(("bearer" = [])), tag = "Organization")]
+async fn update_entity_profile(
+    ctx: AuthContext,
+    State(state): State<AppState>,
+    Json(mut payload): Json<EntityProfile>,
+) -> Result<Json<ApiResponse<EntityProfile>>, ApiError> {
+    if payload.grading.term_max_score <= Decimal::ZERO
+        || payload.grading.annual_max_score <= Decimal::ZERO
+    {
+        return Err(ApiError::bad_request(
+            "Term and annual maximum scores must be positive",
+        ));
+    }
+    if payload.policy.passing_threshold_percentage < Decimal::ZERO
+        || payload.policy.passing_threshold_percentage > Decimal::from(100)
+    {
+        return Err(ApiError::bad_request(
+            "Passing threshold percentage must be between 0 and 100",
+        ));
+    }
+
+    let mut settings = state
+        .organization_service
+        .get_settings(ctx.tenant_id)
+        .await?;
+    let current_version = settings
+        .entity_profile
+        .as_ref()
+        .map(|p| p.version)
+        .unwrap_or(0);
+    payload.version = current_version.saturating_add(1).max(1);
+    settings.apply_entity_profile(payload.clone());
+
+    state
+        .organization_service
+        .update_settings(&ctx, ctx.tenant_id, settings)
+        .await?;
+
+    Ok(ApiResponse::ok(payload))
+}
+
+#[utoipa::path(get, path = "/api/v1/entity-profile/presets",
+    responses((status = 200, description = "Built-in Entity Profile presets", body = Vec<EntityProfile>)),
+    security(("bearer" = [])), tag = "Organization")]
+async fn list_entity_profile_presets(
+    _ctx: AuthContext,
+) -> Result<Json<ApiResponse<Vec<EntityProfile>>>, ApiError> {
+    Ok(ApiResponse::ok(EntityProfile::built_in_presets()))
 }
 
 // ── Dashboard ───────────────────────────────────────────────────
@@ -1191,6 +1276,14 @@ pub fn routes() -> Router<AppState> {
         .route(
             "/api/v1/organizations/current/settings",
             get(get_settings).put(update_settings),
+        )
+        .route(
+            "/api/v1/entity-profile",
+            get(get_entity_profile).put(update_entity_profile),
+        )
+        .route(
+            "/api/v1/entity-profile/presets",
+            get(list_entity_profile_presets),
         )
         .route(
             "/api/v1/organizations/current/dashboard",

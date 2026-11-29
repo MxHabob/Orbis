@@ -5,7 +5,6 @@ import { api, extractErrorMessage } from "$lib/api";
 import { academicContext } from "$lib/stores";
 import { l } from "$lib/core/i18n";
 import type { ReportDefinitionDto } from "$lib/api/types";
-import { Button } from "@orbis/ui/button";
 import { Card } from "@orbis/ui/card";
 import { Skeleton } from "@orbis/ui/skeleton";
 import { Tabs, TabsList, TabsTrigger } from "@orbis/ui/tabs";
@@ -15,22 +14,10 @@ import {
   SelectContent,
   SelectItem,
 } from "@orbis/ui/select";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogDescription,
-  DialogFooter,
-} from "@orbis/ui/dialog";
 import { toast } from "@orbis/ui";
-import {
-  ChartBar,
-  DocumentChartBar,
-  DocumentPage,
-  Download,
-} from "@orbis/icons";
+import { ChartBar, DocumentChartBar, DocumentPage } from "@orbis/icons";
 import SearchField from "$lib/shared/components/search-field.svelte";
+import PdfReportViewer from "$lib/shared/components/pdf-report-viewer.svelte";
 import ReportDefinitionCard from "./components/report-definition-card.svelte";
 import ReportParameterSheet from "./components/report-parameter-sheet.svelte";
 import ReportTemplateBindingDialog from "./components/report-template-binding-dialog.svelte";
@@ -92,8 +79,9 @@ let templateBindingDefinition = $state<ReportDefinitionDto | null>(null);
 let isTemplateBindingOpen = $state(false);
 
 let isPreviewOpen = $state(false);
-let previewBlobUrl = $state<string>("");
-let currentIsPdf = $state<boolean>(false);
+let previewBytes = $state<Uint8Array | null>(null);
+let previewMime = $state<string>("application/pdf");
+let previewFilename = $state<string>("report.pdf");
 let activePollTimer: ReturnType<typeof setInterval> | null = null;
 
 function stopPolling() {
@@ -105,9 +93,6 @@ function stopPolling() {
 
 onDestroy(() => {
   stopPolling();
-  if (previewBlobUrl) {
-    URL.revokeObjectURL(previewBlobUrl);
-  }
 });
 
 const filteredDefinitions = $derived(
@@ -208,44 +193,34 @@ async function handleExecuteReport() {
 async function handlePreviewReport(jobId: string) {
   try {
     const bytes = await api.downloadReportFile(jobId);
+    if (!bytes || bytes.length === 0) {
+      toast.error(m.shared_ui_empty_document_received());
+      return;
+    }
     const isPdf =
       bytes.length >= 4 &&
       bytes[0] === 0x25 &&
       bytes[1] === 0x50 &&
       bytes[2] === 0x44 &&
       bytes[3] === 0x46;
-    currentIsPdf = isPdf;
-    const mime = isPdf
+    const ext = isPdf
+      ? "pdf"
+      : selectedFormat === "PDF"
+        ? "html"
+        : selectedFormat.toLowerCase();
+    previewBytes = bytes;
+    previewMime = isPdf
       ? "application/pdf"
       : selectedFormat === "PDF" || selectedFormat === "HTML"
         ? "text/html;charset=utf-8"
         : "application/octet-stream";
-    const blob = new Blob([new Uint8Array(bytes)], { type: mime });
-    if (previewBlobUrl) {
-      URL.revokeObjectURL(previewBlobUrl);
-    }
-    previewBlobUrl = URL.createObjectURL(blob);
+    previewFilename = `${selectedDefinition?.code ?? "report"}_${new Date().toISOString().slice(0, 10)}.${ext}`;
     isPreviewOpen = true;
     isSheetOpen = false;
   } catch (e) {
     console.error("Failed to load report preview:", e);
     toast.error(m.operations_ui_report_preview_error());
   }
-}
-
-function handleDownloadCurrent() {
-  if (!previewBlobUrl || !selectedDefinition) return;
-  const link = document.createElement("a");
-  link.href = previewBlobUrl;
-  const ext = currentIsPdf
-    ? "pdf"
-    : selectedFormat === "PDF"
-      ? "html"
-      : selectedFormat.toLowerCase();
-  link.download = `${selectedDefinition.code}_${new Date().toISOString().slice(0, 10)}.${ext}`;
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
 }
 </script>
 
@@ -390,50 +365,12 @@ function handleDownloadCurrent() {
   onOpenChange={(open) => (isTemplateBindingOpen = open)}
 />
 
-<Dialog bind:open={isPreviewOpen}>
-  <DialogContent class="flex h-[85vh] max-w-4xl flex-col p-6 text-start">
-    <DialogHeader class="flex flex-row items-center justify-between border-b pb-3">
-      <div>
-        <DialogTitle class="text-base font-bold">
-          {m.operations_ui_report_preview_named({
-            name: l(selectedDefinition?.name_ar, selectedDefinition?.name) || "",
-          })}
-        </DialogTitle>
-        <DialogDescription class="text-xs text-muted-foreground">
-          {m.operations_ui_document_ready_print_download()}
-        </DialogDescription>
-      </div>
-
-      <Button
-        variant="outline"
-        size="sm"
-        onclick={handleDownloadCurrent}
-        class="h-8 gap-1.5 text-xs font-semibold"
-      >
-        <Download class="h-3.5 w-3.5" />
-        {m.operations_ui_download_file()}
-      </Button>
-    </DialogHeader>
-
-    <div class="my-2 h-full min-h-0 w-full flex-1 overflow-hidden rounded-md border bg-muted/20">
-      {#if previewBlobUrl}
-        <iframe
-          src={previewBlobUrl}
-          title={m.operations_ui_report_preview()}
-          class="h-full w-full border-0"
-        ></iframe>
-      {/if}
-    </div>
-
-    <DialogFooter class="flex justify-end border-t pt-2">
-      <Button
-        variant="ghost"
-        size="sm"
-        onclick={() => (isPreviewOpen = false)}
-        class="h-8 text-xs font-medium"
-      >
-        {m.common_action_close()}
-      </Button>
-    </DialogFooter>
-  </DialogContent>
-</Dialog>
+<PdfReportViewer
+  bind:open={isPreviewOpen}
+  documentBytes={previewBytes}
+  mimeType={previewMime}
+  filename={previewFilename}
+  reportTitle={m.operations_ui_report_preview_named({
+    name: l(selectedDefinition?.name_ar, selectedDefinition?.name) || "",
+  })}
+/>

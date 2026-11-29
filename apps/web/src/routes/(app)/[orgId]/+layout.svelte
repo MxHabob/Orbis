@@ -17,10 +17,15 @@ import { page } from "$app/state";
 import { onMount } from "svelte";
 import type { Snippet } from "svelte";
 import type { LayoutData } from "./$types";
+import { api } from "$lib/api";
+import { localizeHref } from "$lib/paraglide/runtime";
 import { localeState } from "$lib/core/i18n";
 import { LoadingIndicator, toast } from "@orbis/ui";
 import * as m from "$lib/paraglide/messages";
 import LicenseFeatureGate from "$lib/shell/license-feature-gate.svelte";
+import SessionWarningBanner from "$lib/shell/session-warning-banner.svelte";
+import ReauthModal from "$lib/features/auth/components/reauth-modal.svelte";
+import { sessionManager } from "$lib/stores";
 import {
   isStandaloneWindow,
   STANDALONE_WINDOW_PARAM,
@@ -46,11 +51,19 @@ afterNavigate(({ from, to }) => {
 });
 
 onMount(() => {
+  sessionManager.reauthHostMounted = true;
   const initialize = async () => {
+    const hasOrg = await api.systemHasOrganization().catch(() => true);
+    if (!hasOrg) {
+      await authStore.logout(false, true).catch(() => {});
+      await goto(localizeHref("/bootstrap"), { replaceState: true });
+      return;
+    }
+
     await authStore.restore();
 
     if (!authStore.isAuthenticated) {
-      await goto("/login", { replaceState: true });
+      await goto(localizeHref("/login"), { replaceState: true });
       return;
     }
 
@@ -102,6 +115,10 @@ $effect(() => {
       {/if}
     {/if}
   {/key}
+  {#if authStore.isAuthenticated || sessionManager.reauthRequired || sessionManager.warningVisible}
+    <SessionWarningBanner />
+    <ReauthModal />
+  {/if}
 {:else}
   <div class="flex h-full w-full items-center justify-center bg-background">
     <div class="flex items-center gap-3 text-sm text-muted-foreground">
