@@ -12,9 +12,112 @@ concurrency:
   group: ci-pr-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
+# ─────────────────────────────────────────────────────────────
+# Architecture: 3 parallel jobs → fast feedback in ~3-4 min
+#
+#   ┌─────────────┐  ┌──────────────┐  ┌───────────────────┐
+#   │  js-checks  │  │  rust-checks │  │  rust-integration  │
+#   │  (no Rust)  │  │  (no Postgres)│  │  (Postgres tests) │
+#   └─────────────┘  └──────────────┘  └───────────────────┘
+#
+# Previously: 1 serial job (~7-8 min)
+# Now: 3 parallel jobs (~3-4 min wall time)
+# ─────────────────────────────────────────────────────────────
+
 jobs:
-  validate:
-    name: Lint & Typecheck
+  # ── Job 1: JavaScript / TypeScript (fast, no Rust, no Postgres) ──
+  js-checks:
+    name: JS · Lint, Typecheck & Test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+
+      - name: Cache Bun packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            bun-${{ runner.os }}-
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Audit & consistency checks
+        run: |
+          bun run i18n:audit
+          bunx manypkg check
+
+      - name: Typecheck
+        run: bun run typecheck
+
+      - name: Run JavaScript tests
+        run: bun test
+
+  # ── Job 2: Rust compile checks & unit tests (no Postgres) ────────
+  rust-checks:
+    name: Rust · Format, Check & Unit Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Setup sccache
+        id: sccache
+        uses: mozilla-actions/sccache-action@v0.0.11
+        continue-on-error: true
+
+      - name: Enable sccache
+        if: steps.sccache.outcome == 'success'
+        run: |
+          echo "SCCACHE_GHA_ENABLED=true" >> "$GITHUB_ENV"
+          echo "RUSTC_WRAPPER=sccache" >> "$GITHUB_ENV"
+
+      - name: Install Linux native dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install --yes --no-install-recommends pkg-config libdbus-1-dev
+
+      - name: Cache Rust build outputs
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            apps/api-rust -> target
+          shared-key: orbis-rust
+
+      - name: Check Rust formatting
+        run: |
+          cargo fmt --manifest-path apps/api-rust/Cargo.toml --all -- --check
+          cargo fmt --manifest-path apps/desktop/src-tauri/Cargo.toml -- --check
+
+      - name: Check & build entire Rust workspace (API + CLI)
+        working-directory: apps/api-rust
+        env:
+          CARGO_PROFILE_DEV_DEBUG: "0"
+        run: cargo check --workspace
+
+      - name: Test entire Rust workspace (API + CLI unit tests)
+        working-directory: apps/api-rust
+        env:
+          CARGO_PROFILE_TEST_DEBUG: "0"
+        run: cargo test --workspace
+
+  # ── Job 3: Rust integration tests (needs Postgres) ──────────────
+  rust-integration:
+    name: Rust · PostgreSQL Integration Tests
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -33,44 +136,18 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
-
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
         with:
-          bun-version: 1.4.5
-
-      - name: Cache Bun packages
-        uses: actions/cache@v4
-        with:
-          path: ~/.bun/install/cache
-          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
-          restore-keys: |
-            bun-${{ runner.os }}-
-
-      - name: Install dependencies
-        run: bun install --frozen-lockfile
-
-      - name: Audit web translations
-        run: bun run i18n:audit
-
-      - name: Check package consistency
-        run: bunx manypkg check
-
-      - name: Typecheck
-        run: bun run typecheck
-
-      - name: Run JavaScript tests
-        run: bun test
+          fetch-depth: 1
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
 
-      - name: Setup Rust compiler cache
+      - name: Setup sccache
         id: sccache
         uses: mozilla-actions/sccache-action@v0.0.11
         continue-on-error: true
 
-      - name: Enable Rust compiler cache
+      - name: Enable sccache
         if: steps.sccache.outcome == 'success'
         run: |
           echo "SCCACHE_GHA_ENABLED=true" >> "$GITHUB_ENV"
@@ -78,43 +155,15 @@ jobs:
 
       - name: Install Linux native dependencies
         run: |
-          sudo apt-get update
-          sudo apt-get install --yes pkg-config libdbus-1-dev
+          sudo apt-get update -qq
+          sudo apt-get install --yes --no-install-recommends pkg-config libdbus-1-dev
 
       - name: Cache Rust build outputs
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: |
             apps/api-rust -> target
-            apps/cli -> target
-          shared-key: orbis-rust
-
-      - name: Check Rust formatting
-        run: |
-          cargo fmt --manifest-path apps/api-rust/Cargo.toml --all -- --check
-          cargo fmt --manifest-path apps/cli/Cargo.toml -- --check
-          cargo fmt --manifest-path apps/desktop/src-tauri/Cargo.toml -- --check
-
-      - name: Check API Rust workspace
-        working-directory: apps/api-rust
-        env:
-          CARGO_PROFILE_DEV_DEBUG: "0"
-        run: cargo check --workspace
-
-      - name: Check & Test Orbis CLI
-        working-directory: apps/cli
-        env:
-          CARGO_PROFILE_DEV_DEBUG: "0"
-          CARGO_PROFILE_TEST_DEBUG: "0"
-        run: |
-          cargo check --bin orbis
-          cargo test --bin orbis
-
-      - name: Test API Rust workspace
-        working-directory: apps/api-rust
-        env:
-          CARGO_PROFILE_TEST_DEBUG: "0"
-        run: cargo test --workspace
+          shared-key: orbis-rust-integration
 
       - name: Test PostgreSQL migrations and repository behavior
         working-directory: apps/api-rust

@@ -17,8 +17,7 @@ This repository is a Turborepo monorepo powered by Bun containing the Orbis scho
 - **`apps/mobile` (`@orbis/mobile`)**: React Native application powered by Expo SDK 57, Expo Router, NativeWind 5 (RC), Tailwind CSS 4, and React Native Reanimated 4.
 - **`apps/web` (`@orbis/web`)**: SvelteKit interface shared by the browser and desktop app.
 - **`apps/desktop` (`@orbis/desktop`)**: Native Tauri host for the web build.
-- **`apps/api-rust`**: Backend API server in Rust.
-- **`apps/cli`**: CLI administration utility.
+- **`apps/api-rust`**: Backend API server and CLI administration utility in Rust.
 - **`packages/*`**: Shared domain SDK, icons (`@orbis/icons`), and utilities.
 
 ## Antigravity Customizations

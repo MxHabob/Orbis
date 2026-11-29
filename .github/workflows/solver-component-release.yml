@@ -84,6 +84,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           ref: ${{ github.ref }}
+          fetch-depth: 1
 
       - name: Setup GraalVM Mandrel
         uses: graalvm/setup-graalvm@v1

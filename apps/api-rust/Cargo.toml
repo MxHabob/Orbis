@@ -5,6 +5,7 @@ members = [
     "crates/orbis-app",
     "crates/orbis-infra",
     "crates/orbis-server",
+    "crates/orbis-cli",
     "crates/docforge-engine",
 ]
 
