@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import type { StudentDto } from "./types";
 import {
   mapStudentDtoToDetail,
+  normalizeIpcBinaryFrame,
   UnifiedClient as RemoteClient,
 } from "./unified-client";
 
@@ -62,4 +63,35 @@ it("uses the backend response envelope for startup and session authorization", a
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+describe("normalizeIpcBinaryFrame", () => {
+  it("returns ArrayBuffer directly", () => {
+    const buf = new Uint8Array([0, 0, 0, 2, 123, 125]).buffer;
+    const normalized = normalizeIpcBinaryFrame(buf);
+    assert.equal(normalized, buf);
+    assert.equal(new DataView(normalized).getUint32(0, false), 2);
+  });
+
+  it("normalizes Uint8Array and sliced views into an ArrayBuffer", () => {
+    const backing = new Uint8Array([99, 0, 0, 0, 2, 123, 125, 88]);
+    const slice = backing.subarray(1, 7);
+    const normalized = normalizeIpcBinaryFrame(slice);
+    assert.ok(normalized instanceof ArrayBuffer);
+    assert.deepEqual(Array.from(new Uint8Array(normalized)), [0, 0, 0, 2, 123, 125]);
+    assert.equal(new DataView(normalized).getUint32(0, false), 2);
+  });
+
+  it("normalizes number[] from Tauri postMessage fallback into an ArrayBuffer", () => {
+    const payload = [0, 0, 0, 2, 123, 125];
+    const normalized = normalizeIpcBinaryFrame(payload);
+    assert.ok(normalized instanceof ArrayBuffer);
+    assert.deepEqual(Array.from(new Uint8Array(normalized)), payload);
+    assert.equal(new DataView(normalized).getUint32(0, false), 2);
+  });
+
+  it("throws a clear TypeError for unsupported payloads", () => {
+    assert.throws(() => normalizeIpcBinaryFrame(null), TypeError);
+    assert.throws(() => normalizeIpcBinaryFrame("invalid"), TypeError);
+  });
 });

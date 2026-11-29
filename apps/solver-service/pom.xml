@@ -18,6 +18,7 @@
         <quarkus.package.jar.type>fast-jar</quarkus.package.jar.type>
         <quarkus.native.container-build>false</quarkus.native.container-build>
         <quarkus.native.native-image-xmx>4g</quarkus.native.native-image-xmx>
+        <quarkus.native.debug.enabled>false</quarkus.native.debug.enabled>
         <quarkus.native.additional-build-args>--no-fallback</quarkus.native.additional-build-args>
     </properties>
 

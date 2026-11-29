@@ -5,16 +5,25 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { normalizeUpdaterEndpoint } from "./prepare-tauri-updater-config.mjs";
 
-const expectedPlatforms = ["windows-x86_64", "darwin-aarch64"];
+const expectedPlatforms = ["windows-x86_64", "darwin-aarch64", "linux-x86_64"];
 const retainedReleaseCount = 3;
 const artifactPatterns = {
   "windows-x86_64": /-setup\.exe$/,
   "darwin-aarch64": /\.app\.tar\.gz$/,
+  "linux-x86_64": /\.AppImage$/,
 };
 
+const semverTagPattern = /^(?:[a-z0-9-]+-)?v(\d+)\.(\d+)\.(\d+)$/;
+
+function parseSemverTag(tag) {
+  const match = semverTagPattern.exec(tag ?? "");
+  if (!match) return null;
+  return [Number(match[1]), Number(match[2]), Number(match[3])];
+}
+
 function compareReleaseTags(left, right) {
-  const leftParts = left.slice(1).split(".").map(Number);
-  const rightParts = right.slice(1).split(".").map(Number);
+  const leftParts = parseSemverTag(left) ?? [0, 0, 0];
+  const rightParts = parseSemverTag(right) ?? [0, 0, 0];
   for (let index = 0; index < leftParts.length; index += 1) {
     if (leftParts[index] !== rightParts[index]) {
       return leftParts[index] - rightParts[index];
@@ -32,7 +41,7 @@ export function planR2ReleasePrune({ keys, productPath, latestTag }) {
   ) {
     throw new Error("R2 product path is invalid; refusing to prune.");
   }
-  if (!/^v\d+\.\d+\.\d+$/.test(latestTag ?? "")) {
+  if (!parseSemverTag(latestTag)) {
     throw new Error(`Invalid latest release tag: ${latestTag ?? "(missing)"}.`);
   }
   const releasePrefix = `${normalizedProductPath.slice(1)}/releases/`;
@@ -40,7 +49,7 @@ export function planR2ReleasePrune({ keys, productPath, latestTag }) {
   for (const key of keys) {
     if (typeof key !== "string" || !key.startsWith(releasePrefix)) continue;
     const [tag] = key.slice(releasePrefix.length).split("/");
-    if (/^v\d+\.\d+\.\d+$/.test(tag)) versions.add(tag);
+    if (parseSemverTag(tag)) versions.add(tag);
   }
 
   if (!versions.has(latestTag)) {
@@ -97,7 +106,7 @@ export function createR2UploadPlan({
       .join(",") !== expectedPlatforms.slice().sort().join(",")
   ) {
     throw new Error(
-      "Updater manifest does not contain exactly the Windows and macOS builds.",
+      `Updater manifest does not contain all expected platforms (${expectedPlatforms.join(", ")}).`,
     );
   }
 
@@ -265,7 +274,7 @@ function runComponents(componentSpecs) {
   if (!/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(bucket ?? "")) {
     throw new Error("CLOUDFLARE_R2_BUCKET must be a valid R2 bucket name.");
   }
-  if (!/^v\d+\.\d+\.\d+$/.test(tag ?? "")) {
+  if (!parseSemverTag(tag)) {
     throw new Error(`Invalid RELEASE_TAG: ${tag ?? "(missing)"}.`);
   }
 
@@ -315,7 +324,9 @@ function runComponents(componentSpecs) {
           ? "windows-x86_64"
           : filename.includes("linux")
             ? "linux-x86_64"
-            : filename;
+            : filename.includes("apple-darwin") || filename.includes("macos")
+              ? "darwin-aarch64"
+              : filename;
         platforms[platformKey] = {
           filename,
           url: new URL(`/${key}`, endpoint.origin).toString(),
@@ -323,9 +334,10 @@ function runComponents(componentSpecs) {
       }
 
       const manifestPath = path.join(tempDir, `${componentName}-latest.json`);
+      const parsedVersion = parseSemverTag(tag);
       fs.writeFileSync(
         manifestPath,
-        `${JSON.stringify({ version: tag.slice(1), tag, pub_date: new Date().toISOString(), platforms }, null, 2)}\n`,
+        `${JSON.stringify({ version: parsedVersion ? parsedVersion.join(".") : tag.slice(1), tag, pub_date: new Date().toISOString(), platforms }, null, 2)}\n`,
         "utf8",
       );
       plan.push({

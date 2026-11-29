@@ -359,6 +359,38 @@ function unwrapHttpResponse<T>(body: unknown): T {
 
 const textDecoder = new TextDecoder();
 
+/**
+ * Normalizes a binary IPC frame returned by Tauri into an `ArrayBuffer`.
+ *
+ * When Tauri's custom `ipc:`/`http://ipc.localhost` protocol succeeds,
+ * `tauri::ipc::Response` arrives as an `ArrayBuffer`. If Tauri falls back to
+ * `window.ipc.postMessage` (e.g., due to WebView/CSP restrictions or on
+ * platforms using `responder_eval`), the raw `Vec<u8>` arrives as `number[]`
+ * or an `ArrayBufferView` (`Uint8Array`).
+ */
+export function normalizeIpcBinaryFrame(raw: unknown): ArrayBuffer {
+  if (raw instanceof ArrayBuffer) {
+    return raw;
+  }
+  if (ArrayBuffer.isView(raw)) {
+    if (
+      raw.buffer instanceof ArrayBuffer &&
+      raw.byteOffset === 0 &&
+      raw.byteLength === raw.buffer.byteLength
+    ) {
+      return raw.buffer;
+    }
+    return new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength).slice()
+      .buffer;
+  }
+  if (Array.isArray(raw)) {
+    return Uint8Array.from(raw).buffer;
+  }
+  throw new TypeError(
+    `Expected ArrayBuffer, ArrayBufferView, or byte array from ipc_api_request, got ${raw === null ? "null" : typeof raw}`,
+  );
+}
+
 const tauriIpcFetch = (async (
   input: RequestInfo | URL,
   init?: RequestInit,
@@ -377,14 +409,25 @@ const tauriIpcFetch = (async (
       body = Array.from(new Uint8Array(buffer));
     }
   }
-  const frame = await invokeDesktopCommand<ArrayBuffer>("ipc_api_request", {
+  const rawFrame = await invokeDesktopCommand<unknown>("ipc_api_request", {
     method: req.method,
     path,
     headers,
     body,
   });
+  const frame = normalizeIpcBinaryFrame(rawFrame);
+  if (frame.byteLength < 4) {
+    throw new Error(
+      `Invalid IPC response frame: expected at least 4 header bytes, got ${frame.byteLength}`,
+    );
+  }
   const view = new DataView(frame);
   const metaLen = view.getUint32(0, false);
+  if (4 + metaLen > frame.byteLength) {
+    throw new Error(
+      `Invalid IPC response frame: metadata length ${metaLen} exceeds frame size ${frame.byteLength}`,
+    );
+  }
   const metaJson = textDecoder.decode(new Uint8Array(frame, 4, metaLen));
   const meta = JSON.parse(metaJson) as {
     status: number;
@@ -3745,6 +3788,9 @@ export class UnifiedClient implements OrbisApiClient {
   }
 
   async databaseOptimize(): Promise<OptimizeResultDto> {
+    if (isDesktopApp && this.mode === "ipc") {
+      return this.invokeDesktop<OptimizeResultDto>("database_optimize");
+    }
     return {
       success: true,
       message: "Remote database maintenance handled by backend",
@@ -3756,6 +3802,9 @@ export class UnifiedClient implements OrbisApiClient {
   }
 
   async databaseGetSettings(): Promise<DatabaseSettingsDto> {
+    if (isDesktopApp && this.mode === "ipc") {
+      return this.invokeDesktop<DatabaseSettingsDto>("database_get_settings");
+    }
     return {
       auto_backup_enabled: true,
       auto_backup_interval_hours: 24,
@@ -3767,25 +3816,47 @@ export class UnifiedClient implements OrbisApiClient {
   async databaseUpdateSettings(
     settings: DatabaseSettingsDto,
   ): Promise<DatabaseSettingsDto> {
+    if (isDesktopApp && this.mode === "ipc") {
+      return this.invokeDesktop<DatabaseSettingsDto>(
+        "database_update_settings",
+        { settings },
+      );
+    }
     return settings;
   }
 
-  async databasePickFile(_params?: {
+  async databasePickFile(params?: {
     filterName?: string;
     extensions?: string[];
   }): Promise<string | null> {
+    if (isDesktopApp) {
+      return this.invokeDesktop<string | null>("database_pick_file", {
+        filterName: params?.filterName,
+        extensions: params?.extensions,
+      });
+    }
     return null;
   }
 
   async databasePickFolder(): Promise<string | null> {
+    if (isDesktopApp) {
+      return this.invokeDesktop<string | null>("database_pick_folder");
+    }
     return null;
   }
 
-  async databasePickSavePath(_params?: {
+  async databasePickSavePath(params?: {
     defaultFilename?: string;
     filterName?: string;
     extensions?: string[];
   }): Promise<string | null> {
+    if (isDesktopApp) {
+      return this.invokeDesktop<string | null>("database_pick_save_path", {
+        defaultFilename: params?.defaultFilename,
+        filterName: params?.filterName,
+        extensions: params?.extensions,
+      });
+    }
     return null;
   }
 

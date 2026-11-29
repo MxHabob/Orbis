@@ -62,12 +62,25 @@ test("normalizes cross-platform release note line endings", () => {
   assert.equal(manifest.notes, release.notes);
 });
 
+test("creates Linux updater metadata for the x86_64 AppImage", () => {
+  const manifest = createUpdaterManifest({
+    ...release,
+    target: "x86_64-unknown-linux-gnu",
+    artifactName: "Orbis-1.2.3-linux-x86_64.AppImage",
+  });
+
+  assert.equal(
+    manifest.platforms["linux-x86_64"].url,
+    "https://updates.mulverse.com/orbis/releases/v1.2.3/Orbis-1.2.3-linux-x86_64.AppImage",
+  );
+});
+
 test("rejects unsupported targets and mismatched release versions", () => {
   assert.throws(
     () =>
       createUpdaterManifest({
         ...release,
-        target: "x86_64-unknown-linux-gnu",
+        target: "aarch64-unknown-linux-gnu",
         artifactName: "Orbis.app.tar.gz",
       }),
     /Unsupported Tauri updater target/,
@@ -118,8 +131,9 @@ test("rejects invalid filenames and empty signatures", () => {
 
 test("plans Orbis R2 uploads under the isolated product prefix", () => {
   const packageDir = mkdtempSync(path.join(os.tmpdir(), "orbis-r2-release-"));
-  const windowsName = "Orbis_1.2.3_x64-setup.exe";
-  const macName = "Orbis.app.tar.gz";
+  const windowsName = "Orbis-1.2.3-windows-x86_64-setup.exe";
+  const macName = "Orbis-1.2.3-macos-aarch64.app.tar.gz";
+  const linuxName = "Orbis-1.2.3-linux-x86_64.AppImage";
   const windows = createUpdaterManifest({
     ...release,
     target: "x86_64-pc-windows-msvc",
@@ -144,6 +158,22 @@ test("plans Orbis R2 uploads under the isolated product prefix", () => {
     ]);
   });
 
+  test("keeps the newest three solver component releases with prefixed tags", () => {
+    const plan = planR2ReleasePrune({
+      productPath: "/orbis/solver",
+      latestTag: "solver-v1.0.4",
+      keys: [
+        "orbis/solver/releases/solver-v1.0.1/solver.exe",
+        "orbis/solver/releases/solver-v1.0.2/solver.exe",
+        "orbis/solver/releases/solver-v1.0.3/solver.exe",
+        "orbis/solver/releases/solver-v1.0.4/solver.exe",
+      ],
+    });
+    assert.deepEqual(plan, [
+      { tag: "solver-v1.0.1", prefix: "orbis/solver/releases/solver-v1.0.1/" },
+    ]);
+  });
+
   test("refuses to prune Orbis releases if the just-uploaded version is missing", () => {
     assert.throws(
       () =>
@@ -160,12 +190,22 @@ test("plans Orbis R2 uploads under the isolated product prefix", () => {
     target: "aarch64-apple-darwin",
     artifactName: macName,
   });
+  const linux = createUpdaterManifest({
+    ...release,
+    target: "x86_64-unknown-linux-gnu",
+    artifactName: linuxName,
+  });
   const manifest = {
     ...windows,
-    platforms: { ...windows.platforms, ...mac.platforms },
+    platforms: {
+      ...windows.platforms,
+      ...mac.platforms,
+      ...linux.platforms,
+    },
   };
   writeFileSync(path.join(packageDir, windowsName), "windows bundle");
   writeFileSync(path.join(packageDir, macName), "mac bundle");
+  writeFileSync(path.join(packageDir, linuxName), "linux bundle");
   writeFileSync(path.join(packageDir, "latest.json"), JSON.stringify(manifest));
 
   try {
@@ -181,6 +221,7 @@ test("plans Orbis R2 uploads under the isolated product prefix", () => {
       [
         `s3://mulverse-desktop-updates/orbis/releases/${release.tag}/${windowsName}`,
         `s3://mulverse-desktop-updates/orbis/releases/${release.tag}/${macName}`,
+        `s3://mulverse-desktop-updates/orbis/releases/${release.tag}/${linuxName}`,
         "s3://mulverse-desktop-updates/orbis/latest.json",
       ],
     );
