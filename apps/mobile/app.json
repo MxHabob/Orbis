@@ -2,13 +2,13 @@
   "expo": {
     "name": "Orbis",
     "slug": "Orbis",
-    "version": "1.2.8",
+    "version": "1.2.9",
     "orientation": "default",
     "icon": "./assets/images/icon.png",
     "scheme": "orbis",
     "userInterfaceStyle": "automatic",
     "android": {
-      "versionCode": 25,
+      "versionCode": 26,
       "permissions": [
         "android.permission.ACCESS_LOCAL_NETWORK"
       ],
