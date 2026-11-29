@@ -93,6 +93,12 @@ jobs:
             bundle_dir: apps/desktop/src-tauri/target
             artifact_dir: macos
             asset_pattern: '*.app.tar.gz'
+          - name: linux-x86_64
+            runner: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            bundle_dir: apps/desktop/src-tauri/target
+            artifact_dir: appimage
+            asset_pattern: '*.AppImage'
     steps:
       - name: Checkout validated tag commit
         uses: actions/checkout@v4
@@ -144,7 +150,9 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update -qq
-          sudo apt-get install --yes --no-install-recommends pkg-config libdbus-1-dev
+          sudo apt-get install --yes --no-install-recommends \
+            pkg-config libdbus-1-dev libssl-dev \
+            libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf
 
       - name: Cache Bun packages
         uses: actions/cache@v4
@@ -176,6 +184,8 @@ jobs:
 
       - name: Stage explicit updater artifacts
         shell: bash
+        env:
+          VERSION: ${{ needs.validate.outputs.version }}
         run: |
           set -euo pipefail
           mkdir -p ci-artifacts
@@ -186,13 +196,26 @@ jobs:
           fi
 
           if [[ "${{ matrix.name }}" == "windows-x86_64" ]]; then
-            find "$bundle_dir" -maxdepth 1 -type f -name '*.exe' -exec cp {} ci-artifacts/ \;
-            find "$bundle_dir" -maxdepth 1 -type f -name '*.exe.sig' -exec cp {} ci-artifacts/ \;
+            src_bin="$(find "$bundle_dir" -maxdepth 1 -type f -name '*.exe' | head -n 1)"
+            src_sig="$(find "$bundle_dir" -maxdepth 1 -type f -name '*.exe.sig' | head -n 1)"
+            dest_name="Orbis-${VERSION}-windows-x86_64-setup.exe"
+          elif [[ "${{ matrix.name }}" == "macos-aarch64" ]]; then
+            src_bin="$(find "$bundle_dir" -maxdepth 1 -type f -name '*.app.tar.gz' | head -n 1)"
+            src_sig="$(find "$bundle_dir" -maxdepth 1 -type f -name '*.app.tar.gz.sig' | head -n 1)"
+            dest_name="Orbis-${VERSION}-macos-aarch64.app.tar.gz"
           else
-            find "$bundle_dir" -maxdepth 1 -type f -name '*.app.tar.gz' -exec cp {} ci-artifacts/ \;
-            find "$bundle_dir" -maxdepth 1 -type f -name '*.app.tar.gz.sig' -exec cp {} ci-artifacts/ \;
+            src_bin="$(find "$bundle_dir" -maxdepth 1 -type f -name '*.AppImage' | head -n 1)"
+            src_sig="$(find "$bundle_dir" -maxdepth 1 -type f -name '*.AppImage.sig' | head -n 1)"
+            dest_name="Orbis-${VERSION}-linux-x86_64.AppImage"
           fi
 
+          if [[ -z "$src_bin" || -z "$src_sig" ]]; then
+            echo "::error::Expected signed bundle and .sig in $bundle_dir"
+            exit 1
+          fi
+
+          cp "$src_bin" "ci-artifacts/${dest_name}"
+          cp "$src_sig" "ci-artifacts/${dest_name}.sig"
           ls -l ci-artifacts
 
       - name: Create updater metadata from signed artifacts
@@ -258,8 +281,8 @@ jobs:
           walk(releaseRoot);
 
           const latestCandidates = files.filter((file) => path.basename(file) === 'latest.json');
-          if (latestCandidates.length !== 2) {
-            throw new Error(`Expected two latest.json files in the downloaded artifacts; found ${latestCandidates.length}.`);
+          if (latestCandidates.length !== 3) {
+            throw new Error(`Expected three latest.json files in the downloaded artifacts; found ${latestCandidates.length}.`);
           }
 
           const manifests = latestCandidates.map((file) => JSON.parse(fs.readFileSync(file, 'utf8')));
@@ -285,7 +308,7 @@ jobs:
           }
 
           const targets = manifest.platforms;
-          const expectedTargets = ['windows-x86_64', 'darwin-aarch64'];
+          const expectedTargets = ['windows-x86_64', 'darwin-aarch64', 'linux-x86_64'];
           if (Object.keys(targets).sort().join(',') !== expectedTargets.slice().sort().join(',')) {
             throw new Error(`latest.json targets do not match supported updater targets: ${Object.keys(targets).join(', ')}`);
           }
@@ -328,10 +351,10 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p release-package
-          find release-artifacts -type f \( -name 'Orbis_*.exe' -o -name 'Orbis_*.exe.sig' -o -name 'Orbis*.app.tar.gz' -o -name 'Orbis*.app.tar.gz.sig' \) -exec cp {} release-package/ \;
+          find release-artifacts -type f \( -name 'Orbis-*.exe' -o -name 'Orbis-*.exe.sig' -o -name 'Orbis-*.app.tar.gz' -o -name 'Orbis-*.app.tar.gz.sig' -o -name 'Orbis-*.AppImage' -o -name 'Orbis-*.AppImage.sig' \) -exec cp {} release-package/ \;
           cp release-artifacts/merged-latest.json release-package/latest.json
           find release-package -maxdepth 1 -type f | sort
-          test "$(find release-package -type f | wc -l)" -eq 5
+          test "$(find release-package -type f | wc -l)" -eq 7
 
       - name: Upload signed desktop updates to Cloudflare R2
         env:

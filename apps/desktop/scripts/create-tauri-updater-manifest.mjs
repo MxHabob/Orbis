@@ -13,6 +13,10 @@ const targetPlatforms = {
     updaterPlatform: "darwin-aarch64",
     artifactPattern: /\.app\.tar\.gz$/,
   },
+  "x86_64-unknown-linux-gnu": {
+    updaterPlatform: "linux-x86_64",
+    artifactPattern: /\.AppImage$/,
+  },
 };
 
 export function createUpdaterManifest({
