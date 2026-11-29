@@ -7,6 +7,7 @@ import { createUpdaterManifest } from "./create-tauri-updater-manifest.mjs";
 import {
   createR2UploadPlan,
   planR2ReleasePrune,
+  resolveRetainedReleaseCount,
 } from "./upload-tauri-updater-r2.mjs";
 
 const release = {
@@ -229,6 +230,99 @@ test("plans Orbis R2 uploads under the isolated product prefix", () => {
       plan.at(-1).cacheControl,
       "no-cache, no-store, must-revalidate",
     );
+  } finally {
+    rmSync(packageDir, { recursive: true, force: true });
+  }
+});
+
+test("validates R2 retention policy floor and uploads installers + downloads.json before latest.json", () => {
+  assert.equal(resolveRetainedReleaseCount(undefined), 3);
+  assert.equal(resolveRetainedReleaseCount("5"), 5);
+  assert.throws(() => resolveRetainedReleaseCount("1"), /between 2 and 20/);
+  assert.throws(() => resolveRetainedReleaseCount("0"), /between 2 and 20/);
+
+  const packageDir = mkdtempSync(path.join(os.tmpdir(), "orbis-r2-full-"));
+  const windowsName = "Orbis-1.2.3-windows-x86_64-setup.exe";
+  const macUpdaterName = "Orbis-1.2.3-macos-aarch64.app.tar.gz";
+  const macDmgName = "Orbis-1.2.3-macos-aarch64.dmg";
+  const linuxAppImageName = "Orbis-1.2.3-linux-x86_64.AppImage";
+  const linuxDebName = "Orbis-1.2.3-linux-x86_64.deb";
+
+  const windows = createUpdaterManifest({
+    ...release,
+    target: "x86_64-pc-windows-msvc",
+    artifactName: windowsName,
+  });
+  const mac = createUpdaterManifest({
+    ...release,
+    target: "aarch64-apple-darwin",
+    artifactName: macUpdaterName,
+  });
+  const linux = createUpdaterManifest({
+    ...release,
+    target: "x86_64-unknown-linux-gnu",
+    artifactName: linuxAppImageName,
+  });
+  const manifest = {
+    ...windows,
+    platforms: {
+      ...windows.platforms,
+      ...mac.platforms,
+      ...linux.platforms,
+    },
+  };
+
+  for (const name of [
+    windowsName,
+    macUpdaterName,
+    macDmgName,
+    linuxAppImageName,
+    linuxDebName,
+  ]) {
+    writeFileSync(path.join(packageDir, name), `content-${name}`);
+  }
+  writeFileSync(path.join(packageDir, "SHA256SUMS.txt"), "deadbeef  file\n");
+  writeFileSync(path.join(packageDir, "latest.json"), JSON.stringify(manifest));
+  const downloadsManifestPath = path.join(packageDir, "downloads.json");
+
+  try {
+    const plan = createR2UploadPlan({
+      updaterEndpoint: release.updaterEndpoint,
+      accountId: "a".repeat(32),
+      bucket: "mulverse-desktop-updates",
+      tag: release.tag,
+      packageDir,
+      downloadsManifestPath,
+    });
+    const destinations = plan.map((item) => item.destination);
+    assert.ok(
+      destinations.includes(
+        `s3://mulverse-desktop-updates/orbis/releases/${release.tag}/${macDmgName}`,
+      ),
+    );
+    assert.ok(
+      destinations.includes(
+        `s3://mulverse-desktop-updates/orbis/releases/${release.tag}/${linuxDebName}`,
+      ),
+    );
+    assert.ok(
+      destinations.includes(
+        `s3://mulverse-desktop-updates/orbis/releases/${release.tag}/SHA256SUMS.txt`,
+      ),
+    );
+    assert.equal(
+      destinations.at(-2),
+      "s3://mulverse-desktop-updates/orbis/downloads.json",
+    );
+    assert.equal(
+      destinations.at(-1),
+      "s3://mulverse-desktop-updates/orbis/latest.json",
+    );
+    assert.equal(
+      plan.at(-2).cacheControl,
+      "no-cache, no-store, must-revalidate",
+    );
+    assert.equal(plan.at(-1).cacheControl, "no-cache, no-store, must-revalidate");
   } finally {
     rmSync(packageDir, { recursive: true, force: true });
   }

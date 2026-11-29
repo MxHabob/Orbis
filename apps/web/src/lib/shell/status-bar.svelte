@@ -314,7 +314,6 @@ onMount(() => {
     return () => {
       disposed = true;
       window.clearInterval(jobPoll);
-      window.clearInterval(jobPoll);
     };
   }
 
@@ -343,6 +342,7 @@ onMount(() => {
 
   return () => {
     disposed = true;
+    window.clearInterval(jobPoll);
     unlistenSolver?.();
     if (solverReadyTimer) clearTimeout(solverReadyTimer);
   };
@@ -545,6 +545,7 @@ async function retrySolverSetup() {
             type="button"
             class="flex h-7 min-w-0 max-w-[42vw] items-center gap-1.5 border-e border-border/60 px-2.5 transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
             class:text-destructive={hasAttention}
+            class:text-primary={showUpdate && !hasAttention}
             title={m.ui_shell_status_operations()}
             aria-label={`${m.ui_shell_status_operations()}: ${operationLabel}`}
           >

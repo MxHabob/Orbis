@@ -171,3 +171,47 @@ jobs:
           CARGO_PROFILE_TEST_DEBUG: "0"
           ORBIS_TEST_POSTGRES_URL: postgresql://orbis_ci:orbis_ci@127.0.0.1:${{ job.services.postgres.ports[5432] }}/orbis_ci
         run: cargo test -p orbis-infra postgres_migrations_dashboard_and_autopilot -- --ignored
+
+  # ── Job 4: Desktop Tauri Rust checks & release script tests ─────
+  desktop-checks:
+    name: Desktop · Tauri Check, Unit Tests & R2 Scripts
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install Linux Tauri dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install --yes --no-install-recommends \
+            pkg-config libdbus-1-dev libssl-dev \
+            libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev
+
+      - name: Cache Desktop Rust build outputs
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            apps/desktop/src-tauri -> target
+          shared-key: orbis-desktop-ci
+
+      - name: Check and test Desktop Tauri crate
+        env:
+          CARGO_PROFILE_DEV_DEBUG: "0"
+          CARGO_PROFILE_TEST_DEBUG: "0"
+        run: |
+          mkdir -p apps/web/build
+          cargo check --manifest-path apps/desktop/src-tauri/Cargo.toml
+          cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --lib
+
+      - name: Test Desktop release & R2 policy scripts
+        run: bun test apps/desktop/scripts/

@@ -356,6 +356,7 @@ jobs:
       - name: Checkout R2 upload script
         uses: actions/checkout@v4
         with:
+          ref: ${{ needs.validate.outputs.tag }}
           sparse-checkout: |
             apps/desktop/scripts/upload-tauri-updater-r2.mjs
             apps/desktop/scripts/prepare-tauri-updater-config.mjs
@@ -402,7 +403,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ needs.validate.outputs.tag }}
-          generate_release_notes: true
+          generate_release_notes: false
           files: |
             api-artifacts/**
             cli-artifacts/**

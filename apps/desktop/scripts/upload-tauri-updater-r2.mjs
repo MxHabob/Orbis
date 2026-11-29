@@ -1,17 +1,88 @@
 #!/usr/bin/env node
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { normalizeUpdaterEndpoint } from "./prepare-tauri-updater-config.mjs";
 
 const expectedPlatforms = ["windows-x86_64", "darwin-aarch64", "linux-x86_64"];
-const retainedReleaseCount = 3;
+const defaultRetainedReleaseCount = 3;
+const minRetainedReleaseCount = 2;
+const maxRetainedReleaseCount = 20;
+const immutableCacheControl = "public, max-age=31536000, immutable";
+const manifestCacheControl = "no-cache, no-store, must-revalidate";
 const artifactPatterns = {
   "windows-x86_64": /-setup\.exe$/,
   "darwin-aarch64": /\.app\.tar\.gz$/,
   "linux-x86_64": /\.AppImage$/,
 };
+const installerSpecs = [
+  {
+    platform: "windows-x86_64",
+    format: "nsis-exe",
+    pattern: /-setup\.exe$/,
+    contentType: "application/vnd.microsoft.portable-executable",
+    alreadyInUpdater: true,
+  },
+  {
+    platform: "macos-aarch64",
+    format: "dmg",
+    pattern: /\.dmg$/,
+    contentType: "application/x-apple-diskimage",
+    alreadyInUpdater: false,
+  },
+  {
+    platform: "linux-x86_64",
+    format: "deb",
+    pattern: /\.deb$/,
+    contentType: "application/vnd.debian.binary-package",
+    alreadyInUpdater: false,
+  },
+  {
+    platform: "linux-x86_64",
+    format: "appimage",
+    pattern: /\.AppImage$/,
+    contentType: "application/octet-stream",
+    alreadyInUpdater: true,
+  },
+];
+
+export function resolveRetainedReleaseCount(
+  rawValue = process.env.R2_RETAINED_RELEASES,
+) {
+  if (rawValue === undefined || rawValue === null || String(rawValue).trim() === "") {
+    return defaultRetainedReleaseCount;
+  }
+  const parsed = Number(rawValue);
+  if (
+    !Number.isInteger(parsed) ||
+    parsed < minRetainedReleaseCount ||
+    parsed > maxRetainedReleaseCount
+  ) {
+    throw new Error(
+      `R2_RETAINED_RELEASES must be an integer between ${minRetainedReleaseCount} and ${maxRetainedReleaseCount}; got '${rawValue}'.`,
+    );
+  }
+  return parsed;
+}
+
+function sha256File(filePath) {
+  const bytes = fs.readFileSync(filePath);
+  return {
+    sha256: createHash("sha256").update(bytes).digest("hex"),
+    sizeBytes: bytes.length,
+  };
+}
+
+function assertIsolatedDestination(destination, bucket, productPath) {
+  const expectedPrefix = `s3://${bucket}${productPath}/`;
+  if (!destination.startsWith(expectedPrefix) || destination.includes("..")) {
+    throw new Error(
+      `Refusing R2 upload outside isolated prefix '${expectedPrefix}': ${destination}`,
+    );
+  }
+}
 
 const semverTagPattern = /^(?:[a-z0-9-]+-)?v(\d+)\.(\d+)\.(\d+)$/;
 
@@ -32,7 +103,12 @@ function compareReleaseTags(left, right) {
   return 0;
 }
 
-export function planR2ReleasePrune({ keys, productPath, latestTag }) {
+export function planR2ReleasePrune({
+  keys,
+  productPath,
+  latestTag,
+  retainedCount = resolveRetainedReleaseCount(),
+}) {
   const normalizedProductPath = `/${productPath.replace(/^\/+|\/+$/g, "")}`;
   if (
     !/^\/[a-z0-9][a-z0-9-]*(?:\/[a-z0-9][a-z0-9-]*)*$/.test(
@@ -44,6 +120,7 @@ export function planR2ReleasePrune({ keys, productPath, latestTag }) {
   if (!parseSemverTag(latestTag)) {
     throw new Error(`Invalid latest release tag: ${latestTag ?? "(missing)"}.`);
   }
+  const safeRetainedCount = resolveRetainedReleaseCount(retainedCount);
   const releasePrefix = `${normalizedProductPath.slice(1)}/releases/`;
   const versions = new Set();
   for (const key of keys) {
@@ -63,7 +140,7 @@ export function planR2ReleasePrune({ keys, productPath, latestTag }) {
       `Release ${latestTag} is not the newest version in R2; refusing to prune.`,
     );
   }
-  return sortedVersions.slice(retainedReleaseCount).map((tag) => ({
+  return sortedVersions.slice(safeRetainedCount).map((tag) => ({
     tag,
     prefix: `${releasePrefix}${tag}/`,
   }));
@@ -75,6 +152,7 @@ export function createR2UploadPlan({
   bucket,
   tag,
   packageDir,
+  downloadsManifestPath,
 }) {
   const endpoint = new URL(normalizeUpdaterEndpoint(updaterEndpoint));
   if (!/^[a-f0-9]{32}$/i.test(accountId ?? "")) {
@@ -114,6 +192,8 @@ export function createR2UploadPlan({
   const destination = `s3://${bucket}`;
   const s3Endpoint = `https://${accountId}.r2.cloudflarestorage.com`;
   const plan = [];
+  const uploadedFiles = new Set();
+
   for (const platform of expectedPlatforms) {
     const entry = manifest.platforms[platform];
     if (
@@ -140,20 +220,111 @@ export function createR2UploadPlan({
     if (!fs.statSync(source, { throwIfNoEntry: false })?.isFile()) {
       throw new Error(`Updater bundle is missing: ${source}.`);
     }
+    const dest = `${destination}${productPath}/releases/${tag}/${filename}`;
+    assertIsolatedDestination(dest, bucket, productPath);
+    uploadedFiles.add(filename);
     plan.push({
       source,
-      destination: `${destination}${productPath}/releases/${tag}/${filename}`,
+      destination: dest,
       endpointUrl: s3Endpoint,
-      cacheControl: "public, max-age=31536000, immutable",
+      cacheControl: immutableCacheControl,
       contentType: "application/octet-stream",
     });
   }
 
+  const packageEntries = fs
+    .readdirSync(root, { withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => entry.name)
+    .sort();
+
+  const downloadsPlatforms = {};
+  for (const spec of installerSpecs) {
+    const matched = packageEntries.find((name) => spec.pattern.test(name));
+    if (!matched) continue;
+    const filePath = path.join(root, matched);
+    const { sha256, sizeBytes } = sha256File(filePath);
+    const publicUrl = new URL(
+      `${productPath}/releases/${tag}/${encodeURIComponent(matched)}`,
+      endpoint.origin,
+    ).toString();
+
+    if (!spec.alreadyInUpdater && !uploadedFiles.has(matched)) {
+      const dest = `${destination}${productPath}/releases/${tag}/${matched}`;
+      assertIsolatedDestination(dest, bucket, productPath);
+      uploadedFiles.add(matched);
+      plan.push({
+        source: filePath,
+        destination: dest,
+        endpointUrl: s3Endpoint,
+        cacheControl: immutableCacheControl,
+        contentType: spec.contentType,
+      });
+    }
+
+    if (!downloadsPlatforms[spec.platform]) {
+      downloadsPlatforms[spec.platform] = [];
+    }
+    downloadsPlatforms[spec.platform].push({
+      format: spec.format,
+      filename: matched,
+      url: publicUrl,
+      sha256,
+      size_bytes: sizeBytes,
+    });
+  }
+
+  let checksumsUrl = null;
+  if (packageEntries.includes("SHA256SUMS.txt")) {
+    const checksumPath = path.join(root, "SHA256SUMS.txt");
+    const dest = `${destination}${productPath}/releases/${tag}/SHA256SUMS.txt`;
+    assertIsolatedDestination(dest, bucket, productPath);
+    plan.push({
+      source: checksumPath,
+      destination: dest,
+      endpointUrl: s3Endpoint,
+      cacheControl: immutableCacheControl,
+      contentType: "text/plain; charset=utf-8",
+    });
+    checksumsUrl = new URL(
+      `${productPath}/releases/${tag}/SHA256SUMS.txt`,
+      endpoint.origin,
+    ).toString();
+  }
+
+  if (downloadsManifestPath) {
+    const downloadsPayload = {
+      schema_version: 1,
+      product: "orbis",
+      version: tag.slice(1),
+      tag,
+      published_at: new Date().toISOString(),
+      checksums_url: checksumsUrl,
+      platforms: downloadsPlatforms,
+    };
+    fs.writeFileSync(
+      downloadsManifestPath,
+      `${JSON.stringify(downloadsPayload, null, 2)}\n`,
+      "utf8",
+    );
+    const downloadsDest = `${destination}${productPath}/downloads.json`;
+    assertIsolatedDestination(downloadsDest, bucket, productPath);
+    plan.push({
+      source: downloadsManifestPath,
+      destination: downloadsDest,
+      endpointUrl: s3Endpoint,
+      cacheControl: manifestCacheControl,
+      contentType: "application/json",
+    });
+  }
+
+  const latestDest = `${destination}${productPath}/latest.json`;
+  assertIsolatedDestination(latestDest, bucket, productPath);
   plan.push({
     source: manifestPath,
-    destination: `${destination}${productPath}/latest.json`,
+    destination: latestDest,
     endpointUrl: s3Endpoint,
-    cacheControl: "no-cache, no-store, must-revalidate",
+    cacheControl: manifestCacheControl,
     contentType: "application/json",
   });
   return plan;
@@ -165,8 +336,16 @@ function executeUploadAndPrune({
   accountId,
   bucket,
   tag,
+  dryRun = false,
 }) {
+  const retainedCount = resolveRetainedReleaseCount();
   for (const upload of plan) {
+    if (dryRun) {
+      console.log(
+        `[dry-run] upload ${upload.source} -> ${upload.destination} (${upload.contentType}; ${upload.cacheControl})`,
+      );
+      continue;
+    }
     const result = spawnSync(
       "aws",
       [
@@ -192,6 +371,13 @@ function executeUploadAndPrune({
     if (result.status !== 0) {
       throw new Error(`R2 upload failed with exit code ${result.status}.`);
     }
+  }
+
+  if (dryRun) {
+    console.log(
+      `[dry-run] prune ${pruneProductPath}/releases/ retaining ${retainedCount} newest releases (latest: ${tag}).`,
+    );
+    return;
   }
 
   const endpointUrl = `https://${accountId}.r2.cloudflarestorage.com`;
@@ -365,9 +551,11 @@ function runComponents(componentSpecs) {
 }
 
 function run() {
+  const dryRun = process.argv.includes("--dry-run");
   if (
-    !process.env.CLOUDFLARE_R2_ACCESS_KEY_ID ||
-    !process.env.CLOUDFLARE_R2_SECRET_ACCESS_KEY
+    !dryRun &&
+    (!process.env.CLOUDFLARE_R2_ACCESS_KEY_ID ||
+      !process.env.CLOUDFLARE_R2_SECRET_ACCESS_KEY)
   ) {
     throw new Error(
       "Set CLOUDFLARE_R2_ACCESS_KEY_ID and CLOUDFLARE_R2_SECRET_ACCESS_KEY in GitHub Actions secrets.",
@@ -387,27 +575,37 @@ function run() {
     return;
   }
 
-  const plan = createR2UploadPlan({
-    updaterEndpoint: process.env.TAURI_UPDATER_ENDPOINT,
-    accountId: process.env.CLOUDFLARE_R2_ACCOUNT_ID,
-    bucket: process.env.CLOUDFLARE_R2_BUCKET,
-    tag: process.env.RELEASE_TAG,
-    packageDir: path.resolve(
-      process.env.R2_RELEASE_PACKAGE ?? "release-package",
-    ),
-  });
-  const productPath = new URL(
-    normalizeUpdaterEndpoint(process.env.TAURI_UPDATER_ENDPOINT),
-  ).pathname.replace(/\/latest\.json$/, "");
+  const tempDir = fs.mkdtempSync(path.join(process.cwd(), ".r2-downloads-"));
+  try {
+    const downloadsManifestPath = path.join(tempDir, "downloads.json");
+    const plan = createR2UploadPlan({
+      updaterEndpoint: process.env.TAURI_UPDATER_ENDPOINT,
+      accountId: process.env.CLOUDFLARE_R2_ACCOUNT_ID,
+      bucket: process.env.CLOUDFLARE_R2_BUCKET,
+      tag: process.env.RELEASE_TAG,
+      packageDir: path.resolve(
+        process.env.R2_RELEASE_PACKAGE ?? "release-package",
+      ),
+      downloadsManifestPath,
+    });
+    const productPath = new URL(
+      normalizeUpdaterEndpoint(process.env.TAURI_UPDATER_ENDPOINT),
+    ).pathname.replace(/\/latest\.json$/, "");
 
-  executeUploadAndPrune({
-    plan,
-    pruneProductPath: productPath,
-    accountId: process.env.CLOUDFLARE_R2_ACCOUNT_ID,
-    bucket: process.env.CLOUDFLARE_R2_BUCKET,
-    tag: process.env.RELEASE_TAG,
-  });
-  console.log("Uploaded Orbis signed updater bundles and latest.json to R2.");
+    executeUploadAndPrune({
+      plan,
+      pruneProductPath: productPath,
+      accountId: process.env.CLOUDFLARE_R2_ACCOUNT_ID,
+      bucket: process.env.CLOUDFLARE_R2_BUCKET,
+      tag: process.env.RELEASE_TAG,
+      dryRun,
+    });
+    console.log(
+      `${dryRun ? "[dry-run] Verified" : "Uploaded"} Orbis signed updater bundles, installers, downloads.json, and latest.json to R2.`,
+    );
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
 }
 
 if (

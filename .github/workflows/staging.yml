@@ -4,6 +4,13 @@ on:
   push:
     branches:
       - main
+    paths:
+      - "apps/desktop/**"
+      - "apps/web/**"
+      - "apps/api-rust/**"
+      - "packages/**"
+      - ".github/workflows/staging.yml"
+  workflow_dispatch:
 
 permissions:
   contents: read

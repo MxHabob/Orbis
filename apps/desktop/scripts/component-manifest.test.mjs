@@ -13,6 +13,7 @@ test("creates cross-platform manifest with exact SHA-256 and artifact sizes", ()
     const files = [
       "orbis-solver-1.2.3-x86_64-pc-windows-msvc.exe",
       "orbis-solver-1.2.3-aarch64-apple-darwin",
+      "orbis-solver-1.2.3-x86_64-unknown-linux-gnu",
     ];
     const contents = files.map((name) => {
       const bytes = Buffer.from(`binary:${name}`);
@@ -30,6 +31,7 @@ test("creates cross-platform manifest with exact SHA-256 and artifact sizes", ()
     assert.deepEqual(Object.keys(payload.platforms).sort(), [
       "aarch64-apple-darwin",
       "x86_64-pc-windows-msvc",
+      "x86_64-unknown-linux-gnu",
     ]);
     assert.equal(
       payload.platforms["x86_64-pc-windows-msvc"].size_bytes,

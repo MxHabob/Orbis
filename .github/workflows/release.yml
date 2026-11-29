@@ -203,10 +203,24 @@ jobs:
             src_bin="$(find "$bundle_dir" -maxdepth 1 -type f -name '*.app.tar.gz' | head -n 1)"
             src_sig="$(find "$bundle_dir" -maxdepth 1 -type f -name '*.app.tar.gz.sig' | head -n 1)"
             dest_name="Orbis-${VERSION}-macos-aarch64.app.tar.gz"
+            dmg_dir="${{ matrix.bundle_dir }}/${{ matrix.target }}/release/bundle/dmg"
+            if [[ -d "$dmg_dir" ]]; then
+              src_dmg="$(find "$dmg_dir" -maxdepth 1 -type f -name '*.dmg' | head -n 1 || true)"
+              if [[ -n "$src_dmg" ]]; then
+                cp "$src_dmg" "ci-artifacts/Orbis-${VERSION}-macos-aarch64.dmg"
+              fi
+            fi
           else
             src_bin="$(find "$bundle_dir" -maxdepth 1 -type f -name '*.AppImage' | head -n 1)"
             src_sig="$(find "$bundle_dir" -maxdepth 1 -type f -name '*.AppImage.sig' | head -n 1)"
             dest_name="Orbis-${VERSION}-linux-x86_64.AppImage"
+            deb_dir="${{ matrix.bundle_dir }}/${{ matrix.target }}/release/bundle/deb"
+            if [[ -d "$deb_dir" ]]; then
+              src_deb="$(find "$deb_dir" -maxdepth 1 -type f -name '*.deb' | head -n 1 || true)"
+              if [[ -n "$src_deb" ]]; then
+                cp "$src_deb" "ci-artifacts/Orbis-${VERSION}-linux-x86_64.deb"
+              fi
+            fi
           fi
 
           if [[ -z "$src_bin" || -z "$src_sig" ]]; then
@@ -346,15 +360,21 @@ jobs:
           console.log('Validated desktop updater manifest before publish.');
           NODE
 
-      - name: Select final public desktop artifacts
+      - name: Select final desktop & GitHub release artifacts
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p release-package
-          find release-artifacts -type f \( -name 'Orbis-*.exe' -o -name 'Orbis-*.exe.sig' -o -name 'Orbis-*.app.tar.gz' -o -name 'Orbis-*.app.tar.gz.sig' -o -name 'Orbis-*.AppImage' -o -name 'Orbis-*.AppImage.sig' \) -exec cp {} release-package/ \;
+          mkdir -p release-package github-release-assets
+          find release-artifacts -type f \( -name 'Orbis-*.exe' -o -name 'Orbis-*.exe.sig' -o -name 'Orbis-*.app.tar.gz' -o -name 'Orbis-*.app.tar.gz.sig' -o -name 'Orbis-*.dmg' -o -name 'Orbis-*.AppImage' -o -name 'Orbis-*.AppImage.sig' -o -name 'Orbis-*.deb' \) -exec cp {} release-package/ \;
           cp release-artifacts/merged-latest.json release-package/latest.json
-          find release-package -maxdepth 1 -type f | sort
-          test "$(find release-package -type f | wc -l)" -eq 7
+          (cd release-package && sha256sum Orbis-* | sort -k2 > SHA256SUMS.txt)
+          test "$(find release-package -type f | wc -l)" -ge 8
+
+          # GitHub Releases only exposes essential end-user installers and checksums;
+          # internal updater archives (.app.tar.gz), .sig files, and latest.json stay on R2.
+          find release-package -maxdepth 1 -type f \( -name 'Orbis-*-setup.exe' -o -name 'Orbis-*.dmg' -o -name 'Orbis-*.deb' -o -name 'Orbis-*.AppImage' \) -exec cp {} github-release-assets/ \;
+          (cd github-release-assets && sha256sum Orbis-* | sort -k2 > SHA256SUMS.txt)
+          find github-release-assets -maxdepth 1 -type f | sort
 
       - name: Upload signed desktop updates to Cloudflare R2
         env:
@@ -369,14 +389,15 @@ jobs:
           AWS_EC2_METADATA_DISABLED: "true"
           RELEASE_TAG: ${{ needs.validate.outputs.tag }}
           R2_RELEASE_PACKAGE: ${{ github.workspace }}/release-package
+          R2_RETAINED_RELEASES: ${{ vars.R2_RETAINED_RELEASES || '3' }}
         run: |
           aws --version
           node release-tools/apps/desktop/scripts/upload-tauri-updater-r2.mjs
 
-      - name: Publish release with supported desktop artifacts only
+      - name: Publish release with essential end-user desktop artifacts
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ needs.validate.outputs.tag }}
           generate_release_notes: true
           files: |
-            release-package/*
+            github-release-assets/*
