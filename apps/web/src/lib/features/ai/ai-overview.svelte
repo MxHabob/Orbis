@@ -1,8 +1,13 @@
 <script lang="ts">
 import { LoadingIndicator } from "@orbis/ui";
 import * as m from "$lib/paraglide/messages";
-import { onMount } from "svelte";
-import { api } from "$lib/api";
+import {
+  createAiStoredSessionsQuery,
+  createAutopilotDiagnosticsQuery,
+  createAutopilotTasksQuery,
+  createIntegrationsQuery,
+} from "./queries";
+import { createOrgSettingsQuery } from "$lib/features/settings/queries";
 import {
   ArrowRight,
   Bolt,
@@ -29,56 +34,43 @@ import AiPerformanceTrendCard from "$lib/features/ai/components/overview/ai-perf
 
 let { orgId }: { orgId: string } = $props();
 
-// ── State ───────────────────────────────────────────────────
-let healthStatus = $state<"healthy" | "degraded" | "offline">("healthy");
-let sessionCount = $state(0);
-let actionCount = $state(0);
-let autopilotMode = $state(m.ai_ui_mode_automatic());
-let connectedAppsCount = $state(0);
-let connectedIntegrations = $state<any[]>([]);
-let activeSessions = $state<any[]>([]);
-let recentLogs = $state<any[]>([]);
-let isLoading = $state(true);
+// ── Queries ─────────────────────────────────────────────────
+const integrationsQuery = createIntegrationsQuery(() => orgId);
+const tasksQuery = createAutopilotTasksQuery(
+  () => orgId,
+  () => ({ limit: 10 }),
+);
+const diagnosticsQuery = createAutopilotDiagnosticsQuery(() => orgId);
+const sessionsQuery = createAiStoredSessionsQuery(() => orgId);
+const settingsQuery = createOrgSettingsQuery(() => orgId);
 
-onMount(async () => {
-  try {
-    const [integrations, taskRes, diagnostics, sessions, settings] =
-      await Promise.all([
-        api.listIntegrations().catch(() => []),
-        api
-          .autopilotListTasks({ limit: 10 })
-          .catch(() => ({ total_count: 0, items: [] })),
-        api.autopilotGetDiagnostics().catch(() => null),
-        api.aiLoadSessions(orgId).catch(() => []),
-        api.getSettings().catch(() => null),
-      ]);
-
-    healthStatus = diagnostics?.is_healthy === false ? "degraded" : "healthy";
-    activeSessions = Array.isArray(sessions) ? sessions : [];
-    sessionCount = activeSessions.length;
-
-    connectedIntegrations = Array.isArray(integrations) ? integrations : [];
-    connectedAppsCount = connectedIntegrations.length;
-
-    const taskList = Array.isArray(taskRes?.items) ? taskRes.items : [];
-    actionCount = taskRes?.total_count ?? taskList.length;
-    recentLogs = taskList.slice(0, 5);
-
-    if (settings?.autopilot) {
-      const mode = settings.autopilot.mode;
-      autopilotMode =
-        mode === "automatic"
-          ? m.ai_ui_mode_automatic()
-          : mode === "manual"
-            ? m.ai_ui_mode_manual()
-            : m.ai_ui_mode_suggested();
-    }
-  } catch (e) {
-    console.warn("[AI Center] Overview load:", e);
-  } finally {
-    isLoading = false;
-  }
+const healthStatus = $derived<"healthy" | "degraded" | "offline">(
+  diagnosticsQuery.data?.is_healthy === false ? "degraded" : "healthy",
+);
+const activeSessions = $derived(
+  Array.isArray(sessionsQuery.data) ? sessionsQuery.data : [],
+);
+const sessionCount = $derived(activeSessions.length);
+const connectedIntegrations = $derived(
+  Array.isArray(integrationsQuery.data) ? integrationsQuery.data : [],
+);
+const connectedAppsCount = $derived(connectedIntegrations.length);
+const recentLogs = $derived((tasksQuery.data ?? []).slice(0, 5));
+const actionCount = $derived((tasksQuery.data ?? []).length);
+const autopilotMode = $derived.by(() => {
+  const mode = settingsQuery.data?.autopilot?.mode;
+  if (!mode) return m.ai_ui_mode_automatic();
+  return mode === "automatic"
+    ? m.ai_ui_mode_automatic()
+    : mode === "manual"
+      ? m.ai_ui_mode_manual()
+      : m.ai_ui_mode_suggested();
 });
+const isLoading = $derived(
+  integrationsQuery.isPending &&
+    tasksQuery.isPending &&
+    sessionsQuery.isPending,
+);
 
 const healthConfig = {
   healthy: {
@@ -148,7 +140,7 @@ const healthInfo = $derived(healthConfig[healthStatus]);
                       </div>
                       <div class="text-start">
                         <h3 class="text-xs font-bold text-foreground mb-0.5">{session.title || session.id}</h3>
-                        <p class="text-[10px] text-muted-foreground">{session.agent_id || m.ai_ui_smart_agent()}</p>
+                        <p class="text-[10px] text-muted-foreground">{m.ai_ui_smart_agent()}</p>
                       </div>
                     </div>
                     <span class="px-2 py-0.5 text-[9px] font-bold rounded-full bg-primary/10 text-primary border border-primary/20 shrink-0">
@@ -257,8 +249,8 @@ const healthInfo = $derived(healthConfig[healthStatus]);
                     <div class="flex items-center gap-3">
                       <span class="w-2 h-2 rounded-full {log.status === 'completed' ? 'bg-primary' : log.status === 'failed' ? 'bg-destructive' : 'bg-muted-foreground/60'} shrink-0"></span>
                       <div class="text-start">
-                        <code class="text-[11px] font-mono font-semibold text-foreground bg-muted px-1.5 py-0.5 rounded">{log.task_type || log.action_code || log.action || m.ai_ui_automation_task()}</code>
-                        <p class="text-[11px] text-muted-foreground mt-1 truncate max-w-sm">{log.error_log || log.reason || log.reasoning || (log.status === 'completed' ? m.ai_ui_task_executed_period() : m.ai_ui_scheduled_for_next_run())}</p>
+                        <code class="text-[11px] font-mono font-semibold text-foreground bg-muted px-1.5 py-0.5 rounded">{log.task_type || m.ai_ui_automation_task()}</code>
+                        <p class="text-[11px] text-muted-foreground mt-1 truncate max-w-sm">{log.error_log || log.reason || (log.status === 'completed' ? m.ai_ui_task_executed_period() : m.ai_ui_scheduled_for_next_run())}</p>
                       </div>
                     </div>
                     <span class="text-[10px] text-muted-foreground font-mono shrink-0">{log.scheduled_at || log.executed_at || "—"}</span>
@@ -299,8 +291,8 @@ const healthInfo = $derived(healthConfig[healthStatus]);
                     <div class="flex items-center gap-2.5 text-start">
                       <Cube size={15} class="text-primary" />
                       <div>
-                        <h4 class="text-xs font-bold text-foreground">{item.provider_name || item.name || item.id}</h4>
-                        <p class="text-[10px] text-muted-foreground">{item.category || item.provider || m.ai_ui_connected_service()}</p>
+                        <h4 class="text-xs font-bold text-foreground">{item.provider_name || item.id}</h4>
+                        <p class="text-[10px] text-muted-foreground">{item.category || m.ai_ui_connected_service()}</p>
                       </div>
                     </div>
                     <span class="w-2 h-2 rounded-full bg-primary" title={m.ai_ui_connected()}></span>

@@ -14,6 +14,13 @@ import {
 } from "$lib/api";
 import * as m from "$lib/paraglide/messages";
 import { createQuery, useQueryClient } from "@tanstack/svelte-query";
+import {
+  createPeriodsQuery,
+  createRoomsQuery,
+  createSectionsQuery,
+  createSubjectsQuery,
+  createacademicCalendarsQuery,
+} from "../queries";
 import { toast } from "@orbis/ui";
 import { Badge } from "@orbis/ui/badge";
 import { Button } from "@orbis/ui/button";
@@ -87,45 +94,17 @@ let isApplying = $state(false);
 let activeJobId = $state("");
 let activeJobApplied = $state(false);
 
-const yearsQuery = createQuery(() => ({
-  queryKey: ["academic-years", orgId],
-  queryFn: () => api.listacademicCalendars(),
-  enabled: !!orgId,
-  staleTime: 5 * 60 * 1000,
-}));
-
-const periodsQuery = createQuery(() => ({
-  queryKey: ["periods", orgId],
-  queryFn: () => api.listAcademicPeriods(),
-  enabled: !!orgId,
-  staleTime: 5 * 60 * 1000,
-}));
-
-const classesQuery = createQuery(() => ({
-  queryKey: ["classes", orgId],
-  queryFn: () => api.listSections(),
-  enabled: !!orgId,
-  staleTime: 5 * 60 * 1000,
-}));
-
-const subjectsQuery = createQuery(() => ({
-  queryKey: ["subjects", orgId],
-  queryFn: () => api.listSubjects(),
-  enabled: !!orgId,
-  staleTime: 10 * 60 * 1000,
-}));
+const yearsQuery = createacademicCalendarsQuery(() => orgId);
+const periodsQuery = createPeriodsQuery(() => orgId);
+const classesQuery = createSectionsQuery(() => orgId);
+const subjectsQuery = createSubjectsQuery(() => orgId);
 
 const teachersQuery = createAllEmployeesQuery(
   () => orgId,
   () => ({ employee_type: "teacher", status: "active" }),
 );
 
-const roomsQuery = createQuery(() => ({
-  queryKey: ["rooms", orgId],
-  queryFn: () => api.listRooms(),
-  enabled: !!orgId,
-  staleTime: 10 * 60 * 1000,
-}));
+const roomsQuery = createRoomsQuery(() => orgId);
 
 const sidecarQuery = createQuery(() => ({
   queryKey: ["solver-sidecar-status", orgId],

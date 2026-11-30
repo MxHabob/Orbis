@@ -38,7 +38,8 @@ import {
   CardAction,
   CardContent,
 } from "@orbis/ui/card";
-import { createQuery, useQueryClient } from "@tanstack/svelte-query";
+import { useQueryClient } from "@tanstack/svelte-query";
+import { createAssessmentSchemesQuery } from "$lib/features/academics/queries-assessment";
 
 let { orgId }: { orgId: string } = $props();
 const queryClient = useQueryClient();
@@ -60,10 +61,7 @@ interface SchemeComponent {
 }
 
 // ── Queries ──────────────────────────────────────────────────
-const schemesQuery = createQuery(() => ({
-  queryKey: ["assessment-schemes", orgId],
-  queryFn: () => api.listAssessmentSchemes(),
-}));
+const schemesQuery = createAssessmentSchemesQuery(() => orgId);
 
 let activeSchemeId = $state<string | null>(null);
 

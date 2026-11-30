@@ -1,6 +1,6 @@
 <script lang="ts">
 import * as m from "$lib/paraglide/messages";
-import { PosTerminal } from "$lib/features/finance";
+import PosTerminal from "$lib/features/finance/pos-terminal.svelte";
 
 let { data }: { data: { orgId: string } } = $props();
 </script>

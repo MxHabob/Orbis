@@ -27,8 +27,8 @@ import {
 } from "@orbis/icons";
 import { localizeHref, getLocale } from "$lib/paraglide/runtime";
 import * as m from "$lib/paraglide/messages";
-import { api, extractErrorMessage, type ReportDefinitionDto } from "$lib/api";
-import { createQuery } from "@tanstack/svelte-query";
+import { extractErrorMessage, type ReportDefinitionDto } from "$lib/api";
+import { createAcademicReportDefinitionsQuery } from "./queries";
 
 let { orgId }: { orgId: string } = $props();
 
@@ -39,27 +39,7 @@ let searchQuery = $state("");
 let selectedCategory = $state<string>("all");
 
 // ── Query both academic and exam reports ──────────────────────────────
-const reportsQuery = createQuery<ReportDefinitionDto[]>(() => ({
-  queryKey: ["academics", "reports", "all-definitions", orgId],
-  queryFn: async () => {
-    const [academicReports, examReports] = await Promise.all([
-      api.listReportDefinitions("academic").catch(() => []),
-      api.listReportDefinitions("exam").catch(() => []),
-    ]);
-
-    // Deduplicate by code
-    const seen = new Set<string>();
-    const combined: ReportDefinitionDto[] = [];
-    for (const r of [...academicReports, ...examReports]) {
-      if (!seen.has(r.code)) {
-        seen.add(r.code);
-        combined.push(r);
-      }
-    }
-    return combined;
-  },
-  staleTime: 10 * 60 * 1000,
-}));
+const reportsQuery = createAcademicReportDefinitionsQuery(() => orgId);
 
 const allReports = $derived<ReportDefinitionDto[]>(reportsQuery.data ?? []);
 const isLoading = $derived(reportsQuery.isLoading);

@@ -3,6 +3,7 @@ import * as m from "$lib/paraglide/messages";
 import {
   api,
   extractErrorMessage,
+  queryKeys,
   type NotificationPreferenceResponseDto,
 } from "$lib/api";
 import { authStore, themeStore } from "$lib/stores";
@@ -29,7 +30,7 @@ const queryClient = useQueryClient();
 const isOwnAccount = $derived(Boolean(userId) && authStore.userId === userId);
 
 const prefsQuery = createQuery<NotificationPreferenceResponseDto[]>(() => ({
-  queryKey: ["notifications", "preferences", orgId, userId],
+  queryKey: queryKeys.notifications.preferences(),
   queryFn: () => api.getNotificationPreferences(),
   enabled: isOwnAccount,
   staleTime: 60 * 1000,
@@ -93,7 +94,7 @@ async function handleSave() {
       }));
       await api.updateNotificationPreferences(updated);
       await queryClient.invalidateQueries({
-        queryKey: ["notifications", "preferences", orgId, userId],
+        queryKey: queryKeys.notifications.preferences(),
       });
     }
 

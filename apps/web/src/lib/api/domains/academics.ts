@@ -1,0 +1,1534 @@
+import type { ApiTransport } from "../transport";
+import { isDesktopApp } from "../runtime";
+import { ApiRequestError } from "../transport";
+import {
+  createYear as sdk_createYear,
+  updateYear as sdk_updateYear,
+  listYears as sdk_listYears,
+  getCurrentContext as sdk_getCurrentContext,
+  getYear as sdk_getYear,
+  activateYear as sdk_activateYear,
+  closeYearHandler as sdk_closeYearHandler,
+  archiveYearHandler as sdk_archiveYearHandler,
+  createPeriod as sdk_createPeriod,
+  updatePeriod as sdk_updatePeriod,
+  deletePeriodHandler as sdk_deletePeriodHandler,
+  listPeriods as sdk_listPeriods,
+  getPeriod as sdk_getPeriod,
+  lockPeriod as sdk_lockPeriod,
+  unlockPeriod as sdk_unlockPeriod,
+  closePeriod as sdk_closePeriod,
+  listPeriodTypes as sdk_listPeriodTypes,
+  createSubject as sdk_createSubject,
+  updateSubject as sdk_updateSubject,
+  listSections as sdk_listSections,
+  getSectionsSummary as sdk_getSectionsSummary,
+  getSection as sdk_getSection,
+  createSection as sdk_createSection,
+  updateSection as sdk_updateSection,
+  deleteSection as sdk_deleteSection,
+  listSubjects as sdk_listSubjects,
+  getSubject as sdk_getSubject,
+  assignSectionSubject as sdk_assignSectionSubject,
+  getSectionSubject as sdk_getSectionSubject,
+  updateSectionSubject as sdk_updateSectionSubject,
+  deleteSectionSubject as sdk_deleteSectionSubject,
+  batchUpdateSectionSubjects as sdk_batchUpdateSectionSubjects,
+  copyPeriodSectionSubjects as sdk_copyPeriodSectionSubjects,
+  listSectionSubjects2 as sdk_listSectionSubjects2,
+  createRoom as sdk_createRoom,
+  listRooms as sdk_listRooms,
+  getRoom as sdk_getRoom,
+  updateRoom as sdk_updateRoom,
+  deleteRoom as sdk_deleteRoom,
+  createTimeSlot as sdk_createTimeSlot,
+  batchCreateTimeSlots as sdk_batchCreateTimeSlots,
+  listTimeSlots as sdk_listTimeSlots,
+  getTimeSlot as sdk_getTimeSlot,
+  updateTimeSlot as sdk_updateTimeSlot,
+  deleteTimeSlot as sdk_deleteTimeSlot,
+  scheduleLesson as sdk_scheduleLesson,
+  updateLesson as sdk_updateLesson,
+  bulkScheduleLessons as sdk_bulkScheduleLessons,
+  deleteLesson as sdk_deleteLesson,
+  listLessons as sdk_listLessons,
+  createScheme as sdk_createScheme,
+  updateScheme as sdk_updateScheme,
+  deleteScheme as sdk_deleteScheme,
+  listSchemes as sdk_listSchemes,
+  getScheme as sdk_getScheme,
+  recordGrade as sdk_recordGrade,
+  batchRecordGrades as sdk_batchRecordGrades,
+  deleteGrade as sdk_deleteGrade,
+  listGrades as sdk_listGrades,
+  calculateGrades as sdk_calculateGrades,
+  calculateGpa as sdk_calculateGpa,
+  calculateRankings as sdk_calculateRankings,
+  markAttendance as sdk_markAttendance,
+  batchMarkAttendance as sdk_batchMarkAttendance,
+  deleteAttendance as sdk_deleteAttendance,
+  listAttendance as sdk_listAttendance,
+  listStudentAttendance as sdk_listStudentAttendance,
+  recordBehavior as sdk_recordBehavior,
+  deleteBehavior as sdk_deleteBehavior,
+  listStudentBehavior as sdk_listStudentBehavior,
+  listAllBehavior as sdk_listAllBehavior,
+  evaluateCohort as sdk_evaluateCohort,
+  promoteCohort as sdk_promoteCohort,
+  listJobs as sdk_listJobs,
+  getJob as sdk_getJob,
+  submitOverride as sdk_submitOverride,
+  approveOverride as sdk_approveOverride,
+  rejectOverride as sdk_rejectOverride,
+  listOverrides as sdk_listOverrides,
+  getOverride as sdk_getOverride,
+  createSession as sdk_createSession,
+  listSessions2 as sdk_listSessions2,
+  getSession2 as sdk_getSession2,
+  updateSession as sdk_updateSession,
+  deleteSession as sdk_deleteSession,
+  scheduleExam as sdk_scheduleExam,
+  listSchedules as sdk_listSchedules,
+  deleteSchedule as sdk_deleteSchedule,
+  assignSeating as sdk_assignSeating,
+  listSeating as sdk_listSeating,
+  generateSeating as sdk_generateSeating,
+  deleteSeating as sdk_deleteSeating,
+  assignSecret as sdk_assignSecret,
+  listSecrets as sdk_listSecrets,
+  generateSecrets as sdk_generateSecrets,
+  deleteSecret as sdk_deleteSecret,
+  assignProctor as sdk_assignProctor,
+  listProctors as sdk_listProctors,
+  deleteProctor as sdk_deleteProctor,
+  getSettings as sdk_getSettings,
+  updateSettings as sdk_updateSettings,
+} from "@orbis/sdk";
+import type {
+  DocForgeDataSourceSchema,
+  EntityProfile,
+  StudentPeriodReportCard,
+} from "../entity-profile.types";
+import type {
+  OrganizationSettingsDto,
+  AcademicCalendarDto,
+  AcademicPeriodDto,
+  AcademicContextResponse,
+  PeriodTypeDto,
+  CreateYearRequest,
+  UpdateYearRequest,
+  CreatePeriodRequest,
+  UpdatePeriodRequest,
+  OfficialCalendarTemplateDto,
+  ApplyCalendarTemplateRequest,
+  CalendarDefaultsDto,
+  SubjectDto,
+  SectionSubjectDto,
+  CreateSubjectRequest,
+  UpdateSubjectRequest,
+  SectionDto,
+  SectionsSummaryDto,
+  CreateSectionRequest,
+  UpdateSectionRequest,
+  AssignSectionSubjectRequest,
+  UpdateSectionSubjectRequest,
+  BatchUpdateSectionSubjectsRequest,
+  CopyPeriodSectionSubjectsRequest,
+  CopyPeriodSectionSubjectsResponse,
+  RoomDto,
+  TimeSlotDto,
+  ScheduledLessonDto,
+  CreateRoomRequest,
+  UpdateRoomRequest,
+  CreateTimeSlotRequest,
+  BatchCreateTimeSlotsRequest,
+  UpdateTimeSlotRequest,
+  ScheduleLessonRequest,
+  BulkScheduleLessonsRequest,
+  TimetableProblem,
+  TimetableSolveStatusDto,
+  SolverSidecarStatusDto,
+  SolverSetupStatusDto,
+  AssessmentSchemeDto,
+  GradeDto,
+  AttendanceDto,
+  BehaviorRecordDto,
+  CumulativeGpaRecordDto,
+  CalculationResultDto,
+  CalculationEngineSettings,
+  CalculationPlan,
+  CalculationOutcomePolicy,
+  RankingScope,
+  TiePolicy,
+  CreateSchemeRequest,
+  UpdateSchemeRequest,
+  RecordGradeRequest,
+  BatchRecordGradesRequest,
+  BatchRecordGradesResponseDto,
+  MarkAttendanceRequest,
+  BatchMarkAttendanceRequest,
+  BatchMarkAttendanceResponseDto,
+  RecordBehaviorRequest,
+  CalculateGradesRequest,
+  CalculateGpaRequest,
+  CalculateRankingsRequest,
+  RankingItemDto,
+  StudentTermReportCard,
+  StudentAnnualReportCard,
+  ExamSessionDto,
+  ExamScheduleDto,
+  SeatingDto,
+  SecretDto,
+  ProctorDto,
+  CreateExamSessionRequest,
+  UpdateExamSessionRequest,
+  GenerateSeatingRequest,
+  GenerateSecretsRequest,
+  ScheduleExamRequest,
+  AssignSeatingRequest,
+  AssignSecretRequest,
+  AssignProctorRequest,
+  PaginatedList,
+  OverrideRequestListParams,
+  PrerequisiteCheckResultDto,
+  OverrideRequestDto,
+  SubmitOverrideRequestInput,
+  ApproveOverrideInput,
+  RejectOverrideInput,
+  progressionJobDto,
+  PromoteCohortInput,
+  StudentCertificateReportCard,
+} from "../types";
+
+export function createAcademicsApi(transport: ApiTransport) {
+  const api = {
+    // ── Calendar ────────────────────────────────────────────────
+    async createacademicCalendar(
+      req: CreateYearRequest,
+    ): Promise<AcademicCalendarDto> {
+      return transport.call(
+        sdk_createYear({ client: transport.client, body: req }),
+      );
+    },
+
+    async updateacademicCalendar(
+      id: string,
+      req: UpdateYearRequest,
+    ): Promise<AcademicCalendarDto> {
+      return transport.call(
+        sdk_updateYear({ client: transport.client, path: { id }, body: req }),
+      );
+    },
+
+    async listacademicCalendars(): Promise<AcademicCalendarDto[]> {
+      return transport.call(sdk_listYears({ client: transport.client })) ?? [];
+    },
+
+    async getAcademicContext(): Promise<AcademicContextResponse> {
+      return transport.call(
+        sdk_getCurrentContext({ client: transport.client }),
+      );
+    },
+
+    async getacademicCalendar(id: string): Promise<AcademicCalendarDto> {
+      return transport.call(
+        sdk_getYear({ client: transport.client, path: { id } }),
+      );
+    },
+
+    async activateacademicCalendar(id: string): Promise<AcademicCalendarDto> {
+      return transport.call(
+        sdk_activateYear({ client: transport.client, path: { id } }),
+      );
+    },
+
+    async closeacademicCalendar(id: string): Promise<AcademicCalendarDto> {
+      return transport.call(
+        sdk_closeYearHandler({ client: transport.client, path: { id } }),
+      );
+    },
+
+    async archiveacademicCalendar(id: string): Promise<AcademicCalendarDto> {
+      return transport.call(
+        sdk_archiveYearHandler({ client: transport.client, path: { id } }),
+      );
+    },
+
+    async deleteacademicCalendar(id: string): Promise<boolean> {
+      return transport.call<boolean>(
+        transport.client.delete<boolean>({
+          url: `/api/v1/academic-years/${encodeURIComponent(id)}`,
+        }),
+      );
+    },
+
+    async createAcademicPeriod(
+      req: CreatePeriodRequest,
+    ): Promise<AcademicPeriodDto> {
+      return transport.call(
+        sdk_createPeriod({ client: transport.client, body: req }),
+      );
+    },
+
+    async updateAcademicPeriod(
+      id: string,
+      req: UpdatePeriodRequest,
+    ): Promise<AcademicPeriodDto> {
+      return transport.call(
+        sdk_updatePeriod({ client: transport.client, path: { id }, body: req }),
+      );
+    },
+
+    async deleteAcademicPeriod(id: string): Promise<boolean> {
+      return transport.call(
+        sdk_deletePeriodHandler({ client: transport.client, path: { id } }),
+      );
+    },
+
+    async listAcademicPeriods(): Promise<AcademicPeriodDto[]> {
+      return (
+        transport.call(sdk_listPeriods({ client: transport.client })) ?? []
+      );
+    },
+
+    async getAcademicPeriod(id: string): Promise<AcademicPeriodDto> {
+      return transport.call(
+        sdk_getPeriod({ client: transport.client, path: { id } }),
+      );
+    },
+
+    async lockAcademicPeriod(id: string): Promise<AcademicPeriodDto> {
+      return transport.call(
+        sdk_lockPeriod({ client: transport.client, path: { id } }),
+      );
+    },
+
+    async unlockAcademicPeriod(id: string): Promise<AcademicPeriodDto> {
+      return transport.call(
+        sdk_unlockPeriod({ client: transport.client, path: { id } }),
+      );
+    },
+
+    async closeAcademicPeriod(id: string): Promise<AcademicPeriodDto> {
+      return transport.call(
+        sdk_closePeriod({ client: transport.client, path: { id } }),
+      );
+    },
+
+    postPeriodAction(path: string, body?: unknown): Promise<AcademicPeriodDto> {
+      return transport.call<AcademicPeriodDto>(
+        transport.client.post<{ 200: AcademicPeriodDto }>({
+          url: path,
+          ...(body !== undefined
+            ? {
+                body: JSON.stringify(body),
+                headers: { "Content-Type": "application/json" },
+              }
+            : {}),
+        }),
+      );
+    },
+
+    async openGradeEntryWindow(id: string): Promise<AcademicPeriodDto> {
+      return api.postPeriodAction(
+        `/api/v1/academic-periods/${id}/grade-entry/open`,
+      );
+    },
+
+    async closeGradeEntryWindow(id: string): Promise<AcademicPeriodDto> {
+      return api.postPeriodAction(
+        `/api/v1/academic-periods/${id}/grade-entry/close`,
+      );
+    },
+
+    async openEnrollmentWindow(id: string): Promise<AcademicPeriodDto> {
+      return api.postPeriodAction(
+        `/api/v1/academic-periods/${id}/enrollment/open`,
+      );
+    },
+
+    async closeEnrollmentWindow(id: string): Promise<AcademicPeriodDto> {
+      return api.postPeriodAction(
+        `/api/v1/academic-periods/${id}/enrollment/close`,
+      );
+    },
+
+    async transitionAcademicPeriodState(
+      id: string,
+      state: string,
+    ): Promise<AcademicPeriodDto> {
+      return api.postPeriodAction(`/api/v1/academic-periods/${id}/transition`, {
+        state,
+      });
+    },
+
+    async listPeriodTypes(): Promise<PeriodTypeDto[]> {
+      return (
+        transport.call(sdk_listPeriodTypes({ client: transport.client })) ?? []
+      );
+    },
+
+    async listOfficialCalendarTemplates(): Promise<
+      OfficialCalendarTemplateDto[]
+    > {
+      return (
+        transport.call<OfficialCalendarTemplateDto[]>(
+          transport.client.get<OfficialCalendarTemplateDto[]>({
+            url: "/api/v1/official-calendar-templates",
+          }),
+        ) ?? []
+      );
+    },
+
+    async applyCalendarTemplate(
+      yearId: string,
+      req: ApplyCalendarTemplateRequest,
+    ): Promise<AcademicPeriodDto[]> {
+      return (
+        transport.call<AcademicPeriodDto[]>(
+          transport.client.post<AcademicPeriodDto[]>({
+            url: `/api/v1/academic-years/${encodeURIComponent(yearId)}/apply-template`,
+            body: JSON.stringify(req),
+            headers: { "Content-Type": "application/json" },
+          }),
+        ) ?? []
+      );
+    },
+
+    async getOnboardingDefaults(orgId?: string): Promise<CalendarDefaultsDto> {
+      return transport.call<CalendarDefaultsDto>(
+        transport.client.get<CalendarDefaultsDto>({
+          url: "/api/v1/onboarding/defaults",
+          query: orgId ? { org_id: orgId } : undefined,
+        }),
+      );
+    },
+
+    // ── Academic ────────────────────────────────────────────────
+    async createSubject(req: CreateSubjectRequest): Promise<SubjectDto> {
+      return transport.call(
+        sdk_createSubject({ client: transport.client, body: req }),
+      );
+    },
+
+    async updateSubject(
+      id: string,
+      req: UpdateSubjectRequest,
+    ): Promise<SubjectDto> {
+      return transport.call(
+        sdk_updateSubject({
+          client: transport.client,
+          path: { id },
+          body: req,
+        }),
+      );
+    },
+
+    async listSections(orgId?: string): Promise<SectionDto[]> {
+      const res = await transport.call(
+        sdk_listSections({ client: transport.client }),
+      );
+      return res ?? [];
+    },
+
+    async getSectionsSummary(periodId?: string): Promise<SectionsSummaryDto> {
+      const res = await transport.call(
+        sdk_getSectionsSummary({
+          client: transport.client,
+          query: periodId ? { period_id: periodId } : undefined,
+        }),
+      );
+      return (
+        res ?? {
+          period_id: periodId ?? null,
+          total_sections: 0,
+          total_enrolled_students: 0,
+          average_section_size: 0,
+          items: [],
+        }
+      );
+    },
+
+    async getSection(id: string): Promise<SectionDto> {
+      const res = await transport.call(
+        sdk_getSection({ client: transport.client, path: { id } }),
+      );
+      return res as SectionDto;
+    },
+
+    async createSection(req: CreateSectionRequest): Promise<SectionDto> {
+      return transport.call(
+        sdk_createSection({ client: transport.client, body: req }),
+      );
+    },
+
+    async updateSection(
+      id: string,
+      req: UpdateSectionRequest,
+    ): Promise<SectionDto> {
+      return transport.call(
+        sdk_updateSection({
+          client: transport.client,
+          path: { id },
+          body: req,
+        }),
+      );
+    },
+
+    async deleteSection(id: string): Promise<void> {
+      await transport.call(
+        sdk_deleteSection({ client: transport.client, path: { id } }),
+      );
+    },
+
+    async listSubjects(): Promise<SubjectDto[]> {
+      return (
+        transport.call(sdk_listSubjects({ client: transport.client })) ?? []
+      );
+    },
+
+    async getSubject(id: string): Promise<SubjectDto> {
+      return transport.call(
+        sdk_getSubject({ client: transport.client, path: { id } }),
+      );
+    },
+
+    async assignSectionSubject(
+      req: AssignSectionSubjectRequest,
+    ): Promise<SectionSubjectDto> {
+      return transport.call(
+        sdk_assignSectionSubject({ client: transport.client, body: req }),
+      );
+    },
+
+    async getSectionSubject(id: string): Promise<SectionSubjectDto> {
+      return transport.call(
+        sdk_getSectionSubject({ client: transport.client, path: { id } }),
+      );
+    },
+
+    async updateSectionSubject(
+      id: string,
+      req: UpdateSectionSubjectRequest,
+    ): Promise<SectionSubjectDto> {
+      return transport.call(
+        sdk_updateSectionSubject({
+          client: transport.client,
+          path: { id },
+          body: req,
+        }),
+      );
+    },
+
+    async deleteSectionSubject(id: string): Promise<void> {
+      await transport.call(
+        sdk_deleteSectionSubject({
+          client: transport.client,
+          path: { id },
+        }),
+      );
+    },
+
+    async batchUpdateSectionSubjects(
+      req: BatchUpdateSectionSubjectsRequest,
+    ): Promise<SectionSubjectDto[]> {
+      return (
+        transport.call(
+          sdk_batchUpdateSectionSubjects({
+            client: transport.client,
+            body: req,
+          }),
+        ) ?? []
+      );
+    },
+
+    async copyPeriodSectionSubjects(
+      req: CopyPeriodSectionSubjectsRequest,
+    ): Promise<CopyPeriodSectionSubjectsResponse> {
+      return transport.call(
+        sdk_copyPeriodSectionSubjects({
+          client: transport.client,
+          body: req,
+        }),
+      );
+    },
+
+    async listSectionSubjects(
+      classId?: string,
+      periodId?: string,
+    ): Promise<SectionSubjectDto[]> {
+      return (
+        transport.call(
+          sdk_listSectionSubjects2({
+            client: transport.client,
+            query: {
+              section_id: classId || undefined,
+              period_id: periodId || undefined,
+            },
+          }),
+        ) ?? []
+      );
+    },
+
+    async checkPrerequisites(
+      _studentId: string,
+      _subjectId: string,
+    ): Promise<PrerequisiteCheckResultDto[]> {
+      return [];
+    },
+
+    // ── Scheduling ──────────────────────────────────────────────
+    async createRoom(req: CreateRoomRequest): Promise<RoomDto> {
+      return transport.call(
+        sdk_createRoom({ client: transport.client, body: req }),
+      );
+    },
+
+    async listRooms(): Promise<RoomDto[]> {
+      return transport.call(sdk_listRooms({ client: transport.client })) ?? [];
+    },
+
+    async getRoom(id: string): Promise<RoomDto> {
+      return transport.call(
+        sdk_getRoom({ client: transport.client, path: { id } }),
+      );
+    },
+
+    async updateRoom(id: string, req: UpdateRoomRequest): Promise<RoomDto> {
+      return transport.call(
+        sdk_updateRoom({ client: transport.client, path: { id }, body: req }),
+      );
+    },
+
+    async deleteRoom(id: string): Promise<void> {
+      await transport.call(
+        sdk_deleteRoom({ client: transport.client, path: { id } }),
+      );
+    },
+
+    async createTimeSlot(req: CreateTimeSlotRequest): Promise<TimeSlotDto> {
+      return transport.call(
+        sdk_createTimeSlot({ client: transport.client, body: req }),
+      );
+    },
+
+    async batchCreateTimeSlots(
+      req: BatchCreateTimeSlotsRequest,
+    ): Promise<TimeSlotDto[]> {
+      return (
+        transport.call(
+          sdk_batchCreateTimeSlots({ client: transport.client, body: req }),
+        ) ?? []
+      );
+    },
+
+    async listTimeSlots(periodId?: string): Promise<TimeSlotDto[]> {
+      return (
+        transport.call(
+          sdk_listTimeSlots({
+            client: transport.client,
+            query: { period_id: periodId } as any,
+          }),
+        ) ?? []
+      );
+    },
+
+    async getTimeSlot(id: string): Promise<TimeSlotDto> {
+      return transport.call(
+        sdk_getTimeSlot({ client: transport.client, path: { id } }),
+      );
+    },
+
+    async updateTimeSlot(
+      id: string,
+      req: UpdateTimeSlotRequest,
+    ): Promise<TimeSlotDto> {
+      return transport.call(
+        sdk_updateTimeSlot({
+          client: transport.client,
+          path: { id },
+          body: req,
+        }),
+      );
+    },
+
+    async deleteTimeSlot(id: string): Promise<void> {
+      await transport.call(
+        sdk_deleteTimeSlot({ client: transport.client, path: { id } }),
+      );
+    },
+
+    async scheduleLesson(
+      req: ScheduleLessonRequest,
+    ): Promise<ScheduledLessonDto> {
+      return transport.call(
+        sdk_scheduleLesson({ client: transport.client, body: req }),
+      );
+    },
+
+    async updateScheduledLesson(
+      id: string,
+      req: ScheduleLessonRequest,
+    ): Promise<ScheduledLessonDto> {
+      return transport.call(
+        sdk_updateLesson({ client: transport.client, path: { id }, body: req }),
+      );
+    },
+
+    async bulkScheduleLessons(
+      req: BulkScheduleLessonsRequest,
+    ): Promise<ScheduledLessonDto[]> {
+      return (
+        transport.call(
+          sdk_bulkScheduleLessons({ client: transport.client, body: req }),
+        ) ?? []
+      );
+    },
+
+    async deleteScheduledLesson(id: string): Promise<void> {
+      await transport.call(
+        sdk_deleteLesson({ client: transport.client, path: { id } }),
+      );
+    },
+
+    async listScheduledLessons(
+      filterOrPeriodId?:
+        | string
+        | {
+            SectionSubjectId?: string;
+            periodId?: string;
+            classId?: string;
+            teacherId?: string;
+          },
+      SectionSubjectId?: string,
+    ): Promise<ScheduledLessonDto[]> {
+      const periodId =
+        typeof filterOrPeriodId === "string"
+          ? filterOrPeriodId
+          : filterOrPeriodId?.periodId;
+      const csId =
+        typeof filterOrPeriodId === "object"
+          ? filterOrPeriodId.SectionSubjectId
+          : SectionSubjectId;
+      const classId =
+        typeof filterOrPeriodId === "object"
+          ? filterOrPeriodId.classId
+          : undefined;
+      const teacherId =
+        typeof filterOrPeriodId === "object"
+          ? filterOrPeriodId.teacherId
+          : undefined;
+      return (
+        transport.call(
+          sdk_listLessons({
+            client: transport.client,
+            query: {
+              period_id: periodId,
+              section_subject_id: csId,
+              class_id: classId,
+              teacher_id: teacherId,
+            } as any,
+          }),
+        ) ?? []
+      );
+    },
+
+    async getSolverSidecarStatus(): Promise<SolverSidecarStatusDto> {
+      if (isDesktopApp && transport.mode === "ipc") {
+        return transport.invokeDesktop<SolverSidecarStatusDto>(
+          "solver_get_sidecar_status",
+        );
+      }
+      throw new Error(
+        "The timetable solver is only available in local desktop mode.",
+      );
+    },
+
+    async getSolverSetupStatus(): Promise<SolverSetupStatusDto> {
+      if (isDesktopApp && transport.mode === "ipc") {
+        return transport.invokeDesktop<SolverSetupStatusDto>(
+          "solver_get_setup_status",
+        );
+      }
+      throw new Error(
+        "The timetable solver is only available in local desktop mode.",
+      );
+    },
+
+    async startSolverSetup(): Promise<SolverSetupStatusDto> {
+      if (isDesktopApp && transport.mode === "ipc") {
+        return transport.invokeDesktop<SolverSetupStatusDto>(
+          "solver_start_setup",
+        );
+      }
+      throw new Error(
+        "The timetable solver is only available in local desktop mode.",
+      );
+    },
+
+    async submitTimetable(problem: TimetableProblem): Promise<void> {
+      if (isDesktopApp && transport.mode === "ipc") {
+        await transport.invokeDesktop<void>("solver_submit_timetable", {
+          problem,
+        });
+        return;
+      }
+      throw new Error(
+        "The timetable solver is only available in local desktop mode.",
+      );
+    },
+
+    async getTimetableSolveStatus(
+      jobId: string,
+    ): Promise<TimetableSolveStatusDto> {
+      if (isDesktopApp && transport.mode === "ipc") {
+        return transport.invokeDesktop<TimetableSolveStatusDto>(
+          "solver_get_timetable_status",
+          { jobId },
+        );
+      }
+      throw new Error(
+        "The timetable solver is only available in local desktop mode.",
+      );
+    },
+
+    // ── Assessment ──────────────────────────────────────────────
+    async createAssessmentScheme(
+      req: CreateSchemeRequest,
+    ): Promise<AssessmentSchemeDto> {
+      return transport.call(
+        sdk_createScheme({ client: transport.client, body: req }),
+      );
+    },
+
+    async updateAssessmentScheme(
+      id: string,
+      req: UpdateSchemeRequest,
+    ): Promise<AssessmentSchemeDto> {
+      return transport.call(
+        sdk_updateScheme({ client: transport.client, path: { id }, body: req }),
+      );
+    },
+
+    async deleteAssessmentScheme(id: string): Promise<void> {
+      await transport.call(
+        sdk_deleteScheme({ client: transport.client, path: { id } }),
+      );
+    },
+
+    async listAssessmentSchemes(): Promise<AssessmentSchemeDto[]> {
+      return (
+        transport.call(sdk_listSchemes({ client: transport.client })) ?? []
+      );
+    },
+
+    async getAssessmentScheme(id: string): Promise<AssessmentSchemeDto> {
+      return transport.call(
+        sdk_getScheme({ client: transport.client, path: { id } }),
+      );
+    },
+
+    async recordGrade(req: RecordGradeRequest): Promise<GradeDto> {
+      return transport.call(
+        sdk_recordGrade({ client: transport.client, body: req }),
+      );
+    },
+
+    async batchRecordGrades(
+      req: BatchRecordGradesRequest,
+    ): Promise<BatchRecordGradesResponseDto> {
+      return transport.call(
+        sdk_batchRecordGrades({ client: transport.client, body: req }),
+      );
+    },
+
+    async deleteGrade(id: string): Promise<void> {
+      await transport.call(
+        sdk_deleteGrade({ client: transport.client, path: { id } }),
+      );
+    },
+
+    async listGrades(filter?: {
+      studentId?: string;
+      SectionSubjectId?: string;
+    }): Promise<GradeDto[]> {
+      return (
+        transport.call(
+          sdk_listGrades({
+            client: transport.client,
+            query: {
+              student_id: filter?.studentId,
+              section_subject_id: filter?.SectionSubjectId,
+            } as any,
+          }),
+        ) ?? []
+      );
+    },
+
+    async calculateGrades(
+      req: CalculateGradesRequest,
+    ): Promise<CalculationResultDto> {
+      return transport.call(
+        sdk_calculateGrades({ client: transport.client, body: req }),
+      );
+    },
+
+    async calculateGpa(
+      req: CalculateGpaRequest,
+    ): Promise<CumulativeGpaRecordDto> {
+      return transport.call(
+        sdk_calculateGpa({ client: transport.client, body: req }),
+      );
+    },
+
+    async calculateRankings(
+      req: CalculateRankingsRequest,
+    ): Promise<RankingItemDto[]> {
+      return (
+        transport.call(
+          sdk_calculateRankings({ client: transport.client, body: req }),
+        ) ?? []
+      );
+    },
+
+    async getCalculationEngineSettings(): Promise<CalculationEngineSettings> {
+      const settings = await transport.call(
+        sdk_getSettings({ client: transport.client }),
+      );
+      const academic = settings.academic as
+        | (NonNullable<OrganizationSettingsDto["academic"]> & {
+            calculation_plan?: CalculationPlan | null;
+            outcome_policy?: CalculationOutcomePolicy | null;
+          })
+        | undefined;
+      return {
+        calculation_plan: academic?.calculation_plan ?? null,
+        outcome_policy: academic?.outcome_policy ?? null,
+        ranking_enabled: academic?.ranking_enabled ?? true,
+        ranking_scope: (academic?.ranking_scope as RankingScope) ?? "class",
+        tie_policy:
+          (academic?.tie_policy as TiePolicy) ?? "standard_competition",
+        max_displayed_rank: academic?.max_displayed_rank ?? null,
+      };
+    },
+
+    async updateCalculationEngineSettings(
+      engineSettings: CalculationEngineSettings,
+    ): Promise<CalculationEngineSettings> {
+      const current = await transport.call(
+        sdk_getSettings({ client: transport.client }),
+      );
+      const academic = current.academic ?? {
+        default_grading_system: "percentage",
+      };
+      const academicWithEngine: NonNullable<
+        OrganizationSettingsDto["academic"]
+      > & {
+        calculation_plan: CalculationPlan | null;
+        outcome_policy: CalculationOutcomePolicy | null;
+      } = {
+        ...academic,
+        calculation_plan: engineSettings.calculation_plan,
+        outcome_policy: engineSettings.outcome_policy,
+        ranking_enabled: engineSettings.ranking_enabled,
+        ranking_scope: engineSettings.ranking_scope,
+        tie_policy: engineSettings.tie_policy,
+        max_displayed_rank: engineSettings.max_displayed_rank,
+      };
+      const updated = await transport.call(
+        sdk_updateSettings({
+          client: transport.client,
+          body: {
+            ...current,
+            academic: academicWithEngine,
+          } as any,
+        }),
+      );
+      const updatedAcademic = updated.academic as
+        | (NonNullable<OrganizationSettingsDto["academic"]> & {
+            calculation_plan?: CalculationPlan | null;
+            outcome_policy?: CalculationOutcomePolicy | null;
+          })
+        | undefined;
+      return {
+        calculation_plan: updatedAcademic?.calculation_plan ?? null,
+        outcome_policy: updatedAcademic?.outcome_policy ?? null,
+        ranking_enabled: updatedAcademic?.ranking_enabled ?? true,
+        ranking_scope:
+          (updatedAcademic?.ranking_scope as RankingScope) ?? "class",
+        tie_policy:
+          (updatedAcademic?.tie_policy as TiePolicy) ?? "standard_competition",
+        max_displayed_rank: updatedAcademic?.max_displayed_rank ?? null,
+      };
+    },
+
+    async getStudentTermResults(
+      studentId: string,
+      periodId: string,
+      classId?: string,
+    ): Promise<StudentTermReportCard> {
+      const params = new URLSearchParams({ period_id: periodId });
+      if (classId) {
+        params.append("class_id", classId);
+        params.append("section_id", classId);
+      }
+      const url = `${transport.baseUrl}/api/v1/students/${studentId}/term-results?${params.toString()}`;
+      const res = await transport.transportFetch(url, {
+        headers: transport.token
+          ? {
+              Authorization: `Bearer ${transport.token}`,
+              "Content-Type": "application/json",
+            }
+          : { "Content-Type": "application/json" },
+      });
+      if (!res.ok)
+        throw new ApiRequestError(
+          res.status,
+          await res.json().catch(() => ({ message: res.statusText })),
+        );
+      const json = await res.json();
+      return json.data;
+    },
+
+    async getStudentAnnualResults(
+      studentId: string,
+      yearId: string,
+      classId?: string,
+    ): Promise<StudentAnnualReportCard> {
+      const params = new URLSearchParams({ year_id: yearId });
+      if (classId) {
+        params.append("class_id", classId);
+        params.append("section_id", classId);
+      }
+      const url = `${transport.baseUrl}/api/v1/students/${studentId}/annual-results?${params.toString()}`;
+      const res = await transport.transportFetch(url, {
+        headers: transport.token
+          ? {
+              Authorization: `Bearer ${transport.token}`,
+              "Content-Type": "application/json",
+            }
+          : { "Content-Type": "application/json" },
+      });
+      if (!res.ok)
+        throw new ApiRequestError(
+          res.status,
+          await res.json().catch(() => ({ message: res.statusText })),
+        );
+      const json = await res.json();
+      return json.data;
+    },
+
+    async getEntityProfile(): Promise<EntityProfile> {
+      const url = `${transport.baseUrl}/api/v1/entity-profile`;
+      const res = await transport.transportFetch(url, {
+        headers: transport.token
+          ? {
+              Authorization: `Bearer ${transport.token}`,
+              "Content-Type": "application/json",
+            }
+          : { "Content-Type": "application/json" },
+      });
+      if (!res.ok)
+        throw new ApiRequestError(
+          res.status,
+          await res.json().catch(() => ({ message: res.statusText })),
+        );
+      const json = await res.json();
+      return json.data;
+    },
+
+    async updateEntityProfile(profile: EntityProfile): Promise<EntityProfile> {
+      const url = `${transport.baseUrl}/api/v1/entity-profile`;
+      const res = await transport.transportFetch(url, {
+        method: "PUT",
+        headers: transport.token
+          ? {
+              Authorization: `Bearer ${transport.token}`,
+              "Content-Type": "application/json",
+            }
+          : { "Content-Type": "application/json" },
+        body: JSON.stringify(profile),
+      });
+      if (!res.ok)
+        throw new ApiRequestError(
+          res.status,
+          await res.json().catch(() => ({ message: res.statusText })),
+        );
+      const json = await res.json();
+      return json.data;
+    },
+
+    async listEntityProfilePresets(): Promise<EntityProfile[]> {
+      const url = `${transport.baseUrl}/api/v1/entity-profile/presets`;
+      const res = await transport.transportFetch(url, {
+        headers: transport.token
+          ? {
+              Authorization: `Bearer ${transport.token}`,
+              "Content-Type": "application/json",
+            }
+          : { "Content-Type": "application/json" },
+      });
+      if (!res.ok)
+        throw new ApiRequestError(
+          res.status,
+          await res.json().catch(() => ({ message: res.statusText })),
+        );
+      const json = await res.json();
+      return json.data ?? [];
+    },
+
+    async listDocForgeSchemas(): Promise<DocForgeDataSourceSchema[]> {
+      const url = `${transport.baseUrl}/api/v1/reports/schemas`;
+      const res = await transport.transportFetch(url, {
+        headers: transport.token
+          ? {
+              Authorization: `Bearer ${transport.token}`,
+              "Content-Type": "application/json",
+            }
+          : { "Content-Type": "application/json" },
+      });
+      if (!res.ok)
+        throw new ApiRequestError(
+          res.status,
+          await res.json().catch(() => ({ message: res.statusText })),
+        );
+      const json = await res.json();
+      return json.data ?? [];
+    },
+
+    async getClassPeriodResults(
+      classId: string,
+      periodId: string,
+    ): Promise<StudentPeriodReportCard[]> {
+      const params = new URLSearchParams({ period_id: periodId });
+      const url = `${transport.baseUrl}/api/v1/classes/${classId}/period-results?${params.toString()}`;
+      const res = await transport.transportFetch(url, {
+        headers: transport.token
+          ? {
+              Authorization: `Bearer ${transport.token}`,
+              "Content-Type": "application/json",
+            }
+          : { "Content-Type": "application/json" },
+      });
+      if (!res.ok)
+        throw new ApiRequestError(
+          res.status,
+          await res.json().catch(() => ({ message: res.statusText })),
+        );
+      const json = await res.json();
+      return json.data ?? [];
+    },
+
+    async getClassTermResults(
+      classId: string,
+      periodId: string,
+    ): Promise<StudentTermReportCard[]> {
+      const params = new URLSearchParams({ period_id: periodId });
+      const url = `${transport.baseUrl}/api/v1/classes/${classId}/term-results?${params.toString()}`;
+      const res = await transport.transportFetch(url, {
+        headers: transport.token
+          ? {
+              Authorization: `Bearer ${transport.token}`,
+              "Content-Type": "application/json",
+            }
+          : { "Content-Type": "application/json" },
+      });
+      if (!res.ok)
+        throw new ApiRequestError(
+          res.status,
+          await res.json().catch(() => ({ message: res.statusText })),
+        );
+      const json = await res.json();
+      return json.data ?? [];
+    },
+
+    async getClassAnnualResults(
+      classId: string,
+      yearId: string,
+    ): Promise<StudentAnnualReportCard[]> {
+      const params = new URLSearchParams({ year_id: yearId });
+      const url = `${transport.baseUrl}/api/v1/classes/${classId}/annual-results?${params.toString()}`;
+      const res = await transport.transportFetch(url, {
+        headers: transport.token
+          ? {
+              Authorization: `Bearer ${transport.token}`,
+              "Content-Type": "application/json",
+            }
+          : { "Content-Type": "application/json" },
+      });
+      if (!res.ok)
+        throw new ApiRequestError(
+          res.status,
+          await res.json().catch(() => ({ message: res.statusText })),
+        );
+      const json = await res.json();
+      return json.data ?? [];
+    },
+
+    async getStudentCertificateResults(
+      studentId: string,
+      calendarId: string,
+      certificateType: string,
+      classId?: string,
+    ): Promise<StudentCertificateReportCard> {
+      const params = new URLSearchParams({
+        calendar_id: calendarId,
+        certificate_type: certificateType,
+      });
+      if (classId) {
+        params.append("section_id", classId);
+      }
+      const url = `${transport.baseUrl}/api/v1/students/${studentId}/certificate-results?${params.toString()}`;
+      const res = await transport.transportFetch(url, {
+        headers: transport.token
+          ? {
+              Authorization: `Bearer ${transport.token}`,
+              "Content-Type": "application/json",
+            }
+          : { "Content-Type": "application/json" },
+      });
+      if (!res.ok)
+        throw new ApiRequestError(
+          res.status,
+          await res.json().catch(() => ({ message: res.statusText })),
+        );
+      const json = await res.json();
+      return json.data;
+    },
+
+    async markAttendance(req: MarkAttendanceRequest): Promise<AttendanceDto> {
+      return transport.call(
+        sdk_markAttendance({ client: transport.client, body: req }),
+      );
+    },
+
+    async batchMarkAttendance(
+      req: BatchMarkAttendanceRequest,
+    ): Promise<BatchMarkAttendanceResponseDto> {
+      return transport.call(
+        sdk_batchMarkAttendance({ client: transport.client, body: req }),
+      );
+    },
+
+    async deleteAttendance(id: string): Promise<void> {
+      await transport.call(
+        sdk_deleteAttendance({ client: transport.client, path: { id } }),
+      );
+    },
+
+    async listAttendance(
+      classId: string,
+      date: string,
+    ): Promise<AttendanceDto[]> {
+      return (
+        transport.call(
+          sdk_listAttendance({
+            client: transport.client,
+            query: { section_id: classId, date } as any,
+          }),
+        ) ?? []
+      );
+    },
+
+    async listStudentAttendance(studentId: string): Promise<AttendanceDto[]> {
+      return (
+        transport.call(
+          sdk_listStudentAttendance({
+            client: transport.client,
+            path: { id: studentId },
+          }),
+        ) ?? []
+      );
+    },
+
+    async recordBehavior(
+      req: RecordBehaviorRequest,
+    ): Promise<BehaviorRecordDto> {
+      return transport.call(
+        sdk_recordBehavior({ client: transport.client, body: req }),
+      );
+    },
+
+    async deleteBehavior(id: string): Promise<void> {
+      await transport.call(
+        sdk_deleteBehavior({ client: transport.client, path: { id } }),
+      );
+    },
+
+    async listStudentBehaviorRecords(
+      studentId: string,
+    ): Promise<BehaviorRecordDto[]> {
+      return (
+        transport.call(
+          sdk_listStudentBehavior({
+            client: transport.client,
+            path: { id: studentId },
+          }),
+        ) ?? []
+      );
+    },
+
+    async listAllBehavior(): Promise<BehaviorRecordDto[]> {
+      return (
+        transport.call(sdk_listAllBehavior({ client: transport.client })) ?? []
+      );
+    },
+
+    // ── Student Cohort Progression ──────────────────────────────
+    async evaluateCohort(
+      sourcePeriodId: string,
+      targetPeriodId?: string,
+    ): Promise<import("../types").StudentProgressionItemDto[]> {
+      return (
+        transport.call(
+          sdk_evaluateCohort({
+            client: transport.client,
+            body: {
+              source_period_id: sourcePeriodId,
+              ...(targetPeriodId ? { target_period_id: targetPeriodId } : {}),
+            } as any,
+          }),
+        ) ?? []
+      );
+    },
+
+    async promoteCohort(req: PromoteCohortInput): Promise<progressionJobDto> {
+      return transport.call(
+        sdk_promoteCohort({ client: transport.client, body: req as any }),
+      );
+    },
+
+    async listprogressionJobs(): Promise<progressionJobDto[]> {
+      return transport.call(sdk_listJobs({ client: transport.client })) ?? [];
+    },
+
+    async getprogressionJob(id: string): Promise<progressionJobDto> {
+      return transport.call(
+        sdk_getJob({ client: transport.client, path: { id } }),
+      );
+    },
+
+    async getprogressionJobDetails(
+      id: string,
+    ): Promise<import("../types").ProgressionDetailDto[]> {
+      return (
+        transport.call(
+          transport.client.get({
+            url: "/api/v1/progression/jobs/{id}/details",
+            path: { id },
+          }) as any,
+        ) ?? []
+      );
+    },
+
+    async rollbackprogressionJob(id: string): Promise<progressionJobDto> {
+      return transport.call(
+        transport.client.post({
+          url: "/api/v1/progression/jobs/{id}/rollback",
+          path: { id },
+        }) as any,
+      );
+    },
+
+    // ── Workflow & Academic Overrides ───────────────────────────
+    async submitOverride(
+      req: SubmitOverrideRequestInput,
+    ): Promise<OverrideRequestDto> {
+      return transport.call(
+        sdk_submitOverride({ client: transport.client, body: req }),
+      );
+    },
+
+    async approveOverride(
+      req: ApproveOverrideInput,
+    ): Promise<OverrideRequestDto> {
+      return transport.call(
+        sdk_approveOverride({
+          client: transport.client,
+          path: { id: req.request_id || req.requestId || "" },
+          body: { notes: req.notes },
+        }),
+      );
+    },
+
+    async rejectOverride(
+      req: RejectOverrideInput,
+    ): Promise<OverrideRequestDto> {
+      return transport.call(
+        sdk_rejectOverride({
+          client: transport.client,
+          path: { id: req.request_id || req.requestId || "" },
+          body: { notes: req.reason },
+        }),
+      );
+    },
+
+    async listOverrides(
+      params: OverrideRequestListParams = {},
+    ): Promise<PaginatedList<OverrideRequestDto>> {
+      return transport.call(
+        sdk_listOverrides({ client: transport.client, query: params }),
+      );
+    },
+
+    async getOverride(id: string): Promise<OverrideRequestDto> {
+      return transport.call(
+        sdk_getOverride({ client: transport.client, path: { id } }),
+      );
+    },
+
+    // ── Exam ────────────────────────────────────────────────────
+    async createExamSession(
+      req: CreateExamSessionRequest,
+    ): Promise<ExamSessionDto> {
+      return transport.call(
+        sdk_createSession({ client: transport.client, body: req }),
+      );
+    },
+
+    async listExamSessions(periodId: string): Promise<ExamSessionDto[]> {
+      return (
+        transport.call(
+          sdk_listSessions2({
+            client: transport.client,
+            query: { period_id: periodId } as any,
+          }),
+        ) ?? []
+      );
+    },
+
+    async getExamSession(id: string): Promise<ExamSessionDto> {
+      return transport.call(
+        sdk_getSession2({ client: transport.client, path: { id } }),
+      );
+    },
+
+    async updateExamSession(
+      id: string,
+      req: UpdateExamSessionRequest,
+    ): Promise<ExamSessionDto> {
+      return transport.call(
+        sdk_updateSession({
+          client: transport.client,
+          path: { id },
+          body: req,
+        }),
+      );
+    },
+
+    async deleteExamSession(id: string): Promise<void> {
+      await transport.call(
+        sdk_deleteSession({ client: transport.client, path: { id } }),
+      );
+    },
+
+    async scheduleExam(req: ScheduleExamRequest): Promise<ExamScheduleDto> {
+      return transport.call(
+        sdk_scheduleExam({ client: transport.client, body: req }),
+      );
+    },
+
+    async listExamSchedules(sessionId: string): Promise<ExamScheduleDto[]> {
+      return (
+        transport.call(
+          sdk_listSchedules({
+            client: transport.client,
+            query: { session_id: sessionId },
+          }),
+        ) ?? []
+      );
+    },
+
+    async deleteExamSchedule(id: string): Promise<void> {
+      await transport.call(
+        sdk_deleteSchedule({ client: transport.client, path: { id } }),
+      );
+    },
+
+    async assignSeating(req: AssignSeatingRequest): Promise<SeatingDto> {
+      return transport.call(
+        sdk_assignSeating({ client: transport.client, body: req }),
+      );
+    },
+
+    async listSeating(sessionId: string): Promise<SeatingDto[]> {
+      return (
+        transport.call(
+          sdk_listSeating({
+            client: transport.client,
+            query: { session_id: sessionId },
+          }),
+        ) ?? []
+      );
+    },
+
+    async generateSeating(req: GenerateSeatingRequest): Promise<SeatingDto[]> {
+      return (
+        transport.call(
+          sdk_generateSeating({ client: transport.client, body: req }),
+        ) ?? []
+      );
+    },
+
+    async deleteSeating(id: string): Promise<void> {
+      await transport.call(
+        sdk_deleteSeating({ client: transport.client, path: { id } }),
+      );
+    },
+
+    async assignSecret(req: AssignSecretRequest): Promise<SecretDto> {
+      return transport.call(
+        sdk_assignSecret({ client: transport.client, body: req }),
+      );
+    },
+
+    async listSecrets(scheduleId: string): Promise<SecretDto[]> {
+      return (
+        transport.call(
+          sdk_listSecrets({
+            client: transport.client,
+            query: { schedule_id: scheduleId },
+          }),
+        ) ?? []
+      );
+    },
+
+    async generateSecrets(req: GenerateSecretsRequest): Promise<SecretDto[]> {
+      return (
+        transport.call(
+          sdk_generateSecrets({ client: transport.client, body: req }),
+        ) ?? []
+      );
+    },
+
+    async deleteSecret(id: string): Promise<void> {
+      await transport.call(
+        sdk_deleteSecret({ client: transport.client, path: { id } }),
+      );
+    },
+
+    async assignProctor(req: AssignProctorRequest): Promise<ProctorDto> {
+      return transport.call(
+        sdk_assignProctor({ client: transport.client, body: req }),
+      );
+    },
+
+    async listProctors(scheduleId: string): Promise<ProctorDto[]> {
+      return (
+        transport.call(
+          sdk_listProctors({
+            client: transport.client,
+            query: { schedule_id: scheduleId },
+          }),
+        ) ?? []
+      );
+    },
+
+    async deleteProctor(id: string): Promise<void> {
+      await transport.call(
+        sdk_deleteProctor({ client: transport.client, path: { id } }),
+      );
+    },
+  };
+  return api;
+}

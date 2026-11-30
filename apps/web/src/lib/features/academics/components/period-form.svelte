@@ -22,8 +22,10 @@ import {
   AccordionItem,
   AccordionTrigger,
 } from "@orbis/ui/accordion";
-import { createPeriodsQuery } from "$lib/features/academics/queries";
-import { createQuery } from "@tanstack/svelte-query";
+import {
+  createacademicCalendarsQuery,
+  createPeriodsQuery,
+} from "$lib/features/academics/queries";
 import { BilingualNameFields } from "@orbis/ui/bilingual-name-fields";
 import { suggestLocalTranslation } from "$lib/shared/translation/local-engine";
 
@@ -54,10 +56,7 @@ let {
 
 const isEdit = $derived(!!period);
 
-const yearsQuery = createQuery(() => ({
-  queryKey: queryKeys.calendar.years(),
-  queryFn: () => api.listacademicCalendars(),
-}));
+const yearsQuery = createacademicCalendarsQuery(() => orgId);
 const yearsList = $derived(yearsQuery.data ?? []);
 
 const periodsQuery = createPeriodsQuery(() => orgId);

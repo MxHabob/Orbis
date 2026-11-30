@@ -10,6 +10,7 @@ import { createQuery, useQueryClient } from "@tanstack/svelte-query";
 import {
   api,
   extractErrorMessage,
+  queryKeys,
   type BatchUpdateSectionSubjectsRequest,
   type SectionSubjectDto,
 } from "$lib/api";
@@ -204,7 +205,7 @@ const sectionSubjectsQuery = createQuery(() => ({
 }));
 
 const lessonsQuery = createQuery(() => ({
-  queryKey: ["period-schedule", orgId, effectivePeriodId],
+  queryKey: queryKeys.scheduling.lessons({ periodId: effectivePeriodId }),
   queryFn: () =>
     effectivePeriodId
       ? api.listScheduledLessons({ periodId: effectivePeriodId })

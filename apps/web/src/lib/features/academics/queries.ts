@@ -424,3 +424,71 @@ export function createSectionScheduleQuery(
     staleTime: 2 * 60 * 1000,
   }));
 }
+
+/** Active teachers list for an organization. */
+export function createTeachersQuery(orgId: () => string | undefined) {
+  return createQuery(() => ({
+    queryKey: queryKeys.employees.list(orgId() ?? "", {
+      employee_type: "teacher",
+      status: "active",
+    }),
+    queryFn: () =>
+      api.listEmployees({ employee_type: "teacher", status: "active" }),
+    enabled: !!orgId(),
+    staleTime: 5 * 60 * 1000,
+  }));
+}
+
+/** Combined academic & exam report definitions deduplicated by code. */
+export function createAcademicReportDefinitionsQuery(
+  orgId: () => string | undefined,
+) {
+  return createQuery<ReportDefinitionDto[]>(() => ({
+    queryKey: queryKeys.report.definitions(orgId() ?? "", {
+      domain: "academic+exam",
+    }),
+    queryFn: async () => {
+      const [academicReports, examReports] = await Promise.all([
+        api.listReportDefinitions("academic").catch(() => []),
+        api.listReportDefinitions("exam").catch(() => []),
+      ]);
+      const seen = new Set<string>();
+      const combined: ReportDefinitionDto[] = [];
+      for (const r of [...academicReports, ...examReports]) {
+        if (!seen.has(r.code)) {
+          seen.add(r.code);
+          combined.push(r);
+        }
+      }
+      return combined;
+    },
+    enabled: !!orgId(),
+    staleTime: 5 * 60 * 1000,
+  }));
+}
+
+/** Recorded grades for a specific section-subject offering. */
+export function createSectionSubjectGradesQuery(
+  sectionSubjectId: () => string | undefined,
+) {
+  return createQuery<GradeDto[]>(() => ({
+    queryKey: queryKeys.assessment.grades({
+      SectionSubjectId: sectionSubjectId() ?? "",
+    }),
+    queryFn: () => api.listGrades({ SectionSubjectId: sectionSubjectId()! }),
+    enabled: !!sectionSubjectId(),
+    staleTime: 2 * 60 * 1000,
+  }));
+}
+
+/** Delete a section and invalidate section caches. */
+export function createDeleteSectionMutation(orgId: () => string) {
+  const queryClient = useQueryClient();
+  return createMutation(() => ({
+    mutationFn: (sectionId: string) => api.deleteSection(sectionId),
+    onSuccess: () =>
+      queryClient.invalidateQueries({
+        queryKey: queryKeys.academic.classes(orgId()),
+      }),
+  }));
+}

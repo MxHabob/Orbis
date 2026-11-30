@@ -25,7 +25,7 @@ import CapacityIndicator from "$lib/shared/components/capacity-indicator.svelte"
 import {
   createClassQuery,
   createClassStudentsQuery,
-} from "$lib/features/academics";
+} from "$lib/features/academics/queries";
 import type { Snippet } from "svelte";
 import type { LayoutData } from "./$types";
 

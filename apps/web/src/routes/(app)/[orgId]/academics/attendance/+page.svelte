@@ -1,6 +1,6 @@
 <script lang="ts">
 import * as m from "$lib/paraglide/messages";
-import { AttendanceTracker } from "$lib/features/attendance";
+import AttendanceTracker from "$lib/features/attendance/attendance-tracker.svelte";
 
 let { data }: { data: { orgId: string } } = $props();
 </script>

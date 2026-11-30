@@ -29,12 +29,12 @@ import {
   createSectionsQuery,
   createPeriodsQuery,
   createacademicCalendarsQuery,
-} from "$lib/features/academics";
+  createTeachersQuery,
+} from "$lib/features/academics/queries";
 import { createprogressionJobsQuery } from "$lib/features/academics/promotion-queries";
 import { academicContext, licenseStore } from "$lib/stores";
 import { createExamSessionsQuery } from "$lib/features/exams/queries";
-import { api, extractErrorMessage } from "$lib/api";
-import { createQuery } from "@tanstack/svelte-query";
+import { extractErrorMessage } from "$lib/api";
 
 let { orgId }: { orgId: string } = $props();
 
@@ -43,17 +43,7 @@ const yearsQuery = createacademicCalendarsQuery(() => orgId);
 const sectionsQuery = createSectionsQuery(() => orgId);
 const periodsQuery = createPeriodsQuery(() => orgId);
 const progressionJobsQuery = createprogressionJobsQuery(() => orgId);
-const teachersQuery = createQuery(() => ({
-  queryKey: [
-    "employees",
-    orgId,
-    { employee_type: "teacher", status: "active" },
-  ],
-  queryFn: () =>
-    api.listEmployees({ employee_type: "teacher", status: "active" }),
-  enabled: !!orgId,
-  staleTime: 5 * 60 * 1000,
-}));
+const teachersQuery = createTeachersQuery(() => orgId);
 
 // Derived Data
 const years = $derived(yearsQuery.data ?? academicContext.allYears ?? []);

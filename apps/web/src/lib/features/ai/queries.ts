@@ -247,3 +247,21 @@ export function useSwitchActiveAiProvider() {
     },
   }));
 }
+
+export function createAiStoredSessionsQuery(orgId: () => string) {
+  return createQuery(() => ({
+    queryKey: queryKeys.ai.sessions(orgId()),
+    queryFn: () => api.aiLoadSessions(orgId()),
+    enabled: Boolean(orgId()),
+    staleTime: 60 * 1000,
+  }));
+}
+
+export function createIntegrationsQuery(orgId: () => string) {
+  return createQuery(() => ({
+    queryKey: queryKeys.integration.list(orgId()),
+    queryFn: () => api.listIntegrations(),
+    enabled: Boolean(orgId()),
+    staleTime: 60 * 1000,
+  }));
+}

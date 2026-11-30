@@ -7,8 +7,7 @@ Matches the design, layout, and UX of Rooms and Subjects managers.
 <script lang="ts">
 import { LoadingIndicator } from "@orbis/ui";
 import * as m from "$lib/paraglide/messages";
-import { onMount } from "svelte";
-import { api } from "$lib/api";
+import { createCurrenciesQuery } from "$lib/features/finance/queries";
 import { Button } from "@orbis/ui/button";
 import { Input } from "@orbis/ui/input";
 import { toast } from "@orbis/ui";
@@ -27,9 +26,10 @@ import AddCurrencyDialog from "./components/add-currency-dialog.svelte";
 
 let { orgId }: { orgId: string } = $props();
 
-// State
-let currencies = $state<any[]>([]);
-let isLoading = $state(true);
+// Queries & State
+const currenciesQuery = createCurrenciesQuery(() => orgId);
+const currencies = $derived(currenciesQuery.data ?? []);
+const isLoading = $derived(currenciesQuery.isPending);
 let searchQuery = $state("");
 let showAddDialog = $state(false);
 let editingCurrency = $state<any | null>(null);
@@ -46,21 +46,9 @@ const currencyDialogKey = $derived(
   `${showAddDialog}:${editingCurrency?.code ?? "new"}`,
 );
 
-async function loadCurrencies() {
-  if (!orgId) return;
-  isLoading = true;
-  try {
-    currencies = await api.listCurrencies();
-  } catch (e) {
-    toast.error(m.settings_currencies_load_error());
-  } finally {
-    isLoading = false;
-  }
+function loadCurrencies() {
+  return currenciesQuery.refetch();
 }
-
-onMount(() => {
-  if (orgId) loadCurrencies();
-});
 
 const gridSource = $derived(
   currencies.map((c, i) => ({
@@ -69,13 +57,12 @@ const gridSource = $derived(
     name: l(c.name_ar, c.name) || c.name || c.name_ar || c.code,
     name_en: c.name || "—",
     symbol: c.symbol || c.code,
-    is_base_display:
-      c.is_base === true || c.is_base === 1
-        ? m.settings_currencies_type_base()
-        : m.settings_currencies_type_sub(),
+    is_base_display: c.is_base
+      ? m.settings_currencies_type_base()
+      : m.settings_currencies_type_sub(),
     exchange_rate: Number(c.exchange_rate ?? 1),
     decimal_places: c.decimal_places ?? 2,
-    status: c.is_active === false || c.is_active === 0 ? "inactive" : "active",
+    status: c.is_active === false ? "inactive" : "active",
   })),
 );
 

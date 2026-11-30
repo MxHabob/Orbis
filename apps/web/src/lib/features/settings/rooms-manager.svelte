@@ -5,13 +5,9 @@ Lists all rooms and venues with OrbisGrid, CRUD via RoomCreateSheet.
 <script lang="ts">
 import { LoadingIndicator } from "@orbis/ui";
 import * as m from "$lib/paraglide/messages";
-import { onMount } from "svelte";
-import {
-  api,
-  extractErrorMessage,
-  type OrgUnitDto,
-  type RoomDto,
-} from "$lib/api";
+import { extractErrorMessage, type RoomDto } from "$lib/api";
+import { createRoomsQuery } from "$lib/features/academics/queries";
+import { createDeleteRoomMutation, createOrgUnitsQuery } from "./queries";
 import { Button } from "@orbis/ui/button";
 import { Input } from "@orbis/ui/input";
 import { toast } from "@orbis/ui";
@@ -32,10 +28,15 @@ import { getOrgUnitLocationPath } from "$lib/features/academics/room-location";
 
 let { orgId }: { orgId: string } = $props();
 
-// State
-let rooms = $state<RoomDto[]>([]);
-let orgUnits = $state<OrgUnitDto[]>([]);
-let isLoading = $state(true);
+// Queries & State
+const roomsQuery = createRoomsQuery(() => orgId);
+const orgUnitsQuery = createOrgUnitsQuery(() => orgId);
+const deleteRoomMutation = createDeleteRoomMutation(() => orgId);
+
+const rooms = $derived(roomsQuery.data ?? []);
+const orgUnits = $derived(orgUnitsQuery.data ?? []);
+const isLoading = $derived(roomsQuery.isPending || orgUnitsQuery.isPending);
+
 let searchQuery = $state("");
 let isSheetOpen = $state(false);
 let editingRoom = $state<RoomDto | null>(null);
@@ -47,25 +48,9 @@ let activeFilter = $state<UniversalFilter>({
 
 const orgUnitsMap = $derived(new Map(orgUnits.map((u) => [String(u.id), u])));
 
-async function loadRooms() {
-  isLoading = true;
-  try {
-    const [fetchedRooms, fetchedUnits] = await Promise.all([
-      api.listRooms(),
-      api.listOrgUnits(),
-    ]);
-    rooms = fetchedRooms;
-    orgUnits = fetchedUnits;
-  } catch (e: unknown) {
-    toast.error(extractErrorMessage(e));
-  } finally {
-    isLoading = false;
-  }
+function loadRooms() {
+  return Promise.all([roomsQuery.refetch(), orgUnitsQuery.refetch()]);
 }
-
-onMount(() => {
-  if (orgId) loadRooms();
-});
 
 const roomActions: ActionItem[] = [
   { id: "edit", label: m.academics_schedule_edit(), variant: "default" },
@@ -233,9 +218,8 @@ async function promptDelete(room: RoomDto) {
   });
   if (!confirmed) return;
   try {
-    await api.deleteRoom(room.id);
+    await deleteRoomMutation.mutateAsync(room.id);
     toast.success(m.ui_copy_room_deleted_successfully_6298d43a());
-    await loadRooms();
   } catch (err) {
     toast.error(extractErrorMessage(err));
   }

@@ -6,9 +6,16 @@
 import * as m from "$lib/paraglide/messages";
 import { onMount } from "svelte";
 import { authStore } from "$lib/stores";
-import { api, extractErrorMessage, type UserIdentityDto } from "$lib/api";
+import { extractErrorMessage } from "$lib/api";
 import { toast } from "@orbis/ui";
 import { formatDate } from "$lib/core/i18n";
+import {
+  createMyIdentitiesQuery,
+  createRevokeOtherSessionsMutation,
+  createRevokeSessionMutation,
+  createSessionsQuery,
+  createUnlinkIdentityMutation,
+} from "./queries";
 
 import {
   AccountIdentitiesCard,
@@ -22,10 +29,51 @@ let isUpdating = $state(false);
 let currentPassword = $state("");
 let newPassword = $state("");
 let confirmPassword = $state("");
-
-let isMfaEnabled = $state(false);
-let identities = $state<UserIdentityDto[]>([]);
 let unlinkingProvider = $state<string | null>(null);
+let mfaOverride = $state<boolean | null>(null);
+
+const sessionsQuery = createSessionsQuery(() => !!authStore.userId);
+const identitiesQuery = createMyIdentitiesQuery(() => !!authStore.userId);
+const revokeSession = createRevokeSessionMutation();
+const revokeOtherSessions = createRevokeOtherSessionsMutation();
+const unlinkIdentity = createUnlinkIdentityMutation();
+
+const isMfaEnabled = $derived.by(() => {
+  if (mfaOverride !== null) return mfaOverride;
+  const cachedMfa =
+    typeof window !== "undefined" &&
+    localStorage.getItem("orbis_mfa_enabled") === "true";
+  return Boolean(authStore.user?.is_mfa_enabled || cachedMfa);
+});
+
+const identities = $derived(identitiesQuery.data ?? []);
+
+const activeSessions = $derived(
+  (sessionsQuery.data ?? []).map((s) => ({
+    id: s.id,
+    platform: s.platform,
+    device:
+      s.device_name ||
+      [s.device_browser, s.device_os].filter(Boolean).join(" • ") ||
+      `${s.platform.toUpperCase()} Session`,
+    location:
+      [s.platform.toUpperCase(), s.device_os, s.device_browser]
+        .filter(Boolean)
+        .join(" • ") || m.auth_ui_session_local_device(),
+    ip:
+      s.client_ip ||
+      (s.platform === "desktop"
+        ? m.auth_session_local_desktop_ipc()
+        : m.auth_ui_session_localhost()),
+    isCurrent: s.is_current,
+    isTrusted: s.is_trusted,
+    lastActive: s.last_active_at
+      ? formatDate(s.last_active_at, "datetime")
+      : undefined,
+    expiresAt: formatDate(s.absolute_expires_at, "datetime"),
+    icon: Computer,
+  })),
+);
 
 async function handleUpdatePassword(e: Event) {
   e.preventDefault();
@@ -47,65 +95,19 @@ async function handleUpdatePassword(e: Event) {
     newPassword = "";
     confirmPassword = "";
   } catch (e: any) {
-    const errorMsg = e?.message || m.auth_ui_unknown_error();
-    toast.error(errorMsg);
+    toast.error(e?.message || m.auth_ui_unknown_error());
   } finally {
     isUpdating = false;
   }
 }
 
-let activeSessions = $state<any[]>([]);
-
 async function loadSecurityData() {
   await authStore.restore();
-  if (authStore.user) {
-    const cachedMfa =
-      typeof window !== "undefined" &&
-      localStorage.getItem("orbis_mfa_enabled") === "true";
-    isMfaEnabled = authStore.user.is_mfa_enabled || cachedMfa;
-  }
-
-  if (!authStore.userId) return;
-  try {
-    const [sessionsRes, identitiesRes] = await Promise.allSettled([
-      api.listSessions(),
-      api.listMyIdentities(),
-    ]);
-    const sessions =
-      sessionsRes.status === "fulfilled" ? sessionsRes.value : [];
-    identities =
-      identitiesRes.status === "fulfilled" ? identitiesRes.value : [];
-    activeSessions = sessions.map((s) => ({
-      id: s.id,
-      platform: s.platform,
-      device:
-        s.device_name ||
-        [s.device_browser, s.device_os].filter(Boolean).join(" • ") ||
-        `${s.platform.toUpperCase()} Session`,
-      location:
-        [s.platform.toUpperCase(), s.device_os, s.device_browser]
-          .filter(Boolean)
-          .join(" • ") || m.auth_ui_session_local_device(),
-      ip:
-        s.client_ip ||
-        (s.platform === "desktop"
-          ? m.auth_session_local_desktop_ipc()
-          : m.auth_ui_session_localhost()),
-      isCurrent: s.is_current,
-      isTrusted: s.is_trusted,
-      lastActive: s.last_active_at
-        ? formatDate(s.last_active_at, "datetime")
-        : undefined,
-      expiresAt: formatDate(s.absolute_expires_at, "datetime"),
-      icon: Computer,
-    }));
-  } catch (err) {
-    console.error("Failed to load active sessions:", err);
-  }
+  await Promise.all([sessionsQuery.refetch(), identitiesQuery.refetch()]);
 }
 
 async function handleMfaRefresh() {
-  isMfaEnabled = true;
+  mfaOverride = true;
   if (typeof window !== "undefined") {
     localStorage.setItem("orbis_mfa_enabled", "true");
   }
@@ -123,9 +125,8 @@ async function handleMfaRefresh() {
 
 async function handleRevokeDevice(id: string) {
   try {
-    await api.revokeSession(id);
+    await revokeSession.mutateAsync(id);
     toast.success(m.common_account_sessions_revoke_success());
-    activeSessions = activeSessions.filter((s) => s.id !== id);
   } catch (err: any) {
     toast.error(err.message || m.auth_ui_session_revoke_failed());
   }
@@ -133,9 +134,8 @@ async function handleRevokeDevice(id: string) {
 
 async function handleRevokeOthers() {
   try {
-    await api.revokeOtherSessions();
+    await revokeOtherSessions.mutateAsync();
     toast.success(m.common_account_sessions_revoke_success());
-    await loadSecurityData();
   } catch (err: any) {
     toast.error(err.message || m.auth_ui_session_revoke_failed());
   }
@@ -144,9 +144,8 @@ async function handleRevokeOthers() {
 async function handleUnlinkIdentity(provider: string) {
   unlinkingProvider = provider;
   try {
-    await api.unlinkMyIdentity(provider);
+    await unlinkIdentity.mutateAsync(provider);
     toast.success(m.common_account_identities_disconnect_success());
-    await loadSecurityData();
   } catch (err: unknown) {
     toast.error(extractErrorMessage(err) || m.common_action_failed());
   } finally {
@@ -155,7 +154,7 @@ async function handleUnlinkIdentity(provider: string) {
 }
 
 onMount(() => {
-  loadSecurityData();
+  void authStore.restore();
 });
 </script>
 

@@ -6,7 +6,7 @@ import {
 } from "$lib/api/period-override";
 
 import { onMount, untrack } from "svelte";
-import * as XLSX from "xlsx";
+import type * as XLSX from "xlsx";
 import * as m from "$lib/paraglide/messages";
 import { getLocale } from "$lib/paraglide/runtime";
 import {
@@ -27,12 +27,6 @@ import type { GridRowsChangeEvent } from "@orbis/svelte-grid";
 import { ControlGrid } from "../academics";
 import { orgContext } from "$lib/stores/org-context.svelte";
 import BulkGradeWorkbooks from "./components/bulk-grade-workbooks.svelte";
-import {
-  buildGradeWorkbook,
-  downloadGradeWorkbook,
-  isGradeWorkbook,
-  reviewGradeWorkbook,
-} from "./grade-workbook";
 import {
   buildGradeGridColumns,
   isGradeEntryOpen,
@@ -354,7 +348,11 @@ async function exportWorkbook() {
   const selectedPeriod = period;
   isExporting = true;
   try {
-    const section = await api.getSection(scope.classId);
+    const [section, { buildGradeWorkbook, downloadGradeWorkbook }] =
+      await Promise.all([
+        api.getSection(scope.classId),
+        import("./grade-workbook"),
+      ]);
     const workbook = buildGradeWorkbook(
       {
         orgId,
@@ -387,9 +385,10 @@ async function stageClassWorkbook(workbook: XLSX.WorkBook) {
   const sectionId = classId;
   const selectedPeriodId = periodId;
   if (!sectionId || !selectedPeriodId) return;
-  const [periods, section] = await Promise.all([
+  const [periods, section, { reviewGradeWorkbook }] = await Promise.all([
     api.listAcademicPeriods(),
     api.getSection(sectionId),
+    import("./grade-workbook"),
   ]);
   const plan = await reviewGradeWorkbook(
     workbook,
@@ -452,6 +451,10 @@ async function importWorkbook(event: Event) {
   if (!file || !canEdit || busy) return;
   isImporting = true;
   try {
+    const [XLSX, { isGradeWorkbook }] = await Promise.all([
+      import("xlsx"),
+      import("./grade-workbook"),
+    ]);
     const workbook = XLSX.read(await file.arrayBuffer(), { type: "array" });
     if (isGradeWorkbook(workbook)) {
       await stageClassWorkbook(workbook);

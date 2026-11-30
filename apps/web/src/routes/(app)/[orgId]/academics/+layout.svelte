@@ -6,7 +6,7 @@ Groups: General / Assessment & Grades / Outputs
 -->
 <script lang="ts">
 import * as m from "$lib/paraglide/messages";
-import { createSectionsQuery } from "$lib/features/academics";
+import { createSectionsQuery } from "$lib/features/academics/queries";
 import {
   AcademicCap,
   BookOpen,

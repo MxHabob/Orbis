@@ -26,6 +26,7 @@ import { createShowInFolderToastAction } from "$lib/shared/utils/download";
 import { exportToCsv } from "$lib/shared/utils/export";
 import type { EmployeeDetailDto } from "$lib/api/types";
 import {
+  createEmployeesInfiniteQuery,
   createEmployeeStatsQuery,
   createUpdateEmployeeStatusMutation,
   createDeleteEmployeeMutation,
@@ -76,19 +77,10 @@ const filterInput = $derived({
 });
 
 // Queries
-const employeesQuery = createInfiniteQuery(() => ({
-  queryKey: queryKeys.employee.list(
-    orgId,
-    filterInput as Record<string, unknown>,
-  ),
-  queryFn: ({ pageParam }) =>
-    api.listEmployees({ ...filterInput, page: pageParam, page_size: 50 }),
-  initialPageParam: 1,
-  getNextPageParam: (lastPage) =>
-    lastPage.page < lastPage.total_pages ? lastPage.page + 1 : undefined,
-  enabled: !!orgId,
-  staleTime: 60 * 1000,
-}));
+const employeesQuery = createEmployeesInfiniteQuery(
+  () => orgId,
+  () => filterInput,
+);
 const statsQuery = createEmployeeStatsQuery(() => orgId);
 
 // Mutations

@@ -1,6 +1,6 @@
 <script lang="ts">
 import * as m from "$lib/paraglide/messages";
-import { BulkEntryStudio } from "$lib/features/bulk-entry";
+import BulkEntryStudio from "$lib/features/bulk-entry/components/bulk-entry-studio.svelte";
 </script>
 
 <svelte:head>

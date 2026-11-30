@@ -8,8 +8,7 @@ Powered by OrbisGrid and Design System Card primitives.
 import { getLocale } from "$lib/paraglide/runtime";
 import { LoadingIndicator } from "@orbis/ui";
 import * as m from "$lib/paraglide/messages";
-import { onMount } from "svelte";
-import { api } from "$lib/api";
+import { createDeleteRoleMutation, createRolesQuery } from "./queries";
 import { confirmStore } from "$lib/stores";
 import { Plus, Refresh, Search, UserBadgeCheck } from "@orbis/icons";
 import { toast } from "@orbis/ui";
@@ -31,9 +30,12 @@ import {
 let { orgId }: { orgId: string } = $props();
 const queryClient = useQueryClient();
 
-// State
-let roles = $state<RoleDto[]>([]);
-let isLoading = $state(true);
+// Queries & State
+const rolesQuery = createRolesQuery(() => orgId);
+const deleteRoleMutation = createDeleteRoleMutation(() => orgId);
+
+const roles = $derived(rolesQuery.data ?? []);
+const isLoading = $derived(rolesQuery.isPending);
 let searchQuery = $state("");
 let filterType = $state<"all" | "system" | "custom">("all");
 
@@ -42,20 +44,9 @@ let isSheetOpen = $state(false);
 let editingRole = $state<RoleDto | null>(null);
 let isDuplicate = $state(false);
 
-async function loadRoles() {
-  isLoading = true;
-  try {
-    const fetchedRoles = await api.listRoles();
-    roles = fetchedRoles;
-  } catch (e) {
-    console.error("Error loading roles:", e);
-    toast.error(m.ui_copy_failed_to_load_roles_445d4a19());
-  } finally {
-    isLoading = false;
-  }
+function loadRoles() {
+  return rolesQuery.refetch();
 }
-
-onMount(loadRoles);
 
 // Statistics
 const totalCount = $derived(roles.length);
@@ -257,9 +248,7 @@ async function handleDeleteRole(roleToDelete: RoleDto) {
   if (!confirmed) return;
 
   try {
-    await api.deleteRole(roleToDelete.id);
-    await queryClient.invalidateQueries({ queryKey: ["roles"] });
-    roles = roles.filter((r) => r.id !== roleToDelete.id);
+    await deleteRoleMutation.mutateAsync(roleToDelete.id);
     toast.success(m.ui_copy_role_deleted_successfully_df286726());
   } catch (e: any) {
     toast.error(e?.message || m.ui_copy_failed_to_delete_role_50ad627e());

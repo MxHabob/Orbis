@@ -1,7 +1,6 @@
 <script lang="ts">
 import { LoadingIndicator } from "@orbis/ui";
 import * as m from "$lib/paraglide/messages";
-import QRCode from "qrcode";
 import {
   Dialog,
   DialogContent,
@@ -54,6 +53,7 @@ async function startEnrollment() {
     enrollData = res;
     recoveryCodes = [];
     if (res.qr_code_uri) {
+      const { default: QRCode } = await import("qrcode");
       qrDataUrl = await QRCode.toDataURL(res.qr_code_uri, {
         width: 200,
         margin: 1,

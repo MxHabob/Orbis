@@ -1,13 +1,13 @@
 <script lang="ts">
-import { createQuery } from "@tanstack/svelte-query";
 import { LoadingIndicator } from "@orbis/ui";
 import { Button } from "@orbis/ui/button";
 import { OrbisGrid, type OrbisColumnDef } from "@orbis/svelte-grid";
 import { Refresh } from "@orbis/icons";
-import { api, extractErrorMessage, type GradeDto } from "$lib/api";
+import { extractErrorMessage, type GradeDto } from "$lib/api";
 import { academicContext } from "$lib/stores";
 import * as m from "$lib/paraglide/messages";
 import { getLocale } from "$lib/paraglide/runtime";
+import { createSectionSubjectGradesQuery } from "./queries";
 
 let {
   SectionSubjectId,
@@ -17,11 +17,7 @@ let {
   SectionSubjectId: string;
 } = $props();
 
-const gradesQuery = createQuery(() => ({
-  queryKey: ["assessment-grades", "class-subject", SectionSubjectId],
-  queryFn: () => api.listGrades({ SectionSubjectId }),
-  enabled: !!SectionSubjectId,
-}));
+const gradesQuery = createSectionSubjectGradesQuery(() => SectionSubjectId);
 
 const periodNames = $derived(
   new Map(

@@ -11,6 +11,9 @@ export const queryKeys = {
   auth: {
     all: ["auth"] as const,
     session: () => [...queryKeys.auth.all, "session"] as const,
+    sessions: () => [...queryKeys.auth.all, "sessions"] as const,
+    identities: () => [...queryKeys.auth.all, "identities"] as const,
+    publicProviders: () => [...queryKeys.auth.all, "public-providers"] as const,
     user: (id: string) => [...queryKeys.auth.all, "user", id] as const,
     users: (orgId?: string) =>
       [...queryKeys.auth.all, "users", orgId ?? "current"] as const,
@@ -468,5 +471,47 @@ export const queryKeys = {
     unreadCount: () =>
       [...queryKeys.notifications.all, "unread-count"] as const,
     preferences: () => [...queryKeys.notifications.all, "preferences"] as const,
+  },
+
+  // ── Employees ──────────────────────────────────────────────
+  employees: {
+    all: ["employees"] as const,
+    list: (orgId?: string, filter?: Record<string, unknown>) =>
+      [...queryKeys.employees.all, orgId ?? "current", filter ?? {}] as const,
+    detail: (id: string) => [...queryKeys.employees.all, "detail", id] as const,
+  },
+
+  // ── User Groups ────────────────────────────────────────────
+  groups: {
+    all: ["groups"] as const,
+    list: (orgId?: string, filter?: Record<string, unknown>) =>
+      [
+        ...queryKeys.groups.all,
+        "list",
+        orgId ?? "current",
+        filter ?? {},
+      ] as const,
+    detail: (id: string) => [...queryKeys.groups.all, "detail", id] as const,
+    members: (id: string) => [...queryKeys.groups.all, "members", id] as const,
+  },
+
+  // ── IAM (Roles & Permissions) ──────────────────────────────
+  iam: {
+    all: ["iam"] as const,
+    roles: (orgId?: string) =>
+      [...queryKeys.iam.all, "roles", orgId ?? "current"] as const,
+    permissions: (orgId?: string) =>
+      [...queryKeys.iam.all, "permissions", orgId ?? "current"] as const,
+  },
+
+  // ── AI Platform ────────────────────────────────────────────
+  ai: {
+    all: ["ai"] as const,
+    models: () => [...queryKeys.ai.all, "models"] as const,
+    sessions: (orgId?: string) =>
+      [...queryKeys.ai.all, "sessions", orgId ?? "current"] as const,
+    session: (id: string) => [...queryKeys.ai.all, "session", id] as const,
+    logs: (filter?: Record<string, unknown>) =>
+      [...queryKeys.ai.all, "logs", filter ?? {}] as const,
   },
 };

@@ -1,7 +1,7 @@
 <script lang="ts">
 import * as m from "$lib/paraglide/messages";
 import { page } from "$app/state";
-import { StudentFees } from "$lib/features/students";
+import StudentFees from "$lib/features/students/student-fees.svelte";
 
 const orgId = $derived(page.params.orgId || "");
 const studentId = $derived(page.params.studentId || "");

@@ -1,8 +1,8 @@
 <script lang="ts">
 import { untrack } from "svelte";
 import * as m from "$lib/paraglide/messages";
-import { createQuery } from "@tanstack/svelte-query";
-import { api, extractErrorMessage, queryKeys, type OrgUnitDto } from "$lib/api";
+import { api, extractErrorMessage } from "$lib/api";
+import { createOrgUnitsQuery } from "$lib/features/settings/queries";
 import { getOrgUnitLocationPath } from "$lib/features/academics/room-location";
 import { createRoomInputSchema } from "@orbis/schemas";
 import { FormController } from "$lib/shared/forms/form-controller.svelte";
@@ -61,12 +61,7 @@ const form = untrack(
     }),
 );
 
-const orgUnitsQuery = createQuery<OrgUnitDto[]>(() => ({
-  queryKey: queryKeys.org.units(orgId),
-  queryFn: () => api.listOrgUnits(),
-  enabled: !!orgId,
-  staleTime: 5 * 60 * 1000,
-}));
+const orgUnitsQuery = createOrgUnitsQuery(() => orgId);
 const orgUnits = $derived(orgUnitsQuery.data ?? []);
 const orgUnitsById = $derived(
   new Map(orgUnits.map((unit) => [String(unit.id), unit])),

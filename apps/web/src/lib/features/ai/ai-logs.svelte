@@ -1,15 +1,16 @@
 <script lang="ts">
 import * as m from "$lib/paraglide/messages";
-import { createQuery } from "@tanstack/svelte-query";
 import { Card, CardContent, CardFooter } from "@orbis/ui/card";
 import { Badge } from "@orbis/ui/badge";
 import { Button } from "@orbis/ui/button";
 import SearchField from "$lib/shared/components/search-field.svelte";
 import AiEmptyState from "$lib/shared/components/ai-empty-state.svelte";
 import { Bolt, InfoCircle, Sparkles } from "@orbis/icons";
-import { api } from "$lib/api";
 import { formatDate } from "$lib/core/i18n";
-import { createAutopilotTasksQuery } from "./queries";
+import {
+  createAiStoredSessionsQuery,
+  createAutopilotTasksQuery,
+} from "./queries";
 
 let { orgId }: { orgId: string } = $props();
 let searchQuery = $state("");
@@ -19,11 +20,7 @@ const tasks = createAutopilotTasksQuery(
   () => orgId,
   () => ({ limit: 50 }),
 );
-const sessions = createQuery(() => ({
-  queryKey: ["ai", "stored-sessions", orgId],
-  queryFn: () => api.aiLoadSessions(orgId),
-  enabled: Boolean(orgId),
-}));
+const sessions = createAiStoredSessionsQuery(() => orgId);
 const isLoading = $derived(tasks.isLoading || sessions.isLoading);
 const isRefreshing = $derived(tasks.isFetching || sessions.isFetching);
 const hasError = $derived(tasks.isError || sessions.isError);

@@ -184,3 +184,39 @@ export function createUpdateOrgSettingsMutation() {
     },
   }));
 }
+
+/** Delete room mutation. */
+export function createDeleteRoomMutation(orgId: () => string) {
+  const queryClient = useQueryClient();
+  return createMutation(() => ({
+    mutationFn: (roomId: string) => api.deleteRoom(roomId),
+    onSuccess: () =>
+      queryClient.invalidateQueries({
+        queryKey: queryKeys.scheduling.rooms(orgId()),
+      }),
+  }));
+}
+
+/** List IAM roles for an organization. */
+export function createRolesQuery(orgId: () => string) {
+  return createQuery(() => ({
+    queryKey: queryKeys.iam.roles(orgId()),
+    queryFn: () => api.listRoles(),
+    enabled: !!orgId(),
+    staleTime: 2 * 60 * 1000,
+  }));
+}
+
+/** Delete IAM role mutation. */
+export function createDeleteRoleMutation(orgId: () => string) {
+  const queryClient = useQueryClient();
+  return createMutation(() => ({
+    mutationFn: (roleId: string) => api.deleteRole(roleId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({
+        queryKey: queryKeys.iam.roles(orgId()),
+      });
+      queryClient.invalidateQueries({ queryKey: ["roles"] });
+    },
+  }));
+}

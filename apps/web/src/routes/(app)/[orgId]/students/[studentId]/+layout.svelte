@@ -10,11 +10,11 @@ import { api, extractErrorMessage, queryKeys } from "$lib/api";
 import {
   createClassesQuery,
   createPeriodsQuery,
-} from "$lib/features/academics";
+} from "$lib/features/academics/queries";
 import {
   createEnrollmentsQuery,
   createStudentQuery,
-} from "$lib/features/students";
+} from "$lib/features/students/queries";
 import * as m from "$lib/paraglide/messages";
 import PdfReportViewer from "$lib/shared/components/pdf-report-viewer.svelte";
 import RelatedActions, {

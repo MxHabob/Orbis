@@ -456,7 +456,7 @@ const targetStudentContexts = $derived.by<Record<string, unknown>[]>(() => {
         ? card.academic_calendar_name
         : "");
 
-    const subjects = card.subjects.map((subj) => {
+    const subjects = card.subjects.map((subj, idx) => {
       const subjectName = isRtl
         ? subj.subject_name_ar || subj.subject_name
         : subj.subject_name;
@@ -549,12 +549,21 @@ const targetStudentContexts = $derived.by<Record<string, unknown>[]>(() => {
       );
       const term2Exam = Number(subj.term_2_result?.term_final_exam ?? 0);
 
+      const annualTotal = Number(subj.annual_total ?? 0);
+      const annualMax = Number(subj.annual_max ?? 0);
+      const annualMin =
+        annualMax > 0 ? Math.round(annualMax * 0.5 * 100) / 100 : 50;
+
       return {
         ...componentScores,
         ...termScoresByCode,
+        seq: idx + 1,
         subjectName,
+        subject_name: subjectName,
         subjectCode: subj.subject_code,
         creditHours: Number(subj.credit_hours ?? 0),
+        max_score: annualMax,
+        min_score: annualMin,
         courseworkScore: totalCoursework,
         examScore: totalExam,
         term1Coursework,
@@ -563,11 +572,17 @@ const targetStudentContexts = $derived.by<Record<string, unknown>[]>(() => {
         term2Coursework,
         term2Exam,
         term2Score: Number(subj.term_2_result?.term_total ?? 0),
+        t1_coursework: term1Coursework,
+        t1_exam: term1Exam,
+        t2_coursework: term2Coursework,
+        t2_exam: term2Exam,
         termResults: dynamicTerms,
-        totalScore: Number(subj.annual_total ?? 0),
-        maxScore: Number(subj.annual_max ?? 0),
+        totalScore: annualTotal,
+        annual_total: annualTotal,
+        maxScore: annualMax,
         percentage: Number(subj.percentage ?? 0),
         gradeLetter: subj.letter_grade ?? "-",
+        appreciation: subj.letter_grade ?? "-",
         status: subj.status,
       };
     });

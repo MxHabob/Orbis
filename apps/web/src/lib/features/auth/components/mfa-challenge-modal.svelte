@@ -14,8 +14,9 @@ import { Input } from "@orbis/ui/input";
 import { Label } from "@orbis/ui/label";
 import { Checkbox } from "@orbis/ui/checkbox";
 import { toast } from "@orbis/ui";
-import { api, type LoginResponse } from "$lib/api";
+import type { LoginResponse } from "$lib/api";
 import { Check, UserBadgeCheck } from "@orbis/icons";
+import { createMfaChallengeMutation } from "../queries";
 
 interface Props {
   open: boolean;
@@ -26,18 +27,18 @@ interface Props {
 
 let { open = $bindable(false), mfaToken, onSuccess, onClose }: Props = $props();
 
+const mfaChallenge = createMfaChallengeMutation();
 let code = $state("");
 let rememberDevice = $state(true);
-let isSubmitting = $state(false);
+let isSubmitting = $derived(mfaChallenge.isPending);
 let isRecoveryMode = $state(false);
 let errorMessage = $state<string | null>(null);
 
 async function handleSubmitChallenge() {
   if (!code.trim() || !mfaToken) return;
-  isSubmitting = true;
   errorMessage = null;
   try {
-    const res = await api.mfaChallenge({
+    const res = await mfaChallenge.mutateAsync({
       mfa_token: mfaToken,
       code: code.trim(),
       remember_device: rememberDevice,
@@ -58,8 +59,6 @@ async function handleSubmitChallenge() {
         : m.common_mfa_challenge_invalid_code();
     errorMessage = message;
     toast.error(message);
-  } finally {
-    isSubmitting = false;
   }
 }
 </script>

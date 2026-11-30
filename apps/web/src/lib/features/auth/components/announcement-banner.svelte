@@ -1,10 +1,9 @@
 <script lang="ts">
 import * as m from "$lib/paraglide/messages";
 import { onMount } from "svelte";
-import { api } from "$lib/api/client";
-import type { ReleaseChangelogItem } from "$lib/api/types";
 import { Badge } from "@orbis/ui/badge";
 import { MULVERSE_URLS } from "@orbis/utils";
+import { createChangelogQuery } from "../queries";
 
 const BANNER_TONES = [
   {
@@ -41,8 +40,13 @@ const BANNER_TONES = [
 
 const STORAGE_KEY = "orbis:login_banner_tone_idx";
 
-let latestRelease = $state<ReleaseChangelogItem | null>(null);
 let toneIndex = $state(0);
+
+const changelogQuery = createChangelogQuery();
+const latestRelease = $derived.by(() => {
+  const releases = changelogQuery.data ?? [];
+  return releases.find((release) => release.is_latest) ?? releases[0] ?? null;
+});
 
 const tone = $derived(BANNER_TONES[toneIndex % BANNER_TONES.length]!);
 const MULVERSE_WEBSITE = MULVERSE_URLS.website;
@@ -67,7 +71,7 @@ const distinctTitle = $derived.by(() => {
   return title;
 });
 
-onMount(async () => {
+onMount(() => {
   try {
     const prev = Number.parseInt(localStorage.getItem(STORAGE_KEY) ?? "-1", 10);
     const next = Number.isNaN(prev) ? 0 : (prev + 1) % BANNER_TONES.length;
@@ -75,14 +79,6 @@ onMount(async () => {
     localStorage.setItem(STORAGE_KEY, String(next));
   } catch {
     toneIndex = 0;
-  }
-
-  try {
-    const releases = await api.systemGetChangelog();
-    latestRelease =
-      releases.find((release) => release.is_latest) ?? releases[0] ?? null;
-  } catch (error) {
-    console.warn("Failed to load the login announcement release:", error);
   }
 });
 

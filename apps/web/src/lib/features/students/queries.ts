@@ -600,3 +600,89 @@ export function createDeleteDocumentMutation() {
     },
   }));
 }
+
+export function createStudentGradesQuery(
+  orgId: () => string,
+  studentId: () => string,
+  enabled: () => boolean = () => true,
+) {
+  return createQuery(() => ({
+    queryKey: ["assessment-grades", "student", orgId(), studentId()],
+    queryFn: () => api.listGrades({ studentId: studentId() }),
+    enabled: !!orgId() && !!studentId() && enabled(),
+  }));
+}
+
+export function createStudentTermResultsQuery(
+  orgId: () => string,
+  studentId: () => string,
+  periodId: () => string,
+  classId: () => string | undefined,
+  enabled: () => boolean = () => true,
+) {
+  return createQuery(() => ({
+    queryKey: [
+      "assessment-term-results",
+      studentId(),
+      periodId(),
+      classId() ?? "",
+    ],
+    queryFn: () =>
+      api.getStudentTermResults(
+        studentId(),
+        periodId(),
+        classId() || undefined,
+      ),
+    enabled: !!orgId() && !!studentId() && !!periodId() && enabled(),
+  }));
+}
+
+export function createStudentAnnualResultsQuery(
+  orgId: () => string,
+  studentId: () => string,
+  calendarId: () => string,
+  classId: () => string | undefined,
+  enabled: () => boolean = () => true,
+) {
+  return createQuery(() => ({
+    queryKey: [
+      "assessment-annual-results",
+      studentId(),
+      calendarId(),
+      classId() ?? "",
+    ],
+    queryFn: () =>
+      api.getStudentAnnualResults(
+        studentId(),
+        calendarId(),
+        classId() || undefined,
+      ),
+    enabled: !!orgId() && !!studentId() && !!calendarId() && enabled(),
+  }));
+}
+
+export function createStudentCertificateResultsQuery(
+  orgId: () => string,
+  studentId: () => string,
+  calendarId: () => string,
+  classId: () => string | undefined,
+  enabled: () => boolean = () => true,
+) {
+  return createQuery(() => ({
+    queryKey: [
+      "assessment-certificate-results",
+      studentId(),
+      calendarId(),
+      "general",
+      classId() ?? "",
+    ],
+    queryFn: () =>
+      api.getStudentCertificateResults(
+        studentId(),
+        calendarId(),
+        "general",
+        classId() || undefined,
+      ),
+    enabled: !!orgId() && !!studentId() && !!calendarId() && enabled(),
+  }));
+}

@@ -1,6 +1,6 @@
 <script lang="ts">
 import * as m from "$lib/paraglide/messages";
-import { PaymentsManager } from "$lib/features/finance";
+import PaymentsManager from "$lib/features/finance/payments-manager.svelte";
 
 let { data }: { data: { orgId: string } } = $props();
 </script>

@@ -5,8 +5,10 @@ Lists all discount/scholarship templates with OrbisGrid, CRUD via DiscountTempla
 <script lang="ts">
 import { LoadingIndicator } from "@orbis/ui";
 import * as m from "$lib/paraglide/messages";
-import { onMount } from "svelte";
-import { api, queryClient, queryKeys } from "$lib/api";
+import {
+  createDeleteDiscountTemplateMutation,
+  createDiscountTemplatesQuery,
+} from "$lib/features/finance/queries";
 import { Button } from "@orbis/ui/button";
 import { Plus, ReceiptPercent, Refresh } from "@orbis/icons";
 import { getLocale } from "$lib/paraglide/runtime";
@@ -25,9 +27,11 @@ import { discountTemplateFilterFields } from "$lib/core/filter-configs";
 
 let { orgId }: { orgId: string } = $props();
 
-// State
-let templates = $state<any[]>([]);
-let isLoading = $state(true);
+// Queries & State
+const templatesQuery = createDiscountTemplatesQuery(() => orgId);
+const deleteTemplateMutation = createDeleteDiscountTemplateMutation();
+const templates = $derived(templatesQuery.data ?? []);
+const isLoading = $derived(templatesQuery.isPending);
 let isSheetOpen = $state(false);
 let selectedTemplate = $state<any | null>(null);
 let activeFilter = $state<UniversalFilter>({
@@ -36,22 +40,9 @@ let activeFilter = $state<UniversalFilter>({
   groups: [],
 });
 
-async function loadTemplates() {
-  isLoading = true;
-  try {
-    templates = await api.listDiscountTemplates();
-  } catch (e) {
-    toast.error(
-      (e as any)?.message || m.settings_ui_discount_templates_load_error(),
-    );
-  } finally {
-    isLoading = false;
-  }
+function loadTemplates() {
+  return templatesQuery.refetch();
 }
-
-onMount(() => {
-  if (orgId) loadTemplates();
-});
 
 function getFormattedValue(tpl: any): string {
   const val = Number(tpl.value || 0);
@@ -88,10 +79,9 @@ const gridSource = $derived(
     ...tpl,
     __idx: i + 1,
     name: tpl.name_ar || tpl.name || "—",
-    discount_type: getTypeLabel(tpl.discount_type || tpl.type || ""),
+    discount_type: getTypeLabel(tpl.discount_type || ""),
     value: getFormattedValue(tpl),
-    status:
-      tpl.is_active === 1 || tpl.is_active === true ? "active" : "inactive",
+    status: tpl.is_active ? "active" : "inactive",
   })),
 );
 
@@ -183,12 +173,8 @@ async function handleGridAction(event: GridActionEvent) {
     });
     if (confirmed) {
       try {
-        await api.deleteDiscountTemplate(row.id);
+        await deleteTemplateMutation.mutateAsync(row.id);
         toast.success(m.common_alert_deleted_successfully());
-        await loadTemplates();
-        await queryClient.invalidateQueries({
-          queryKey: queryKeys.finance.discountTemplates(orgId),
-        });
       } catch (err: any) {
         toast.error(
           err?.message || m.settings_ui_discount_template_delete_error(),
