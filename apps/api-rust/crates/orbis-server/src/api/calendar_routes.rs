@@ -70,7 +70,10 @@ pub struct AcademicContextResponse {
 pub struct CreateYearRequest {
     #[serde(deserialize_with = "super::serde_helpers::deserialize_trimmed")]
     pub name: String,
-    #[serde(default, deserialize_with = "super::serde_helpers::deserialize_trimmed_opt")]
+    #[serde(
+        default,
+        deserialize_with = "super::serde_helpers::deserialize_trimmed_opt"
+    )]
     pub name_ar: Option<String>,
     pub start_date: DateTime<Utc>,
     pub end_date: DateTime<Utc>,
@@ -78,13 +81,22 @@ pub struct CreateYearRequest {
 
 #[derive(Deserialize, ToSchema)]
 pub struct UpdateYearRequest {
-    #[serde(default, deserialize_with = "super::serde_helpers::deserialize_trimmed_opt")]
+    #[serde(
+        default,
+        deserialize_with = "super::serde_helpers::deserialize_trimmed_opt"
+    )]
     pub name: Option<String>,
-    #[serde(default, deserialize_with = "super::serde_helpers::deserialize_trimmed_opt")]
+    #[serde(
+        default,
+        deserialize_with = "super::serde_helpers::deserialize_trimmed_opt"
+    )]
     pub name_ar: Option<String>,
     pub start_date: Option<DateTime<Utc>>,
     pub end_date: Option<DateTime<Utc>>,
-    #[serde(default, deserialize_with = "super::serde_helpers::deserialize_trimmed_opt")]
+    #[serde(
+        default,
+        deserialize_with = "super::serde_helpers::deserialize_trimmed_opt"
+    )]
     pub notes: Option<String>,
 }
 
@@ -94,13 +106,22 @@ pub struct CreatePeriodRequest {
     pub parent_id: Option<Uuid>,
     #[serde(deserialize_with = "super::serde_helpers::deserialize_trimmed")]
     pub name: String,
-    #[serde(default, deserialize_with = "super::serde_helpers::deserialize_trimmed_opt")]
+    #[serde(
+        default,
+        deserialize_with = "super::serde_helpers::deserialize_trimmed_opt"
+    )]
     pub name_ar: Option<String>,
-    #[serde(default, deserialize_with = "super::serde_helpers::deserialize_trimmed_opt")]
+    #[serde(
+        default,
+        deserialize_with = "super::serde_helpers::deserialize_trimmed_opt"
+    )]
     pub code: Option<String>,
     #[serde(deserialize_with = "super::serde_helpers::deserialize_trimmed")]
     pub period_type: String,
-    #[serde(default, deserialize_with = "super::serde_helpers::deserialize_trimmed_opt")]
+    #[serde(
+        default,
+        deserialize_with = "super::serde_helpers::deserialize_trimmed_opt"
+    )]
     pub period_kind: Option<String>,
     pub start_date: DateTime<Utc>,
     pub end_date: DateTime<Utc>,
@@ -108,15 +129,27 @@ pub struct CreatePeriodRequest {
 
 #[derive(Deserialize, ToSchema)]
 pub struct UpdatePeriodRequest {
-    #[serde(default, deserialize_with = "super::serde_helpers::deserialize_trimmed_opt")]
+    #[serde(
+        default,
+        deserialize_with = "super::serde_helpers::deserialize_trimmed_opt"
+    )]
     pub name: Option<String>,
-    #[serde(default, deserialize_with = "super::serde_helpers::deserialize_trimmed_opt")]
+    #[serde(
+        default,
+        deserialize_with = "super::serde_helpers::deserialize_trimmed_opt"
+    )]
     pub name_ar: Option<String>,
-    #[serde(default, deserialize_with = "super::serde_helpers::deserialize_trimmed_opt")]
+    #[serde(
+        default,
+        deserialize_with = "super::serde_helpers::deserialize_trimmed_opt"
+    )]
     pub code: Option<String>,
     pub start_date: Option<DateTime<Utc>>,
     pub end_date: Option<DateTime<Utc>>,
-    #[serde(default, deserialize_with = "super::serde_helpers::deserialize_trimmed_opt")]
+    #[serde(
+        default,
+        deserialize_with = "super::serde_helpers::deserialize_trimmed_opt"
+    )]
     pub period_kind: Option<String>,
     pub enrollment_starts_at: Option<DateTime<Utc>>,
     pub enrollment_ends_at: Option<DateTime<Utc>>,

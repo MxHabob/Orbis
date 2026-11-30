@@ -103,9 +103,10 @@ mod tests {
 
     #[test]
     fn trims_strings_and_normalizes_empty_optionals() {
-        let parsed: Sample =
-            serde_json::from_str(r#"{"name": "  Orbis School \n", "code": "   ", "parent_id": null}"#)
-                .unwrap();
+        let parsed: Sample = serde_json::from_str(
+            r#"{"name": "  Orbis School \n", "code": "   ", "parent_id": null}"#,
+        )
+        .unwrap();
         assert_eq!(parsed.name, "Orbis School");
         assert_eq!(parsed.code, None);
         assert_eq!(parsed.parent_id, Some(None));
@@ -113,7 +114,8 @@ mod tests {
 
     #[test]
     fn preserves_trimmed_optional_and_omitted_fields() {
-        let parsed: Sample = serde_json::from_str(r#"{"name": "  Math  ", "code": " M101 "}"#).unwrap();
+        let parsed: Sample =
+            serde_json::from_str(r#"{"name": "  Math  ", "code": " M101 "}"#).unwrap();
         assert_eq!(parsed.name, "Math");
         assert_eq!(parsed.code.as_deref(), Some("M101"));
         assert_eq!(parsed.parent_id, None);
