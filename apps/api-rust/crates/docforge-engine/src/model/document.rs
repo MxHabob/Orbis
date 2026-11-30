@@ -15,6 +15,9 @@ pub struct TemplateDocument {
     #[serde(default)]
     pub assets: HashMap<String, AssetReference>,
     pub root: TemplateNode,
+    /// Multi-page v2.0 pages array (when present, all pages are rendered in sequence).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pages: Vec<crate::model::nodes::PageNode>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -36,9 +39,10 @@ impl<'de> Deserialize<'de> for TemplateDocument {
         D: serde::Deserializer<'de>,
     {
         let wire = TemplateDocumentWire::deserialize(deserializer)?;
+        let pages = wire.pages;
         let root = wire
             .root
-            .or_else(|| wire.pages.into_iter().next().map(TemplateNode::Page))
+            .or_else(|| pages.first().cloned().map(TemplateNode::Page))
             .ok_or_else(|| {
                 serde::de::Error::custom(
                     "template document requires root or a non-empty pages array",
@@ -51,6 +55,7 @@ impl<'de> Deserialize<'de> for TemplateDocument {
             variables: wire.variables,
             assets: wire.assets,
             root,
+            pages,
         })
     }
 }

@@ -2,7 +2,7 @@
 import * as m from "$lib/paraglide/messages";
 import { Button } from "@orbis/ui/button";
 import { FormField } from "@orbis/ui";
-import { Input } from "@orbis/ui/input";
+import { api } from "$lib/api/client";
 import {
   Dialog,
   DialogContent,
@@ -39,13 +39,134 @@ let {
   onsubmit,
 }: Props = $props();
 
+import { getLocale } from "$lib/paraglide/runtime";
+
+interface DataSourceOption {
+  key: string;
+  docType: string;
+  label: string;
+}
+
+function defaultDataSources(): DataSourceOption[] {
+  return [
+    {
+      key: "academic.monthly_kashf",
+      docType: "MONTHLY_REPORT",
+      label: m.template_ds_academic_monthly_kashf(),
+    },
+    {
+      key: "academic.term_result",
+      docType: "TERM_CERTIFICATE",
+      label: m.template_ds_academic_term_result(),
+    },
+    {
+      key: "academic.annual_result",
+      docType: "ANNUAL_CERTIFICATE",
+      label: m.template_ds_academic_annual_result(),
+    },
+    {
+      key: "academic.class_results",
+      docType: "REPORT",
+      label: m.template_ds_academic_class_results(),
+    },
+    {
+      key: "academic.transcript",
+      docType: "TRANSCRIPT",
+      label: m.template_ds_academic_transcript(),
+    },
+    {
+      key: "exam.seating_plan",
+      docType: "EXAM_REGISTER",
+      label: m.template_ds_exam_seating_plan(),
+    },
+    {
+      key: "exam.proctors",
+      docType: "EXAM_CONTROL",
+      label: m.template_ds_exam_proctors(),
+    },
+    {
+      key: "exam.control_sheets",
+      docType: "EXAM_CONTROL",
+      label: m.template_ds_exam_control_sheets(),
+    },
+    {
+      key: "org.door_and_seating_signs",
+      docType: "ORGANIZATIONAL_SIGN",
+      label: m.template_ds_org_door_signs(),
+    },
+    {
+      key: "org.id_and_badges",
+      docType: "ID_CARD",
+      label: m.template_ds_org_id_badges(),
+    },
+    {
+      key: "finance.fee_collection",
+      docType: "FINANCE_REPORT",
+      label: m.template_ds_finance_fee_collection(),
+    },
+    {
+      key: "finance.account_statement",
+      docType: "STATEMENT",
+      label: m.template_ds_finance_account_statement(),
+    },
+    {
+      key: "finance.payment_receipt",
+      docType: "RECEIPT",
+      label: m.template_ds_finance_payment_receipt(),
+    },
+    {
+      key: "finance.accounting_report",
+      docType: "ACCOUNTING_REPORT",
+      label: m.template_ds_finance_accounting_report(),
+    },
+  ];
+}
+
+let dataSources = $state<DataSourceOption[]>(defaultDataSources());
+
+$effect(() => {
+  if (!open) return;
+  const isArabic = getLocale() === "ar";
+  api
+    .listDocForgeSchemas()
+    .then((schemas) => {
+      if (Array.isArray(schemas) && schemas.length > 0) {
+        dataSources = schemas.map((s) => ({
+          key: s.provider_key,
+          docType: s.document_type,
+          label: isArabic ? s.name_ar : s.name,
+        }));
+      }
+    })
+    .catch(() => {
+      dataSources = defaultDataSources();
+    });
+});
+
+function dataSourceLabel(key: string): string {
+  const match = dataSources.find((ds) => ds.key === key);
+  return match ? match.label : key || m.template_ds_academic_term_result();
+}
+
+function handleDataSourceChange(key: string | undefined) {
+  if (!key) return;
+  entityType = key;
+  const match = dataSources.find((ds) => ds.key === key);
+  if (match) {
+    docType = match.docType;
+  }
+}
+
 function entityForDocument(type: string): string {
-  if (type === "RECEIPT") return "finance";
-  if (type === "VOUCHER") return "finance_journal";
-  if (type === "EXAM_CARD") return "exam";
-  if (type === "ID_CARD") return "user";
-  if (type === "REPORT" || type === "TRANSCRIPT") return "period_score";
-  return "enrollment";
+  const byDoc = dataSources.find((ds) => ds.docType === type);
+  if (byDoc) return byDoc.key;
+  if (type === "RECEIPT") return "finance.payment_receipt";
+  if (type === "VOUCHER") return "finance.accounting_report";
+  if (type === "EXAM_CARD") return "exam.seating_plan";
+  if (type === "ID_CARD") return "org.id_and_badges";
+  if (type === "REPORT") return "academic.class_results";
+  if (type === "TRANSCRIPT") return "academic.transcript";
+  return "academic.term_result";
 }
 
 function handleDocumentTypeChange(type: string | undefined) {
@@ -157,7 +278,14 @@ function documentLabel(type: string) {
       </FormField>
 
       <FormField label={m.template_label_entity()} error={form.errors.entity_type?.[0]} required>
-        <Input bind:value={entityType} placeholder="finance_journal" />
+        <Select type="single" value={entityType} onValueChange={handleDataSourceChange}>
+          <SelectTrigger>{dataSourceLabel(entityType)}</SelectTrigger>
+          <SelectContent>
+            {#each dataSources as ds (ds.key)}
+              <SelectItem value={ds.key}>{ds.label}</SelectItem>
+            {/each}
+          </SelectContent>
+        </Select>
       </FormField>
 
       <p class="text-xs text-muted-foreground">

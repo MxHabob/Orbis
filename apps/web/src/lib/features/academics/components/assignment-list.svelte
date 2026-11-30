@@ -99,7 +99,7 @@ function getSchemeLabel(scheme: SchemeOption): string {
 </script>
 
 <!-- Desktop Table -->
-<div class="hidden overflow-hidden rounded-lg border border-border bg-card md:block">
+<div class="hidden shrink-0 overflow-hidden rounded-md border border-border/60 bg-card md:block">
   <Table>
     <TableHeader class="bg-muted/40">
       <TableRow>

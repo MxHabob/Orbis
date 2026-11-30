@@ -55,6 +55,36 @@ impl FontCache {
             default_family: default_family.to_string(),
         };
 
+        // Embedded cross-platform Arabic + full Unicode fallback fonts
+        cache.load_font_bytes(
+            "Noto Sans Arabic",
+            400,
+            FontStyleKind::Normal,
+            include_bytes!("../../assets/fonts/NotoSansArabic-Regular.ttf").to_vec(),
+            PathBuf::from("embedded://NotoSansArabic-Regular.ttf"),
+        );
+        cache.load_font_bytes(
+            "Noto Sans Arabic",
+            700,
+            FontStyleKind::Normal,
+            include_bytes!("../../assets/fonts/NotoSansArabic-Bold.ttf").to_vec(),
+            PathBuf::from("embedded://NotoSansArabic-Bold.ttf"),
+        );
+        cache.load_font_bytes(
+            "DejaVu Sans",
+            400,
+            FontStyleKind::Normal,
+            include_bytes!("../../assets/fonts/DejaVuSans.ttf").to_vec(),
+            PathBuf::from("embedded://DejaVuSans.ttf"),
+        );
+        cache.load_font_bytes(
+            "DejaVu Sans",
+            700,
+            FontStyleKind::Normal,
+            include_bytes!("../../assets/fonts/DejaVuSans-Bold.ttf").to_vec(),
+            PathBuf::from("embedded://DejaVuSans-Bold.ttf"),
+        );
+
         let candidate_paths = [
             ("Tahoma", "C:\\Windows\\Fonts\\tahoma.ttf"),
             ("Arial", "C:\\Windows\\Fonts\\arial.ttf"),
@@ -244,6 +274,11 @@ impl FontCache {
         Ok(())
     }
 
+    /// Iterate all loaded fonts in the cache (used for per-glyph fallback).
+    pub fn all_fonts(&self) -> impl Iterator<Item = &CachedFont> {
+        self.fonts.values()
+    }
+
     /// Get font bytes for a given family/weight/style
     pub fn get_font(&self, family: &str, weight: u16, style: FontStyleKind) -> Option<&CachedFont> {
         // Exact match first
@@ -339,6 +374,31 @@ pub fn create_font_system_for_font(cached_font: &CachedFont) -> (cosmic_text::Fo
         .and_then(|face| face.families.first())
         .map(|(family, _)| family.clone())
         .unwrap_or_else(|| cached_font.family.clone());
+
+    (font_system, family)
+}
+
+/// Create a cosmic-text FontSystem with the primary font and all other cached
+/// fonts registered as per-glyph fallbacks (prevents tofu `□` on mixed Arabic/Latin/symbols).
+pub fn create_font_system_with_fallbacks(
+    cache: &FontCache,
+    primary: &CachedFont,
+) -> (cosmic_text::FontSystem, String) {
+    let mut font_db = cosmic_text::fontdb::Database::new();
+    font_db.load_font_data(primary.data.as_ref().clone());
+    for extra in cache.all_fonts() {
+        if !std::sync::Arc::ptr_eq(&extra.data, &primary.data) {
+            font_db.load_font_data(extra.data.as_ref().clone());
+        }
+    }
+    let font_system = cosmic_text::FontSystem::new_with_locale_and_db("en-US".to_string(), font_db);
+    let family = font_system
+        .db()
+        .faces()
+        .next()
+        .and_then(|face| face.families.first())
+        .map(|(family, _)| family.clone())
+        .unwrap_or_else(|| primary.family.clone());
 
     (font_system, family)
 }

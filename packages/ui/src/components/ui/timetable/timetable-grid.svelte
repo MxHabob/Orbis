@@ -169,8 +169,8 @@ const gridRowsTemplate = $derived(
       r.isBreakRow
         ? "auto"
         : compact
-          ? "minmax(4.5rem, 1fr)"
-          : "minmax(5.75rem, 1fr)",
+          ? "minmax(3.5rem, 1fr)"
+          : "minmax(4.5rem, 1fr)",
     ),
   ].join(" "),
 );
@@ -255,7 +255,7 @@ function handleDrop(e: DragEvent, day: number, slotId: string) {
     <!-- Mobile / Narrow Agenda View -->
     <div class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
       <div
-        class="flex shrink-0 gap-1.5 overflow-x-auto border-b border-border bg-muted/20 p-2"
+        class="flex shrink-0 gap-1.5 overflow-x-auto scrollbar-hide border-b border-border bg-muted/20 p-2"
       >
         {#each weekdays as day, idx (day.value ?? day.day ?? idx)}
           {@const dayValue = Number(day.value ?? day.day ?? idx + 1)}
@@ -289,7 +289,7 @@ function handleDrop(e: DragEvent, day: number, slotId: string) {
         {/each}
       </div>
 
-      <div class="min-h-0 flex-1 overflow-y-auto p-2.5 sm:p-3">
+      <div class="min-h-0 flex-1 overflow-y-auto scrollbar-hide p-2.5 sm:p-3">
         {#each slotIndexes as slotIndex (slotIndex)}
           {@const slot = activeAgendaDay
             ? slotsByDayAndIndex.get(`${activeAgendaDay}:${slotIndex}`)
@@ -371,11 +371,11 @@ function handleDrop(e: DragEvent, day: number, slotId: string) {
     </div>
   {:else}
     <!-- Desktop Unified CSS Grid -->
-    <div class="min-h-0 min-w-0 flex-1 overflow-auto">
+    <div class="min-h-0 min-w-0 flex-1 overflow-auto scrollbar-hide">
       <div
         role="grid"
         class="grid min-h-full min-w-full"
-        style:grid-template-columns="{compact ? '5rem' : '7rem'} repeat({Math.max(1, weekdays.length)}, minmax({compact ? '104px' : '136px'}, 1fr))"
+        style:grid-template-columns="{compact ? '4.75rem' : '5.75rem'} repeat({Math.max(1, weekdays.length)}, minmax({compact ? '96px' : '112px'}, 1fr))"
         style:grid-template-rows={gridRowsTemplate}
       >
         <!-- Top-Start Corner Cell (Sticky top + start) -->

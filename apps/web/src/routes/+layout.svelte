@@ -18,9 +18,6 @@ import "./layout.css";
 import favicon from "$lib/assets/favicon.svg";
 import { Toaster } from "@orbis/ui";
 import { localeState } from "$lib/core/i18n/locale-state.svelte";
-import { authStore, sessionManager } from "$lib/stores";
-import SessionWarningBanner from "$lib/shell/session-warning-banner.svelte";
-import ReauthModal from "$lib/features/auth/components/reauth-modal.svelte";
 
 let { children } = $props();
 
@@ -66,11 +63,6 @@ onMount(() => {
 </QueryClientProvider>
 
 <Toaster position={appearanceStore.toastPosition} />
-
-{#if authStore.isAuthenticated || sessionManager.reauthRequired || sessionManager.warningVisible}
-	<SessionWarningBanner />
-	<ReauthModal />
-{/if}
 
 <!-- Hidden locale links for paraglide -->
 <div style="display:none">

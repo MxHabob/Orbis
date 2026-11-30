@@ -1,5 +1,6 @@
 <!-- @component Database management for connection, backup, restore, maintenance, and diagnostics. -->
 <script lang="ts">
+import { page } from "$app/state";
 import type { ConnectionMode } from "$lib/api/types";
 import * as m from "$lib/paraglide/messages";
 import {
@@ -48,7 +49,21 @@ let { orgId }: { orgId: string } = $props();
 
 const controller = new DatabaseManagerController();
 
-let activeSection = $state<DatabaseManagementSection>("overview");
+const validSections: DatabaseManagementSection[] = [
+  "overview",
+  "connection",
+  "backup",
+  "restore",
+  "maintenance",
+  "performance",
+];
+let activeSection = $state<DatabaseManagementSection>(
+  validSections.includes(
+    page.url.searchParams.get("section") as DatabaseManagementSection,
+  )
+    ? (page.url.searchParams.get("section") as DatabaseManagementSection)
+    : "overview",
+);
 let commandPerformance = $state<DesktopCommandPerformance[]>([]);
 let isRecordingPerformance = $state(isDesktopCommandPerformanceActive());
 

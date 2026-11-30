@@ -6,6 +6,7 @@ use super::academic_policy::{
     AcademicPolicy, PolicyGradeBand, RankingScope, RoundingMode, TiePolicy,
 };
 use super::admission::AdmissionConfiguration;
+use super::entity_profile::EntityProfile;
 use super::session::ClientPlatform;
 use crate::errors::DomainError;
 use rust_decimal::Decimal;
@@ -47,6 +48,10 @@ impl Default for PromotionSettings {
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct OrganizationSettings {
+    /// Unified Entity Profile — single source of truth for institution type, calendar structure,
+    /// grading rules, academic policies, exam controls, and DocForge defaults.
+    #[serde(default)]
+    pub entity_profile: Option<EntityProfile>,
     #[serde(default)]
     pub academic: AcademicSettings,
     #[serde(default)]
@@ -67,6 +72,60 @@ pub struct OrganizationSettings {
     pub autopilot: AutopilotSettings,
     #[serde(default)]
     pub security: SecuritySettings,
+}
+
+impl OrganizationSettings {
+    /// Resolve the authoritative Entity Profile for this organization.
+    /// If an explicit `entity_profile` is stored, returns it; otherwise synthesizes
+    /// the preset for `institution_type` merged with any legacy `academic` overrides.
+    pub fn resolved_entity_profile(&self, institution_type: &str) -> EntityProfile {
+        if let Some(profile) = &self.entity_profile {
+            return profile.clone();
+        }
+        let mut profile = EntityProfile::for_institution_type(institution_type);
+        profile.policy.passing_threshold_percentage = self.academic.passing_threshold_percentage;
+        profile.policy.honors_threshold_percentage = self.academic.honors_threshold_percentage;
+        profile.policy.minimum_final_exam_score = self.academic.minimum_final_exam_score;
+        profile.policy.max_failed_subjects_for_conditional_pass =
+            self.academic.max_failed_subjects_for_conditional_pass;
+        profile.policy.min_attendance_rate = self.academic.min_attendance_rate;
+        profile.policy.ranking_enabled = self.academic.ranking_enabled;
+        profile.policy.max_displayed_rank = self.academic.max_displayed_rank;
+        profile.policy.ranking_scope = self.academic.ranking_scope;
+        profile.policy.tie_policy = self.academic.tie_policy;
+        profile.policy.rounding_mode = self.academic.rounding_mode;
+        profile.policy.decimal_places = self.academic.decimal_places;
+        if !self.academic.grade_bands.is_empty() {
+            profile.policy.grade_bands = self.academic.grade_bands.clone();
+        }
+        profile
+    }
+
+    /// Resolve the authoritative `AcademicPolicy` directly from the Entity Profile.
+    pub fn resolved_academic_policy(&self, org_id: Uuid, institution_type: &str) -> AcademicPolicy {
+        self.resolved_entity_profile(institution_type)
+            .to_academic_policy(org_id)
+    }
+
+    /// Synchronize legacy `academic` fields from an updated `EntityProfile` so all
+    /// consumers read the exact same source of truth.
+    pub fn apply_entity_profile(&mut self, profile: EntityProfile) {
+        self.academic.default_grading_system = profile.grading.grading_system.clone();
+        self.academic.passing_threshold_percentage = profile.policy.passing_threshold_percentage;
+        self.academic.honors_threshold_percentage = profile.policy.honors_threshold_percentage;
+        self.academic.minimum_final_exam_score = profile.policy.minimum_final_exam_score;
+        self.academic.max_failed_subjects_for_conditional_pass =
+            profile.policy.max_failed_subjects_for_conditional_pass;
+        self.academic.min_attendance_rate = profile.policy.min_attendance_rate;
+        self.academic.ranking_enabled = profile.policy.ranking_enabled;
+        self.academic.max_displayed_rank = profile.policy.max_displayed_rank;
+        self.academic.ranking_scope = profile.policy.ranking_scope;
+        self.academic.tie_policy = profile.policy.tie_policy;
+        self.academic.rounding_mode = profile.policy.rounding_mode;
+        self.academic.decimal_places = profile.policy.decimal_places;
+        self.academic.grade_bands = profile.policy.grade_bands.clone();
+        self.entity_profile = Some(profile);
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
@@ -476,28 +535,35 @@ impl Default for AcademicSettings {
 }
 
 impl AcademicSettings {
+    /// Convert legacy `AcademicSettings` into an `AcademicPolicy`, delegating defaults
+    /// to `EntityProfile::for_institution_type` instead of hardcoded school constants.
     pub fn to_academic_policy(&self, org_id: Uuid) -> AcademicPolicy {
-        AcademicPolicy {
-            org_id,
-            passing_threshold_percentage: self.passing_threshold_percentage,
-            honors_threshold_percentage: self.honors_threshold_percentage,
-            minimum_final_exam_score: self.minimum_final_exam_score,
-            max_failed_subjects_for_conditional_pass: self.max_failed_subjects_for_conditional_pass,
-            rounding_mode: self.rounding_mode,
-            decimal_places: self.decimal_places,
-            ranking_scope: self.ranking_scope,
-            tie_policy: self.tie_policy,
-            ranking_enabled: self.ranking_enabled,
-            max_displayed_rank: self.max_displayed_rank,
-            coursework_max_score: Decimal::from(20),
-            exam_max_score: Decimal::from(30),
-            term_max_score: Decimal::from(50),
-            annual_max_score: Decimal::from(100),
-            certificate_exam_max_score: Decimal::from(80),
-            certificate_cumulative_max_score: Decimal::from(20),
-            certificate_cumulative_year_count: 3,
-            grade_bands: self.grade_bands.clone(),
+        self.to_academic_policy_for_institution(org_id, "school")
+    }
+
+    pub fn to_academic_policy_for_institution(
+        &self,
+        org_id: Uuid,
+        institution_type: &str,
+    ) -> AcademicPolicy {
+        let mut policy =
+            EntityProfile::for_institution_type(institution_type).to_academic_policy(org_id);
+        policy.passing_threshold_percentage = self.passing_threshold_percentage;
+        policy.honors_threshold_percentage = self.honors_threshold_percentage;
+        policy.minimum_final_exam_score = self.minimum_final_exam_score;
+        policy.max_failed_subjects_for_conditional_pass =
+            self.max_failed_subjects_for_conditional_pass;
+        policy.min_attendance_rate = self.min_attendance_rate;
+        policy.rounding_mode = self.rounding_mode;
+        policy.decimal_places = self.decimal_places;
+        policy.ranking_scope = self.ranking_scope;
+        policy.tie_policy = self.tie_policy;
+        policy.ranking_enabled = self.ranking_enabled;
+        policy.max_displayed_rank = self.max_displayed_rank;
+        if !self.grade_bands.is_empty() {
+            policy.grade_bands = self.grade_bands.clone();
         }
+        policy
     }
 }
 

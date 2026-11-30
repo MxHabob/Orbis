@@ -2865,14 +2865,14 @@ fn build_school_period_certificates() -> Vec<MasterTemplateTuple> {
             "Monthly Evaluation Report Card",
             "الشهادة الشهرية الافتراضية",
             "MONTHLY_CERTIFICATE",
-            "تقرير التقييم الشهري — {{report.periodName}}",
+            "تقرير التقييم الشهري - {{report.periodName}}",
         ),
         (
             "academic.midterm-report-card",
             "Midterm / First Term Report Card",
             "شهادة نصف العام الافتراضية",
             "MIDTERM_CERTIFICATE",
-            "تقرير نصف العام — {{report.periodName}}",
+            "تقرير نصف العام - {{report.periodName}}",
         ),
         (
             "academic.annual-report-card",

@@ -17,8 +17,9 @@ let {
   viewport: ViewportTransform;
 } = $props();
 
+const uid = $props.id();
 const gridStepPx = $derived(mmToPx(gridSizeMm, viewport.dpi, viewport.zoom));
-const patternId = $derived(`grid-${gridSizeMm}`);
+const patternId = $derived(`grid-${uid}-${gridSizeMm}`);
 </script>
 
 <defs>

@@ -1,5 +1,6 @@
 <script lang="ts">
 import * as m from "$lib/paraglide/messages";
+import { goto } from "$app/navigation";
 import { Button } from "@orbis/ui/button";
 import { Badge } from "@orbis/ui/badge";
 import { Skeleton } from "@orbis/ui/skeleton";
@@ -11,9 +12,9 @@ import {
   CardFooter,
 } from "@orbis/ui/card";
 import {
-  AdjustmentsHorizontal,
   ArchiveBox,
   CheckCircle,
+  Clipboard,
   DocumentPage,
   Pencil,
   Plus,
@@ -32,6 +33,7 @@ interface Props {
   onarchive: (id: string) => void;
   onrestore: (id: string) => void;
   onSetDefault: (id: string) => void;
+  onduplicate?: (template: any) => void;
   oncreatenew: () => void;
 }
 
@@ -44,8 +46,46 @@ let {
   onarchive,
   onrestore,
   onSetDefault,
+  onduplicate,
   oncreatenew,
 }: Props = $props();
+
+function localizeDocType(docType: string | undefined): string {
+  const key = (docType ?? "").toUpperCase();
+  const map: Record<string, () => string> = {
+    CERTIFICATE: m.template_doc_certificate,
+    TERM_CERTIFICATE: m.template_doc_term_certificate,
+    ANNUAL_CERTIFICATE: m.template_doc_annual_certificate,
+    MONTHLY_REPORT: m.template_ds_academic_monthly_kashf,
+    REPORT: m.template_doc_report,
+    TRANSCRIPT: m.template_doc_transcript,
+    ID_CARD: m.template_doc_id_card,
+    EXAM_CARD: m.template_doc_seating,
+    EXAM_REGISTER: m.template_ds_exam_seating_plan,
+    EXAM_CONTROL: m.template_ds_exam_control_sheets,
+    ORGANIZATIONAL_SIGN: m.template_ds_org_door_signs,
+    RECEIPT: m.template_doc_receipt,
+    STATEMENT: m.template_ds_finance_account_statement,
+    FINANCE_REPORT: m.template_ds_finance_fee_collection,
+    ACCOUNTING_REPORT: m.template_ds_finance_accounting_report,
+  };
+  return map[key]?.() ?? docType ?? "";
+}
+
+function getPageCount(template: any): number {
+  try {
+    const raw = template.document_json ?? template.documentJson;
+    if (typeof raw === "string" && raw.trim().startsWith("{")) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed?.pages) && parsed.pages.length > 0) {
+        return parsed.pages.length;
+      }
+    }
+  } catch {
+    // ignore invalid json
+  }
+  return 1;
+}
 </script>
 
 {#if loading}
@@ -71,7 +111,10 @@ let {
           </div>
         </CardContent>
 
-        <CardFooter class="p-3 border-t border-border/40 bg-muted/10 flex flex-wrap items-center justify-between gap-2">
+        <CardFooter
+          class="p-3 border-t border-border/40 bg-muted/10 flex flex-wrap items-center justify-between gap-2"
+          onclick={(e: MouseEvent) => e.stopPropagation()}
+        >
           <Skeleton class="h-7 w-7 rounded-md shrink-0" />
           <div class="flex flex-wrap items-center gap-1.5 min-w-0">
             <Skeleton class="h-7 w-7 rounded-md shrink-0" />
@@ -99,7 +142,18 @@ let {
 {:else}
   <div class="grid grid-cols-[repeat(auto-fill,minmax(280px,1fr))] gap-5 text-start">
     {#each templates as template (template.id)}
-      <Card class="flex flex-col h-full min-w-0">
+      <Card
+        class="flex flex-col h-full min-w-0 cursor-pointer transition-all hover:border-primary/50 hover:shadow-sm"
+        role="link"
+        tabindex={0}
+        onclick={() => goto(`/${orgId}/templates/${template.id}`)}
+        onkeydown={(e: KeyboardEvent) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            goto(`/${orgId}/templates/${template.id}`);
+          }
+        }}
+      >
         <CardHeader class="p-4 pb-2">
           <div class="flex items-start justify-between gap-3">
             <CardTitle class="text-sm font-bold text-foreground line-clamp-1 leading-snug" title={l(template.nameAr ?? template.name_ar, template.name)}>
@@ -118,18 +172,24 @@ let {
         
         <CardContent class="grow px-4 pb-4 flex flex-col gap-3">
           <p class="text-xs text-muted-foreground line-clamp-2 leading-relaxed">
-            {template.description || m.settings_templates_no_description()}
+            {l(template.description_ar, template.description) || m.settings_templates_no_description()}
           </p>
           
           <div class="mt-auto pt-1 flex flex-wrap items-center gap-1.5">
-            <Badge variant="secondary" class="h-5 px-1.5 text-[10px] bg-muted/50 font-normal hover:bg-muted/50">{template.documentType ?? template.document_type}</Badge>
+            <Badge variant="secondary" class="h-5 px-1.5 text-[10px] bg-muted/50 font-normal hover:bg-muted/50">{localizeDocType(template.documentType ?? template.document_type)}</Badge>
+            {#if getPageCount(template) > 1}
+              <Badge variant="outline" class="h-5 px-1.5 text-[10px] font-normal">{m.template_pages_count({ count: getPageCount(template) })}</Badge>
+            {/if}
             <Badge variant="secondary" class="h-5 px-1.5 text-[10px] bg-muted/50 font-normal hover:bg-muted/50">{template.entityType ?? template.entity_type}</Badge>
             <Badge variant="secondary" class="h-5 px-1.5 text-[10px] bg-muted/50 font-normal hover:bg-muted/50">{template.pageSize ?? template.page_size}</Badge>
             <span class="text-[10px] text-muted-foreground/50 font-mono ms-auto">v{template.version}</span>
           </div>
         </CardContent>
 
-        <CardFooter class="p-3 border-t border-border/40 bg-muted/10 flex flex-wrap items-center justify-between gap-2">
+        <CardFooter
+          class="p-3 border-t border-border/40 bg-muted/10 flex flex-wrap items-center justify-between gap-2"
+          onclick={(e: MouseEvent) => e.stopPropagation()}
+        >
           <Button
             variant="destructive"
             size="icon-xs"
@@ -141,6 +201,17 @@ let {
           </Button>
           
           <div class="flex flex-wrap items-center gap-1.5 min-w-0">
+            {#if onduplicate}
+              <Button
+                variant="outline"
+                size="icon-xs"
+                class="h-7 w-7 rounded-md shrink-0 cursor-pointer"
+                onclick={() => onduplicate(template)}
+                title={m.template_card_duplicate()}
+              >
+                <Clipboard size={13} />
+              </Button>
+            {/if}
             <Button
               variant="outline"
               size="icon-xs"

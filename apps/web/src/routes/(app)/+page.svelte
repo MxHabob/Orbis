@@ -33,6 +33,7 @@ onMount(async () => {
 
     case "bootstrap":
       statusText = "Organization setup required";
+      await authStore.logout(false, true).catch(() => {});
       goto(localizeHref("/bootstrap"), { replaceState: true });
       break;
 

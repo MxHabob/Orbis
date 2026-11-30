@@ -158,12 +158,16 @@ class AuthStore {
     await systemStore.loadReadiness();
   }
 
-  async logout(notifyTabs = true) {
-    try {
-      await api.logout();
-    } catch {
-      // Ignore network errors on logout
+  async logout(notifyTabs = true, skipServerCall = false) {
+    sessionManager.stop();
+    if (!skipServerCall && this.token) {
+      try {
+        await api.logout();
+      } catch {
+        // Ignore network/401 errors on logout
+      }
     }
+    sessionManager.stop();
     this.user = null;
     this.token = null;
     this.refreshToken = null;

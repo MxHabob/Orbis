@@ -6,7 +6,6 @@ import { Button } from "@orbis/ui/button";
 import { Input } from "@orbis/ui/input";
 import { Label } from "@orbis/ui/label";
 import { Card, CardContent } from "@orbis/ui/card";
-import { Badge } from "@orbis/ui/badge";
 import {
   Select,
   SelectContent,
@@ -18,6 +17,7 @@ import {
   createOrgAcademicPolicyQuery,
   useUpdateAcademicPolicy,
 } from "$lib/features/academics/queries-policy";
+import { createAssessmentSchemesQuery } from "$lib/features/academics/queries-assessment";
 import { api, extractErrorMessage } from "$lib/api";
 import type {
   CalculationPreview,
@@ -31,7 +31,6 @@ import type {
 } from "$lib/api";
 import SettingsFormSkeleton from "$lib/shared/skeletons/settings-form-skeleton.svelte";
 import SettingsBottomBar from "$lib/shared/components/settings-bottom-bar.svelte";
-import { orgContext } from "$lib/stores/org-context.svelte";
 
 interface InputEditor {
   name: string;
@@ -69,7 +68,38 @@ let {
   onSaved,
 }: { orgId: string; onSaved?: () => void | Promise<void> } = $props();
 const policyQuery = createOrgAcademicPolicyQuery(() => orgId);
+const schemesQuery = createAssessmentSchemesQuery(() => orgId);
 const updateMutation = useUpdateAcademicPolicy();
+
+const activeScheme = $derived.by(() => {
+  const schemes = schemesQuery.data ?? [];
+  return (
+    schemes.find((s) => s.is_default && s.components?.length) ??
+    schemes.find((s) => s.components?.length) ??
+    null
+  );
+});
+
+function syncFromActiveScheme() {
+  if (!activeScheme?.components?.length) return;
+  form.inputs = activeScheme.components.map((comp, idx) => {
+    const maxScore = Number(comp.maxScore ?? 100);
+    const sample = Math.round(maxScore * 0.85);
+    return {
+      name: comp.code?.trim() || comp.name?.trim() || `component_${idx + 1}`,
+      weight: String(comp.weight ?? 1),
+      minimum: "0",
+      maximum: String(maxScore),
+      sample: String(sample),
+    };
+  });
+  customPlanReadOnly = false;
+  toast.success(
+    m.settings_calc_preset_applied({
+      name: activeScheme.name_ar || activeScheme.name,
+    }),
+  );
+}
 
 const newInput = (index: number): InputEditor => ({
   name: `measure_${index + 1}`,
@@ -119,214 +149,6 @@ function resolveScale(rawUnit: any): string {
     return rawUnit.scale.scale;
   }
   return "percentage";
-}
-
-interface PolicyPreset {
-  id: string;
-  label: () => string;
-  description: () => string;
-  badge: () => string;
-  badgeVariant: "default" | "secondary" | "outline";
-  scale: string;
-  outputName: string;
-  normalize: boolean;
-  roundingMode: CalculationRoundingMode;
-  decimalPlaces: number;
-  inputs: InputEditor[];
-  outcomeEnabled: boolean;
-  passThreshold: string;
-  honorsThreshold: string;
-  gradeBands: Array<Omit<GradeBandEditor, "label"> & { label: () => string }>;
-}
-
-const YEMENI_POLICY_PRESETS: PolicyPreset[] = [
-  {
-    id: "yemen_school_term",
-    label: () => m.settings_calc_preset_yemen_school_title(),
-    description: () => m.settings_calc_preset_yemen_school_description(),
-    badge: () => m.settings_calc_preset_yemen_school_badge(),
-    badgeVariant: "default",
-    scale: "percentage",
-    outputName: "term_result",
-    normalize: true,
-    roundingMode: "round_half_up",
-    decimalPlaces: 2,
-    inputs: [
-      {
-        name: "coursework",
-        weight: "0.4",
-        minimum: "0",
-        maximum: "20",
-        sample: "18",
-      },
-      {
-        name: "examination",
-        weight: "0.6",
-        minimum: "0",
-        maximum: "30",
-        sample: "25",
-      },
-    ],
-    outcomeEnabled: true,
-    passThreshold: "50",
-    honorsThreshold: "90",
-    gradeBands: [
-      {
-        code: "A",
-        label: () => m.settings_calc_grade_excellent(),
-        minimum: "90",
-      },
-      {
-        code: "B",
-        label: () => m.settings_calc_grade_very_good(),
-        minimum: "80",
-      },
-      { code: "C", label: () => m.settings_calc_grade_good(), minimum: "65" },
-      {
-        code: "D",
-        label: () => m.settings_calc_grade_acceptable(),
-        minimum: "50",
-      },
-      { code: "F", label: () => m.settings_calc_grade_fail(), minimum: "0" },
-    ],
-  },
-  {
-    id: "yemen_thanawiya_cert",
-    label: () => m.settings_calc_preset_yemen_certificate_title(),
-    description: () => m.settings_calc_preset_yemen_certificate_description(),
-    badge: () => m.settings_calc_preset_yemen_certificate_badge(),
-    badgeVariant: "secondary",
-    scale: "percentage",
-    outputName: "thanawiya_score",
-    normalize: true,
-    roundingMode: "round_half_up",
-    decimalPlaces: 2,
-    inputs: [
-      {
-        name: "ministerial_exam",
-        weight: "0.8",
-        minimum: "0",
-        maximum: "100",
-        sample: "85",
-      },
-      {
-        name: "cumulative_prior",
-        weight: "0.2",
-        minimum: "0",
-        maximum: "100",
-        sample: "88",
-      },
-    ],
-    outcomeEnabled: true,
-    passThreshold: "50",
-    honorsThreshold: "90",
-    gradeBands: [
-      {
-        code: "A",
-        label: () => m.settings_calc_grade_excellent(),
-        minimum: "90",
-      },
-      {
-        code: "B",
-        label: () => m.settings_calc_grade_very_good(),
-        minimum: "80",
-      },
-      { code: "C", label: () => m.settings_calc_grade_good(), minimum: "65" },
-      {
-        code: "D",
-        label: () => m.settings_calc_grade_acceptable(),
-        minimum: "50",
-      },
-      { code: "F", label: () => m.settings_calc_grade_fail(), minimum: "0" },
-    ],
-  },
-  {
-    id: "university_credit",
-    label: () => m.settings_calc_preset_university_title(),
-    description: () => m.settings_calc_preset_university_description(),
-    badge: () => m.settings_calc_preset_university_badge(),
-    badgeVariant: "outline",
-    scale: "percentage",
-    outputName: "gpa_course",
-    normalize: true,
-    roundingMode: "round_half_up",
-    decimalPlaces: 2,
-    inputs: [
-      {
-        name: "coursework",
-        weight: "0.2",
-        minimum: "0",
-        maximum: "100",
-        sample: "80",
-      },
-      {
-        name: "midterm",
-        weight: "0.2",
-        minimum: "0",
-        maximum: "100",
-        sample: "75",
-      },
-      {
-        name: "final_exam",
-        weight: "0.6",
-        minimum: "0",
-        maximum: "100",
-        sample: "82",
-      },
-    ],
-    outcomeEnabled: true,
-    passThreshold: "60",
-    honorsThreshold: "90",
-    gradeBands: [
-      {
-        code: "A",
-        label: () => m.settings_calc_grade_excellent(),
-        minimum: "90",
-      },
-      {
-        code: "B",
-        label: () => m.settings_calc_grade_very_good(),
-        minimum: "80",
-      },
-      { code: "C", label: () => m.settings_calc_grade_good(), minimum: "70" },
-      {
-        code: "D",
-        label: () => m.settings_calc_grade_acceptable(),
-        minimum: "60",
-      },
-      { code: "F", label: () => m.settings_calc_grade_fail(), minimum: "0" },
-    ],
-  },
-];
-
-const visiblePolicyPresets = $derived(
-  YEMENI_POLICY_PRESETS.filter((preset) => {
-    if (preset.id === "university_credit") {
-      return orgContext.isUniversity;
-    }
-    return (
-      orgContext.isSchool &&
-      String(orgContext.metadata?.country_code ?? "").toUpperCase() === "YE"
-    );
-  }),
-);
-
-function applyPreset(preset: PolicyPreset) {
-  form.scale = preset.scale;
-  form.outputName = preset.outputName;
-  form.normalize = preset.normalize;
-  form.roundingMode = preset.roundingMode;
-  form.decimalPlaces = preset.decimalPlaces;
-  form.inputs = preset.inputs.map((inp) => ({ ...inp }));
-  form.outcomeEnabled = preset.outcomeEnabled;
-  form.passThreshold = preset.passThreshold;
-  form.honorsThreshold = preset.honorsThreshold;
-  form.gradeBands = preset.gradeBands.map(({ label, ...gradeBand }) => ({
-    ...gradeBand,
-    label: label(),
-  }));
-  customPlanReadOnly = false;
-  toast.success(m.settings_calc_preset_applied({ name: preset.label() }));
 }
 
 function hydrateFromSettings(settings: CalculationEngineSettings) {
@@ -682,44 +504,7 @@ function replaceCustomPlan() {
             </CardContent>
           </Card>
         {:else}
-          {#if visiblePolicyPresets.length > 0}
-          <!-- Contextual Policy Presets Selector -->
-          <div class="rounded-xl border border-primary/20 bg-primary/5 p-4 space-y-3">
-            <div class="flex items-center justify-between">
-              <div>
-                <h3 class="text-sm font-semibold text-foreground flex items-center gap-2">
-                  <span>🏛️</span>
-                  <span>{m.settings_calc_yemen_presets_title()}</span>
-                </h3>
-                <p class="text-xs text-muted-foreground mt-0.5">
-                  {m.settings_calc_yemen_presets_description()}
-                </p>
-              </div>
-            </div>
-
-            <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
-              {#each visiblePolicyPresets as preset (preset.id)}
-                <button
-                  type="button"
-                  class="flex flex-col text-start p-3 rounded-lg border border-border/70 bg-card hover:border-primary hover:bg-card/80 transition-all cursor-pointer group shadow-xs"
-                  onclick={() => applyPreset(preset)}
-                >
-                  <div class="flex items-center justify-between w-full mb-1">
-                    <span class="text-xs font-semibold text-foreground group-hover:text-primary transition-colors">
-                      {preset.label()}
-                    </span>
-                    <Badge variant={preset.badgeVariant} class="text-[10px] px-1.5 py-0 h-4">
-                      {preset.badge()}
-                    </Badge>
-                  </div>
-                  <p class="text-[11px] text-muted-foreground line-clamp-2 leading-relaxed">
-                    {preset.description()}
-                  </p>
-                </button>
-              {/each}
-            </div>
-          </div>
-          {/if}
+          
 
           <!-- Core Calculation Parameters -->
           <Card class="overflow-hidden border-border/70 shadow-xs">
@@ -815,16 +600,31 @@ function replaceCustomPlan() {
                     {form.inputs.length}
                   </span>
                 </div>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  class="h-8 gap-1.5 text-xs cursor-pointer"
-                  onclick={() => form.inputs.push(newInput(form.inputs.length))}
-                  disabled={isSaving}
-                >
-                  <Plus size={13} /> {m.settings_calc_add_input()}
-                </Button>
+                <div class="flex items-center gap-2">
+                  {#if activeScheme}
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      class="h-8 gap-1.5 text-xs cursor-pointer"
+                      onclick={syncFromActiveScheme}
+                      disabled={isSaving}
+                    >
+                      <Refresh size={13} />
+                      {activeScheme.name_ar || activeScheme.name}
+                    </Button>
+                  {/if}
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    class="h-8 gap-1.5 text-xs cursor-pointer"
+                    onclick={() => form.inputs.push(newInput(form.inputs.length))}
+                    disabled={isSaving}
+                  >
+                    <Plus size={13} /> {m.settings_calc_add_input()}
+                  </Button>
+                </div>
               </div>
 
               <!-- Column Header (Desktop) -->

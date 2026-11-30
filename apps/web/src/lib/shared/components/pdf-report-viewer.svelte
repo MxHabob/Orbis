@@ -28,31 +28,56 @@ import {
 
 let {
   open = $bindable(false),
-  templateId,
+  templateId = "",
   parameters = {},
   reportTitle = m.common_page_title_reports(),
+  documentBytes = null,
+  mimeType = undefined,
+  filename = undefined,
 }: {
   open: boolean;
-  templateId: string;
+  templateId?: string;
   parameters?: Record<string, any>;
   reportTitle?: string;
+  documentBytes?: Uint8Array | null;
+  mimeType?: string;
+  filename?: string;
 } = $props();
 
 let isGenerating = $state(false);
 let progress = $state(0);
 let statusText = $state("");
 let pdfUrl = $state<string | null>(null);
+let currentBytes = $state<Uint8Array | null>(null);
+let currentMime = $state("application/pdf");
 let errorMessage = $state<string | null>(null);
 let currentJobId = $state<string | null>(null);
-let startedTemplateId = "";
+let startedKey = "";
 
-function uint8ArrayToBase64(bytes: Uint8Array): string {
-  let binary = "";
-  const len = bytes.byteLength;
-  for (let i = 0; i < len; i++) {
-    binary += String.fromCharCode(bytes[i]);
+function clearBlobUrl() {
+  if (pdfUrl && pdfUrl.startsWith("blob:")) {
+    URL.revokeObjectURL(pdfUrl);
   }
-  return window.btoa(binary);
+  pdfUrl = null;
+}
+
+function setDocumentFromBytes(bytes: Uint8Array, explicitMime?: string) {
+  const isPdf =
+    bytes.length >= 4 &&
+    bytes[0] === 0x25 &&
+    bytes[1] === 0x50 &&
+    bytes[2] === 0x44 &&
+    bytes[3] === 0x46;
+  const resolvedMime =
+    explicitMime ?? (isPdf ? "application/pdf" : "text/html;charset=utf-8");
+  clearBlobUrl();
+  currentBytes = bytes;
+  currentMime = resolvedMime;
+  pdfUrl = URL.createObjectURL(
+    new Blob([new Uint8Array(bytes)], { type: resolvedMime }),
+  );
+  progress = 100;
+  statusText = m.shared_ui_ready_to_print();
 }
 
 async function generateReport() {
@@ -84,7 +109,8 @@ async function generateReport() {
 
       if (
         jobStatus.status === "completed" ||
-        jobStatus.status === "Completed"
+        jobStatus.status === "Completed" ||
+        jobStatus.status === "ready"
       ) {
         progress = 80;
         statusText = m.shared_ui_fetching_document();
@@ -108,17 +134,7 @@ async function generateReport() {
     const pdfBytes = await api.downloadReportFile(jobId);
 
     if (pdfBytes && pdfBytes.length > 0) {
-      const isPdf =
-        pdfBytes.length >= 4 &&
-        pdfBytes[0] === 0x25 &&
-        pdfBytes[1] === 0x50 &&
-        pdfBytes[2] === 0x44 &&
-        pdfBytes[3] === 0x46;
-      const mime = isPdf ? "application/pdf" : "text/html;charset=utf-8";
-      const base64 = uint8ArrayToBase64(pdfBytes);
-      pdfUrl = `data:${mime};base64,${base64}`;
-      progress = 100;
-      statusText = m.shared_ui_ready_to_print();
+      setDocumentFromBytes(pdfBytes, mimeType);
     } else {
       throw new Error(m.shared_ui_empty_document_received());
     }
@@ -134,10 +150,22 @@ async function generateReport() {
 // React to dialog open
 $effect(() => {
   if (!open) {
-    startedTemplateId = "";
+    startedKey = "";
     currentJobId = null; // Cancel polling
-  } else if (templateId && startedTemplateId !== templateId) {
-    startedTemplateId = templateId;
+    clearBlobUrl();
+    currentBytes = null;
+    errorMessage = null;
+    progress = 0;
+  } else if (documentBytes && documentBytes.length > 0) {
+    const key = `bytes:${documentBytes.byteLength}:${filename ?? reportTitle}`;
+    if (startedKey !== key) {
+      startedKey = key;
+      errorMessage = null;
+      isGenerating = false;
+      setDocumentFromBytes(documentBytes, mimeType);
+    }
+  } else if (templateId && startedKey !== `tpl:${templateId}`) {
+    startedKey = `tpl:${templateId}`;
     void generateReport();
   }
 });
@@ -145,24 +173,41 @@ $effect(() => {
 function handleNativePrint() {
   if (!pdfUrl) return;
 
-  // Find the iframe
   const iframe = document.getElementById(
     "report-viewer-iframe",
-  ) as HTMLIFrameElement;
-  if (iframe && iframe.contentWindow) {
-    // Calling print() on the iframe contentWindow triggers the OS Native Print Dialog
-    iframe.contentWindow.print();
-  } else {
-    toast.error(m.shared_ui_print_frame_unavailable());
+  ) as HTMLIFrameElement | null;
+  try {
+    if (iframe?.contentWindow) {
+      iframe.contentWindow.focus();
+      iframe.contentWindow.print();
+      return;
+    }
+  } catch {
+    // Fallback below for WebKitGTK / cross-context PDF viewers
   }
+
+  const popup = window.open(pdfUrl, "_blank");
+  if (popup) {
+    popup.focus();
+    return;
+  }
+  handleDownload();
 }
 
 function handleDownload() {
   if (!pdfUrl) return;
+  const ext = currentMime.includes("pdf")
+    ? "pdf"
+    : currentMime.includes("html")
+      ? "html"
+      : "bin";
   const link = document.createElement("a");
   link.href = pdfUrl;
-  link.download = `${reportTitle.replace(/\s+/g, "_")}_${Date.now()}.pdf`;
+  link.download =
+    filename || `${reportTitle.replace(/\s+/g, "_")}_${Date.now()}.${ext}`;
+  document.body.appendChild(link);
   link.click();
+  document.body.removeChild(link);
 }
 </script>
 

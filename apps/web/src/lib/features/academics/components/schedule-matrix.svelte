@@ -1,14 +1,21 @@
 <script lang="ts">
-import { Calendar, Pin, User, Users } from "@orbis/icons";
+import { Calendar, Plus, Users } from "@orbis/icons";
 import * as m from "$lib/paraglide/messages";
 import { getWeekdayOptions, l } from "$lib/core/i18n";
 import { getLocale } from "$lib/paraglide/runtime";
 import { enrichTimeSlots, type EnrichedTimeSlot } from "@orbis/ui";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+} from "@orbis/ui/select";
 
 interface Props {
   timeSlots: any[];
   classes: any[];
   selectedDay: number;
+  weekStartsOn?: number;
   lessons: any[];
   getSubjectName: (id: string) => string;
   getTeacherName: (id: string) => string;
@@ -18,12 +25,14 @@ interface Props {
   onLessonClick?: (lesson: any) => void;
   onCellClick?: (classId: string, slotId: string, day: number) => void;
   onDayChange?: (day: number) => void;
+  onWeekStartChange?: (day: number) => void;
 }
 
 let {
   timeSlots = [],
   classes = [],
-  selectedDay = 1,
+  selectedDay = 7,
+  weekStartsOn = 7,
   lessons = [],
   getSubjectName,
   getTeacherName,
@@ -33,6 +42,7 @@ let {
   onLessonClick,
   onCellClick,
   onDayChange,
+  onWeekStartChange,
 }: Props = $props();
 
 let matrixElement = $state<HTMLDivElement>();
@@ -45,7 +55,7 @@ $effect(() => {
     const rootFontSize =
       Number.parseFloat(getComputedStyle(document.documentElement).fontSize) ||
       16;
-    isNarrow = matrixElement!.clientWidth < 700 * (rootFontSize / 16);
+    isNarrow = matrixElement!.clientWidth < 720 * (rootFontSize / 16);
   };
 
   updateLayout();
@@ -55,10 +65,14 @@ $effect(() => {
   return () => observer.disconnect();
 });
 
-const weekdayOptions = getWeekdayOptions();
-const weekdayOrder = new Map(
-  weekdayOptions.map((weekday, index) => [weekday.value, index]),
+const weekdayOptions = $derived(getWeekdayOptions(weekStartsOn));
+const weekdayOrder = $derived(
+  new Map(weekdayOptions.map((weekday, index) => [weekday.value, index])),
 );
+const weekdayLabelByValue = $derived(
+  new Map(weekdayOptions.map((weekday) => [weekday.value, weekday.label])),
+);
+
 const availableDays = $derived(
   [...new Set(timeSlots.map((slot) => Number(slot.day_of_week)))]
     .filter((day) => Number.isInteger(day) && day >= 1 && day <= 7)
@@ -67,9 +81,16 @@ const availableDays = $derived(
         (weekdayOrder.get(left) ?? 0) - (weekdayOrder.get(right) ?? 0),
     ),
 );
-const weekdayLabelByValue = new Map(
-  weekdayOptions.map((weekday) => [weekday.value, weekday.label]),
-);
+
+const lessonCountByDay = $derived.by(() => {
+  const counts = new Map<number, number>();
+  for (const item of lessons) {
+    const d = Number(item.day_of_week);
+    counts.set(d, (counts.get(d) ?? 0) + 1);
+  }
+  return counts;
+});
+
 const enrichedSlots = $derived<EnrichedTimeSlot[]>(
   timeSlots.length > 0 && timeSlots[0]?.display_name !== undefined
     ? timeSlots.filter((slot) => Number(slot.day_of_week) === selectedDay)
@@ -79,174 +100,257 @@ const enrichedSlots = $derived<EnrichedTimeSlot[]>(
       ),
 );
 
-// Day Lessons
-const dayLessons = $derived(
-  lessons.filter((item) => Number(item.day_of_week) === selectedDay),
-);
+// Fast O(1) lookup map for the selected day's lessons
+const dayLessonsMap = $derived.by(() => {
+  const map = new Map<string, any>();
+  for (const item of lessons) {
+    if (Number(item.day_of_week) !== selectedDay) continue;
+    const clsId = String(item.section_id ?? item.class_id);
+    const slotId = String(item.time_slot_id);
+    map.set(`${clsId}:${slotId}`, item);
+  }
+  return map;
+});
 
 function getLessonForClassSlot(classId: string, slotId: string) {
-  return dayLessons.find(
-    (item) =>
-      String(item.section_id ?? item.class_id) === String(classId) &&
-      String(item.time_slot_id) === String(slotId),
-  );
+  return dayLessonsMap.get(`${String(classId)}:${String(slotId)}`);
 }
 </script>
 
-<div bind:this={matrixElement} class="flex flex-1 min-h-0 w-full flex-col overflow-hidden rounded-xl border border-border/60 bg-card shadow-xs">
-  <div class="flex shrink-0 items-center gap-2 overflow-x-auto border-b border-border/60 bg-muted/15 px-3 py-2">
-    <Calendar size={14} class="shrink-0 text-muted-foreground" />
-    {#each availableDays as day (day)}
-      <button
-        type="button"
-        aria-pressed={selectedDay === day}
-        class="shrink-0 rounded-md px-3 py-1.5 text-xs font-medium transition-colors {selectedDay === day
-          ? 'bg-primary text-primary-foreground shadow-xs'
-          : 'text-muted-foreground hover:bg-muted hover:text-foreground'}"
-        onclick={() => onDayChange?.(day)}
-      >
-        {weekdayLabelByValue.get(day)}
-      </button>
-    {/each}
-  </div>
-  {#if isNarrow}
-    <div class="flex-1 min-h-0 overflow-y-auto p-2 sm:p-3">
-      {#each classes as cls (cls.id)}
-        <section class="mb-3 rounded-xl border border-border/60 bg-card p-2.5 last:mb-0">
-          <div class="mb-2 flex items-center gap-1.5 border-b border-border/50 pb-2 font-bold text-xs text-foreground">
-            <Users size={12} class="shrink-0 text-primary" />
-            <span>{l(cls.name_ar, cls.name)}</span>
-          </div>
-          <div class="grid gap-2">
-            {#each enrichedSlots as slot (slot.id)}
-              {@const isBreak = Boolean(slot.is_break)}
-              {@const lessonItem = getLessonForClassSlot(cls.id, slot.id)}
-              <div class="grid grid-cols-[5rem_minmax(0,1fr)] gap-2">
-                <div class="rounded-lg bg-muted/20 px-2 py-2 text-center {isBreak ? 'text-amber-600 dark:text-amber-400' : ''}">
-                  <div class="text-[0.6875rem] font-bold">{slot.display_name}</div>
-                  <div class="mt-0.5 text-[0.625rem] text-muted-foreground font-mono">
-                    {slot.start_time?.slice(0, 5)} - {slot.end_time?.slice(0, 5)}
-                  </div>
-                </div>
-                {#if isBreak}
-                  <div class="flex min-h-12 items-center justify-center rounded-lg border border-dashed border-amber-500/25 bg-amber-500/5 text-[0.6875rem] font-semibold text-amber-600 dark:text-amber-400">
-                    {slot.display_name}
-                  </div>
-                {:else if lessonItem}
-                  <button
-                    type="button"
-                    class="relative min-h-12 overflow-hidden rounded-lg border border-border/60 bg-card p-2 text-start transition-colors hover:border-primary/50"
-                    style={`--subject-color: ${getSubjectColor(lessonItem.subject_id)};`}
-                    onclick={() => onLessonClick?.(lessonItem)}
-                  >
-                    <div class="absolute inset-s-0 top-0 bottom-0 w-1" style="background-color: var(--subject-color);"></div>
-                    <div class="ps-2">
-                      <div class="truncate text-xs font-bold text-foreground">{getSubjectName(lessonItem.subject_id)}</div>
-                      <div class="mt-1 flex items-center justify-between gap-2 text-[0.625rem] text-muted-foreground">
-                        <span class="truncate">{getTeacherName(lessonItem.teacher_id)}</span>
-                        {#if lessonItem.room_id}
-                          <span class="shrink-0 font-medium text-primary">{getRoomName(lessonItem.room_id)}</span>
-                        {/if}
-                      </div>
-                    </div>
-                  </button>
-                {:else}
-                  <button
-                    type="button"
-                    class="min-h-12 w-full rounded-lg border border-dashed border-border/70 text-primary transition-colors hover:border-primary/50 hover:bg-primary/5"
-                    aria-label={m.common_lesson_sheet_title()}
-                    onclick={() => onCellClick?.(String(cls.id), String(slot.id), selectedDay)}
-                  >
-                    +
-                  </button>
-                {/if}
-              </div>
-            {/each}
-          </div>
-        </section>
+<div
+  bind:this={matrixElement}
+  class="flex min-h-0 w-full flex-1 flex-col overflow-hidden rounded-md border border-border/60 bg-card"
+>
+  <!-- Day Tabs + Organization Week-Start Control -->
+  <div class="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border/60 px-3 py-2">
+    <div class="flex min-w-0 items-center gap-1 overflow-x-auto scrollbar-hide">
+      <Calendar size={14} class="me-1 shrink-0 text-muted-foreground" />
+      {#each availableDays as day (day)}
+        {@const isSelected = selectedDay === day}
+        {@const count = lessonCountByDay.get(day) ?? 0}
+        <button
+          type="button"
+          aria-pressed={isSelected}
+          class="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-colors cursor-pointer {isSelected
+            ? 'bg-primary text-primary-foreground'
+            : 'text-muted-foreground hover:bg-muted hover:text-foreground'}"
+          onclick={() => onDayChange?.(day)}
+        >
+          <span>{weekdayLabelByValue.get(day)}</span>
+          {#if count > 0}
+            <span
+              class="rounded-full px-1.5 font-mono text-[10px] {isSelected
+                ? 'bg-primary-foreground/20 text-primary-foreground'
+                : 'bg-muted text-muted-foreground'}"
+            >
+              {count}
+            </span>
+          {/if}
+        </button>
       {/each}
     </div>
-  {:else}
-  <div class="flex-1 min-h-0 min-w-0 flex flex-col overflow-auto">
-    <!-- Matrix Grid -->
-    <table class="w-full min-w-[700px] border-separate border-spacing-0 text-xs select-none">
-      <thead class="sticky top-0 z-20 bg-card shadow-2xs">
-        <tr class="border-b border-border/60 bg-muted/20">
-          <th class="sticky start-0 z-30 p-2 border-e border-border/60 text-start w-32 min-w-32 font-bold text-muted-foreground bg-muted">
-            {m.common_table_class()}
-          </th>
-          {#each enrichedSlots as slot (slot.id)}
-            {@const isBreak = Boolean(slot.is_break)}
-            <th class="p-2 border-e border-border/40 text-start min-w-30 last:border-e-0 {isBreak ? 'bg-amber-500/10' : ''}">
-              <div class="font-bold text-foreground text-[11px]">
-                {slot.display_name}
-              </div>
-              <div class="text-[9px] text-muted-foreground font-mono">
-                {slot.start_time?.slice(0, 5)} - {slot.end_time?.slice(0, 5)}
-              </div>
-            </th>
-          {/each}
-        </tr>
-      </thead>
-      <tbody>
+
+    {#if onWeekStartChange}
+      <div class="flex shrink-0 items-center gap-1.5">
+        <span class="hidden text-[11px] text-muted-foreground sm:inline">
+          {m.schedule_week_starts_on()}:
+        </span>
+        <Select
+          type="single"
+          value={String(weekStartsOn)}
+          onValueChange={(val) => {
+            if (val) onWeekStartChange(Number(val));
+          }}
+        >
+          <SelectTrigger class="h-7 w-28 border-border/60 bg-background text-[11px] font-medium">
+            <span class="truncate">{weekdayLabelByValue.get(weekStartsOn)}</span>
+          </SelectTrigger>
+          <SelectContent class="text-start">
+            {#each getWeekdayOptions(7) as opt (opt.value)}
+              <SelectItem value={String(opt.value)} class="text-xs">
+                {opt.label}
+              </SelectItem>
+            {/each}
+          </SelectContent>
+        </Select>
+      </div>
+    {/if}
+  </div>
+
+  {#if isNarrow}
+    <!-- Responsive Stacked View (< 720px) -->
+    <div class="min-h-0 flex-1 overflow-y-auto p-3 scrollbar-hide">
+      <div class="flex flex-col gap-3">
         {#each classes as cls (cls.id)}
-          <tr class="border-b border-border/40 last:border-b-0 hover:bg-muted/10 transition-colors">
-            <!-- Class Column Header -->
-            <td class="sticky start-0 z-10 p-2 border-e border-border/60 font-bold text-foreground bg-card">
-              <div class="flex items-center gap-1.5 truncate">
-                <Users size={12} class="text-primary shrink-0" />
-                <span class="truncate">{l(cls.name_ar, cls.name)}</span>
-              </div>
-            </td>
-
-            <!-- Slot Cells for this class -->
-            {#each enrichedSlots as slot (slot.id)}
-              {@const isBreak = Boolean(slot.is_break)}
-              {@const lessonItem = getLessonForClassSlot(cls.id, slot.id)}
-
-              <td class="p-1 border-e border-border/40 last:border-e-0 align-top {isBreak ? 'bg-amber-500/5' : ''}">
+          <section class="rounded-md border border-border/60 bg-background/50 p-3">
+            <div class="mb-2.5 flex items-center gap-1.5 border-b border-border/50 pb-2 text-xs font-semibold text-foreground">
+              <Users size={13} class="shrink-0 text-primary" />
+              <span class="truncate">{l(cls.name_ar, cls.name)}</span>
+            </div>
+            <div class="flex flex-col gap-1.5">
+              {#each enrichedSlots as slot (slot.id)}
+                {@const isBreak = Boolean(slot.is_break)}
+                {@const lessonItem = getLessonForClassSlot(cls.id, slot.id)}
                 {#if isBreak}
-                  <div class="h-full min-h-11 flex items-center justify-center text-[10px] font-semibold text-amber-600 dark:text-amber-400">
-                    {slot.display_name}
-                  </div>
-                {:else if lessonItem}
-                  <!-- svelte-ignore a11y_click_events_have_key_events -->
-                  <!-- svelte-ignore a11y_no_static_element_interactions -->
-                  <div
-                    onclick={() => onLessonClick?.(lessonItem)}
-                    style={`--subject-color: ${getSubjectColor(lessonItem.subject_id)};`}
-                    class="h-full min-h-12 rounded-md border border-border/60 bg-card p-1.5 cursor-pointer hover:border-primary/50 transition-all text-start relative overflow-hidden"
-                  >
-                    <div
-                      class="absolute inset-s-0 top-0 bottom-0 w-1"
-                      style="background-color: var(--subject-color);"
-                    ></div>
-                    <div class="ps-1.5 flex flex-col justify-between h-full">
-                      <span class="font-bold text-[11px] text-foreground truncate" title={getSubjectName(lessonItem.subject_id)}>
-                        {getSubjectName(lessonItem.subject_id)}
-                      </span>
-                      <div class="flex items-center justify-between text-[9px] text-muted-foreground mt-1">
-                        <span class="truncate">{getTeacherName(lessonItem.teacher_id)}</span>
-                        {#if lessonItem.room_id}
-                          <span class="text-primary font-medium">{getRoomName(lessonItem.room_id)}</span>
-                        {/if}
-                      </div>
-                    </div>
+                  <div class="flex items-center justify-between rounded-sm bg-amber-500/8 px-2.5 py-1 text-[11px] text-amber-600 dark:text-amber-400">
+                    <span class="font-medium">{slot.display_name}</span>
+                    <span class="font-mono text-[10px] opacity-80">
+                      {slot.start_time?.slice(0, 5)} - {slot.end_time?.slice(0, 5)}
+                    </span>
                   </div>
                 {:else}
-                  <button
-                    type="button"
-                    class="min-h-12 w-full rounded-md text-primary opacity-0 transition-opacity hover:bg-primary/5 group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                    aria-label={m.common_lesson_sheet_title()}
-                    onclick={() => onCellClick?.(String(cls.id), String(slot.id), selectedDay)}
-                  ></button>
+                  <div class="grid grid-cols-[5.25rem_minmax(0,1fr)] items-stretch gap-2">
+                    <div class="flex flex-col justify-center rounded-sm bg-muted/30 px-2 py-1.5 text-center">
+                      <span class="truncate text-[11px] font-medium text-foreground">
+                        {slot.display_name}
+                      </span>
+                      <span class="font-mono text-[10px] text-muted-foreground">
+                        {slot.start_time?.slice(0, 5)} - {slot.end_time?.slice(0, 5)}
+                      </span>
+                    </div>
+                    {#if lessonItem}
+                      <button
+                        type="button"
+                        class="relative min-h-11 overflow-hidden rounded-md border border-border/60 bg-card p-2 text-start transition-colors hover:border-primary/50 cursor-pointer"
+                        style={`--subject-color: ${getSubjectColor(lessonItem.subject_id)};`}
+                        onclick={() => onLessonClick?.(lessonItem)}
+                      >
+                        <div class="absolute inset-s-0 top-0 bottom-0 w-1" style="background-color: var(--subject-color);"></div>
+                        <div class="ps-2">
+                          <div class="truncate text-xs font-semibold text-foreground">
+                            {getSubjectName(lessonItem.subject_id)}
+                          </div>
+                          <div class="mt-0.5 flex items-center justify-between gap-2 text-[10px] text-muted-foreground">
+                            <span class="truncate">{getTeacherName(lessonItem.teacher_id)}</span>
+                            {#if lessonItem.room_id}
+                              <span class="shrink-0 font-medium text-primary">{getRoomName(lessonItem.room_id)}</span>
+                            {/if}
+                          </div>
+                        </div>
+                      </button>
+                    {:else}
+                      <button
+                        type="button"
+                        class="flex min-h-11 w-full items-center justify-center rounded-md border border-dashed border-border/60 text-muted-foreground/60 transition-colors hover:border-primary/50 hover:bg-primary/5 hover:text-primary cursor-pointer"
+                        aria-label={m.common_lesson_sheet_title()}
+                        onclick={() => onCellClick?.(String(cls.id), String(slot.id), selectedDay)}
+                      >
+                        <Plus size={14} />
+                      </button>
+                    {/if}
+                  </div>
                 {/if}
-              </td>
+              {/each}
+            </div>
+          </section>
+        {/each}
+      </div>
+    </div>
+  {:else}
+    <!-- Desktop Matrix Grid -->
+    <div class="min-h-0 min-w-0 flex-1 overflow-auto scrollbar-hide">
+      <table class="w-full min-w-[680px] border-separate border-spacing-0 text-xs select-none">
+        <thead class="sticky top-0 z-20 bg-card">
+          <tr class="bg-muted/25">
+            <th class="sticky start-0 z-30 w-36 min-w-36 border-b border-e border-border/60 bg-card px-3 py-2.5 text-start text-[11px] font-semibold text-muted-foreground">
+              {m.common_table_class()}
+            </th>
+            {#each enrichedSlots as slot (slot.id)}
+              {@const isBreak = Boolean(slot.is_break)}
+              <th
+                class="border-b border-e border-border/50 px-2.5 py-2 text-start last:border-e-0 {isBreak
+                  ? 'w-14 min-w-14 bg-amber-500/8 text-center'
+                  : 'min-w-32'}"
+              >
+                <div
+                  class="truncate text-[11px] font-semibold {isBreak
+                    ? 'text-amber-600 dark:text-amber-400'
+                    : 'text-foreground'}"
+                >
+                  {slot.display_name}
+                </div>
+                <div class="mt-0.5 font-mono text-[10px] text-muted-foreground">
+                  {slot.start_time?.slice(0, 5)} - {slot.end_time?.slice(0, 5)}
+                </div>
+              </th>
             {/each}
           </tr>
-        {/each}
-      </tbody>
-    </table>
-  </div>
+        </thead>
+        <tbody>
+          {#each classes as cls (cls.id)}
+            <tr class="group/row transition-colors hover:bg-muted/15">
+              <!-- Sticky Class Label -->
+              <td class="sticky start-0 z-10 border-b border-e border-border/60 bg-card px-3 py-2.5 font-semibold text-foreground group-hover/row:bg-muted/20">
+                <div class="flex items-center gap-2 truncate">
+                  <Users size={12} class="shrink-0 text-muted-foreground" />
+                  <span class="truncate text-xs">{l(cls.name_ar, cls.name)}</span>
+                </div>
+              </td>
+
+              <!-- Slot Cells -->
+              {#each enrichedSlots as slot (slot.id)}
+                {@const isBreak = Boolean(slot.is_break)}
+                {@const lessonItem = getLessonForClassSlot(cls.id, slot.id)}
+
+                <td
+                  class="border-b border-e border-border/40 align-top last:border-e-0 {isBreak
+                    ? 'w-14 bg-amber-500/[0.04] p-0'
+                    : 'p-1.5'}"
+                >
+                  {#if isBreak}
+                    <div
+                      class="flex h-full min-h-12 items-center justify-center"
+                      title={`${slot.display_name} (${slot.start_time?.slice(0, 5)} - ${slot.end_time?.slice(0, 5)})`}
+                    >
+                      <span class="h-5 w-px rounded-full bg-amber-500/25"></span>
+                    </div>
+                  {:else if lessonItem}
+                    <button
+                      type="button"
+                      onclick={() => onLessonClick?.(lessonItem)}
+                      style={`--subject-color: ${getSubjectColor(lessonItem.subject_id)};`}
+                      class="relative flex min-h-12 w-full flex-col justify-between overflow-hidden rounded-md border border-border/60 bg-background/80 p-2 text-start transition-colors hover:border-primary/50 hover:bg-background cursor-pointer"
+                    >
+                      <div
+                        class="absolute inset-s-0 top-0 bottom-0 w-1"
+                        style="background-color: var(--subject-color);"
+                      ></div>
+                      <div class="ps-1.5 flex flex-col gap-1">
+                        <span
+                          class="truncate text-[11px] font-semibold text-foreground"
+                          title={getSubjectName(lessonItem.subject_id)}
+                        >
+                          {getSubjectName(lessonItem.subject_id)}
+                        </span>
+                        <div class="flex items-center justify-between gap-1.5 text-[10px] text-muted-foreground">
+                          <span class="truncate">{getTeacherName(lessonItem.teacher_id)}</span>
+                          {#if lessonItem.room_id}
+                            <span class="shrink-0 font-medium text-primary">
+                              {getRoomName(lessonItem.room_id)}
+                            </span>
+                          {/if}
+                        </div>
+                      </div>
+                    </button>
+                  {:else}
+                    <button
+                      type="button"
+                      class="group/cell flex min-h-12 w-full items-center justify-center rounded-md border border-transparent text-muted-foreground/50 transition-colors hover:border-dashed hover:border-primary/40 hover:bg-primary/[0.04] hover:text-primary focus-visible:border-primary focus-visible:outline-none cursor-pointer"
+                      aria-label={m.common_lesson_sheet_title()}
+                      onclick={() => onCellClick?.(String(cls.id), String(slot.id), selectedDay)}
+                    >
+                      <Plus
+                        size={14}
+                        class="opacity-0 transition-opacity group-hover/cell:opacity-100 group-focus-visible/cell:opacity-100"
+                      />
+                    </button>
+                  {/if}
+                </td>
+              {/each}
+            </tr>
+          {/each}
+        </tbody>
+      </table>
+    </div>
   {/if}
 </div>

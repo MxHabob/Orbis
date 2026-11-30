@@ -4,29 +4,33 @@ import CanvasNode from "./canvas-node.svelte";
 /**
  * CanvasNode — Recursive node renderer for the SVG canvas.
  * Renders each node type (Text, Image, Shape, Frame, Barcode, QR, etc.)
- * as SVG elements at their exact mm positions.
+ * at canonical 1:1 scale (zoom = 1). Zoom scaling is applied atomically on
+ * the GPU compositor layer by CanvasRoot, so zooming triggers ZERO node
+ * re-renders and ZERO <foreignObject> size glitches.
  */
 import type { TemplateNode } from "@docforge/core";
 import { mmToPx } from "@docforge/core/canvas";
 import type { EditorStore } from "../stores/editor-store.svelte";
 import { resolveTemplateColor } from "../template-brand";
+import { resolveDocumentUrl } from "$lib/features/documents/queries";
 
 let {
   node,
   store,
   pageSizePx,
+  dpi = 96,
 }: {
   node: TemplateNode;
   store: EditorStore;
   pageSizePx: { width: number; height: number };
+  dpi?: number;
 } = $props();
 
-const vp = $derived(store.viewport);
 const isSelected = $derived(store.selectedIds.includes(node.id));
 const isVisible = $derived(node.visible !== false);
 const opacity = $derived(node.opacity ?? 1);
 
-// Position calculation (mm → px)
+// Position calculation (mm → canonical 1:1 px at `dpi`)
 const pos = $derived(getNodePosition());
 const x = $derived(pos.x);
 const y = $derived(pos.y);
@@ -39,29 +43,29 @@ function getNodePosition() {
       ? (node.props as any).position
       : (node as any).position;
   if (!position) {
-    return { x: 0, y: 0, w: pageSizePx.width, h: 20 };
+    return { x: 0, y: 0, w: pageSizePx.width, h: mmToPx(20, dpi, 1) };
   }
 
-  const px = mmToPx(position.x ?? 0, vp.dpi, vp.zoom);
-  const py = mmToPx(position.y ?? 0, vp.dpi, vp.zoom);
+  const px = mmToPx(position.x ?? 0, dpi, 1);
+  const py = mmToPx(position.y ?? 0, dpi, 1);
 
   let pw: number;
   if (typeof position.width === "string" && position.width.endsWith("%")) {
     pw = (parseFloat(position.width) / 100) * pageSizePx.width;
   } else {
-    pw = mmToPx(Number(position.width) || 50, vp.dpi, vp.zoom);
+    pw = mmToPx(Number(position.width) || 50, dpi, 1);
   }
 
   let ph: number;
   if (position.height == null) {
-    ph = mmToPx(20, vp.dpi, vp.zoom); // auto-height default
+    ph = mmToPx(20, dpi, 1); // auto-height default
   } else if (
     typeof position.height === "string" &&
     position.height.endsWith("%")
   ) {
     ph = (parseFloat(position.height) / 100) * pageSizePx.height;
   } else {
-    ph = mmToPx(Number(position.height) || 20, vp.dpi, vp.zoom);
+    ph = mmToPx(Number(position.height) || 20, dpi, 1);
   }
 
   return { x: px, y: py, w: pw, h: ph };
@@ -155,9 +159,7 @@ const textSegments = $derived(
     : [],
 );
 
-import { resolveDocumentUrl } from "$lib/features/documents/queries";
-
-// ── Table Layout Derivation ──────────────────────────────────
+// ── Table Layout Derivation (canonical 1:1 px) ───────────────
 const tableLayout = $derived.by(() => {
   if (node.type !== "Table") return null;
   const cols = (nodeProps.columns as any[]) || [];
@@ -182,11 +184,11 @@ const tableLayout = $derived.by(() => {
       rawWidths.push(cw);
       remainingW -= cw;
     } else if (typeof col.width === "string" && col.width.endsWith("mm")) {
-      const cw = mmToPx(parseFloat(col.width), vp.dpi, vp.zoom);
+      const cw = mmToPx(parseFloat(col.width), dpi, 1);
       rawWidths.push(cw);
       remainingW -= cw;
     } else if (typeof col.width === "number") {
-      const cw = mmToPx(col.width, vp.dpi, vp.zoom);
+      const cw = mmToPx(col.width, dpi, 1);
       rawWidths.push(cw);
       remainingW -= cw;
     } else {
@@ -204,23 +206,15 @@ const tableLayout = $derived.by(() => {
   }
 
   const headerH = showHeader
-    ? mmToPx(
-        style.headerFontSize ? style.headerFontSize * 0.9 : 8,
-        vp.dpi,
-        vp.zoom,
-      )
+    ? mmToPx(style.headerFontSize ? style.headerFontSize * 0.9 : 8, dpi, 1)
     : 0;
-  const rowH = mmToPx(
-    style.rowHeight ? style.rowHeight * 0.35 : 7,
-    vp.dpi,
-    vp.zoom,
-  );
+  const rowH = mmToPx(style.rowHeight ? style.rowHeight * 0.35 : 7, dpi, 1);
   const totalsH = showTotals ? rowH : 0;
 
   const availableH = h - headerH - totalsH;
   const numRows = Math.max(
     2,
-    Math.min(7, Math.floor(availableH / Math.max(rowH, 10))),
+    Math.min(7, Math.floor(availableH / Math.max(rowH, 2))),
   );
   const actualRowH =
     availableH > 0 && numRows > 0 ? availableH / numRows : rowH;
@@ -257,8 +251,8 @@ const tableLayout = $derived.by(() => {
       style.altRowBgColor || style.alternateRowBgColor || "#f8fafc",
     borderColor: style.borderColor || "#cbd5e1",
     borderWidth: style.borderWidth ?? 0.75,
-    headerFontSize: style.headerFontSize ?? 8,
-    fontSize: style.fontSize ?? 7.5,
+    headerFontSize: mmToPx((style.headerFontSize ?? 8) * 0.352778, dpi, 1),
+    fontSize: mmToPx((style.fontSize ?? 7.5) * 0.352778, dpi, 1),
   };
 });
 
@@ -325,7 +319,7 @@ function getTotalDisplayText(col: any): string {
             style="
               width: {w}px;
               min-height: {h}px;
-              font-size: {mmToPx((nodeProps.fontSize ?? 12) * 0.352778, vp.dpi, vp.zoom)}px;
+              font-size: {mmToPx((nodeProps.fontSize ?? 12) * 0.352778, dpi, 1)}px;
               font-family: {nodeProps.fontFamily || 'Rubik'}, sans-serif;
               font-weight: {nodeProps.fontWeight === 'bold' ? 700 : nodeProps.fontWeight === 'light' ? 300 : nodeProps.fontWeight || 400};
               font-style: {nodeProps.fontStyle || 'normal'};
@@ -354,7 +348,7 @@ function getTotalDisplayText(col: any): string {
             style="
               width: {w}px;
               height: {h}px;
-              font-size: {mmToPx((nodeProps.fontSize ?? 12) * 0.352778, vp.dpi, vp.zoom)}px;
+              font-size: {mmToPx((nodeProps.fontSize ?? 12) * 0.352778, dpi, 1)}px;
               font-family: {nodeProps.fontFamily || 'Rubik'}, sans-serif;
               font-weight: {nodeProps.fontWeight === 'bold' ? 700 : nodeProps.fontWeight === 'light' ? 300 : nodeProps.fontWeight || 400};
               font-style: {nodeProps.fontStyle || 'normal'};
@@ -398,7 +392,7 @@ function getTotalDisplayText(col: any): string {
             <rect
               width={w}
               height={h}
-              rx={mmToPx(nodeProps.borderRadius ?? 0, vp.dpi, vp.zoom)}
+              rx={mmToPx(nodeProps.borderRadius ?? 0, dpi, 1)}
               fill="none"
               stroke={nodeProps.borderColor || "#000000"}
               stroke-width={nodeProps.borderWidth}
@@ -435,7 +429,7 @@ function getTotalDisplayText(col: any): string {
         <rect
           width={w}
           height={h}
-          rx={mmToPx(shapeType === "rounded-rect" ? (nodeProps.borderRadius ?? 4) : (nodeProps.borderRadius ?? 0), vp.dpi, vp.zoom)}
+          rx={mmToPx(shapeType === "rounded-rect" ? (nodeProps.borderRadius ?? 4) : (nodeProps.borderRadius ?? 0), dpi, 1)}
           fill={fill}
           stroke={stroke}
           stroke-width={nodeProps.strokeWidth || 1}
@@ -577,19 +571,19 @@ function getTotalDisplayText(col: any): string {
         <rect
           width={w}
           height={h}
-          rx={mmToPx(nodeProps.borderRadius ?? 0, vp.dpi, vp.zoom)}
+          rx={mmToPx(nodeProps.borderRadius ?? 0, dpi, 1)}
           fill={nodeProps.backgroundColor || "transparent"}
           stroke={nodeProps.borderColor || "transparent"}
           stroke-width={nodeProps.borderWidth || 0}
         />
       {:else if isSelected}
-        <rect width={w} height={h} fill="transparent" stroke="#3b82f6" stroke-width="1" stroke-dasharray="4,2" opacity="0.4" />
+        <rect width={w} height={h} fill="transparent" stroke="#3b82f6" stroke-width="1" stroke-dasharray="4,2" opacity="0.4" vector-effect="non-scaling-stroke" />
       {/if}
 
       <!-- Render children recursively -->
       {#if "children" in node && Array.isArray((node as any).children)}
         {#each (node as any).children as child (child.id)}
-          <CanvasNode node={child} {store} {pageSizePx} />
+          <CanvasNode node={child} {store} {pageSizePx} {dpi} />
         {/each}
       {/if}
 
@@ -605,14 +599,14 @@ function getTotalDisplayText(col: any): string {
         dominant-baseline="central"
         fill={nodeProps.color || "#64748b"}
         opacity={nodeProps.opacity ?? 0.15}
-        font-size={nodeProps.fontSize || 48}
+        font-size={mmToPx((nodeProps.fontSize || 48) * 0.352778, dpi, 1)}
         transform="rotate({nodeProps.rotation || -35} {w / 2} {h / 2})"
       >{nodeProps.text || "WATERMARK"}</text>
 
     {:else if node.type === "ComponentRef"}
       <rect width={w} height={h} fill="#eff6ff" stroke="#60a5fa" stroke-width="1" stroke-dasharray="4,2" />
       <text x={w / 2} y={h / 2} text-anchor="middle" dominant-baseline="central" fill="#2563eb" font-size="8">
-        Component: {nodeProps.componentId || "未選択"}
+        {nodeProps.componentId || "—"}
       </text>
 
     {:else}
@@ -623,14 +617,15 @@ function getTotalDisplayText(col: any): string {
       </text>
     {/if}
 
-    <!-- Selection highlight border -->
+    <!-- Subtle non-scaling selection highlight border -->
     {#if isSelected}
       <rect
         width={w}
         height={h}
         fill="none"
         stroke="#3b82f6"
-        stroke-width="2"
+        stroke-width="1.5"
+        vector-effect="non-scaling-stroke"
         rx="1"
         pointer-events="none"
       />

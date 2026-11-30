@@ -15,6 +15,7 @@
     "./countries-intl": "./src/countries-intl.ts",
     "./currencies": "./src/currencies.ts",
     "./country-flags": "./src/country-flags.ts",
+    "./setup-regions": "./src/setup-regions.json",
     "./timezones": "./src/timezones.ts"
   },
   "devDependencies": {

@@ -47,9 +47,9 @@ function getSlotTitle(s: any): string {
 {#each slotsList as s, idx (s.id ?? s.slot_index ?? idx)}
   {@const isBreak = Boolean(s.is_break)}
   <div
-    class="sticky inset-s-0 z-10 flex shrink-0 flex-col items-center justify-center border-b border-e border-border bg-card px-2 py-2 text-center select-none {compact
-      ? 'w-20'
-      : 'w-28'} {isBreak ? 'bg-muted/30' : 'bg-muted/15'} {className}"
+    class="sticky inset-s-0 z-10 flex w-full min-w-0 shrink-0 flex-col items-center justify-center border-b border-e border-border bg-card py-2 text-center select-none {compact
+      ? 'px-1.5'
+      : 'px-2'} {isBreak ? 'bg-muted/30' : 'bg-muted/15'} {className}"
   >
     {#if isBreak}
       <div

@@ -1,29 +1,26 @@
 <!--
 @component AcademicCalendar
-Visual Academic Calendar providing Gantt timeline, term breakdown,
-progress tracking, and academic cycle status for the school year.
+Clean, responsive visual Academic Calendar powered by TanStack Query.
+Displays year progress, chronological timeline (Gantt) with today marker,
+and structured term/sub-period breakdown.
 -->
 <script lang="ts">
-import { api, extractErrorMessage, queryKeys } from "$lib/api";
-import { formatDate } from "$lib/core/i18n";
+import { extractErrorMessage } from "$lib/api";
+import { isPeriodActive, isPeriodLocked } from "$lib/api/period-override";
+import { formatDate, l } from "$lib/core/i18n";
 import * as m from "$lib/paraglide/messages";
-import { academicContext, confirmStore } from "$lib/stores";
 import {
   createacademicCalendarsQuery,
+  createAcademicYearLifecycleMutations,
   createPeriodsQuery,
 } from "$lib/features/academics/queries";
-import type { AcademicPeriodDto, AcademicCalendarDto } from "@orbis/sdk";
-import { useQueryClient } from "@tanstack/svelte-query";
-import { LoadingIndicator, toast } from "@orbis/ui";
+import type { AcademicCalendarDto, AcademicPeriodDto } from "@orbis/sdk";
+import { LoadingIndicator } from "@orbis/ui";
 import { Badge } from "@orbis/ui/badge";
 import { Button } from "@orbis/ui/button";
 import { Skeleton } from "@orbis/ui/skeleton";
 import {
-  AcademicCap,
   Calendar,
-  ChartBar,
-  ChevronDown,
-  ChevronRight,
   ClockRotateRight,
   Pencil,
   Plus,
@@ -31,144 +28,151 @@ import {
 } from "@orbis/icons";
 import YearCreateSheet from "$lib/features/settings/year-create-sheet.svelte";
 import PeriodCreateSheet from "$lib/features/academics/components/period-create-sheet.svelte";
-import RelatedActions, {
-  type ActionGroup,
-} from "$lib/shared/components/related-actions.svelte";
 
 let { orgId }: { orgId: string } = $props();
 
-const queryClient = useQueryClient();
-
-// Queries
+// ── Queries ──────────────────────────────────────────────────
 const yearsQuery = createacademicCalendarsQuery(() => orgId);
 const periodsQuery = createPeriodsQuery(() => orgId);
+const { refresh } = createAcademicYearLifecycleMutations(() => orgId);
 
-// Derived state from queries
 const years = $derived(yearsQuery.data ?? []);
 const periods = $derived(periodsQuery.data ?? []);
 const isLoading = $derived(yearsQuery.isLoading || periodsQuery.isLoading);
+const isError = $derived(yearsQuery.isError || periodsQuery.isError);
+const errorMessage = $derived(
+  yearsQuery.error
+    ? extractErrorMessage(yearsQuery.error)
+    : periodsQuery.error
+      ? extractErrorMessage(periodsQuery.error)
+      : "",
+);
 const isRefreshing = $derived(yearsQuery.isFetching || periodsQuery.isFetching);
 
-let selectedYearId = $state<string>("");
+// ── Local UI State ───────────────────────────────────────────
+let selectedYearId = $state("");
+let viewMode = $state<"timeline" | "cards">("timeline");
+let isYearSheetOpen = $state(false);
+let editingYear = $state<AcademicCalendarDto | null>(null);
+let isPeriodSheetOpen = $state(false);
+let editingPeriod = $state<AcademicPeriodDto | null>(null);
 
-// Select active year by default, or first year
 $effect(() => {
   if (
     years.length > 0 &&
     (!selectedYearId || !years.some((y) => y.id === selectedYearId))
   ) {
     const active = years.find((y) => y.status === "active");
-    selectedYearId = active ? active.id : years[0]?.id || "";
+    selectedYearId = active ? active.id : (years[0]?.id ?? "");
   }
 });
 
-// Sheets
-let isYearSheetOpen = $state(false);
-let editingYear = $state<AcademicCalendarDto | null>(null);
-let isPeriodSheetOpen = $state(false);
-let editingPeriod = $state<any>(null);
+// ── Derived Calendar Data ────────────────────────────────────
+const currentYear = $derived(
+  years.find((y) => y.id === selectedYearId) ?? null,
+);
 
-// View Mode: 'timeline' | 'cards'
-let viewMode = $state<"timeline" | "cards">("timeline");
-
-async function handleRefresh() {
-  await queryClient.invalidateQueries({ queryKey: queryKeys.calendar.all });
-}
-
-const currentYear = $derived(years.find((y) => y.id === selectedYearId));
 const yearPeriods = $derived(
-  periods.filter((p) => p.year_id === selectedYearId),
+  periods
+    .filter((p) => p.year_id === selectedYearId)
+    .sort((a, b) => (a.start_date || "").localeCompare(b.start_date || "")),
 );
 
 const rootPeriods = $derived(
   yearPeriods.filter((p) => !p.parent_id || p.parent_id === ""),
 );
 
-function getChildren(parentId: string) {
-  return yearPeriods.filter(
-    (p) => p.parent_id === parentId && p.id !== parentId,
-  );
-}
+const childrenByParent = $derived.by(() => {
+  const map = new Map<string, AcademicPeriodDto[]>();
+  for (const p of yearPeriods) {
+    if (p.parent_id && p.parent_id !== p.id) {
+      const list = map.get(p.parent_id) ?? [];
+      list.push(p);
+      map.set(p.parent_id, list);
+    }
+  }
+  return map;
+});
 
-// Progress metrics
-const now = new Date();
 const yearProgress = $derived.by(() => {
   if (!currentYear?.start_date || !currentYear?.end_date) return null;
   const start = new Date(currentYear.start_date).getTime();
   const end = new Date(currentYear.end_date).getTime();
-  const current = now.getTime();
+  if (Number.isNaN(start) || Number.isNaN(end) || end <= start) return null;
 
-  if (current <= start)
+  const totalDays = Math.max(1, Math.ceil((end - start) / 86_400_000));
+  const now = Date.now();
+
+  if (now <= start) {
     return {
       percentage: 0,
-      status: "upcoming",
-      totalDays: Math.ceil((end - start) / (1000 * 60 * 60 * 24)),
+      inProgress: false,
+      totalDays,
       elapsedDays: 0,
-      remainingDays: Math.ceil((end - start) / (1000 * 60 * 60 * 24)),
+      remainingDays: totalDays,
     };
-  if (current >= end)
+  }
+  if (now >= end) {
     return {
       percentage: 100,
-      status: "completed",
-      totalDays: Math.ceil((end - start) / (1000 * 60 * 60 * 24)),
-      elapsedDays: Math.ceil((end - start) / (1000 * 60 * 60 * 24)),
+      inProgress: false,
+      totalDays,
+      elapsedDays: totalDays,
       remainingDays: 0,
     };
+  }
 
-  const total = end - start;
-  const elapsed = current - start;
-  const pct = Math.min(100, Math.max(0, Math.round((elapsed / total) * 100)));
-  const totalDays = Math.ceil(total / (1000 * 60 * 60 * 24));
-  const elapsedDays = Math.ceil(elapsed / (1000 * 60 * 60 * 24));
+  const elapsed = now - start;
+  const percentage = Math.min(
+    100,
+    Math.max(0, Math.round((elapsed / (end - start)) * 100)),
+  );
+  const elapsedDays = Math.ceil(elapsed / 86_400_000);
   const remainingDays = Math.max(0, totalDays - elapsedDays);
 
   return {
-    percentage: pct,
-    status: "in_progress",
+    percentage,
+    inProgress: true,
     totalDays,
     elapsedDays,
     remainingDays,
   };
 });
 
-function calculateTimelinePosition(
+function getTimelineRange(
   startStr?: string | null,
   endStr?: string | null,
-) {
+): { start: number; width: number } {
   if (
     !startStr ||
     !endStr ||
     !currentYear?.start_date ||
     !currentYear?.end_date
   ) {
-    return { left: 0, width: 100 };
+    return { start: 0, width: 100 };
   }
   const yearStart = new Date(currentYear.start_date).getTime();
   const yearEnd = new Date(currentYear.end_date).getTime();
-  const periodStart = Math.max(yearStart, new Date(startStr).getTime());
-  const periodEnd = Math.min(yearEnd, new Date(endStr).getTime());
+  const duration = Math.max(1, yearEnd - yearStart);
 
-  const totalDuration = Math.max(1, yearEnd - yearStart);
-  const leftPct = Math.max(
+  const pStart = Math.max(yearStart, new Date(startStr).getTime());
+  const pEnd = Math.min(yearEnd, new Date(endStr).getTime());
+
+  const startPct = Math.max(
     0,
-    Math.min(100, ((periodStart - yearStart) / totalDuration) * 100),
+    Math.min(100, ((pStart - yearStart) / duration) * 100),
   );
   const widthPct = Math.max(
-    2,
-    Math.min(100 - leftPct, ((periodEnd - periodStart) / totalDuration) * 100),
+    3,
+    Math.min(100 - startPct, ((pEnd - pStart) / duration) * 100),
   );
-
-  return { left: leftPct, width: widthPct };
+  return { start: startPct, width: widthPct };
 }
 
-function openCreatePeriod() {
-  editingPeriod = null;
-  isPeriodSheetOpen = true;
-}
-
-function openEditPeriod(period: any) {
-  editingPeriod = period;
-  isPeriodSheetOpen = true;
+// ── Handlers ─────────────────────────────────────────────────
+function openCreateYear() {
+  editingYear = null;
+  isYearSheetOpen = true;
 }
 
 function openEditYear(year: AcademicCalendarDto) {
@@ -176,385 +180,387 @@ function openEditYear(year: AcademicCalendarDto) {
   isYearSheetOpen = true;
 }
 
-const relatedActionGroups = $derived<ActionGroup[]>([
-  {
-    id: "calendar_academics_links",
-    title: m.academics_layout_panel_title(),
-    icon: AcademicCap,
-    defaultExpanded: true,
-    subLinks: [
-      {
-        id: "academics_schedule",
-        label: m.common_exams_detail_schedule(),
-        href: `/${orgId}/academics/schedule`,
-      },
-      {
-        id: "academics_exams",
-        label: m.common_nav_exams(),
-        href: `/${orgId}/academics/exams`,
-      },
-      {
-        id: "academics_sections",
-        label: m.common_search_group_classes(),
-        href: `/${orgId}/academics/sections`,
-      },
-      {
-        id: "settings_academic_calendars",
-        label: m.settings_nav_academic_calendars(),
-        href: `/${orgId}/settings/academic-calendars`,
-      },
-      {
-        id: "settings_periods",
-        label: m.settings_nav_cycles(),
-        href: `/${orgId}/settings/periods`,
-      },
-    ],
-  },
-]);
+function openCreatePeriod() {
+  editingPeriod = null;
+  isPeriodSheetOpen = true;
+}
+
+function openEditPeriod(period: AcademicPeriodDto) {
+  editingPeriod = period;
+  isPeriodSheetOpen = true;
+}
 </script>
 
-<div class="h-full w-full overflow-y-auto p-6 flex flex-col gap-4 scrollbar-hide font-sans">
-  <!-- Top Bar -->
-  <div class="flex items-center justify-between gap-3 flex-wrap shrink-0">
-    <!-- Year Switcher Buttons -->
-    <div class="flex items-center gap-1.5 flex-wrap">
-      {#each years as y (y.id)}
-        <Button
-          variant={selectedYearId === y.id ? "secondary" : "ghost"}
-          size="sm"
-          class="text-xs h-8 px-3 font-semibold rounded-md gap-1.5 {selectedYearId === y.id ? 'bg-primary/10 text-primary border border-primary/20' : 'text-muted-foreground'}"
-          onclick={() => (selectedYearId = y.id)}
-        >
-          <span>{y.name_ar || y.name}</span>
-          {#if y.status === "active"}
-            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
-          {/if}
-        </Button>
-      {/each}
-    </div>
-
-    <!-- Actions & View Switcher -->
-    <div class="flex items-center gap-2">
-      <div class="flex items-center bg-muted/60 p-0.5 rounded-lg border border-border/50">
-        <button
-          type="button"
-          class="px-2.5 py-1 text-xs font-semibold rounded-md transition-colors cursor-pointer {viewMode === 'timeline' ? 'bg-card text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'}"
-          onclick={() => (viewMode = "timeline")}
-        >
-          {m.academic_calendar_timeline_view()}
-        </button>
-        <button
-          type="button"
-          class="px-2.5 py-1 text-xs font-semibold rounded-md transition-colors cursor-pointer {viewMode === 'cards' ? 'bg-card text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'}"
-          onclick={() => (viewMode = "cards")}
-        >
-          {m.academic_calendar_cards_view()}
-        </button>
+<div class="flex h-full w-full flex-col gap-4 overflow-y-auto p-6 scrollbar-hide font-sans text-start">
+  <!-- Clean Responsive Header -->
+  <header class="shrink-0">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <!-- Year Switcher -->
+      <div class="flex min-w-0 items-center gap-1.5 overflow-x-auto scrollbar-hide">
+        {#each years as y (y.id)}
+          {@const selected = selectedYearId === y.id}
+          <button
+            type="button"
+            class="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md border px-3 text-xs font-medium transition-colors cursor-pointer {selected
+              ? 'border-primary/30 bg-primary/10 text-primary'
+              : 'border-transparent bg-transparent text-muted-foreground hover:bg-muted hover:text-foreground'}"
+            onclick={() => (selectedYearId = y.id)}
+          >
+            <span>{l(y.name_ar, y.name) || y.name}</span>
+            {#if y.status === "active"}
+              <span class="h-1.5 w-1.5 rounded-full bg-emerald-500"></span>
+            {/if}
+          </button>
+        {/each}
       </div>
 
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        onclick={handleRefresh}
-        class="text-muted-foreground"
-        disabled={isRefreshing}
-      >
-        {#if isRefreshing}
-          <LoadingIndicator size={14} />
-        {:else}
-          <Refresh size={14} />
-        {/if}
-      </Button>
-
-      <Button
-        variant="outline"
-        size="sm"
-        class="text-xs h-8 px-3 font-semibold gap-1.5"
-        onclick={openCreatePeriod}
-      >
-        <Plus size={13} />
-        {m.academic_calendar_add_period_btn()}
-      </Button>
-    </div>
-  </div>
-
-  {#if isLoading}
-    <div class="flex flex-col gap-3">
-      <Skeleton class="h-20 w-full rounded-lg" />
-      <Skeleton class="h-64 w-full rounded-lg" />
-    </div>
-  {:else if !currentYear}
-    <div class="flex flex-col items-center justify-center py-16 px-4 rounded-xl border border-dashed border-border/70 text-center">
-      <div class="p-2.5 rounded-full bg-muted text-muted-foreground mb-3">
-        <Calendar size={24} />
-      </div>
-      <h3 class="text-xs font-bold text-foreground mb-1">
-        {m.academic_calendar_no_year_title()}
-      </h3>
-      <p class="text-[11px] text-muted-foreground max-w-sm mb-4">
-        {m.academic_calendar_no_year_desc()}
-      </p>
-      <Button
-        size="sm"
-        class="text-xs h-8 px-3 font-semibold gap-1.5"
-        onclick={() => {
-          editingYear = null;
-          isYearSheetOpen = true;
-        }}
-      >
-        <Plus size={13} />
-        {m.academic_calendar_create_year_btn()}
-      </Button>
-    </div>
-  {:else}
-    <!-- Compact Year Overview & Progress Bar -->
-    <div class="p-4 rounded-lg border border-border/60 bg-card/40 flex flex-col gap-3">
-      <div class="flex items-center justify-between gap-3">
-        <div class="flex items-center gap-2.5">
-          <span class="text-xs font-bold text-foreground">
-            {currentYear.name_ar || currentYear.name}
-          </span>
-          {#if currentYear.name && currentYear.name_ar && currentYear.name !== currentYear.name_ar}
-            <span class="text-[11px] text-muted-foreground">
-              ({currentYear.name})
-            </span>
-          {/if}
-          {#if currentYear.status === "active"}
-            <Badge variant="info" class="text-[9px] px-1.5 py-0 h-4.5 rounded-full font-bold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 gap-1">
-              <span class="w-1 h-1 rounded-full bg-emerald-500 animate-pulse"></span>
-              {m.academic_calendar_active_year_badge()}
-            </Badge>
-          {/if}
-          <span class="text-[10px] text-muted-foreground font-mono">
-            {formatDate(currentYear.start_date)} ↔ {formatDate(currentYear.end_date)}
-          </span>
+      <!-- View Switcher & Actions -->
+      <div class="ms-auto flex items-center gap-2">
+        <div class="flex items-center rounded-md border border-border/60 bg-muted/50 p-0.5">
+          <button
+            type="button"
+            class="h-6 rounded-sm px-2.5 text-[11px] font-medium transition-colors cursor-pointer {viewMode === 'timeline'
+              ? 'bg-background text-foreground shadow-2xs'
+              : 'text-muted-foreground hover:text-foreground'}"
+            onclick={() => (viewMode = "timeline")}
+          >
+            {m.academic_calendar_timeline_view()}
+          </button>
+          <button
+            type="button"
+            class="h-6 rounded-sm px-2.5 text-[11px] font-medium transition-colors cursor-pointer {viewMode === 'cards'
+              ? 'bg-background text-foreground shadow-2xs'
+              : 'text-muted-foreground hover:text-foreground'}"
+            onclick={() => (viewMode = "cards")}
+          >
+            {m.academic_calendar_cards_view()}
+          </button>
         </div>
 
         <Button
           variant="ghost"
           size="icon-sm"
-          class="text-muted-foreground hover:text-foreground h-7 w-7"
-          onclick={() => openEditYear(currentYear)}
-          title={m.common_action_edit_simple()}
+          onclick={() => refresh()}
+          class="text-muted-foreground"
+          disabled={isRefreshing}
+          aria-label={m.common_retry()}
         >
-          <Pencil size={13} />
+          {#if isRefreshing}
+            <LoadingIndicator size={14} />
+          {:else}
+            <Refresh size={14} />
+          {/if}
+        </Button>
+
+        <Button
+          variant="lime"
+          class="h-8 shrink-0 px-3 text-xs font-semibold"
+          onclick={openCreatePeriod}
+        >
+          <Plus size={14} class="me-1.5" />
+          {m.academic_calendar_add_period_btn()}
         </Button>
       </div>
-
-      {#if yearProgress}
-        <div class="flex flex-col gap-1.5 pt-2 border-t border-border/30">
-          <div class="flex items-center justify-between text-[11px] text-muted-foreground">
-            <span class="font-medium">
-              {m.academic_calendar_progress_label()} <strong class="text-foreground font-mono">{yearProgress.percentage}%</strong>
-            </span>
-            <div class="flex items-center gap-2 font-mono text-[10px]">
-              <span>{m.academic_calendar_elapsed()} {m.academic_calendar_days({ count: yearProgress.elapsedDays })}</span>
-              <span>•</span>
-              <span>{m.academic_calendar_remaining()} {m.academic_calendar_days({ count: yearProgress.remainingDays })}</span>
-              <span>•</span>
-              <span>{m.academic_calendar_total()} {m.academic_calendar_days({ count: yearProgress.totalDays })}</span>
-            </div>
-          </div>
-          <div class="w-full h-1.5 rounded-full bg-muted/80 overflow-hidden">
-            <div
-              class="h-full bg-primary transition-all duration-300 rounded-full"
-              style="width: {yearProgress.percentage}%"
-            ></div>
-          </div>
-        </div>
-      {/if}
     </div>
+  </header>
 
-    <!-- Timeline Gantt Visualizer View -->
-    {#if viewMode === "timeline"}
-      <div class="p-4 rounded-lg border border-border/60 bg-card/40 flex flex-col gap-4">
-        <div class="flex items-center justify-between">
-          <span class="text-xs font-bold text-foreground">
-            {m.academic_calendar_timeline_chart_title()}
-          </span>
-          <span class="text-[11px] text-muted-foreground">
-            {m.academic_calendar_root_terms_count({ count: rootPeriods.length })}
-          </span>
+  <!-- Main Content -->
+  <div class="flex w-full flex-col gap-4">
+      {#if isLoading}
+        <div class="flex flex-col gap-3">
+          <Skeleton class="h-24 w-full rounded-md" />
+          <Skeleton class="h-56 w-full rounded-md" />
         </div>
+      {:else if isError}
+        <div class="flex flex-col items-center justify-center gap-2 rounded-md border border-destructive/25 bg-destructive/5 px-6 py-10 text-center">
+          <p class="text-xs font-semibold text-destructive">
+            {m.academic_years_load_error()}
+          </p>
+          {#if errorMessage}
+            <p class="max-w-md text-xs text-muted-foreground">{errorMessage}</p>
+          {/if}
+          <Button variant="outline" size="sm" class="mt-1 h-8 text-xs" onclick={() => refresh()}>
+            {m.common_retry()}
+          </Button>
+        </div>
+      {:else if !currentYear}
+        <div class="flex flex-col items-center justify-center gap-3 rounded-md border border-dashed border-border/70 bg-card/40 px-6 py-14 text-center">
+          <div class="flex h-10 w-10 items-center justify-center rounded-md bg-muted text-muted-foreground">
+            <Calendar size={20} />
+          </div>
+          <div class="flex flex-col gap-1">
+            <h3 class="text-xs font-semibold text-foreground">
+              {m.academic_calendar_no_year_title()}
+            </h3>
+            <p class="max-w-sm text-xs text-muted-foreground">
+              {m.academic_calendar_no_year_desc()}
+            </p>
+          </div>
+          <Button variant="lime" size="sm" class="h-8 gap-1.5 px-3 text-xs font-semibold" onclick={openCreateYear}>
+            <Plus size={13} />
+            {m.academic_calendar_create_year_btn()}
+          </Button>
+        </div>
+      {:else}
+        <!-- Compact Year Progress Overview -->
+        <section class="flex flex-col gap-3 rounded-md border border-border/60 bg-card p-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex flex-wrap items-center gap-2.5 min-w-0">
+              <h2 class="text-sm font-semibold text-foreground">
+                {l(currentYear.name_ar, currentYear.name) || currentYear.name}
+              </h2>
+              {#if currentYear.status === "active"}
+                <Badge
+                  variant="info"
+                  class="h-5 gap-1.5 border-emerald-500/25 bg-emerald-500/10 px-2 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400"
+                >
+                  <span class="h-1.5 w-1.5 rounded-full bg-emerald-500"></span>
+                  {m.academic_calendar_active_year_badge()}
+                </Badge>
+              {/if}
+              <span class="font-mono text-xs text-muted-foreground">
+                {formatDate(currentYear.start_date)} — {formatDate(currentYear.end_date)}
+              </span>
+            </div>
+
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              class="h-7 w-7 text-muted-foreground hover:text-foreground"
+              onclick={() => openEditYear(currentYear)}
+              title={m.common_action_edit_simple()}
+            >
+              <Pencil size={13} />
+            </Button>
+          </div>
+
+          {#if yearProgress}
+            <div class="flex flex-col gap-1.5 border-t border-border/40 pt-3">
+              <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+                <span>
+                  {m.academic_calendar_progress_label()}
+                  <strong class="ms-1 font-mono text-foreground">{yearProgress.percentage}%</strong>
+                </span>
+                <div class="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[11px]">
+                  <span>{m.academic_calendar_elapsed()} {m.academic_calendar_days({ count: yearProgress.elapsedDays })}</span>
+                  <span>{m.academic_calendar_remaining()} {m.academic_calendar_days({ count: yearProgress.remainingDays })}</span>
+                  <span>{m.academic_calendar_total()} {m.academic_calendar_days({ count: yearProgress.totalDays })}</span>
+                </div>
+              </div>
+              <div class="h-1.5 w-full overflow-hidden rounded-full bg-muted">
+                <div
+                  class="h-full rounded-full bg-primary transition-all duration-300"
+                  style="width: {yearProgress.percentage}%"
+                ></div>
+              </div>
+            </div>
+          {/if}
+        </section>
 
         {#if rootPeriods.length === 0}
-          <div class="py-10 text-center text-xs text-muted-foreground border border-dashed border-border/50 rounded-lg bg-card/20 flex flex-col items-center gap-2">
-            <ClockRotateRight size={20} class="text-muted-foreground/60" />
-            <p class="text-[11px]">{m.academic_calendar_no_terms_defined()}</p>
-            <Button size="sm" class="text-xs h-7 px-2.5 font-medium gap-1" onclick={openCreatePeriod}>
-              <Plus size={12} />
+          <div class="flex flex-col items-center justify-center gap-3 rounded-md border border-dashed border-border/70 bg-card/40 px-6 py-12 text-center">
+            <ClockRotateRight size={20} class="text-muted-foreground" />
+            <p class="text-xs text-muted-foreground">
+              {m.academic_calendar_no_terms_defined()}
+            </p>
+            <Button variant="lime" size="sm" class="h-8 gap-1.5 px-3 text-xs font-semibold" onclick={openCreatePeriod}>
+              <Plus size={13} />
               {m.academic_calendar_add_first_term()}
             </Button>
           </div>
-        {:else}
-          <div class="flex flex-col gap-3 overflow-x-auto pb-1">
-            <!-- Timeline Ruler Header -->
-            <div class="relative w-full h-7 bg-muted/30 rounded-md flex items-center justify-between px-3 text-[10px] font-mono text-muted-foreground border border-border/30 select-none">
+        {:else if viewMode === "timeline"}
+          <!-- Clean Responsive Timeline View -->
+          <section class="flex flex-col gap-3 rounded-md border border-border/60 bg-card p-4">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-xs font-semibold text-foreground">
+                {m.academic_calendar_timeline_chart_title()}
+              </span>
+              <span class="text-xs text-muted-foreground">
+                {m.academic_calendar_root_terms_count({ count: rootPeriods.length })}
+              </span>
+            </div>
+
+            <!-- Timeline Ruler -->
+            <div class="flex items-center justify-between rounded-md border border-border/50 bg-muted/30 px-3 py-1.5 font-mono text-[11px] text-muted-foreground">
               <span>{formatDate(currentYear.start_date)}</span>
-              <span class="font-sans font-medium text-foreground text-[11px]">{m.academic_calendar_full_year_timeline()}</span>
+              <span class="hidden font-sans font-medium text-foreground sm:inline">
+                {m.academic_calendar_full_year_timeline()}
+              </span>
               <span>{formatDate(currentYear.end_date)}</span>
             </div>
 
-            <!-- Root Periods Timeline Bars -->
+            <!-- Term Tracks -->
             <div class="flex flex-col gap-2.5">
               {#each rootPeriods as root (root.id)}
-                {@const children = getChildren(root.id)}
-                {@const rootPos = calculateTimelinePosition(root.start_date, root.end_date)}
-                {@const isRootActive = root.status === "active_teaching" || root.status === "final_exams" || root.status === "grade_submission" || root.status === "enrollment_open"}
-                {@const isRootLocked = Boolean(root.is_locked)}
+                {@const children = childrenByParent.get(root.id) ?? []}
+                {@const rootRange = getTimelineRange(root.start_date, root.end_date)}
+                {@const active = isPeriodActive(root)}
+                {@const locked = isPeriodLocked(root)}
 
-                <div class="flex flex-col gap-1 p-2.5 rounded-lg border border-border/40 bg-background/40 hover:bg-background/70 transition-colors">
-                  <!-- Term Title Bar -->
-                  <div class="flex items-center justify-between gap-2 text-xs">
+                <div class="flex flex-col gap-2 rounded-md border border-border/50 bg-background/60 p-3">
+                  <div class="flex flex-wrap items-center justify-between gap-2">
                     <div class="flex items-center gap-2 min-w-0">
-                      <span class="font-semibold text-foreground text-xs truncate">
-                        {root.name_ar || root.name}
+                      <span class="truncate text-xs font-semibold text-foreground">
+                        {l(root.name_ar, root.name) || root.name}
                       </span>
-                      {#if isRootActive}
-                        <Badge variant="info" class="text-[9px] px-1 py-0 rounded-full font-bold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
+                      {#if active}
+                        <Badge
+                          variant="info"
+                          class="h-4 border-emerald-500/20 bg-emerald-500/10 px-1.5 text-[10px] text-emerald-600 dark:text-emerald-400"
+                        >
                           {m.academic_calendar_active_badge()}
                         </Badge>
-                      {:else if isRootLocked}
-                        <Badge variant="secondary" class="text-[9px] px-1 py-0 rounded-full">
+                      {:else if locked}
+                        <Badge variant="secondary" class="h-4 px-1.5 text-[10px]">
                           {m.academic_calendar_locked_badge()}
                         </Badge>
                       {/if}
                     </div>
 
-                    <div class="flex items-center gap-1.5 font-mono text-[10px] text-muted-foreground shrink-0">
-                      <span>{formatDate(root.start_date)} ↔ {formatDate(root.end_date)}</span>
-                      <button
-                        type="button"
-                        class="p-0.5 hover:bg-accent rounded text-muted-foreground hover:text-foreground cursor-pointer"
+                    <div class="flex items-center gap-1.5 font-mono text-[11px] text-muted-foreground">
+                      <span>{formatDate(root.start_date)} — {formatDate(root.end_date)}</span>
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        class="h-6 w-6 text-muted-foreground hover:text-foreground"
                         onclick={() => openEditPeriod(root)}
                         title={m.common_action_edit_simple()}
                       >
                         <Pencil size={11} />
-                      </button>
+                      </Button>
                     </div>
                   </div>
 
-                  <!-- Visual Timeline Gantt Bar for Root -->
-                  <div class="relative w-full h-5 rounded bg-muted/40 overflow-hidden">
+                  <!-- Main Bar -->
+                  <div class="relative h-6 w-full overflow-hidden rounded bg-muted/50">
+                    {#if yearProgress?.inProgress}
+                      <div
+                        class="pointer-events-none absolute top-0 bottom-0 z-10 w-0.5 bg-destructive/70"
+                        style="inset-inline-start: {yearProgress.percentage}%;"
+                      ></div>
+                    {/if}
                     <div
-                      class="absolute top-0 bottom-0 rounded transition-all flex items-center px-1.5 text-[9px] font-bold truncate {isRootActive ? 'bg-emerald-500/30 text-emerald-700 dark:text-emerald-300 border border-emerald-500/40' : 'bg-primary/20 text-primary border border-primary/30'}"
-                      style="left: {rootPos.left}%; width: {rootPos.width}%;"
+                      class="absolute top-0 bottom-0 flex items-center truncate rounded px-2 text-[11px] font-medium {active
+                        ? 'border border-emerald-500/35 bg-emerald-500/20 text-emerald-700 dark:text-emerald-300'
+                        : 'border border-primary/25 bg-primary/15 text-primary'}"
+                      style="inset-inline-start: {rootRange.start}%; width: {rootRange.width}%;"
                     >
-                      <span class="truncate">{root.name_ar || root.name}</span>
+                      <span class="truncate">{l(root.name_ar, root.name) || root.name}</span>
                     </div>
                   </div>
 
-                  <!-- Sub-periods -->
+                  <!-- Sub-periods Track -->
                   {#if children.length > 0}
-                    <div class="flex flex-col gap-1 mt-0.5 ps-3 border-s border-primary/20">
-                      <div class="relative w-full h-4 rounded bg-muted/20 overflow-hidden">
-                        {#each children as child (child.id)}
-                          {@const childPos = calculateTimelinePosition(child.start_date, child.end_date)}
-                          <button type="button"
-                            class="absolute top-0 bottom-0 rounded transition-all flex items-center px-1 text-[8px] font-medium truncate bg-secondary/80 text-secondary-foreground border border-border/50 hover:z-10 cursor-pointer"
-                            style="left: {childPos.left}%; width: {childPos.width}%;"
-                            title="{child.name_ar || child.name} ({formatDate(child.start_date)} - {formatDate(child.end_date)})"
-                            onclick={() => openEditPeriod(child)}
-                          >
-                            <span class="truncate">{child.name_ar || child.name}</span>
-                          </button>
-                        {/each}
-                      </div>
+                    <div class="relative h-5 w-full overflow-hidden rounded bg-muted/25">
+                      {#each children as child (child.id)}
+                        {@const childRange = getTimelineRange(child.start_date, child.end_date)}
+                        <button
+                          type="button"
+                          class="absolute top-0 bottom-0 flex items-center truncate rounded border border-border/60 bg-card px-1.5 text-[10px] font-medium text-foreground transition-colors hover:z-10 hover:border-primary/50 cursor-pointer"
+                          style="inset-inline-start: {childRange.start}%; width: {childRange.width}%;"
+                          title={`${l(child.name_ar, child.name) || child.name} (${formatDate(child.start_date)} — ${formatDate(child.end_date)})`}
+                          onclick={() => openEditPeriod(child)}
+                        >
+                          <span class="truncate">{l(child.name_ar, child.name) || child.name}</span>
+                        </button>
+                      {/each}
                     </div>
                   {/if}
                 </div>
               {/each}
             </div>
-          </div>
-        {/if}
-      </div>
-    {:else}
-      <!-- Cards / Grid View -->
-      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-        {#each rootPeriods as root (root.id)}
-          {@const children = getChildren(root.id)}
-          {@const isRootActive = root.status === "active"}
-          {@const isRootLocked = root.is_locked}
+          </section>
+        {:else}
+          <!-- Clean Responsive Structure Grid -->
+          <section class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {#each rootPeriods as root (root.id)}
+              {@const children = childrenByParent.get(root.id) ?? []}
+              {@const active = isPeriodActive(root)}
+              {@const locked = isPeriodLocked(root)}
 
-          <div class="p-3.5 rounded-lg border border-border/60 bg-card/40 flex flex-col justify-between gap-3">
-            <div class="flex flex-col gap-1.5">
-              <div class="flex items-center justify-between gap-2">
-                <span class="text-xs font-bold text-foreground truncate">
-                  {root.name_ar || root.name}
-                </span>
-                {#if isRootActive}
-                  <Badge variant="info" class="text-[9px] px-1.5 py-0 rounded-full font-bold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
-                    {m.academic_calendar_active_badge()}
-                  </Badge>
-                {:else if isRootLocked}
-                  <Badge variant="secondary" class="text-[9px] px-1.5 py-0 rounded-full font-medium">
-                    {m.academic_calendar_locked_badge()}
-                  </Badge>
-                {/if}
-              </div>
-
-              <span class="text-[10px] text-muted-foreground font-mono">
-                {formatDate(root.start_date)} ↔ {formatDate(root.end_date)}
-              </span>
-
-              <!-- Sub-Periods List -->
-              <div class="flex flex-col gap-1 mt-1 pt-1.5 border-t border-border/40">
-                <span class="text-[10px] font-medium text-muted-foreground">
-                  {m.academic_calendar_subperiods_title()} ({children.length})
-                </span>
-                {#if children.length === 0}
-                  <span class="text-[10px] text-muted-foreground/60">
-                    {m.academic_calendar_no_subperiods()}
-                  </span>
-                {:else}
-                  {#each children as child (child.id)}
-                    <div class="flex items-center justify-between text-[10px] p-1 rounded bg-muted/30 font-mono text-muted-foreground">
-                      <span class="font-sans font-medium text-foreground truncate">
-                        {child.name_ar || child.name}
-                      </span>
-                      <span>{formatDate(child.start_date)}</span>
+              <div class="flex flex-col justify-between gap-3 rounded-md border border-border/60 bg-card p-4">
+                <div class="flex flex-col gap-2">
+                  <div class="flex items-start justify-between gap-2">
+                    <div class="min-w-0">
+                      <h3 class="truncate text-xs font-semibold text-foreground">
+                        {l(root.name_ar, root.name) || root.name}
+                      </h3>
+                      <p class="mt-0.5 font-mono text-[11px] text-muted-foreground">
+                        {formatDate(root.start_date)} — {formatDate(root.end_date)}
+                      </p>
                     </div>
-                  {/each}
-                {/if}
+                    <div class="flex shrink-0 items-center gap-1">
+                      {#if active}
+                        <Badge
+                          variant="info"
+                          class="h-5 border-emerald-500/20 bg-emerald-500/10 px-1.5 text-[10px] text-emerald-600 dark:text-emerald-400"
+                        >
+                          {m.academic_calendar_active_badge()}
+                        </Badge>
+                      {:else if locked}
+                        <Badge variant="secondary" class="h-5 px-1.5 text-[10px]">
+                          {m.academic_calendar_locked_badge()}
+                        </Badge>
+                      {/if}
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        class="h-6 w-6 text-muted-foreground hover:text-foreground"
+                        onclick={() => openEditPeriod(root)}
+                        title={m.common_action_edit_simple()}
+                      >
+                        <Pencil size={12} />
+                      </Button>
+                    </div>
+                  </div>
+
+                  <div class="flex flex-col gap-1.5 border-t border-border/40 pt-2.5">
+                    <span class="text-[11px] font-medium text-muted-foreground">
+                      {m.academic_calendar_subperiods_title()} ({children.length})
+                    </span>
+                    {#if children.length === 0}
+                      <span class="text-[11px] text-muted-foreground/70">
+                        {m.academic_calendar_no_subperiods()}
+                      </span>
+                    {:else}
+                      <div class="flex flex-col gap-1">
+                        {#each children as child (child.id)}
+                          <button
+                            type="button"
+                            class="flex items-center justify-between gap-2 rounded bg-muted/35 px-2 py-1 text-start text-[11px] transition-colors hover:bg-muted cursor-pointer"
+                            onclick={() => openEditPeriod(child)}
+                          >
+                            <span class="truncate font-medium text-foreground">
+                              {l(child.name_ar, child.name) || child.name}
+                            </span>
+                            <span class="shrink-0 font-mono text-[10px] text-muted-foreground">
+                              {formatDate(child.start_date)}
+                            </span>
+                          </button>
+                        {/each}
+                      </div>
+                    {/if}
+                  </div>
+                </div>
               </div>
-            </div>
-
-            <div class="flex items-center justify-end gap-1.5 pt-1.5 border-t border-border/30">
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                class="text-muted-foreground hover:text-foreground h-6 w-6"
-                onclick={() => openEditPeriod(root)}
-                title={m.common_action_edit_simple()}
-              >
-                <Pencil size={12} />
-              </Button>
-            </div>
-          </div>
-        {/each}
-      </div>
-    {/if}
-  {/if}
-
-  <!-- Related Support Actions -->
-  <RelatedActions
-    title={m.ui_copy_related_support_bf36e16f()}
-    groups={relatedActionGroups}
-  />
+            {/each}
+          </section>
+        {/if}
+      {/if}
+  </div>
 </div>
 
-<!-- Sheets -->
 <YearCreateSheet
   bind:open={isYearSheetOpen}
   {orgId}
   year={editingYear}
   existingYears={years}
-  onSuccess={handleRefresh}
+  onSuccess={() => refresh()}
 />
 
 <PeriodCreateSheet
   bind:open={isPeriodSheetOpen}
   {orgId}
   period={editingPeriod}
-  onSuccess={handleRefresh}
+  onSuccess={() => refresh()}
 />

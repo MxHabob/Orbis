@@ -9,6 +9,10 @@ import type {
   AcademicContextResponse,
 } from "@orbis/sdk";
 import { api } from "$lib/api/client";
+import type {
+  EntityProfile,
+  PolicyGradeBand,
+} from "$lib/api/entity-profile.types";
 import { extractErrorMessage } from "$lib/api";
 import { isPeriodActive } from "$lib/api/period-override";
 import { toast } from "@orbis/ui";
@@ -17,7 +21,8 @@ class AcademicContextStore {
   currentYear = $state<AcademicCalendarDto | null>(null);
   allYears = $state<AcademicCalendarDto[]>([]);
   periods = $state<AcademicPeriodDto[]>([]);
-  gradeScaleItems = $state<any[]>([]);
+  entityProfile = $state<EntityProfile | null>(null);
+  gradeScaleItems = $state<PolicyGradeBand[]>([]);
   yearStatus = $state<string>("active");
   private _isReadOnly = $state(false);
   isSwitching = $state(false);
@@ -73,6 +78,32 @@ class AcademicContextStore {
     return this._selectedPeriodId || this.activePeriod?.id || "";
   }
 
+  /** Organization's configured start of work week (1=Sun .. 7=Sat) from EntityProfile. */
+  get weekStartsOn(): number {
+    const val = this.entityProfile?.calendar?.week_starts_on;
+    return typeof val === "number" &&
+      Number.isInteger(val) &&
+      val >= 1 &&
+      val <= 7
+      ? val
+      : 7;
+  }
+
+  /** Persist organization's week_starts_on into EntityProfile. */
+  async updateWeekStartsOn(day: number): Promise<void> {
+    if (!Number.isInteger(day) || day < 1 || day > 7) return;
+    if (!this.entityProfile) return;
+    const updated: EntityProfile = {
+      ...this.entityProfile,
+      calendar: {
+        ...this.entityProfile.calendar,
+        week_starts_on: day,
+      },
+    };
+    this.entityProfile = updated;
+    await api.updateEntityProfile(updated);
+  }
+
   /** First active period or first period in list */
   get activePeriod(): AcademicPeriodDto | null {
     return (
@@ -125,6 +156,20 @@ class AcademicContextStore {
         } catch {
           // ignore fallback error
         }
+      }
+
+      // Hydrate EntityProfile (single source of truth) and gradeScaleItems
+      try {
+        const profile = await api.getEntityProfile();
+        this.entityProfile = profile;
+        if (
+          Array.isArray(profile?.policy?.grade_bands) &&
+          profile.policy.grade_bands.length > 0
+        ) {
+          this.gradeScaleItems = profile.policy.grade_bands;
+        }
+      } catch {
+        // non-blocking fallback if entity profile endpoint is unavailable
       }
 
       if (!this._selectedPeriodId && this.activePeriod) {

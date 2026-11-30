@@ -1,0 +1,328 @@
+use super::academic_period::{PeriodKind, PeriodType};
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+pub mod eg;
+pub mod generic;
+pub mod sa;
+pub mod ye;
+
+/// Educational stage definition within a national profile.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct EducationStage {
+    pub code: String,
+    pub name: String,
+    pub name_ar: String,
+    pub order: u32,
+    pub levels: Vec<EducationLevel>,
+}
+
+/// Specific educational grade/level within a stage.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct EducationLevel {
+    pub code: String,
+    pub name: String,
+    pub name_ar: String,
+    pub order: u32,
+    pub track: Option<String>,
+}
+
+/// Regulatory/ministry authority for an institution type in a country.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct RegulatoryAuthority {
+    pub institution_type: String,
+    pub ministry_name: String,
+    pub ministry_name_ar: String,
+}
+
+/// Default subject definition for a country profile and institution type.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct DefaultSubjectDef {
+    pub code: String,
+    pub name: String,
+    pub name_ar: String,
+    pub is_core: bool,
+    pub credit_hours: i32,
+    pub institution_type: String,
+}
+
+/// Country-specific grading scale and policy defaults.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct CountryGradingPolicy {
+    pub passing_percentage: rust_decimal::Decimal,
+    pub honors_percentage: rust_decimal::Decimal,
+    pub default_scale: String,
+    pub grade_bands: Vec<CountryGradeBand>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct CountryGradeBand {
+    pub code: String,
+    pub label: String,
+    pub label_ar: String,
+    pub minimum_score: rust_decimal::Decimal,
+}
+
+/// A supplementary calendar period defined by a country's ministerial calendar
+/// beyond the core teaching months (prep, breaks, public exams).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SupplementaryPeriodDef {
+    pub code: String,
+    pub name: String,
+    pub name_ar: String,
+    pub period_type: PeriodType,
+    pub period_kind: PeriodKind,
+    pub start_offset_days: i64,
+    pub duration_days: i64,
+    pub sort_order: i32,
+    pub parent_term_code: Option<String>,
+}
+
+/// Official academic calendar template for a country profile.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CountryCalendarTemplate {
+    pub code: String,
+    pub name: String,
+    pub name_ar: String,
+    pub hijri_start_year: i32,
+    pub hijri_start_month: u8,
+    pub hijri_start_day: u8,
+    pub gregorian_years: String,
+    pub decision_number: Option<String>,
+    pub decision_date_hijri: Option<String>,
+    pub decision_date_gregorian: Option<String>,
+    pub authority: String,
+    pub authority_ar: String,
+    pub school_week_days: u8,
+    pub total_calendar_days: u16,
+    pub total_holiday_days: u16,
+    pub preparation_days: u16,
+    pub supplementary_periods: Vec<SupplementaryPeriodDef>,
+    pub provenance_metadata: serde_json::Value,
+}
+
+/// Versioned Country Profile entity.
+/// Defines national defaults, localization, regulatory authorities, and education stages.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CountryProfile {
+    pub id: Uuid,
+    pub country_code: String,
+    pub name: String,
+    pub name_ar: String,
+    pub default_locale: String,
+    pub default_timezone: String,
+    pub default_currency: String,
+    pub default_calendar: String,
+    pub is_active: bool,
+    pub version: i32,
+    pub stages: Vec<EducationStage>,
+    pub grading_policy: Option<CountryGradingPolicy>,
+    pub authorities: Vec<RegulatoryAuthority>,
+    pub default_subjects: Vec<DefaultSubjectDef>,
+    pub calendar_template: Option<CountryCalendarTemplate>,
+    pub metadata: serde_json::Value,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+impl CountryProfile {
+    /// Factory for the official Yemeni educational profile (YE).
+    pub fn yemen() -> Self {
+        ye::build()
+    }
+
+    /// Resolve regional defaults and per-country educational/certificate profile.
+    pub fn resolve(code: Option<&str>) -> Self {
+        let code = code
+            .map(str::trim)
+            .filter(|code| !code.is_empty())
+            .unwrap_or("YE")
+            .to_ascii_uppercase();
+
+        match code.as_str() {
+            "YE" => ye::build(),
+            "SA" => sa::build(),
+            "EG" => eg::build(),
+            _ => {
+                let region = setup_regions().iter().find(|region| region.code == code);
+                generic::build(code, region)
+            }
+        }
+    }
+
+    pub fn recommends_hijri(&self) -> bool {
+        setup_regions()
+            .iter()
+            .any(|region| region.code == self.country_code && region.hijri)
+    }
+
+    pub fn default_date_format(&self) -> &'static str {
+        setup_regions()
+            .iter()
+            .find(|region| region.code == self.country_code)
+            .map_or("YYYY-MM-DD", |region| region.date_format.as_str())
+    }
+
+    /// Resolve regulatory/ministry authority for an institution type under this country profile.
+    pub fn authority_for(&self, inst_type: &str) -> Option<&RegulatoryAuthority> {
+        let normalized = inst_type.trim().to_lowercase();
+        self.authorities
+            .iter()
+            .find(|a| a.institution_type == normalized)
+    }
+
+    /// Filter applicable education stages for an institution type under this country profile.
+    pub fn stages_for(&self, inst_type: &str) -> Vec<&EducationStage> {
+        let normalized = inst_type.trim().to_lowercase();
+        match normalized.as_str() {
+            "school" => self
+                .stages
+                .iter()
+                .filter(|s| s.code == "BASIC" || s.code == "SECONDARY")
+                .collect(),
+            "university" => self
+                .stages
+                .iter()
+                .filter(|s| s.code == "HIGHER_ED")
+                .collect(),
+            "institute" | "training_center" => self
+                .stages
+                .iter()
+                .filter(|s| s.code == "VOCATIONAL")
+                .collect(),
+            _ => self.stages.iter().collect(),
+        }
+    }
+
+    /// Filter default subjects for an institution type under this country profile.
+    pub fn subjects_for(&self, inst_type: &str) -> Vec<&DefaultSubjectDef> {
+        let normalized = inst_type.trim().to_lowercase();
+        self.default_subjects
+            .iter()
+            .filter(|s| s.institution_type == normalized)
+            .collect()
+    }
+
+    /// Format localized academic year display names according to the country's calendar convention.
+    pub fn format_academic_year_names(
+        &self,
+        hijri_year: i32,
+        gregorian_year: i32,
+    ) -> (String, String) {
+        if self.recommends_hijri() {
+            (
+                format!(
+                    "{} AH / {}-{}",
+                    hijri_year,
+                    gregorian_year,
+                    gregorian_year + 1
+                ),
+                format!(
+                    "{} هـ / {}-{} م",
+                    hijri_year,
+                    gregorian_year,
+                    gregorian_year + 1
+                ),
+            )
+        } else {
+            (
+                format!("{}-{}", gregorian_year, gregorian_year + 1),
+                format!("{}-{} م", gregorian_year, gregorian_year + 1),
+            )
+        }
+    }
+}
+
+#[derive(serde::Deserialize)]
+pub(crate) struct SetupRegion {
+    pub code: String,
+    pub name: String,
+    pub name_ar: String,
+    pub language: String,
+    pub timezone: String,
+    pub currency: String,
+    pub hijri: bool,
+    pub date_format: String,
+}
+
+pub(crate) fn setup_regions() -> &'static [SetupRegion] {
+    static REGIONS: std::sync::OnceLock<Vec<SetupRegion>> = std::sync::OnceLock::new();
+    REGIONS.get_or_init(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../../../packages/location/src/setup-regions.json"
+        ))
+        .expect("invalid setup region catalog")
+    })
+}
+
+pub(crate) fn standard_arab_grade_bands(passing_score: i64) -> Vec<CountryGradeBand> {
+    use rust_decimal::Decimal;
+    vec![
+        CountryGradeBand {
+            code: "A".to_string(),
+            label: "Excellent".to_string(),
+            label_ar: "ممتاز".to_string(),
+            minimum_score: Decimal::from(90),
+        },
+        CountryGradeBand {
+            code: "B".to_string(),
+            label: "Very Good".to_string(),
+            label_ar: "جيد جداً".to_string(),
+            minimum_score: Decimal::from(80),
+        },
+        CountryGradeBand {
+            code: "C".to_string(),
+            label: "Good".to_string(),
+            label_ar: "جيد".to_string(),
+            minimum_score: Decimal::from(65),
+        },
+        CountryGradeBand {
+            code: "D".to_string(),
+            label: "Pass".to_string(),
+            label_ar: "مقبول".to_string(),
+            minimum_score: Decimal::from(passing_score),
+        },
+        CountryGradeBand {
+            code: "F".to_string(),
+            label: "Fail".to_string(),
+            label_ar: "راسب".to_string(),
+            minimum_score: Decimal::ZERO,
+        },
+    ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::CountryProfile;
+
+    #[test]
+    fn regional_defaults_do_not_copy_yemeni_academic_policy() {
+        let profile = CountryProfile::resolve(Some(" us "));
+        assert_eq!(profile.country_code, "US");
+        assert_eq!(profile.default_currency, "USD");
+        assert_eq!(profile.default_timezone, "America/New_York");
+        assert_eq!(profile.default_date_format(), "MM/DD/YYYY");
+        assert!(!profile.recommends_hijri());
+        assert!(profile.stages.is_empty());
+        assert!(profile.authorities.is_empty());
+        assert!(profile.grading_policy.is_none());
+
+        let yemen = CountryProfile::resolve(Some("YE"));
+        assert_eq!(yemen.default_currency, "YER");
+        assert!(yemen.recommends_hijri());
+        assert!(yemen.grading_policy.is_some());
+        let cal = yemen
+            .calendar_template
+            .as_ref()
+            .expect("Yemen profile should include official school calendar template");
+        assert_eq!(cal.code, "YE-OFFICIAL-SCHOOL");
+        assert!(cal.hijri_start_year >= 1447);
+        assert_eq!(cal.supplementary_periods.len(), 5);
+
+        let saudi = CountryProfile::resolve(Some("SA"));
+        assert_eq!(saudi.default_currency, "SAR");
+        assert!(saudi.grading_policy.is_some());
+        assert!(!saudi.stages.is_empty());
+    }
+}

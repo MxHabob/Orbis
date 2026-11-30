@@ -1,18 +1,15 @@
 <script lang="ts">
-import { LoadingIndicator } from "@orbis/ui";
-import { onMount } from "svelte";
 import * as m from "$lib/paraglide/messages";
+import { api } from "$lib/api";
+import type {
+  FeeTemplateDto,
+  DiscountTemplateDto,
+  AccountDto,
+} from "$lib/api/types";
 import { toast } from "@orbis/ui";
-import { formatNumber, l } from "$lib/core/i18n";
-import {
-  api,
-  type FeeTemplateDto,
-  type DiscountTemplateDto,
-  type AccountDto,
-} from "$lib/api";
-import { Button } from "@orbis/ui/button";
 import { Input } from "@orbis/ui/input";
 import { Label } from "@orbis/ui/label";
+import { Button } from "@orbis/ui/button";
 import { Badge } from "@orbis/ui/badge";
 import {
   Select,
@@ -20,530 +17,399 @@ import {
   SelectContent,
   SelectItem,
 } from "@orbis/ui/select";
+import { Banknotes, CheckCircle, Plus, Tag, Trash } from "@orbis/icons";
 import OnboardingSection from "../onboarding-section.svelte";
 import OnboardingPresetBar from "../components/onboarding-preset-bar.svelte";
 import { refreshOnboardingState } from "../refresh-onboarding-state";
-import { BilingualNameFields } from "@orbis/ui/bilingual-name-fields";
-import { suggestLocalTranslation } from "$lib/shared/translation/local-engine";
-import DeleteRecordButton from "../components/delete-record-button.svelte";
+import {
+  createOnboardingFinanceQueries,
+  createOnboardingOrgQuery,
+  useOnboardingQueryClient,
+} from "../onboarding-queries";
 
 let { orgId }: { orgId: string } = $props();
 
-let isLoading = $state(true);
+const queryClient = useOnboardingQueryClient();
+const orgQuery = createOnboardingOrgQuery(() => orgId);
+const { accountsQuery, feeTemplatesQuery, discountTemplatesQuery } =
+  createOnboardingFinanceQueries(() => orgId);
+
+const accounts = $derived<AccountDto[]>(accountsQuery.data ?? []);
+const feeTemplates = $derived<FeeTemplateDto[]>(feeTemplatesQuery.data ?? []);
+const discountTemplates = $derived<DiscountTemplateDto[]>(
+  discountTemplatesQuery.data ?? [],
+);
+const isLoading = $derived(
+  accountsQuery.isPending ||
+    feeTemplatesQuery.isPending ||
+    discountTemplatesQuery.isPending,
+);
+
 let isSubmittingFee = $state(false);
 let isSubmittingDiscount = $state(false);
-let successMessage = $state<string | null>(null);
 
-// Existing Data
-let accounts = $state<AccountDto[]>([]);
-let feeTemplates = $state<FeeTemplateDto[]>([]);
-let discountTemplates = $state<DiscountTemplateDto[]>([]);
-
-// Fee Template Form
-let feeName = $state("");
+// Fee template form
+let feeNameEn = $state("");
 let feeNameAr = $state("");
-let feeAmount = $state<number>(0);
-let feeCurrency = $state("SAR");
-let feeCategory = $state("tuition");
-let feeFrequency = $state("yearly");
-let discountName = $state("");
-let discountNameAr = $state("");
-let discountType = $state("percentage");
-let discountValue = $state<number>(0);
+let feeCode = $state("");
+let feeAmount = $state<number>(1000);
+let feeCurrency = $state("");
+let feeFrequency = $state<
+  "one_time" | "monthly" | "quarterly" | "semester" | "annual"
+>("annual");
+let feeCategory = $state<
+  "tuition" | "registration" | "books" | "transport" | "uniform" | "other"
+>("tuition");
+let feeRevenueAccountId = $state("");
+let feeCurrencyHydrated = $state(false);
 
-const FEE_CATEGORIES = [
-  { value: "tuition", label: m.onboarding_fee_category_tuition() },
-  { value: "registration", label: m.onboarding_fee_category_registration() },
-  { value: "transport", label: m.onboarding_fee_category_transport() },
-  { value: "books", label: m.onboarding_fee_category_books() },
-  { value: "uniform", label: m.onboarding_fee_category_uniform() },
-  { value: "activity", label: m.onboarding_fee_category_activity() },
-];
+// Discount template form
+let discNameEn = $state("");
+let discNameAr = $state("");
+let discType = $state<"percentage" | "fixed">("percentage");
+let discValue = $state<number>(10);
+let discCategory = $state("sibling");
 
-const FREQUENCIES = [
-  { value: "yearly", label: m.onboarding_fee_frequency_yearly() },
-  { value: "termly", label: m.onboarding_fee_frequency_termly() },
-  { value: "monthly", label: m.onboarding_fee_frequency_monthly() },
-  { value: "once", label: m.onboarding_fee_frequency_once() },
-];
+$effect(() => {
+  const baseCurrency = orgQuery.data?.base_currency_code?.trim();
+  if (!feeCurrencyHydrated && baseCurrency) {
+    feeCurrency = baseCurrency;
+    feeCurrencyHydrated = true;
+  }
+});
+
+$effect(() => {
+  if (!feeRevenueAccountId && accounts.length > 0) {
+    const revAcc = accounts.find((a) => a.account_type === "revenue");
+    if (revAcc) {
+      feeRevenueAccountId = revAcc.id;
+    }
+  }
+});
 
 const PRESET_FEES = [
   {
-    name: "Annual Tuition Fee",
-    nameAr: "الرسوم الدراسية السنوية",
-    amount: 10000,
-    category: "tuition",
-    frequency: "yearly",
+    nameEn: "Annual Tuition Fee",
+    nameAr: "رسوم الدراسة السنوية",
+    code: "TUITION-ANN",
+    amount: 5000,
+    freq: "annual" as const,
+    cat: "tuition" as const,
   },
   {
-    name: "Registration & Admission",
-    nameAr: "رسوم القبول والتسجيل",
-    amount: 1000,
-    category: "registration",
-    frequency: "once",
+    nameEn: "Registration Fee",
+    nameAr: "رسوم التسجيل",
+    code: "REG-FEE",
+    amount: 500,
+    freq: "one_time" as const,
+    cat: "registration" as const,
   },
   {
-    name: "Bus Transportation",
+    nameEn: "Books & Supplies",
+    nameAr: "الكتب والأدوات",
+    code: "BOOKS-FEE",
+    amount: 350,
+    freq: "annual" as const,
+    cat: "books" as const,
+  },
+  {
+    nameEn: "Bus Transport",
     nameAr: "رسوم النقل المدرسي",
-    amount: 3500,
-    category: "transport",
-    frequency: "yearly",
+    code: "BUS-SEM",
+    amount: 800,
+    freq: "semester" as const,
+    cat: "transport" as const,
   },
 ];
 
 const PRESET_DISCOUNTS = [
   {
-    name: "Second Sibling (10%)",
-    nameAr: "خصم الأخ الثاني (10%)",
-    type: "percentage",
-    value: 10,
+    nameEn: "Sibling Discount (15%)",
+    nameAr: "خصم الإخوة (15%)",
+    type: "percentage" as const,
+    value: 15,
+    cat: "sibling",
   },
   {
-    name: "Third Sibling (20%)",
-    nameAr: "خصم الأخ الثالث (20%)",
-    type: "percentage",
-    value: 20,
-  },
-  {
-    name: "Staff Child Discount (50%)",
-    nameAr: "خصم أبناء العاملين (50%)",
-    type: "percentage",
+    nameEn: "Staff Child Discount (50%)",
+    nameAr: "خصم أبناء الموظفين (50%)",
+    type: "percentage" as const,
     value: 50,
+    cat: "staff",
   },
   {
-    name: "Academic Merit Scholarship (25%)",
-    nameAr: "منحة التفوق الدراسي (25%)",
-    type: "percentage",
+    nameEn: "Academic Excellence (25%)",
+    nameAr: "خصم التفوق الدراسي (25%)",
+    type: "percentage" as const,
     value: 25,
+    cat: "merit",
   },
 ];
 
-const hasFeeAccounts = $derived(
-  accounts.some(
-    (account) =>
-      account.account_type === "asset" && account.code.startsWith("1103"),
-  ) &&
-    accounts.some(
-      (account) =>
-        account.account_type === "revenue" && account.code.startsWith("410"),
-    ),
-);
-
-onMount(async () => {
-  await loadData();
-});
-
-async function loadData() {
-  try {
-    isLoading = true;
-    const [accRes, feeRes, discRes, org] = await Promise.all([
-      api.listAccounts(),
-      api.listFeeTemplates(),
-      api.listDiscountTemplates(),
-      api.getCurrentOrg(),
-    ]);
-    accounts = accRes;
-    feeTemplates = feeRes;
-    discountTemplates = discRes;
-    if (org?.base_currency_code) {
-      feeCurrency = org.base_currency_code;
-    }
-  } catch (err: any) {
-    console.error("Failed to load finance data:", err);
-    toast.error(err?.message || m.common_action_failed());
-  } finally {
-    isLoading = false;
-  }
+async function invalidateFinanceQueries() {
+  await Promise.all([
+    queryClient.invalidateQueries({
+      queryKey: ["onboarding", "accounts", orgId],
+    }),
+    queryClient.invalidateQueries({
+      queryKey: ["onboarding", "fee-templates", orgId],
+    }),
+    queryClient.invalidateQueries({
+      queryKey: ["onboarding", "discount-templates", orgId],
+    }),
+  ]);
 }
 
 async function handleCreateFeeTemplate() {
-  if (!feeName.trim() && !feeNameAr.trim()) {
+  if (!feeNameEn.trim() && !feeNameAr.trim()) {
     toast.error(m.onboarding_step5_fee_err_name());
     return;
   }
 
   isSubmittingFee = true;
-  successMessage = null;
-
   try {
-    const created = await api.createFeeTemplate({
-      name: feeName.trim() || feeNameAr.trim(),
-      name_ar: feeNameAr.trim() || undefined,
-      default_amount: String(Number(feeAmount)),
-      currency: feeCurrency,
+    await api.createFeeTemplate({
+      name: feeNameEn.trim() || feeNameAr.trim(),
+      name_ar: feeNameAr.trim() || feeNameEn.trim(),
+      code:
+        feeCode.trim() ||
+        (feeNameEn.trim() || feeNameAr.trim())
+          .toUpperCase()
+          .replace(/[^A-Z0-9]+/g, "_")
+          .replace(/^_+|_+$/g, "") ||
+        `FEE_${feeTemplates.length + 1}`,
+      default_amount: String(Number(feeAmount) || 0),
+      currency:
+        feeCurrency.trim() ||
+        orgQuery.data?.base_currency_code?.trim() ||
+        "USD",
+      frequency: feeFrequency,
       category: feeCategory,
-      frequency:
-        feeFrequency === "yearly"
-          ? "annual"
-          : feeFrequency === "termly"
-            ? "termly"
-            : feeFrequency,
-      is_mandatory: true,
+      revenue_account_id: feeRevenueAccountId || undefined,
     });
 
-    feeTemplates = [...feeTemplates, created];
-    feeName = "";
+    feeNameEn = "";
     feeNameAr = "";
-    feeAmount = 0;
+    feeCode = "";
+    await invalidateFinanceQueries();
     await refreshOnboardingState(orgId, m.common_action_failed());
-    successMessage = m.onboarding_step5_fee_created_success();
+    toast.success(m.onboarding_step5_fee_created_success());
   } catch (err: any) {
-    console.error("Failed to create fee template:", err);
     toast.error(err?.message || m.common_action_failed());
   } finally {
     isSubmittingFee = false;
   }
 }
 
-function applyFeePreset(preset: (typeof PRESET_FEES)[number]) {
-  feeName = preset.name;
-  feeNameAr = preset.nameAr;
-  feeAmount = preset.amount;
-  feeCategory = preset.category;
-  feeFrequency = preset.frequency;
+async function handleDeleteFeeTemplate(id: string) {
+  try {
+    await api.deleteFeeTemplate(id);
+    await invalidateFinanceQueries();
+    await refreshOnboardingState(orgId, m.common_action_failed());
+    toast.success(m.common_docs_delete_success());
+  } catch (err: any) {
+    toast.error(err?.message || m.common_action_failed());
+  }
 }
 
-function applyDiscountPreset(preset: (typeof PRESET_DISCOUNTS)[number]) {
-  discountName = preset.name;
-  discountNameAr = preset.nameAr;
-  discountType = preset.type;
-  discountValue = preset.value;
+function applyFeePreset(preset: (typeof PRESET_FEES)[number]) {
+  feeNameEn = preset.nameEn;
+  feeNameAr = preset.nameAr;
+  feeCode = preset.code;
+  feeAmount = preset.amount;
+  feeFrequency = preset.freq;
+  feeCategory = preset.cat;
 }
 
 async function handleCreateDiscount() {
-  if (!discountName.trim() && !discountNameAr.trim()) {
+  if (!discNameEn.trim() && !discNameAr.trim()) {
     toast.error(m.onboarding_step5_fee_err_name());
-    return;
-  }
-  if (discountValue <= 0) {
-    toast.error(m.finance_ui_disbursement_amount_invalid());
-    return;
-  }
-  if (discountType === "percentage" && discountValue > 100) {
-    toast.error(m.ui_copy_settings_contain_invalid_values_fae2c24c());
     return;
   }
 
   isSubmittingDiscount = true;
-  successMessage = null;
-
   try {
-    const created = await api.createDiscountTemplate({
-      name: discountName.trim() || discountNameAr.trim(),
-      name_ar: discountNameAr.trim() || undefined,
-      discount_type: discountType,
-      value: String(discountValue),
+    await api.createDiscountTemplate({
+      name: discNameEn.trim() || discNameAr.trim(),
+      name_ar: discNameAr.trim() || discNameEn.trim(),
+      discount_type: discType,
+      value: String(Number(discValue) || 0),
     });
 
-    discountTemplates = [...discountTemplates, created];
-    discountName = "";
-    discountNameAr = "";
-    discountValue = 0;
+    discNameEn = "";
+    discNameAr = "";
+    await invalidateFinanceQueries();
     await refreshOnboardingState(orgId, m.common_action_failed());
-    successMessage = m.onboarding_step5_discount_created_success();
+    toast.success(m.onboarding_step5_discount_created_success());
   } catch (err: any) {
-    console.error("Failed to add preset discount:", err);
     toast.error(err?.message || m.common_action_failed());
   } finally {
     isSubmittingDiscount = false;
   }
 }
 
-async function deleteFeeTemplate(template: FeeTemplateDto) {
-  const deleted = await api.deleteFeeTemplate(String(template.id));
-  if (!deleted) throw new Error(m.common_action_failed());
-  feeTemplates = feeTemplates.filter((item) => item.id !== template.id);
-  await refreshOnboardingState(orgId, m.common_action_failed());
+async function handleDeleteDiscount(id: string) {
+  try {
+    await api.deleteDiscountTemplate(id);
+    await invalidateFinanceQueries();
+    await refreshOnboardingState(orgId, m.common_action_failed());
+    toast.success(m.common_docs_delete_success());
+  } catch (err: any) {
+    toast.error(err?.message || m.common_action_failed());
+  }
 }
 
-async function deleteDiscountTemplate(template: DiscountTemplateDto) {
-  const deleted = await api.deleteDiscountTemplate(String(template.id));
-  if (!deleted) throw new Error(m.common_action_failed());
-  discountTemplates = discountTemplates.filter(
-    (item) => item.id !== template.id,
-  );
-  await refreshOnboardingState(orgId, m.common_action_failed());
+function applyDiscountPreset(preset: (typeof PRESET_DISCOUNTS)[number]) {
+  discNameEn = preset.nameEn;
+  discNameAr = preset.nameAr;
+  discType = preset.type;
+  discValue = preset.value;
+  discCategory = preset.cat;
 }
 </script>
 
-<div class="space-y-6">
-  {#if successMessage}
-    <div class="rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-4 text-sm text-emerald-600 dark:text-emerald-400 font-medium flex items-center justify-between">
-      <span>{successMessage}</span>
-      <Button variant="ghost" size="sm" onclick={() => successMessage = null}>✕</Button>
-    </div>
-  {/if}
-
-  {#if isLoading}
-    <div class="flex items-center justify-center p-12 text-muted-foreground text-sm gap-2">
-      <LoadingIndicator size={16} class="size-4 text-primary" />
-      <span>{m.common_control_loading()}</span>
-    </div>
-  {:else}
-    <!-- Section 1: Chart of Accounts Status -->
+{#if isLoading}
+  <div class="flex flex-col items-center justify-center py-12 text-muted-foreground">
+    <div class="h-7 w-7 animate-spin rounded-full border-2 border-primary border-t-transparent mb-3"></div>
+    <p class="text-sm">{m.common_loading()}</p>
+  </div>
+{:else}
+  <div class="flex flex-col gap-5">
+    <!-- Chart of Accounts Status -->
     <OnboardingSection
       title={m.onboarding_step5_coa_title()}
       description={m.onboarding_step5_coa_desc()}
-      badge={accounts.length > 0 ? `${accounts.length}` : undefined}
-      isComplete={hasFeeAccounts}
     >
-      {#if hasFeeAccounts}
-        <div class="rounded-lg border border-emerald-500/20 bg-emerald-500/5 p-4 flex items-center justify-between">
-          <div class="flex items-center gap-3">
-            <span class="flex size-8 items-center justify-center rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-bold">
-              ✓
-            </span>
-            <div>
-              <div class="text-xs font-semibold text-foreground">
-                {m.onboarding_step5_coa_active_title()}
-              </div>
-              <div class="text-[11px] text-muted-foreground">
-                {m.onboarding_step5_coa_active_desc()}
-              </div>
-            </div>
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-3">
+          <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-emerald-500/10 text-emerald-500">
+            <CheckCircle class="h-4 w-4" />
           </div>
-          <Badge variant="outline" class="border-emerald-500/30 text-emerald-600 dark:text-emerald-400 text-xs">
-            {m.onboarding_step5_coa_configured_badge()}
-          </Badge>
-        </div>
-      {:else}
-        <div class="rounded-lg border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-amber-700 dark:text-amber-300">
-          {m.onboarding_step5_coa_missing()}
-        </div>
-      {/if}
-    </OnboardingSection>
-
-    <!-- Section 2: Fee Templates -->
-    <OnboardingSection
-      title={m.onboarding_step5_fees_title()}
-      description={m.onboarding_step5_fees_desc()}
-      badge={feeTemplates.length > 0 ? `${feeTemplates.length}` : undefined}
-      isComplete={feeTemplates.length > 0}
-    >
-      <div class="space-y-4">
-        <OnboardingPresetBar
-          title={m.onboarding_step5_quick_fees()}
-        >
-          {#each PRESET_FEES as preset (preset.name)}
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={isSubmittingFee}
-              onclick={() => applyFeePreset(preset)}
-              class="text-xs"
-            >
-              {l(preset.nameAr, preset.name)} · {formatNumber(preset.amount)} {feeCurrency}
-            </Button>
-          {/each}
-        </OnboardingPresetBar>
-
-        <!-- Fee Form -->
-        <div class="rounded-lg border border-border/40 bg-muted/20 p-4 space-y-4">
-          <div class="grid gap-3 sm:grid-cols-2">
-            <div class="sm:col-span-2">
-              <BilingualNameFields
-                arId="onboarding-fee-name-ar"
-                enId="onboarding-fee-name-en"
-                arLabel={m.onboarding_step5_fee_name_ar()}
-                enLabel={m.onboarding_step5_fee_name_en()}
-                bind:arValue={feeNameAr}
-                bind:enValue={feeName}
-                arPlaceholder={m.onboarding_step5_fee_name_ar_placeholder()}
-                enPlaceholder={m.onboarding_step5_fee_name_en_placeholder()}
-                kind="label"
-                requestSuggestion={suggestLocalTranslation}
-                replaceUneditedInitialValues
-                disabled={isSubmittingFee}
-                loadingMessage={m.bilingual_entry_loading()}
-                failureMessage={m.bilingual_entry_failure()}
-              />
+          <div class="space-y-0.5">
+            <div class="text-sm font-medium text-foreground">
+              {m.onboarding_step5_coa_active_title()}
             </div>
-            <div class="space-y-1.5">
-              <Label class="text-xs font-medium">
-                {m.onboarding_step5_fee_amount()}
-              </Label>
-              <Input
-                type="number"
-                bind:value={feeAmount}
-                placeholder="0"
-              />
+            <div class="text-xs text-muted-foreground">
+              {accounts.length > 0
+                ? m.onboarding_step5_coa_active_desc()
+                : m.onboarding_step5_coa_missing()}
             </div>
-            <div class="space-y-1.5">
-              <Label class="text-xs font-medium">
-                {m.onboarding_step5_fee_category()}
-              </Label>
-              <Select type="single" bind:value={feeCategory}>
-                <SelectTrigger class="w-full">
-                  {FEE_CATEGORIES.find((c) => c.value === feeCategory)?.label || feeCategory}
-                </SelectTrigger>
-                <SelectContent>
-                  {#each FEE_CATEGORIES as c (c.value)}
-                    <SelectItem value={c.value}>{c.label}</SelectItem>
-                  {/each}
-                </SelectContent>
-              </Select>
-            </div>
-            <div class="space-y-1.5 sm:col-span-2">
-              <Label class="text-xs font-medium">
-                {m.onboarding_step5_fee_frequency()}
-              </Label>
-              <Select type="single" bind:value={feeFrequency}>
-                <SelectTrigger class="w-full">
-                  {FREQUENCIES.find((f) => f.value === feeFrequency)?.label || feeFrequency}
-                </SelectTrigger>
-                <SelectContent>
-                  {#each FREQUENCIES as f (f.value)}
-                    <SelectItem value={f.value}>{f.label}</SelectItem>
-                  {/each}
-                </SelectContent>
-              </Select>
-            </div>
-          </div>
-
-          <div class="flex justify-end">
-            <Button
-              variant="default"
-              size="sm"
-              disabled={isSubmittingFee || (!feeName.trim() && !feeNameAr.trim()) || feeAmount <= 0}
-              onclick={handleCreateFeeTemplate}
-              class="text-xs font-semibold"
-            >
-              {isSubmittingFee ? m.common_control_loading() : m.onboarding_step5_add_fee_btn()}
-            </Button>
           </div>
         </div>
-
-        <!-- Existing Fees List -->
-        {#if feeTemplates.length > 0}
-          <div class="space-y-2">
-            <span class="text-xs font-semibold text-muted-foreground uppercase">
-              {m.onboarding_step5_configured_fees()}
-            </span>
-            <div class="grid gap-2 sm:grid-cols-2">
-              {#each feeTemplates as ft (ft.id)}
-                <div class="flex items-center justify-between rounded-lg border border-border/50 bg-card p-3 text-xs">
-                  <div>
-                    <div class="font-medium text-foreground">
-                      {ft.name_ar || ft.name}
-                    </div>
-                    <div class="text-[10px] text-muted-foreground capitalize">
-                      {ft.category || "tuition"} | {ft.frequency || "yearly"}
-                    </div>
-                  </div>
-                  <div class="flex items-center gap-2">
-                    <Badge variant="secondary" class="font-mono text-xs font-semibold">
-                      {formatNumber(Number(ft.default_amount))} {ft.currency || feeCurrency}
-                    </Badge>
-                    <DeleteRecordButton label={ft.name_ar || ft.name} onDelete={() => deleteFeeTemplate(ft)} />
-                  </div>
-                </div>
-              {/each}
-            </div>
-          </div>
-        {/if}
+        <Badge variant="outline" class="text-[11px] font-mono">
+          {m.onboarding_step5_coa_configured_badge()} · {accounts.length}
+        </Badge>
       </div>
     </OnboardingSection>
 
-    <!-- Section 3: Discounts & Scholarships -->
+    <!-- Fee Templates -->
     <OnboardingSection
-      title={m.onboarding_step5_discounts_title()}
-      description={m.onboarding_step5_discounts_desc()}
-      badge={discountTemplates.length > 0 ? `${discountTemplates.length}` : undefined}
-      isComplete={discountTemplates.length > 0}
+      title={m.onboarding_step5_fees_title()}
+      description={m.onboarding_step5_fees_desc()}
     >
-      <div class="space-y-4">
-        <OnboardingPresetBar
-          title={m.onboarding_step5_quick_discounts()}
-        >
-          {#each PRESET_DISCOUNTS as preset (preset.name)}
+      <div class="flex flex-col gap-4">
+        <OnboardingPresetBar title={m.onboarding_step5_quick_fees()}>
+          {#each PRESET_FEES as preset}
             <Button
+              type="button"
               variant="outline"
               size="sm"
-              disabled={isSubmittingDiscount}
-              onclick={() => applyDiscountPreset(preset)}
-              class="text-xs"
+              class="h-7 text-xs gap-1"
+              onclick={() => applyFeePreset(preset)}
             >
-              {l(preset.nameAr, preset.name)}
+              {preset.nameAr}
+              <span class="text-muted-foreground font-mono">({preset.amount})</span>
             </Button>
           {/each}
         </OnboardingPresetBar>
 
-        <div class="space-y-4">
-          <BilingualNameFields
-            arId="onboarding-discount-name-ar"
-            enId="onboarding-discount-name-en"
-            arLabel={m.common_ledger_name_ar()}
-            enLabel={m.common_ledger_name_en()}
-            bind:arValue={discountNameAr}
-            bind:enValue={discountName}
-            arPlaceholder={m.ui_copy_discount_template_9e6c5879()}
-            enPlaceholder={m.ui_copy_discount_template_9e6c5879()}
-            kind="label"
-            requestSuggestion={suggestLocalTranslation}
-            replaceUneditedInitialValues
-            disabled={isSubmittingDiscount}
-            loadingMessage={m.bilingual_entry_loading()}
-            failureMessage={m.bilingual_entry_failure()}
-          />
-          <div class="grid gap-3 sm:grid-cols-2">
-            <div class="space-y-1.5">
-              <Label class="text-xs font-medium">{m.ui_copy_discount_policy_type_1b319712()}</Label>
-              <Select type="single" bind:value={discountType}>
-                <SelectTrigger class="w-full">
-                  {discountType === "percentage"
-                    ? m.settings_ui_discount_type_percentage()
-                    : m.settings_ui_discount_type_fixed()}
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="percentage">{m.settings_ui_discount_type_percentage()}</SelectItem>
-                  <SelectItem value="fixed_amount">{m.settings_ui_discount_type_fixed()}</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            <div class="space-y-1.5">
-              <Label class="text-xs font-medium">
-                {discountType === "percentage" ? m.common_control_col_percentage() : m.finance_ui_discount_amount_optional()}
-              </Label>
-              <Input
-                type="number"
-                min="0"
-                max={discountType === "percentage" ? 100 : undefined}
-                bind:value={discountValue}
-                placeholder="0"
-              />
-            </div>
+        <div class="grid gap-3 md:grid-cols-2 lg:grid-cols-4">
+          <div class="space-y-1.5">
+            <Label class="text-xs">{m.onboarding_step5_fee_name_en()}</Label>
+            <Input
+              bind:value={feeNameEn}
+              placeholder={m.onboarding_step5_fee_name_en_placeholder()}
+              class="h-9 text-sm"
+            />
           </div>
-          <div class="flex justify-end">
-            <Button
-              variant="default"
-              size="sm"
-              disabled={isSubmittingDiscount || (!discountName.trim() && !discountNameAr.trim()) || discountValue <= 0}
-              onclick={handleCreateDiscount}
-              class="text-xs font-semibold"
-            >
-              {isSubmittingDiscount ? m.common_control_loading() : m.common_action_add()}
-            </Button>
+          <div class="space-y-1.5">
+            <Label class="text-xs">{m.onboarding_step5_fee_name_ar()}</Label>
+            <Input
+              bind:value={feeNameAr}
+              placeholder={m.onboarding_step5_fee_name_ar_placeholder()}
+              dir="rtl"
+              class="h-9 text-sm"
+            />
+          </div>
+          <div class="space-y-1.5">
+            <Label class="text-xs">{m.onboarding_step5_fee_amount()}</Label>
+            <Input
+              type="number"
+              bind:value={feeAmount}
+              min={0}
+              class="h-9 text-sm font-mono"
+            />
+          </div>
+          <div class="space-y-1.5">
+            <Label class="text-xs">{m.onboarding_step5_fee_frequency()}</Label>
+            <Select type="single" bind:value={feeFrequency}>
+              <SelectTrigger class="h-9 w-full text-sm">
+                <span>{feeFrequency}</span>
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="annual">annual</SelectItem>
+                <SelectItem value="semester">semester</SelectItem>
+                <SelectItem value="quarterly">quarterly</SelectItem>
+                <SelectItem value="monthly">monthly</SelectItem>
+                <SelectItem value="one_time">one_time</SelectItem>
+              </SelectContent>
+            </Select>
           </div>
         </div>
 
-        <!-- Existing Discounts List -->
-        {#if discountTemplates.length > 0}
-          <div class="grid gap-2 sm:grid-cols-2">
-            {#each discountTemplates as dt (dt.id)}
-              <div class="flex items-center justify-between rounded-lg border border-border/50 bg-card p-3 text-xs">
-                <div>
-                  <div class="font-medium text-foreground">
-                    {dt.name_ar || dt.name}
-                  </div>
-                  <div class="text-[10px] text-muted-foreground capitalize">
-                    {dt.discount_type || "percentage"}
+        <div class="flex items-center justify-end">
+          <Button
+            type="button"
+            size="sm"
+            disabled={isSubmittingFee}
+            onclick={handleCreateFeeTemplate}
+            class="gap-1.5"
+          >
+            <Plus class="h-3.5 w-3.5" />
+            {isSubmittingFee
+              ? m.common_saving()
+              : m.onboarding_step5_add_fee_btn()}
+          </Button>
+        </div>
+
+        {#if feeTemplates.length > 0}
+          <div class="divide-y divide-border/50 border-t border-border/50 pt-2">
+            {#each feeTemplates as fee (fee.id)}
+              <div class="flex items-center justify-between gap-3 py-2.5">
+                <div class="flex items-center gap-2.5 min-w-0">
+                  <Banknotes class="h-4 w-4 shrink-0 text-primary/70" />
+                  <div class="min-w-0">
+                    <div class="text-sm font-medium truncate">
+                      {fee.name_ar || fee.name}
+                    </div>
+                    <div class="text-[11px] text-muted-foreground font-mono">
+                      {fee.code} · {fee.frequency}
+                    </div>
                   </div>
                 </div>
-                <div class="flex items-center gap-2">
-                  <Badge variant="outline" class="border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400 font-mono text-xs">
-                    {dt.value}{dt.discount_type === 'percentage' ? '%' : ` ${feeCurrency}`}
+                <div class="flex items-center gap-2 shrink-0">
+                  <Badge variant="outline" class="font-mono text-xs">
+                    {fee.default_amount} {fee.currency}
                   </Badge>
-                  <DeleteRecordButton label={dt.name_ar || dt.name} onDelete={() => deleteDiscountTemplate(dt)} />
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    class="h-7 w-7 text-muted-foreground hover:text-destructive"
+                    onclick={() => handleDeleteFeeTemplate(fee.id)}
+                  >
+                    <Trash class="h-3.5 w-3.5" />
+                  </Button>
                 </div>
               </div>
             {/each}
@@ -552,5 +418,116 @@ async function deleteDiscountTemplate(template: DiscountTemplateDto) {
       </div>
     </OnboardingSection>
 
-  {/if}
-</div>
+    <!-- Discount Templates -->
+    <OnboardingSection
+      title={m.onboarding_step5_discounts_title()}
+      description={m.onboarding_step5_discounts_desc()}
+    >
+      <div class="flex flex-col gap-4">
+        <OnboardingPresetBar title={m.onboarding_step5_quick_discounts()}>
+          {#each PRESET_DISCOUNTS as preset}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              class="h-7 text-xs"
+              onclick={() => applyDiscountPreset(preset)}
+            >
+              {preset.nameAr}
+            </Button>
+          {/each}
+        </OnboardingPresetBar>
+
+        <div class="grid gap-3 md:grid-cols-2 lg:grid-cols-4">
+          <div class="space-y-1.5">
+            <Label class="text-xs">{m.onboarding_step5_fee_name_en()}</Label>
+            <Input
+              bind:value={discNameEn}
+              placeholder="Sibling Discount"
+              class="h-9 text-sm"
+            />
+          </div>
+          <div class="space-y-1.5">
+            <Label class="text-xs">{m.onboarding_step5_fee_name_ar()}</Label>
+            <Input
+              bind:value={discNameAr}
+              placeholder={m.onboarding_step5_fee_name_ar_placeholder()}
+              dir="rtl"
+              class="h-9 text-sm"
+            />
+          </div>
+          <div class="space-y-1.5">
+            <Label class="text-xs">%</Label>
+            <Select type="single" bind:value={discType}>
+              <SelectTrigger class="h-9 w-full text-sm">
+                <span>{discType === "percentage" ? "%" : "Fixed"}</span>
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="percentage">%</SelectItem>
+                <SelectItem value="fixed">Fixed</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <div class="space-y-1.5">
+            <Label class="text-xs">{m.onboarding_step5_fee_amount()}</Label>
+            <Input
+              type="number"
+              bind:value={discValue}
+              min={0}
+              class="h-9 text-sm font-mono"
+            />
+          </div>
+        </div>
+
+        <div class="flex items-center justify-end">
+          <Button
+            type="button"
+            size="sm"
+            disabled={isSubmittingDiscount}
+            onclick={handleCreateDiscount}
+            class="gap-1.5"
+          >
+            <Plus class="h-3.5 w-3.5" />
+            {isSubmittingDiscount ? m.common_saving() : "+"}
+          </Button>
+        </div>
+
+        {#if discountTemplates.length > 0}
+          <div class="divide-y divide-border/50 border-t border-border/50 pt-2">
+            {#each discountTemplates as disc (disc.id)}
+              <div class="flex items-center justify-between gap-3 py-2.5">
+                <div class="flex items-center gap-2.5 min-w-0">
+                  <Tag class="h-4 w-4 shrink-0 text-primary/70" />
+                  <div class="min-w-0">
+                    <div class="text-sm font-medium truncate">
+                      {disc.name_ar || disc.name}
+                    </div>
+                    <div class="text-[11px] text-muted-foreground font-mono">
+                      {disc.code}
+                    </div>
+                  </div>
+                </div>
+                <div class="flex items-center gap-2 shrink-0">
+                  <Badge variant="outline" class="font-mono text-xs">
+                    {disc.discount_type === "percentage"
+                      ? `${disc.value}%`
+                      : `${disc.value}`}
+                  </Badge>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    class="h-7 w-7 text-muted-foreground hover:text-destructive"
+                    onclick={() => handleDeleteDiscount(disc.id)}
+                  >
+                    <Trash class="h-3.5 w-3.5" />
+                  </Button>
+                </div>
+              </div>
+            {/each}
+          </div>
+        {/if}
+      </div>
+    </OnboardingSection>
+  </div>
+{/if}

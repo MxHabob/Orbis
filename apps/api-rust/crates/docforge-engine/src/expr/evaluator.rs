@@ -22,7 +22,7 @@ fn evaluate_tokens(tokens: &[Token], context: &Value) -> String {
                 result.push_str(val);
             }
             Token::Variable { path, formatters } => {
-                let mut current_val = resolve_path(context, path).unwrap_or(Value::Null);
+                let mut current_val = evaluate_value_expression(path, context);
 
                 // Apply formatters in order
                 for fmt in formatters {
@@ -286,6 +286,207 @@ fn is_truthy(value: &Value) -> bool {
     }
 }
 
+/// Evaluate a value expression: supports dot-paths, aggregate calls
+/// (`sum(arr.field)`, `avg(arr.field)`, `count(arr)`, `min(arr.field)`, `max(arr.field)`),
+/// and basic arithmetic (`+`, `-`, `*`, `/`) with parentheses.
+pub fn evaluate_value_expression(expr: &str, context: &Value) -> Value {
+    let trimmed = expr.trim();
+    if trimmed.is_empty() {
+        return Value::Null;
+    }
+
+    // Fast path: direct path lookup when there are no arithmetic/call characters
+    if !trimmed.contains(['+', '-', '*', '/', '(', ')']) {
+        return resolve_path(context, trimmed).unwrap_or(Value::Null);
+    }
+
+    // Try direct path first in case a key contains '-' (e.g. "student-name")
+    if let Some(direct) = resolve_path(context, trimmed) {
+        return direct;
+    }
+
+    if let Some(num) = eval_arithmetic(trimmed, context) {
+        if let Some(n) = serde_json::Number::from_f64(num) {
+            return Value::Number(n);
+        }
+    }
+
+    resolve_path(context, trimmed).unwrap_or(Value::Null)
+}
+
+/// Evaluate `$computed` document variables and merge them into a cloned context.
+pub fn evaluate_computed_variables(
+    variables: &std::collections::HashMap<String, crate::model::document::VariableDefinition>,
+    context: &Value,
+) -> Value {
+    let mut merged = context.clone();
+    if variables.is_empty() {
+        return merged;
+    }
+    for (name, def) in variables {
+        if let Some(ref expr) = def.expression {
+            if !expr.trim().is_empty() {
+                let val = evaluate_value_expression(expr, &merged);
+                if let Value::Object(ref mut map) = merged {
+                    map.insert(name.clone(), val);
+                }
+            }
+        }
+    }
+    merged
+}
+
+fn eval_arithmetic(expr: &str, context: &Value) -> Option<f64> {
+    let s = expr.trim();
+    if s.is_empty() {
+        return None;
+    }
+
+    // Strip matching outer parentheses
+    if s.starts_with('(') && s.ends_with(')') && has_matching_outer_parens(s) {
+        return eval_arithmetic(&s[1..s.len() - 1], context);
+    }
+
+    // Split on lowest-precedence operators (+, -) from right to left (left-associative)
+    if let Some((idx, op)) = find_top_level_op(s, &['+', '-']) {
+        if idx > 0 {
+            let lhs = eval_arithmetic(&s[..idx], context)?;
+            let rhs = eval_arithmetic(&s[idx + 1..], context)?;
+            return Some(if op == '+' { lhs + rhs } else { lhs - rhs });
+        }
+    }
+
+    // Split on (*, /) from right to left
+    if let Some((idx, op)) = find_top_level_op(s, &['*', '/']) {
+        let lhs = eval_arithmetic(&s[..idx], context)?;
+        let rhs = eval_arithmetic(&s[idx + 1..], context)?;
+        if op == '/' {
+            if rhs.abs() < f64::EPSILON {
+                return Some(0.0);
+            }
+            return Some(lhs / rhs);
+        }
+        return Some(lhs * rhs);
+    }
+
+    // Aggregate function calls: sum(path), avg(path), count(path), min(path), max(path)
+    if let Some(open_idx) = s.find('(') {
+        if s.ends_with(')') {
+            let fn_name = s[..open_idx].trim().to_ascii_lowercase();
+            let arg = s[open_idx + 1..s.len() - 1].trim();
+            return eval_aggregate_fn(&fn_name, arg, context);
+        }
+    }
+
+    // Numeric literal
+    if let Ok(n) = s.parse::<f64>() {
+        return Some(n);
+    }
+
+    // Path lookup coerced to f64
+    let val = resolve_path(context, s)?;
+    value_to_f64(&val)
+}
+
+fn eval_aggregate_fn(fn_name: &str, arg: &str, context: &Value) -> Option<f64> {
+    // Support either `sum(rows.score)` (array path + field) or `count(rows)` (array path)
+    let (arr, field_opt) = if let Some(Value::Array(a)) = resolve_path(context, arg) {
+        (a, None)
+    } else if let Some(dot) = arg.rfind('.') {
+        let arr_path = &arg[..dot];
+        let field = &arg[dot + 1..];
+        match resolve_path(context, arr_path) {
+            Some(Value::Array(a)) => (a, Some(field)),
+            _ => return Some(0.0),
+        }
+    } else {
+        return Some(0.0);
+    };
+
+    if fn_name == "count" {
+        return Some(arr.len() as f64);
+    }
+
+    let nums: Vec<f64> = arr
+        .iter()
+        .filter_map(|item| match field_opt {
+            Some(f) => resolve_path(item, f).and_then(|v| value_to_f64(&v)),
+            None => value_to_f64(item),
+        })
+        .collect();
+
+    if nums.is_empty() {
+        return Some(0.0);
+    }
+
+    match fn_name {
+        "sum" => Some(nums.iter().sum()),
+        "avg" | "average" => Some(nums.iter().sum::<f64>() / nums.len() as f64),
+        "min" => nums.into_iter().reduce(f64::min),
+        "max" => nums.into_iter().reduce(f64::max),
+        _ => None,
+    }
+}
+
+fn value_to_f64(v: &Value) -> Option<f64> {
+    match v {
+        Value::Number(n) => n.as_f64(),
+        Value::String(s) => s.trim().parse::<f64>().ok(),
+        _ => None,
+    }
+}
+
+fn has_matching_outer_parens(s: &str) -> bool {
+    let mut depth = 0i32;
+    for (idx, ch) in s.char_indices() {
+        match ch {
+            '(' => depth += 1,
+            ')' => {
+                depth -= 1;
+                if depth == 0 && idx < s.len() - 1 {
+                    return false;
+                }
+            }
+            _ => {}
+        }
+    }
+    depth == 0
+}
+
+fn find_top_level_op(s: &str, ops: &[char]) -> Option<(usize, char)> {
+    let mut depth = 0i32;
+    let mut in_quote: Option<char> = None;
+    let mut found = None;
+    for (idx, ch) in s.char_indices() {
+        if let Some(q) = in_quote {
+            if ch == q {
+                in_quote = None;
+            }
+            continue;
+        }
+        match ch {
+            '\'' | '"' => in_quote = Some(ch),
+            '(' => depth += 1,
+            ')' => depth -= 1,
+            c if depth == 0 && ops.contains(&c) => {
+                // Skip unary minus or hyphen inside identifiers (require surrounding space for '-')
+                if c == '-' {
+                    let prev = s[..idx].chars().next_back();
+                    let next = s[idx + 1..].chars().next();
+                    if prev.is_some_and(|p| p.is_ascii_alphanumeric() || p == '_')
+                        && next.is_some_and(|n| n.is_ascii_alphanumeric() || n == '_')
+                    {
+                        continue;
+                    }
+                }
+                found = Some((idx, c));
+            }
+            _ => {}
+        }
+    }
+    found
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -347,5 +548,31 @@ mod tests {
         let ctx = json!({ "role": "admin", "active": true });
         assert!(evaluate_condition("role == 'admin' && active", &ctx));
         assert!(!evaluate_condition("role != 'admin' || !active", &ctx));
+    }
+
+    #[test]
+    fn test_arithmetic_and_aggregate_expressions() {
+        let ctx = json!({
+            "a": 20,
+            "b": 30,
+            "subjects": [
+                { "name": "Math", "score": 90 },
+                { "name": "Science", "score": 80 },
+                { "name": "Arabic", "score": 100 }
+            ]
+        });
+        assert_eq!(evaluate_expression("{{a + b}}", &ctx), "50.0");
+        assert_eq!(evaluate_expression("{{(a + b) * 2}}", &ctx), "100.0");
+        assert_eq!(
+            evaluate_expression("{{sum(subjects.score)}}", &ctx),
+            "270.0"
+        );
+        assert_eq!(evaluate_expression("{{avg(subjects.score)}}", &ctx), "90.0");
+        assert_eq!(evaluate_expression("{{count(subjects)}}", &ctx), "3.0");
+        assert_eq!(evaluate_expression("{{min(subjects.score)}}", &ctx), "80.0");
+        assert_eq!(
+            evaluate_expression("{{max(subjects.score)}}", &ctx),
+            "100.0"
+        );
     }
 }

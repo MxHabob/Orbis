@@ -251,6 +251,60 @@ function handleKeydown(e: KeyboardEvent) {
     contextMenuVisible = false;
   }
 
+  // Spacebar hold-to-pan
+  if (e.code === "Space" && !isInputFocused && !e.repeat) {
+    e.preventDefault();
+    store.activeTool = "pan";
+    return;
+  }
+
+  // Zoom shortcuts: Ctrl/Cmd + 0 (fit), Ctrl/Cmd + 1 (100%), Ctrl/Cmd + +/-
+  if (isCtrl && e.code === "Digit0" && !isInputFocused) {
+    e.preventDefault();
+    if (canvasWidth && canvasHeight) store.zoomToFit(canvasWidth, canvasHeight);
+    return;
+  }
+  if (isCtrl && e.code === "Digit1" && !isInputFocused) {
+    e.preventDefault();
+    store.setZoom(1);
+    store.setPan(0, 0);
+    return;
+  }
+  if (
+    isCtrl &&
+    (e.code === "Equal" || e.code === "NumpadAdd") &&
+    !isInputFocused
+  ) {
+    e.preventDefault();
+    store.zoomIn();
+    return;
+  }
+  if (
+    isCtrl &&
+    (e.code === "Minus" || e.code === "NumpadSubtract") &&
+    !isInputFocused
+  ) {
+    e.preventDefault();
+    store.zoomOut();
+    return;
+  }
+
+  // Page navigation shortcuts
+  if (
+    e.code === "PageDown" &&
+    !isInputFocused &&
+    store.activePageIndex < store.pageCount - 1
+  ) {
+    e.preventDefault();
+    store.setActivePage(store.activePageIndex + 1);
+    return;
+  }
+  if (e.code === "PageUp" && !isInputFocused && store.activePageIndex > 0) {
+    e.preventDefault();
+    store.setActivePage(store.activePageIndex - 1);
+    return;
+  }
+
   // Close flyout on Escape
   if (e.code === "Escape" && store.activeRailPanel) {
     e.preventDefault();
@@ -343,6 +397,12 @@ async function goBack() {
   if (!store.isDirty) await goto(`/${orgId}/templates`);
 }
 
+function handleKeyup(e: KeyboardEvent) {
+  if (e.code === "Space" && store.activeTool === "pan") {
+    store.activeTool = "select";
+  }
+}
+
 onMount(() => {
   mounted = true;
   store.setAutoSaveCallback(() => {
@@ -350,8 +410,10 @@ onMount(() => {
   });
   void initEditor();
   window.addEventListener("keydown", handleKeydown);
+  window.addEventListener("keyup", handleKeyup);
   return () => {
     window.removeEventListener("keydown", handleKeydown);
+    window.removeEventListener("keyup", handleKeyup);
     mounted = false;
     closePreview();
     unregisterTemplateAiEditor?.();

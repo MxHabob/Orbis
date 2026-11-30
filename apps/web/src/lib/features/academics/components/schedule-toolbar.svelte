@@ -106,7 +106,7 @@ const viewModes: { id: ViewMode; label: () => string; icon: any }[] = [
 </script>
 
 <header
-  class="@container w-full shrink-0 border-b border-border/70 bg-background px-3 py-2.5 sm:px-4 select-none"
+  class="@container w-full shrink-0 border-b border-border/50 px-4 py-2.5 sm:px-6 select-none"
 >
   <div class="flex flex-wrap items-center justify-between gap-2.5">
     <!-- Start: View Perspectives + Contextual Entity Picker -->

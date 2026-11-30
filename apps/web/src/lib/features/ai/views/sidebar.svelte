@@ -74,7 +74,13 @@ function pxToRem(px: number): number {
 }
 
 const minWidth = $derived(pxToRem(320));
-const maxWidth = $derived(pxToRem(1470));
+const maxWidth = $derived(
+  pxToRem(
+    typeof window !== "undefined"
+      ? Math.min(1470, Math.max(420, window.innerWidth - 32))
+      : 1470,
+  ),
+);
 
 const activeSession = $derived(
   sessions.find((s) => s.id === activeSessionId) || null,
@@ -641,11 +647,8 @@ function handleLinkClick(href: string) {
 <div
   bind:this={sidebarDiv}
   class={isStandalone
-    ? "relative flex w-full h-full flex-col overflow-hidden bg-background"
-    : "relative flex h-full w-full shrink-0 flex-col overflow-hidden rounded-lg border border-border/60 bg-background/85 backdrop-blur-xl supports-[backdrop-filter]:bg-background/75 text-card-foreground shadow-xl select-none"}
-  style:width={isStandalone ? "100%" : `${preferredWidth}rem`}
-  style:min-width={isStandalone ? "100%" : `${preferredWidth}rem`}
-  style:max-width={isStandalone ? "100%" : `${preferredWidth}rem`}
+    ? "relative flex w-full h-full flex-col overflow-hidden bg-background text-foreground"
+    : "relative flex h-full w-full shrink-0 flex-col overflow-hidden rounded-md border border-border bg-card text-card-foreground shadow-md select-none"}
 >
   <!-- Resize Handle on the start edge -->
   {#if !isStandalone}
@@ -686,10 +689,8 @@ function handleLinkClick(href: string) {
   />
 
   {#if viewMode === "cockpit"}
-    <!-- Backend Connected Autopilot & System Tools Cockpit View -->
+    <!-- Agent Tools List View -->
     <AgentCockpit
-      orgId={currentOrgId}
-      {pendingActions}
       onBack={() => {
         viewMode = "chat";
       }}

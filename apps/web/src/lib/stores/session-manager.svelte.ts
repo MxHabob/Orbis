@@ -524,6 +524,10 @@ class SessionManager {
   }
 
   async recoverSession(context: AuthRecoveryContext): Promise<string | null> {
+    // Nothing to recover when there is no signed-in session (login, bootstrap, setup pages).
+    if (!this.session && !readStoredAuthItem(TOKEN_KEY)) {
+      return null;
+    }
     const code = context.code;
     if (!code || !NON_REFRESHABLE_CODES.has(code)) {
       const refreshed = await this.silentRefresh();
@@ -545,10 +549,15 @@ class SessionManager {
     this.warningVisible = false;
   }
 
+  /** True only while the authenticated workspace layout (which renders ReauthModal) is mounted. */
+  reauthHostMounted = false;
+
   requestInPlaceReauth(
     code: string | null,
     message: string | null,
   ): Promise<string | null> {
+    // Outside the workspace there is no modal to answer the prompt; fail fast instead of hanging.
+    if (!this.reauthHostMounted) return Promise.resolve(null);
     this.openReauthModal(code, message);
     return new Promise<string | null>((resolve) => {
       this.pendingReauthWaiters.push(resolve);

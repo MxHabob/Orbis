@@ -229,7 +229,7 @@ function handleDragStart(e: DragEvent, item: ElementItem) {
       <Search size={14} class="absolute inset-s-2.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
       <Input
         type="text"
-        placeholder=m.template_search_elements()
+        placeholder={m.template_search_elements()}
         bind:value={searchQuery}
         class="h-9 text-xs ps-8"
       />
@@ -276,18 +276,20 @@ function handleDragStart(e: DragEvent, item: ElementItem) {
     display: flex;
     flex-direction: column;
     height: 100%;
+    min-height: 0;
+    overflow: hidden;
   }
 
   .elements-content {
-    flex-grow: 1;
+    flex: 1 1 0;
+    min-height: 0;
     overflow-y: auto;
     padding: 12px;
     display: flex;
     flex-direction: column;
     gap: 16px;
+    scrollbar-width: thin;
   }
-
-  .elements-content::-webkit-scrollbar { display: none; }
 
   .category-section {
     display: flex;

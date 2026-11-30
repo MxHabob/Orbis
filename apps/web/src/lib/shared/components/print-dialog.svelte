@@ -432,17 +432,17 @@ async function generatePdf(): Promise<boolean> {
     );
     pdfPreviewLoading = true;
     activeTab = "preview";
+    // WebKitGTK / Tauri often does not fire iframe onload for blob: PDFs;
+    // release the loading overlay promptly so the user sees the rendered PDF or can print/save.
     pdfLoadTimeout = setTimeout(() => {
       pdfLoadTimeout = null;
       if (!pdfPreviewLoading) return;
       pdfPreviewLoading = false;
-      previewError = m.shared_ui_print_frame_unavailable();
       if (printAfterPreviewLoad) {
         printAfterPreviewLoad = false;
-        isBatchProcessing = false;
+        triggerFramePrint();
       }
-      toast.error(previewError);
-    }, 30_000);
+    }, 1200);
     return true;
   } catch (e: unknown) {
     previewError = extractErrorMessage(e) || m.shared_ui_print_preview_failed();
@@ -524,50 +524,60 @@ function handleDialogOpenChange(nextOpen: boolean) {
 
 // ── Print Action ─────────────────────────────────────────────
 
+function triggerFramePrint() {
+  const printWindow = pdfPreviewFrame?.contentWindow;
+  if (printWindow) {
+    try {
+      printWindow.addEventListener(
+        "afterprint",
+        () => {
+          batchProgress = 100;
+          toast.success(
+            m.common_print_multi_up_complete_detail({
+              count: String(entityIds.length),
+            }),
+          );
+        },
+        { once: true },
+      );
+      printWindow.focus();
+      printWindow.print();
+      isBatchProcessing = false;
+      return;
+    } catch {
+      // Fallback below for WebKitGTK / cross-context PDF viewers
+    }
+  }
+
+  if (pdfUrl && !isDesktopApp) {
+    const popup = window.open(pdfUrl, "_blank");
+    if (popup) {
+      popup.focus();
+      isBatchProcessing = false;
+      return;
+    }
+  }
+
+  isBatchProcessing = false;
+  void savePdf();
+}
+
 function handlePdfPreviewLoad() {
   pdfPreviewLoading = false;
   clearPdfLoadTimeout();
   if (!printAfterPreviewLoad) return;
   printAfterPreviewLoad = false;
-  const printWindow = pdfPreviewFrame?.contentWindow;
-  if (!printWindow) {
-    isBatchProcessing = false;
-    toast.error(m.shared_ui_print_frame_unavailable());
-    return;
-  }
-  try {
-    printWindow.addEventListener(
-      "afterprint",
-      () => {
-        batchProgress = 100;
-        toast.success(
-          m.common_print_multi_up_complete_detail({
-            count: String(entityIds.length),
-          }),
-        );
-      },
-      { once: true },
-    );
-    printWindow.focus();
-    printWindow.print();
-  } catch (error) {
-    isBatchProcessing = false;
-    toast.error(
-      extractErrorMessage(error) || m.shared_ui_print_frame_unavailable(),
-    );
-  }
-  isBatchProcessing = false;
+  triggerFramePrint();
 }
 
 function handlePdfPreviewError() {
   pdfPreviewLoading = false;
   clearPdfLoadTimeout();
-  previewError = m.shared_ui_print_frame_unavailable();
   if (printAfterPreviewLoad) {
     printAfterPreviewLoad = false;
     isBatchProcessing = false;
+    void savePdf();
   }
-  toast.error(previewError);
 }
 
 async function handlePrintAction() {

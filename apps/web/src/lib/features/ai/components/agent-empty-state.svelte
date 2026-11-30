@@ -1,8 +1,12 @@
+<!--
+@component AgentEmptyState
+Welcome empty state for a new Ask Orbis conversation with quick prompt suggestions.
+-->
 <script lang="ts">
+import * as m from "$lib/paraglide/messages";
+import { getLocale } from "$lib/paraglide/runtime";
 import { Avatar, type AvatarController } from "@orbis/avatar-engine";
 import { ArrowLeft, ArrowRight } from "@orbis/icons";
-import { getLocale } from "$lib/paraglide/runtime";
-import * as m from "$lib/paraglide/messages";
 
 let {
   avatarController,
@@ -36,33 +40,31 @@ const defaultSuggestions = $derived([
 ]);
 </script>
 
-<div class="flex-1 flex flex-col items-center justify-center px-4 py-6 select-none overflow-y-auto">
-  <!-- Glowing Hero Avatar Capsule from @orbis/avatar-engine -->
+<div class="flex-1 flex flex-col items-center justify-center px-4 py-6 select-none overflow-y-auto bg-background">
   <div class="mb-3.5 flex items-center justify-center">
-      <Avatar controller={avatarController} hat="pilot" width="98px" height="98px" />
+    <Avatar controller={avatarController} hat="pilot" width="92px" height="92px" />
   </div>
 
-  <p class="text-[11.5px] text-muted-foreground text-center max-w-[310px] leading-relaxed mb-5 select-none">
+  <p class="text-xs text-muted-foreground text-center max-w-[310px] leading-relaxed mb-5 select-none">
     {m.ai_copilot_empty_state_description()}
   </p>
 
-  <!-- Quick Action Suggestion Cards -->
   <div class="flex flex-col gap-2 w-full max-w-[360px]">
-    {#each defaultSuggestions as item}
+    {#each defaultSuggestions as item (item.title)}
       <button
         type="button"
         onclick={() => onselectSuggestion(item.desc)}
-        class="w-full text-start p-2.5 bg-card/80 hover:bg-card border border-border/70 hover:border-primary/40 rounded-2xl cursor-pointer transition-all active:scale-[0.99] shadow-2xs hover:shadow-xs flex items-center justify-between group"
+        class="w-full text-start px-3 py-2.5 bg-card hover:bg-muted/40 border border-border hover:border-primary/40 rounded-md cursor-pointer transition-colors flex items-center justify-between gap-2 group"
       >
-        <div class="flex flex-col min-w-0 pe-2">
-          <span class="text-[12px] font-bold text-foreground group-hover:text-primary transition-colors truncate">
+        <div class="flex flex-col min-w-0">
+          <span class="text-xs font-semibold text-foreground group-hover:text-primary transition-colors truncate">
             {item.title}
           </span>
-          <span class="text-[10.5px] text-muted-foreground line-clamp-1">
+          <span class="text-[11px] text-muted-foreground line-clamp-1">
             {item.desc}
           </span>
         </div>
-        <div class="w-6 h-6 rounded-lg bg-muted/50 group-hover:bg-primary/10 flex items-center justify-center text-muted-foreground group-hover:text-primary transition-colors shrink-0">
+        <div class="size-6 rounded-md bg-muted/60 group-hover:bg-primary/10 flex items-center justify-center text-muted-foreground group-hover:text-primary transition-colors shrink-0">
           {#if isRtl}
             <ArrowLeft size={12} />
           {:else}

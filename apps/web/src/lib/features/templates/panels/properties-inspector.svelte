@@ -530,6 +530,65 @@ function applyYemeniCertificateColumnsPreset() {
                 <span class="text-[11px]">{m.template_inspector_outer_border()}</span>
               </div>
 
+              <div class="flex items-center gap-1.5 cursor-pointer">
+                <Checkbox
+                  checked={nodeProps.showSubtotals === true}
+                  onCheckedChange={(checked) => updateProp("showSubtotals", checked === true)}
+                  aria-label={m.template_table_subtotals()}
+                />
+                <span class="text-[11px]">{m.template_table_subtotals()}</span>
+              </div>
+
+              <div class="flex items-center gap-1.5 cursor-pointer">
+                <Checkbox
+                  checked={nodeProps.repeatingHeader === true}
+                  onCheckedChange={(checked) => updateProp("repeatingHeader", checked === true)}
+                  aria-label={m.template_table_repeat_header()}
+                />
+                <span class="text-[11px]">{m.template_table_repeat_header()}</span>
+              </div>
+
+              <div class="col-span-2 grid grid-cols-2 gap-2 pt-1">
+                <div class="space-y-1">
+                  <span class="text-[10px] text-muted-foreground">{m.template_table_group_by()}</span>
+                  <Input
+                    value={nodeProps.groupBy || ""}
+                    onchange={(e) => updateProp("groupBy", (e.target as HTMLInputElement).value || undefined)}
+                    placeholder="category"
+                    class="h-7 text-[11px] font-mono"
+                  />
+                </div>
+                <div class="space-y-1">
+                  <span class="text-[10px] text-muted-foreground">{m.template_table_sort_by()}</span>
+                  <Input
+                    value={nodeProps.sortBy || ""}
+                    onchange={(e) => updateProp("sortBy", (e.target as HTMLInputElement).value || undefined)}
+                    placeholder="score"
+                    class="h-7 text-[11px] font-mono"
+                  />
+                </div>
+                <div class="space-y-1">
+                  <span class="text-[10px] text-muted-foreground">{m.template_table_sort_dir()}</span>
+                  <PropertySelect
+                    value={nodeProps.sortDirection || "asc"}
+                    options={[
+                      { value: "asc", label: m.template_table_sort_asc() },
+                      { value: "desc", label: m.template_table_sort_desc() },
+                    ]}
+                    onchange={(value) => updateProp("sortDirection", value)}
+                  />
+                </div>
+                <div class="space-y-1">
+                  <span class="text-[10px] text-muted-foreground">{m.template_table_filter()}</span>
+                  <Input
+                    value={nodeProps.filter || ""}
+                    onchange={(e) => updateProp("filter", (e.target as HTMLInputElement).value || undefined)}
+                    placeholder="score >= 50"
+                    class="h-7 text-[11px] font-mono"
+                  />
+                </div>
+              </div>
+
               <div class="col-span-2 flex items-center gap-1.5 cursor-pointer pt-1" title={m.template_inspector_dynamic_columns_desc()}>
                 <Checkbox
                   checked={Boolean(nodeProps.columnsSource)}
@@ -676,6 +735,8 @@ function applyYemeniCertificateColumnsPreset() {
                             { value: "none", label: m.template_inspector_none() },
                             { value: "sum", label: m.template_inspector_sum() },
                             { value: "avg", label: m.template_inspector_average() },
+                            { value: "min", label: m.template_inspector_min() },
+                            { value: "max", label: m.template_inspector_max() },
                             { value: "count", label: m.template_inspector_count() },
                             { value: "label", label: m.template_inspector_label() },
                           ]}
@@ -1363,8 +1424,10 @@ function applyYemeniCertificateColumnsPreset() {
   }
 
   :global(.inspector-scroll) {
-    flex-grow: 1;
+    flex: 1 1 0;
+    min-height: 0;
     overflow-y: auto;
+    scrollbar-width: thin;
   }
 
   .inspector-body {

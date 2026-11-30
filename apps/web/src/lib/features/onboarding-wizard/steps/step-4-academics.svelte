@@ -1,11 +1,25 @@
 <script lang="ts">
-import { LoadingIndicator } from "@orbis/ui";
-import { onMount } from "svelte";
+import { LoadingIndicator, toast } from "@orbis/ui";
 import * as m from "$lib/paraglide/messages";
-import { toast } from "@orbis/ui";
-import { api, type SubjectDto, type ClassDto, type OrgUnitDto } from "$lib/api";
+import {
+  api,
+  extractErrorMessage,
+  queryKeys,
+  type DefaultSubjectDto,
+  type SectionDto,
+} from "$lib/api";
+import {
+  createClassesQuery,
+  createSubjectsQuery,
+} from "$lib/features/academics/queries";
+import { createOrgUnitsQuery } from "$lib/features/settings/queries";
+import {
+  createOnboardingDefaultsQuery,
+  useOnboardingQueryClient,
+} from "../onboarding-queries";
 import { l } from "$lib/core/i18n";
 import { Button } from "@orbis/ui/button";
+import { Checkbox } from "@orbis/ui/checkbox";
 import { Input } from "@orbis/ui/input";
 import { Label } from "@orbis/ui/label";
 import { Badge } from "@orbis/ui/badge";
@@ -17,21 +31,39 @@ import {
 } from "@orbis/ui/select";
 import OnboardingSection from "../onboarding-section.svelte";
 import OnboardingPresetBar from "../components/onboarding-preset-bar.svelte";
+import DeleteRecordButton from "../components/delete-record-button.svelte";
 import { refreshOnboardingState } from "../refresh-onboarding-state";
 import { BilingualNameFields } from "@orbis/ui/bilingual-name-fields";
 import { suggestLocalTranslation } from "$lib/shared/translation/local-engine";
+import ClassCreateSheet from "$lib/features/academics/components/class-create-sheet.svelte";
+import { Pencil } from "@orbis/icons";
 
 let { orgId }: { orgId: string } = $props();
 
-let isLoading = $state(true);
+const queryClient = useOnboardingQueryClient();
+const subjectsQuery = createSubjectsQuery(() => orgId);
+const classesQuery = createClassesQuery(() => orgId);
+const unitsQuery = createOrgUnitsQuery(() => orgId);
+const defaultsQuery = createOnboardingDefaultsQuery(() => orgId);
+
+const subjects = $derived(subjectsQuery.data ?? []);
+const classes = $derived(classesQuery.data ?? []);
+const orgUnits = $derived(unitsQuery.data ?? []);
+const educationStages = $derived(defaultsQuery.data?.education_stages ?? []);
+const defaultSubjects = $derived(defaultsQuery.data?.default_subjects ?? []);
+const isLoading = $derived(
+  subjectsQuery.isLoading ||
+    classesQuery.isLoading ||
+    unitsQuery.isLoading ||
+    defaultsQuery.isLoading,
+);
+
 let isSubmittingSubject = $state(false);
 let isSubmittingClass = $state(false);
-let successMessage = $state<string | null>(null);
-
-// Existing Data
-let subjects = $state<SubjectDto[]>([]);
-let classes = $state<ClassDto[]>([]);
-let orgUnits = $state<OrgUnitDto[]>([]);
+let isProvisioningStages = $state(false);
+let isProvisioningSubjects = $state(false);
+let selectedStageCodes = $state<string[]>([]);
+let hasInitializedStages = $state(false);
 
 // Subject Creation Form
 let subjectName = $state("");
@@ -45,123 +77,82 @@ let classNameAr = $state("");
 let classGrade = $state("");
 let classTrack = $state("");
 let classCapacity = $state<number>(30);
-let selectedUnitId = $state<string>("");
+let selectedUnitId = $state("");
 
-const STANDARD_SUBJECTS = [
-  { code: "MATH-01", name: "Mathematics", nameAr: "الرياضيات", credits: "4" },
-  {
-    code: "ARAB-01",
-    name: "Arabic Language",
-    nameAr: "اللغة العربية",
-    credits: "4",
-  },
-  {
-    code: "ENG-01",
-    name: "English Language",
-    nameAr: "اللغة الإنجليزية",
-    credits: "4",
-  },
-  {
-    code: "ISLM-01",
-    name: "Islamic Studies",
-    nameAr: "الدراسات الإسلامية",
-    credits: "3",
-  },
-  { code: "SCI-01", name: "Science", nameAr: "العلوم العامة", credits: "3" },
-  {
-    code: "SOC-01",
-    name: "Social Studies",
-    nameAr: "الدراسات الاجتماعية",
-    credits: "2",
-  },
-  {
-    code: "CS-01",
-    name: "Computer Science",
-    nameAr: "الحاسب الآلي والتقنية",
-    credits: "2",
-  },
-  {
-    code: "ART-01",
-    name: "Art Education",
-    nameAr: "التربية الفنية",
-    credits: "1",
-  },
-  {
-    code: "PE-01",
-    name: "Physical Education",
-    nameAr: "التربية البدنية",
-    credits: "1",
-  },
-];
+// Class Edit Sheet
+let isEditClassOpen = $state(false);
+let editingClass = $state<SectionDto | null>(null);
 
-const STANDARD_CLASSES = [
-  { name: "Grade 1 - A", nameAr: "الصف الأول (أ)", grade: "Grade 1" },
-  { name: "Grade 2 - A", nameAr: "الصف الثاني (أ)", grade: "Grade 2" },
-  { name: "Grade 3 - A", nameAr: "الصف الثالث (أ)", grade: "Grade 3" },
-  { name: "Grade 4 - A", nameAr: "الصف الرابع (أ)", grade: "Grade 4" },
-  { name: "Grade 5 - A", nameAr: "الصف الخامس (أ)", grade: "Grade 5" },
-  { name: "Grade 6 - A", nameAr: "الصف السادس (أ)", grade: "Grade 6" },
-];
+$effect(() => {
+  if (educationStages.length > 0 && !hasInitializedStages) {
+    selectedStageCodes = educationStages.map((s) => s.code);
+    hasInitializedStages = true;
+  }
+});
 
-const remainingStandardSubjects = $derived(
-  STANDARD_SUBJECTS.filter(
+$effect(() => {
+  if (orgUnits.length > 0 && !selectedUnitId) {
+    selectedUnitId = String(orgUnits[0].id);
+  }
+});
+
+const remainingDefaultSubjects = $derived(
+  defaultSubjects.filter(
     (preset) =>
       !subjects.some(
         (subject) => subject.code.toLowerCase() === preset.code.toLowerCase(),
       ),
   ),
 );
-const remainingStandardClasses = $derived(
-  STANDARD_CLASSES.filter(
-    (preset) =>
-      !classes.some(
-        (classItem) =>
-          String(classItem.unit_id) === selectedUnitId &&
-          (classItem.name.trim().toLowerCase() === preset.name.toLowerCase() ||
-            classItem.name_ar?.trim().toLowerCase() ===
-              preset.nameAr.toLowerCase()) &&
-          classItem.level?.trim().toLowerCase() === preset.grade.toLowerCase(),
-      ),
-  ),
-);
 
-function applySubjectPreset(subject: (typeof STANDARD_SUBJECTS)[number]) {
+function applyDefaultSubject(subject: DefaultSubjectDto) {
   subjectName = subject.name;
-  subjectNameAr = subject.nameAr;
+  subjectNameAr = subject.name_ar;
   subjectCode = subject.code;
-  subjectCreditHours = subject.credits;
+  subjectCreditHours = String(subject.credit_hours);
 }
 
-function applyClassPreset(classPreset: (typeof STANDARD_CLASSES)[number]) {
-  className = classPreset.name;
-  classNameAr = classPreset.nameAr;
-  classGrade = classPreset.grade;
-  classCapacity = 30;
+function toggleStageSelection(code: string) {
+  selectedStageCodes = selectedStageCodes.includes(code)
+    ? selectedStageCodes.filter((c) => c !== code)
+    : [...selectedStageCodes, code];
 }
 
-onMount(async () => {
-  await loadData();
-});
+async function invalidateAcademics() {
+  await Promise.all([
+    queryClient.invalidateQueries({ queryKey: queryKeys.academic.all }),
+  ]);
+  await refreshOnboardingState(orgId, m.common_action_failed());
+}
 
-async function loadData() {
+async function handleProvisionDefaultSubjects() {
+  if (isProvisioningSubjects) return;
+  isProvisioningSubjects = true;
   try {
-    isLoading = true;
-    const [subRes, classRes, unitRes] = await Promise.all([
-      api.listSubjects(),
-      api.listSections(),
-      api.listOrgUnits(),
-    ]);
-    subjects = subRes;
-    classes = classRes;
-    orgUnits = unitRes;
-    if (orgUnits.length > 0 && !selectedUnitId) {
-      selectedUnitId = String(orgUnits[0].id);
-    }
-  } catch (err: any) {
-    console.error("Failed to load academic data:", err);
-    toast.error(err?.message || m.common_action_failed());
+    await api.onboardingProvisionDefaults({ provision_subjects: true } as any);
+    await invalidateAcademics();
+    toast.success(m.onboarding_step4_subjects_imported_success());
+  } catch (err) {
+    toast.error(extractErrorMessage(err));
   } finally {
-    isLoading = false;
+    isProvisioningSubjects = false;
+  }
+}
+
+async function handleProvisionSelectedStages() {
+  if (selectedStageCodes.length === 0 || isProvisioningStages) return;
+  isProvisioningStages = true;
+  try {
+    await api.onboardingProvisionDefaults({
+      provision_stages_and_grades: true,
+      stage_codes: selectedStageCodes,
+    } as any);
+    await invalidateAcademics();
+    toast.success(m.onboarding_step4_classes_imported_success());
+  } catch (err) {
+    toast.error(extractErrorMessage(err));
+  } finally {
+    isProvisioningStages = false;
   }
 }
 
@@ -182,159 +173,75 @@ async function handleCreateSubject() {
   }
 
   isSubmittingSubject = true;
-  successMessage = null;
-
   try {
-    const newSubject = await api.createSubject({
+    await api.createSubject({
       code: resolvedCode,
       name: subjectName.trim() || subjectNameAr.trim(),
       name_ar: subjectNameAr.trim() || undefined,
-      credit_hours: subjectCreditHours,
-      is_core: true,
+      credit_hours: String(Math.max(1, Number(subjectCreditHours) || 3)),
     });
-
-    subjects = [...subjects, newSubject];
     subjectName = "";
     subjectNameAr = "";
     subjectCode = "";
-    await refreshOnboardingState(orgId, m.common_action_failed());
-    successMessage = m.onboarding_step4_subject_created_success();
-  } catch (err: any) {
-    console.error("Failed to create subject:", err);
-    toast.error(err?.message || m.common_action_failed());
-  } finally {
-    isSubmittingSubject = false;
-  }
-}
-
-async function handleBatchImportSubjects() {
-  if (remainingStandardSubjects.length === 0) return;
-  isSubmittingSubject = true;
-  successMessage = null;
-
-  try {
-    for (const sub of remainingStandardSubjects) {
-      const created = await api.createSubject({
-        code: sub.code,
-        name: sub.name,
-        name_ar: sub.nameAr,
-        credit_hours: sub.credits,
-        is_core: true,
-      });
-      subjects = [...subjects, created];
-    }
-
-    await refreshOnboardingState(orgId, m.common_action_failed());
-    successMessage = m.onboarding_step4_subjects_imported_success();
-  } catch (err: any) {
-    console.error("Failed to import subjects:", err);
-    toast.error(err?.message || m.common_action_failed());
+    subjectCreditHours = "3";
+    await invalidateAcademics();
+    toast.success(m.onboarding_step4_subject_created_success());
+  } catch (err) {
+    toast.error(extractErrorMessage(err));
   } finally {
     isSubmittingSubject = false;
   }
 }
 
 async function handleCreateClass() {
+  if (!selectedUnitId) {
+    toast.error(m.shared_ui_organizational_unit_required());
+    return;
+  }
   if (!className.trim() && !classNameAr.trim()) {
     toast.error(m.onboarding_step4_class_err_name());
     return;
   }
-  if (!selectedUnitId) {
-    toast.error(m.shared_ui_organizational_unit_required());
-    return;
-  }
-  if (!Number.isInteger(classCapacity) || classCapacity <= 0) {
-    toast.error(m.ui_copy_settings_contain_invalid_values_fae2c24c());
-    return;
-  }
-  const resolvedName = className.trim() || classNameAr.trim();
-  const resolvedLevel = classGrade.trim() || "1";
-  if (
-    classes.some(
-      (classItem) =>
-        String(classItem.unit_id) === selectedUnitId &&
-        (classItem.name.trim().toLowerCase() === resolvedName.toLowerCase() ||
-          (!!classNameAr.trim() &&
-            classItem.name_ar?.trim().toLowerCase() ===
-              classNameAr.trim().toLowerCase())) &&
-        classItem.level?.trim().toLowerCase() === resolvedLevel.toLowerCase(),
-    )
-  ) {
-    toast.error(m.onboarding_step4_class_duplicate());
-    return;
-  }
 
   isSubmittingClass = true;
-  successMessage = null;
-
   try {
-    const newClass = await api.createSection({
+    await api.createSection({
       unit_id: selectedUnitId,
-      name: resolvedName,
+      name: className.trim() || classNameAr.trim(),
       name_ar: classNameAr.trim() || undefined,
-      level: resolvedLevel,
+      level: classGrade.trim() || undefined,
       track: classTrack.trim() || undefined,
-      capacity: classCapacity,
+      capacity: Math.max(1, Number(classCapacity) || 30),
     });
-
-    classes = [...classes, newClass];
     className = "";
     classNameAr = "";
     classGrade = "";
     classTrack = "";
-    await refreshOnboardingState(orgId, m.common_action_failed());
-    successMessage = m.onboarding_step4_class_created_success();
-  } catch (err: any) {
-    console.error("Failed to create class:", err);
-    toast.error(err?.message || m.common_action_failed());
+    classCapacity = 30;
+    await invalidateAcademics();
+    toast.success(m.onboarding_step4_class_created_success());
+  } catch (err) {
+    toast.error(extractErrorMessage(err));
   } finally {
     isSubmittingClass = false;
   }
 }
 
-async function handleBatchImportClasses() {
-  if (!selectedUnitId) {
-    toast.error(m.shared_ui_organizational_unit_required());
-    return;
-  }
-  const pendingClasses = remainingStandardClasses;
-  if (pendingClasses.length === 0) return;
-  isSubmittingClass = true;
-  successMessage = null;
+function openEditClass(cls: SectionDto) {
+  editingClass = cls;
+  isEditClassOpen = true;
+}
 
-  try {
-    for (const cls of pendingClasses) {
-      const created = await api.createSection({
-        unit_id: selectedUnitId,
-        name: cls.name,
-        name_ar: cls.nameAr,
-        level: cls.grade,
-        capacity: 30,
-      });
-      classes = [...classes, created];
-    }
-
-    await refreshOnboardingState(orgId, m.common_action_failed());
-    successMessage = m.onboarding_step4_classes_imported_success();
-  } catch (err: any) {
-    console.error("Failed to import classes:", err);
-    toast.error(err?.message || m.common_action_failed());
-  } finally {
-    isSubmittingClass = false;
-  }
+async function deleteClass(cls: SectionDto) {
+  await api.deleteSection(String(cls.id));
+  await invalidateAcademics();
+  toast.success(m.academics_class_delete_success());
 }
 </script>
 
-<div class="space-y-6">
-  {#if successMessage}
-    <div class="rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-4 text-sm text-emerald-600 dark:text-emerald-400 font-medium flex items-center justify-between">
-      <span>{successMessage}</span>
-      <Button variant="ghost" size="sm" onclick={() => successMessage = null}>✕</Button>
-    </div>
-  {/if}
-
+<div class="space-y-5">
   {#if isLoading}
-    <div class="flex items-center justify-center p-12 text-muted-foreground text-sm gap-2">
+    <div class="flex items-center justify-center gap-2 p-12 text-sm text-muted-foreground">
       <LoadingIndicator size={16} class="size-4 text-primary" />
       <span>{m.common_control_loading()}</span>
     </div>
@@ -347,55 +254,55 @@ async function handleBatchImportClasses() {
       isComplete={subjects.length > 0}
     >
       <div class="space-y-4">
-        <OnboardingPresetBar
-          title={m.onboarding_step4_quick_subjects()}
-          description={m.onboarding_step4_quick_subjects_desc()}
-        >
-          {#each STANDARD_SUBJECTS as subject (subject.code)}
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={isSubmittingSubject}
-              onclick={() => applySubjectPreset(subject)}
-              class="text-xs"
-            >
-              {l(subject.nameAr, subject.name)}
-            </Button>
-          {/each}
-          {#if remainingStandardSubjects.length > 0}
-            <Button
-              variant="ghost"
-              size="sm"
-              disabled={isSubmittingSubject}
-              onclick={handleBatchImportSubjects}
-              class="text-xs"
-            >
-              {m.onboarding_step4_import_subjects_btn()}
-            </Button>
-          {/if}
-        </OnboardingPresetBar>
+        {#if defaultSubjects.length > 0}
+          <OnboardingPresetBar
+            title={m.onboarding_step4_quick_subjects()}
+            description={m.onboarding_step4_quick_subjects_desc()}
+          >
+            {#each defaultSubjects as subject (subject.code)}
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={isSubmittingSubject || isProvisioningSubjects}
+                onclick={() => applyDefaultSubject(subject)}
+                class="text-xs"
+              >
+                {l(subject.name_ar, subject.name)}
+              </Button>
+            {/each}
+            {#if remainingDefaultSubjects.length > 0}
+              <Button
+                variant="lime"
+                size="sm"
+                disabled={isSubmittingSubject || isProvisioningSubjects}
+                onclick={handleProvisionDefaultSubjects}
+                class="text-xs font-semibold"
+              >
+                {m.onboarding_step4_import_subjects_btn()}
+              </Button>
+            {/if}
+          </OnboardingPresetBar>
+        {/if}
 
-        <!-- Subject Form -->
-        <div class="rounded-lg border border-border/40 bg-muted/20 p-4 space-y-4">
+        <div class="space-y-4">
+          <BilingualNameFields
+            arId="onboarding-subject-name-ar"
+            enId="onboarding-subject-name-en"
+            arLabel={m.onboarding_step4_subject_name_ar()}
+            enLabel={m.onboarding_step4_subject_name_en()}
+            bind:arValue={subjectNameAr}
+            bind:enValue={subjectName}
+            arPlaceholder={m.onboarding_step4_subject_name_ar_placeholder()}
+            enPlaceholder={m.onboarding_step4_subject_name_en_placeholder()}
+            kind="label"
+            requestSuggestion={suggestLocalTranslation}
+            replaceUneditedInitialValues
+            disabled={isSubmittingSubject}
+            loadingMessage={m.bilingual_entry_loading()}
+            failureMessage={m.bilingual_entry_failure()}
+          />
+
           <div class="grid gap-3 sm:grid-cols-2">
-            <div class="sm:col-span-2">
-              <BilingualNameFields
-                arId="onboarding-subject-name-ar"
-                enId="onboarding-subject-name-en"
-                arLabel={m.onboarding_step4_subject_name_ar()}
-                enLabel={m.onboarding_step4_subject_name_en()}
-                bind:arValue={subjectNameAr}
-                bind:enValue={subjectName}
-                arPlaceholder={m.onboarding_step4_subject_name_ar_placeholder()}
-                enPlaceholder={m.onboarding_step4_subject_name_en_placeholder()}
-                kind="label"
-                requestSuggestion={suggestLocalTranslation}
-                replaceUneditedInitialValues
-                disabled={isSubmittingSubject}
-                loadingMessage={m.bilingual_entry_loading()}
-                failureMessage={m.bilingual_entry_failure()}
-              />
-            </div>
             <div class="space-y-1.5">
               <Label class="text-xs font-medium">
                 {m.onboarding_step4_subject_code()}
@@ -431,21 +338,20 @@ async function handleBatchImportClasses() {
           </div>
         </div>
 
-        <!-- Subjects Grid -->
         {#if subjects.length > 0}
-          <div class="space-y-2">
-            <span class="text-xs font-semibold text-muted-foreground uppercase">
+          <div class="space-y-2 border-t border-border/50 pt-4">
+            <span class="text-xs font-semibold text-muted-foreground">
               {m.onboarding_step4_configured_subjects()}
             </span>
             <div class="grid gap-2 sm:grid-cols-3">
               {#each subjects as sub (sub.id)}
-                <div class="flex items-center justify-between rounded-lg border border-border/50 bg-card p-2.5 text-xs">
+                <div class="flex items-center justify-between rounded-md border border-border/60 bg-background p-2.5 text-xs">
                   <div class="min-w-0 flex-1">
-                    <div class="font-medium text-foreground truncate">
-                      {sub.name_ar || sub.name}
+                    <div class="truncate font-medium text-foreground">
+                      {l(sub.name_ar, sub.name)}
                     </div>
-                    <div class="text-[10px] font-mono text-muted-foreground">
-                      {sub.code} | {sub.credit_hours || 3}h
+                    <div class="font-mono text-[10px] text-muted-foreground">
+                      {sub.code} · {sub.credit_hours || 3}h
                     </div>
                   </div>
                   <Badge variant="secondary" class="text-[10px]">
@@ -467,45 +373,61 @@ async function handleBatchImportClasses() {
       isComplete={classes.length > 0}
     >
       <div class="space-y-4">
-        <OnboardingPresetBar
-          title={m.onboarding_step4_quick_classes()}
-          description={m.onboarding_step4_quick_classes_desc()}
-        >
-          {#each STANDARD_CLASSES as classPreset (classPreset.name)}
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={isSubmittingClass}
-              onclick={() => applyClassPreset(classPreset)}
-              class="text-xs"
-            >
-              {l(classPreset.nameAr, classPreset.name)}
-            </Button>
-          {/each}
-          {#if remainingStandardClasses.length > 0}
-            <Button
-              variant="ghost"
-              size="sm"
-              disabled={isSubmittingClass}
-              onclick={handleBatchImportClasses}
-              class="text-xs"
-            >
-              {m.onboarding_step4_import_classes_btn()}
-            </Button>
-          {/if}
-        </OnboardingPresetBar>
+        {#if educationStages.length > 0}
+          <div class="space-y-3 border-b border-border/40 pb-4">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="space-y-0.5">
+                <p class="text-xs font-semibold text-foreground">
+                  {m.onboarding_step4_quick_classes()}
+                </p>
+                <p class="text-[11px] text-muted-foreground">
+                  {m.onboarding_step4_quick_classes_desc()}
+                </p>
+              </div>
+              <Button
+                type="button"
+                variant="lime"
+                size="sm"
+                disabled={isProvisioningStages || selectedStageCodes.length === 0}
+                onclick={handleProvisionSelectedStages}
+                class="text-xs font-semibold cursor-pointer"
+              >
+                {isProvisioningStages ? m.common_saving() : m.onboarding_step4_import_classes_btn()}
+              </Button>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              {#each educationStages as stage (stage.code)}
+                {@const isSelected = selectedStageCodes.includes(stage.code)}
+                <label
+                  class="flex cursor-pointer items-center gap-2 rounded-md border px-3 py-1.5 text-xs transition-colors {isSelected
+                    ? 'border-primary/50 bg-primary/5 text-foreground'
+                    : 'border-border/60 bg-background text-muted-foreground hover:border-border'}"
+                >
+                  <Checkbox
+                    checked={isSelected}
+                    disabled={isProvisioningStages}
+                    onCheckedChange={() => toggleStageSelection(stage.code)}
+                  />
+                  <span class="font-medium">{l(stage.name_ar, stage.name)}</span>
+                  <Badge variant="outline" class="px-1 py-0 text-[10px]">
+                    {stage.levels.length}
+                  </Badge>
+                </label>
+              {/each}
+            </div>
+          </div>
+        {/if}
 
-        <!-- Class Form -->
-        <div class="rounded-lg border border-border/40 bg-muted/20 p-4 space-y-4">
-          <div class="grid gap-3 sm:grid-cols-2">
+        <div class="space-y-4">
+          {#if orgUnits.length > 1}
             <div class="space-y-1.5">
               <Label class="text-xs font-medium">{m.common_word_unit()}</Label>
               <Select
                 type="single"
                 bind:value={selectedUnitId}
-                disabled={orgUnits.length <= 1 || isSubmittingClass}
+                disabled={isSubmittingClass}
               >
-                <SelectTrigger class="w-full">
+                <SelectTrigger class="w-full sm:max-w-xs">
                   {orgUnits.find((unit) => String(unit.id) === selectedUnitId)?.name_ar ||
                     orgUnits.find((unit) => String(unit.id) === selectedUnitId)?.name ||
                     m.common_word_unit()}
@@ -513,50 +435,43 @@ async function handleBatchImportClasses() {
                 <SelectContent>
                   {#each orgUnits as unit (unit.id)}
                     <SelectItem value={String(unit.id)}>
-                      {unit.name_ar || unit.name}
+                      {l(unit.name_ar, unit.name)}
                     </SelectItem>
                   {/each}
                 </SelectContent>
               </Select>
             </div>
-          </div>
-          <div class="grid gap-3 sm:grid-cols-2">
-            <div class="sm:col-span-2">
-              <BilingualNameFields
-                arId="onboarding-class-name-ar"
-                enId="onboarding-class-name-en"
-                arLabel={m.onboarding_step4_class_name_ar()}
-                enLabel={m.onboarding_step4_class_name_en()}
-                bind:arValue={classNameAr}
-                bind:enValue={className}
-                arPlaceholder={m.onboarding_step4_class_name_ar_placeholder()}
-                enPlaceholder={m.onboarding_step4_class_name_en_placeholder()}
-                kind="label"
-                requestSuggestion={suggestLocalTranslation}
-                replaceUneditedInitialValues
-                disabled={isSubmittingClass}
-                loadingMessage={m.bilingual_entry_loading()}
-                failureMessage={m.bilingual_entry_failure()}
-              />
-            </div>
+          {/if}
+
+          <BilingualNameFields
+            arId="onboarding-class-name-ar"
+            enId="onboarding-class-name-en"
+            arLabel={m.onboarding_step4_class_name_ar()}
+            enLabel={m.onboarding_step4_class_name_en()}
+            bind:arValue={classNameAr}
+            bind:enValue={className}
+            arPlaceholder={m.onboarding_step4_class_name_ar_placeholder()}
+            enPlaceholder={m.onboarding_step4_class_name_en_placeholder()}
+            kind="label"
+            requestSuggestion={suggestLocalTranslation}
+            replaceUneditedInitialValues
+            disabled={isSubmittingClass}
+            loadingMessage={m.bilingual_entry_loading()}
+            failureMessage={m.bilingual_entry_failure()}
+          />
+
+          <div class="grid gap-3 sm:grid-cols-3">
             <div class="space-y-1.5">
               <Label class="text-xs font-medium">
                 {m.onboarding_step4_class_grade()}
               </Label>
-              <Input
-                bind:value={classGrade}
-                placeholder="Grade 1"
-              />
+              <Input bind:value={classGrade} placeholder="Grade 1" />
             </div>
             <div class="space-y-1.5">
               <Label class="text-xs font-medium">
                 {m.onboarding_step4_class_capacity()}
               </Label>
-              <Input
-                type="number"
-                bind:value={classCapacity}
-                placeholder="30"
-              />
+              <Input type="number" bind:value={classCapacity} placeholder="30" />
             </div>
             <div class="space-y-1.5">
               <Label class="text-xs font-medium">
@@ -579,31 +494,40 @@ async function handleBatchImportClasses() {
           </div>
         </div>
 
-        <!-- Classes Grid -->
         {#if classes.length > 0}
-          <div class="space-y-2">
-            <span class="text-xs font-semibold text-muted-foreground uppercase">
+          <div class="space-y-2 border-t border-border/50 pt-4">
+            <span class="text-xs font-semibold text-muted-foreground">
               {m.onboarding_step4_configured_classes()}
             </span>
             <div class="grid gap-2 sm:grid-cols-3">
               {#each classes as cls (cls.id)}
-                <div class="flex items-center justify-between rounded-lg border border-border/50 bg-card p-2.5 text-xs">
-                  <div>
-                    <div class="font-medium text-foreground">
-                      {cls.name_ar || cls.name}
+                <div class="flex items-center justify-between gap-2 rounded-md border border-border/60 bg-background p-2.5 text-xs">
+                  <div class="min-w-0 flex-1">
+                    <div class="truncate font-medium text-foreground">
+                      {l(cls.name_ar, cls.name)}
                     </div>
                     <div class="text-[10px] text-muted-foreground">
-                      {cls.level} | {cls.capacity || 30}
-                      {#if orgUnits.find((unit) => String(unit.id) === String(cls.unit_id))}
-                        · {orgUnits.find((unit) => String(unit.id) === String(cls.unit_id))?.name_ar ||
-                          orgUnits.find((unit) => String(unit.id) === String(cls.unit_id))?.name}
-                      {/if}
-
+                      {cls.level || "—"} · {cls.capacity || 30}
                     </div>
                   </div>
-                  <Badge variant="outline" class="border-emerald-500/30 text-emerald-600 dark:text-emerald-400 text-[10px]">
-                    {m.onboarding_active_badge()}
-                  </Badge>
+                  <div class="flex shrink-0 items-center gap-1">
+                    <Badge variant="outline" class="border-emerald-500/30 text-[10px] text-emerald-600 dark:text-emerald-400">
+                      {m.onboarding_active_badge()}
+                    </Badge>
+                    <Button
+                      variant="ghost"
+                      size="icon-xs"
+                      aria-label={m.common_action_edit()}
+                      title={m.common_action_edit()}
+                      onclick={() => openEditClass(cls)}
+                    >
+                      <Pencil class="size-3.5 text-muted-foreground" />
+                    </Button>
+                    <DeleteRecordButton
+                      label={l(cls.name_ar, cls.name) || cls.code || ""}
+                      onDelete={() => deleteClass(cls)}
+                    />
+                  </div>
                 </div>
               {/each}
             </div>
@@ -611,6 +535,12 @@ async function handleBatchImportClasses() {
         {/if}
       </div>
     </OnboardingSection>
-
   {/if}
 </div>
+
+<ClassCreateSheet
+  bind:open={isEditClassOpen}
+  {orgId}
+  section={editingClass}
+  onSuccess={invalidateAcademics}
+/>

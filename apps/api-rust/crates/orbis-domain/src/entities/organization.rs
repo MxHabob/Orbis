@@ -14,10 +14,12 @@ pub enum InstitutionType {
 
 impl InstitutionType {
     pub fn from_str_loose(s: &str) -> Self {
-        match s.to_lowercase().as_str() {
-            "university" => Self::University,
-            "institute" | "training_center" => Self::Institute,
-            _ => Self::School,
+        match s.trim().to_lowercase().as_str() {
+            "university" | "college" | "higher_education" => Self::University,
+            "institute" | "training_center" | "vocational_institute" | "language_center" => {
+                Self::Institute
+            }
+            "school" | "k12_school" | "k12" | _ => Self::School,
         }
     }
 

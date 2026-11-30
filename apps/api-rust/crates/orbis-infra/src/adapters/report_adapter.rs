@@ -1241,6 +1241,64 @@ fn round_row_scores(
     }
 }
 
+fn fill_missing_row_grade_labels(
+    rows: &mut [serde_json::Value],
+    academic: &orbis_domain::entities::settings::AcademicSettings,
+) {
+    use rust_decimal::prelude::FromPrimitive;
+    if academic.grade_bands.is_empty() {
+        return;
+    }
+    for row in rows {
+        let Some(map) = row.as_object_mut() else {
+            continue;
+        };
+        let needs_label = ["gradeLetter", "appreciation"].iter().any(|k| {
+            map.get(*k)
+                .and_then(|v| v.as_str())
+                .is_some_and(|s| matches!(s.trim(), "" | "-" | "—"))
+        });
+        if !needs_label {
+            continue;
+        }
+        let pct = map.get("percentage").and_then(|v| v.as_f64()).or_else(|| {
+            let total = map.get("totalScore").and_then(|v| v.as_f64())?;
+            let max = map.get("maxScore").and_then(|v| v.as_f64())?;
+            if max > 0.0 {
+                Some((total / max) * 100.0)
+            } else {
+                None
+            }
+        });
+        let Some(pct) = pct else { continue };
+        let Some(pct_dec) = rust_decimal::Decimal::from_f64(pct) else {
+            continue;
+        };
+        let Some(band) = academic
+            .grade_bands
+            .iter()
+            .filter(|b| pct_dec >= b.minimum_score)
+            .max_by_key(|b| b.minimum_score)
+        else {
+            continue;
+        };
+        let label = if band.label_ar.trim().is_empty() {
+            &band.label
+        } else {
+            &band.label_ar
+        };
+        for key in ["gradeLetter", "appreciation"] {
+            if map
+                .get(key)
+                .and_then(|v| v.as_str())
+                .is_some_and(|s| matches!(s.trim(), "" | "-" | "—"))
+            {
+                map.insert(key.into(), serde_json::json!(label));
+            }
+        }
+    }
+}
+
 fn enrich_summary_fields(
     obj: &mut serde_json::Map<String, serde_json::Value>,
     academic: &orbis_domain::entities::settings::AcademicSettings,
@@ -1937,6 +1995,7 @@ pub async fn enrich_batch_print_contexts_from_db(
                     academic_settings.rounding_mode,
                     academic_settings.decimal_places,
                 );
+                fill_missing_row_grade_labels(arr, &academic_settings);
             }
         }
         enrich_summary_fields(obj, &academic_settings);

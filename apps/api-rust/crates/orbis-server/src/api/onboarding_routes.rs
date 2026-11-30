@@ -2,7 +2,7 @@
 
 use axum::{
     Json, Router,
-    extract::State,
+    extract::{Query, State},
     routing::{get, post},
 };
 use chrono::{DateTime, Utc};
@@ -90,6 +90,8 @@ pub struct ProvisionDefaultsReqDto {
     pub hijri_month_lengths: Option<Vec<u8>>,
     pub provision_time_slots: Option<bool>,
     pub enable_period_autopilot: Option<bool>,
+    pub stage_codes: Option<Vec<String>>,
+    pub level_codes: Option<Vec<String>>,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -259,6 +261,8 @@ pub async fn provision_blueprint_defaults(
         hijri_month_lengths: req.hijri_month_lengths,
         provision_time_slots: req.provision_time_slots,
         enable_period_autopilot: req.enable_period_autopilot,
+        stage_codes: req.stage_codes,
+        level_codes: req.level_codes,
     };
 
     let result = state
@@ -276,9 +280,47 @@ pub async fn provision_blueprint_defaults(
 
 // ── Router ──────────────────────────────────────────────────────
 
+#[derive(Deserialize)]
+struct OnboardingDefaultsQuery {
+    org_id: Option<Uuid>,
+}
+
+async fn get_onboarding_defaults(
+    ctx: AuthContext,
+    State(state): State<AppState>,
+    Query(q): Query<OnboardingDefaultsQuery>,
+) -> Result<Json<ApiResponse<orbis_app::services::CalendarDefaultsDto>>, ApiError> {
+    let org_id = q.org_id.unwrap_or(ctx.tenant_id);
+    let org = state
+        .organization_service
+        .get_organization(org_id)
+        .await?
+        .ok_or_else(|| ApiError::not_found("Organization not found"))?;
+
+    let institution_type = org
+        .metadata
+        .as_ref()
+        .and_then(|m| m.get("institution_type"))
+        .and_then(|v| v.as_str())
+        .unwrap_or(&org.institution_type);
+    let country_code = org
+        .metadata
+        .as_ref()
+        .and_then(|m| m.get("country_code"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("");
+
+    let defaults =
+        state
+            .calendar_service
+            .get_calendar_defaults(org_id, institution_type, country_code);
+    Ok(ApiResponse::ok(defaults))
+}
+
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/v1/onboarding/state", get(get_onboarding_state))
+        .route("/api/v1/onboarding/defaults", get(get_onboarding_defaults))
         .route(
             "/api/v1/onboarding/provision",
             post(provision_blueprint_defaults),

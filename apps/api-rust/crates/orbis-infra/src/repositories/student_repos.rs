@@ -18,7 +18,7 @@ use orbis_domain::queries::filters::{EnrollmentFilter, PaginatedList, StudentFil
 use sea_orm::{
     ActiveModelTrait, ColumnTrait, Condition, DatabaseConnection, EntityTrait, Order,
     PaginatorTrait, QueryFilter, QueryOrder, Set, TransactionTrait,
-    sea_query::{Expr, SimpleExpr},
+    sea_query::{Expr, Func, SimpleExpr},
 };
 use uuid::Uuid;
 
@@ -159,23 +159,78 @@ impl StudentRepository for StudentRepoImpl {
                 .filter(|term| !term.is_empty())
                 .collect();
             if !terms.is_empty() {
+                fn lower_col_like<E: EntityTrait, C: ColumnTrait>(
+                    entity: E,
+                    col: C,
+                    lower_pat: &str,
+                ) -> SimpleExpr {
+                    Expr::expr(Func::lower(Expr::col((entity, col)))).like(lower_pat)
+                }
                 let mut all_terms = Condition::all();
                 for term in terms {
-                    let search_pat = format!("%{term}%");
+                    let lower_pat = format!("%{}%", term.to_lowercase());
                     all_terms = all_terms.add(
                         Condition::any()
-                            .add(student::Column::StudentNumber.like(&search_pat))
-                            .add(person::Column::FirstName.like(&search_pat))
-                            .add(person::Column::MiddleName.like(&search_pat))
-                            .add(person::Column::LastName.like(&search_pat))
-                            .add(person::Column::FirstNameAr.like(&search_pat))
-                            .add(person::Column::MiddleNameAr.like(&search_pat))
-                            .add(person::Column::LastNameAr.like(&search_pat))
-                            .add(person::Column::DisplayName.like(&search_pat))
-                            .add(person::Column::NationalId.like(&search_pat))
-                            .add(person::Column::PassportNumber.like(&search_pat))
-                            .add(person::Column::Email.like(&search_pat))
-                            .add(person::Column::Phone.like(&search_pat)),
+                            .add(lower_col_like(
+                                student::Entity,
+                                student::Column::StudentNumber,
+                                &lower_pat,
+                            ))
+                            .add(lower_col_like(
+                                person::Entity,
+                                person::Column::FirstName,
+                                &lower_pat,
+                            ))
+                            .add(lower_col_like(
+                                person::Entity,
+                                person::Column::MiddleName,
+                                &lower_pat,
+                            ))
+                            .add(lower_col_like(
+                                person::Entity,
+                                person::Column::LastName,
+                                &lower_pat,
+                            ))
+                            .add(lower_col_like(
+                                person::Entity,
+                                person::Column::FirstNameAr,
+                                &lower_pat,
+                            ))
+                            .add(lower_col_like(
+                                person::Entity,
+                                person::Column::MiddleNameAr,
+                                &lower_pat,
+                            ))
+                            .add(lower_col_like(
+                                person::Entity,
+                                person::Column::LastNameAr,
+                                &lower_pat,
+                            ))
+                            .add(lower_col_like(
+                                person::Entity,
+                                person::Column::DisplayName,
+                                &lower_pat,
+                            ))
+                            .add(lower_col_like(
+                                person::Entity,
+                                person::Column::NationalId,
+                                &lower_pat,
+                            ))
+                            .add(lower_col_like(
+                                person::Entity,
+                                person::Column::PassportNumber,
+                                &lower_pat,
+                            ))
+                            .add(lower_col_like(
+                                person::Entity,
+                                person::Column::Email,
+                                &lower_pat,
+                            ))
+                            .add(lower_col_like(
+                                person::Entity,
+                                person::Column::Phone,
+                                &lower_pat,
+                            )),
                     );
                 }
                 query = query.filter(all_terms);

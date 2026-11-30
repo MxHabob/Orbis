@@ -189,6 +189,43 @@ export interface TableNode extends BaseNode {
     staticRows?: TableRow[];
     /** Show header row */
     showHeader?: boolean;
+    /** Show totals row at bottom of table */
+    showTotals?: boolean;
+    /** Show subtotal rows per group when groupBy is active */
+    showSubtotals?: boolean;
+    /** Field path to group rows by */
+    groupBy?: string;
+    /** Field path to sort rows by */
+    sortBy?: string;
+    /** Sort direction ("asc" | "desc") */
+    sortDirection?: "asc" | "desc";
+    /** Row-level boolean filter expression (e.g. "score >= 50") */
+    filter?: string;
+    /** Repeat table header on every page */
+    repeatingHeader?: boolean;
+    /** Structured style object matching Rust docforge-engine TableStyle */
+    style?: {
+      borderColor?: string;
+      borderWidth?: number;
+      headerBgColor?: string;
+      headerTextColor?: string;
+      headerFontSize?: number;
+      headerFontWeight?: string;
+      rowBgColor?: string;
+      altRowBgColor?: string;
+      fontSize?: number;
+      fontFamily?: string;
+      rowHeight?: number;
+      padding?: number;
+      direction?: string;
+    };
+    /** Conditional formatting rules evaluated per row */
+    conditionalFormatting?: Array<{
+      field: string;
+      operator: "eq" | "neq" | "gt" | "gte" | "lt" | "lte" | "contains";
+      value: unknown;
+      style: { backgroundColor?: string; color?: string };
+    }>;
     /** Show row numbers column */
     showRowNumbers?: boolean;
     /** Show outer border */
@@ -227,8 +264,20 @@ export interface TableColumn {
   width?: number | string;
   /** Text alignment */
   align?: "start" | "center" | "end";
+  alignment?: "left" | "center" | "right" | "start" | "end";
   /** Formatter to apply to values */
   formatter?: string;
+  format?: string;
+  defaultValue?: string;
+  totalType?:
+    | "none"
+    | "sum"
+    | "avg"
+    | "average"
+    | "count"
+    | "min"
+    | "max"
+    | "label";
 }
 
 export interface TableRow {

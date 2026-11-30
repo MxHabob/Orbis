@@ -39,6 +39,8 @@ import {
 import ErrorState from "$lib/shared/components/error-state.svelte";
 import EmptyState from "$lib/shared/components/empty-state.svelte";
 import { l, formatDate, getWeekdayOptions } from "$lib/core/i18n";
+import { createAllEmployeesQuery } from "$lib/features/employees/queries";
+import { academicContext } from "$lib/stores";
 import { openPrintDialog } from "$lib/stores/print.svelte";
 
 let { orgId }: { orgId: string } = $props();
@@ -95,17 +97,10 @@ const subjectsQuery = createQuery(() => ({
   staleTime: 10 * 60 * 1000,
 }));
 
-const teachersQuery = createQuery(() => ({
-  queryKey: [
-    "employees",
-    orgId,
-    { employee_type: "teacher", status: "active" },
-  ],
-  queryFn: () =>
-    api.listEmployees({ employee_type: "teacher", status: "active" }),
-  enabled: !!orgId,
-  staleTime: 5 * 60 * 1000,
-}));
+const teachersQuery = createAllEmployeesQuery(
+  () => orgId,
+  () => ({ employee_type: "teacher", status: "active" }),
+);
 
 const roomsQuery = createQuery(() => ({
   queryKey: ["rooms", orgId],
@@ -127,6 +122,27 @@ const subjects = $derived(subjectsQuery.data ?? []);
 const rooms = $derived(roomsQuery.data ?? []);
 const orgUnits = $derived(orgUnitsQuery.data ?? []);
 const teachers = $derived(teachersQuery.data?.items ?? []);
+
+// Auto-select the first available item for the active view mode so the timetable opens immediately
+$effect(() => {
+  if (viewMode === "class" && !selectedClassId && classes.length > 0) {
+    selectedClassId = String(classes[0].id);
+  } else if (
+    viewMode === "teacher" &&
+    !selectedTeacherId &&
+    teachers.length > 0
+  ) {
+    selectedTeacherId = String(teachers[0].id);
+  } else if (viewMode === "room" && !selectedRoomId && rooms.length > 0) {
+    selectedRoomId = String(rooms[0].id);
+  } else if (
+    viewMode === "subject" &&
+    !selectedSubjectId &&
+    subjects.length > 0
+  ) {
+    selectedSubjectId = String(subjects[0].id);
+  }
+});
 
 const effectiveActivePeriodId = $derived(
   activePeriodId ||
@@ -180,9 +196,10 @@ const sectionSubjectsById = $derived(
   new Map(sectionSubjects.map((item) => [String(item.id), item])),
 );
 
-const weekdayOptions = getWeekdayOptions();
-const weekdayOrder = new Map(
-  weekdayOptions.map((weekday, index) => [weekday.value, index]),
+const weekStartsOn = $derived(academicContext.weekStartsOn);
+const weekdayOptions = $derived(getWeekdayOptions(weekStartsOn));
+const weekdayOrder = $derived(
+  new Map(weekdayOptions.map((weekday, index) => [weekday.value, index])),
 );
 const weekdays = $derived(
   [...new Set(timeSlots.map((slot) => Number(slot.day_of_week)))]
@@ -198,6 +215,15 @@ const weekdays = $derived(
         weekdayOptions.find((weekday) => weekday.value === day)?.label ?? "",
     })),
 );
+
+async function handleWeekStartChange(day: number) {
+  try {
+    await academicContext.updateWeekStartsOn(day);
+    toast.success(m.schedule_week_starts_updated());
+  } catch (e: unknown) {
+    toast.error(extractErrorMessage(e));
+  }
+}
 const activeMatrixDay = $derived(
   weekdays.some((day) => day.value === selectedMatrixDay)
     ? selectedMatrixDay
@@ -772,6 +798,8 @@ function handleDirectPrint() {
             {timeSlots}
             {classes}
             selectedDay={activeMatrixDay}
+            {weekStartsOn}
+            onWeekStartChange={handleWeekStartChange}
             lessons={scheduledLessons}
             {getSubjectName}
             {getTeacherName}
@@ -810,18 +838,12 @@ function handleDirectPrint() {
               description={m.academics_schedule_choose_view_item()}
               class="mx-auto my-auto w-full max-w-xl rounded-xl border border-border/60 bg-card shadow-xs h-auto!"
             />
-          {:else if searchedLessons.length === 0}
+          {:else if searchTerm.trim() && searchedLessons.length === 0}
             <EmptyState
-              icon={searchTerm.trim() ? BookOpen : Calendar}
-              title={searchTerm.trim()
-                ? m.academics_schedule_no_search_results()
-                : m.academics_schedule_no_lessons()}
-              description={searchTerm.trim()
-                ? m.academics_schedule_no_search_results_desc()
-                : m.academics_schedule_no_lessons_desc()}
-              actionLabel={searchTerm.trim() ? "" : m.academics_schedule_add_first_lesson()}
-              onaction={searchTerm.trim() ? undefined : () => openNewLessonSheet()}
-              class="mx-auto my-auto w-full max-w-xl rounded-xl border border-border/60 bg-card shadow-xs h-auto!"
+              icon={BookOpen}
+              title={m.academics_schedule_no_search_results()}
+              description={m.academics_schedule_no_search_results_desc()}
+              class="mx-auto my-auto w-full max-w-xl rounded-md border border-border/60 bg-card h-auto!"
             />
           {:else}
             <TimetableGrid
