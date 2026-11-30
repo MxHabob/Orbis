@@ -92,16 +92,37 @@ pub struct FeeTemplateDto {
 
 #[derive(Deserialize, ToSchema)]
 pub struct CreateFeeTemplateRequest {
+    #[serde(
+        default,
+        deserialize_with = "super::serde_helpers::deserialize_trimmed_opt"
+    )]
     pub code: Option<String>,
+    #[serde(deserialize_with = "super::serde_helpers::deserialize_trimmed")]
     pub name: String,
+    #[serde(
+        default,
+        deserialize_with = "super::serde_helpers::deserialize_trimmed_opt"
+    )]
     pub name_ar: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "super::serde_helpers::deserialize_trimmed_opt"
+    )]
     pub category: Option<String>,
     pub default_amount: Decimal,
+    #[serde(
+        default,
+        deserialize_with = "super::serde_helpers::deserialize_trimmed_opt"
+    )]
     pub currency: Option<String>,
     pub revenue_account_id: Option<Uuid>,
     pub receivable_account_id: Option<Uuid>,
     pub applicable_levels: Option<Vec<String>>,
     pub applicable_study_modes: Option<Vec<String>>,
+    #[serde(
+        default,
+        deserialize_with = "super::serde_helpers::deserialize_trimmed_opt"
+    )]
     pub frequency: Option<String>,
     pub is_mandatory: Option<bool>,
 }
@@ -143,9 +164,19 @@ pub struct DiscountTemplateDto {
 
 #[derive(Deserialize, ToSchema)]
 pub struct CreateDiscountTemplateRequest {
+    #[serde(
+        default,
+        deserialize_with = "super::serde_helpers::deserialize_trimmed_opt"
+    )]
     pub code: Option<String>,
+    #[serde(deserialize_with = "super::serde_helpers::deserialize_trimmed")]
     pub name: String,
+    #[serde(
+        default,
+        deserialize_with = "super::serde_helpers::deserialize_trimmed_opt"
+    )]
     pub name_ar: Option<String>,
+    #[serde(deserialize_with = "super::serde_helpers::deserialize_trimmed")]
     pub discount_type: String,
     pub value: Decimal,
     pub eligibility_rules: Option<serde_json::Value>,

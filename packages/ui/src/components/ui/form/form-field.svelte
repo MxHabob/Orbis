@@ -28,7 +28,7 @@ const describedBy = $derived(
 );
 </script>
 
-<div class="flex flex-col gap-3">
+<div class="flex flex-col gap-1.5">
   <div class="flex flex-col gap-1.5">
     <Label for={id} class="text-xs font-semibold text-muted-foreground">
       {label}{#if required}<span class="text-destructive" aria-hidden="true"> *</span>{/if}
@@ -40,7 +40,11 @@ const describedBy = $derived(
     {/if}
   </div>
 
-  <div aria-describedby={describedBy} aria-invalid={error ? "true" : undefined}>
+  <div
+    class="[&_[data-slot=select-trigger]]:w-full"
+    aria-describedby={describedBy}
+    aria-invalid={error ? "true" : undefined}
+  >
     {@render children?.()}
   </div>
 

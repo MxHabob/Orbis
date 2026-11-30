@@ -136,27 +136,101 @@ impl From<StudentDetail> for StudentDto {
 pub struct RegisterStudentRequest {
     pub person_id: Option<Uuid>,
     pub user_id: Option<Uuid>,
+    #[serde(
+        default,
+        deserialize_with = "super::serde_helpers::deserialize_trimmed_opt"
+    )]
     pub student_number: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "super::serde_helpers::deserialize_trimmed_opt"
+    )]
     pub national_id: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "super::serde_helpers::deserialize_trimmed_opt"
+    )]
     pub passport_number: Option<String>,
+    #[serde(deserialize_with = "super::serde_helpers::deserialize_trimmed")]
     pub first_name: String,
+    #[serde(
+        default,
+        deserialize_with = "super::serde_helpers::deserialize_trimmed_opt"
+    )]
     pub middle_name: Option<String>,
+    #[serde(deserialize_with = "super::serde_helpers::deserialize_trimmed")]
     pub last_name: String,
+    #[serde(
+        default,
+        deserialize_with = "super::serde_helpers::deserialize_trimmed_opt"
+    )]
     pub first_name_ar: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "super::serde_helpers::deserialize_trimmed_opt"
+    )]
     pub middle_name_ar: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "super::serde_helpers::deserialize_trimmed_opt"
+    )]
     pub last_name_ar: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "super::serde_helpers::deserialize_trimmed_opt"
+    )]
     pub name_ar: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "super::serde_helpers::deserialize_trimmed_opt"
+    )]
     pub display_name: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "super::serde_helpers::deserialize_trimmed_opt"
+    )]
     pub gender: Option<String>,
     pub date_of_birth: Option<NaiveDate>,
     pub birth_date: Option<NaiveDate>,
+    #[serde(
+        default,
+        deserialize_with = "super::serde_helpers::deserialize_trimmed_opt"
+    )]
     pub place_of_birth: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "super::serde_helpers::deserialize_trimmed_opt"
+    )]
     pub nationality: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "super::serde_helpers::deserialize_trimmed_opt"
+    )]
     pub blood_type: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "super::serde_helpers::deserialize_trimmed_opt"
+    )]
     pub medical_notes: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "super::serde_helpers::deserialize_trimmed_opt"
+    )]
     pub special_needs_notes: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "super::serde_helpers::deserialize_trimmed_opt"
+    )]
     pub phone: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "super::serde_helpers::deserialize_trimmed_opt"
+    )]
     pub email: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "super::serde_helpers::deserialize_trimmed_opt"
+    )]
     pub address: Option<String>,
     pub avatar_url: Option<String>,
     pub initial_period_id: Option<Uuid>,

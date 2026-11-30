@@ -88,14 +88,16 @@ const form = untrack(
         name_ar: initialTemplate?.name_ar || null,
         code: initialTemplate?.code || null,
         category: initialTemplate?.category || "tuition",
-        default_amount: initialTemplate?.default_amount || 0,
+        default_amount: Number(initialTemplate?.default_amount ?? 0),
         revenue_account_id: initialTemplate?.revenue_account_id || null,
         receivable_account_id: initialTemplate?.receivable_account_id || null,
         applicable_levels: initialTemplate?.applicable_levels || null,
         frequency:
           initialTemplate?.frequency === "annual"
             ? "yearly"
-            : initialTemplate?.frequency || "yearly",
+            : initialTemplate?.frequency === "per_term"
+              ? "termly"
+              : initialTemplate?.frequency || "yearly",
         is_mandatory: initialTemplate
           ? initialTemplate.is_mandatory === 1 ||
             initialTemplate.is_mandatory === true
@@ -151,6 +153,10 @@ const categories = $derived([
     label: m.common_ft_category_tuition(),
   },
   {
+    value: "registration",
+    label: m.common_ft_category_registration(),
+  },
+  {
     value: "transport",
     label: m.common_ft_category_transport(),
   },
@@ -165,6 +171,10 @@ const categories = $derived([
   {
     value: "exam",
     label: m.common_ft_category_exam(),
+  },
+  {
+    value: "activity",
+    label: m.common_ft_category_activity(),
   },
   {
     value: "other",
@@ -196,10 +206,6 @@ const frequencies = $derived([
   },
   {
     value: "yearly",
-    label: m.common_ft_frequency_yearly(),
-  },
-  {
-    value: "annual",
     label: m.common_ft_frequency_yearly(),
   },
 ]);

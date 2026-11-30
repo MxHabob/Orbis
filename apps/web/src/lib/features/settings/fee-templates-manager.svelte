@@ -45,10 +45,12 @@ let activeFilter = $state<UniversalFilter>({
 function getCategoryLabel(catStr: string) {
   const c = String(catStr).toLowerCase();
   if (c === "tuition") return m.common_ft_category_tuition();
+  if (c === "registration") return m.common_ft_category_registration();
   if (c === "transport") return m.common_ft_category_transport();
   if (c === "books") return m.common_ft_category_books();
   if (c === "uniform") return m.common_ft_category_uniform();
   if (c === "exam") return m.common_ft_category_exam();
+  if (c === "activity") return m.common_ft_category_activity();
   return m.common_guardians_relationship_other();
 }
 
@@ -233,7 +235,7 @@ function handleCreate() {
 async function handleGridAction(event: GridActionEvent) {
   const row = event.row as any;
   if (event.actionId === "dblclick" || event.actionId === "edit") {
-    selectedTemplate = row;
+    selectedTemplate = templates.find((t) => t.id === row.id) ?? row;
     isSheetOpen = true;
   } else if (event.actionId === "delete") {
     const templateName = row.name_ar || row.name || "";

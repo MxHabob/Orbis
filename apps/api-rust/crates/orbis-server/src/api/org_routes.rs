@@ -29,29 +29,81 @@ use rust_decimal::Decimal;
 #[derive(Deserialize, ToSchema)]
 pub struct CreateOrgRequest {
     #[schema(example = "Orbis High School")]
+    #[serde(deserialize_with = "super::serde_helpers::deserialize_trimmed")]
     pub name: String,
     #[schema(example = "orbis-high")]
+    #[serde(deserialize_with = "super::serde_helpers::deserialize_trimmed")]
     pub slug: String,
     #[schema(example = "Asia/Riyadh")]
+    #[serde(deserialize_with = "super::serde_helpers::deserialize_trimmed")]
     pub timezone: String,
     #[schema(example = "ar-SA")]
+    #[serde(deserialize_with = "super::serde_helpers::deserialize_trimmed")]
     pub locale: String,
 }
 
 #[derive(Deserialize, ToSchema)]
 pub struct UpdateOrgRequest {
+    #[serde(
+        default,
+        deserialize_with = "super::serde_helpers::deserialize_trimmed_opt"
+    )]
     pub name: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "super::serde_helpers::deserialize_trimmed_opt"
+    )]
     pub name_ar: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "super::serde_helpers::deserialize_trimmed_opt"
+    )]
     pub code: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "super::serde_helpers::deserialize_trimmed_opt"
+    )]
     pub timezone: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "super::serde_helpers::deserialize_trimmed_opt"
+    )]
     pub locale: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "super::serde_helpers::deserialize_trimmed_opt"
+    )]
     pub date_format: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "super::serde_helpers::deserialize_trimmed_opt"
+    )]
     pub format_locale: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "super::serde_helpers::deserialize_trimmed_opt"
+    )]
     pub time_format: Option<String>,
     pub is_hijri_enabled: Option<bool>,
+    #[serde(
+        default,
+        deserialize_with = "super::serde_helpers::deserialize_trimmed_opt"
+    )]
     pub base_currency_code: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "super::serde_helpers::deserialize_trimmed_opt"
+    )]
     pub primary_color: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "super::serde_helpers::deserialize_trimmed_opt"
+    )]
     pub logo: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "super::serde_helpers::deserialize_trimmed_opt"
+    )]
     pub favicon: Option<String>,
     pub metadata: Option<serde_json::Value>,
 }
@@ -130,22 +182,44 @@ fn org_to_dto(org: orbis_domain::entities::organization::Organization) -> OrgDto
 #[derive(Deserialize, ToSchema)]
 pub struct CreateOrgUnitRequest {
     #[schema(example = "Main Campus")]
+    #[serde(deserialize_with = "super::serde_helpers::deserialize_trimmed")]
     pub name: String,
     #[schema(example = "الفرع الرئيسي")]
+    #[serde(
+        default,
+        deserialize_with = "super::serde_helpers::deserialize_trimmed_opt"
+    )]
     pub name_ar: Option<String>,
     #[schema(example = "BR-01")]
+    #[serde(
+        default,
+        deserialize_with = "super::serde_helpers::deserialize_trimmed_opt"
+    )]
     pub code: Option<String>,
     #[schema(example = "branch")]
+    #[serde(deserialize_with = "super::serde_helpers::deserialize_trimmed")]
     pub unit_type: String,
     pub parent_id: Option<Uuid>,
     pub head_id: Option<Uuid>,
     pub capacity: Option<i32>,
+    #[serde(
+        default,
+        deserialize_with = "super::serde_helpers::deserialize_trimmed_opt"
+    )]
     pub building: Option<String>,
     pub floor: Option<i32>,
+    #[serde(
+        default,
+        deserialize_with = "super::serde_helpers::deserialize_trimmed_opt"
+    )]
     pub room_number: Option<String>,
     pub settings: Option<serde_json::Value>,
     pub local_policies: Option<serde_json::Value>,
     #[schema(example = "shared")]
+    #[serde(
+        default,
+        deserialize_with = "super::serde_helpers::deserialize_trimmed_opt"
+    )]
     pub data_isolation: Option<String>,
     pub sort_order: Option<i32>,
     pub is_active: Option<bool>,
@@ -153,18 +227,46 @@ pub struct CreateOrgUnitRequest {
 
 #[derive(Deserialize, ToSchema)]
 pub struct UpdateOrgUnitRequest {
+    #[serde(
+        default,
+        deserialize_with = "super::serde_helpers::deserialize_trimmed_opt"
+    )]
     pub name: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "super::serde_helpers::deserialize_trimmed_opt"
+    )]
     pub name_ar: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "super::serde_helpers::deserialize_trimmed_opt"
+    )]
     pub code: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "super::serde_helpers::deserialize_trimmed_opt"
+    )]
     pub unit_type: Option<String>,
     pub parent_id: Option<Uuid>,
     pub head_id: Option<Uuid>,
     pub capacity: Option<i32>,
+    #[serde(
+        default,
+        deserialize_with = "super::serde_helpers::deserialize_trimmed_opt"
+    )]
     pub building: Option<String>,
     pub floor: Option<i32>,
+    #[serde(
+        default,
+        deserialize_with = "super::serde_helpers::deserialize_trimmed_opt"
+    )]
     pub room_number: Option<String>,
     pub settings: Option<serde_json::Value>,
     pub local_policies: Option<serde_json::Value>,
+    #[serde(
+        default,
+        deserialize_with = "super::serde_helpers::deserialize_trimmed_opt"
+    )]
     pub data_isolation: Option<String>,
     pub sort_order: Option<i32>,
     pub is_active: Option<bool>,

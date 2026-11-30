@@ -248,5 +248,6 @@ pub mod override_routes;
 pub mod progression_routes;
 pub mod report_routes;
 pub mod scheduling_routes;
+pub mod serde_helpers;
 pub mod storage_routes;
 pub mod student_routes;
