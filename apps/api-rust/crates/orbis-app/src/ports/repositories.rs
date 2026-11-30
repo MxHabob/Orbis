@@ -135,6 +135,10 @@ pub trait PersonRepository: Send + Sync {
         Ok(vec![])
     }
     async fn save(&self, person: &Person) -> Result<(), DomainError>;
+    async fn delete(&self, id: Uuid) -> Result<(), DomainError> {
+        let _ = id;
+        Ok(())
+    }
 }
 
 #[async_trait]

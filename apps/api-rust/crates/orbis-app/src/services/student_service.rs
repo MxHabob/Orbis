@@ -925,6 +925,7 @@ impl StudentService {
         }
 
         // 3. Resolve or create Person record
+        let mut created_person_id: Option<Uuid> = None;
         let person_id = if let Some(pid) = input.person_id {
             pid
         } else {
@@ -957,6 +958,7 @@ impl StudentService {
                 updated_at: now,
             };
             self.person_repo.save(&person).await?;
+            created_person_id = Some(pid);
             pid
         };
 
@@ -1004,9 +1006,16 @@ impl StudentService {
             updated_at: now,
         };
 
-        self.student_repo
+        if let Err(err) = self
+            .student_repo
             .create_with_license_limit(&student, max_students)
-            .await?;
+            .await
+        {
+            if let Some(pid) = created_person_id {
+                let _ = self.person_repo.delete(pid).await;
+            }
+            return Err(err);
+        }
 
         // 5. Optionally create initial enrollment & evaluate policy / capacity
         let mut created_enrollment: Option<Enrollment> = None;
@@ -1050,7 +1059,7 @@ impl StudentService {
                     now,
                 )
             });
-            let save_result = self
+            let save_result = match self
                 .enrollment_repo
                 .save_with_capacity(
                     &mut enrollment,
@@ -1059,7 +1068,17 @@ impl StudentService {
                     capacity_override,
                     admission_override,
                 )
-                .await?;
+                .await
+            {
+                Ok(res) => res,
+                Err(err) => {
+                    let _ = self.student_repo.delete(student_id).await;
+                    if let Some(pid) = created_person_id {
+                        let _ = self.person_repo.delete(pid).await;
+                    }
+                    return Err(err);
+                }
+            };
             enrollment_status = enrollment.status;
             created_override_req = save_result.override_request;
 

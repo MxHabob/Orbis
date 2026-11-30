@@ -6,17 +6,26 @@ export const feeTemplateInputSchema = z.object({
   code: z.string().trim().nullable().optional(),
   category: z.enum([
     "tuition",
+    "registration",
     "transport",
     "books",
     "uniform",
     "exam",
+    "activity",
     "other",
   ]),
-  default_amount: z.number().finite().positive(),
+  default_amount: z.coerce.number().finite().positive(),
   revenue_account_id: z.string().trim().nullable().optional(),
   receivable_account_id: z.string().trim().nullable().optional(),
   applicable_levels: z.string().nullable().optional(),
-  frequency: z.enum(["once", "monthly", "termly", "yearly"]),
+  frequency: z.enum([
+    "once",
+    "monthly",
+    "termly",
+    "per_term",
+    "yearly",
+    "annual",
+  ]),
   is_mandatory: z.boolean(),
 });
 

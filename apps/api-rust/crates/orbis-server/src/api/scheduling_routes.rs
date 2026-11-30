@@ -30,8 +30,11 @@ pub struct RoomDto {
 
 #[derive(Deserialize, ToSchema)]
 pub struct CreateRoomRequest {
+    #[serde(deserialize_with = "super::serde_helpers::deserialize_trimmed")]
     pub name: String,
+    #[serde(default, deserialize_with = "super::serde_helpers::deserialize_trimmed_opt")]
     pub name_ar: Option<String>,
+    #[serde(deserialize_with = "super::serde_helpers::deserialize_trimmed")]
     pub room_type: String,
     #[serde(default)]
     pub is_exam_hall: Option<bool>,
@@ -42,8 +45,11 @@ pub struct CreateRoomRequest {
 
 #[derive(Deserialize, ToSchema)]
 pub struct UpdateRoomRequest {
+    #[serde(default, deserialize_with = "super::serde_helpers::deserialize_trimmed_opt")]
     pub name: Option<String>,
+    #[serde(default, deserialize_with = "super::serde_helpers::deserialize_trimmed_opt")]
     pub name_ar: Option<String>,
+    #[serde(default, deserialize_with = "super::serde_helpers::deserialize_trimmed_opt")]
     pub room_type: Option<String>,
     pub is_exam_hall: Option<bool>,
     pub capacity: Option<i32>,
@@ -52,13 +58,7 @@ pub struct UpdateRoomRequest {
     pub org_unit_id: Option<Option<Uuid>>,
 }
 
-fn deserialize_nullable_field<'de, D, T>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
-where
-    D: serde::Deserializer<'de>,
-    T: Deserialize<'de>,
-{
-    Option::<T>::deserialize(deserializer).map(Some)
-}
+use super::serde_helpers::deserialize_nullable_field;
 
 #[cfg(test)]
 mod room_update_request_tests {

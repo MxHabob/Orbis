@@ -53,10 +53,15 @@ pub struct SubjectDto {
 #[derive(Deserialize, ToSchema)]
 pub struct CreateSubjectRequest {
     pub unit_id: Option<Uuid>,
+    #[serde(deserialize_with = "super::serde_helpers::deserialize_trimmed")]
     pub code: String,
+    #[serde(deserialize_with = "super::serde_helpers::deserialize_trimmed")]
     pub name: String,
+    #[serde(default, deserialize_with = "super::serde_helpers::deserialize_trimmed_opt")]
     pub name_ar: Option<String>,
+    #[serde(default, deserialize_with = "super::serde_helpers::deserialize_trimmed_opt")]
     pub description: Option<String>,
+    #[serde(default, deserialize_with = "super::serde_helpers::deserialize_trimmed_opt")]
     pub subject_type: Option<String>,
     pub credit_hours: Option<Decimal>,
     pub workload_units: Option<Decimal>,
@@ -66,7 +71,9 @@ pub struct CreateSubjectRequest {
     pub is_elective: Option<bool>,
     pub is_lab_required: Option<bool>,
     pub max_students_per_section: Option<u32>,
+    #[serde(default, deserialize_with = "super::serde_helpers::deserialize_trimmed_opt")]
     pub color: Option<String>,
+    #[serde(default, deserialize_with = "super::serde_helpers::deserialize_trimmed_opt")]
     pub icon: Option<String>,
     pub sort_order: Option<i32>,
 }
@@ -74,10 +81,15 @@ pub struct CreateSubjectRequest {
 #[derive(Deserialize, ToSchema)]
 pub struct UpdateSubjectRequest {
     pub unit_id: Option<Uuid>,
+    #[serde(default, deserialize_with = "super::serde_helpers::deserialize_trimmed_opt")]
     pub code: Option<String>,
+    #[serde(default, deserialize_with = "super::serde_helpers::deserialize_trimmed_opt")]
     pub name: Option<String>,
+    #[serde(default, deserialize_with = "super::serde_helpers::deserialize_trimmed_opt")]
     pub name_ar: Option<String>,
+    #[serde(default, deserialize_with = "super::serde_helpers::deserialize_trimmed_opt")]
     pub description: Option<String>,
+    #[serde(default, deserialize_with = "super::serde_helpers::deserialize_trimmed_opt")]
     pub subject_type: Option<String>,
     pub credit_hours: Option<Decimal>,
     pub workload_units: Option<Decimal>,
@@ -87,7 +99,9 @@ pub struct UpdateSubjectRequest {
     pub is_elective: Option<bool>,
     pub is_lab_required: Option<bool>,
     pub max_students_per_section: Option<u32>,
+    #[serde(default, deserialize_with = "super::serde_helpers::deserialize_trimmed_opt")]
     pub color: Option<String>,
+    #[serde(default, deserialize_with = "super::serde_helpers::deserialize_trimmed_opt")]
     pub icon: Option<String>,
     pub sort_order: Option<i32>,
     pub is_active: Option<bool>,
@@ -140,26 +154,40 @@ pub struct SectionsSummaryQuery {
 #[derive(Deserialize, ToSchema)]
 pub struct CreateSectionRequest {
     pub unit_id: Option<Uuid>,
+    #[serde(default, deserialize_with = "super::serde_helpers::deserialize_trimmed_opt")]
     pub section_type: Option<String>,
+    #[serde(default, deserialize_with = "super::serde_helpers::deserialize_trimmed_opt")]
     pub code: Option<String>,
+    #[serde(deserialize_with = "super::serde_helpers::deserialize_trimmed")]
     pub name: String,
+    #[serde(default, deserialize_with = "super::serde_helpers::deserialize_trimmed_opt")]
     pub name_ar: Option<String>,
+    #[serde(default, deserialize_with = "super::serde_helpers::deserialize_trimmed_opt")]
     pub level: Option<String>,
+    #[serde(default, deserialize_with = "super::serde_helpers::deserialize_trimmed_opt")]
     pub track: Option<String>,
     pub capacity: Option<i32>,
+    #[serde(default, deserialize_with = "super::serde_helpers::deserialize_trimmed_opt")]
     pub color: Option<String>,
 }
 
 #[derive(Deserialize, ToSchema)]
 pub struct UpdateSectionRequest {
     pub unit_id: Option<Uuid>,
+    #[serde(default, deserialize_with = "super::serde_helpers::deserialize_trimmed_opt")]
     pub section_type: Option<String>,
+    #[serde(default, deserialize_with = "super::serde_helpers::deserialize_trimmed_opt")]
     pub code: Option<String>,
+    #[serde(default, deserialize_with = "super::serde_helpers::deserialize_trimmed_opt")]
     pub name: Option<String>,
+    #[serde(default, deserialize_with = "super::serde_helpers::deserialize_trimmed_opt")]
     pub name_ar: Option<String>,
+    #[serde(default, deserialize_with = "super::serde_helpers::deserialize_trimmed_opt")]
     pub level: Option<String>,
+    #[serde(default, deserialize_with = "super::serde_helpers::deserialize_trimmed_opt")]
     pub track: Option<String>,
     pub capacity: Option<i32>,
+    #[serde(default, deserialize_with = "super::serde_helpers::deserialize_trimmed_opt")]
     pub color: Option<String>,
     pub is_active: Option<bool>,
 }
@@ -205,13 +233,7 @@ pub struct AssignSectionSubjectRequest {
     pub status: Option<String>,
 }
 
-fn deserialize_nullable_field<'de, D, T>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
-where
-    D: serde::Deserializer<'de>,
-    T: Deserialize<'de>,
-{
-    Option::<T>::deserialize(deserializer).map(Some)
-}
+use super::serde_helpers::deserialize_nullable_field;
 
 #[derive(Deserialize, ToSchema)]
 pub struct UpdateSectionSubjectRequest {

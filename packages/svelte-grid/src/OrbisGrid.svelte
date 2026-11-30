@@ -874,7 +874,12 @@ function measure() {
       0,
       bodyEl.offsetWidth - bodyEl.clientWidth - bodyEl.clientLeft * 2,
     );
-    if (nextScrollbarW !== scrollbarW) scrollbarW = nextScrollbarW;
+    if (nextScrollbarW !== scrollbarW) {
+      scrollbarW = nextScrollbarW;
+    }
+    if (headEl && headEl.scrollLeft !== bodyEl.scrollLeft) {
+      headEl.scrollLeft = bodyEl.scrollLeft;
+    }
   }
 }
 
@@ -1919,27 +1924,29 @@ export function scrollToColumnProp(prop: string) {
       onRetry={() => requestMoreIfNeeded(true)}
     />
   {:else}
-    <div
-      bind:this={headEl}
-      class="orbis-grid-head-viewport"
-      style:padding-inline-end={scrollbarW > 0 ? `${scrollbarW}px` : undefined}
-      role="presentation"
-    >
-      <div style:width="{totalWidth}px" class="min-w-full">
-        <GridHeader
-          panes={headerPanes}
-          {headerRowCount}
-          {headerSort}
-          {sorts}
-          {rtl}
-          {headerSelection}
-          {isGridControl}
-          {onHeaderClick}
-          onSortColumn={sortColumn}
-          onSelectDisplayedRows={selectDisplayedRows}
-          {onResizeStart}
-          {onResizeDblClick}
-        />
+    <div class="orbis-grid-head-shell">
+      <div
+        bind:this={headEl}
+        class="orbis-grid-head-viewport"
+        style:margin-inline-end={scrollbarW > 0 ? `${scrollbarW}px` : undefined}
+        role="presentation"
+      >
+        <div style:width="{totalWidth}px" class="min-w-full">
+          <GridHeader
+            panes={headerPanes}
+            {headerRowCount}
+            {headerSort}
+            {sorts}
+            {rtl}
+            {headerSelection}
+            {isGridControl}
+            {onHeaderClick}
+            onSortColumn={sortColumn}
+            onSelectDisplayedRows={selectDisplayedRows}
+            {onResizeStart}
+            {onResizeDblClick}
+          />
+        </div>
       </div>
     </div>
 

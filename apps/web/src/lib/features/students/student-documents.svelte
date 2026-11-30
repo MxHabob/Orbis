@@ -32,7 +32,9 @@ import StudentSectionState from "$lib/features/students/components/student-secti
 let { studentId }: { orgId: string; studentId: string } = $props();
 
 const queryClient = useQueryClient();
-let cachedStudentFolder = $state<{ studentId: string; id: string } | null>(null);
+let cachedStudentFolder = $state<{ studentId: string; id: string } | null>(
+  null,
+);
 const documentsQuery = useDocumentsByEntity(
   () => "student",
   () => studentId,

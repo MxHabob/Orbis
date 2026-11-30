@@ -209,7 +209,7 @@
 }
 
 /* ── Static Header Viewport (decoupled from vertical scroll) ──────────────── */
-.orbis-grid-head-viewport {
+.orbis-grid-head-shell {
   flex: 0 0 auto;
   overflow: hidden;
   background: var(--muted);
@@ -219,6 +219,11 @@
   border-start-end-radius: var(--radius-sm);
   position: relative;
   z-index: 3;
+}
+
+.orbis-grid-head-viewport {
+  overflow: hidden;
+  background: var(--muted);
 }
 
 .orbis-grid-head {
@@ -385,7 +390,6 @@
   border-end-end-radius: var(--radius-sm);
   overscroll-behavior: contain;
   overflow-anchor: none;
-  scrollbar-gutter: stable;
   scrollbar-width: thin;
   scrollbar-color: color-mix(in oklab, var(--muted-foreground) 35%, transparent)
     transparent;

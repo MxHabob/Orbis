@@ -1,6 +1,6 @@
 <script lang="ts">
 import * as m from "$lib/paraglide/messages";
-import { api } from "$lib/api";
+import { api, queryKeys } from "$lib/api";
 import type {
   FeeTemplateDto,
   DiscountTemplateDto,
@@ -11,6 +11,8 @@ import { Input } from "@orbis/ui/input";
 import { Label } from "@orbis/ui/label";
 import { Button } from "@orbis/ui/button";
 import { Badge } from "@orbis/ui/badge";
+import { BilingualNameFields } from "@orbis/ui/bilingual-name-fields";
+import { suggestLocalTranslation } from "$lib/shared/translation/local-engine";
 import {
   Select,
   SelectTrigger,
@@ -54,9 +56,7 @@ let feeNameAr = $state("");
 let feeCode = $state("");
 let feeAmount = $state<number>(1000);
 let feeCurrency = $state("");
-let feeFrequency = $state<
-  "one_time" | "monthly" | "quarterly" | "semester" | "annual"
->("annual");
+let feeFrequency = $state<"once" | "monthly" | "per_term" | "annual">("annual");
 let feeCategory = $state<
   "tuition" | "registration" | "books" | "transport" | "uniform" | "other"
 >("tuition");
@@ -101,7 +101,7 @@ const PRESET_FEES = [
     nameAr: "رسوم التسجيل",
     code: "REG-FEE",
     amount: 500,
-    freq: "one_time" as const,
+    freq: "once" as const,
     cat: "registration" as const,
   },
   {
@@ -117,7 +117,7 @@ const PRESET_FEES = [
     nameAr: "رسوم النقل المدرسي",
     code: "BUS-SEM",
     amount: 800,
-    freq: "semester" as const,
+    freq: "per_term" as const,
     cat: "transport" as const,
   },
 ];
@@ -156,6 +156,15 @@ async function invalidateFinanceQueries() {
     }),
     queryClient.invalidateQueries({
       queryKey: ["onboarding", "discount-templates", orgId],
+    }),
+    queryClient.invalidateQueries({
+      queryKey: queryKeys.finance.accounts(orgId),
+    }),
+    queryClient.invalidateQueries({
+      queryKey: queryKeys.finance.feeTemplates(orgId),
+    }),
+    queryClient.invalidateQueries({
+      queryKey: queryKeys.finance.discountTemplates(orgId),
     }),
   ]);
 }
@@ -323,22 +332,23 @@ function applyDiscountPreset(preset: (typeof PRESET_DISCOUNTS)[number]) {
           {/each}
         </OnboardingPresetBar>
 
-        <div class="grid gap-3 md:grid-cols-2 lg:grid-cols-4">
-          <div class="space-y-1.5">
-            <Label class="text-xs">{m.onboarding_step5_fee_name_en()}</Label>
-            <Input
-              bind:value={feeNameEn}
-              placeholder={m.onboarding_step5_fee_name_en_placeholder()}
-              class="h-9 text-sm"
-            />
-          </div>
-          <div class="space-y-1.5">
-            <Label class="text-xs">{m.onboarding_step5_fee_name_ar()}</Label>
-            <Input
-              bind:value={feeNameAr}
-              placeholder={m.onboarding_step5_fee_name_ar_placeholder()}
-              dir="rtl"
-              class="h-9 text-sm"
+        <div class="grid gap-3 md:grid-cols-2">
+          <div class="md:col-span-2">
+            <BilingualNameFields
+              arId="onboarding_fee_name_ar"
+              enId="onboarding_fee_name_en"
+              arLabel={m.onboarding_step5_fee_name_ar()}
+              enLabel={m.onboarding_step5_fee_name_en()}
+              bind:arValue={feeNameAr}
+              bind:enValue={feeNameEn}
+              arPlaceholder={m.onboarding_step5_fee_name_ar_placeholder()}
+              enPlaceholder={m.onboarding_step5_fee_name_en_placeholder()}
+              kind="label"
+              requestSuggestion={suggestLocalTranslation}
+              enRequired
+              disabled={isSubmittingFee}
+              loadingMessage={m.bilingual_entry_loading()}
+              failureMessage={m.bilingual_entry_failure()}
             />
           </div>
           <div class="space-y-1.5">
@@ -354,14 +364,21 @@ function applyDiscountPreset(preset: (typeof PRESET_DISCOUNTS)[number]) {
             <Label class="text-xs">{m.onboarding_step5_fee_frequency()}</Label>
             <Select type="single" bind:value={feeFrequency}>
               <SelectTrigger class="h-9 w-full text-sm">
-                <span>{feeFrequency}</span>
+                <span>
+                  {feeFrequency === "annual"
+                    ? m.common_ft_frequency_yearly()
+                    : feeFrequency === "per_term"
+                      ? m.common_ft_frequency_termly()
+                      : feeFrequency === "monthly"
+                        ? m.common_ft_frequency_monthly()
+                        : m.common_ft_frequency_once()}
+                </span>
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="annual">annual</SelectItem>
-                <SelectItem value="semester">semester</SelectItem>
-                <SelectItem value="quarterly">quarterly</SelectItem>
-                <SelectItem value="monthly">monthly</SelectItem>
-                <SelectItem value="one_time">one_time</SelectItem>
+                <SelectItem value="annual">{m.common_ft_frequency_yearly()}</SelectItem>
+                <SelectItem value="per_term">{m.common_ft_frequency_termly()}</SelectItem>
+                <SelectItem value="monthly">{m.common_ft_frequency_monthly()}</SelectItem>
+                <SelectItem value="once">{m.common_ft_frequency_once()}</SelectItem>
               </SelectContent>
             </Select>
           </div>
@@ -438,22 +455,23 @@ function applyDiscountPreset(preset: (typeof PRESET_DISCOUNTS)[number]) {
           {/each}
         </OnboardingPresetBar>
 
-        <div class="grid gap-3 md:grid-cols-2 lg:grid-cols-4">
-          <div class="space-y-1.5">
-            <Label class="text-xs">{m.onboarding_step5_fee_name_en()}</Label>
-            <Input
-              bind:value={discNameEn}
-              placeholder="Sibling Discount"
-              class="h-9 text-sm"
-            />
-          </div>
-          <div class="space-y-1.5">
-            <Label class="text-xs">{m.onboarding_step5_fee_name_ar()}</Label>
-            <Input
-              bind:value={discNameAr}
-              placeholder={m.onboarding_step5_fee_name_ar_placeholder()}
-              dir="rtl"
-              class="h-9 text-sm"
+        <div class="grid gap-3 md:grid-cols-2">
+          <div class="md:col-span-2">
+            <BilingualNameFields
+              arId="onboarding_disc_name_ar"
+              enId="onboarding_disc_name_en"
+              arLabel={m.onboarding_step5_fee_name_ar()}
+              enLabel={m.onboarding_step5_fee_name_en()}
+              bind:arValue={discNameAr}
+              bind:enValue={discNameEn}
+              arPlaceholder={m.onboarding_step5_fee_name_ar_placeholder()}
+              enPlaceholder="Sibling Discount"
+              kind="label"
+              requestSuggestion={suggestLocalTranslation}
+              enRequired
+              disabled={isSubmittingDiscount}
+              loadingMessage={m.bilingual_entry_loading()}
+              failureMessage={m.bilingual_entry_failure()}
             />
           </div>
           <div class="space-y-1.5">
