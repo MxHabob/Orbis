@@ -207,8 +207,20 @@ impl FolderService {
             deleted_at: None,
         };
 
-        self.folder_repo.save(&student_folder).await?;
-        Ok(student_folder)
+        match self.folder_repo.save(&student_folder).await {
+            Ok(()) => Ok(student_folder),
+            Err(save_error) => {
+                if let Some(existing) = self
+                    .folder_repo
+                    .find_by_entity(org_id, "student", student_id)
+                    .await?
+                {
+                    Ok(existing)
+                } else {
+                    Err(save_error)
+                }
+            }
+        }
     }
 
     /// Retrieve or auto-provision a Curriculum folder for AI ingestion & knowledge retrieval.

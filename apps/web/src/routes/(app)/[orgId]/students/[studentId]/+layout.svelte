@@ -25,7 +25,6 @@ import DetailPageHeader from "$lib/shell/detail-page-header.svelte";
 import MainViewport from "$lib/shell/main-viewport.svelte";
 import SecondaryMenu from "$lib/shell/secondary-menu.svelte";
 
-import { useStudentFolder } from "$lib/features/documents/queries";
 import AvatarUpload from "$lib/shared/components/avatar-upload.svelte";
 import { academicContext, confirmStore } from "$lib/stores";
 import {
@@ -101,10 +100,12 @@ function handleAskOrbis() {
   });
 }
 
-const studentFolderQuery = useStudentFolder(
-  () => student?.id || studentId,
-  () => studentFullName,
-);
+function resolveStudentArchiveFolderId() {
+  const id = student?.id || studentId;
+  return api
+    .getOrCreateStudentFolder(id, studentFullName || undefined)
+    .then((folder) => folder.id);
+}
 
 async function handleStudentAvatarUpload(url: string) {
   try {
@@ -435,21 +436,13 @@ const relatedFooterActions = $derived<FooterAction[]>(
                 avatarUrl={person?.avatar_url || null}
                 entityType="student"
                 entityId={student?.id || studentId}
-                folderId={studentFolderQuery.data?.id}
-                isLoading={!studentFolderQuery.data}
+                resolveFolderId={resolveStudentArchiveFolderId}
                 fallbackText={studentFullName || "S"}
                 size={180}
                 class="rounded-md border border-border"
                 onupload={handleStudentAvatarUpload}
               />
             </div>
-            {#if studentFolderQuery.error}
-              <p class="text-[10px] text-destructive text-center">
-                {m.students_archive_folder_failed({
-                  error: extractErrorMessage(studentFolderQuery.error),
-                })}
-              </p>
-            {/if}
 
             <!-- Student Metadata List -->
             <div

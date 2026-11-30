@@ -26,21 +26,15 @@ export async function ensureStudentRegistrationArtifacts(
   folderError?: string;
 }> {
   const warnings: string[] = [];
-  let studentFolder: FolderDto | undefined;
-  let folderError: string | undefined;
 
-  const [folderResult, accountResult] = await Promise.allSettled([
-    options.studentFolder ??
-      getOrCreateStudentArchiveFolder(studentId, studentName),
-    (async () => {
-      if (options.accountListError) throw new Error(options.accountListError);
-      const accounts = options.accounts ?? (await api.listAccounts());
-      const codeSuffix = studentId.replace(/-/g, "").toUpperCase();
-      const existingCode = accounts.find((account) =>
-        account.code.endsWith(`-STU-${codeSuffix}`),
-      );
-      if (existingCode) return existingCode;
-
+  try {
+    if (options.accountListError) throw new Error(options.accountListError);
+    const accounts = options.accounts ?? (await api.listAccounts());
+    const codeSuffix = studentId.replace(/-/g, "").toUpperCase();
+    const existingCode = accounts.find((account) =>
+      account.code.endsWith(`-STU-${codeSuffix}`),
+    );
+    if (!existingCode) {
       const receivables = accounts.find(
         (account) =>
           account.code === "1103" ||
@@ -51,7 +45,7 @@ export async function ensureStudentRegistrationArtifacts(
         throw new Error(m.student_registration_receivables_missing());
       }
 
-      return api.createSubAccount({
+      await api.createSubAccount({
         parent_id: receivables.id,
         code: `${receivables.code}-STU-${codeSuffix}`,
         name: studentName,
@@ -60,26 +54,12 @@ export async function ensureStudentRegistrationArtifacts(
         entity_id: studentId,
         currency_code: orgContext.baseCurrency || receivables.currency,
       });
-    })(),
-  ] as const);
-
-  if (folderResult.status === "fulfilled") {
-    studentFolder = folderResult.value;
-  } else {
-    folderError =
-      folderResult.reason instanceof Error
-        ? folderResult.reason.message
-        : String(folderResult.reason);
-  }
-  if (accountResult.status === "rejected") {
-    warnings.push(
-      accountResult.reason instanceof Error
-        ? accountResult.reason.message
-        : String(accountResult.reason),
-    );
+    }
+  } catch (error) {
+    warnings.push(error instanceof Error ? error.message : String(error));
   }
 
-  return { warnings, studentFolder, folderError };
+  return { warnings, studentFolder: options.studentFolder };
 }
 
 export async function provisionStudentLoginAccount(input: {

@@ -3,7 +3,7 @@
 A circular avatar image uploader with hover edit states and customizable fallbacks.
 -->
 <script lang="ts">
-import { LoadingIndicator } from "@orbis/ui";
+import { LoadingIndicator, toast } from "@orbis/ui";
 import * as m from "$lib/paraglide/messages";
 import { Avatar, AvatarImage, AvatarFallback } from "@orbis/ui/avatar";
 import { cn } from "@orbis/ui/utils";
@@ -24,6 +24,7 @@ let {
   entityType = "user",
   entityId,
   folderId,
+  resolveFolderId,
   category = "avatar",
   deferred = false,
   onupload,
@@ -38,6 +39,7 @@ let {
   entityType?: string;
   entityId: string;
   folderId?: string;
+  resolveFolderId?: () => Promise<string | undefined>;
   category?: string;
   deferred?: boolean;
   onupload?: (url: string) => void;
@@ -82,7 +84,7 @@ function triggerFileInput() {
   fileInputRef?.click();
 }
 
-function handleFileChange(event: Event) {
+async function handleFileChange(event: Event) {
   const target = event.target as HTMLInputElement;
   const selectedFile = target.files?.[0];
   if (!selectedFile) return;
@@ -102,6 +104,17 @@ function handleFileChange(event: Event) {
     return;
   }
 
+  let resolvedFolderId = folderId;
+  if (!resolvedFolderId && resolveFolderId) {
+    try {
+      resolvedFolderId = await resolveFolderId();
+    } catch (error) {
+      console.error("Failed to resolve archive folder for upload:", error);
+      toast.error(error instanceof Error ? error.message : String(error));
+      return;
+    }
+  }
+
   // Direct Background upload for standalone profile views
   uploadMutation.mutate(
     {
@@ -109,7 +122,7 @@ function handleFileChange(event: Event) {
       name: selectedFile.name,
       entity_type: entityType,
       entity_id: entityId,
-      folder_id: folderId,
+      folder_id: resolvedFolderId,
       category: category,
       visibility: "public",
     },

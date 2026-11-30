@@ -160,6 +160,7 @@ pub struct RegisterStudentRequest {
     pub address: Option<String>,
     pub avatar_url: Option<String>,
     pub initial_period_id: Option<Uuid>,
+    #[serde(alias = "initial_class_id")]
     pub initial_section_id: Option<Uuid>,
     pub study_mode: Option<String>,
     #[serde(default)]
