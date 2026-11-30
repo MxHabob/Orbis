@@ -4343,7 +4343,9 @@ mod assessment_service_tests {
     }
 
     fn grading_period(org_id: Uuid, year_id: Uuid, parent_id: Option<Uuid>) -> AcademicPeriod {
-        use orbis_domain::entities::academic_period::{AcademicPeriodState, PeriodType};
+        use orbis_domain::entities::academic_period::{
+            AcademicPeriodState, PeriodKind, PeriodType,
+        };
         let now = Utc::now();
         AcademicPeriod {
             id: Uuid::new_v4(),
