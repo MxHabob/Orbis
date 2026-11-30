@@ -269,6 +269,25 @@ jobs:
           gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" \
             -F make_latest=false
 
+      - name: Upload Solver component to Cloudflare R2
+        if: vars.TAURI_UPDATER_ENDPOINT != '' && vars.CLOUDFLARE_R2_ACCOUNT_ID != '' && vars.CLOUDFLARE_R2_BUCKET != ''
+        env:
+          TAURI_UPDATER_ENDPOINT: ${{ vars.TAURI_UPDATER_ENDPOINT }}
+          CLOUDFLARE_R2_ACCOUNT_ID: ${{ vars.CLOUDFLARE_R2_ACCOUNT_ID }}
+          CLOUDFLARE_R2_BUCKET: ${{ vars.CLOUDFLARE_R2_BUCKET }}
+          CLOUDFLARE_R2_ACCESS_KEY_ID: ${{ secrets.CLOUDFLARE_R2_ACCESS_KEY_ID }}
+          CLOUDFLARE_R2_SECRET_ACCESS_KEY: ${{ secrets.CLOUDFLARE_R2_SECRET_ACCESS_KEY }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.CLOUDFLARE_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.CLOUDFLARE_R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          AWS_EC2_METADATA_DISABLED: "true"
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          mkdir -p solver-r2
+          cp solver-output/orbis-solver-${{ needs.validate.outputs.version }}-* solver-r2/
+          cp solver-output/orbis-solver.json solver-r2/
+          node apps/desktop/scripts/upload-tauri-updater-r2.mjs --component solver:solver-r2
+
       - name: Publish stable component catalog
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -288,25 +307,6 @@ jobs:
             git commit -m "chore(solver): publish stable component manifest"
             git push origin components/stable
           fi
-
-      - name: Upload Solver component to Cloudflare R2
-        if: vars.TAURI_UPDATER_ENDPOINT != '' && vars.CLOUDFLARE_R2_ACCOUNT_ID != '' && vars.CLOUDFLARE_R2_BUCKET != ''
-        env:
-          TAURI_UPDATER_ENDPOINT: ${{ vars.TAURI_UPDATER_ENDPOINT }}
-          CLOUDFLARE_R2_ACCOUNT_ID: ${{ vars.CLOUDFLARE_R2_ACCOUNT_ID }}
-          CLOUDFLARE_R2_BUCKET: ${{ vars.CLOUDFLARE_R2_BUCKET }}
-          CLOUDFLARE_R2_ACCESS_KEY_ID: ${{ secrets.CLOUDFLARE_R2_ACCESS_KEY_ID }}
-          CLOUDFLARE_R2_SECRET_ACCESS_KEY: ${{ secrets.CLOUDFLARE_R2_SECRET_ACCESS_KEY }}
-          AWS_ACCESS_KEY_ID: ${{ secrets.CLOUDFLARE_R2_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.CLOUDFLARE_R2_SECRET_ACCESS_KEY }}
-          AWS_DEFAULT_REGION: auto
-          AWS_EC2_METADATA_DISABLED: "true"
-          RELEASE_TAG: ${{ github.ref_name }}
-        run: |
-          mkdir -p solver-r2
-          cp solver-output/orbis-solver-${{ needs.validate.outputs.version }}-* solver-r2/
-          cp solver-output/orbis-solver.json solver-r2/
-          node apps/desktop/scripts/upload-tauri-updater-r2.mjs --component solver:solver-r2
 
       - name: Summarize component release
         env:
