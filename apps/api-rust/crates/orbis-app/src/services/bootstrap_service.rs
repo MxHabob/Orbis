@@ -1852,7 +1852,7 @@ mod tests {
     }
 
     #[test]
-    fn bootstrap_blueprints_create_valid_customizable_calculation_plans() {
+    fn bootstrap_blueprints_create_valid_academic_policies() {
         for institution_type in [
             InstitutionType::School,
             InstitutionType::University,
@@ -1862,18 +1862,9 @@ mod tests {
             InstitutionBlueprintConfig::from_institution_type(&institution_type)
                 .apply_to_settings(&mut settings);
 
-            let plan = settings.academic.calculation_plan.as_ref().unwrap();
-            AcademicCalculationEngine::validate_plan(plan).unwrap();
-            assert_eq!(plan.outputs[0].name, "course_result");
+            assert!(settings.academic.calculation_plan.is_none());
             assert!(settings.academic.outcome_policy.is_some());
-
-            let inputs = plan
-                .inputs
-                .iter()
-                .map(|input| (input.name.clone(), Decimal::from(80)))
-                .collect::<HashMap<_, _>>();
-            let result = AcademicCalculationEngine::calculate_plan(plan, &inputs).unwrap();
-            assert_eq!(result.outputs[0].value, Decimal::from(80));
+            assert!(!settings.academic.grade_bands.is_empty());
         }
     }
 }
