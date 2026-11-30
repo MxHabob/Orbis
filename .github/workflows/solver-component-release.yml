@@ -311,12 +311,13 @@ jobs:
       - name: Summarize component release
         env:
           VERSION: ${{ needs.validate.outputs.version }}
+          EP: ${{ vars.TAURI_UPDATER_ENDPOINT }}
         run: |
           {
             echo "## Solver component published"
             echo "Version: $VERSION"
-            if [[ -n "${{ vars.TAURI_UPDATER_ENDPOINT }}" ]]; then
-              R2_MANIFEST="$(node -e 'const u = new URL(process.env.EP); const base = u.pathname.replace(/\/latest\.json$/, "").replace(/\/$/, ""); console.log(`${u.origin}${base}/solver/orbis-solver.json`);' )"
+            if [[ -n "$EP" ]]; then
+              R2_MANIFEST="$(node -e 'const u = new URL(process.env.EP); const base = u.pathname.replace(/\/latest\.json$/, "").replace(/\/$/, ""); console.log(`${u.origin}${base}/solver/orbis-solver.json`);')"
               echo "R2 Manifest: $R2_MANIFEST"
             fi
             echo "GitHub Manifest: https://raw.githubusercontent.com/$GITHUB_REPOSITORY/components/stable/components/orbis-solver.json"
