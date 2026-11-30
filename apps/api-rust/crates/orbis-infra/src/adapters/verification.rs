@@ -300,16 +300,6 @@ pub async fn verify_integration_connection(
         && (provider_name.eq_ignore_ascii_case("solver_service")
             || provider_name.eq_ignore_ascii_case("solver-service"))
     {
-        let endpoint = settings
-            .get("endpoint_url")
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .filter(|endpoint| !endpoint.is_empty())
-            .ok_or_else(|| {
-                DomainError::Validation(
-                    "Solver service endpoint is required to verify the connection".into(),
-                )
-            })?;
         let mode = settings
             .get("mode")
             .and_then(Value::as_str)
@@ -320,9 +310,28 @@ pub async fn verify_integration_connection(
                 mode
             )));
         }
-        RemoteTimefoldSolver::new(endpoint.to_string())
-            .check_health()
-            .await
+        let endpoint = settings
+            .get("endpoint_url")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|endpoint| !endpoint.is_empty());
+
+        match (mode, endpoint) {
+            ("embedded", None) => {
+                // Embedded Desktop Sidecar runs auto on-demand; if a local sidecar
+                // is already running we can verify it, otherwise configuration is valid.
+                Ok(())
+            }
+            ("embedded", Some(url)) | ("remote", Some(url)) => {
+                RemoteTimefoldSolver::new(url.to_string())
+                    .check_health()
+                    .await
+            }
+            ("remote", None) => Err(DomainError::Validation(
+                "Solver service endpoint is required to verify the connection".into(),
+            )),
+            _ => unreachable!(),
+        }
     } else if category.eq_ignore_ascii_case("payment-gateway")
         && provider_name.eq_ignore_ascii_case("moyasar")
     {

@@ -849,7 +849,7 @@ export const studentImportProfile: BulkImportProfile<
           initial_period_id:
             effectiveContext.currentPeriodId ||
             (typeof classPeriodId === "string" ? classPeriodId : undefined),
-          initial_class_id: matchedClass?.id || undefined,
+          initial_section_id: matchedClass?.id || undefined,
           study_mode: row.study_mode?.trim() || "regular",
         },
         guardian_name: row.guardian_name?.trim() || undefined,

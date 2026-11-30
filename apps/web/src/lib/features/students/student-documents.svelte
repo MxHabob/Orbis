@@ -22,7 +22,6 @@ import {
   getDocumentSource,
   resolveDocumentUrl,
   useDocumentsByEntity,
-  useStudentFolder,
   useTrashDocument,
 } from "$lib/features/documents/queries";
 import ArchiveDocumentCard from "$lib/features/documents/archive-document-card.svelte";
@@ -33,7 +32,7 @@ import StudentSectionState from "$lib/features/students/components/student-secti
 let { studentId }: { orgId: string; studentId: string } = $props();
 
 const queryClient = useQueryClient();
-const studentFolderQuery = useStudentFolder(() => studentId);
+let cachedStudentFolder = $state<{ studentId: string; id: string } | null>(null);
 const documentsQuery = useDocumentsByEntity(
   () => "student",
   () => studentId,
@@ -80,7 +79,12 @@ function openFilePicker() {
 }
 
 async function ensureStudentFolder() {
-  return studentFolderQuery.data ?? api.getOrCreateStudentFolder(studentId);
+  if (cachedStudentFolder?.studentId === studentId) {
+    return { id: cachedStudentFolder.id };
+  }
+  const folder = await api.getOrCreateStudentFolder(studentId);
+  cachedStudentFolder = { studentId, id: folder.id };
+  return folder;
 }
 
 async function handleFilesPicked(event: Event) {
