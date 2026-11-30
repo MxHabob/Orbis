@@ -40,6 +40,7 @@ let {
   extraToolbarActions,
   hasDirectoryFilters = false,
   onClearDirectoryFilters,
+  loading = false,
   orgId,
 }: {
   students: StudentDetailDto[];
@@ -55,6 +56,7 @@ let {
   extraToolbarActions?: Snippet;
   hasDirectoryFilters?: boolean;
   onClearDirectoryFilters?: () => void;
+  loading?: boolean;
   orgId: string;
 } = $props();
 
@@ -420,6 +422,7 @@ function handleGridAction(event: GridActionEvent) {
   <div class="flex-1 min-h-0">
     <OrbisGrid
       {columns}
+      {loading}
       source={gridSource}
       selectedRowIds={enableSelection ? selectedIds : undefined}
       height="100%"

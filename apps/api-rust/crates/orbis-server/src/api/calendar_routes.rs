@@ -53,6 +53,8 @@ pub struct AcademicPeriodDto {
     pub is_enrollment_open: bool,
     pub is_grade_entry_open: bool,
     pub can_enter_grades: bool,
+    pub assessment_role: Option<String>,
+    pub assessment_scheme_id: Option<Uuid>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
@@ -146,6 +148,8 @@ fn year_to_dto(
 
 fn period_to_dto(p: orbis_domain::entities::academic_period::AcademicPeriod) -> AcademicPeriodDto {
     let can_enter_grades = p.can_enter_grades();
+    let assessment_role = p.assessment_role().map(str::to_string);
+    let assessment_scheme_id = p.assessment_scheme_id();
     AcademicPeriodDto {
         id: p.id,
         year_id: p.year_id,
@@ -166,6 +170,8 @@ fn period_to_dto(p: orbis_domain::entities::academic_period::AcademicPeriod) -> 
         is_enrollment_open: p.is_enrollment_open,
         is_grade_entry_open: p.is_grade_entry_open,
         can_enter_grades,
+        assessment_role,
+        assessment_scheme_id,
         created_at: p.created_at,
         updated_at: p.updated_at,
     }
@@ -577,28 +583,6 @@ async fn transition_period_state(
     Ok(ApiResponse::ok(period_to_dto(p)))
 }
 
-#[utoipa::path(get, path = "/api/v1/period-templates",
-    responses((status = 200, body = Vec<PeriodTypeDto>)),
-    security(("bearer" = [])), tag = "Calendar")]
-async fn list_period_types(
-    ctx: AuthContext,
-    State(state): State<AppState>,
-) -> Result<Json<ApiResponse<Vec<PeriodTypeDto>>>, ApiError> {
-    let templates = state.period_type_repo.find_by_org(ctx.tenant_id).await?;
-    let dtos = templates
-        .into_iter()
-        .map(|t| PeriodTypeDto {
-            id: t.id,
-            org_id: t.org_id,
-            code: t.code,
-            name: t.name,
-            name_ar: t.name_ar,
-            sort_order: t.sort_order,
-        })
-        .collect();
-    Ok(ApiResponse::ok(dtos))
-}
-
 // ── Official Calendar Template Handlers ─────────────────────────
 
 #[derive(Serialize, ToSchema)]
@@ -722,7 +706,6 @@ pub fn routes() -> Router<AppState> {
             "/api/v1/academic-periods/:id/transition",
             post(transition_period_state),
         )
-        .route("/api/v1/period-templates", get(list_period_types))
         .route(
             "/api/v1/official-calendar-templates",
             get(list_official_templates),

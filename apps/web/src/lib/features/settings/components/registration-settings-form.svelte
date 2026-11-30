@@ -1,3 +1,4 @@
+<!-- Margins standardized per UI fix (2026-11-30) -->
 <!--
   @component RegistrationSettingsForm
   Next-Generation 2026 ERP Admission & Registration Policy Center.
@@ -10,6 +11,7 @@
 -->
 <script lang="ts">
 import * as m from "$lib/paraglide/messages";
+import { getLocale } from "$lib/paraglide/runtime";
 import { onMount, untrack } from "svelte";
 import { Button } from "@orbis/ui/button";
 import { Input } from "@orbis/ui/input";
@@ -709,18 +711,20 @@ const docGridColumns = $derived<OrbisColumnDef[]>([
     header: "#",
     name: "#",
     width: 48,
-    size: 48,
+    minWidth: 48,
+    flex: 0,
+    pin: "left",
     readonly: true,
     align: "center",
   },
   {
-    pin: "colPinStart",
     id: "doc_name",
     prop: "doc_name",
     header: m.ui_copy_document_title_12e6b59a(),
     name: m.ui_copy_document_title_12e6b59a(),
     width: 220,
-    size: 220,
+    minWidth: 180,
+    flex: 1,
     readonly: true,
     cellClass: "font-semibold",
   },
@@ -729,8 +733,9 @@ const docGridColumns = $derived<OrbisColumnDef[]>([
     prop: "code",
     header: m.settings_units_column_code(),
     name: m.settings_units_column_code(),
-    width: 110,
-    size: 110,
+    width: 120,
+    minWidth: 100,
+    flex: 0,
     readonly: true,
     cellClass: "font-mono text-xs text-muted-foreground",
   },
@@ -740,7 +745,8 @@ const docGridColumns = $derived<OrbisColumnDef[]>([
     header: m.ui_copy_class_grade_fe0bb7cd(),
     name: m.ui_copy_class_grade_fe0bb7cd(),
     width: 150,
-    size: 150,
+    minWidth: 120,
+    flex: 0,
     readonly: true,
   },
   {
@@ -749,7 +755,8 @@ const docGridColumns = $derived<OrbisColumnDef[]>([
     header: m.ui_copy_condition_401a3f12(),
     name: m.ui_copy_condition_401a3f12(),
     width: 130,
-    size: 130,
+    minWidth: 110,
+    flex: 0,
     readonly: true,
   },
   {
@@ -757,8 +764,9 @@ const docGridColumns = $derived<OrbisColumnDef[]>([
     prop: "is_required_display",
     header: m.ui_copy_mandatory_d1edb458(),
     name: m.ui_copy_mandatory_d1edb458(),
-    width: 110,
-    size: 110,
+    width: 115,
+    minWidth: 100,
+    flex: 0,
     type: "badge",
     align: "center",
     readonly: true,
@@ -768,8 +776,9 @@ const docGridColumns = $derived<OrbisColumnDef[]>([
     prop: "blocks_display",
     header: m.ui_copy_blocks_d807c44d(),
     name: m.ui_copy_blocks_d807c44d(),
-    width: 110,
-    size: 110,
+    width: 115,
+    minWidth: 100,
+    flex: 0,
     type: "badge",
     align: "center",
     readonly: true,
@@ -779,8 +788,9 @@ const docGridColumns = $derived<OrbisColumnDef[]>([
     prop: "actions",
     header: m.ui_copy_actions_c48127a5(),
     name: m.ui_copy_actions_c48127a5(),
-    width: 140,
-    size: 140,
+    width: 120,
+    minWidth: 110,
+    flex: 0,
     type: "action",
     align: "center",
     readonly: true,
@@ -811,9 +821,21 @@ function handleDocGridAction(event: GridActionEvent) {
 
 // ── OrbisGrid Source & Columns for Form Fields Matrix ──
 const fieldActions: ActionItem[] = [
-  { id: "toggle-active", label: m.ui_copy_toggle_active_af75a006() },
-  { id: "toggle-required", label: m.ui_copy_toggle_required_a6afbcac() },
-  { id: "toggle-duplicate", label: m.ui_copy_toggle_unique_aa5c4014() },
+  {
+    id: "toggle-active",
+    label: m.ui_copy_toggle_active_af75a006(),
+    icon: "CheckCircle",
+  },
+  {
+    id: "toggle-required",
+    label: m.ui_copy_toggle_required_a6afbcac(),
+    icon: "ShieldCheck",
+  },
+  {
+    id: "toggle-duplicate",
+    label: m.ui_copy_toggle_unique_aa5c4014(),
+    icon: "LockClosed",
+  },
 ];
 
 const fieldGridSource = $derived(
@@ -844,7 +866,9 @@ const fieldGridColumns = $derived<OrbisColumnDef[]>([
     header: "#",
     name: "#",
     width: 48,
-    size: 48,
+    minWidth: 48,
+    flex: 0,
+    pin: "left",
     readonly: true,
     align: "center",
   },
@@ -854,7 +878,8 @@ const fieldGridColumns = $derived<OrbisColumnDef[]>([
     header: m.ui_copy_field_name_b04bb75b(),
     name: m.ui_copy_field_name_b04bb75b(),
     width: 220,
-    size: 220,
+    minWidth: 180,
+    flex: 1,
     readonly: true,
     cellClass: "font-semibold",
   },
@@ -863,8 +888,9 @@ const fieldGridColumns = $derived<OrbisColumnDef[]>([
     prop: "key",
     header: m.ui_copy_key_813ba219(),
     name: m.ui_copy_key_813ba219(),
-    width: 160,
-    size: 160,
+    width: 170,
+    minWidth: 140,
+    flex: 0,
     readonly: true,
     cellClass: "font-mono text-xs text-muted-foreground",
   },
@@ -874,7 +900,8 @@ const fieldGridColumns = $derived<OrbisColumnDef[]>([
     header: m.common_status(),
     name: m.common_status(),
     width: 130,
-    size: 130,
+    minWidth: 110,
+    flex: 0,
     type: "badge",
     align: "center",
     readonly: true,
@@ -885,7 +912,8 @@ const fieldGridColumns = $derived<OrbisColumnDef[]>([
     header: m.ui_onboarding_progress_required_2(),
     name: m.ui_onboarding_progress_required_2(),
     width: 130,
-    size: 130,
+    minWidth: 110,
+    flex: 0,
     type: "badge",
     align: "center",
     readonly: true,
@@ -896,7 +924,8 @@ const fieldGridColumns = $derived<OrbisColumnDef[]>([
     header: m.ui_copy_unique_c4f61bab(),
     name: m.ui_copy_unique_c4f61bab(),
     width: 140,
-    size: 140,
+    minWidth: 120,
+    flex: 0,
     type: "badge",
     align: "center",
     readonly: true,
@@ -906,8 +935,9 @@ const fieldGridColumns = $derived<OrbisColumnDef[]>([
     prop: "actions",
     header: m.ui_copy_settings_actions_fc61aaf9(),
     name: m.ui_copy_settings_actions_fc61aaf9(),
-    width: 150,
-    size: 150,
+    width: 120,
+    minWidth: 110,
+    flex: 0,
     type: "action",
     align: "center",
     readonly: true,
@@ -1267,7 +1297,7 @@ async function handleFormSave() {
           columns={docGridColumns}
           source={docGridSource}
           height="min(55vh, 480px)"
-          rtl={true}
+          clientQuery readonly rtl={getLocale() === "ar"}
           onaction={handleDocGridAction}
           emptyTitle={m.ui_copy_no_document_requirements_configured_07292a9d()}
         />
@@ -1281,7 +1311,7 @@ async function handleFormSave() {
           columns={fieldGridColumns}
           source={fieldGridSource}
           height="min(60vh, 520px)"
-          rtl={true}
+          clientQuery readonly rtl={getLocale() === "ar"}
           onaction={handleFieldGridAction}
           emptyTitle={m.ui_copy_no_form_fields_79d7bef7()}
         />

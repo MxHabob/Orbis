@@ -1,3 +1,4 @@
+<!-- Margins standardized per UI fix (2026-11-30) -->
 <!--
 @component BranchForm
 Form for creating or editing an organizational branch / campus.

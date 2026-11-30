@@ -11,7 +11,7 @@ const settingsQuery = createOrgSettingsQuery(() => orgId);
 </script>
 
 <div class="h-full w-full flex flex-col overflow-hidden bg-background">
-  <main class="min-h-0 flex-1 overflow-y-auto p-6 scrollbar-hide">
+  <main class="min-h-0 flex-1 overflow-y-auto p-4 pb-20 sm:p-6 sm:pb-24 scrollbar-hide">
     <div class="mx-auto w-full max-w-7xl">
       {#if settingsQuery.isLoading}
         <SettingsFormSkeleton />

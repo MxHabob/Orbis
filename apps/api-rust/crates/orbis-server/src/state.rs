@@ -98,7 +98,6 @@ pub struct AppState {
     pub student_service: Arc<orbis_app::services::StudentService>,
     pub progression_service: Arc<orbis_app::services::ProgressionService>,
     pub academic_service: Arc<orbis_app::services::AcademicService>,
-    pub academic_framework_service: Arc<orbis_app::services::AcademicFrameworkService>,
     pub finance_service: Arc<orbis_app::services::FinanceService>,
     pub assessment_service: Arc<orbis_app::services::AssessmentService>,
     pub auth_service: Arc<orbis_app::services::AuthService>,
@@ -244,13 +243,6 @@ impl AppState {
             ),
         );
         let permission_checker = Arc::new(DbPermissionChecker::new(db.clone()));
-        let academic_framework_service =
-            Arc::new(orbis_app::services::AcademicFrameworkService::new(
-                academic_framework_repo.clone(),
-                student_repo.clone(),
-                org_unit_repo.clone(),
-                permission_checker.clone(),
-            ));
 
         let identity_repo = Arc::new(
             orbis_infra::repositories::identity_repo::UserIdentityRepoImpl { db: db.clone() },
@@ -713,7 +705,6 @@ impl AppState {
             student_service,
             progression_service,
             academic_service,
-            academic_framework_service,
             finance_service,
             assessment_service,
             auth_service,

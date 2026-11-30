@@ -32,6 +32,7 @@ import {
   getTemplateAiEditorContext,
 } from "$lib/features/templates/template-ai-bridge";
 import { onMount } from "svelte";
+import { useQueryClient } from "@tanstack/svelte-query";
 import AgentCockpit from "../components/agent-cockpit.svelte";
 import AgentEmptyState from "../components/agent-empty-state.svelte";
 import AgentHeader from "../components/agent-header.svelte";
@@ -46,6 +47,7 @@ let {
   preferredWidth?: number;
 } = $props();
 
+const queryClient = useQueryClient();
 const currentOrgId = $derived(
   page.params.orgId || authStore.orgId || "default",
 );
@@ -556,11 +558,29 @@ async function handleActionResponse(
     return;
   }
 
-  action.status = "executed";
-  action.executedAt = Date.now();
-  action.resultMessage = m.ai_ui_action_approved({ title: action.title });
-  toast.success(m.ai_ui_action_approved({ title: action.title }));
+  action.status = "processing";
+  action.resultMessage = undefined;
   await persistAction();
+
+  try {
+    await api.aiExecuteTool(
+      action.tool_name,
+      isRecord(action.payload) ? action.payload : {},
+    );
+    action.status = "executed";
+    action.executedAt = Date.now();
+    action.resultMessage = m.ai_ui_action_approved({ title: action.title });
+    toast.success(m.ai_ui_action_approved({ title: action.title }));
+    await queryClient.invalidateQueries();
+  } catch (error) {
+    const message = formatAiErrorMessage(error);
+    action.status = "failed";
+    action.executedAt = Date.now();
+    action.resultMessage = message;
+    toast.error(message);
+  } finally {
+    await persistAction();
+  }
 }
 
 function parseCustomReportRequest(
@@ -648,7 +668,7 @@ function handleLinkClick(href: string) {
   bind:this={sidebarDiv}
   class={isStandalone
     ? "relative flex w-full h-full flex-col overflow-hidden bg-background text-foreground"
-    : "relative flex h-full w-full shrink-0 flex-col overflow-hidden rounded-md border border-border bg-card text-card-foreground shadow-md select-none"}
+    : "relative flex h-full w-full shrink-0 flex-col overflow-hidden rounded-md border border-border bg-card text-card-foreground shadow-2xl ring-1 ring-black/10 dark:ring-white/10 select-none"}
 >
   <!-- Resize Handle on the start edge -->
   {#if !isStandalone}

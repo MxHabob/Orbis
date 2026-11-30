@@ -289,16 +289,39 @@ import {
   periodOverrideTargets,
 } from "./period-override";
 
+function formatApiErrorMessage(status: number, error: unknown): string {
+  if (typeof error === "string" && error.trim()) {
+    return error.trim();
+  }
+  if (typeof error === "object" && error !== null) {
+    const obj = error as Record<string, unknown>;
+    if (typeof obj.message === "string" && obj.message.trim()) {
+      return obj.message.trim();
+    }
+    if (
+      typeof obj.error === "object" &&
+      obj.error !== null &&
+      "message" in obj.error &&
+      typeof (obj.error as Record<string, unknown>).message === "string"
+    ) {
+      const nested = String(
+        (obj.error as Record<string, unknown>).message,
+      ).trim();
+      if (nested) return nested;
+    }
+    if (typeof obj.detail === "string" && obj.detail.trim()) {
+      return obj.detail.trim();
+    }
+  }
+  return `API request failed (HTTP ${status})`;
+}
+
 export class ApiRequestError extends Error {
   constructor(
     public readonly status: number,
     public readonly error: OrbisError | OrbisErrorBody | unknown,
   ) {
-    super(
-      typeof error === "object" && error !== null && "message" in error
-        ? String((error as any).message)
-        : "API request failed",
-    );
+    super(formatApiErrorMessage(status, error));
     this.name = "ApiRequestError";
   }
 }
@@ -624,7 +647,8 @@ export class UnifiedClient implements OrbisApiClient {
     command: string,
     args?: Record<string, unknown>,
   ): Promise<T> {
-    return invokeDesktopCommand<T>(command, args);
+    const res = await invokeDesktopCommand<unknown>(command, args);
+    return unwrapHttpResponse<T>(res);
   }
 
   // ── Auth & MFA & Devices ────────────────────────────────────
@@ -2144,30 +2168,6 @@ export class UnifiedClient implements OrbisApiClient {
         (updatedAcademic?.tie_policy as TiePolicy) ?? "standard_competition",
       max_displayed_rank: updatedAcademic?.max_displayed_rank ?? null,
     };
-  }
-
-  async previewCalculation(
-    values: Record<string, DecimalValue>,
-  ): Promise<CalculationPreview> {
-    const response = await this.transportFetch(
-      `${this.baseUrl}/api/v1/academic-calculations/preview`,
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          ...(this.token ? { Authorization: "Bearer " + this.token } : {}),
-        },
-        body: JSON.stringify({ values }),
-      },
-    );
-    if (!response.ok) {
-      throw new ApiRequestError(
-        response.status,
-        await response.json().catch(() => ({ message: response.statusText })),
-      );
-    }
-    const envelope = (await response.json()) as { data: CalculationPreview };
-    return envelope.data;
   }
 
   async getStudentTermResults(
@@ -3972,12 +3972,23 @@ export class UnifiedClient implements OrbisApiClient {
   }
 
   // ── AI Platform ─────────────────────────────────────────────
-  async aiChat(_req: AiChatRequest): Promise<AiChatResponse> {
-    throw new Error("AI chat is not enabled for remote client");
+  async aiChat(req: AiChatRequest): Promise<AiChatResponse> {
+    return this.requestJson<AiChatResponse>("POST", "/api/v1/ai/chat", req);
   }
 
   async aiListTools(): Promise<AiToolDefinition[]> {
-    return [];
+    return this.requestJson<AiToolDefinition[]>("GET", "/api/v1/ai/tools");
+  }
+
+  async aiExecuteTool(
+    toolName: string,
+    args: Record<string, unknown>,
+  ): Promise<Record<string, unknown>> {
+    return this.requestJson<Record<string, unknown>>(
+      "POST",
+      "/api/v1/ai/actions/execute",
+      { tool_name: toolName, arguments: args },
+    );
   }
 
   async aiCreateCustomReport(

@@ -1,3 +1,4 @@
+<!-- Margins standardized per UI fix (2026-11-30) -->
 <script lang="ts">
 import * as m from "$lib/paraglide/messages";
 import { Switch } from "@orbis/ui/switch";

@@ -94,11 +94,19 @@
   min-width: 0;
   border: 0;
   outline: none;
+  box-shadow: none;
   background: transparent;
   color: var(--foreground);
   font: inherit;
   font-size: 0.75rem;
   appearance: none;
+}
+
+.orbis-search input:focus,
+.orbis-search input:focus-visible {
+  outline: none;
+  box-shadow: none;
+  border: 0;
 }
 
 .orbis-search input::placeholder {
@@ -209,7 +217,6 @@
   border-bottom: 1px solid var(--border);
   border-start-start-radius: var(--radius-sm);
   border-start-end-radius: var(--radius-sm);
-  scrollbar-gutter: stable;
   position: relative;
   z-index: 3;
 }
@@ -269,6 +276,18 @@
 .orbis-cell.pinned {
   z-index: 1;
   background: var(--card);
+}
+
+.orbis-grid.is-scrolled-x .orbis-header-pane.pinned,
+.orbis-grid.is-scrolled-x .orbis-cell.pinned-last {
+  border-inline-end: 1px solid
+    color-mix(in oklab, var(--muted-foreground) 35%, var(--border));
+  box-shadow: 4px 0 10px -4px rgb(0 0 0 / 0.16);
+}
+
+.orbis-grid.is-rtl.is-scrolled-x .orbis-header-pane.pinned,
+.orbis-grid.is-rtl.is-scrolled-x .orbis-cell.pinned-last {
+  box-shadow: -4px 0 10px -4px rgb(0 0 0 / 0.16);
 }
 
 .orbis-row:hover
@@ -374,7 +393,8 @@
   overflow-anchor: none;
   scrollbar-gutter: stable;
   scrollbar-width: thin;
-  scrollbar-color: var(--border) transparent;
+  scrollbar-color: color-mix(in oklab, var(--muted-foreground) 35%, transparent)
+    transparent;
   scroll-behavior: auto;
 }
 
@@ -389,12 +409,21 @@
 
 .orbis-grid-body::-webkit-scrollbar-thumb {
   border: 2px solid transparent;
+  background-clip: content-box;
   border-radius: var(--radius-sm);
-  background: var(--border);
+  background-color: color-mix(
+    in oklab,
+    var(--muted-foreground) 35%,
+    transparent
+  );
 }
 
 .orbis-grid-body::-webkit-scrollbar-thumb:hover {
-  background: var(--muted-foreground);
+  background-color: color-mix(
+    in oklab,
+    var(--muted-foreground) 55%,
+    transparent
+  );
 }
 
 .orbis-grid-body::-webkit-scrollbar-corner {

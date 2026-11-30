@@ -207,10 +207,13 @@ let sentinelEl: HTMLDivElement | null = $state(null);
 let scrollTop = $state(0);
 let virtualScrollTop = $state(0);
 let scrollLeft = $state(0);
+let isScrolledX = $state(false);
 let measureRafId: number | null = null;
 let mountLoadRafId: number | null = null;
+let scrollLeftRafId: number | null = null;
 let viewportH = $state(400);
 let viewportW = $state(800);
+let scrollbarW = $state(0);
 let sorts = $state<SortSpec[]>([]);
 let selection = $state<SelectionSnapshot>(emptySelection());
 let editing = $state<EditingState | null>(null);
@@ -866,6 +869,13 @@ function measure() {
   if (target.clientWidth > 0 && target.clientWidth !== viewportW) {
     viewportW = target.clientWidth;
   }
+  if (bodyEl) {
+    const nextScrollbarW = Math.max(
+      0,
+      bodyEl.offsetWidth - bodyEl.clientWidth - bodyEl.clientLeft * 2,
+    );
+    if (nextScrollbarW !== scrollbarW) scrollbarW = nextScrollbarW;
+  }
 }
 
 function scheduleMeasure() {
@@ -886,8 +896,20 @@ function syncScrollNow() {
     headEl.scrollLeft = nextLeft;
   }
 
+  const scrolledX = Math.abs(nextLeft) > 1;
+  if (scrolledX !== isScrolledX) {
+    isScrolledX = scrolledX;
+  }
+
   if (visibleCols.length >= 24 && nextLeft !== scrollLeft) {
-    scrollLeft = nextLeft;
+    if (scrollLeftRafId === null) {
+      scrollLeftRafId = requestAnimationFrame(() => {
+        scrollLeftRafId = null;
+        if (bodyEl && bodyEl.scrollLeft !== scrollLeft) {
+          scrollLeft = bodyEl.scrollLeft;
+        }
+      });
+    }
   }
 
   const stepPx = Math.max(1, rowStep * rowSize);
@@ -1794,6 +1816,7 @@ export function scrollToColumnProp(prop: string) {
   bind:this={root}
   class="orbis-grid"
   class:is-rtl={rtl}
+  class:is-scrolled-x={isScrolledX}
   class:is-selecting={dragging}
   class:has-active-cell={selection.active !== null}
   style:height
@@ -1835,6 +1858,10 @@ export function scrollToColumnProp(prop: string) {
         if (mountLoadRafId !== null) {
           cancelAnimationFrame(mountLoadRafId);
           mountLoadRafId = null;
+        }
+        if (scrollLeftRafId !== null) {
+          cancelAnimationFrame(scrollLeftRafId);
+          scrollLeftRafId = null;
         }
         if (serverQueryTimer !== null) {
           clearTimeout(serverQueryTimer);
@@ -1895,6 +1922,7 @@ export function scrollToColumnProp(prop: string) {
     <div
       bind:this={headEl}
       class="orbis-grid-head-viewport"
+      style:padding-inline-end={scrollbarW > 0 ? `${scrollbarW}px` : undefined}
       role="presentation"
     >
       <div style:width="{totalWidth}px" class="min-w-full">
@@ -1959,6 +1987,7 @@ export function scrollToColumnProp(prop: string) {
                   class={cellClass(row, col, r, c)}
                   class:is-editing={isEdit}
                   class:pinned={c < frozenCount}
+                  class:pinned-last={c === frozenCount - 1}
                   style:inset-inline-start={c < frozenCount ? `${columnOffsets[c]}px` : undefined}
                   class:emphasis={col.emphasis}
                   style:margin-inline-start={colPos === frozenCount && scrollingColumnOffset ? `${scrollingColumnOffset}px` : undefined}

@@ -225,6 +225,54 @@ pub struct AcademicPeriod {
 }
 
 impl AcademicPeriod {
+    pub fn assessment_role(&self) -> Option<&str> {
+        self.metadata
+            .as_ref()
+            .and_then(|m| m.get("assessment_role"))
+            .and_then(|v| v.as_str())
+    }
+
+    pub fn assessment_scheme_id(&self) -> Option<Uuid> {
+        self.metadata
+            .as_ref()
+            .and_then(|m| m.get("assessment_scheme_id"))
+            .and_then(|v| v.as_str())
+            .and_then(|s| Uuid::parse_str(s).ok())
+    }
+
+    pub fn with_assessment_binding(mut self, role: &str, scheme_id: Option<Uuid>) -> Self {
+        let mut map = match self.metadata.take() {
+            Some(serde_json::Value::Object(m)) => m,
+            _ => serde_json::Map::new(),
+        };
+        map.insert(
+            "assessment_role".to_string(),
+            serde_json::Value::String(role.to_string()),
+        );
+        if let Some(id) = scheme_id {
+            map.insert(
+                "assessment_scheme_id".to_string(),
+                serde_json::Value::String(id.to_string()),
+            );
+        }
+        self.metadata = Some(serde_json::Value::Object(map));
+        self
+    }
+
+    /// Determines whether this child period represents a term-level exam
+    /// (e.g., midterm/term final) rather than a monthly continuous period.
+    /// Prefers explicit `metadata.assessment_role` and falls back to `period_kind`
+    /// (and legacy code conventions only when no explicit role is recorded).
+    pub fn is_term_final_exam(&self) -> bool {
+        if let Some(role) = self.assessment_role() {
+            return matches!(role, "term_final_exam" | "midterm_exam");
+        }
+        let code_upper = self.code.as_deref().unwrap_or("").to_uppercase();
+        let is_monthly_sub_exam = code_upper.contains("-M") && code_upper.ends_with("-EXAM");
+        !is_monthly_sub_exam
+            && (self.period_kind == PeriodKind::Examination || code_upper.contains("EXAM"))
+    }
+
     pub fn can_enter_grades(&self) -> bool {
         if self.is_locked {
             return false;

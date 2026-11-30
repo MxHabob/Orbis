@@ -7,6 +7,7 @@ import {
   findDuplicateIndex,
   type BulkValidationContext,
 } from "../engine/duplicate-index";
+import { normalizeIsoDate } from "../engine/date-utils";
 import type {
   BulkImportProfile,
   BulkReferenceData,
@@ -224,14 +225,14 @@ export const employeeGridColumns: OrbisColumnDef[] = [
   {
     id: "__idx",
     header: m.bulk_entry_grid_row_number(),
-    width: 50,
+    width: 68,
     pin: "left",
     readonly: true,
   },
   {
     id: "status",
     header: m.bulk_entry_grid_status(),
-    width: 110,
+    width: 100,
     pin: "left",
     type: "badge",
     readonly: true,
@@ -239,18 +240,19 @@ export const employeeGridColumns: OrbisColumnDef[] = [
   {
     id: "full_name_ar",
     header: m.bulk_entry_employee_header_first_name_ar(),
-    width: 200,
+    width: 185,
+    pin: "left",
   },
-  { id: "full_name_en", header: "Full Name (English)", width: 200 },
+  { id: "full_name_en", header: "Full Name (English)", width: 185 },
   {
     id: "national_id",
     header: m.bulk_entry_employee_header_national_id(),
-    width: 130,
+    width: 120,
   },
   {
     id: "gender",
     header: m.bulk_entry_header_gender(),
-    width: 90,
+    width: 80,
     type: "enum",
     options: [
       { value: "male", label: m.bulk_entry_enum_gender_male() },
@@ -260,36 +262,36 @@ export const employeeGridColumns: OrbisColumnDef[] = [
   {
     id: "employee_type",
     header: m.bulk_entry_employee_header_employee_type(),
-    width: 140,
+    width: 125,
   },
   {
     id: "job_title",
     header: m.bulk_entry_employee_header_job_title(),
-    width: 150,
+    width: 135,
   },
   {
     id: "department",
     header: m.bulk_entry_employee_header_department(),
-    width: 140,
+    width: 130,
   },
   {
     id: "hire_date",
     header: m.bulk_entry_employee_header_hire_date(),
-    width: 120,
+    width: 110,
     type: "date",
   },
-  { id: "phone", header: m.bulk_entry_header_phone(), width: 120 },
-  { id: "email", header: m.bulk_entry_header_email(), width: 160 },
+  { id: "phone", header: m.bulk_entry_header_phone(), width: 115 },
+  { id: "email", header: m.bulk_entry_header_email(), width: 150 },
   {
     id: "provision_user",
     header: m.bulk_entry_employee_header_provision_user(),
-    width: 100,
+    width: 110,
     type: "boolean",
   },
   {
     id: "user_group_name",
     header: m.bulk_entry_employee_header_user_group(),
-    width: 140,
+    width: 150,
   },
 ];
 
@@ -387,8 +389,7 @@ export const employeeImportProfile: BulkImportProfile<
     }
 
     if (colId === "hire_date" && strVal) {
-      const parsed = Date.parse(strVal);
-      if (isNaN(parsed)) {
+      if (!normalizeIsoDate(strVal)) {
         return {
           severity: "BLOCKING_ERROR",
           columnId: colId,
@@ -569,6 +570,38 @@ export const employeeImportProfile: BulkImportProfile<
         .map((token) => resolveUserGroup(token, refData)?.id)
         .filter((id): id is string => Boolean(id));
 
+      const rawGender = String(row.gender || "")
+        .toLowerCase()
+        .trim();
+      const genderStr =
+        rawGender === "female" || rawGender === "أنثى" ? "female" : "male";
+
+      const rawMarital = String(row.marital_status ?? "")
+        .toLowerCase()
+        .trim();
+      const maritalStatus =
+        rawMarital === "married" ||
+        rawMarital === "متزوج" ||
+        rawMarital === "متزوجة"
+          ? "married"
+          : rawMarital === "divorced" ||
+              rawMarital === "مطلق" ||
+              rawMarital === "مطلقة"
+            ? "divorced"
+            : rawMarital === "widowed" ||
+                rawMarital === "أرمل" ||
+                rawMarital === "أرملة"
+              ? "widowed"
+              : rawMarital === "separated" ||
+                  rawMarital === "منفصل" ||
+                  rawMarital === "منفصلة"
+                ? "separated"
+                : rawMarital === "single" ||
+                    rawMarital === "أعزب" ||
+                    rawMarital === "عزباء"
+                  ? "single"
+                  : row.marital_status?.trim() || undefined;
+
       items.push({
         row_index: row.rowNumber || i + 1,
         registration: {
@@ -581,15 +614,17 @@ export const employeeImportProfile: BulkImportProfile<
           display_name: fullNameAr,
           employee_number: row.employee_number?.trim() || undefined,
           national_id: row.national_id?.trim() || undefined,
-          gender: row.gender || "male",
-          marital_status: row.marital_status || undefined,
+          gender: genderStr,
+          marital_status: maritalStatus,
+          birth_date: normalizeIsoDate(row.birth_date),
           phone: row.phone?.trim() || undefined,
           email: row.email?.trim() || undefined,
           employee_type: typeStr,
           job_title: row.job_title?.trim() || undefined,
           department: row.department?.trim() || undefined,
           hire_date:
-            row.hire_date?.trim() || new Date().toISOString().slice(0, 10),
+            normalizeIsoDate(row.hire_date) ||
+            new Date().toISOString().slice(0, 10),
           employment_type: employmentType,
           account: isProvision
             ? {

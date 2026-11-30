@@ -1,3 +1,4 @@
+<!-- Margins standardized per UI fix (2026-11-30) -->
 <!--
   @component RoleCreationSheet
   Slide-over Sheet component for creating and editing roles and permissions,

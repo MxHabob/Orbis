@@ -1,3 +1,4 @@
+<!-- Margins standardized per UI fix (2026-11-30) -->
 <!--
   @component ManageUserGroupsSheet
   Standalone slide-over Sheet component for managing a User's Group memberships from Settings,

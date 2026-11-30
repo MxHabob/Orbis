@@ -631,7 +631,8 @@ impl OnboardingService {
                     metadata: None,
                     created_at: now,
                     updated_at: now,
-                };
+                }
+                .with_assessment_binding("monthly_assessment", None);
                 if !periods.iter().any(|period| period.code == teaching.code) {
                     self.period_repo.save(&teaching).await?;
                     periods.push(teaching);
@@ -682,7 +683,8 @@ impl OnboardingService {
                     metadata: None,
                     created_at: now,
                     updated_at: now,
-                };
+                }
+                .with_assessment_binding("term_final_exam", None);
                 if !periods.iter().any(|period| period.code == exam.code) {
                     self.period_repo.save(&exam).await?;
                     periods.push(exam);
@@ -2002,7 +2004,8 @@ impl OnboardingService {
                                 metadata: None,
                                 created_at: now,
                                 updated_at: now,
-                            };
+                            }
+                            .with_assessment_binding("term_final_exam", None);
                             self.period_repo.save(&t1_exam).await?;
 
                             // ── Term 2 (Feb - Jun) ────────────────────
@@ -2167,7 +2170,8 @@ impl OnboardingService {
                                 metadata: None,
                                 created_at: now,
                                 updated_at: now,
-                            };
+                            }
+                            .with_assessment_binding("term_final_exam", None);
                             self.period_repo.save(&t2_exam).await?;
 
                             created_items.push("Terms with Monthly Periods & Exam Sessions (T1: 3 months + exam, T2: 3 months + exam)".to_string());

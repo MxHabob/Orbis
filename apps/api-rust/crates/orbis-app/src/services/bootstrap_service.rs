@@ -15,10 +15,7 @@
 //! - Return strongly-typed bootstrap result
 
 use chrono::Utc;
-use orbis_domain::entities::academic_calculation::{
-    AstNode, CalculationInput, CalculationOutput, CalculationPlan, CalculationUnit, GradeBand,
-    OutcomePolicy, RoundingRule, WeightedItem,
-};
+use orbis_domain::entities::academic_calculation::{CalculationUnit, GradeBand, OutcomePolicy};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use uuid::Uuid;
@@ -229,7 +226,7 @@ impl InstitutionBlueprintConfig {
         settings.academic.tie_policy = self.tie_policy;
         settings.academic.rounding_mode = self.rounding_mode;
         settings.academic.decimal_places = self.decimal_places;
-        settings.academic.calculation_plan = Some(self.calculation_plan());
+        settings.academic.calculation_plan = None;
         settings.academic.outcome_policy = Some(OutcomePolicy {
             unit: CalculationUnit::Score {
                 scale: "percentage".to_string(),
@@ -276,46 +273,6 @@ impl InstitutionBlueprintConfig {
         settings.academic.max_displayed_rank = None;
         settings.enrollment.max_class_size_default = self.max_class_size_default;
         settings.enrollment.allow_late_enrollment = self.allow_late_enrollment;
-    }
-
-    fn calculation_plan(&self) -> CalculationPlan {
-        let unit = CalculationUnit::Score {
-            scale: "percentage".to_string(),
-        };
-
-        CalculationPlan {
-            version: 1,
-            inputs: self
-                .calculation_inputs
-                .iter()
-                .map(|(name, _)| CalculationInput {
-                    name: name.clone(),
-                    unit: unit.clone(),
-                    minimum: Some(Decimal::ZERO),
-                    maximum: Some(Decimal::from(100)),
-                    is_required: true,
-                })
-                .collect(),
-            outputs: vec![CalculationOutput {
-                name: "course_result".to_string(),
-                unit,
-                expression: AstNode::WeightedSum {
-                    items: self
-                        .calculation_inputs
-                        .iter()
-                        .map(|(name, weight)| WeightedItem {
-                            node: AstNode::Variable { name: name.clone() },
-                            weight: *weight,
-                        })
-                        .collect(),
-                    normalize: true,
-                },
-                rounding: Some(RoundingRule {
-                    mode: self.rounding_mode,
-                    decimal_places: self.decimal_places,
-                }),
-            }],
-        }
     }
 }
 use orbis_domain::entities::admission::{

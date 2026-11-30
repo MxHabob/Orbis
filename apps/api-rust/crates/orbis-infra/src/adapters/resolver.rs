@@ -152,7 +152,7 @@ impl IntegrationResolver {
         let config = LlmAdapterConfig::new(protocol, endpoint)
             .with_api_key(api_key)
             .with_default_model(Some(model.to_string()))
-            .with_max_tokens(Some(1))
+            .with_max_tokens(Some(128))
             .with_timeout_secs(15);
         let adapter = LlmAdapter::new(config)?;
         adapter

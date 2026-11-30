@@ -68,9 +68,19 @@ export class DatabaseManagerController {
 
       if (statusRes.status === "fulfilled") {
         this.status = statusRes.value;
+      } else {
+        this.operationError =
+          statusRes.reason instanceof Error
+            ? statusRes.reason.message
+            : String(statusRes.reason);
       }
       if (configRes.status === "fulfilled") {
         this.config = configRes.value;
+      } else if (!this.operationError) {
+        this.operationError =
+          configRes.reason instanceof Error
+            ? configRes.reason.message
+            : String(configRes.reason);
       }
       if (settingsRes.status === "fulfilled") {
         this.settings = settingsRes.value;

@@ -1,3 +1,4 @@
+<!-- Margins standardized per UI fix (2026-11-30) -->
 <script lang="ts">
 import { untrack } from "svelte";
 import * as m from "$lib/paraglide/messages";
@@ -175,16 +176,14 @@ async function handleSave() {
 }
 </script>
 
-<div class="flex flex-col gap-6 pb-20 text-start">
+<div class="flex flex-col gap-6 pb-6 text-start">
   <!-- Header Summary -->
   <div class="flex flex-wrap items-start justify-between gap-4">
     <div>
       <h2 class="text-lg font-semibold text-foreground">
         {m.settings_auth_title()}
       </h2>
-      <p class="mt-1 text-xs text-muted-foreground">
-        {m.settings_auth_subtitle()}
-      </p>
+
     </div>
     <Button
       type="button"
@@ -201,43 +200,20 @@ async function handleSave() {
 
   <!-- Card 1: Authentication Methods & Lockout Policy -->
   <Card>
-    <CardHeader>
-      <CardTitle class="flex items-center gap-2 text-sm font-semibold">
-        <Lock size={16} class="text-primary" />
-        <span>
-          {m.settings_auth_lockout_card_title()}
-        </span>
-      </CardTitle>
-      <CardDescription class="text-xs">
-        {m.settings_auth_lockout_card_desc()}
-      </CardDescription>
-    </CardHeader>
     <CardContent class="flex flex-col">
-      <SettingsRow
-        title={m.settings_auth_password_login_title()}
-        description={m.settings_auth_password_login_desc()}
-      >
+      <SettingsRow title={m.settings_auth_password_login_title()}>
         <Switch bind:checked={form.allow_password_login} />
       </SettingsRow>
 
-      <SettingsRow
-        title={m.settings_auth_google_sso_title()}
-        description={m.settings_auth_google_sso_desc()}
-      >
+      <SettingsRow title={m.settings_auth_google_sso_title()}>
         <Switch bind:checked={form.allow_google_sso} />
       </SettingsRow>
 
-      <SettingsRow
-        title={m.settings_auth_mfa_admins_title()}
-        description={m.settings_auth_mfa_admins_desc()}
-      >
+      <SettingsRow title={m.settings_auth_mfa_admins_title()}>
         <Switch bind:checked={form.require_mfa_for_admins} />
       </SettingsRow>
 
-      <SettingsRow
-        title={m.settings_auth_max_failed_title()}
-        description={m.settings_auth_max_failed_desc()}
-      >
+      <SettingsRow title={m.settings_auth_max_failed_title()}>
         <div class="flex items-center gap-2">
           <Input
             type="number"
@@ -250,7 +226,7 @@ async function handleSave() {
                 5,
               ))
             }
-            class="h-8 w-24 text-center font-mono text-xs"
+            class="h-8 w-20 sm:w-24 text-center font-mono text-xs"
           />
           <span class="text-xs text-muted-foreground">
             {m.settings_auth_unit_attempts()}
@@ -258,10 +234,7 @@ async function handleSave() {
         </div>
       </SettingsRow>
 
-      <SettingsRow
-        title={m.settings_auth_lockout_duration_title()}
-        description={m.settings_auth_lockout_duration_desc()}
-      >
+      <SettingsRow title={m.settings_auth_lockout_duration_title()}>
         <div class="flex items-center gap-2">
           <Input
             type="number"
@@ -274,7 +247,7 @@ async function handleSave() {
                 15,
               ))
             }
-            class="h-8 w-24 text-center font-mono text-xs"
+            class="h-8 w-20 sm:w-24 text-center font-mono text-xs"
           />
           <span class="text-xs text-muted-foreground">
             {m.settings_auth_unit_minutes()}
@@ -282,10 +255,7 @@ async function handleSave() {
         </div>
       </SettingsRow>
 
-      <SettingsRow
-        title={m.settings_auth_max_sessions_title()}
-        description={m.settings_auth_max_sessions_desc()}
-      >
+      <SettingsRow title={m.settings_auth_max_sessions_title()}>
         <div class="flex items-center gap-2">
           <Input
             type="number"
@@ -298,7 +268,7 @@ async function handleSave() {
                 5,
               ))
             }
-            class="h-8 w-24 text-center font-mono text-xs"
+            class="h-8 w-20 sm:w-24 text-center font-mono text-xs"
           />
           <span class="text-xs text-muted-foreground">
             {m.settings_auth_unit_sessions()}
@@ -306,13 +276,9 @@ async function handleSave() {
         </div>
       </SettingsRow>
 
-      <SettingsRow
-        title={m.settings_auth_overflow_title()}
-        description={m.settings_auth_overflow_desc()}
-        last
-      >
+      <SettingsRow title={m.settings_auth_overflow_title()} last>
         <select
-          class="h-8 rounded-md border border-input bg-background px-2.5 text-xs text-foreground"
+          class="h-8 w-full sm:w-auto max-w-full rounded-md border border-input bg-background px-2.5 text-xs text-foreground"
           value={form.concurrency_strategy}
           onchange={(e) =>
             (form.concurrency_strategy = (
@@ -336,43 +302,40 @@ async function handleSave() {
 
   <!-- Card 2: Per-Platform Session Policies (Web / Desktop / Mobile) -->
   <Card>
-    <CardHeader>
+    <CardHeader class="pb-3">
       <CardTitle class="flex items-center gap-2 text-sm font-semibold">
         <ShieldCheck size={16} class="text-primary" />
         <span>
           {m.settings_auth_platform_card_title()}
         </span>
       </CardTitle>
-      <CardDescription class="text-xs">
-        {m.settings_auth_platform_card_desc()}
-      </CardDescription>
     </CardHeader>
-    <CardContent class="flex flex-col gap-5">
+    <CardContent class="flex flex-col gap-4">
       <!-- Platform Selector -->
-      <div class="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+      <div class="grid grid-cols-1 gap-2.5 md:grid-cols-3">
         {#each platformTabs as tab (tab.id)}
           {@const selected = activePlatform === tab.id}
           <button
             type="button"
             onclick={() => (activePlatform = tab.id)}
-            class={`flex flex-col gap-1 rounded-lg border p-3 text-start transition-colors cursor-pointer ${
+            class={`flex min-w-0 flex-col gap-1 rounded-md border p-3 text-start transition-colors cursor-pointer ${
               selected
                 ? "border-primary bg-primary/5"
                 : "border-border bg-card hover:bg-muted/40"
             }`}
           >
-            <div class="flex items-center justify-between gap-2">
-              <div class="flex items-center gap-2 text-xs font-semibold text-foreground">
+            <div class="flex min-w-0 items-center justify-between gap-2">
+              <div class="flex min-w-0 items-center gap-2 text-xs font-semibold text-foreground">
                 {#if tab.id === "web"}
-                  <GlobeAlt size={14} class="text-primary" />
+                  <GlobeAlt size={14} class="shrink-0 text-primary" />
                 {:else}
-                  <Computer size={14} class="text-primary" />
+                  <Computer size={14} class="shrink-0 text-primary" />
                 {/if}
-                <span>{tab.label()}</span>
+                <span class="truncate">{tab.label()}</span>
               </div>
               <Badge
                 variant={selected ? "default" : "secondary"}
-                class="h-4.5 px-1.5 text-[10px]"
+                class="h-4.5 shrink-0 px-1.5 text-[10px]"
               >
                 {tab.badge()}
               </Badge>
@@ -387,18 +350,10 @@ async function handleSave() {
         {/each}
       </div>
 
-      {@const activeTabInfo = platformTabs.find((t) => t.id === activePlatform)!}
       {@const policy = currentPolicy()}
 
-      <div class="rounded-md border border-border/70 bg-muted/30 px-3.5 py-2.5 text-xs text-muted-foreground">
-        {activeTabInfo.desc()}
-      </div>
-
       <div class="flex flex-col">
-        <SettingsRow
-          title={m.settings_auth_access_ttl_title()}
-          description={m.settings_auth_access_ttl_desc()}
-        >
+        <SettingsRow title={m.settings_auth_access_ttl_title()}>
           <div class="flex items-center gap-2">
             <Input
               type="number"
@@ -411,7 +366,7 @@ async function handleSave() {
                   toInt((e.currentTarget as HTMLInputElement).value, 15),
                 )
               }
-              class="h-8 w-24 text-center font-mono text-xs"
+              class="h-8 w-20 sm:w-24 text-center font-mono text-xs"
             />
             <span class="text-xs text-muted-foreground">
               {m.settings_auth_unit_minutes()}
@@ -419,10 +374,7 @@ async function handleSave() {
           </div>
         </SettingsRow>
 
-        <SettingsRow
-          title={m.settings_auth_idle_timeout_title()}
-          description={m.settings_auth_idle_timeout_desc()}
-        >
+        <SettingsRow title={m.settings_auth_idle_timeout_title()}>
           <div class="flex items-center gap-2">
             <Input
               type="number"
@@ -435,7 +387,7 @@ async function handleSave() {
                   toInt((e.currentTarget as HTMLInputElement).value, 30),
                 )
               }
-              class="h-8 w-24 text-center font-mono text-xs"
+              class="h-8 w-20 sm:w-24 text-center font-mono text-xs"
             />
             <span class="text-xs text-muted-foreground">
               {m.settings_auth_unit_minutes()}
@@ -443,10 +395,7 @@ async function handleSave() {
           </div>
         </SettingsRow>
 
-        <SettingsRow
-          title={m.settings_auth_absolute_title()}
-          description={m.settings_auth_absolute_desc()}
-        >
+        <SettingsRow title={m.settings_auth_absolute_title()}>
           <div class="flex items-center gap-2">
             <Input
               type="number"
@@ -459,7 +408,7 @@ async function handleSave() {
                   toInt((e.currentTarget as HTMLInputElement).value, 12),
                 )
               }
-              class="h-8 w-24 text-center font-mono text-xs"
+              class="h-8 w-20 sm:w-24 text-center font-mono text-xs"
             />
             <span class="text-xs text-muted-foreground">
               {m.settings_auth_unit_hours()}
@@ -467,10 +416,7 @@ async function handleSave() {
           </div>
         </SettingsRow>
 
-        <SettingsRow
-          title={m.settings_auth_warning_title()}
-          description={m.settings_auth_warning_desc()}
-        >
+        <SettingsRow title={m.settings_auth_warning_title()}>
           <div class="flex items-center gap-2">
             <Input
               type="number"
@@ -483,7 +429,7 @@ async function handleSave() {
                   toInt((e.currentTarget as HTMLInputElement).value, 120),
                 )
               }
-              class="h-8 w-24 text-center font-mono text-xs"
+              class="h-8 w-20 sm:w-24 text-center font-mono text-xs"
             />
             <span class="text-xs text-muted-foreground">
               {m.settings_auth_unit_seconds()}
@@ -491,10 +437,7 @@ async function handleSave() {
           </div>
         </SettingsRow>
 
-        <SettingsRow
-          title={m.settings_auth_trusted_days_title()}
-          description={m.settings_auth_trusted_days_desc()}
-        >
+        <SettingsRow title={m.settings_auth_trusted_days_title()}>
           <div class="flex items-center gap-2">
             <Input
               type="number"
@@ -507,7 +450,7 @@ async function handleSave() {
                   toInt((e.currentTarget as HTMLInputElement).value, 14),
                 )
               }
-              class="h-8 w-24 text-center font-mono text-xs"
+              class="h-8 w-20 sm:w-24 text-center font-mono text-xs"
             />
             <span class="text-xs text-muted-foreground">
               {m.settings_auth_unit_days()}
@@ -515,11 +458,7 @@ async function handleSave() {
           </div>
         </SettingsRow>
 
-        <SettingsRow
-          title={m.settings_auth_stay_signed_in_title()}
-          description={m.settings_auth_stay_signed_in_desc()}
-          last
-        >
+        <SettingsRow title={m.settings_auth_stay_signed_in_title()} last>
           <Switch
             checked={policy.allow_stay_signed_in}
             onCheckedChange={(checked) =>

@@ -594,6 +594,34 @@ const targetStudentContexts = $derived.by<Record<string, unknown>[]>(() => {
         report: {
           periodId: viewMode === "period" ? selectedPeriodId : undefined,
           period_id: viewMode === "period" ? selectedPeriodId : undefined,
+          periodType:
+            viewMode === "period"
+              ? academicContext.allPeriods.find(
+                  (p) => p.id === selectedPeriodId,
+                )?.period_type
+              : "annual",
+          period_type:
+            viewMode === "period"
+              ? academicContext.allPeriods.find(
+                  (p) => p.id === selectedPeriodId,
+                )?.period_type
+              : "annual",
+          assessmentRole:
+            viewMode === "period"
+              ? (
+                  academicContext.allPeriods.find(
+                    (p) => p.id === selectedPeriodId,
+                  ) as { assessment_role?: string } | undefined
+                )?.assessment_role
+              : "annual_final_exam",
+          assessmentSchemeId:
+            viewMode === "period"
+              ? (
+                  academicContext.allPeriods.find(
+                    (p) => p.id === selectedPeriodId,
+                  ) as { assessment_scheme_id?: string } | undefined
+                )?.assessment_scheme_id
+              : undefined,
           periodName,
           period_name: periodName,
           academicCalendarName: calendarName,

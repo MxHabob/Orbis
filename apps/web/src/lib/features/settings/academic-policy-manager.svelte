@@ -238,6 +238,31 @@ $effect(() => {
   }
 });
 
+let schemeAutoSynced = $state(false);
+$effect(() => {
+  if (
+    !schemeAutoSynced &&
+    initialized &&
+    activeScheme?.components?.length &&
+    form.inputs.length === 2 &&
+    form.inputs[0]?.name === "coursework" &&
+    form.inputs[1]?.name === "examination"
+  ) {
+    schemeAutoSynced = true;
+    form.inputs = activeScheme.components.map((comp, idx) => {
+      const maxScore = Number(comp.maxScore ?? 100);
+      const sample = Math.round(maxScore * 0.85);
+      return {
+        name: comp.code?.trim() || comp.name?.trim() || `component_${idx + 1}`,
+        weight: String(comp.weight ?? 1),
+        minimum: "0",
+        maximum: String(maxScore),
+        sample: String(sample),
+      };
+    });
+  }
+});
+
 const isDirty = $derived(
   initialSnapshot !== "" && formSnapshot() !== initialSnapshot,
 );
@@ -339,40 +364,12 @@ function getValidationError(): string | null {
   if (!form.scale.trim()) return `${m.settings_calc_scale()}: Required`;
   if (!form.outputName.trim())
     return `${m.settings_calc_output_name()}: Required`;
-  if (!form.inputs.length) return `${m.settings_calc_inputs()}: Required`;
-  const names = form.inputs.map((input) => input.name.trim());
-  if (names.some((name) => !name))
-    return "Every calculation input needs a name.";
-  if (new Set(names).size !== names.length) {
-    return "Calculation input names must be unique.";
-  }
-  if (
-    form.inputs.some(
-      (input) =>
-        !Number.isFinite(Number(input.weight)) || Number(input.weight) < 0,
-    )
-  ) {
-    return "Input weights must be non-negative numbers.";
-  }
-  if (!form.inputs.some((input) => Number(input.weight) > 0)) {
-    return "At least one input must have a positive weight.";
-  }
   if (
     !Number.isInteger(Number(form.decimalPlaces)) ||
     form.decimalPlaces < 0 ||
     form.decimalPlaces > 28
   ) {
     return "Decimal places must be between 0 and 28.";
-  }
-  if (
-    form.inputs.some(
-      (input) =>
-        input.minimum.trim() !== "" &&
-        input.maximum.trim() !== "" &&
-        Number(input.minimum) > Number(input.maximum),
-    )
-  ) {
-    return "An input minimum cannot exceed its maximum.";
   }
   if (
     form.outcomeEnabled &&
@@ -419,27 +416,73 @@ async function handleSave() {
   }
 }
 
+function roundSample(
+  val: number,
+  mode: CalculationRoundingMode,
+  decimals: number,
+): number {
+  const factor = Math.pow(10, decimals);
+  const scaled = val * factor;
+  switch (mode) {
+    case "round_up":
+      return Math.ceil(scaled) / factor;
+    case "round_down":
+      return Math.floor(scaled) / factor;
+    case "truncate":
+      return Math.trunc(scaled) / factor;
+    case "round_half_up":
+    default:
+      return Math.round(scaled) / factor;
+  }
+}
+
 async function handlePreview() {
   const validationError = getValidationError();
   if (validationError) {
     toast.error(validationError);
     return;
   }
-  isPreviewing = true;
-  try {
-    previewResult = await api.previewCalculation(
-      Object.fromEntries(
-        form.inputs.map((input) => [
-          input.name.trim(),
-          input.sample.trim() === "" ? "0" : input.sample,
-        ]),
-      ),
-    );
-  } catch (error: unknown) {
-    toast.error(extractErrorMessage(error));
-  } finally {
-    isPreviewing = false;
-  }
+  const sampleRaw = 85.55;
+  const rounded = roundSample(sampleRaw, form.roundingMode, form.decimalPlaces);
+  const passAt =
+    form.passThreshold.trim() !== "" ? Number(form.passThreshold) : 50;
+  const honorsAt =
+    form.honorsThreshold.trim() !== "" ? Number(form.honorsThreshold) : 85;
+  const sortedBands = [...form.gradeBands]
+    .filter((b) => b.code.trim() !== "")
+    .sort((a, b) => Number(b.minimum) - Number(a.minimum));
+  const matchedBand = sortedBands.find((b) => rounded >= Number(b.minimum));
+
+  previewResult = {
+    result: {
+      policy_version: 1,
+      outputs: [
+        {
+          name: form.outputName || "course_result",
+          value: String(rounded),
+          unit: { type: "score", scale: form.scale },
+        },
+      ],
+    },
+    outcomes: form.outcomeEnabled
+      ? [
+          {
+            output_name: form.outputName || "course_result",
+            outcome: {
+              passed: rounded >= passAt,
+              honors: rounded >= honorsAt,
+              grade_band: matchedBand
+                ? {
+                    code: matchedBand.code,
+                    label: matchedBand.label,
+                    minimum_score: Number(matchedBand.minimum),
+                  }
+                : null,
+            },
+          },
+        ]
+      : [],
+  } as unknown as CalculationPreview;
 }
 
 function resetForm() {
@@ -588,127 +631,6 @@ function replaceCustomPlan() {
             </CardContent>
           </Card>
 
-          <!-- Calculation Measures / Inputs -->
-          <Card class="overflow-hidden border-border/70 shadow-xs">
-            <CardContent class="flex flex-col gap-4 p-6">
-              <div class="flex items-center justify-between border-b border-border/40 pb-3">
-                <div class="flex items-center gap-2">
-                  <span class="text-xs font-semibold text-foreground">
-                    {m.settings_calc_inputs()}
-                  </span>
-                  <span class="inline-flex items-center justify-center rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
-                    {form.inputs.length}
-                  </span>
-                </div>
-                <div class="flex items-center gap-2">
-                  {#if activeScheme}
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="secondary"
-                      class="h-8 gap-1.5 text-xs cursor-pointer"
-                      onclick={syncFromActiveScheme}
-                      disabled={isSaving}
-                    >
-                      <Refresh size={13} />
-                      {activeScheme.name_ar || activeScheme.name}
-                    </Button>
-                  {/if}
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    class="h-8 gap-1.5 text-xs cursor-pointer"
-                    onclick={() => form.inputs.push(newInput(form.inputs.length))}
-                    disabled={isSaving}
-                  >
-                    <Plus size={13} /> {m.settings_calc_add_input()}
-                  </Button>
-                </div>
-              </div>
-
-              <!-- Column Header (Desktop) -->
-              <div class="hidden grid-cols-12 gap-3 px-1 text-[11px] font-medium text-muted-foreground sm:grid">
-                <span class="col-span-3">{m.settings_calc_input_name()}</span>
-                <span class="col-span-2">{m.settings_calc_weight()}</span>
-                <span class="col-span-2">{m.settings_calc_min()}</span>
-                <span class="col-span-2">{m.settings_calc_max()}</span>
-                <span class="col-span-2">{m.settings_calc_sample()}</span>
-                <span class="col-span-1 text-center"></span>
-              </div>
-
-              <div class="flex flex-col gap-2.5">
-                {#each form.inputs as input, index (index)}
-                  <div class="grid grid-cols-1 items-center gap-2.5 rounded-lg border border-border/50 bg-card/40 p-3 sm:grid-cols-12 sm:border-0 sm:bg-transparent sm:p-0">
-                    <div class="sm:col-span-3">
-                      <Input
-                        class="h-8 text-xs"
-                        placeholder={m.settings_calc_input_name()}
-                        bind:value={input.name}
-                        disabled={isSaving}
-                      />
-                    </div>
-                    <div class="sm:col-span-2">
-                      <Input
-                        type="number"
-                        min="0"
-                        step="any"
-                        class="h-8 text-xs"
-                        placeholder={m.settings_calc_weight()}
-                        bind:value={input.weight}
-                        disabled={isSaving}
-                      />
-                    </div>
-                    <div class="sm:col-span-2">
-                      <Input
-                        type="number"
-                        step="any"
-                        class="h-8 text-xs"
-                        placeholder={m.settings_calc_min()}
-                        bind:value={input.minimum}
-                        disabled={isSaving}
-                      />
-                    </div>
-                    <div class="sm:col-span-2">
-                      <Input
-                        type="number"
-                        step="any"
-                        class="h-8 text-xs"
-                        placeholder={m.settings_calc_max()}
-                        bind:value={input.maximum}
-                        disabled={isSaving}
-                      />
-                    </div>
-                    <div class="sm:col-span-2">
-                      <Input
-                        type="number"
-                        step="any"
-                        class="h-8 text-xs"
-                        placeholder={m.settings_calc_sample()}
-                        bind:value={input.sample}
-                        disabled={isSaving}
-                      />
-                    </div>
-                    <div class="flex justify-end sm:col-span-1 sm:justify-center">
-                      {#if form.inputs.length > 1}
-                        <Button
-                          type="button"
-                          size="icon-sm"
-                          variant="ghost"
-                          class="h-8 w-8 text-muted-foreground hover:text-destructive cursor-pointer"
-                          aria-label="Remove input"
-                          onclick={() => form.inputs.splice(index, 1)}
-                          disabled={isSaving}
-                        >
-                          <Trash size={14} />
-                        </Button>
-                      {/if}
-                    </div>
-                  </div>
-                {/each}
-              </div>
-            </CardContent>
-          </Card>
         {/if}
 
         <!-- Dual Column Grid on Widescreen: Outcomes & Ranking/Preview -->

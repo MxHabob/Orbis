@@ -13,6 +13,7 @@ import {
   findDuplicateIndex,
   type BulkValidationContext,
 } from "../engine/duplicate-index";
+import { normalizeIsoDate } from "../engine/date-utils";
 import {
   ensureStudentRegistrationArtifacts,
   provisionStudentLoginAccount,
@@ -279,29 +280,34 @@ export const studentGridColumns: OrbisColumnDef[] = [
   {
     id: "__idx",
     header: m.bulk_entry_grid_row_number(),
-    width: 50,
+    width: 68,
     pin: "left",
     readonly: true,
   },
   {
     id: "status",
     header: m.bulk_entry_grid_status(),
-    width: 110,
+    width: 100,
     pin: "left",
     type: "badge",
     readonly: true,
   },
-  { id: "full_name_ar", header: "الاسم الكامل (عربي)*", width: 210 },
-  { id: "full_name_en", header: "الاسم الكامل (إنجليزي)", width: 210 },
+  {
+    id: "full_name_ar",
+    header: "الاسم الكامل (عربي)*",
+    width: 185,
+    pin: "left",
+  },
+  { id: "full_name_en", header: "الاسم الكامل (إنجليزي)", width: 185 },
   {
     id: "national_id",
     header: m.bulk_entry_student_header_national_id(),
-    width: 130,
+    width: 120,
   },
   {
     id: "gender",
     header: m.bulk_entry_header_gender(),
-    width: 90,
+    width: 80,
     type: "enum",
     options: [
       { value: "male", label: m.bulk_entry_enum_gender_male() },
@@ -311,16 +317,16 @@ export const studentGridColumns: OrbisColumnDef[] = [
   {
     id: "birth_date",
     header: m.bulk_entry_student_header_birth_date(),
-    width: 120,
+    width: 110,
     type: "date",
   },
-  { id: "place_of_birth", header: "مكان الميلاد", width: 130 },
-  { id: "nationality", header: "الجنسية", width: 110 },
-  { id: "passport_number", header: "رقم جواز السفر", width: 130 },
+  { id: "place_of_birth", header: "مكان الميلاد", width: 115 },
+  { id: "nationality", header: "الجنسية", width: 95 },
+  { id: "passport_number", header: "رقم جواز السفر", width: 115 },
   {
     id: "blood_type",
     header: "فصيلة الدم",
-    width: 90,
+    width: 80,
     type: "enum",
     options: ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"].map(
       (value) => ({ value, label: value }),
@@ -329,17 +335,17 @@ export const studentGridColumns: OrbisColumnDef[] = [
   {
     id: "class_name",
     header: m.bulk_entry_student_header_class_name(),
-    width: 150,
+    width: 135,
   },
   {
     id: "student_number",
     header: m.bulk_entry_student_header_student_number(),
-    width: 120,
+    width: 110,
   },
   {
     id: "study_mode",
     header: "نمط الدراسة",
-    width: 130,
+    width: 115,
     type: "enum",
     options: [
       { value: "regular", label: m.operations_ui_study_mode_regular() },
@@ -364,30 +370,30 @@ export const studentGridColumns: OrbisColumnDef[] = [
   {
     id: "guardian_name",
     header: m.bulk_entry_student_header_guardian_name(),
-    width: 150,
+    width: 145,
   },
   {
     id: "guardian_phone",
     header: m.bulk_entry_student_header_guardian_phone(),
-    width: 130,
+    width: 120,
   },
   {
     id: "guardian_relationship",
     header: m.bulk_entry_student_header_guardian_relationship(),
-    width: 100,
+    width: 95,
   },
-  { id: "phone", header: m.bulk_entry_header_phone(), width: 120 },
-  { id: "email", header: m.bulk_entry_header_email(), width: 160 },
-  { id: "address", header: "العنوان", width: 180 },
-  { id: "medical_notes", header: "ملاحظات طبية", width: 180 },
-  { id: "special_needs_notes", header: "الاحتياجات الخاصة", width: 180 },
+  { id: "phone", header: m.bulk_entry_header_phone(), width: 115 },
+  { id: "email", header: m.bulk_entry_header_email(), width: 150 },
+  { id: "address", header: "العنوان", width: 145 },
+  { id: "medical_notes", header: "ملاحظات طبية", width: 145 },
+  { id: "special_needs_notes", header: "الاحتياجات الخاصة", width: 145 },
   {
     id: "create_login_account",
     header: "إنشاء حساب دخول للنظام",
-    width: 170,
+    width: 125,
     type: "boolean",
   },
-  { id: "user_group_names", header: "مجموعات المستخدمين", width: 180 },
+  { id: "user_group_names", header: "مجموعات المستخدمين", width: 155 },
 ];
 
 export const studentImportProfile: BulkImportProfile<
@@ -814,7 +820,7 @@ export const studentImportProfile: BulkImportProfile<
             : undefined,
           gender: fieldActive("gender") ? genderStr : undefined,
           birth_date: fieldActive("birth_date")
-            ? row.birth_date?.trim() || undefined
+            ? normalizeIsoDate(row.birth_date)
             : undefined,
           place_of_birth: fieldActive("place_of_birth")
             ? row.place_of_birth?.trim() || undefined
