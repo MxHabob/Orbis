@@ -267,8 +267,7 @@ fn write_persisted_app_state(app: &AppHandle, state: &PersistedAppState) -> Resu
         .map_err(|error| format!("Failed to create app state directory: {error}"))?;
     let json = serde_json::to_string_pretty(state)
         .map_err(|error| format!("Failed to serialize app state: {error}"))?;
-    std::fs::write(path, json)
-        .map_err(|error| format!("Failed to write app state: {error}"))?;
+    std::fs::write(path, json).map_err(|error| format!("Failed to write app state: {error}"))?;
     Ok(())
 }
 
