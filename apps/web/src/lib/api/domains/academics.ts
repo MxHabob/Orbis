@@ -897,12 +897,10 @@ export function createAcademicsApi(transport: ApiTransport) {
       );
       const academic = settings.academic as
         | (NonNullable<OrganizationSettingsDto["academic"]> & {
-            calculation_plan?: CalculationPlan | null;
             outcome_policy?: CalculationOutcomePolicy | null;
           })
         | undefined;
       return {
-        calculation_plan: academic?.calculation_plan ?? null,
         outcome_policy: academic?.outcome_policy ?? null,
         ranking_enabled: academic?.ranking_enabled ?? true,
         ranking_scope: (academic?.ranking_scope as RankingScope) ?? "class",
@@ -924,11 +922,9 @@ export function createAcademicsApi(transport: ApiTransport) {
       const academicWithEngine: NonNullable<
         OrganizationSettingsDto["academic"]
       > & {
-        calculation_plan: CalculationPlan | null;
         outcome_policy: CalculationOutcomePolicy | null;
       } = {
         ...academic,
-        calculation_plan: engineSettings.calculation_plan,
         outcome_policy: engineSettings.outcome_policy,
         ranking_enabled: engineSettings.ranking_enabled,
         ranking_scope: engineSettings.ranking_scope,
@@ -946,12 +942,10 @@ export function createAcademicsApi(transport: ApiTransport) {
       );
       const updatedAcademic = updated.academic as
         | (NonNullable<OrganizationSettingsDto["academic"]> & {
-            calculation_plan?: CalculationPlan | null;
             outcome_policy?: CalculationOutcomePolicy | null;
           })
         | undefined;
       return {
-        calculation_plan: updatedAcademic?.calculation_plan ?? null,
         outcome_policy: updatedAcademic?.outcome_policy ?? null,
         ranking_enabled: updatedAcademic?.ranking_enabled ?? true,
         ranking_scope:

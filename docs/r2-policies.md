@@ -27,6 +27,7 @@ s3://<bucket>/
 │   │   ├── latest.json
 │   │   └── releases/vX.Y.Z/...
 │   └── solver/
+│       ├── orbis-solver.json        # بيان المجدول الموقّع (بدون كاش — ORBIS_SOLVER_MANIFEST_URL)
 │       ├── latest.json
 │       └── releases/solver-vX.Y.Z/...
 └── aqardesk/                        # محمي تماماً — لا يلمسه Orbis أبداً
@@ -40,7 +41,7 @@ s3://<bucket>/
 
 | نوع الملف | ترويسة `Cache-Control` | ترويسة `Content-Type` | القاعدة على Cloudflare Edge |
 | :--- | :--- | :--- | :--- |
-| `latest.json` و`downloads.json` | `no-cache, no-store, must-revalidate` | `application/json` | **Bypass Cache** (قواعد Cache Rules على المسار `*/latest.json` و`*/downloads.json`) |
+| `latest.json` و`downloads.json` و`orbis-solver.json` | `no-cache, no-store, must-revalidate` | `application/json` | **Bypass Cache** (قواعد Cache Rules على المسار `*/latest.json` و`*/downloads.json` و`*/orbis-solver.json`) |
 | ملفات التثبيت والتحديث تحت `/releases/vX.Y.Z/` | `public, max-age=31536000, immutable` | حسب الصيغة (`.exe`, `.dmg`, `.deb`, `.AppImage`) | **Cache Everything** (Edge TTL = 1 year) |
 | `SHA256SUMS.txt` | `public, max-age=31536000, immutable` | `text/plain; charset=utf-8` | **Cache Everything** |
 

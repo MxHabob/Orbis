@@ -159,6 +159,7 @@ fn build_handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'stati
         system_cmds::system_get_changelog,
         system_cmds::system_get_release_notes_state,
         system_cmds::system_acknowledge_release_notes,
+        system_cmds::system_get_cached_update_state,
         system_cmds::system_check_for_updates,
         system_cmds::system_download_update,
         system_cmds::system_install_update,
@@ -171,7 +172,14 @@ fn is_allowed_before_backend_initialization(command: &str) -> bool {
         || command.starts_with("window_")
         || matches!(
             command,
-            "system_check_for_updates" | "system_download_update" | "system_install_update"
+            "system_get_app_info"
+                | "system_get_changelog"
+                | "system_get_release_notes_state"
+                | "system_acknowledge_release_notes"
+                | "system_get_cached_update_state"
+                | "system_check_for_updates"
+                | "system_download_update"
+                | "system_install_update"
         )
         || command == "api_distribution_verify_manifest"
 }

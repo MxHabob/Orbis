@@ -498,34 +498,7 @@ impl OrganizationService {
             sort_fields.push(criterion.field);
         }
 
-        if let Some(plan) = settings.academic.calculation_plan.as_mut() {
-            AcademicCalculationEngine::validate_plan(plan)?;
-            let current = self.settings_repo.get_settings(org_id).await?;
-            plan.version = current
-                .academic
-                .calculation_plan
-                .as_ref()
-                .map_or(Some(1), |active| active.version.checked_add(1))
-                .ok_or_else(|| {
-                    DomainError::Validation("Calculation policy version overflow".into())
-                })?;
-        }
-
         if let Some(outcome_policy) = settings.academic.outcome_policy.as_ref() {
-            let plan = settings.academic.calculation_plan.as_ref().ok_or_else(|| {
-                DomainError::Validation(
-                    "An outcome policy requires an active calculation plan".into(),
-                )
-            })?;
-            if !plan
-                .outputs
-                .iter()
-                .any(|output| output.unit == outcome_policy.unit)
-            {
-                return Err(DomainError::Validation(
-                    "Outcome policy unit must match at least one calculation output".into(),
-                ));
-            }
             AcademicCalculationEngine::evaluate_outcome(
                 rust_decimal::Decimal::ZERO,
                 &outcome_policy.unit,

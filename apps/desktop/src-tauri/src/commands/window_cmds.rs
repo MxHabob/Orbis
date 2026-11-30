@@ -226,7 +226,7 @@ pub async fn open_changelog_window<R: tauri::Runtime>(
 #[tauri::command]
 pub async fn check_for_updates(app: tauri::AppHandle) -> Result<(), String> {
     use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
-    let result = match super::system_cmds::system_check_for_updates(app.clone()).await {
+    let result = match super::system_cmds::system_check_for_updates(app.clone(), Some(true)).await {
         Ok(result) => result,
         Err(error) => {
             app.dialog()

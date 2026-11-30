@@ -34,6 +34,7 @@ import {
   BuildingOffice,
   CheckCircle,
   Lock,
+  Sparkles,
   XMark,
 } from "@orbis/icons";
 import SystemClock from "./system-clock.svelte";
@@ -54,6 +55,9 @@ let solverReadyTimer: ReturnType<typeof setTimeout> | undefined;
 let isUpdateActionRunning = $state(false);
 let isSolverActionRunning = $state(false);
 let isLicenseAlertDismissed = $state(false);
+let currentAppVersion = $state<string | null>(null);
+let showChangelogBadge = $state(false);
+let hasAutoOpenedChangelog = false;
 
 const DISMISSED_UPDATE_VERSION_KEY = "orbis-dismissed-update-version";
 
@@ -275,8 +279,65 @@ function scheduleSolverReadyDismissal() {
   }, 8000);
 }
 
+async function checkChangelogNotification() {
+  try {
+    const [appInfo, state, releases] = await Promise.all([
+      api.systemGetAppInfo(),
+      api.systemGetReleaseNotesState(),
+      api.systemGetChangelog().catch(() => []),
+    ]);
+    const version = appInfo.version?.trim();
+    if (!version) return;
+    currentAppVersion = version;
+
+    const hasNotesForVersion = releases.some((r) => r.version === version);
+    if (!hasNotesForVersion) return;
+
+    if (state.lastSeenVersion !== version) {
+      showChangelogBadge = true;
+      // Only auto-open the changelog window on an actual version upgrade (not fresh install)
+      // and defer slightly so cold-start rendering is never blocked.
+      if (
+        isDesktopApp &&
+        state.initialized &&
+        state.lastSeenVersion &&
+        !hasAutoOpenedChangelog
+      ) {
+        hasAutoOpenedChangelog = true;
+        window.setTimeout(() => {
+          void api.openChangelogWindow().catch((error) => {
+            console.warn("Could not auto-open changelog window", error);
+          });
+        }, 1500);
+      }
+    }
+  } catch (error) {
+    console.warn("Could not check release notes state", error);
+  }
+}
+
+async function openChangelog() {
+  try {
+    await api.openChangelogWindow();
+  } catch (error) {
+    console.error("Failed to open the changelog:", error);
+  }
+}
+
+async function dismissChangelogBadge() {
+  const version = currentAppVersion;
+  showChangelogBadge = false;
+  if (!version) return;
+  try {
+    await api.systemAcknowledgeReleaseNotes(version);
+  } catch (error) {
+    console.warn("Could not acknowledge release notes", error);
+  }
+}
+
 onMount(() => {
   void updateManager.initialize();
+  void checkChangelogNotification();
   let disposed = false;
   const jobPoll = window.setInterval(() => {
     if (disposed) return;
@@ -916,6 +977,31 @@ async function retrySolverSetup() {
       </PopoverContent>
     </Popover>
   </div>
+
+  {#if showChangelogBadge && currentAppVersion}
+    <div
+      class="flex h-7 shrink-0 items-center border-s border-border/60 text-primary"
+    >
+      <button
+        type="button"
+        class="flex h-7 items-center gap-1.5 px-2.5 text-[11px] font-medium transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        onclick={() => void openChangelog()}
+        title={`${m.ui_system_about_changelog()} (v${currentAppVersion})`}
+      >
+        <Sparkles size={12} class="shrink-0" />
+        <span>{m.ui_system_about_changelog()} · v{currentAppVersion}</span>
+      </button>
+      <button
+        type="button"
+        class="flex h-7 w-6 items-center justify-center text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        onclick={() => void dismissChangelogBadge()}
+        title={m.common_action_close()}
+        aria-label={m.common_action_close()}
+      >
+        <XMark size={12} />
+      </button>
+    </div>
+  {/if}
 
   <SystemClock />
 </footer>

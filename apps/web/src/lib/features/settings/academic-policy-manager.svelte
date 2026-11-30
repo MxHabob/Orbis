@@ -152,82 +152,34 @@ function resolveScale(rawUnit: any): string {
 }
 
 function hydrateFromSettings(settings: CalculationEngineSettings) {
-  const plan = settings.calculation_plan;
-  const output = plan?.outputs.length === 1 ? plan.outputs[0] : undefined;
-  const expression = output?.expression;
-  const weightedItems =
-    expression?.type === "weighted_sum" ? expression.items : undefined;
-  const variableItems = weightedItems?.every(
-    (item) => item.node.type === "variable",
-  );
-  const unit = output?.unit;
-
-  form.rankingEnabled = settings.ranking_enabled;
-  form.rankingScope = settings.ranking_scope;
-  form.tiePolicy = settings.tie_policy;
-  form.maxDisplayedRank =
-    settings.max_displayed_rank == null
-      ? ""
-      : String(settings.max_displayed_rank);
-
-  if (
-    plan &&
-    output &&
-    expression?.type === "weighted_sum" &&
-    variableItems &&
-    unit?.type === "score"
-  ) {
-    const inputs: CalculationInput[] = plan.inputs;
-    const weights = new Map(
-      (weightedItems ?? []).map((item) => [
-        item.node.type === "variable" ? item.node.name : "",
-        String(item.weight),
-      ]),
-    );
-    const outcomePolicy = settings.outcome_policy;
-    form = {
-      scale: resolveScale(unit),
-      outputName: output.name,
-      normalize: expression.normalize,
-      roundingMode: output.rounding?.mode ?? "round_half_up",
-      decimalPlaces: output.rounding?.decimal_places ?? 2,
-      inputs: inputs.map((input) => ({
-        name: input.name,
-        weight: weights.get(input.name) ?? "1",
-        minimum: input.minimum == null ? "" : String(input.minimum),
-        maximum: input.maximum == null ? "" : String(input.maximum),
-        sample: "0",
-      })),
-      outcomeEnabled: outcomePolicy != null,
-      passThreshold:
-        outcomePolicy?.pass_at_or_above == null
-          ? ""
-          : String(outcomePolicy.pass_at_or_above),
-      honorsThreshold:
-        outcomePolicy?.honors_at_or_above == null
-          ? ""
-          : String(outcomePolicy.honors_at_or_above),
-      gradeBands:
-        outcomePolicy?.grade_bands.map((band) => ({
-          code: band.code,
-          label: band.label,
-          minimum: String(band.minimum_score),
-        })) ?? [],
-      rankingEnabled: settings.ranking_enabled,
-      rankingScope: settings.ranking_scope,
-      tiePolicy: settings.tie_policy,
-      maxDisplayedRank:
-        settings.max_displayed_rank == null
-          ? ""
-          : String(settings.max_displayed_rank),
-    };
-    customPlanReadOnly = false;
-  } else if (plan) {
-    customPlanReadOnly = true;
-  } else {
-    form = initialForm();
-    customPlanReadOnly = false;
-  }
+  const outcomePolicy = settings.outcome_policy;
+  form = {
+    ...initialForm(),
+    scale: resolveScale(outcomePolicy?.unit),
+    outcomeEnabled: outcomePolicy != null,
+    passThreshold:
+      outcomePolicy?.pass_at_or_above == null
+        ? ""
+        : String(outcomePolicy.pass_at_or_above),
+    honorsThreshold:
+      outcomePolicy?.honors_at_or_above == null
+        ? ""
+        : String(outcomePolicy.honors_at_or_above),
+    gradeBands:
+      outcomePolicy?.grade_bands.map((band) => ({
+        code: band.code,
+        label: band.label,
+        minimum: String(band.minimum_score),
+      })) ?? [],
+    rankingEnabled: settings.ranking_enabled,
+    rankingScope: settings.ranking_scope,
+    tiePolicy: settings.tie_policy,
+    maxDisplayedRank:
+      settings.max_displayed_rank == null
+        ? ""
+        : String(settings.max_displayed_rank),
+  };
+  customPlanReadOnly = false;
   initialSnapshot = untrack(() => formSnapshot());
   initialized = true;
 }
@@ -308,49 +260,18 @@ function tieLabel(
   }
 }
 
-function buildPlan(): CalculationPlan {
-  const unit: CalculationUnit = { type: "score", scale: form.scale.trim() };
-  const inputs: CalculationInput[] = form.inputs.map((input) => ({
-    name: input.name.trim(),
-    unit,
-    minimum: input.minimum.trim() === "" ? null : input.minimum,
-    maximum: input.maximum.trim() === "" ? null : input.maximum,
-    is_required: true,
-  }));
-  const expression: CalculationExpression = {
-    type: "weighted_sum",
-    items: form.inputs.map((input) => ({
-      node: { type: "variable", name: input.name.trim() },
-      weight: input.weight,
-    })),
-    normalize: form.normalize,
-  };
-
-  return {
-    version: (policyQuery.data?.calculation_plan?.version ?? 0) + 1,
-    inputs,
-    outputs: [
-      {
-        name: form.outputName.trim(),
-        unit,
-        expression,
-        rounding: {
-          mode: form.roundingMode,
-          decimal_places: Number(form.decimalPlaces),
-        },
-      },
-    ],
-  };
-}
-
 function buildOutcomePolicy(): CalculationOutcomePolicy | null {
   if (!form.outcomeEnabled) return null;
   return {
     unit: { type: "score", scale: form.scale.trim() },
     pass_at_or_above:
-      form.passThreshold.trim() === "" ? null : form.passThreshold,
+      String(form.passThreshold ?? "").trim() === ""
+        ? null
+        : String(form.passThreshold).trim(),
     honors_at_or_above:
-      form.honorsThreshold.trim() === "" ? null : form.honorsThreshold,
+      String(form.honorsThreshold ?? "").trim() === ""
+        ? null
+        : String(form.honorsThreshold).trim(),
     grade_bands: form.gradeBands.map((band) => ({
       code: band.code.trim(),
       label: band.label.trim(),
@@ -373,8 +294,8 @@ function getValidationError(): string | null {
   }
   if (
     form.outcomeEnabled &&
-    form.passThreshold.trim() !== "" &&
-    form.honorsThreshold.trim() !== "" &&
+    String(form.passThreshold ?? "").trim() !== "" &&
+    String(form.honorsThreshold ?? "").trim() !== "" &&
     Number(form.honorsThreshold) < Number(form.passThreshold)
   ) {
     return "The honors threshold cannot be lower than the passing threshold.";
@@ -391,17 +312,12 @@ async function handleSave() {
   isSaving = true;
   try {
     const saved = await updateMutation.mutateAsync({
-      calculation_plan: customPlanReadOnly
-        ? (policyQuery.data?.calculation_plan ?? null)
-        : buildPlan(),
-      outcome_policy: customPlanReadOnly
-        ? (policyQuery.data?.outcome_policy ?? null)
-        : buildOutcomePolicy(),
+      outcome_policy: buildOutcomePolicy(),
       ranking_enabled: form.rankingEnabled,
       ranking_scope: form.rankingScope,
       tie_policy: form.tiePolicy,
       max_displayed_rank:
-        form.maxDisplayedRank.trim() === ""
+        String(form.maxDisplayedRank ?? "").trim() === ""
           ? null
           : Number(form.maxDisplayedRank),
     });
@@ -445,9 +361,13 @@ async function handlePreview() {
   const sampleRaw = 85.55;
   const rounded = roundSample(sampleRaw, form.roundingMode, form.decimalPlaces);
   const passAt =
-    form.passThreshold.trim() !== "" ? Number(form.passThreshold) : 50;
+    String(form.passThreshold ?? "").trim() !== ""
+      ? Number(form.passThreshold)
+      : 50;
   const honorsAt =
-    form.honorsThreshold.trim() !== "" ? Number(form.honorsThreshold) : 85;
+    String(form.honorsThreshold ?? "").trim() !== ""
+      ? Number(form.honorsThreshold)
+      : 85;
   const sortedBands = [...form.gradeBands]
     .filter((b) => b.code.trim() !== "")
     .sort((a, b) => Number(b.minimum) - Number(a.minimum));
@@ -530,7 +450,7 @@ function replaceCustomPlan() {
             <CardContent class="flex items-center justify-between gap-4 p-5">
               <div class="flex items-center gap-3">
                 <span class="inline-flex items-center rounded bg-muted px-2 py-0.5 font-mono text-[11px] text-muted-foreground">
-                  v{policyQuery.data?.calculation_plan?.version}
+                  v1
                 </span>
                 <span class="text-xs font-medium text-foreground">
                   {m.settings_calc_custom_plan_badge()}

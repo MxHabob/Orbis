@@ -503,13 +503,26 @@ function runComponents(componentSpecs) {
       for (const filePath of files) {
         const filename = path.basename(filePath);
         const key = `${componentPath.slice(1)}/releases/${tag}/${filename}`;
+        const isJson = filename.endsWith(".json");
         plan.push({
           source: filePath,
           destination: `s3://${bucket}/${key}`,
           endpointUrl: s3Endpoint,
-          cacheControl: "public, max-age=31536000, immutable",
-          contentType: "application/octet-stream",
+          cacheControl: isJson
+            ? "no-cache, no-store, must-revalidate"
+            : "public, max-age=31536000, immutable",
+          contentType: isJson ? "application/json" : "application/octet-stream",
         });
+        if (isJson) {
+          plan.push({
+            source: filePath,
+            destination: `s3://${bucket}${componentPath}/${filename}`,
+            endpointUrl: s3Endpoint,
+            cacheControl: "no-cache, no-store, must-revalidate",
+            contentType: "application/json",
+          });
+          continue;
+        }
         const platformKey = filename.includes("windows")
           ? "windows-x86_64"
           : filename.includes("linux")

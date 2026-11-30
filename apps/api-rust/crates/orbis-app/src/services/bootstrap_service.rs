@@ -226,7 +226,6 @@ impl InstitutionBlueprintConfig {
         settings.academic.tie_policy = self.tie_policy;
         settings.academic.rounding_mode = self.rounding_mode;
         settings.academic.decimal_places = self.decimal_places;
-        settings.academic.calculation_plan = None;
         settings.academic.outcome_policy = Some(OutcomePolicy {
             unit: CalculationUnit::Score {
                 scale: "percentage".to_string(),
@@ -1862,7 +1861,6 @@ mod tests {
             InstitutionBlueprintConfig::from_institution_type(&institution_type)
                 .apply_to_settings(&mut settings);
 
-            assert!(settings.academic.calculation_plan.is_none());
             assert!(settings.academic.outcome_policy.is_some());
             assert!(!settings.academic.grade_bands.is_empty());
         }

@@ -110,6 +110,7 @@ jobs:
         env:
           MAVEN_OPTS: -Xmx6g
           VERSION: ${{ needs.validate.outputs.version }}
+          EP: ${{ vars.TAURI_UPDATER_ENDPOINT }}
         run: mvn -B package -Dnative -DskipTests "-Dquarkus.native.container-build=false" "-Dorbis.version=$VERSION"
 
       - name: Stage and verify native artifact
@@ -171,12 +172,20 @@ jobs:
         env:
           COMPONENT_VERSION: ${{ needs.validate.outputs.version }}
           COMPONENT_ARTIFACT_DIRECTORY: ${{ github.workspace }}/solver-output
-          COMPONENT_ARTIFACT_BASE_URL: ${{ github.server_url }}/${{ github.repository }}/releases/download/${{ github.ref_name }}/
+          TAURI_UPDATER_ENDPOINT: ${{ vars.TAURI_UPDATER_ENDPOINT }}
+          GITHUB_ARTIFACT_BASE_URL: ${{ github.server_url }}/${{ github.repository }}/releases/download/${{ github.ref_name }}/
+          RELEASE_TAG: ${{ github.ref_name }}
           COMPONENT_PAYLOAD_PATH: ${{ github.workspace }}/solver-output/orbis-solver.payload.json
           ORBIS_COMPONENT_SIGNING_PRIVATE_KEY: ${{ secrets.ORBIS_COMPONENT_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.ORBIS_COMPONENT_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           set -euo pipefail
+          if [[ -n "${TAURI_UPDATER_ENDPOINT:-}" ]]; then
+            COMPONENT_ARTIFACT_BASE_URL="$(node -e 'const u = new URL(process.env.TAURI_UPDATER_ENDPOINT); const basePath = u.pathname.replace(/\/latest\.json$/, "").replace(/\/$/, ""); console.log(`${u.origin}${basePath}/solver/releases/${process.env.RELEASE_TAG}/`);')"
+          else
+            COMPONENT_ARTIFACT_BASE_URL="$GITHUB_ARTIFACT_BASE_URL"
+          fi
+          export COMPONENT_ARTIFACT_BASE_URL
           node apps/desktop/scripts/create-component-manifest.mjs
           bun run --cwd apps/desktop tauri signer sign "$COMPONENT_PAYLOAD_PATH" \
             --private-key "$ORBIS_COMPONENT_SIGNING_PRIVATE_KEY" \
@@ -306,6 +315,10 @@ jobs:
           {
             echo "## Solver component published"
             echo "Version: $VERSION"
-            echo "Manifest: https://raw.githubusercontent.com/$GITHUB_REPOSITORY/components/stable/components/orbis-solver.json"
+            if [[ -n "${{ vars.TAURI_UPDATER_ENDPOINT }}" ]]; then
+              R2_MANIFEST="$(node -e 'const u = new URL(process.env.EP); const base = u.pathname.replace(/\/latest\.json$/, "").replace(/\/$/, ""); console.log(`${u.origin}${base}/solver/orbis-solver.json`);' )"
+              echo "R2 Manifest: $R2_MANIFEST"
+            fi
+            echo "GitHub Manifest: https://raw.githubusercontent.com/$GITHUB_REPOSITORY/components/stable/components/orbis-solver.json"
             echo "Desktop and staging builds download the component on first use; it is not part of their installers."
           } >> "$GITHUB_STEP_SUMMARY"

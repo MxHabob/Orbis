@@ -203,44 +203,84 @@ fn release_notes_path(app: &AppHandle) -> Result<std::path::PathBuf, String> {
     Ok(resource_dir)
 }
 
-fn release_state_path(app: &AppHandle) -> Result<std::path::PathBuf, String> {
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct PersistedAppState {
+    pub schema_version: u32,
+    pub release_notes: ReleaseNotesState,
+    #[serde(default)]
+    pub update_check: Option<CachedUpdateState>,
+}
+
+impl Default for PersistedAppState {
+    fn default() -> Self {
+        Self {
+            schema_version: 1,
+            release_notes: ReleaseNotesState {
+                schema_version: 1,
+                last_seen_version: None,
+                initialized: false,
+            },
+            update_check: None,
+        }
+    }
+}
+
+fn app_state_path(app: &AppHandle) -> Result<std::path::PathBuf, String> {
     let data_dir = app
         .path()
         .app_data_dir()
         .map_err(|error| error.to_string())?;
-    Ok(data_dir.join("release-notes-state.json"))
+    Ok(data_dir.join("app-state.json"))
+}
+
+fn read_persisted_app_state(app: &AppHandle) -> Result<PersistedAppState, String> {
+    let path = app_state_path(app)?;
+    if path.exists() {
+        let raw = std::fs::read_to_string(&path)
+            .map_err(|error| format!("Failed to read app state: {error}"))?;
+        return Ok(serde_json::from_str(&raw).unwrap_or_default());
+    }
+
+    // One-time fallback for existing installs that used legacy `release-notes-state.json`.
+    if let Some(data_dir) = path.parent() {
+        let legacy_path = data_dir.join("release-notes-state.json");
+        if legacy_path.exists() {
+            if let Ok(raw) = std::fs::read_to_string(&legacy_path) {
+                if let Ok(legacy_notes) = serde_json::from_str::<ReleaseNotesState>(&raw) {
+                    return Ok(PersistedAppState {
+                        schema_version: 1,
+                        release_notes: legacy_notes,
+                        update_check: None,
+                    });
+                }
+            }
+        }
+    }
+
+    Ok(PersistedAppState::default())
+}
+
+fn write_persisted_app_state(app: &AppHandle, state: &PersistedAppState) -> Result<(), String> {
+    let path = app_state_path(app)?;
+    let parent = path.parent().unwrap_or_else(|| std::path::Path::new("."));
+    std::fs::create_dir_all(parent)
+        .map_err(|error| format!("Failed to create app state directory: {error}"))?;
+    let json = serde_json::to_string_pretty(state)
+        .map_err(|error| format!("Failed to serialize app state: {error}"))?;
+    std::fs::write(path, json)
+        .map_err(|error| format!("Failed to write app state: {error}"))?;
+    Ok(())
 }
 
 fn read_release_notes_state(app: &AppHandle) -> Result<ReleaseNotesState, String> {
-    let path = release_state_path(app)?;
-    if !path.exists() {
-        return Ok(ReleaseNotesState {
-            schema_version: 1,
-            last_seen_version: None,
-            initialized: false,
-        });
-    }
-
-    let value = std::fs::read_to_string(&path)
-        .map_err(|error| format!("Failed to read release notes state: {error}"))?;
-    let state: ReleaseNotesState = serde_json::from_str(&value).unwrap_or(ReleaseNotesState {
-        schema_version: 1,
-        last_seen_version: None,
-        initialized: false,
-    });
-    Ok(state)
+    Ok(read_persisted_app_state(app)?.release_notes)
 }
 
-fn write_release_notes_state(app: &AppHandle, state: &ReleaseNotesState) -> Result<(), String> {
-    let path = release_state_path(app)?;
-    let parent = path.parent().unwrap_or_else(|| std::path::Path::new("."));
-    std::fs::create_dir_all(parent)
-        .map_err(|error| format!("Failed to create release notes state directory: {error}"))?;
-    let json = serde_json::to_string_pretty(state)
-        .map_err(|error| format!("Failed to serialize release notes state: {error}"))?;
-    std::fs::write(path, json)
-        .map_err(|error| format!("Failed to write release notes state: {error}"))?;
-    Ok(())
+fn write_release_notes_state(app: &AppHandle, notes: &ReleaseNotesState) -> Result<(), String> {
+    let mut state = read_persisted_app_state(app)?;
+    state.schema_version = 1;
+    state.release_notes = notes.clone();
+    write_persisted_app_state(app, &state)
 }
 
 fn load_release_notes_document(app: &AppHandle) -> Result<Vec<ReleaseChangelogItem>, String> {
@@ -341,9 +381,54 @@ pub async fn system_acknowledge_release_notes(
     write_release_notes_state(&app, &state)
 }
 
-/// Check for a signed update using the configured GitHub Releases endpoint.
+const UPDATE_CACHE_TTL_SECS: i64 = 6 * 60 * 60;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct CachedUpdateState {
+    pub schema_version: u32,
+    pub checked_at_unix: i64,
+    pub result: UpdateCheckResult,
+}
+
+fn read_cached_update_state(app: &AppHandle) -> Option<CachedUpdateState> {
+    let state = read_persisted_app_state(app).ok()?;
+    let cached = state.update_check?;
+    let installed_version = app.package_info().version.to_string();
+    if cached.result.current_version != installed_version {
+        return None;
+    }
+    Some(cached)
+}
+
+fn write_cached_update_state(app: &AppHandle, result: &UpdateCheckResult) {
+    let Ok(mut state) = read_persisted_app_state(app) else {
+        return;
+    };
+    state.schema_version = 1;
+    state.update_check = Some(CachedUpdateState {
+        schema_version: 1,
+        checked_at_unix: chrono::Utc::now().timestamp(),
+        result: result.clone(),
+    });
+    let _ = write_persisted_app_state(app, &state);
+}
+
+/// Return the last cached update check result from `app_data_dir/app-state.json`
+/// without making any network requests.
 #[tauri::command]
-pub async fn system_check_for_updates(app: AppHandle) -> Result<UpdateCheckResult, String> {
+pub async fn system_get_cached_update_state(
+    app: AppHandle,
+) -> Result<Option<UpdateCheckResult>, String> {
+    Ok(read_cached_update_state(&app).map(|cached| cached.result))
+}
+
+/// Check for a signed update using the configured updater endpoint, persisting
+/// the latest result locally in `app_data_dir/app-state.json`.
+#[tauri::command]
+pub async fn system_check_for_updates(
+    app: AppHandle,
+    force: Option<bool>,
+) -> Result<UpdateCheckResult, String> {
     use tauri_plugin_updater::UpdaterExt;
 
     let current_version = app.package_info().version.to_string();
@@ -361,10 +446,19 @@ pub async fn system_check_for_updates(app: AppHandle) -> Result<UpdateCheckResul
         });
     }
 
+    if !force.unwrap_or(false) {
+        if let Some(cached) = read_cached_update_state(&app) {
+            let age = chrono::Utc::now().timestamp() - cached.checked_at_unix;
+            if age >= 0 && age < UPDATE_CACHE_TTL_SECS && cached.result.status != "unavailable" {
+                return Ok(cached.result);
+            }
+        }
+    }
+
     let updater = app.updater().map_err(|e| e.to_string())?;
     let update = updater.check().await.map_err(|e| e.to_string())?;
 
-    Ok(match update {
+    let result = match update {
         Some(update) => UpdateCheckResult {
             current_version,
             latest_version: update.version.to_string(),
@@ -387,7 +481,9 @@ pub async fn system_check_for_updates(app: AppHandle) -> Result<UpdateCheckResul
             status: "up_to_date".to_string(),
             error_message: None,
         },
-    })
+    };
+    write_cached_update_state(&app, &result);
+    Ok(result)
 }
 
 #[tauri::command]

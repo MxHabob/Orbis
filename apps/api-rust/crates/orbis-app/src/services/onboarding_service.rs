@@ -1101,10 +1101,7 @@ impl OnboardingService {
             )),
         ));
 
-        // The calculation plan is the single calculation authority. Legacy assessment
-        // schemes may still be readable, but they do not configure the academic engine.
-        let has_academic_policy = settings.academic.calculation_plan.is_some()
-            && settings.academic.outcome_policy.is_some();
+        let has_academic_policy = settings.academic.outcome_policy.is_some();
         raw_tasks.push((
             "calculation_policy",
             OnboardingTaskCategory::Assessment,
