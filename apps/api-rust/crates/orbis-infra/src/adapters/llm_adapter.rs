@@ -373,6 +373,8 @@ impl LlmAdapter {
         let base = self.config.endpoint_url.trim().trim_end_matches('/');
         if base.ends_with("/chat/completions") {
             base.to_string()
+        } else if let Some(prefix) = base.strip_suffix("/responses") {
+            format!("{}/chat/completions", prefix)
         } else if base.ends_with("/v1") {
             format!("{}/chat/completions", base)
         } else if base.contains("openrouter.ai") {

@@ -11,26 +11,36 @@ import {
 } from "@orbis/ui/select";
 import { toast } from "@orbis/ui";
 import {
-  api,
   extractErrorMessage,
+  type IntegrationDto,
   type OrganizationSettingsDto,
 } from "$lib/api";
-import type { IntegrationDto } from "@orbis/sdk";
+import {
+  createOrgSettingsQuery,
+  createUpdateOrgSettingsMutation,
+} from "./queries";
+import { createIntegrationsQuery } from "$lib/features/ai/queries";
 import SettingsBottomBar from "$lib/shared/components/settings-bottom-bar.svelte";
 import { AppNotification } from "@orbis/icons";
 import { isDesktopApp } from "$lib/api/runtime";
 
 let { orgId }: { orgId: string } = $props();
 
-let isSaving = $state(false);
-let isLoading = $state(true);
-let isLoadingIntegrations = $state(true);
+const settingsQuery = createOrgSettingsQuery(() => orgId);
+const integrationsQuery = createIntegrationsQuery(() => orgId);
+const updateSettingsMutation = createUpdateOrgSettingsMutation();
+
+const isSaving = $derived(updateSettingsMutation.isPending);
+const isLoading = $derived(settingsQuery.isPending);
+const isLoadingIntegrations = $derived(integrationsQuery.isPending);
+const rawSettings = $derived(settingsQuery.data ?? null);
+const integrations = $derived(integrationsQuery.data ?? []);
+
 let isSystemNotificationsEnabled = $state(false);
 let isUpdatingSystemNotifications = $state(false);
-let rawSettings = $state<OrganizationSettingsDto | null>(null);
-let integrations = $state<IntegrationDto[]>([]);
 let defaultIntegrationIds = $state<Record<string, string>>({});
 let initialSnapshot = $state("");
+let hydratedSettings = $state(false);
 
 // Backend notifications settings
 let notifyParentsOnAbsence = $state(true);
@@ -118,47 +128,10 @@ let prefs = $state({
   },
 });
 
-onMount(async () => {
+onMount(() => {
   if (isDesktopApp) {
     isSystemNotificationsEnabled =
       localStorage.getItem("orbis_system_notifications_enabled") === "true";
-  }
-
-  try {
-    isLoading = true;
-    rawSettings = await api.getSettings();
-    if (rawSettings?.notifications) {
-      notifyParentsOnAbsence =
-        rawSettings.notifications.notify_parents_on_absence ?? true;
-      notifyParentsOnGradePublish =
-        rawSettings.notifications.notify_parents_on_grade_publish ?? true;
-      defaultIntegrationIds = {
-        ...(rawSettings.notifications.default_integration_ids ?? {}),
-      };
-      for (const [channel, integrationId] of [
-        ["email", rawSettings.notifications.email_integration_id],
-        ["sms", rawSettings.notifications.sms_integration_id],
-        ["whatsapp", rawSettings.notifications.whatsapp_integration_id],
-      ] as const) {
-        if (integrationId && !defaultIntegrationIds[channel]) {
-          defaultIntegrationIds[channel] = integrationId;
-        }
-      }
-    }
-  } catch (e) {
-    console.error("Failed to load backend settings:", e);
-    toast.error(extractErrorMessage(e));
-  } finally {
-    isLoading = false;
-  }
-
-  try {
-    integrations = await api.listIntegrations();
-  } catch (e) {
-    console.error("Failed to load notification integrations:", e);
-    toast.error(extractErrorMessage(e));
-  } finally {
-    isLoadingIntegrations = false;
   }
 
   const saved = localStorage.getItem("orbis_notification_preferences");
@@ -169,12 +142,37 @@ onMount(async () => {
       console.error("Failed to parse notifications preferences:", e);
     }
   }
-  initialSnapshot = JSON.stringify({
-    prefs,
-    notifyParentsOnAbsence,
-    notifyParentsOnGradePublish,
-    defaultIntegrationIds,
-  });
+});
+
+$effect(() => {
+  if (!hydratedSettings && rawSettings) {
+    hydratedSettings = true;
+    if (rawSettings.notifications) {
+      notifyParentsOnAbsence =
+        rawSettings.notifications.notify_parents_on_absence ?? true;
+      notifyParentsOnGradePublish =
+        rawSettings.notifications.notify_parents_on_grade_publish ?? true;
+      const nextDefaults: Record<string, string> = {
+        ...(rawSettings.notifications.default_integration_ids ?? {}),
+      };
+      for (const [channel, integrationId] of [
+        ["email", rawSettings.notifications.email_integration_id],
+        ["sms", rawSettings.notifications.sms_integration_id],
+        ["whatsapp", rawSettings.notifications.whatsapp_integration_id],
+      ] as const) {
+        if (integrationId && !nextDefaults[channel]) {
+          nextDefaults[channel] = integrationId;
+        }
+      }
+      defaultIntegrationIds = nextDefaults;
+    }
+    initialSnapshot = JSON.stringify({
+      prefs,
+      notifyParentsOnAbsence,
+      notifyParentsOnGradePublish,
+      defaultIntegrationIds,
+    });
+  }
 });
 
 async function toggleSystemNotifications() {
@@ -238,7 +236,6 @@ function handleReset() {
 
 async function handleSave(e?: Event) {
   e?.preventDefault();
-  isSaving = true;
   try {
     localStorage.setItem(
       "orbis_notification_preferences",
@@ -259,14 +256,12 @@ async function handleSave(e?: Event) {
             ?.finance_reminder_days ?? [7, 3, 1],
         },
       };
-      rawSettings = await api.updateSettings(updatedSettings);
+      await updateSettingsMutation.mutateAsync(updatedSettings);
     }
     initialSnapshot = currentSnapshot;
     toast.success(m.settings_general_save_success());
   } catch (err) {
     toast.error(extractErrorMessage(err));
-  } finally {
-    isSaving = false;
   }
 }
 </script>

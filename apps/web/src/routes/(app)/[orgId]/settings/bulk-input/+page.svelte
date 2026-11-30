@@ -1,7 +1,7 @@
 <script lang="ts">
 import { page } from "$app/state";
 import * as m from "$lib/paraglide/messages";
-import { BulkEntryStudio } from "$lib/features/bulk-entry";
+import BulkEntryStudio from "$lib/features/bulk-entry/components/bulk-entry-studio.svelte";
 import type { BulkProfileId } from "$lib/features/bulk-entry/types";
 
 const validProfiles: ReadonlySet<string> = new Set([

@@ -175,7 +175,7 @@ async function deleteSelectedStudents() {
       <div class="flex h-full min-w-0 flex-col gap-4 overflow-hidden p-3 lg:p-6">
         <!-- Student Grid -->
         <div class="flex-1 min-h-0 flex flex-col">
-          {#if directory.studentsQuery.isLoading || directory.classesQuery.isLoading}
+          {#if directory.classesQuery.isLoading || (directory.studentsQuery.isLoading && !directory.hasActiveFilters && !directory.search && students.length === 0)}
             <StudentsTableSkeleton />
           {:else if directory.error}
             <div class="h-full w-full flex flex-col items-center justify-center p-6 text-center gap-3 bg-card border border-border rounded-lg">
@@ -187,6 +187,7 @@ async function deleteSelectedStudents() {
               {students}
               enrollments={directory.enrollmentsQuery.data ?? []}
               {classes}
+              loading={directory.studentsQuery.isLoading}
               enableSelection={true}
               bind:selectedIds={selectedStudentIds}
               search={directory.search}

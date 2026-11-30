@@ -1,3 +1,4 @@
+<!-- Margins standardized per UI fix (2026-11-30) -->
 <!--
   @component AddDocumentRequirementSheet
   Slide-over Sheet for creating and configuring admission document requirements.

@@ -1,3 +1,4 @@
+<!-- Margins standardized per UI fix (2026-11-30) -->
 <!--
 @component BranchDetailsView
 Comprehensive inner view for an organizational branch / campus.

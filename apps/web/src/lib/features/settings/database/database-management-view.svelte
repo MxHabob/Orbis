@@ -304,9 +304,9 @@ const kpiStats = $derived([
     label: m.ui_copy_applied_migrations_b57f13d8(),
     value: `${controller.status?.applied_migrations_count ?? 0} / ${controller.status?.total_migrations_count ?? 0}`,
     sub:
-      (controller.status?.pending_migrations.length ?? 0) > 0
+      (controller.status?.pending_migrations?.length ?? 0) > 0
         ? m.ui_pending_migrations_count({
-            count: controller.status?.pending_migrations.length ?? 0,
+            count: controller.status?.pending_migrations?.length ?? 0,
           })
         : m.ui_copy_100_synced_085c434f(),
   },

@@ -4,8 +4,9 @@ Allows administrators to manage organizational units, hierarchy tree, faculties,
 -->
 <script lang="ts">
 import * as m from "$lib/paraglide/messages";
-import { onMount } from "svelte";
-import { api, extractErrorMessage } from "$lib/api";
+import { extractErrorMessage } from "$lib/api";
+import { createRoomsQuery } from "$lib/features/academics/queries";
+import { createDeleteOrgUnitMutation, createOrgUnitsQuery } from "./queries";
 import { Button } from "@orbis/ui/button";
 import { Skeleton } from "@orbis/ui/skeleton";
 import {
@@ -41,11 +42,20 @@ import { confirmStore, licenseStore } from "$lib/stores";
 
 let { orgId }: { orgId: string } = $props();
 
-// State
-let units = $state<any[]>([]);
-let rooms = $state<any[]>([]);
-let isLoading = $state(true);
-let error = $state<string | null>(null);
+// Queries & State
+const canManageUnits = $derived(
+  Boolean(orgId) && licenseStore.isFeatureEnabled("multi_branch"),
+);
+const unitsQuery = createOrgUnitsQuery(() => (canManageUnits ? orgId : ""));
+const roomsQuery = createRoomsQuery(() => (canManageUnits ? orgId : ""));
+const deleteOrgUnitMutation = createDeleteOrgUnitMutation();
+
+const units = $derived(unitsQuery.data ?? []);
+const rooms = $derived(roomsQuery.data ?? []);
+const isLoading = $derived(unitsQuery.isPending);
+const error = $derived(
+  unitsQuery.error ? extractErrorMessage(unitsQuery.error) : null,
+);
 
 // Filters & View Configuration
 let searchQuery = $state("");
@@ -60,28 +70,17 @@ let isSheetOpen = $state(false);
 let editingUnit = $state<any>(null);
 let defaultParentId = $state("");
 
-async function loadUnits() {
-  isLoading = true;
-  error = null;
-  try {
-    const [list, fetchedRooms] = await Promise.all([
-      api.listOrgUnits(),
-      api.listRooms().catch(() => []),
-    ]);
-    units = list;
-    rooms = fetchedRooms;
-    if (!initializedExpanded && list.length > 0) {
-      expandedIds = new Set(
-        list.map((unit) => String(unit.parent_id ? unit.parent_id : unit.id)),
-      );
-      initializedExpanded = true;
-    }
-  } catch (e) {
-    error = extractErrorMessage(e);
-    toast.error(error);
-  } finally {
-    isLoading = false;
+$effect(() => {
+  if (!initializedExpanded && units.length > 0) {
+    expandedIds = new Set(
+      units.map((unit) => String(unit.parent_id ? unit.parent_id : unit.id)),
+    );
+    initializedExpanded = true;
   }
+});
+
+function loadUnits() {
+  return Promise.all([unitsQuery.refetch(), roomsQuery.refetch()]);
 }
 
 function getUnitCapacity(unit: any): string | number {
@@ -118,21 +117,15 @@ function getUnitLocation(unit: any): string {
     if (unit.room_number) parts.push(`Room ${unit.room_number}`);
     if (parts.length > 0) return parts.join(" • ");
   }
-  if (unit.parent_id && unitsMap.has(String(unit.parent_id))) {
+  if (unit.parent_id) {
     const parent = unitsMap.get(String(unit.parent_id));
-    return l(parent.name_ar, parent.name) || parent.name || "—";
+    if (parent) return l(parent.name_ar, parent.name) || parent.name || "—";
   }
   if (unit.unit_type === "campus" || !unit.parent_id) {
     return m.settings_units_primary_campus();
   }
   return "—";
 }
-
-onMount(() => {
-  if (orgId && licenseStore.isFeatureEnabled("multi_branch")) {
-    void loadUnits();
-  }
-});
 
 // Tree construction and query propagation
 const unitsMap = $derived(new Map(units.map((u) => [String(u.id), u])));
@@ -291,7 +284,9 @@ function toggleExpand(id: string) {
 
 function toggleExpandAll(expand: boolean) {
   if (expand) {
-    const parentIds = new Set(units.map((u) => u.parent_id).filter(Boolean));
+    const parentIds = new Set(
+      units.map((u) => u.parent_id).filter((id): id is string => Boolean(id)),
+    );
     expandedIds = new Set(parentIds);
   } else {
     expandedIds = new Set();
@@ -328,9 +323,8 @@ async function handleDeleteUnit(unit: any) {
   if (!confirmed) return;
 
   try {
-    await api.deleteOrgUnit(unit.id);
+    await deleteOrgUnitMutation.mutateAsync(unit.id);
     toast.success(m.settings_ui_org_unit_delete_success());
-    loadUnits();
   } catch (e) {
     const errorMsg = e instanceof Error ? e.message : String(e);
     toast.error(errorMsg);
@@ -670,7 +664,7 @@ function escapeHtml(text: string): string {
                       <div class="flex flex-col leading-tight min-w-0">
                         <span class="text-xs font-bold text-foreground truncate">
                           {#if searchQuery.trim()}
-                            {@html highlightText(l(unit.name_ar, unit.name), searchQuery)}
+                            {@html highlightText(l(unit.name_ar, unit.name) || "", searchQuery)}
                           {:else}
                             {l(unit.name_ar, unit.name)}
                           {/if}

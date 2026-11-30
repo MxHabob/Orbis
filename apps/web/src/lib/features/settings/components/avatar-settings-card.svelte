@@ -1,3 +1,4 @@
+<!-- Margins standardized per UI fix (2026-11-30) -->
 <script lang="ts">
 import * as m from "$lib/paraglide/messages";
 import { Button } from "@orbis/ui/button";
@@ -31,7 +32,7 @@ let {
   <CardHeader>
     <CardTitle>{m.common_account_avatar_section()}</CardTitle>
   </CardHeader>
-  <CardContent class="px-6 py-5 flex justify-start text-start select-none">
+  <CardContent class="px-4 py-3 flex justify-start text-start select-none">
     <LogoUpload
       bind:logoUrl={logo}
       size={64}

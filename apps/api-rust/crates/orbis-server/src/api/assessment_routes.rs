@@ -16,7 +16,6 @@ use super::extractors::AuthContext;
 use super::{ApiError, ApiResponse};
 use crate::state::AppState;
 use orbis_app::services::assessment_service::{BatchAttendanceItem, BatchGradeItem};
-use orbis_domain::entities::academic_calculation::{CalculationOutputOutcome, CalculationPreview};
 use orbis_domain::entities::academic_policy::{
     AcademicPolicy, AcademicResultView, PolicyGradeBand, ResultSnapshot, StudentAnnualReportCard,
     StudentCertificateReportCard, StudentTermReportCard, TiePolicy,
@@ -455,6 +454,7 @@ pub async fn create_scheme(
             p.is_default.unwrap_or(false),
         )
         .await?;
+    orbis_infra::adapters::report_adapter::invalidate_print_config_cache(ctx.tenant_id);
     Ok(ApiResponse::ok(scheme_to_dto(s)))
 }
 
@@ -514,6 +514,7 @@ pub async fn update_scheme(
             p.is_default,
         )
         .await?;
+    orbis_infra::adapters::report_adapter::invalidate_print_config_cache(ctx.tenant_id);
     Ok(ApiResponse::ok(scheme_to_dto(s)))
 }
 
@@ -529,6 +530,7 @@ pub async fn delete_scheme(
         .assessment_service
         .delete_assessment_scheme(&ctx, ctx.tenant_id, id)
         .await?;
+    orbis_infra::adapters::report_adapter::invalidate_print_config_cache(ctx.tenant_id);
     Ok(ApiResponse::ok(()))
 }
 
@@ -692,41 +694,6 @@ pub async fn revise_result_snapshots(
     Ok(ApiResponse::ok(SnapshotMutationResponse { count }))
 }
 
-pub async fn preview_configured_calculation(
-    ctx: AuthContext,
-    State(state): State<AppState>,
-    Json(request): Json<CalculationPreviewRequest>,
-) -> Result<Json<ApiResponse<CalculationPreview>>, ApiError> {
-    let settings = state.settings_repo.get_settings(ctx.tenant_id).await?;
-    let plan = settings
-        .academic
-        .calculation_plan
-        .as_ref()
-        .ok_or_else(|| ApiError::bad_request("No calculation plan is configured"))?;
-    let result =
-        orbis_app::services::calculation_engine::AcademicCalculationEngine::calculate_plan(
-            plan,
-            &request.values,
-        )?;
-    let mut outcomes = Vec::new();
-    if let Some(policy) = settings.academic.outcome_policy.as_ref() {
-        for output in &result.outputs {
-            if output.unit == policy.unit {
-                outcomes.push(CalculationOutputOutcome {
-                    output_name: output.name.clone(),
-                    outcome: orbis_app::services::calculation_engine::AcademicCalculationEngine::evaluate_outcome(
-                        output.value,
-                        &output.unit,
-                        policy,
-                    )?,
-                });
-            }
-        }
-    }
-
-    Ok(ApiResponse::ok(CalculationPreview { result, outcomes }))
-}
-
 #[utoipa::path(post, path = "/api/v1/grades", request_body = RecordGradeRequest,
     responses((status = 201, body = GradeDto)), security(("bearer" = [])), tag = "Assessment")]
 pub async fn record_grade(
@@ -805,6 +772,7 @@ pub async fn delete_grade(
         .assessment_service
         .delete_grade(&ctx, ctx.tenant_id, id)
         .await?;
+    orbis_infra::adapters::report_adapter::invalidate_print_config_cache(ctx.tenant_id);
     Ok(ApiResponse::ok(()))
 }
 
@@ -962,6 +930,7 @@ pub async fn delete_attendance(
         .assessment_service
         .delete_attendance(&ctx, ctx.tenant_id, id)
         .await?;
+    orbis_infra::adapters::report_adapter::invalidate_print_config_cache(ctx.tenant_id);
     Ok(ApiResponse::ok(()))
 }
 
@@ -1039,6 +1008,7 @@ pub async fn delete_behavior(
         .assessment_service
         .delete_behavior(&ctx, ctx.tenant_id, id)
         .await?;
+    orbis_infra::adapters::report_adapter::invalidate_print_config_cache(ctx.tenant_id);
     Ok(ApiResponse::ok(()))
 }
 
@@ -1301,10 +1271,6 @@ pub fn routes() -> Router<AppState> {
         .route(
             "/api/v1/academic-results/revise",
             post(revise_result_snapshots),
-        )
-        .route(
-            "/api/v1/academic-calculations/preview",
-            post(preview_configured_calculation),
         )
         .route("/api/v1/grades", post(record_grade).get(list_grades))
         .route("/api/v1/grades/batch", post(batch_record_grades))

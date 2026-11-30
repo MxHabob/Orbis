@@ -5,9 +5,8 @@ import {
   type CreateSectionRequest,
   type UpdateSectionRequest,
   type SectionDto,
-  queryKeys,
 } from "$lib/api";
-import { createQuery } from "@tanstack/svelte-query";
+import { createOrgUnitsQuery } from "$lib/features/settings/queries";
 import { Button } from "@orbis/ui/button";
 import { Input } from "@orbis/ui/input";
 import { FormField } from "@orbis/ui";
@@ -49,11 +48,7 @@ let {
   onCancel: () => void;
 } = $props();
 
-const unitsQuery = createQuery(() => ({
-  queryKey: queryKeys.org.units(orgId),
-  queryFn: () => api.listOrgUnits(),
-  enabled: !!orgId,
-}));
+const unitsQuery = createOrgUnitsQuery(() => orgId);
 const units = $derived(unitsQuery.data ?? []);
 
 // Form state

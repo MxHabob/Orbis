@@ -133,40 +133,39 @@ function handleKeyDown(e: KeyboardEvent) {
 	{/if}
 	<div class="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
 		<div
-			class="flex min-h-0 min-w-0 flex-1 items-stretch overflow-hidden"
+			class="relative flex min-h-0 min-w-0 flex-1 items-stretch overflow-hidden"
 		>
 			<div class="flex min-h-0 min-w-0 flex-1 items-stretch overflow-hidden @container/workspace">
 				<LicenseFeatureGate feature={requiredFeature} {licenseReady} {orgId}>
 					{@render children()}
 				</LicenseFeatureGate>
 			</div>
+			{#if !standalone && uiStore.showAskOrbis}
+				{#key page.url.searchParams.get("ask_orbis")}
+					<button
+						type="button"
+						class="absolute inset-0 z-40 cursor-default border-0 bg-background/30 backdrop-blur-[2px]"
+						aria-label={m.ai_ui_close()}
+						onclick={() => uiStore.setAskOrbis(false)}
+					></button>
+					<div
+						class="absolute z-50"
+						style="inset-block:0.75rem; inset-inline-end:0.75rem; inline-size:{askOrbisWidth}rem; max-inline-size:calc(100% - 1.5rem);"
+					>
+						<LicenseFeatureGate
+							feature="ai_grading"
+							{licenseReady}
+							{orgId}
+							className="h-full w-full"
+						>
+							<AskOrbisSidebar bind:preferredWidth={askOrbisWidth} />
+						</LicenseFeatureGate>
+					</div>
+				{/key}
+			{/if}
 		</div>
 		{#if !standalone}
 			<StatusBar />
-		{/if}
-		{#if !standalone && uiStore.showAskOrbis}
-			{#key page.url.searchParams.get("ask_orbis")}
-				<button
-					type="button"
-					class="z-40 cursor-default border-0 bg-background/5"
-					style="position:absolute; inset-block:0 1.75rem; inset-inline:0;"
-					aria-label={m.ai_ui_close()}
-					onclick={() => uiStore.setAskOrbis(false)}
-				></button>
-				<div
-					class="z-50 max-w-[calc(100%-0.5rem)]"
-					style="position:absolute; inset-block-start:1.25rem; inset-block-end:1.25rem; inset-inline-end:0.25rem; inline-size:{askOrbisWidth}rem;"
-				>
-					<LicenseFeatureGate
-						feature="ai_grading"
-						{licenseReady}
-						{orgId}
-						className="h-full w-full"
-					>
-						<AskOrbisSidebar bind:preferredWidth={askOrbisWidth} />
-					</LicenseFeatureGate>
-				</div>
-			{/key}
 		{/if}
 	</div>
 </div>

@@ -101,37 +101,47 @@ pub fn build_supplementary_periods_from_template(
         let end_dt = at_day_end(end_date);
         let is_exam = def.period_kind == PeriodKind::Examination;
 
-        result.push(AcademicPeriod {
-            id: Uuid::new_v4(),
-            org_id,
-            year_id,
-            parent_id: None,
-            name: def.name.clone(),
-            name_ar: Some(def.name_ar.clone()),
-            code: Some(def.code.clone()),
-            period_type: def.period_type,
-            period_kind: def.period_kind,
-            state: period_state(start_dt, end_dt, now, is_exam),
-            start_date: start_dt,
-            end_date: end_dt,
-            hijri_start: None,
-            hijri_end: None,
-            enrollment_starts_at: None,
-            enrollment_ends_at: None,
-            is_enrollment_open: false,
-            grade_entry_starts_at: None,
-            grade_entry_ends_at: None,
-            is_grade_entry_open: false,
-            exam_starts_at: if is_exam { Some(start_dt) } else { None },
-            exam_ends_at: if is_exam { Some(end_dt) } else { None },
-            is_locked: false,
-            locked_at: None,
-            locked_by: None,
-            sort_order: Some(def.sort_order),
-            metadata: Some(metadata.clone()),
-            created_at: now,
-            updated_at: now,
-        });
+        let role = match def.period_kind {
+            PeriodKind::Examination => "term_final_exam",
+            PeriodKind::Preparatory => "preparatory",
+            PeriodKind::Break => "break",
+            PeriodKind::Registration => "registration",
+            PeriodKind::Teaching => "monthly_assessment",
+        };
+        result.push(
+            AcademicPeriod {
+                id: Uuid::new_v4(),
+                org_id,
+                year_id,
+                parent_id: None,
+                name: def.name.clone(),
+                name_ar: Some(def.name_ar.clone()),
+                code: Some(def.code.clone()),
+                period_type: def.period_type,
+                period_kind: def.period_kind,
+                state: period_state(start_dt, end_dt, now, is_exam),
+                start_date: start_dt,
+                end_date: end_dt,
+                hijri_start: None,
+                hijri_end: None,
+                enrollment_starts_at: None,
+                enrollment_ends_at: None,
+                is_enrollment_open: false,
+                grade_entry_starts_at: None,
+                grade_entry_ends_at: None,
+                is_grade_entry_open: false,
+                exam_starts_at: if is_exam { Some(start_dt) } else { None },
+                exam_ends_at: if is_exam { Some(end_dt) } else { None },
+                is_locked: false,
+                locked_at: None,
+                locked_by: None,
+                sort_order: Some(def.sort_order),
+                metadata: Some(metadata.clone()),
+                created_at: now,
+                updated_at: now,
+            }
+            .with_assessment_binding(role, None),
+        );
     }
 
     result

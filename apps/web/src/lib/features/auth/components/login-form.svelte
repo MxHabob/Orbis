@@ -1,9 +1,7 @@
 <script lang="ts">
 import { LoadingIndicator } from "@orbis/ui";
 import * as m from "$lib/paraglide/messages";
-import { onMount } from "svelte";
 import { goto } from "$app/navigation";
-import { api, type PublicIdentityProviderDto } from "$lib/api";
 import { authStore } from "$lib/stores";
 import { Button } from "@orbis/ui/button";
 import { Input } from "@orbis/ui/input";
@@ -16,7 +14,8 @@ import { localizeHref } from "$lib/paraglide/runtime";
 import { toast } from "@orbis/ui";
 import { createLoginInputSchema } from "@orbis/schemas";
 import { FormController } from "$lib/shared/forms/form-controller.svelte";
-import MfaChallengeModal from "./mfa-challenge-modal.svelte";
+import { createPublicIdentityProvidersQuery } from "../queries";
+import type { Component } from "svelte";
 
 // No props needed
 const schema = createLoginInputSchema({
@@ -28,16 +27,21 @@ let showPassword = $state(false);
 let staySignedIn = $state(true);
 let showMfaChallenge = $state(false);
 let mfaToken = $state("");
-let ssoProviders = $state<PublicIdentityProviderDto[]>([]);
+let MfaChallengeModal = $state<Component<any> | null>(null);
 
-onMount(async () => {
-  try {
-    const providers = await api.listPublicIdentityProviders();
-    ssoProviders = providers.filter((p) => p.enabled);
-  } catch {
-    ssoProviders = [];
+const providersQuery = createPublicIdentityProvidersQuery();
+const ssoProviders = $derived(
+  (providersQuery.data ?? []).filter((p) => p.enabled),
+);
+
+async function openMfaChallenge(token: string) {
+  if (!MfaChallengeModal) {
+    const mod = await import("./mfa-challenge-modal.svelte");
+    MfaChallengeModal = mod.default;
   }
-});
+  mfaToken = token;
+  showMfaChallenge = true;
+}
 
 function handleSsoSignIn(providerId: string) {
   goto(localizeHref(`/login/${encodeURIComponent(providerId)}?mode=login`));
@@ -63,8 +67,7 @@ async function handleSubmit(e: SubmitEvent) {
       if (!result.mfa_token) {
         throw new Error(m.auth_login_failed());
       }
-      mfaToken = result.mfa_token;
-      showMfaChallenge = true;
+      await openMfaChallenge(result.mfa_token);
       return;
     }
     const targetOrgId = authStore.orgId || "default";
@@ -225,18 +228,20 @@ function handleForgotPassword() {
 	{/if}
 </form>
 
-<MfaChallengeModal
-  bind:open={showMfaChallenge}
-  {mfaToken}
-  onSuccess={async (result) => {
-    await authStore.setSession(result);
-    await goto(localizeHref(`/${authStore.orgId || "default"}`), {
-      invalidateAll: true,
-      replaceState: true,
-    });
-  }}
-  onClose={() => {
-    showMfaChallenge = false;
-    mfaToken = "";
-  }}
-/>
+{#if MfaChallengeModal}
+  <MfaChallengeModal
+    bind:open={showMfaChallenge}
+    {mfaToken}
+    onSuccess={async (result: any) => {
+      await authStore.setSession(result);
+      await goto(localizeHref(`/${authStore.orgId || "default"}`), {
+        invalidateAll: true,
+        replaceState: true,
+      });
+    }}
+    onClose={() => {
+      showMfaChallenge = false;
+      mfaToken = "";
+    }}
+  />
+{/if}

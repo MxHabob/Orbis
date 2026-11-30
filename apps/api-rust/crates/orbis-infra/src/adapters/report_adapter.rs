@@ -1507,9 +1507,77 @@ fn detect_table_shape(
     DynamicTableShape::TermGrades
 }
 
+fn extract_report_str<'a>(
+    obj: &'a serde_json::Map<String, serde_json::Value>,
+    camel: &str,
+    snake: &str,
+) -> Option<&'a str> {
+    obj.get("report")
+        .and_then(|r| r.as_object())
+        .and_then(|r| {
+            r.get(camel)
+                .or_else(|| r.get(snake))
+                .and_then(|v| v.as_str())
+        })
+        .or_else(|| {
+            obj.get(camel)
+                .or_else(|| obj.get(snake))
+                .and_then(|v| v.as_str())
+        })
+}
+
+fn is_monthly_print_context(
+    obj: &serde_json::Map<String, serde_json::Value>,
+    sample_row: Option<&serde_json::Map<String, serde_json::Value>>,
+    db_schemes: &[crate::models::assessment_scheme::Model],
+) -> bool {
+    if let Some(role) = extract_report_str(obj, "assessmentRole", "assessment_role") {
+        let r = role.to_lowercase();
+        if matches!(r.as_str(), "monthly_assessment" | "monthly_exam") {
+            return true;
+        }
+        if matches!(
+            r.as_str(),
+            "term_final_exam" | "midterm_exam" | "annual_final_exam"
+        ) {
+            return false;
+        }
+    }
+
+    let period_type = extract_report_str(obj, "periodType", "period_type")
+        .unwrap_or("")
+        .to_lowercase();
+
+    if matches!(
+        period_type.as_str(),
+        "monthly" | "month" | "monthly_period" | "periodic_monthly"
+    ) {
+        return true;
+    }
+
+    if let Some(row) = sample_row {
+        use orbis_domain::entities::assessment_scheme::AssessmentComponent;
+        for scheme in db_schemes {
+            if scheme.level.eq_ignore_ascii_case("monthly_period") {
+                if let Ok(comps) =
+                    serde_json::from_str::<Vec<AssessmentComponent>>(&scheme.components_json)
+                {
+                    if comps.iter().any(|c| row.contains_key(&c.code)) {
+                        return true;
+                    }
+                }
+            }
+        }
+    }
+
+    false
+}
+
 fn build_dynamic_table_columns(
     shape: DynamicTableShape,
     has_credits: bool,
+    is_monthly: bool,
+    explicit_scheme_id: Option<uuid::Uuid>,
     inst_type: &str,
     sample_row: Option<&serde_json::Map<String, serde_json::Value>>,
     db_schemes: &[crate::models::assessment_scheme::Model],
@@ -1520,6 +1588,13 @@ fn build_dynamic_table_columns(
         DynamicTableShape::AnnualGrades | DynamicTableShape::CertificateSubjects => {
             &["annual", "certificate"]
         }
+        DynamicTableShape::Transcript | DynamicTableShape::TermGrades if is_monthly => &[
+            "monthly_period",
+            "coursework",
+            "term",
+            "module_assessment",
+            "final",
+        ],
         DynamicTableShape::Transcript | DynamicTableShape::TermGrades => &[
             "term",
             "monthly_period",
@@ -1529,30 +1604,37 @@ fn build_dynamic_table_columns(
         ],
     };
 
-    let matched_scheme = preferred_levels.iter().find_map(|lvl| {
-        db_schemes
-            .iter()
-            .filter(|s| {
-                s.level.eq_ignore_ascii_case(lvl)
-                    && (s.institution_scope.eq_ignore_ascii_case(inst_type)
-                        || s.institution_scope.eq_ignore_ascii_case("all"))
+    let matched_scheme = explicit_scheme_id
+        .and_then(|id| db_schemes.iter().find(|s| s.id == id))
+        .or_else(|| {
+            preferred_levels.iter().find_map(|lvl| {
+                db_schemes
+                    .iter()
+                    .filter(|s| {
+                        s.level.eq_ignore_ascii_case(lvl)
+                            && (s.institution_scope.eq_ignore_ascii_case(inst_type)
+                                || s.institution_scope.eq_ignore_ascii_case("all"))
+                    })
+                    .max_by_key(|s| {
+                        (
+                            s.is_default,
+                            s.institution_scope.eq_ignore_ascii_case(inst_type),
+                        )
+                    })
             })
-            .max_by_key(|s| {
-                (
-                    s.is_default,
-                    s.institution_scope.eq_ignore_ascii_case(inst_type),
-                )
-            })
-    });
+        });
 
     let mut eval_cols: Vec<(String, String, String, String)> = Vec::new();
     if let Some(scheme) = matched_scheme {
+        let is_monthly_scheme = scheme.level.eq_ignore_ascii_case("monthly_period");
         if let Ok(mut comps) =
             serde_json::from_str::<Vec<AssessmentComponent>>(&scheme.components_json)
         {
             comps.sort_by_key(|c| c.sort_order);
             for comp in comps {
-                let field = if sample_row.is_some_and(|r| r.contains_key(&comp.code)) {
+                let field = if is_monthly_scheme
+                    || sample_row.is_some_and(|r| r.contains_key(&comp.code))
+                {
                     comp.code.clone()
                 } else if shape == DynamicTableShape::CertificateSubjects {
                     continue;
@@ -1816,7 +1898,7 @@ fn build_dynamic_table_columns(
                 alignment: "start",
                 total_type: Some("label"),
                 total_label: Some("المجموع الكلي"),
-                fixed_pct: Some(30.0),
+                fixed_pct: Some(if is_monthly { 24.0 } else { 30.0 }),
             });
             if has_credits {
                 specs.push(DynamicColSpec {
@@ -1899,6 +1981,26 @@ fn build_dynamic_table_columns(
     serde_json::Value::Array(cols_json)
 }
 
+#[derive(Clone)]
+struct CachedPrintOrgConfig {
+    academic_settings: orbis_domain::entities::settings::AcademicSettings,
+    db_schemes: Vec<crate::models::assessment_scheme::Model>,
+    cached_at: std::time::Instant,
+}
+
+fn print_config_cache() -> &'static std::sync::RwLock<HashMap<uuid::Uuid, CachedPrintOrgConfig>> {
+    static CACHE: std::sync::OnceLock<
+        std::sync::RwLock<HashMap<uuid::Uuid, CachedPrintOrgConfig>>,
+    > = std::sync::OnceLock::new();
+    CACHE.get_or_init(|| std::sync::RwLock::new(HashMap::new()))
+}
+
+pub fn invalidate_print_config_cache(org_id: uuid::Uuid) {
+    if let Ok(mut guard) = print_config_cache().write() {
+        guard.remove(&org_id);
+    }
+}
+
 /// Enriches all print contexts in a batch before passing them to `docforge-engine`:
 /// - Injects full organization branding (`$org` and `org`).
 /// - Generates `tableColumns` once per distinct table shape from the organization's active `assessment_schemes` in DB.
@@ -1911,6 +2013,8 @@ pub async fn enrich_batch_print_contexts_from_db(
     use crate::repositories::policy_repo::PgPolicyRepo;
     use orbis_app::ports::repositories::PolicyRepository;
     use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
+
+    const CACHE_TTL: std::time::Duration = std::time::Duration::from_secs(60);
 
     let org_json = docforge_org_context(org_context).map_err(|e| e.to_string())?;
 
@@ -1932,27 +2036,51 @@ pub async fn enrich_batch_print_contexts_from_db(
         })
     });
 
-    let academic_settings = if needs_columns {
-        PgPolicyRepo::new(db.clone())
-            .get_settings(org_context.id)
-            .await
-            .map(|s| s.academic)
-            .unwrap_or_default()
+    let (academic_settings, db_schemes) = if needs_columns {
+        let cached = print_config_cache().read().ok().and_then(|guard| {
+            guard.get(&org_context.id).and_then(|entry| {
+                if entry.cached_at.elapsed() < CACHE_TTL {
+                    Some((entry.academic_settings.clone(), entry.db_schemes.clone()))
+                } else {
+                    None
+                }
+            })
+        });
+
+        if let Some((settings, schemes)) = cached {
+            (settings, schemes)
+        } else {
+            let settings = PgPolicyRepo::new(db.clone())
+                .get_settings(org_context.id)
+                .await
+                .map(|s| s.academic)
+                .unwrap_or_default();
+            let schemes = assessment_scheme::Entity::find()
+                .filter(assessment_scheme::Column::OrgId.eq(org_context.id))
+                .all(db)
+                .await
+                .map_err(|e| format!("Failed to load assessment schemes: {e}"))?;
+
+            if let Ok(mut guard) = print_config_cache().write() {
+                guard.insert(
+                    org_context.id,
+                    CachedPrintOrgConfig {
+                        academic_settings: settings.clone(),
+                        db_schemes: schemes.clone(),
+                        cached_at: std::time::Instant::now(),
+                    },
+                );
+            }
+            (settings, schemes)
+        }
     } else {
-        Default::default()
+        (Default::default(), Vec::new())
     };
 
-    let db_schemes = if needs_columns {
-        assessment_scheme::Entity::find()
-            .filter(assessment_scheme::Column::OrgId.eq(org_context.id))
-            .all(db)
-            .await
-            .map_err(|e| format!("Failed to load assessment schemes: {e}"))?
-    } else {
-        Vec::new()
-    };
-
-    let mut cached_columns: HashMap<(DynamicTableShape, bool), serde_json::Value> = HashMap::new();
+    let mut cached_columns: HashMap<
+        (DynamicTableShape, bool, bool, Option<uuid::Uuid>),
+        serde_json::Value,
+    > = HashMap::new();
 
     for (index, context) in contexts.iter_mut().enumerate() {
         let obj = context
@@ -1975,16 +2103,30 @@ pub async fn enrich_batch_print_contexts_from_db(
 
         let sample_row = rows.first().and_then(|r| r.as_object());
         let shape = detect_table_shape(obj, sample_row);
-        let has_credits = sample_row.is_some_and(|r| {
-            r.get("creditHours")
-                .and_then(|v| v.as_f64())
-                .is_some_and(|c| c > 0.0)
-        });
+        let has_credits = (inst_type == "university" || shape == DynamicTableShape::Transcript)
+            && sample_row.is_some_and(|r| {
+                r.get("creditHours")
+                    .and_then(|v| v.as_f64())
+                    .is_some_and(|c| c > 0.0)
+            });
+
+        let is_monthly = is_monthly_print_context(obj, sample_row, &db_schemes);
+        let explicit_scheme_id =
+            extract_report_str(obj, "assessmentSchemeId", "assessment_scheme_id")
+                .and_then(|s| uuid::Uuid::parse_str(s).ok());
 
         let cols = cached_columns
-            .entry((shape, has_credits))
+            .entry((shape, has_credits, is_monthly, explicit_scheme_id))
             .or_insert_with(|| {
-                build_dynamic_table_columns(shape, has_credits, &inst_type, sample_row, &db_schemes)
+                build_dynamic_table_columns(
+                    shape,
+                    has_credits,
+                    is_monthly,
+                    explicit_scheme_id,
+                    &inst_type,
+                    sample_row,
+                    &db_schemes,
+                )
             })
             .clone();
 
@@ -3148,7 +3290,13 @@ impl ReportDataProvider for AcademicCertificateDataProvider {
         let student_order = student_sort_clause(&org_context.student_sort, "st");
 
         let mut sql = r#"SELECT
-            g.id, g.score, COALESCE(g.max_score, 100) as max_score,
+            g.id, g.student_id, s.id as subject_id, g.score, COALESCE(g.max_score, 100) as max_score,
+            COALESCE(g.is_final, false) as is_final,
+            COALESCE(ap.period_kind, 'teaching') as period_kind,
+            COALESCE(ap.code, '') as period_code,
+            ap.metadata as period_metadata,
+            COALESCE(parent_ap.code, '') as parent_code,
+            COALESCE(parent_ap.sort_order, 1) as parent_sort_order,
             COALESCE(NULLIF(TRIM(COALESCE(p.first_name_ar, '') || ' ' || COALESCE(p.last_name_ar, '')), ''), NULLIF(TRIM(COALESCE(p.first_name, '') || ' ' || COALESCE(p.last_name, '')), ''), p.display_name, st.student_number, '') as student_name,
             COALESCE(sn_agg.seating_number, '') as seat_number,
             COALESCE(s.name, '') as subject_name,
@@ -3168,6 +3316,7 @@ impl ReportDataProvider for AcademicCertificateDataProvider {
         LEFT JOIN subjects s ON cs.subject_id = s.id
         LEFT JOIN sections c ON cs.section_id = c.id
         LEFT JOIN academic_periods ap ON g.period_id = ap.id
+        LEFT JOIN academic_periods parent_ap ON ap.parent_id = parent_ap.id
         LEFT JOIN academic_calendars ay ON ap.calendar_id = ay.id
         WHERE g.org_id = $1"#
             .to_string();
@@ -3222,16 +3371,34 @@ impl ReportDataProvider for AcademicCertificateDataProvider {
         let mut year_name = String::new();
         let mut seat_number = String::new();
 
+        struct AggregatedCertSubject {
+            student_name: String,
+            class_name: String,
+            subject_name: String,
+            subject_code: String,
+            max_score: f64,
+            t1_cw: f64,
+            t1_ex: f64,
+            t2_cw: f64,
+            t2_ex: f64,
+        }
+
+        let mut agg_order: Vec<(Option<uuid::Uuid>, Option<uuid::Uuid>)> = Vec::new();
+        let mut agg_map: HashMap<(Option<uuid::Uuid>, Option<uuid::Uuid>), AggregatedCertSubject> =
+            HashMap::new();
+
         for row in &rows {
-            seq += 1;
+            let st_id = row
+                .try_get::<Option<uuid::Uuid>>("", "student_id")
+                .ok()
+                .flatten();
+            let sub_id = row
+                .try_get::<Option<uuid::Uuid>>("", "subject_id")
+                .ok()
+                .flatten();
             let score = decimal_to_f64(row, "score");
             let max = decimal_to_f64(row, "max_score");
             let max = if max > 0.0 { max } else { 100.0 };
-            let min = max * pass_ratio;
-
-            total_score += score;
-            max_total += max;
-            min_total += min;
 
             let s_name = row
                 .try_get::<String>("", "student_name")
@@ -3239,24 +3406,89 @@ impl ReportDataProvider for AcademicCertificateDataProvider {
             if student_name.is_empty() && !s_name.is_empty() {
                 student_name = s_name.clone();
             }
-
             let c_name = row.try_get::<String>("", "class_name").unwrap_or_default();
             if class_name.is_empty() && !c_name.is_empty() {
                 class_name = c_name.clone();
             }
-
             let y_name = row.try_get::<String>("", "year_name").unwrap_or_default();
             if year_name.is_empty() && !y_name.is_empty() {
                 year_name = y_name;
             }
-
             let sn_val = row.try_get::<String>("", "seat_number").unwrap_or_default();
             if seat_number.is_empty() && !sn_val.is_empty() {
                 seat_number = sn_val;
             }
 
-            let t1_cw = (score * 0.3).round();
-            let t1_ex = score - t1_cw;
+            let is_final = row.try_get::<bool>("", "is_final").unwrap_or(false);
+            let period_kind = row.try_get::<String>("", "period_kind").unwrap_or_default();
+            let period_code = row.try_get::<String>("", "period_code").unwrap_or_default();
+            let period_meta = row
+                .try_get::<Option<serde_json::Value>>("", "period_metadata")
+                .ok()
+                .flatten();
+            let role = period_meta
+                .as_ref()
+                .and_then(|m| m.get("assessment_role"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            let is_exam = is_final
+                || matches!(role, "term_final_exam" | "midterm_exam")
+                || (role.is_empty() && period_kind.eq_ignore_ascii_case("examination"));
+
+            let parent_code = row.try_get::<String>("", "parent_code").unwrap_or_default();
+            let parent_sort = row.try_get::<i32>("", "parent_sort_order").unwrap_or(1);
+            let is_term2 = parent_code.eq_ignore_ascii_case("T2")
+                || period_code.eq_ignore_ascii_case("T2")
+                || period_code.eq_ignore_ascii_case("T2-FINAL")
+                || parent_sort >= 2;
+
+            let key = (st_id, sub_id);
+            if !agg_map.contains_key(&key) {
+                agg_order.push(key);
+                agg_map.insert(
+                    key,
+                    AggregatedCertSubject {
+                        student_name: s_name,
+                        class_name: c_name,
+                        subject_name: row
+                            .try_get::<String>("", "subject_name")
+                            .unwrap_or_default(),
+                        subject_code: row
+                            .try_get::<String>("", "subject_code")
+                            .unwrap_or_default(),
+                        max_score: max,
+                        t1_cw: 0.0,
+                        t1_ex: 0.0,
+                        t2_cw: 0.0,
+                        t2_ex: 0.0,
+                    },
+                );
+            }
+            if let Some(entry) = agg_map.get_mut(&key) {
+                match (is_term2, is_exam) {
+                    (false, false) => entry.t1_cw += score,
+                    (false, true) => entry.t1_ex += score,
+                    (true, false) => entry.t2_cw += score,
+                    (true, true) => entry.t2_ex += score,
+                }
+            }
+        }
+
+        for key in agg_order {
+            let Some(entry) = agg_map.remove(&key) else {
+                continue;
+            };
+            seq += 1;
+            let t1_total = entry.t1_cw + entry.t1_ex;
+            let t2_total = entry.t2_cw + entry.t2_ex;
+            let score = t1_total + t2_total;
+            let max = entry.max_score;
+            let min = max * pass_ratio;
+
+            total_score += score;
+            max_total += max;
+            min_total += min;
+
             let pct = if max > 0.0 {
                 (score / max) * 100.0
             } else {
@@ -3279,19 +3511,19 @@ impl ReportDataProvider for AcademicCertificateDataProvider {
 
             data_rows.push(serde_json::json!({
                 "seq": seq,
-                "student_name": s_name,
-                "class_name": c_name,
-                "subject_name": row.try_get::<String>("", "subject_name").unwrap_or_default(),
-                "subject_name_ar": row.try_get::<String>("", "subject_name").unwrap_or_default(),
-                "subject_code": row.try_get::<String>("", "subject_code").unwrap_or_default(),
+                "student_name": entry.student_name,
+                "class_name": entry.class_name,
+                "subject_name": entry.subject_name,
+                "subject_name_ar": entry.subject_name,
+                "subject_code": entry.subject_code,
                 "max_score": max,
                 "min_score": min,
-                "t1_coursework": t1_cw,
-                "t1_exam": t1_ex,
-                "t1_total": score,
-                "t2_coursework": t1_cw,
-                "t2_exam": t1_ex,
-                "t2_total": score,
+                "t1_coursework": entry.t1_cw,
+                "t1_exam": entry.t1_ex,
+                "t1_total": t1_total,
+                "t2_coursework": entry.t2_cw,
+                "t2_exam": entry.t2_ex,
+                "t2_total": t2_total,
                 "annual_total": score,
                 "percentage": format!("{:.1}%", pct),
                 "appreciation": appreciation,

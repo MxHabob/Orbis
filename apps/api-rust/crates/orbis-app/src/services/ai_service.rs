@@ -3,14 +3,16 @@
 //! with strict permission enforcement, dynamic identity resolution, and academic scoping.
 
 use chrono::{NaiveDate, Utc};
+use rust_decimal::Decimal;
 use serde_json::json;
+use std::str::FromStr;
 use std::sync::Arc;
 use uuid::Uuid;
 
 use crate::context::RequestContext;
 use crate::ports::gateways::LlmGatewayPort;
 use crate::ports::iam::PermissionCheckerPort;
-use crate::ports::repositories::EmployeeRepository;
+use crate::ports::repositories::{EmployeeFilter, EmployeeRepository};
 use crate::services::{
     academic_service::AcademicService,
     assessment_service::AssessmentService,
@@ -27,6 +29,7 @@ use orbis_domain::entities::ai::{
     ToolCategory, UiContext, UserAiContext,
 };
 use orbis_domain::entities::enrollment::StudyMode;
+use orbis_domain::entities::payment::PaymentMethod;
 use orbis_domain::entities::report::{OutputFormat, ParamType, ParamValue, ReportLocale};
 use orbis_domain::errors::DomainError;
 use orbis_domain::iam::permission::Permission;
@@ -253,6 +256,11 @@ fn tool_supports_unit_scoping(tool_name: &str) -> bool {
             | "analyze_at_risk_students"
             | "analyze_class_performance"
             | "draft_parent_notice"
+            | "mark_student_attendance"
+            | "record_behavior_incident"
+            | "transfer_student_section"
+            | "get_class_timetable"
+            | "search_employees"
     )
 }
 
@@ -1184,6 +1192,107 @@ impl AiOrchestrationService {
                 required_permission: Some("enrollment:write".into()),
                 is_consequential: true,
                 category: ToolCategory::Action,
+            },
+            AiToolDefinition {
+                name: "mark_student_attendance".into(),
+                description: "Mark daily or session attendance (present, absent, late, excused) for a student. Requires user confirmation.".into(),
+                parameters_schema: json!({
+                    "type": "object",
+                    "properties": {
+                        "student_id": {"type": "string", "description": "UUID of the student"},
+                        "period_id": {"type": "string", "description": "UUID of the academic period"},
+                        "section_id": {"type": "string", "description": "Optional UUID of the class/section"},
+                        "date": {"type": "string", "description": "Attendance date in YYYY-MM-DD format (defaults to today)"},
+                        "status": {"type": "string", "enum": ["present", "absent", "late", "excused"], "description": "Attendance status"},
+                        "notes": {"type": "string", "description": "Optional attendance note"}
+                    },
+                    "required": ["student_id", "period_id", "status"]
+                }),
+                required_permission: Some("attendance:write".into()),
+                is_consequential: true,
+                category: ToolCategory::Action,
+            },
+            AiToolDefinition {
+                name: "record_behavior_incident".into(),
+                description: "Record a positive or negative behavior log entry for a student. Requires user confirmation.".into(),
+                parameters_schema: json!({
+                    "type": "object",
+                    "properties": {
+                        "student_id": {"type": "string", "description": "UUID of the student"},
+                        "record_type": {"type": "string", "enum": ["positive", "negative", "warning", "merit", "demerit"], "description": "Behavior category"},
+                        "description": {"type": "string", "description": "Detailed description of the behavior"},
+                        "points": {"type": "integer", "description": "Points delta (positive or negative, defaults to 0)"}
+                    },
+                    "required": ["student_id", "record_type", "description"]
+                }),
+                required_permission: Some("behavior:write".into()),
+                is_consequential: true,
+                category: ToolCategory::Action,
+            },
+            AiToolDefinition {
+                name: "record_fee_payment".into(),
+                description: "Process and record a student fee payment in the financial ledger. Requires user confirmation.".into(),
+                parameters_schema: json!({
+                    "type": "object",
+                    "properties": {
+                        "student_id": {"type": "string", "description": "UUID of the student"},
+                        "fee_id": {"type": "string", "description": "Optional UUID of the specific student fee"},
+                        "account_id": {"type": "string", "description": "UUID of the receiving cash/bank account"},
+                        "amount": {"type": "string", "description": "Payment amount as decimal string (e.g. '500.00')"},
+                        "method": {"type": "string", "enum": ["cash", "bank_transfer", "check", "credit_card", "mada", "apple_pay", "other"], "description": "Payment method"},
+                        "reference": {"type": "string", "description": "Optional payment reference"},
+                        "notes": {"type": "string", "description": "Optional receipt notes"}
+                    },
+                    "required": ["student_id", "account_id", "amount", "method"]
+                }),
+                required_permission: Some("finance:payment".into()),
+                is_consequential: true,
+                category: ToolCategory::Action,
+            },
+            AiToolDefinition {
+                name: "transfer_student_section".into(),
+                description: "Transfer a student's active enrollment to another class/section. Requires user confirmation.".into(),
+                parameters_schema: json!({
+                    "type": "object",
+                    "properties": {
+                        "enrollment_id": {"type": "string", "description": "UUID of the student enrollment"},
+                        "target_section_id": {"type": "string", "description": "UUID of the destination class/section"},
+                        "reason": {"type": "string", "description": "Optional transfer reason"}
+                    },
+                    "required": ["enrollment_id", "target_section_id"]
+                }),
+                required_permission: Some("student:update".into()),
+                is_consequential: true,
+                category: ToolCategory::Action,
+            },
+            AiToolDefinition {
+                name: "get_class_timetable".into(),
+                description: "Fetch the scheduled weekly lessons/timetable for a specific class/section.".into(),
+                parameters_schema: json!({
+                    "type": "object",
+                    "properties": {
+                        "section_id": {"type": "string", "description": "UUID of the class/section"}
+                    },
+                    "required": ["section_id"]
+                }),
+                required_permission: Some("schedule:read".into()),
+                is_consequential: false,
+                category: ToolCategory::Read,
+            },
+            AiToolDefinition {
+                name: "search_employees".into(),
+                description: "Search teachers and staff members in the organization by name, type, or department.".into(),
+                parameters_schema: json!({
+                    "type": "object",
+                    "properties": {
+                        "search": {"type": "string", "description": "Name or code search query"},
+                        "employee_type": {"type": "string", "description": "Optional employee type filter (e.g. teacher, staff, admin)"},
+                        "status": {"type": "string", "description": "Optional status filter (e.g. active)"}
+                    }
+                }),
+                required_permission: Some("employee:read".into()),
+                is_consequential: false,
+                category: ToolCategory::Read,
             },
         ]
     }
@@ -2733,6 +2842,344 @@ impl AiOrchestrationService {
                 }))
             }
 
+            "mark_student_attendance" => {
+                let student_id = arguments
+                    .get("student_id")
+                    .and_then(|v| v.as_str())
+                    .and_then(|s| Uuid::parse_str(s).ok())
+                    .ok_or_else(|| {
+                        DomainError::Validation("Valid student_id UUID is required".into())
+                    })?;
+                let period_id = arguments
+                    .get("period_id")
+                    .and_then(|v| v.as_str())
+                    .and_then(|s| Uuid::parse_str(s).ok())
+                    .ok_or_else(|| {
+                        DomainError::Validation("Valid period_id UUID is required".into())
+                    })?;
+                let section_id = arguments
+                    .get("section_id")
+                    .and_then(|v| v.as_str())
+                    .filter(|s| !s.trim().is_empty())
+                    .map(Uuid::parse_str)
+                    .transpose()
+                    .map_err(|_| DomainError::Validation("Invalid section_id UUID".into()))?;
+                let status = arguments
+                    .get("status")
+                    .and_then(|v| v.as_str())
+                    .map(str::trim)
+                    .filter(|s| matches!(*s, "present" | "absent" | "late" | "excused"))
+                    .ok_or_else(|| {
+                        DomainError::Validation(
+                            "status must be one of: present, absent, late, excused".into(),
+                        )
+                    })?
+                    .to_string();
+                let date = match arguments
+                    .get("date")
+                    .and_then(|v| v.as_str())
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                {
+                    Some(raw) => NaiveDate::parse_from_str(raw, "%Y-%m-%d").map_err(|_| {
+                        DomainError::Validation("date must be in YYYY-MM-DD format".into())
+                    })?,
+                    None => Utc::now().date_naive(),
+                };
+                let notes = arguments
+                    .get("notes")
+                    .and_then(|v| v.as_str())
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty());
+
+                self.ensure_student_tenant(ctx, student_id).await?;
+                if let Some(sec_id) = section_id {
+                    self.ensure_class_access(ctx, sec_id, Some(period_id))
+                        .await?;
+                }
+
+                let record = self
+                    .assessment_service
+                    .mark_attendance(
+                        ctx,
+                        ctx.tenant_id,
+                        period_id,
+                        student_id,
+                        section_id,
+                        None,
+                        date,
+                        status,
+                        notes,
+                    )
+                    .await?;
+                Ok(json!({
+                    "attendance_id": record.id,
+                    "student_id": record.student_id,
+                    "date": record.attendance_date,
+                    "status": record.status
+                }))
+            }
+
+            "record_behavior_incident" => {
+                let student_id = arguments
+                    .get("student_id")
+                    .and_then(|v| v.as_str())
+                    .and_then(|s| Uuid::parse_str(s).ok())
+                    .ok_or_else(|| {
+                        DomainError::Validation("Valid student_id UUID is required".into())
+                    })?;
+                let record_type = arguments
+                    .get("record_type")
+                    .and_then(|v| v.as_str())
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .ok_or_else(|| DomainError::Validation("record_type is required".into()))?
+                    .to_string();
+                let description = arguments
+                    .get("description")
+                    .and_then(|v| v.as_str())
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .ok_or_else(|| DomainError::Validation("description is required".into()))?
+                    .to_string();
+                let points = arguments
+                    .get("points")
+                    .and_then(|v| v.as_i64())
+                    .unwrap_or(0) as i32;
+
+                self.ensure_student_tenant(ctx, student_id).await?;
+                let record = self
+                    .assessment_service
+                    .record_behavior(
+                        ctx,
+                        ctx.tenant_id,
+                        student_id,
+                        record_type,
+                        description,
+                        points,
+                    )
+                    .await?;
+                Ok(json!({
+                    "behavior_id": record.id,
+                    "student_id": record.student_id,
+                    "record_type": record.record_type,
+                    "points": record.points
+                }))
+            }
+
+            "record_fee_payment" => {
+                let student_id = arguments
+                    .get("student_id")
+                    .and_then(|v| v.as_str())
+                    .and_then(|s| Uuid::parse_str(s).ok())
+                    .ok_or_else(|| {
+                        DomainError::Validation("Valid student_id UUID is required".into())
+                    })?;
+                let account_id = arguments
+                    .get("account_id")
+                    .and_then(|v| v.as_str())
+                    .and_then(|s| Uuid::parse_str(s).ok())
+                    .ok_or_else(|| {
+                        DomainError::Validation("Valid account_id UUID is required".into())
+                    })?;
+                let fee_id = arguments
+                    .get("fee_id")
+                    .and_then(|v| v.as_str())
+                    .filter(|s| !s.trim().is_empty())
+                    .map(Uuid::parse_str)
+                    .transpose()
+                    .map_err(|_| DomainError::Validation("Invalid fee_id UUID".into()))?;
+                let amount_raw = arguments
+                    .get("amount")
+                    .and_then(|v| v.as_str())
+                    .map(str::trim)
+                    .ok_or_else(|| DomainError::Validation("amount is required".into()))?;
+                let amount = Decimal::from_str(amount_raw)
+                    .map_err(|_| DomainError::Validation("Invalid decimal amount".into()))?;
+                let method = match arguments
+                    .get("method")
+                    .and_then(|v| v.as_str())
+                    .map(str::trim)
+                    .unwrap_or("cash")
+                {
+                    "cash" => PaymentMethod::Cash,
+                    "bank_transfer" => PaymentMethod::BankTransfer,
+                    "check" => PaymentMethod::Check,
+                    "credit_card" => PaymentMethod::CreditCard,
+                    "mada" => PaymentMethod::Mada,
+                    "apple_pay" => PaymentMethod::ApplePay,
+                    "other" => PaymentMethod::Other,
+                    _ => return Err(DomainError::Validation("Invalid payment method".into())),
+                };
+                let reference = arguments
+                    .get("reference")
+                    .and_then(|v| v.as_str())
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty());
+                let notes = arguments
+                    .get("notes")
+                    .and_then(|v| v.as_str())
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty());
+
+                self.ensure_student_tenant(ctx, student_id).await?;
+                let payment = self
+                    .finance_service
+                    .process_payment(
+                        ctx,
+                        ctx.tenant_id,
+                        fee_id,
+                        Some(student_id),
+                        None,
+                        account_id,
+                        None,
+                        amount,
+                        Vec::new(),
+                        method,
+                        None,
+                        None,
+                        reference,
+                        Some("ai_assistant".to_string()),
+                        None,
+                        None,
+                        notes,
+                        None,
+                    )
+                    .await?;
+                Ok(json!({
+                    "payment_id": payment.id,
+                    "receipt_number": payment.receipt_number,
+                    "amount": payment.amount,
+                    "status": "paid"
+                }))
+            }
+
+            "transfer_student_section" => {
+                let enrollment_id = arguments
+                    .get("enrollment_id")
+                    .and_then(|v| v.as_str())
+                    .and_then(|s| Uuid::parse_str(s).ok())
+                    .ok_or_else(|| {
+                        DomainError::Validation("Valid enrollment_id UUID is required".into())
+                    })?;
+                let target_section_id = arguments
+                    .get("target_section_id")
+                    .and_then(|v| v.as_str())
+                    .and_then(|s| Uuid::parse_str(s).ok())
+                    .ok_or_else(|| {
+                        DomainError::Validation("Valid target_section_id UUID is required".into())
+                    })?;
+                let reason = arguments
+                    .get("reason")
+                    .and_then(|v| v.as_str())
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty());
+
+                self.ensure_class_access(ctx, target_section_id, None)
+                    .await?;
+                let updated = self
+                    .student_service
+                    .transfer_class(ctx, enrollment_id, target_section_id, reason)
+                    .await?;
+                Ok(json!({
+                    "enrollment_id": updated.id,
+                    "student_id": updated.student_id,
+                    "section_id": updated.section_id,
+                    "status": updated.status
+                }))
+            }
+
+            "get_class_timetable" => {
+                let section_id = arguments
+                    .get("section_id")
+                    .and_then(|v| v.as_str())
+                    .and_then(|s| Uuid::parse_str(s).ok())
+                    .ok_or_else(|| {
+                        DomainError::Validation("Valid section_id UUID is required".into())
+                    })?;
+
+                self.ensure_class_access(ctx, section_id, None).await?;
+                let lessons = self
+                    .scheduling_service
+                    .list_lessons_by_class(section_id)
+                    .await?;
+                Ok(json!({
+                    "section_id": section_id,
+                    "lesson_count": lessons.len(),
+                    "lessons": lessons
+                }))
+            }
+
+            "search_employees" => {
+                let search = arguments
+                    .get("search")
+                    .and_then(|v| v.as_str())
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty());
+                let employee_type = arguments
+                    .get("employee_type")
+                    .and_then(|v| v.as_str())
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty());
+                let status = arguments
+                    .get("status")
+                    .and_then(|v| v.as_str())
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty());
+                let allowed_units = self.user_org_unit_allowlist(ctx).await?;
+                let org_unit_id = allowed_units.as_ref().and_then(|units| {
+                    if units.len() == 1 {
+                        Some(units[0])
+                    } else {
+                        None
+                    }
+                });
+
+                let result = self
+                    .employee_repo
+                    .list(
+                        ctx.tenant_id,
+                        EmployeeFilter {
+                            search,
+                            employee_type,
+                            department: None,
+                            org_unit_id,
+                            status,
+                            limit: Some(25),
+                            offset: Some(0),
+                        },
+                    )
+                    .await?;
+                let items: Vec<serde_json::Value> = result
+                    .items
+                    .into_iter()
+                    .filter(|emp| unit_in_scope(emp.employee.org_unit_id, allowed_units.as_deref()))
+                    .map(|emp| {
+                        json!({
+                            "employee_id": emp.employee.id,
+                            "employee_number": emp.employee.employee_number,
+                            "name": format_joined_name(&[
+                                Some(emp.person.first_name.as_str()),
+                                emp.person.middle_name.as_deref(),
+                                Some(emp.person.last_name.as_str()),
+                            ]),
+                            "name_ar": format_joined_name(&[
+                                emp.person.first_name_ar.as_deref(),
+                                emp.person.middle_name_ar.as_deref(),
+                                emp.person.last_name_ar.as_deref(),
+                            ]),
+                            "employee_type": emp.employee.employee_type,
+                            "department": emp.employee.department,
+                            "status": emp.employee.status,
+                        })
+                    })
+                    .collect();
+                Ok(json!({
+                    "total_count": items.len(),
+                    "employees": items
+                }))
+            }
+
             _ => Err(DomainError::Validation(format!(
                 "Tool '{}' not supported",
                 tool_name
@@ -2773,7 +3220,7 @@ impl AiOrchestrationService {
 
         prompt.push_str(
             "\n[ORBIS PRODUCT & DEVELOPER IDENTITY]\n\
-             - Orbis is developed and maintained by Mulverse, and is a product of Mulverse Inc.\n\
+             - Orbis is developed and maintained by Mulverse, and is a product of Mulverse for Technology and Innovation.\n\
              - Mulverse website: https://mulverse.com\n\
              - Mulverse founder and owner: Mohamed Alhabob.\n\
              - Mohamed Alhabob on X: https://x.com/MxHabob\n\

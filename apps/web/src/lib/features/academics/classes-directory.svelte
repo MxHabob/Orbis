@@ -1,14 +1,14 @@
 <script lang="ts">
 import * as m from "$lib/paraglide/messages";
-import { useQueryClient } from "@tanstack/svelte-query";
 import {
-  api,
   extractErrorMessage,
-  queryKeys,
   type SectionDto,
   type SectionSummaryItemDto,
 } from "$lib/api";
-import { createSectionsSummaryQuery } from "./queries";
+import {
+  createDeleteSectionMutation,
+  createSectionsSummaryQuery,
+} from "./queries";
 import { academicContext } from "$lib/stores";
 import { Button } from "@orbis/ui/button";
 import { Skeleton } from "@orbis/ui/skeleton";
@@ -30,7 +30,7 @@ import SplitActionMenu from "$lib/shared/components/split-action-menu.svelte";
 import { confirmStore } from "$lib/stores";
 
 let { orgId }: { orgId: string } = $props();
-const queryClient = useQueryClient();
+const deleteSectionMutation = createDeleteSectionMutation(() => orgId);
 
 const summaryQuery = createSectionsSummaryQuery(
   () => orgId,
@@ -62,11 +62,8 @@ async function handleDeleteSection(cls: SectionDto) {
   if (!confirmed) return;
 
   try {
-    await api.deleteSection(cls.id);
+    await deleteSectionMutation.mutateAsync(cls.id);
     toast.success(m.academics_class_delete_success());
-    await queryClient.invalidateQueries({
-      queryKey: queryKeys.academic.classes(orgId),
-    });
   } catch (e) {
     toast.error(extractErrorMessage(e));
   }
@@ -440,8 +437,5 @@ const classMenuActions = $derived([
 	bind:open={isModalOpen}
 	{orgId}
 	section={editingSection}
-	onSuccess={() =>
-		queryClient.invalidateQueries({
-			queryKey: queryKeys.academic.classes(orgId),
-		})}
+	onSuccess={refetchAll}
 />

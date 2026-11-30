@@ -10,15 +10,13 @@
 <script lang="ts">
 import { LoadingIndicator, toast } from "@orbis/ui";
 import * as m from "$lib/paraglide/messages";
-import { onMount } from "svelte";
-import { api } from "$lib/api";
 import { formatCurrency, formatDate, isAr } from "$lib/core/i18n";
-import type {
-  AccountDto,
-  CurrencyDto,
-  JournalEntryDto,
-  PaymentDto,
-} from "$lib/api/types";
+import {
+  createAccountsQuery,
+  createCurrenciesQuery,
+  createJournalEntriesQuery,
+  createPaymentsQuery,
+} from "./queries";
 import { Button } from "@orbis/ui/button";
 import { Input } from "@orbis/ui/input";
 import { Card } from "@orbis/ui/card";
@@ -32,12 +30,22 @@ import { openPrintDialog } from "$lib/stores/print.svelte";
 
 let { orgId }: { orgId: string } = $props();
 
-// ── State ──────────────────────────────────────────────────────────────
-let accounts = $state<AccountDto[]>([]);
-let currencies = $state<CurrencyDto[]>([]);
-let journalEntries = $state<JournalEntryDto[]>([]);
-let payments = $state<PaymentDto[]>([]);
-let isLoading = $state(true);
+// ── Queries ────────────────────────────────────────────────────────────
+const accountsQuery = createAccountsQuery(() => orgId);
+const currenciesQuery = createCurrenciesQuery(() => orgId);
+const journalEntriesQuery = createJournalEntriesQuery(() => orgId);
+const paymentsQuery = createPaymentsQuery(() => orgId);
+
+const accounts = $derived(accountsQuery.data ?? []);
+const currencies = $derived(currenciesQuery.data ?? []);
+const journalEntries = $derived(journalEntriesQuery.data ?? []);
+const payments = $derived(paymentsQuery.data ?? []);
+const isLoading = $derived(
+  accountsQuery.isPending ||
+    currenciesQuery.isPending ||
+    journalEntriesQuery.isPending ||
+    paymentsQuery.isPending,
+);
 
 // Filters
 let selectedAccountId = $state("");
@@ -64,44 +72,31 @@ type DisplayStatementMovement = StatementMovement & {
   running_balance: number;
 };
 
-onMount(async () => {
-  if (orgId) {
-    await loadData();
+$effect(() => {
+  if (!selectedAccountId && accounts.length > 0) {
+    const parentAccountIds = new Set(
+      accounts.flatMap((account) =>
+        account.parent_id ? [account.parent_id] : [],
+      ),
+    );
+    const postingAccount = accounts.find(
+      (account) => account.is_active && !parentAccountIds.has(account.id),
+    );
+    selectedAccountId = postingAccount?.id || "";
   }
 });
 
 async function loadData() {
-  isLoading = true;
   try {
-    const [accountsList, currenciesList, entriesList, paymentsList] =
-      await Promise.all([
-        api.listAccounts(),
-        api.listCurrencies(),
-        api.listJournalEntries(),
-        api.listPayments(),
-      ]);
-
-    accounts = accountsList || [];
-    currencies = currenciesList || [];
-    journalEntries = entriesList || [];
-    payments = paymentsList || [];
-
-    if (!selectedAccountId && accounts.length > 0) {
-      const parentAccountIds = new Set(
-        accounts.flatMap((account) =>
-          account.parent_id ? [account.parent_id] : [],
-        ),
-      );
-      const postingAccount = accounts.find(
-        (account) => account.is_active && !parentAccountIds.has(account.id),
-      );
-      selectedAccountId = postingAccount?.id || "";
-    }
+    await Promise.all([
+      accountsQuery.refetch(),
+      currenciesQuery.refetch(),
+      journalEntriesQuery.refetch(),
+      paymentsQuery.refetch(),
+    ]);
   } catch (e) {
     console.error("Failed to load account statement data:", e);
     toast.error(m.finance_ui_account_statement_load_failed());
-  } finally {
-    isLoading = false;
   }
 }
 

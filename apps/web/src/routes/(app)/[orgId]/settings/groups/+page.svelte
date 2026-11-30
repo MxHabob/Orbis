@@ -1,7 +1,7 @@
 <script lang="ts">
 import * as m from "$lib/paraglide/messages";
 import { page } from "$app/state";
-import { GroupsManager } from "$lib/features/groups";
+import GroupsManager from "$lib/features/groups/groups-manager.svelte";
 
 const orgId = $derived(page.params.orgId || "");
 </script>

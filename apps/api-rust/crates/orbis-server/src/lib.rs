@@ -21,11 +21,11 @@ use utoipa::OpenApi;
 use utoipa_swagger_ui::SwaggerUi;
 
 use api::{
-    academic_framework_routes, academic_routes, ai_routes, assessment_routes, autopilot_routes,
-    bootstrap_routes, calendar_routes, document_routes, employee_routes, exam_routes,
-    finance_routes, folder_routes, group_routes, iam_routes, integration_routes, mulverse_routes,
-    notification_routes, onboarding_routes, org_routes, override_routes, progression_routes,
-    report_routes, scheduling_routes, storage_routes, student_routes,
+    academic_routes, ai_routes, assessment_routes, autopilot_routes, bootstrap_routes,
+    calendar_routes, document_routes, employee_routes, exam_routes, finance_routes, folder_routes,
+    group_routes, iam_routes, integration_routes, mulverse_routes, notification_routes,
+    onboarding_routes, org_routes, override_routes, progression_routes, report_routes,
+    scheduling_routes, storage_routes, student_routes,
 };
 
 // ── OpenAPI Spec ────────────────────────────────────────────────
@@ -136,20 +136,6 @@ use api::{
         api::calendar_routes::open_enrollment_window,
         api::calendar_routes::close_enrollment_window,
         api::calendar_routes::transition_period_state,
-        api::calendar_routes::list_period_types,
-        // Configurable Academic Framework
-        api::academic_framework_routes::list_calendars,
-        api::academic_framework_routes::create_calendar,
-        api::academic_framework_routes::list_period_types,
-        api::academic_framework_routes::create_period_type,
-        api::academic_framework_routes::list_calendar_periods,
-        api::academic_framework_routes::create_calendar_period,
-        api::academic_framework_routes::list_courses,
-        api::academic_framework_routes::create_course,
-        api::academic_framework_routes::list_section_subjects,
-        api::academic_framework_routes::create_section_subject,
-        api::academic_framework_routes::list_enrollments,
-        api::academic_framework_routes::enroll_student,
         // Academic
         api::academic_routes::create_subject,
         api::academic_routes::update_subject,
@@ -490,19 +476,6 @@ use api::{
             api::calendar_routes::UpdateYearRequest,
             api::calendar_routes::CreatePeriodRequest,
             api::calendar_routes::UpdatePeriodRequest,
-            api::calendar_routes::PeriodTypeDto,
-            api::academic_framework_routes::AcademicCalendarDto,
-            api::academic_framework_routes::PeriodTypeDto,
-            api::academic_framework_routes::AcademicPeriodDto,
-            api::academic_framework_routes::CourseDto,
-            api::academic_framework_routes::SectionSubjectDto,
-            api::academic_framework_routes::EnrollmentDto,
-            api::academic_framework_routes::CreateAcademicCalendarRequest,
-            api::academic_framework_routes::CreatePeriodTypeRequest,
-            api::academic_framework_routes::CreateAcademicPeriodRequest,
-            api::academic_framework_routes::CreateCourseRequest,
-            api::academic_framework_routes::CreateSectionSubjectRequest,
-            api::academic_framework_routes::CreateEnrollmentRequest,
             // Academic
             api::academic_routes::SubjectDto,
             api::academic_routes::CreateSubjectRequest,
@@ -872,7 +845,6 @@ pub fn app_router(state: state::AppState) -> Router {
         .merge(iam_routes::routes())
         .merge(org_routes::routes())
         .merge(calendar_routes::routes())
-        .merge(academic_framework_routes::routes())
         .merge(academic_routes::routes())
         .merge(student_routes::routes())
         .merge(employee_routes::routes())

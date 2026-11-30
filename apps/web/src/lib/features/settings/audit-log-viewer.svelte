@@ -8,6 +8,7 @@ import { LoadingIndicator } from "@orbis/ui";
 import * as m from "$lib/paraglide/messages";
 import { createQuery } from "@tanstack/svelte-query";
 import { api, type AuditLogDto, type UserDto } from "$lib/api";
+import { createUsersQuery } from "./queries";
 import { Refresh } from "@orbis/icons";
 import { Button } from "@orbis/ui/button";
 import { l } from "$lib/core/i18n";
@@ -38,12 +39,7 @@ const auditLogsQuery = createQuery(() => ({
   staleTime: 60 * 1000,
 }));
 
-const usersQuery = createQuery(() => ({
-  queryKey: ["users", orgId],
-  queryFn: () => api.listUsers(),
-  enabled: !!orgId,
-  staleTime: 5 * 60 * 1000,
-}));
+const usersQuery = createUsersQuery(() => orgId);
 
 const auditLogs = $derived<AuditLogDto[]>(auditLogsQuery.data || []);
 const users = $derived<UserDto[]>(usersQuery.data || []);

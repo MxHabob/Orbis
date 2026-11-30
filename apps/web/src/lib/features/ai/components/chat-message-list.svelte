@@ -450,7 +450,7 @@ function handleContentClick(e: MouseEvent) {
           {#if msg.proposedActions && msg.proposedActions.length > 0}
             <div class="mt-1 min-w-0 space-y-2">
               {#each msg.proposedActions as action, aIdx (`${msg.id}_act_${aIdx}`)}
-                <div class="w-full min-w-0 max-w-full space-y-2.5 overflow-hidden rounded-md border border-amber-500/30 bg-amber-500/5 p-3 dark:bg-amber-500/10">
+                <div class="w-full min-w-0 max-w-full space-y-2.5 overflow-hidden rounded-md border border-border bg-card p-3 shadow-xs">
                   <div class="flex min-w-0 flex-wrap items-center justify-between gap-2">
                     <div class="flex min-w-0 items-center gap-2">
                       <span class="min-w-0 text-[12.5px] font-bold text-foreground [overflow-wrap:anywhere]">{action.title}</span>
@@ -466,19 +466,19 @@ function handleContentClick(e: MouseEvent) {
                         {m.ai_ui_action_cancelled()}
                       </Badge>
                     {:else}
-                      <Badge variant="secondary" class="text-[9px] px-1.5 py-0.5 bg-amber-500/15 text-amber-700 dark:text-amber-300 font-semibold border-amber-500/20">
+                      <Badge variant="secondary" class="text-[9px] px-1.5 py-0.5 border border-primary/25 bg-primary/10 text-primary font-semibold">
                         {m.ai_ui_approval_required()}
                       </Badge>
                     {/if}
                   </div>
 
-                  <p class="min-w-0 text-xs leading-relaxed text-foreground/80 [overflow-wrap:anywhere]">
+                  <p class="min-w-0 text-xs leading-relaxed text-muted-foreground [overflow-wrap:anywhere]">
                     {action.description}
                   </p>
 
                   <!-- Payload details preview -->
                   {#if action.payload && Object.keys(action.payload).length > 0}
-                    <div class="grid min-w-0 max-w-full grid-cols-[minmax(0,0.7fr)_minmax(0,1.3fr)] gap-x-3 gap-y-1 overflow-hidden rounded-md border border-border bg-background/80 p-2.5 font-mono text-[10.5px] text-muted-foreground">
+                    <div dir="ltr" class="grid min-w-0 max-w-full grid-cols-[minmax(0,0.75fr)_minmax(0,1.25fr)] gap-x-3 gap-y-1 overflow-hidden rounded-md border border-border bg-muted/40 p-2.5 font-mono text-[10.5px] text-muted-foreground text-left">
                       {#each Object.entries(action.payload) as [key, val] (key)}
                         <span class="min-w-0 font-semibold text-foreground/70 [overflow-wrap:anywhere]">{key}:</span>
                         <span class="min-w-0 text-start text-foreground [overflow-wrap:anywhere]">{typeof val === 'object' ? JSON.stringify(val) : String(val)}</span>
@@ -488,7 +488,7 @@ function handleContentClick(e: MouseEvent) {
 
                   <!-- Action Buttons -->
                   {#if action.status === 'executed'}
-                    <div class="text-[10.5px] text-emerald-600 dark:text-emerald-400 font-semibold flex items-center gap-1 pt-1">
+                    <div class="text-[10.5px] text-primary font-semibold flex items-center gap-1 pt-1">
                       <CheckCircle size={12} />
                       {action.resultMessage || m.ai_ui_action_executed_successfully()}
                     </div>

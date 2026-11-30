@@ -830,9 +830,4 @@ pub fn routes() -> Router<AppState> {
                 .put(update_section_subject)
                 .delete(delete_section_subject),
         )
-        // Backward-compatibility alias
-        .route(
-            "/api/v1/Section-subjects",
-            post(assign_section_subject).get(list_section_subjects),
-        )
 }

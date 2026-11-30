@@ -911,10 +911,18 @@ pub fn layout_table_elements(
         0.0
     };
 
-    let resolved_col_widths: Vec<f32> = col_widths
+    let mut resolved_col_widths: Vec<f32> = col_widths
         .into_iter()
         .map(|w_opt| w_opt.unwrap_or_else(|| auto_w.max(25.0)))
         .collect();
+
+    let raw_table_w: f32 = resolved_col_widths.iter().sum();
+    if raw_table_w > target_w && raw_table_w > 0.0 {
+        let scale = target_w / raw_table_w;
+        for w in &mut resolved_col_widths {
+            *w *= scale;
+        }
+    }
 
     let actual_table_w: f32 = resolved_col_widths.iter().sum();
 
@@ -986,6 +994,28 @@ pub fn layout_table_elements(
     let mut header_h = style.and_then(|s| s.row_height).unwrap_or(24.0) as f32;
     let mut row_h = style.and_then(|s| s.row_height).unwrap_or(20.0) as f32;
     let mut padding = style.and_then(|s| s.padding).unwrap_or(3.5) as f32;
+
+    if table.props.show_header {
+        let max_header_lines = cols
+            .iter()
+            .enumerate()
+            .map(|(i, col)| {
+                let text = if is_rtl {
+                    col.header_ar.as_deref().unwrap_or(&col.header)
+                } else {
+                    &col.header
+                };
+                let avail_w = (resolved_col_widths[i] - 2.0 * padding).max(12.0);
+                let approx_char_w = (header_font_size * 0.52).max(3.0);
+                let chars_per_line = (avail_w / approx_char_w).floor().max(1.0) as usize;
+                let char_count = text.chars().count().max(1);
+                ((char_count + chars_per_line - 1) / chars_per_line).clamp(1, 3)
+            })
+            .max()
+            .unwrap_or(1);
+        let min_header_h = (max_header_lines as f32) * (header_font_size * 1.3) + (padding * 2.0);
+        header_h = header_h.max(min_header_h);
+    }
     let border_color = style
         .and_then(|s| s.border_color.as_deref())
         .and_then(Color::from_hex)
@@ -1043,7 +1073,7 @@ pub fn layout_table_elements(
             };
 
             let align = TextAlign::from_str_opt(col.alignment.as_deref());
-            let text_y = current_y + ((header_h - header_font_size) * 0.35).max(1.0);
+            let text_y = current_y + padding;
 
             elements.push(PositionedElement::Text(TextElement {
                 x: cell_x + padding,

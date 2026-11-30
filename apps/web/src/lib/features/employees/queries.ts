@@ -3,6 +3,7 @@
  * Wraps OrbisApiClient with TanStack Query and queryKeys factory.
  */
 import {
+  createInfiniteQuery,
   createQuery,
   createMutation,
   useQueryClient,
@@ -246,5 +247,25 @@ export function createBulkRegisterEmployeesMutation() {
       queryClient.invalidateQueries({ queryKey: queryKeys.employee.all });
       queryClient.invalidateQueries({ queryKey: queryKeys.auth.all });
     },
+  }));
+}
+
+/** Paginated infinite list of employees for directory views. */
+export function createEmployeesInfiniteQuery(
+  orgId: () => string,
+  filterInput: () => Omit<EmployeeFilterInput, "page" | "page_size">,
+) {
+  return createInfiniteQuery(() => ({
+    queryKey: queryKeys.employee.list(
+      orgId(),
+      filterInput() as Record<string, unknown>,
+    ),
+    queryFn: ({ pageParam }) =>
+      api.listEmployees({ ...filterInput(), page: pageParam, page_size: 50 }),
+    initialPageParam: 1,
+    getNextPageParam: (lastPage) =>
+      lastPage.page < lastPage.total_pages ? lastPage.page + 1 : undefined,
+    enabled: !!orgId(),
+    staleTime: 60 * 1000,
   }));
 }

@@ -2286,9 +2286,6 @@ export interface OrbisApiClient {
   updateCalculationEngineSettings(
     settings: CalculationEngineSettings,
   ): Promise<CalculationEngineSettings>;
-  previewCalculation(
-    values: Record<string, DecimalValue>,
-  ): Promise<CalculationPreview>;
   getStudentTermResults(
     studentId: string,
     periodId: string,
@@ -2716,6 +2713,10 @@ export interface OrbisApiClient {
   // ── AI Platform ─────────────────────────────────────────────
   aiChat(req: AiChatRequest): Promise<AiChatResponse>;
   aiListTools(): Promise<AiToolDefinition[]>;
+  aiExecuteTool(
+    toolName: string,
+    args: Record<string, unknown>,
+  ): Promise<Record<string, unknown>>;
   aiCreateCustomReport(
     req: AiCustomReportRequest,
   ): Promise<AiCustomReportResponse>;

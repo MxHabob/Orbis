@@ -12,7 +12,7 @@ use crate::services::calculation_engine::{
     AcademicCalculationEngine, AstNode, CalcEngine, apply_rounding,
 };
 use chrono::{NaiveDate, Utc};
-use orbis_domain::entities::academic_period::{AcademicPeriod, AcademicPeriodState, PeriodKind};
+use orbis_domain::entities::academic_period::{AcademicPeriod, AcademicPeriodState};
 use orbis_domain::entities::academic_policy::{
     AcademicPolicy, AcademicStatus, ComponentScore, PeriodAssessmentResult, PeriodComponentScores,
     ResultLifecycleState, ResultSnapshot, StudentAnnualReportCard, StudentCertificateReportCard,
@@ -2370,12 +2370,7 @@ impl AssessmentService {
 
             if !child_periods.is_empty() {
                 for cp in &child_periods {
-                    let code_upper = cp.code.as_deref().unwrap_or("").to_uppercase();
-                    let is_monthly_sub_exam =
-                        code_upper.contains("-M") && code_upper.ends_with("-EXAM");
-                    let is_term_final_exam = !is_monthly_sub_exam
-                        && (cp.period_kind == PeriodKind::Examination
-                            || code_upper.contains("EXAM"));
+                    let is_term_final_exam = cp.is_term_final_exam();
 
                     let period_grades: Vec<&Grade> =
                         all_grades.iter().filter(|g| g.period_id == cp.id).collect();
@@ -2912,12 +2907,7 @@ impl AssessmentService {
 
                 if !child_periods.is_empty() {
                     for cp in &child_periods {
-                        let code_upper = cp.code.as_deref().unwrap_or("").to_uppercase();
-                        let is_monthly_sub_exam =
-                            code_upper.contains("-M") && code_upper.ends_with("-EXAM");
-                        let is_term_final_exam = !is_monthly_sub_exam
-                            && (cp.period_kind == PeriodKind::Examination
-                                || code_upper.contains("EXAM"));
+                        let is_term_final_exam = cp.is_term_final_exam();
 
                         let period_grades: Vec<&Grade> = student_grades
                             .iter()
@@ -4353,7 +4343,9 @@ mod assessment_service_tests {
     }
 
     fn grading_period(org_id: Uuid, year_id: Uuid, parent_id: Option<Uuid>) -> AcademicPeriod {
-        use orbis_domain::entities::academic_period::{AcademicPeriodState, PeriodType};
+        use orbis_domain::entities::academic_period::{
+            AcademicPeriodState, PeriodKind, PeriodType,
+        };
         let now = Utc::now();
         AcademicPeriod {
             id: Uuid::new_v4(),

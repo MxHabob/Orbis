@@ -5,13 +5,13 @@
 <script lang="ts">
 import * as m from "$lib/paraglide/messages";
 import { onMount } from "svelte";
-import { api } from "$lib/api";
 import { Button } from "@orbis/ui/button";
 import { Skeleton } from "@orbis/ui/skeleton";
 import { themeStore, authStore } from "$lib/stores";
 import { toast } from "@orbis/ui";
 import { getLocale } from "$lib/paraglide/runtime";
 import { changeAppLocale } from "$lib/core/i18n";
+import { createUpdateUserProfileMutation } from "./queries";
 
 import {
   AccountDetailsCard,
@@ -20,7 +20,8 @@ import {
 } from "$lib/features/auth";
 
 let isLoading = $state(true);
-let isSavingDetails = $state(false);
+const updateProfile = createUpdateUserProfileMutation();
+let isSavingDetails = $derived(updateProfile.isPending);
 let isSavingAvatar = $state(false);
 
 let fullName = $state("");
@@ -91,10 +92,10 @@ onMount(() => {
 async function handleSaveDetails(e: Event) {
   e.preventDefault();
   if (!authStore.userId) return;
-  isSavingDetails = true;
   try {
-    const updatedUser = await api.updateUser(authStore.userId, {
-      full_name: fullName,
+    const updatedUser = await updateProfile.mutateAsync({
+      userId: authStore.userId,
+      data: { full_name: fullName },
     });
 
     authStore.user = updatedUser;
@@ -105,8 +106,6 @@ async function handleSaveDetails(e: Event) {
     console.error("Failed to update user details:", e);
     const msg = (e as any)?.message || String(e);
     toast.error(m.common_account_save_error({ error: msg }));
-  } finally {
-    isSavingDetails = false;
   }
 }
 

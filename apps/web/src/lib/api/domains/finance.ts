@@ -1,0 +1,435 @@
+import type { ApiTransport } from "../transport";
+import {
+  createAccount as sdk_createAccount,
+  listAccounts as sdk_listAccounts,
+  getAccount as sdk_getAccount,
+  updateAccount as sdk_updateAccount,
+  deleteAccount as sdk_deleteAccount,
+  createFeeTemplate as sdk_createFeeTemplate,
+  getFeeTemplate as sdk_getFeeTemplate,
+  updateFeeTemplate as sdk_updateFeeTemplate,
+  deleteFeeTemplate as sdk_deleteFeeTemplate,
+  listFeeTemplates as sdk_listFeeTemplates,
+  generateFee as sdk_generateFee,
+  deleteStudentFee as sdk_deleteStudentFee,
+  processPayment as sdk_processPayment,
+  deletePayment as sdk_deletePayment,
+  listJournalEntries as sdk_listJournalEntries,
+  getJournalEntry as sdk_getJournalEntry,
+  createJournalEntry as sdk_createJournalEntry,
+  reverseJournalEntry as sdk_reverseJournalEntry,
+  deleteJournalEntry as sdk_deleteJournalEntry,
+  splitFee as sdk_splitFee,
+  refundFee as sdk_refundFee,
+  listDiscountTemplates as sdk_listDiscountTemplates,
+  createDiscountTemplate as sdk_createDiscountTemplate,
+  deleteDiscountTemplate as sdk_deleteDiscountTemplate,
+} from "@orbis/sdk";
+import type {
+  AccountDto,
+  CreateAccountRequest,
+  UpdateAccountRequest,
+  FeeTemplateDto,
+  CreateFeeTemplateRequest,
+  UpdateFeeTemplateRequest,
+  StudentFeeDto,
+  StudentFeeSummaryDto,
+  GenerateFeeRequest,
+  PaymentDto,
+  ProcessPaymentRequest,
+  CurrencyDto,
+  CurrencyInput,
+  PaginatedList,
+  JournalEntryDto,
+  CreateJournalEntryRequest,
+  ReverseJournalRequest,
+  SplitFeeRequest,
+  RefundStudentFeeRequest,
+  DiscountTemplateDto,
+  CreateDiscountTemplateRequest,
+  StudentFeeFilterParams,
+  PaymentFilterParams,
+  StatementResponseDto,
+  StatementFilterParams,
+  ProcessDisbursementRequest,
+  CreateSubAccountRequest,
+  SettleGatewayPayoutRequest,
+  PostPayrollRequest,
+  DisbursePayrollRequest,
+} from "../types";
+
+export function createFinanceApi(transport: ApiTransport) {
+  const api = {
+    // ── Finance ─────────────────────────────────────────────────
+    async createAccount(req: CreateAccountRequest): Promise<AccountDto> {
+      return transport.call(
+        sdk_createAccount({ client: transport.client, body: req }),
+      );
+    },
+
+    async listAccounts(): Promise<AccountDto[]> {
+      return (
+        transport.call(sdk_listAccounts({ client: transport.client })) ?? []
+      );
+    },
+
+    async getAccount(id: string): Promise<AccountDto> {
+      return transport.call(
+        sdk_getAccount({ client: transport.client, path: { id } }),
+      );
+    },
+
+    async updateAccount(
+      id: string,
+      req: UpdateAccountRequest,
+    ): Promise<AccountDto> {
+      return transport.call(
+        sdk_updateAccount({
+          client: transport.client,
+          path: { id },
+          body: req,
+        }),
+      );
+    },
+
+    async deleteAccount(id: string): Promise<boolean> {
+      await transport.call(
+        sdk_deleteAccount({ client: transport.client, path: { id } }),
+      );
+      return true;
+    },
+
+    async createFeeTemplate(
+      req: CreateFeeTemplateRequest,
+    ): Promise<FeeTemplateDto> {
+      return transport.call(
+        sdk_createFeeTemplate({ client: transport.client, body: req }),
+      );
+    },
+
+    async getFeeTemplate(id: string): Promise<FeeTemplateDto> {
+      return transport.call(
+        sdk_getFeeTemplate({ client: transport.client, path: { id } }),
+      );
+    },
+
+    async updateFeeTemplate(
+      id: string,
+      req: UpdateFeeTemplateRequest,
+    ): Promise<FeeTemplateDto> {
+      return transport.call(
+        sdk_updateFeeTemplate({
+          client: transport.client,
+          path: { id },
+          body: req,
+        }),
+      );
+    },
+
+    async deleteFeeTemplate(id: string): Promise<boolean> {
+      await transport.call(
+        sdk_deleteFeeTemplate({ client: transport.client, path: { id } }),
+      );
+      return true;
+    },
+
+    async listFeeTemplates(): Promise<FeeTemplateDto[]> {
+      return (
+        transport.call(sdk_listFeeTemplates({ client: transport.client })) ?? []
+      );
+    },
+
+    async generateStudentFee(req: GenerateFeeRequest): Promise<StudentFeeDto> {
+      return transport.call(
+        sdk_generateFee({ client: transport.client, body: req }),
+      );
+    },
+
+    async getStudentFeeSummary(
+      filter?: Pick<
+        StudentFeeFilterParams,
+        "org_unit_id" | "from_date" | "to_date" | "currency_code"
+      >,
+    ): Promise<StudentFeeSummaryDto[]> {
+      const query = new URLSearchParams();
+      for (const [key, value] of Object.entries(filter ?? {})) {
+        if (value) query.set(key, value);
+      }
+      const queryString = query.toString();
+      return transport.fetchApi(
+        `/api/v1/student-fees/summary${queryString ? `?${queryString}` : ""}`,
+      );
+    },
+
+    async listStudentFees(
+      filter?: StudentFeeFilterParams,
+    ): Promise<StudentFeeDto[]> {
+      const firstPage = await api.listStudentFeesPaginated({
+        ...filter,
+        page: 1,
+        page_size: 100,
+      });
+      if (firstPage.total_pages <= 1) return firstPage.items;
+      const remainingPages = await Promise.all(
+        Array.from({ length: firstPage.total_pages - 1 }, (_, index) =>
+          api.listStudentFeesPaginated({
+            ...filter,
+            page: index + 2,
+            page_size: 100,
+          }),
+        ),
+      );
+      return firstPage.items.concat(
+        ...remainingPages.map((page) => page.items),
+      );
+    },
+
+    async listStudentFeesPaginated(
+      filter?: StudentFeeFilterParams,
+    ): Promise<PaginatedList<StudentFeeDto>> {
+      const query = new URLSearchParams();
+      for (const [key, value] of Object.entries({
+        ...filter,
+        page_size: Math.min(Math.max(filter?.page_size ?? 50, 1), 100),
+      })) {
+        if (value !== undefined && value !== null)
+          query.set(key, String(value));
+      }
+      return transport.fetchApi(`/api/v1/student-fees?${query.toString()}`);
+    },
+
+    async deleteStudentFee(id: string): Promise<boolean> {
+      await transport.call(
+        sdk_deleteStudentFee({ client: transport.client, path: { id } }),
+      );
+      return true;
+    },
+
+    async processPayment(req: ProcessPaymentRequest): Promise<PaymentDto> {
+      return transport.call(
+        sdk_processPayment({ client: transport.client, body: req }),
+      );
+    },
+
+    async listPayments(filter?: PaymentFilterParams): Promise<PaymentDto[]> {
+      const firstPage = await api.listPaymentsPaginated({
+        ...filter,
+        page: 1,
+        page_size: 100,
+      });
+      if (firstPage.total_pages <= 1) return firstPage.items;
+      const remainingPages = await Promise.all(
+        Array.from({ length: firstPage.total_pages - 1 }, (_, index) =>
+          api.listPaymentsPaginated({
+            ...filter,
+            page: index + 2,
+            page_size: 100,
+          }),
+        ),
+      );
+      return firstPage.items.concat(
+        ...remainingPages.map((page) => page.items),
+      );
+    },
+
+    async listPaymentsPaginated(
+      filter?: PaymentFilterParams,
+    ): Promise<PaginatedList<PaymentDto>> {
+      const query = new URLSearchParams();
+      for (const [key, value] of Object.entries({
+        ...filter,
+        page_size: Math.min(Math.max(filter?.page_size ?? 50, 1), 100),
+      })) {
+        if (value !== undefined && value !== null)
+          query.set(key, String(value));
+      }
+      return transport.fetchApi(`/api/v1/payments?${query.toString()}`);
+    },
+
+    async deletePayment(id: string): Promise<boolean> {
+      await transport.call(
+        sdk_deletePayment({ client: transport.client, path: { id } }),
+      );
+      return true;
+    },
+
+    async listCurrencies(): Promise<CurrencyDto[]> {
+      return transport.fetchApi("/api/v1/currencies");
+    },
+
+    async createCurrency(request: CurrencyInput): Promise<void> {
+      await transport.fetchApi("/api/v1/currencies", {
+        method: "POST",
+        body: JSON.stringify(request),
+      });
+    },
+
+    async updateCurrency(code: string, request: CurrencyInput): Promise<void> {
+      await transport.fetchApi(
+        `/api/v1/currencies/${encodeURIComponent(code)}`,
+        {
+          method: "PATCH",
+          body: JSON.stringify(request),
+        },
+      );
+    },
+
+    async listJournalEntries(): Promise<JournalEntryDto[]> {
+      return (
+        transport.call(sdk_listJournalEntries({ client: transport.client })) ??
+        []
+      );
+    },
+
+    async getJournalEntry(id: string): Promise<JournalEntryDto> {
+      return transport.call(
+        sdk_getJournalEntry({ client: transport.client, path: { id } }),
+      );
+    },
+
+    async createJournalEntry(
+      req: CreateJournalEntryRequest,
+    ): Promise<JournalEntryDto> {
+      return transport.call(
+        sdk_createJournalEntry({ client: transport.client, body: req }),
+      );
+    },
+
+    async reverseJournalEntry(
+      id: string,
+      req: ReverseJournalRequest,
+    ): Promise<JournalEntryDto> {
+      return transport.call(
+        sdk_reverseJournalEntry({
+          client: transport.client,
+          path: { id },
+          body: req,
+        }),
+      );
+    },
+
+    async deleteJournalEntry(id: string): Promise<boolean> {
+      await transport.call(
+        sdk_deleteJournalEntry({ client: transport.client, path: { id } }),
+      );
+      return true;
+    },
+
+    async splitStudentFee(
+      id: string,
+      req: SplitFeeRequest,
+    ): Promise<StudentFeeDto[]> {
+      return (
+        transport.call(
+          sdk_splitFee({ client: transport.client, path: { id }, body: req }),
+        ) ?? []
+      );
+    },
+
+    async refundStudentFee(
+      id: string,
+      req: RefundStudentFeeRequest,
+    ): Promise<StudentFeeDto> {
+      return transport.call(
+        sdk_refundFee({ client: transport.client, path: { id }, body: req }),
+      );
+    },
+
+    async listDiscountTemplates(): Promise<DiscountTemplateDto[]> {
+      return (
+        transport.call(
+          sdk_listDiscountTemplates({ client: transport.client }),
+        ) ?? []
+      );
+    },
+
+    async createDiscountTemplate(
+      req: CreateDiscountTemplateRequest,
+    ): Promise<DiscountTemplateDto> {
+      return transport.call(
+        sdk_createDiscountTemplate({ client: transport.client, body: req }),
+      );
+    },
+
+    async deleteDiscountTemplate(id: string): Promise<boolean> {
+      await transport.call(
+        sdk_deleteDiscountTemplate({ client: transport.client, path: { id } }),
+      );
+      return true;
+    },
+
+    async getAccountStatement(
+      filter: StatementFilterParams,
+    ): Promise<StatementResponseDto> {
+      const query = new URLSearchParams();
+      if (filter.account_id) query.set("account_id", filter.account_id);
+      if (filter.entity_type) query.set("entity_type", filter.entity_type);
+      if (filter.entity_id) query.set("entity_id", filter.entity_id);
+      if (filter.start_date) query.set("start_date", filter.start_date);
+      if (filter.end_date) query.set("end_date", filter.end_date);
+      if (filter.currency_code || filter.currency)
+        query.set("currency_code", (filter.currency_code || filter.currency)!);
+
+      const qs = query.toString();
+      return transport.fetchApi<StatementResponseDto>(
+        `/api/v1/finance/statement${qs ? `?${qs}` : ""}`,
+      );
+    },
+
+    async processDisbursement(
+      req: ProcessDisbursementRequest,
+    ): Promise<JournalEntryDto> {
+      return transport.fetchApi<JournalEntryDto>(
+        "/api/v1/finance/disbursements",
+        {
+          method: "POST",
+          body: JSON.stringify(req),
+        },
+      );
+    },
+
+    async createSubAccount(req: CreateSubAccountRequest): Promise<AccountDto> {
+      return transport.fetchApi<AccountDto>("/api/v1/finance/sub-accounts", {
+        method: "POST",
+        body: JSON.stringify(req),
+      });
+    },
+
+    async settleGatewayPayout(
+      req: SettleGatewayPayoutRequest,
+    ): Promise<JournalEntryDto> {
+      return transport.fetchApi<JournalEntryDto>(
+        "/api/v1/finance/gateway/settlement",
+        {
+          method: "POST",
+          body: JSON.stringify(req),
+        },
+      );
+    },
+
+    async postPayrollAccrual(
+      req: PostPayrollRequest,
+    ): Promise<JournalEntryDto> {
+      return transport.fetchApi<JournalEntryDto>(
+        "/api/v1/finance/payroll/accrual",
+        {
+          method: "POST",
+          body: JSON.stringify(req),
+        },
+      );
+    },
+
+    async disbursePayroll(
+      req: DisbursePayrollRequest,
+    ): Promise<JournalEntryDto> {
+      return transport.fetchApi<JournalEntryDto>(
+        "/api/v1/finance/payroll/disbursement",
+        {
+          method: "POST",
+          body: JSON.stringify(req),
+        },
+      );
+    },
+  };
+  return api;
+}

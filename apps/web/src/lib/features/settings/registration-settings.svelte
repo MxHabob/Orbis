@@ -1,8 +1,12 @@
 <script lang="ts">
 import * as m from "$lib/paraglide/messages";
 import { toast } from "@orbis/ui";
-import { api, extractErrorMessage } from "$lib/api";
-import { createOrganizationQuery } from "./queries";
+import { extractErrorMessage } from "$lib/api";
+import {
+  createOrganizationQuery,
+  createOrgSettingsQuery,
+  createUpdateOrgSettingsMutation,
+} from "./queries";
 import RegistrationSettingsForm from "./components/registration-settings-form.svelte";
 import SettingsFormSkeleton from "$lib/shared/skeletons/settings-form-skeleton.svelte";
 
@@ -10,24 +14,25 @@ let { orgId }: { orgId: string } = $props();
 
 // Query & Mutation
 const orgQuery = createOrganizationQuery(() => orgId);
-let isSaving = $state(false);
+const settingsQuery = createOrgSettingsQuery(() => orgId);
+const updateSettingsMutation = createUpdateOrgSettingsMutation();
 
-let isLoading = $derived(orgQuery.isLoading);
+const isSaving = $derived(updateSettingsMutation.isPending);
+const isLoading = $derived(orgQuery.isLoading);
 
 async function handleSave(registrationConfig: any): Promise<boolean> {
   if (!orgId) return false;
 
-  isSaving = true;
   try {
-    const currentSettings = await api.getSettings();
+    const currentSettings = settingsQuery.data;
     const updatedSettings = {
       ...currentSettings,
       admission: registrationConfig.admission,
-      enrollment: registrationConfig.enrollment ?? currentSettings.enrollment,
+      enrollment: registrationConfig.enrollment ?? currentSettings?.enrollment,
       student_sort:
-        registrationConfig.student_sort ?? currentSettings.student_sort,
+        registrationConfig.student_sort ?? currentSettings?.student_sort,
     };
-    await api.updateSettings(updatedSettings);
+    await updateSettingsMutation.mutateAsync(updatedSettings as any);
     toast.success(m.settings_registration_save_success());
     return true;
   } catch (e: unknown) {
@@ -35,8 +40,6 @@ async function handleSave(registrationConfig: any): Promise<boolean> {
       m.settings_registration_save_error({ error: extractErrorMessage(e) }),
     );
     return false;
-  } finally {
-    isSaving = false;
   }
 }
 </script>

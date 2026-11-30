@@ -5,7 +5,7 @@ import {
   isGradePeriodOverrideable,
 } from "$lib/api/period-override";
 
-import * as XLSX from "xlsx";
+import type * as XLSX from "xlsx";
 import { onDestroy } from "svelte";
 import * as m from "$lib/paraglide/messages";
 import { getLocale } from "$lib/paraglide/runtime";
@@ -31,12 +31,7 @@ import {
   loadGradeSheetReferences,
   withSheetTotals,
 } from "../class-grade-sheet";
-import {
-  buildGradeWorkbook,
-  downloadGradeWorkbook,
-  reviewGradeWorkbook,
-  type GradeWorkbookPlan,
-} from "../grade-workbook";
+import type { GradeWorkbookPlan } from "../grade-workbook";
 
 let {
   orgId,
@@ -184,6 +179,9 @@ async function exportSections() {
       );
       if (!scopes.length) return;
     }
+    const { buildGradeWorkbook, downloadGradeWorkbook } = await import(
+      "../grade-workbook"
+    );
     const workbook = buildGradeWorkbook(
       {
         ...context,
@@ -212,11 +210,13 @@ async function exportSections() {
 }
 
 async function createPlan(workbook: XLSX.WorkBook) {
-  const [periods, availableSections, references] = await Promise.all([
-    api.listAcademicPeriods(),
-    api.listSections(),
-    loadGradeSheetReferences(),
-  ]);
+  const [periods, availableSections, references, { reviewGradeWorkbook }] =
+    await Promise.all([
+      api.listAcademicPeriods(),
+      api.listSections(),
+      loadGradeSheetReferences(),
+      import("../grade-workbook"),
+    ]);
   const sections = new Map(availableSections.map((item) => [item.id, item]));
   return reviewGradeWorkbook(
     workbook,
@@ -244,6 +244,7 @@ async function importFile(event: Event) {
   setBusy(true);
   clearReview();
   try {
+    const XLSX = await import("xlsx");
     const workbook = XLSX.read(await file.arrayBuffer(), { type: "array" });
     plan = await createPlan(workbook);
     stagedFile = { workbook, name: file.name };

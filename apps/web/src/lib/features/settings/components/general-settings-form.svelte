@@ -1,3 +1,4 @@
+<!-- Margins standardized per UI fix (2026-11-30) -->
 <script lang="ts">
 import { onMount } from "svelte";
 import * as m from "$lib/paraglide/messages";
@@ -430,17 +431,17 @@ function handleSaveAvatar(e: Event) {
         </CardHeader>
         <CardContent class="p-0">
           <div class="grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x rtl:md:divide-x-reverse divide-border">
-            <div class="px-6 py-5 flex flex-col gap-1 text-start">
+            <div class="px-4 py-3 flex flex-col gap-1 text-start">
               <span class="text-xs font-semibold text-foreground">{m.settings_entitlement_users()}</span>
               <span class="text-2xl font-semibold tabular-nums">{systemStore.entitlement?.max_users ?? m.settings_entitlement_unlimited()}</span>
               <span class="text-[11px] text-muted-foreground">{m.settings_entitlement_max_allowed()}</span>
             </div>
-            <div class="px-6 py-5 flex flex-col gap-1 text-start">
+            <div class="px-4 py-3 flex flex-col gap-1 text-start">
               <span class="text-xs font-semibold text-foreground">{m.settings_entitlement_students()}</span>
               <span class="text-2xl font-semibold tabular-nums">{systemStore.entitlement?.max_students ?? m.settings_entitlement_unlimited()}</span>
               <span class="text-[11px] text-muted-foreground">{m.settings_entitlement_max_allowed()}</span>
             </div>
-            <div class="px-6 py-5 flex flex-col gap-1 text-start">
+            <div class="px-4 py-3 flex flex-col gap-1 text-start">
               <span class="text-xs font-semibold text-foreground">{m.settings_entitlement_plan()}</span>
               <span class="text-2xl font-semibold">{formatLicensePlan(systemStore.entitlement?.plan) ?? m.settings_entitlement_plan_unavailable()}</span>
               <span class="text-[11px] text-muted-foreground">{entitlementStatusLabel(systemStore.entitlement?.status)}</span>
@@ -459,7 +460,7 @@ function handleSaveAvatar(e: Event) {
                 {m.settings_entitlement_features_title()}
               </CardTitle>
             </CardHeader>
-            <CardContent class="px-6 py-5 flex flex-wrap gap-2">
+            <CardContent class="px-4 py-3 flex flex-wrap gap-2">
               {#each Object.entries(features) as [feature, enabled]}
                 {#if enabled}
                   <span class="rounded-md border border-border bg-muted/40 px-3 py-1.5 text-xs font-medium">{feature}</span>

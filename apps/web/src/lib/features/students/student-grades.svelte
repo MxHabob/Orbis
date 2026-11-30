@@ -118,7 +118,7 @@ const labels = $derived.by(() => {
   };
 });
 
-// ── Reference Queries ────────────────────────────────────────
+import { createAssessmentSchemesQuery } from "$lib/features/academics/queries-assessment";
 const settingsQuery = createQuery(() => ({
   queryKey: queryKeys.org.settings(orgId),
   queryFn: () => api.getSettings(),
@@ -151,12 +151,7 @@ const sectionSubjectsQuery = createQuery(() => ({
   staleTime: 5 * 60 * 1000,
 }));
 
-const schemesQuery = createQuery(() => ({
-  queryKey: ["assessment-schemes", orgId],
-  queryFn: () => api.listAssessmentSchemes(),
-  enabled: !!orgId && activeTab === "records",
-  staleTime: 5 * 60 * 1000,
-}));
+const schemesQuery = createAssessmentSchemesQuery(() => orgId);
 
 const reportDefsQuery = createQuery(() => ({
   queryKey: ["report-definitions", "student-certificates", orgId],
@@ -165,68 +160,43 @@ const reportDefsQuery = createQuery(() => ({
   staleTime: 5 * 60 * 1000,
 }));
 
+import {
+  createStudentAnnualResultsQuery,
+  createStudentCertificateResultsQuery,
+  createStudentGradesQuery,
+  createStudentTermResultsQuery,
+} from "./queries";
+
 // ── Data Queries ─────────────────────────────────────────────
-const gradesQuery = createQuery(() => ({
-  queryKey: ["assessment-grades", "student", orgId, studentId],
-  queryFn: () => api.listGrades({ studentId }),
-  enabled: !!orgId && !!studentId && activeTab === "records",
-}));
+const gradesQuery = createStudentGradesQuery(
+  () => orgId,
+  () => studentId,
+  () => activeTab === "records",
+);
 
-const termReportQuery = createQuery(() => ({
-  queryKey: [
-    "assessment-term-results",
-    studentId,
-    selectedTermPeriodId,
-    classId ?? "",
-  ],
-  queryFn: () =>
-    api.getStudentTermResults(
-      studentId,
-      selectedTermPeriodId,
-      classId || undefined,
-    ),
-  enabled:
-    !!orgId && !!studentId && !!selectedTermPeriodId && activeTab === "term",
-}));
+const termReportQuery = createStudentTermResultsQuery(
+  () => orgId,
+  () => studentId,
+  () => selectedTermPeriodId,
+  () => classId,
+  () => activeTab === "term",
+);
 
-const annualReportQuery = createQuery(() => ({
-  queryKey: [
-    "assessment-annual-results",
-    studentId,
-    selectedCalendarId,
-    classId ?? "",
-  ],
-  queryFn: () =>
-    api.getStudentAnnualResults(
-      studentId,
-      selectedCalendarId,
-      classId || undefined,
-    ),
-  enabled:
-    !!orgId && !!studentId && !!selectedCalendarId && activeTab === "annual",
-}));
+const annualReportQuery = createStudentAnnualResultsQuery(
+  () => orgId,
+  () => studentId,
+  () => selectedCalendarId,
+  () => classId,
+  () => activeTab === "annual",
+);
 
-const certificateReportQuery = createQuery(() => ({
-  queryKey: [
-    "assessment-certificate-results",
-    studentId,
-    selectedCalendarId,
-    "general",
-    classId ?? "",
-  ],
-  queryFn: () =>
-    api.getStudentCertificateResults(
-      studentId,
-      selectedCalendarId,
-      "general",
-      classId || undefined,
-    ),
-  enabled:
-    !!orgId &&
-    !!studentId &&
-    !!selectedCalendarId &&
-    activeTab === "certificate",
-}));
+const certificateReportQuery = createStudentCertificateResultsQuery(
+  () => orgId,
+  () => studentId,
+  () => selectedCalendarId,
+  () => classId,
+  () => activeTab === "certificate",
+);
 
 // ── Lookup Maps ──────────────────────────────────────────────
 const periodNames = $derived(

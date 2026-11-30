@@ -1,6 +1,6 @@
 <script lang="ts">
 import * as m from "$lib/paraglide/messages";
-import { StudentDirectory } from "$lib/features/students";
+import StudentDirectory from "$lib/features/students/student-directory.svelte";
 
 let { data }: { data: { orgId: string } } = $props();
 </script>
