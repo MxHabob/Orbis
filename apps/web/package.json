@@ -2,7 +2,7 @@
   "name": "@orbis/web",
   "productName": "Orbis",
   "private": true,
-  "version": "1.2.10",
+  "version": "1.2.11",
   "type": "module",
   "scripts": {
     "dev": "vite dev --clearScreen false",

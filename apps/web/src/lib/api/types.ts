@@ -1874,7 +1874,6 @@ export interface CalculationPlan {
 }
 
 export interface CalculationEngineSettings {
-  calculation_plan: CalculationPlan | null;
   outcome_policy: CalculationOutcomePolicy | null;
   ranking_enabled: boolean;
   ranking_scope: RankingScope;
@@ -2625,7 +2624,10 @@ export interface OrbisApiClient {
   systemGetEntitlement(): Promise<EntitlementResult>;
   systemGetAppInfo(): Promise<AppInfo>;
   systemGetChangelog(): Promise<ReleaseChangelogItem[]>;
-  systemCheckForUpdates(): Promise<UpdateCheckResult>;
+  systemGetReleaseNotesState(): Promise<ReleaseNotesState>;
+  systemAcknowledgeReleaseNotes(version: string): Promise<void>;
+  systemGetCachedUpdateState(): Promise<UpdateCheckResult | null>;
+  systemCheckForUpdates(force?: boolean): Promise<UpdateCheckResult>;
   systemDownloadUpdate(): Promise<string>;
   systemInstallUpdate(): Promise<void>;
   openChangelogWindow(): Promise<void>;

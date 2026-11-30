@@ -31,6 +31,15 @@ class UpdateManager {
       this.bindNetworkEvents();
       this.bindPeriodicCheck();
       await this.ensureProgressListener();
+
+      const cached = await api.systemGetCachedUpdateState().catch(() => null);
+      if (cached) {
+        this.updateResult = cached;
+        if (cached.status === "unavailable") {
+          this.error = null;
+        }
+      }
+
       if (!this.isOnline) {
         this.error = null;
         return;
@@ -41,7 +50,10 @@ class UpdateManager {
         !this.isDownloading &&
         !this.isApplying
       ) {
-        await this.checkForUpdates();
+        await this.checkForUpdates(false).catch(() => {
+          // Background startup checks should stay silent when offline/on LAN.
+          this.error = null;
+        });
       }
     } catch (error) {
       const message = this.getErrorMessage(error);
@@ -55,7 +67,7 @@ class UpdateManager {
     }
   }
 
-  async checkForUpdates(): Promise<UpdateCheckResult> {
+  async checkForUpdates(force = true): Promise<UpdateCheckResult> {
     if (this.isChecking || this.isDownloading || this.isApplying) {
       throw new Error("An update operation is already in progress.");
     }
@@ -69,7 +81,7 @@ class UpdateManager {
     this.isChecking = true;
 
     try {
-      const result = await api.systemCheckForUpdates();
+      const result = await api.systemCheckForUpdates(force);
       this.updateResult = result;
       this.hasChecked = true;
       if (result.status === "unavailable") {
@@ -216,7 +228,9 @@ class UpdateManager {
           !this.isDownloading &&
           !this.isApplying
         ) {
-          void this.checkForUpdates().catch(() => {});
+          void this.checkForUpdates(false).catch(() => {
+            this.error = null;
+          });
         }
       },
       12 * 60 * 60 * 1000,
@@ -234,7 +248,7 @@ class UpdateManager {
         !this.isDownloading &&
         !this.isApplying
       ) {
-        void this.checkForUpdates().catch(() => {
+        void this.checkForUpdates(false).catch(() => {
           this.error = null;
         });
       }

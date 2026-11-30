@@ -14,7 +14,7 @@ The mobile release workflow builds and attaches a signed arm64 Android APK to th
 
 The optional [Retry Mulverse Release Sync](../.github/workflows/mulverse.yml) workflow requires the repository Actions variable `MULVERSE_API_BASE_URL` (`https://api.mulverse.com`), the repository variable `MULVERSE_PRODUCT_ID` (the canonical Orbis product UUID), and the repository secret `MULVERSE_RELEASE_API_TOKEN`. The retry validates these settings before downloading signed updater files and never prints the token. These settings are not required to build or publish desktop updates.
 
-The scheduling engine is a separately versioned managed component. Desktop and staging installers do not contain the native Solver binary. On first use, Orbis downloads the platform-specific binary into its app-data directory, verifies its signed manifest and SHA-256 digest, and keeps a verified version available for rollback. Solver binaries are assets of their own `solver-vX.Y.Z` GitHub Release, not assets of the corresponding Orbis desktop release.
+The scheduling engine is a separately versioned managed component. Desktop and staging installers do not contain the native Solver binary. On first use, Orbis downloads the platform-specific binary into its app-data directory, verifies its signed manifest and SHA-256 digest, and keeps a verified version available for rollback. Solver binaries and signed manifests are hosted on Cloudflare R2 under `/orbis/solver/` (and attached to their own `solver-vX.Y.Z` GitHub Release), independent of Orbis desktop releases.
 
 ## Configure GitHub Actions
 
@@ -45,7 +45,7 @@ Before publishing, configure these repository Actions settings:
 | `ANDROID_KEYSTORE_PASSWORD` | Secret | Password for the Android keystore |
 | `ANDROID_KEY_PASSWORD` | Secret | Password for the release key |
 
-For the default stable catalog, set `ORBIS_SOLVER_MANIFEST_URL` to `https://raw.githubusercontent.com/MxHabob/Orbis/components/stable/components/orbis-solver.json`. The Solver component workflow updates this signed catalog after validating and publishing its release. Configure the staging variable to a separate HTTPS manifest URL; staging does not use or overwrite the stable catalog.
+For the default stable catalog hosted on Cloudflare R2, set `ORBIS_SOLVER_MANIFEST_URL` to `https://updates.mulverse.com/orbis/solver/orbis-solver.json`. When `TAURI_UPDATER_ENDPOINT` is configured, `.github/workflows/solver-component-release.yml` signs `orbis-solver.json` with R2 artifact URLs under `/orbis/solver/releases/solver-vX.Y.Z/` and publishes the signed manifest to `/orbis/solver/orbis-solver.json` (and `/orbis/solver/latest.json`). Configure the staging variable (`ORBIS_SOLVER_BETA_MANIFEST_URL`) to a separate HTTPS manifest URL; staging does not use or overwrite the stable catalog.
 
 Keep all private signing material, R2 S3 credentials, and passwords in GitHub Secrets. Do not commit them. The R2 token must be an R2 S3 API token with Object Read & Write permission scoped to the shared updates bucket (not a Cloudflare REST API token or a read-only token). Orbis uploads only under `orbis/`; configure AqarDesk to use its own `aqardesk/` prefix. Ensure the R2 custom domain serves these objects publicly and does not cache `/orbis/latest.json`. The workflow no longer requires Mulverse release API credentials to publish desktop updates.
 The desktop release workflow accepts minisign public-key text or its base64-encoded full text, validates it and writes a temporary Tauri config overlay. It fails before building if required settings are missing or malformed; public keys are never logged.
@@ -74,13 +74,13 @@ Before reusing a version tag, verify it is absent both locally and on GitHub. De
 
 ## Release the scheduling engine
 
-After validating Solver changes, create and push a separate stable component tag:
+After validating Solver changes, create and push a separate stable component tag (or run `bun run release:solver <x.y.z|patch|minor|major>`):
 
 ```sh
 git tag -a solver-vX.Y.Z -m "Orbis Solver X.Y.Z"
 git push origin solver-vX.Y.Z
 ```
 
-`.github/workflows/solver-component-release.yml` runs Solver tests, builds the supported Windows x64 and macOS Apple Silicon native binaries, computes their SHA-256 digests, and signs a versioned manifest. It publishes the component release and then updates the stable manifest catalog. Desktop version bumps do not rebuild or publish Solver.
+`.github/workflows/solver-component-release.yml` runs Solver tests, builds the supported Windows x64, macOS Apple Silicon, and Linux x64 native binaries, computes their SHA-256 digests, signs `orbis-solver.json`, publishes the GitHub component release, and uploads the signed manifest and binaries to Cloudflare R2 under `/orbis/solver/`. Desktop version bumps do not rebuild, re-sign, or force re-downloading Solver.
 
-The supported desktop targets are currently Windows x64 and macOS Apple Silicon. Add a native build and a matching target manifest entry before advertising another platform.
+The supported desktop targets are Windows x64, macOS Apple Silicon, and Linux x64. Add a native build and a matching target manifest entry before advertising another platform.

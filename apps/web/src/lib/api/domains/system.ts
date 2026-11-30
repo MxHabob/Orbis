@@ -15,6 +15,7 @@ import type {
   EntitlementResult,
   AppInfo,
   ReleaseChangelogItem,
+  ReleaseNotesState,
   UpdateCheckResult,
   EnvironmentDetectionResult,
   SlugGenerationResult,
@@ -117,6 +118,12 @@ export function createSystemApi(transport: ApiTransport) {
     },
 
     async systemGetChangelog(): Promise<ReleaseChangelogItem[]> {
+      if (isDesktopApp) {
+        return transport.invokeDesktop<ReleaseChangelogItem[]>(
+          "system_get_changelog",
+        );
+      }
+
       const response = await fetch(
         "https://api.github.com/repos/MxHabob/Orbis/releases?per_page=50",
         { headers: { Accept: "application/vnd.github+json" } },
@@ -160,10 +167,66 @@ export function createSystemApi(transport: ApiTransport) {
         });
     },
 
-    async systemCheckForUpdates(): Promise<UpdateCheckResult> {
+    async systemGetReleaseNotesState(): Promise<ReleaseNotesState> {
+      if (isDesktopApp) {
+        return transport.invokeDesktop<ReleaseNotesState>(
+          "system_get_release_notes_state",
+        );
+      }
+      if (typeof window !== "undefined") {
+        try {
+          const raw = window.localStorage.getItem("orbis-release-notes-state");
+          if (raw) {
+            return JSON.parse(raw) as ReleaseNotesState;
+          }
+        } catch {
+          // ignore storage errors
+        }
+      }
+      return {
+        schemaVersion: 1,
+        lastSeenVersion: null,
+        initialized: false,
+      };
+    },
+
+    async systemAcknowledgeReleaseNotes(version: string): Promise<void> {
+      if (isDesktopApp) {
+        return transport.invokeDesktop<void>(
+          "system_acknowledge_release_notes",
+          { version },
+        );
+      }
+      if (typeof window !== "undefined") {
+        try {
+          window.localStorage.setItem(
+            "orbis-release-notes-state",
+            JSON.stringify({
+              schemaVersion: 1,
+              lastSeenVersion: version,
+              initialized: true,
+            } satisfies ReleaseNotesState),
+          );
+        } catch {
+          // ignore storage errors
+        }
+      }
+    },
+
+    async systemGetCachedUpdateState(): Promise<UpdateCheckResult | null> {
+      if (isDesktopApp) {
+        return transport.invokeDesktop<UpdateCheckResult | null>(
+          "system_get_cached_update_state",
+        );
+      }
+      return null;
+    },
+
+    async systemCheckForUpdates(force = false): Promise<UpdateCheckResult> {
       if (isDesktopApp) {
         return transport.invokeDesktop<UpdateCheckResult>(
           "system_check_for_updates",
+          { force },
         );
       }
       throw new Error(
