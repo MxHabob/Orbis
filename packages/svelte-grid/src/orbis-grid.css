@@ -282,12 +282,6 @@
 .orbis-grid.is-scrolled-x .orbis-cell.pinned-last {
   border-inline-end: 1px solid
     color-mix(in oklab, var(--muted-foreground) 35%, var(--border));
-  box-shadow: 4px 0 10px -4px rgb(0 0 0 / 0.16);
-}
-
-.orbis-grid.is-rtl.is-scrolled-x .orbis-header-pane.pinned,
-.orbis-grid.is-rtl.is-scrolled-x .orbis-cell.pinned-last {
-  box-shadow: -4px 0 10px -4px rgb(0 0 0 / 0.16);
 }
 
 .orbis-row:hover
