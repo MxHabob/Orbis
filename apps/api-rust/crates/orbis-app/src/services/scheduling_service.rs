@@ -1,4 +1,5 @@
 use chrono::{NaiveDate, NaiveTime, Utc};
+use orbis_domain::entities::enrollment::{Enrollment, EnrollmentStatus};
 use orbis_domain::entities::exam_proctor::ExamProctor;
 use orbis_domain::entities::exam_schedule::ExamSchedule;
 use orbis_domain::entities::exam_session::ExamSession;
@@ -9,16 +10,16 @@ use orbis_domain::entities::secret_number::SecretNumber;
 use orbis_domain::entities::time_slot::TimeSlot;
 use orbis_domain::errors::DomainError;
 use orbis_domain::iam::permission::Permission;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use uuid::Uuid;
 
 use crate::context::RequestContext;
 use crate::ports::iam::PermissionCheckerPort;
 use crate::ports::repositories::{
-    AcademicPeriodRepository, ExamProctorRepository, ExamScheduleRepository, ExamSessionRepository,
-    OrgUnitRepository, RoomRepository, ScheduledLessonRepository, SeatingNumberRepository,
-    SecretNumberRepository, SectionSubjectRepository, TimeSlotRepository,
+    AcademicPeriodRepository, EnrollmentRepository, ExamProctorRepository, ExamScheduleRepository,
+    ExamSessionRepository, OrgUnitRepository, RoomRepository, ScheduledLessonRepository,
+    SeatingNumberRepository, SecretNumberRepository, SectionSubjectRepository, TimeSlotRepository,
 };
 
 pub struct SchedulingService {
@@ -28,12 +29,21 @@ pub struct SchedulingService {
     pub lesson_repo: Arc<dyn ScheduledLessonRepository>,
     period_repo: Arc<dyn AcademicPeriodRepository>,
     section_subject_repo: Arc<dyn SectionSubjectRepository>,
+    enrollment_repo: Arc<dyn EnrollmentRepository>,
     pub exam_session_repo: Arc<dyn ExamSessionRepository>,
     pub exam_schedule_repo: Arc<dyn ExamScheduleRepository>,
     pub seating_number_repo: Arc<dyn SeatingNumberRepository>,
     pub secret_number_repo: Arc<dyn SecretNumberRepository>,
     pub exam_proctor_repo: Arc<dyn ExamProctorRepository>,
     pub permission_checker: Arc<dyn PermissionCheckerPort>,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct ExamScheduleInput {
+    pub section_subject_id: Uuid,
+    pub exam_date: NaiveDate,
+    pub start_time: NaiveTime,
+    pub end_time: NaiveTime,
 }
 
 fn validate_exam_session(
@@ -50,6 +60,74 @@ fn validate_exam_session(
         ));
     }
     Ok(())
+}
+
+fn eligible_exam_students(
+    enrollments: impl IntoIterator<Item = Enrollment>,
+    org_id: Uuid,
+    period_chain: &[Uuid],
+    section_ids: &HashSet<Uuid>,
+) -> HashSet<Uuid> {
+    let rank = period_chain
+        .iter()
+        .enumerate()
+        .map(|(position, id)| (*id, position))
+        .collect::<HashMap<_, _>>();
+    let mut effective = HashMap::<Uuid, (usize, Enrollment)>::new();
+    for enrollment in enrollments {
+        if enrollment.org_id != org_id {
+            continue;
+        }
+        let Some(&position) = rank.get(&enrollment.period_id) else {
+            continue;
+        };
+        let replace = effective
+            .get(&enrollment.student_id)
+            .is_none_or(|(previous, chosen)| {
+                position < *previous
+                    || (position == *previous && enrollment.updated_at > chosen.updated_at)
+            });
+        if replace {
+            effective.insert(enrollment.student_id, (position, enrollment));
+        }
+    }
+    effective
+        .into_values()
+        .filter(|(_, enrollment)| {
+            enrollment.status == EnrollmentStatus::Active
+                && enrollment
+                    .section_id
+                    .is_none_or(|section_id| section_ids.contains(&section_id))
+        })
+        .map(|(_, enrollment)| enrollment.student_id)
+        .collect()
+}
+
+fn exam_times_overlap(
+    start: NaiveTime,
+    end: NaiveTime,
+    other_start: NaiveTime,
+    other_end: NaiveTime,
+) -> bool {
+    start < other_end && other_start < end
+}
+
+fn valid_exam_session_transition(current: &str, next: &str) -> bool {
+    current == next
+        || matches!(
+            (current, next),
+            ("draft", "scheduled")
+                | ("draft", "active")
+                | ("scheduled", "active")
+                | ("active", "grading")
+                | ("active", "completed")
+                | ("grading", "completed")
+                | ("completed", "archived")
+        )
+}
+
+fn exam_accepts_new_numbers(status: &str) -> bool {
+    matches!(status, "draft" | "scheduled" | "active")
 }
 
 fn validate_time_slots(existing: &[TimeSlot], candidates: &[TimeSlot]) -> Result<(), DomainError> {
@@ -108,6 +186,7 @@ impl SchedulingService {
         lesson_repo: Arc<dyn ScheduledLessonRepository>,
         period_repo: Arc<dyn AcademicPeriodRepository>,
         section_subject_repo: Arc<dyn SectionSubjectRepository>,
+        enrollment_repo: Arc<dyn EnrollmentRepository>,
         exam_session_repo: Arc<dyn ExamSessionRepository>,
         exam_schedule_repo: Arc<dyn ExamScheduleRepository>,
         seating_number_repo: Arc<dyn SeatingNumberRepository>,
@@ -122,6 +201,7 @@ impl SchedulingService {
             lesson_repo,
             period_repo,
             section_subject_repo,
+            enrollment_repo,
             exam_session_repo,
             exam_schedule_repo,
             seating_number_repo,
@@ -694,6 +774,132 @@ impl SchedulingService {
         Ok(schedule)
     }
 
+    async fn validate_exam_candidates(
+        &self,
+        ctx: &RequestContext,
+        period_id: Uuid,
+        section_ids: &HashSet<Uuid>,
+        student_ids: &[Uuid],
+    ) -> Result<(), DomainError> {
+        if student_ids.is_empty() {
+            return Ok(());
+        }
+        if section_ids.is_empty() {
+            return Err(DomainError::Validation(
+                "An exam must be scheduled for a section before assigning candidates".into(),
+            ));
+        }
+        let requested: HashSet<Uuid> = student_ids.iter().copied().collect();
+        let period_chain = self.exam_enrollment_period_chain(ctx, period_id).await?;
+        let enrollments = self
+            .enrollment_repo
+            .find_by_org_students_and_periods(
+                ctx.tenant_id,
+                &requested.iter().copied().collect::<Vec<_>>(),
+                &period_chain,
+            )
+            .await?;
+        let eligible =
+            eligible_exam_students(enrollments, ctx.tenant_id, &period_chain, section_ids);
+        if !requested.is_subset(&eligible) {
+            return Err(DomainError::Validation(
+                "Exam candidates need active period enrollment and a matching section when assigned".into(),
+            ));
+        }
+        Ok(())
+    }
+
+    async fn exam_enrollment_period_chain(
+        &self,
+        ctx: &RequestContext,
+        period_id: Uuid,
+    ) -> Result<Vec<Uuid>, DomainError> {
+        let mut chain = Vec::new();
+        let mut seen = HashSet::new();
+        let mut next = Some(period_id);
+        let mut year_id = None;
+        while let Some(id) = next {
+            if !seen.insert(id) {
+                return Err(DomainError::Conflict(
+                    "Academic period hierarchy contains a cycle".into(),
+                ));
+            }
+            let period = self
+                .period_repo
+                .find_by_id(id)
+                .await?
+                .filter(|period| period.org_id == ctx.tenant_id)
+                .ok_or_else(|| DomainError::NotFound("Academic period not found".into()))?;
+            if year_id.is_some_and(|expected| expected != period.year_id) {
+                return Err(DomainError::Conflict(
+                    "Academic period hierarchy crosses academic years".into(),
+                ));
+            }
+            year_id = Some(period.year_id);
+            chain.push(id);
+            next = period.parent_id;
+        }
+        Ok(chain)
+    }
+
+    async fn session_exam_sections(
+        &self,
+        session: &ExamSession,
+    ) -> Result<HashSet<Uuid>, DomainError> {
+        let scheduled: HashSet<Uuid> = self
+            .exam_schedule_repo
+            .find_by_session(session.id)
+            .await?
+            .into_iter()
+            .map(|schedule| schedule.section_subject_id)
+            .collect();
+        if scheduled.is_empty() {
+            return Ok(HashSet::new());
+        }
+        let offerings = self
+            .section_subject_repo
+            .find_by_period(session.period_id)
+            .await?;
+        let matching = offerings
+            .into_iter()
+            .filter(|offering| {
+                offering.org_id == session.org_id && scheduled.contains(&offering.id)
+            })
+            .collect::<Vec<_>>();
+        if matching.len() != scheduled.len() {
+            return Err(DomainError::Conflict(
+                "An exam schedule no longer matches a subject in its session period".into(),
+            ));
+        }
+        Ok(matching
+            .into_iter()
+            .map(|offering| offering.section_id)
+            .collect())
+    }
+
+    async fn schedule_exam_section(
+        &self,
+        ctx: &RequestContext,
+        schedule: &ExamSchedule,
+    ) -> Result<(Uuid, Uuid, String), DomainError> {
+        let session = self
+            .exam_session_in_tenant(ctx, schedule.exam_session_id)
+            .await?;
+        let offering = self
+            .section_subject_repo
+            .find_by_id(schedule.section_subject_id)
+            .await?
+            .filter(|offering| {
+                offering.org_id == ctx.tenant_id && offering.period_id == session.period_id
+            })
+            .ok_or_else(|| {
+                DomainError::Conflict(
+                    "Exam schedule no longer matches a subject in its session period".into(),
+                )
+            })?;
+        Ok((session.period_id, offering.section_id, session.status))
+    }
+
     pub async fn schedule_exam(
         &self,
         ctx: &RequestContext,
@@ -703,47 +909,108 @@ impl SchedulingService {
         start_time: NaiveTime,
         end_time: NaiveTime,
     ) -> Result<ExamSchedule, DomainError> {
+        self.schedule_exams_bulk(
+            ctx,
+            session_id,
+            vec![ExamScheduleInput {
+                section_subject_id,
+                exam_date,
+                start_time,
+                end_time,
+            }],
+        )
+        .await?
+        .into_iter()
+        .next()
+        .ok_or_else(|| DomainError::Internal("Exam schedule was not saved".into()))
+    }
+
+    pub async fn schedule_exams_bulk(
+        &self,
+        ctx: &RequestContext,
+        session_id: Uuid,
+        inputs: Vec<ExamScheduleInput>,
+    ) -> Result<Vec<ExamSchedule>, DomainError> {
         self.permission_checker
             .check(ctx, Permission::ExamScheduleWrite)
             .await?;
+        if inputs.is_empty() || inputs.len() > 500 {
+            return Err(DomainError::Validation(
+                "Provide between 1 and 500 exam schedules".into(),
+            ));
+        }
         let session = self.exam_session_in_tenant(ctx, session_id).await?;
-        if end_time <= start_time {
-            return Err(DomainError::Validation(
-                "Exam end time must be after its start time".into(),
+        if !matches!(session.status.as_str(), "draft" | "scheduled") {
+            return Err(DomainError::Conflict(
+                "Exam schedules can only be changed before the session becomes active".into(),
             ));
         }
-        if !(session.start_date..=session.end_date).contains(&exam_date) {
-            return Err(DomainError::Validation(
-                "Exam date must fall within its session".into(),
-            ));
-        }
-        self.section_subject_repo
-            .find_by_id(section_subject_id)
+        let offerings = self
+            .section_subject_repo
+            .find_by_period(session.period_id)
             .await?
-            .filter(|subject| {
-                subject.org_id == ctx.tenant_id && subject.period_id == session.period_id
-            })
-            .ok_or_else(|| {
-                DomainError::NotFound("Subject not found in exam session period".into())
-            })?;
-
+            .into_iter()
+            .filter(|offering| offering.org_id == ctx.tenant_id)
+            .map(|offering| (offering.id, offering.section_id))
+            .collect::<HashMap<_, _>>();
+        let mut occupied = self.exam_schedule_repo.find_by_session(session_id).await?;
+        let mut used_offerings = occupied
+            .iter()
+            .map(|schedule| schedule.section_subject_id)
+            .collect::<HashSet<_>>();
         let now = Utc::now();
-        let schedule_id = Uuid::new_v4();
-
-        let schedule = ExamSchedule {
-            id: schedule_id,
-            exam_session_id: session_id,
-            section_subject_id,
-            exam_date,
-            start_time,
-            end_time,
-            created_at: now,
-            updated_at: now,
-        };
-
-        self.exam_schedule_repo.save(ctx, &schedule).await?;
-
-        Ok(schedule)
+        let mut schedules = Vec::with_capacity(inputs.len());
+        for (index, input) in inputs.into_iter().enumerate() {
+            let row = index + 1;
+            let section_id = offerings.get(&input.section_subject_id).ok_or_else(|| {
+                DomainError::Validation(format!(
+                    "Row {row}: subject offering is not in this session period"
+                ))
+            })?;
+            if input.end_time <= input.start_time {
+                return Err(DomainError::Validation(format!(
+                    "Row {row}: end time must be after start time"
+                )));
+            }
+            if !(session.start_date..=session.end_date).contains(&input.exam_date) {
+                return Err(DomainError::Validation(format!(
+                    "Row {row}: exam date is outside the session"
+                )));
+            }
+            if !used_offerings.insert(input.section_subject_id) {
+                return Err(DomainError::Conflict(format!(
+                    "Row {row}: subject offering is already scheduled"
+                )));
+            }
+            if occupied.iter().any(|other| {
+                other.exam_date == input.exam_date
+                    && offerings.get(&other.section_subject_id) == Some(section_id)
+                    && exam_times_overlap(
+                        input.start_time,
+                        input.end_time,
+                        other.start_time,
+                        other.end_time,
+                    )
+            }) {
+                return Err(DomainError::Conflict(format!(
+                    "Row {row}: section has an overlapping exam"
+                )));
+            }
+            let schedule = ExamSchedule {
+                id: Uuid::new_v4(),
+                exam_session_id: session_id,
+                section_subject_id: input.section_subject_id,
+                exam_date: input.exam_date,
+                start_time: input.start_time,
+                end_time: input.end_time,
+                created_at: now,
+                updated_at: now,
+            };
+            occupied.push(schedule.clone());
+            schedules.push(schedule);
+        }
+        self.exam_schedule_repo.save_bulk(ctx, &schedules).await?;
+        Ok(schedules)
     }
 
     pub async fn list_exam_schedules(
@@ -775,7 +1042,35 @@ impl SchedulingService {
         self.permission_checker
             .check(ctx, Permission::SeatingNumberGenerate)
             .await?;
-        self.exam_session_in_tenant(ctx, session_id).await?;
+        let session = self.exam_session_in_tenant(ctx, session_id).await?;
+        if !exam_accepts_new_numbers(&session.status) {
+            return Err(DomainError::Conflict(
+                "Exam numbers cannot be issued after grading begins".into(),
+            ));
+        }
+        let sections = self.session_exam_sections(&session).await?;
+        self.validate_exam_candidates(ctx, session.period_id, &sections, &[student_id])
+            .await?;
+        if let Some(room_id) = room_id {
+            let room = self
+                .room_repo
+                .find_by_id(room_id)
+                .await?
+                .filter(|room| room.org_id == ctx.tenant_id && room.is_exam_hall)
+                .ok_or_else(|| {
+                    DomainError::Validation("Selected room is not an exam hall".into())
+                })?;
+            let occupied = self
+                .seating_number_repo
+                .find_by_session(session_id)
+                .await?
+                .into_iter()
+                .filter(|seat| seat.room_id == Some(room_id))
+                .count();
+            if occupied >= room.capacity.max(0) as usize {
+                return Err(DomainError::Validation("Exam hall capacity is full".into()));
+            }
+        }
 
         let now = Utc::now();
         let seating_id = Uuid::new_v4();
@@ -829,7 +1124,12 @@ impl SchedulingService {
         self.permission_checker
             .check(ctx, Permission::SeatingNumberGenerate)
             .await?;
-        self.exam_session_in_tenant(ctx, session_id).await?;
+        let session = self.exam_session_in_tenant(ctx, session_id).await?;
+        if !exam_accepts_new_numbers(&session.status) {
+            return Err(DomainError::Conflict(
+                "Exam numbers cannot be issued after grading begins".into(),
+            ));
+        }
 
         let now = Utc::now();
         let prefix = prefix.unwrap_or_else(|| "SEAT-".to_string());
@@ -848,6 +1148,9 @@ impl SchedulingService {
                 requested_students.insert(*student_id) && !assigned_students.contains(student_id)
             })
             .collect();
+        let sections = self.session_exam_sections(&session).await?;
+        self.validate_exam_candidates(ctx, session.period_id, &sections, &student_ids)
+            .await?;
 
         let mut room_capacity = Vec::with_capacity(room_ids.len());
         let unique_room_ids: HashSet<Uuid> = room_ids.iter().copied().collect();
@@ -862,9 +1165,9 @@ impl SchedulingService {
                 .find_by_id(room_id)
                 .await?
                 .ok_or_else(|| DomainError::NotFound(format!("Room {room_id} not found")))?;
-            if !room.is_exam_hall {
+            if room.org_id != ctx.tenant_id || !room.is_exam_hall {
                 return Err(DomainError::Validation(format!(
-                    "Room {} is not enabled as an exam hall",
+                    "Room {} is unavailable as an exam hall",
                     room.name
                 )));
             }
@@ -1049,7 +1352,15 @@ impl SchedulingService {
         self.permission_checker
             .check(ctx, Permission::SecretNumberGenerate)
             .await?;
-        self.exam_schedule_in_tenant(ctx, schedule_id).await?;
+        let schedule = self.exam_schedule_in_tenant(ctx, schedule_id).await?;
+        let (period_id, section_id, status) = self.schedule_exam_section(ctx, &schedule).await?;
+        if !exam_accepts_new_numbers(&status) {
+            return Err(DomainError::Conflict(
+                "Exam numbers cannot be issued after grading begins".into(),
+            ));
+        }
+        self.validate_exam_candidates(ctx, period_id, &HashSet::from([section_id]), &[student_id])
+            .await?;
         let secret_number = secret_number.trim().to_owned();
         if secret_number.is_empty() {
             return Err(DomainError::Validation(
@@ -1118,7 +1429,7 @@ impl SchedulingService {
             .check(ctx, Permission::SecretNumberGenerate)
             .await?;
 
-        self.exam_schedule_in_tenant(ctx, schedule_id).await?;
+        let schedule = self.exam_schedule_in_tenant(ctx, schedule_id).await?;
 
         let now = Utc::now();
         let existing = self
@@ -1138,6 +1449,27 @@ impl SchedulingService {
                 requested_students.insert(*student_id) && !assigned_students.contains(student_id)
             })
             .collect();
+        let (period_id, section_id, status) = self.schedule_exam_section(ctx, &schedule).await?;
+        if !exam_accepts_new_numbers(&status) {
+            return Err(DomainError::Conflict(
+                "Exam numbers cannot be issued after grading begins".into(),
+            ));
+        }
+        self.validate_exam_candidates(ctx, period_id, &HashSet::from([section_id]), &student_ids)
+            .await?;
+        let used_six_digit_numbers = used_secrets
+            .iter()
+            .filter(|number| {
+                number.len() == 6
+                    && number.as_bytes().iter().all(u8::is_ascii_digit)
+                    && number.as_str() >= "100000"
+            })
+            .count();
+        if student_ids.len() > 900_000usize.saturating_sub(used_six_digit_numbers) {
+            return Err(DomainError::Validation(
+                "Six-digit secret number space is exhausted for this exam".into(),
+            ));
+        }
         let mut secrets = Vec::with_capacity(student_ids.len());
 
         for student_id in student_ids {
@@ -1197,10 +1529,10 @@ impl SchedulingService {
         let assigned = self.exam_proctor_repo.find_by_schedule(schedule_id).await?;
         if assigned
             .iter()
-            .any(|proctor| proctor.teacher_id == teacher_id && proctor.room_id == room_id)
+            .any(|proctor| proctor.teacher_id == teacher_id)
         {
             return Err(DomainError::Validation(
-                "Teacher is already assigned to this exam hall".into(),
+                "Employee is already assigned to this exam".into(),
             ));
         }
         if is_chief
@@ -1241,10 +1573,38 @@ impl SchedulingService {
         end_date: Option<NaiveDate>,
         status: Option<String>,
     ) -> Result<ExamSession, DomainError> {
-        self.permission_checker
-            .check(ctx, Permission::ExamSessionWrite)
-            .await?;
+        let changes_metadata = name.is_some()
+            || name_ar.is_some()
+            || session_type.is_some()
+            || start_date.is_some()
+            || end_date.is_some();
+        if changes_metadata || status.is_none() {
+            self.permission_checker
+                .check(ctx, Permission::ExamSessionWrite)
+                .await?;
+        }
+        if let Some(next_status) = status.as_deref() {
+            self.permission_checker
+                .check(ctx, Permission::ExamSessionActivate)
+                .await?;
+            if !matches!(
+                next_status,
+                "draft" | "scheduled" | "active" | "grading" | "completed" | "archived"
+            ) {
+                return Err(DomainError::Validation(
+                    "Invalid exam session status".into(),
+                ));
+            }
+        }
         let mut session = self.exam_session_in_tenant(ctx, id).await?;
+        if let Some(next_status) = status.as_deref() {
+            if !valid_exam_session_transition(&session.status, next_status) {
+                return Err(DomainError::Conflict(
+                    "Exam session status cannot move backwards or skip from its current state"
+                        .into(),
+                ));
+            }
+        }
 
         if let Some(n) = name {
             session.name = n;
@@ -1261,10 +1621,25 @@ impl SchedulingService {
         if let Some(e) = end_date {
             session.end_date = e;
         }
+        let activating = status.as_deref() == Some("active");
         if let Some(st) = status {
             session.status = st;
         }
         validate_exam_session(&session.session_type, session.start_date, session.end_date)?;
+        let schedules = self.exam_schedule_repo.find_by_session(id).await?;
+        if activating && schedules.is_empty() {
+            return Err(DomainError::Conflict(
+                "Schedule at least one exam before activating the session".into(),
+            ));
+        }
+        if schedules
+            .iter()
+            .any(|schedule| !(session.start_date..=session.end_date).contains(&schedule.exam_date))
+        {
+            return Err(DomainError::Conflict(
+                "Session dates must contain every scheduled exam".into(),
+            ));
+        }
         session.updated_at = Utc::now();
 
         self.exam_session_repo.save(ctx, &session).await?;
@@ -1280,6 +1655,22 @@ impl SchedulingService {
             .check(ctx, Permission::ExamSessionDelete)
             .await?;
         let session = self.exam_session_in_tenant(ctx, id).await?;
+        if session.status != "draft"
+            || !self
+                .exam_schedule_repo
+                .find_by_session(id)
+                .await?
+                .is_empty()
+            || !self
+                .seating_number_repo
+                .find_by_session(id)
+                .await?
+                .is_empty()
+        {
+            return Err(DomainError::Conflict(
+                "Only an empty draft exam session can be deleted".into(),
+            ));
+        }
 
         self.exam_session_repo.delete(ctx, &session).await?;
         Ok(())
@@ -1294,6 +1685,31 @@ impl SchedulingService {
             .check(ctx, Permission::ExamScheduleWrite)
             .await?;
         let schedule = self.exam_schedule_in_tenant(ctx, id).await?;
+        let session = self
+            .exam_session_in_tenant(ctx, schedule.exam_session_id)
+            .await?;
+        if !matches!(session.status.as_str(), "draft" | "scheduled")
+            || !self
+                .secret_number_repo
+                .find_by_schedule(id)
+                .await?
+                .is_empty()
+            || !self
+                .exam_proctor_repo
+                .find_by_schedule(id)
+                .await?
+                .is_empty()
+            || !self
+                .seating_number_repo
+                .find_by_session(session.id)
+                .await?
+                .is_empty()
+        {
+            return Err(DomainError::Conflict(
+                "Remove issued numbers and proctor duties before deleting a draft exam schedule"
+                    .into(),
+            ));
+        }
 
         self.exam_schedule_repo.delete(ctx, &schedule).await?;
         Ok(())
@@ -1312,8 +1728,14 @@ impl SchedulingService {
             .find_by_id(id)
             .await?
             .ok_or_else(|| DomainError::NotFound("Exam record not found".into()))?;
-        self.exam_session_in_tenant(ctx, record.exam_session_id)
+        let session = self
+            .exam_session_in_tenant(ctx, record.exam_session_id)
             .await?;
+        if !matches!(session.status.as_str(), "draft" | "scheduled") {
+            return Err(DomainError::Conflict(
+                "Issued seating numbers cannot be deleted after exam activation".into(),
+            ));
+        }
         self.seating_number_repo.delete(ctx, &record).await?;
         Ok(())
     }
@@ -1331,8 +1753,17 @@ impl SchedulingService {
             .find_by_id(id)
             .await?
             .ok_or_else(|| DomainError::NotFound("Exam record not found".into()))?;
-        self.exam_schedule_in_tenant(ctx, record.exam_schedule_id)
+        let schedule = self
+            .exam_schedule_in_tenant(ctx, record.exam_schedule_id)
             .await?;
+        let session = self
+            .exam_session_in_tenant(ctx, schedule.exam_session_id)
+            .await?;
+        if !matches!(session.status.as_str(), "draft" | "scheduled") {
+            return Err(DomainError::Conflict(
+                "Issued secret numbers cannot be deleted after exam activation".into(),
+            ));
+        }
         self.secret_number_repo.delete(ctx, &record).await?;
         Ok(())
     }
@@ -1367,9 +1798,15 @@ impl SchedulingService {
 
 #[cfg(test)]
 mod exam_session_validation_tests {
-    use super::validate_exam_session;
-    use chrono::NaiveDate;
+    use super::{
+        eligible_exam_students, exam_times_overlap, valid_exam_session_transition,
+        validate_exam_session,
+    };
+    use chrono::{NaiveDate, NaiveTime};
+    use orbis_domain::entities::enrollment::{Enrollment, EnrollmentStatus, StudyMode};
     use orbis_domain::errors::DomainError;
+    use std::collections::HashSet;
+    use uuid::Uuid;
 
     #[test]
     fn accepts_supported_types_and_valid_date_ranges() {
@@ -1392,6 +1829,116 @@ mod exam_session_validation_tests {
             validate_exam_session("final", start, earlier),
             Err(DomainError::Validation(_))
         ));
+    }
+
+    #[test]
+    fn candidates_require_active_period_enrollment_and_matching_section_when_known() {
+        let org = Uuid::new_v4();
+        let period = Uuid::new_v4();
+        let scheduled_section = Uuid::new_v4();
+        let other_section = Uuid::new_v4();
+        let make = |section| {
+            Enrollment::new(
+                org,
+                period,
+                Uuid::new_v4(),
+                section,
+                "S-1".into(),
+                StudyMode::Regular,
+            )
+        };
+        let scheduled = make(Some(scheduled_section));
+        let sectionless = make(None);
+        let unrelated = make(Some(other_section));
+        let mut withdrawn = make(Some(scheduled_section));
+        withdrawn.status = EnrollmentStatus::Withdrawn;
+        let eligible = eligible_exam_students(
+            vec![scheduled.clone(), sectionless.clone(), unrelated, withdrawn],
+            org,
+            &[period],
+            &HashSet::from([scheduled_section]),
+        );
+        assert_eq!(
+            eligible,
+            HashSet::from([scheduled.student_id, sectionless.student_id])
+        );
+    }
+
+    #[test]
+    fn annual_enrollment_applies_to_child_exam_period_but_nearest_record_wins() {
+        let org = Uuid::new_v4();
+        let year = Uuid::new_v4();
+        let month = Uuid::new_v4();
+        let section = Uuid::new_v4();
+        let mut annual = Enrollment::new(
+            org,
+            year,
+            Uuid::new_v4(),
+            Some(section),
+            "S-1".into(),
+            StudyMode::Regular,
+        );
+        let inherited = annual.student_id;
+        let chain = [month, year];
+        assert!(
+            eligible_exam_students([annual.clone()], org, &chain, &HashSet::from([section]),)
+                .contains(&inherited)
+        );
+        let mut monthly = annual.clone();
+        monthly.id = Uuid::new_v4();
+        monthly.period_id = month;
+        monthly.status = EnrollmentStatus::Withdrawn;
+        assert!(
+            !eligible_exam_students(
+                [annual.clone(), monthly],
+                org,
+                &chain,
+                &HashSet::from([section]),
+            )
+            .contains(&inherited)
+        );
+        annual.section_id = Some(Uuid::new_v4());
+        assert!(
+            !eligible_exam_students([annual], org, &chain, &HashSet::from([section]),)
+                .contains(&inherited)
+        );
+    }
+
+    #[test]
+    fn adjacent_exams_do_not_conflict_but_overlapping_exams_do() {
+        let time = |hour, minute| NaiveTime::from_hms_opt(hour, minute, 0).unwrap();
+        assert!(exam_times_overlap(
+            time(8, 0),
+            time(10, 0),
+            time(9, 30),
+            time(11, 0)
+        ));
+        assert!(!exam_times_overlap(
+            time(8, 0),
+            time(10, 0),
+            time(10, 0),
+            time(12, 0)
+        ));
+    }
+
+    #[test]
+    fn session_status_moves_forward_only() {
+        for (current, next) in [
+            ("draft", "scheduled"),
+            ("draft", "active"),
+            ("active", "grading"),
+            ("grading", "completed"),
+            ("completed", "archived"),
+        ] {
+            assert!(valid_exam_session_transition(current, next));
+        }
+        for (current, next) in [
+            ("active", "draft"),
+            ("completed", "active"),
+            ("archived", "draft"),
+        ] {
+            assert!(!valid_exam_session_transition(current, next));
+        }
     }
 }
 

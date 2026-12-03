@@ -19,7 +19,10 @@ use orbis_domain::iam::permission::Permission;
 use orbis_domain::queries::filters::{PaginatedList, PaymentFilter, StudentFeeFilter};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
-use std::{collections::HashSet, sync::Arc};
+use std::{
+    collections::HashSet,
+    sync::Arc,
+};
 use uuid::Uuid;
 
 fn payment_day_start(
@@ -987,35 +990,47 @@ impl FinanceService {
             fee.apply_payment(amount);
             fee_update = Some((previous_fee, fee.clone()));
 
-            if let Some(template) = self
-                .fee_template_repo
-                .find_by_id(fee.fee_template_id)
+            let invoice = self
+                .journal_repo
+                .find_by_source(org_id, "student_fee_invoice", f_id)
                 .await?
-            {
-                if template.org_id != org_id {
-                    return Err(DomainError::Unauthorized(
-                        "Fee template belongs to another organization".into(),
-                    ));
-                }
-                if !template
-                    .currency_code
-                    .eq_ignore_ascii_case(&transaction_currency)
-                {
-                    return Err(DomainError::Validation(
-                        "Fee and payment account currency must match".into(),
-                    ));
-                }
-                if assignment.is_some() {
-                    if let Some(receivable) = self
-                        .account_repo
-                        .find_by_id(template.receivable_account_id)
-                        .await?
-                    {
-                        validate_cashier_account(&receivable, assignment)?;
-                    }
-                }
-                receivable_acct = Some(template.receivable_account_id);
+                .into_iter()
+                .find(|entry| {
+                    !entry.is_reversed
+                        && matches!(
+                            entry.status,
+                            JournalPostingStatus::Posted | JournalPostingStatus::Reconciled
+                        )
+                });
+            let (invoice_account_id, invoice_currency) = if let Some(invoice) = invoice {
+                (invoice.debit_account_id, invoice.currency_code)
+            } else {
+                // Fees recorded before invoice posting used their template as the counterpart.
+                let template = self
+                    .fee_template_repo
+                    .find_by_id(fee.fee_template_id)
+                    .await?
+                    .filter(|template| template.org_id == org_id)
+                    .ok_or_else(|| DomainError::NotFound("Fee template not found".into()))?;
+                (template.receivable_account_id, template.currency_code)
+            };
+
+            if !invoice_currency.eq_ignore_ascii_case(&transaction_currency) {
+                return Err(DomainError::Validation(
+                    "Fee and payment account currency must match".into(),
+                ));
             }
+            if assignment.is_some() {
+                let receivable = self
+                    .account_repo
+                    .find_by_id(invoice_account_id)
+                    .await?
+                    .ok_or_else(|| {
+                        DomainError::NotFound("Fee receivable account not found".into())
+                    })?;
+                validate_cashier_account(&receivable, assignment)?;
+            }
+            receivable_acct = Some(invoice_account_id);
         }
 
         let receivable_acct = match receivable_acct {
@@ -3445,6 +3460,33 @@ impl FinanceService {
             ));
         }
 
+        let mut employees = HashSet::new();
+        for item in &input.items {
+            if !employees.insert(item.employee_id) {
+                return Err(DomainError::Validation(format!(
+                    "Employee {} appears more than once in the payroll",
+                    item.employee_id
+                )));
+            }
+            if [
+                item.base_salary,
+                item.allowances,
+                item.gosi_deduction,
+                item.deductions,
+                item.net_salary,
+            ]
+            .iter()
+            .any(|amount| *amount < Decimal::ZERO)
+                || item.base_salary + item.allowances
+                    != item.net_salary + item.gosi_deduction + item.deductions
+            {
+                return Err(DomainError::Validation(format!(
+                    "Payroll amounts are invalid or do not balance for employee {}",
+                    item.employee_id
+                )));
+            }
+        }
+
         self.resolve_and_validate_transaction_date(
             ctx,
             org_id,
@@ -3651,7 +3693,11 @@ impl FinanceService {
 
         let mut target_account = None;
         if let Some(acct_id) = filter.account_id {
-            target_account = self.account_repo.find_by_id(acct_id).await?;
+            target_account = Some(
+                self.get_account(org_id, acct_id)
+                    .await?
+                    .ok_or_else(|| DomainError::NotFound("Statement account not found".into()))?,
+            );
         }
 
         // If no specific account_id but entity_type is provided:
@@ -3701,7 +3747,35 @@ impl FinanceService {
         let mut total_credit = Decimal::ZERO;
         let mut transactions = Vec::new();
 
-        let acct_id_filter = filter.account_id;
+        // Entity tags can appear on both sides of a posting. Use the receivable
+        // side of fee invoices, including prior template accounts and reversals.
+        let mut statement_account_ids = HashSet::new();
+        if let Some(account) = &target_account {
+            statement_account_ids.insert(account.id);
+        }
+        if filter.account_id.is_none()
+            && filter.entity_type.as_deref() == Some("student")
+            && filter.entity_id.is_some()
+        {
+            statement_account_ids.extend(
+                all_entries
+                    .iter()
+                    .filter(|entry| {
+                        entry.source_type == "student_fee_invoice"
+                            && entry.status != JournalPostingStatus::Draft
+                            && entry.lines.iter().any(|line| {
+                                line.entity_type.as_deref() == Some("student")
+                                    && line.entity_id == filter.entity_id
+                            })
+                    })
+                    .map(|entry| entry.debit_account_id),
+            );
+        }
+        let use_entity_accounts = filter.account_id.is_some()
+            || matches!(
+                filter.entity_type.as_deref(),
+                Some("student" | "employee" | "vendor" | "sponsor" | "corporate")
+            );
         let entity_type_filter = filter.entity_type.as_deref();
         let entity_id_filter = filter.entity_id;
         let start_date = filter.start_date;
@@ -3718,18 +3792,15 @@ impl FinanceService {
         let mut running_balance = Decimal::ZERO;
 
         for entry in sorted_entries {
-            if entry.status == JournalPostingStatus::Draft {
+            if entry.status == JournalPostingStatus::Draft
+                || !entry.currency_code.eq_ignore_ascii_case(&currency)
+            {
                 continue;
             }
 
             for line in &entry.lines {
-                let mut matches = true;
-
-                if let Some(target_id) = acct_id_filter {
-                    if line.account_id != target_id {
-                        matches = false;
-                    }
-                }
+                let mut matches =
+                    !use_entity_accounts || statement_account_ids.contains(&line.account_id);
 
                 if let Some(etype) = entity_type_filter {
                     if line.entity_type.as_deref() != Some(etype) {

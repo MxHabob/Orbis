@@ -183,8 +183,58 @@ pub struct ReportDefinitionDto {
     pub description: Option<String>,
     pub description_ar: Option<String>,
     pub supported_formats: Vec<String>,
+    pub parameters: Vec<ReportParameterDto>,
+    pub required_permissions: Vec<String>,
     pub is_system: bool,
     pub is_active: bool,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct ReportParameterDto {
+    pub key: String,
+    pub label: String,
+    pub label_ar: String,
+    pub param_type: String,
+    pub required: bool,
+    pub entity_type: Option<String>,
+}
+
+fn report_definition_to_dto(
+    d: orbis_domain::entities::report::ReportDefinition,
+) -> ReportDefinitionDto {
+    ReportDefinitionDto {
+        id: d.id,
+        code: d.code,
+        name: d.name,
+        name_ar: d.name_ar,
+        domain: d.domain.to_string(),
+        category: d.category.to_string(),
+        description: d.description,
+        description_ar: d.description_ar,
+        supported_formats: d
+            .supported_formats
+            .iter()
+            .map(|format| format.to_string())
+            .collect(),
+        parameters: d
+            .parameters
+            .into_iter()
+            .map(|parameter| ReportParameterDto {
+                key: parameter.key,
+                label: parameter.label,
+                label_ar: parameter.label_ar,
+                param_type: serde_json::to_value(&parameter.param_type)
+                    .ok()
+                    .and_then(|value| value.as_str().map(str::to_owned))
+                    .unwrap_or_default(),
+                required: parameter.required,
+                entity_type: parameter.entity_type,
+            })
+            .collect(),
+        required_permissions: d.required_permissions,
+        is_system: d.is_system,
+        is_active: d.is_active,
+    }
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -704,22 +754,7 @@ pub async fn list_report_definitions(
         .await
         .map_err(|e| ApiError::internal(e.to_string()))?;
 
-    let dtos = items
-        .into_iter()
-        .map(|d| ReportDefinitionDto {
-            id: d.id,
-            code: d.code,
-            name: d.name,
-            name_ar: d.name_ar,
-            domain: d.domain.to_string(),
-            category: d.category.to_string(),
-            description: d.description,
-            description_ar: d.description_ar,
-            supported_formats: d.supported_formats.iter().map(|f| f.to_string()).collect(),
-            is_system: d.is_system,
-            is_active: d.is_active,
-        })
-        .collect();
+    let dtos = items.into_iter().map(report_definition_to_dto).collect();
 
     Ok(ApiResponse::ok_with_id(dtos, ctx.request_id))
 }
@@ -745,19 +780,7 @@ pub async fn get_report_definition(
         .ok_or_else(|| ApiError::not_found("Report definition not found"))?;
 
     Ok(ApiResponse::ok_with_id(
-        ReportDefinitionDto {
-            id: d.id,
-            code: d.code,
-            name: d.name,
-            name_ar: d.name_ar,
-            domain: d.domain.to_string(),
-            category: d.category.to_string(),
-            description: d.description,
-            description_ar: d.description_ar,
-            supported_formats: d.supported_formats.iter().map(|f| f.to_string()).collect(),
-            is_system: d.is_system,
-            is_active: d.is_active,
-        },
+        report_definition_to_dto(d),
         ctx.request_id,
     ))
 }

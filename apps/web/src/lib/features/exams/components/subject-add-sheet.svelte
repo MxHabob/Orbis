@@ -150,18 +150,25 @@ const offeringsQuery = createQuery(() => ({
 const sections = $derived(
   (sectionsQuery.data ?? []).filter((section) => section.is_active),
 );
-const offerings = $derived(offeringsQuery.data ?? []);
+const offerings = $derived(
+  (offeringsQuery.data ?? []).filter((offering) => offering.is_active),
+);
 const subjects = $derived(subjectsQuery.data ?? []);
 const teachers = $derived(teachersQuery.data?.items ?? []);
+const subjectById = $derived(
+  new Map(subjects.map((subject) => [String(subject.id), subject])),
+);
+const teacherById = $derived(
+  new Map(teachers.map((teacher) => [String(teacher.id), teacher])),
+);
 const subjectOptions = $derived(
-  subjects
-    .filter((subject) => subject.is_active)
-    .map((subject) => ({
-      subject,
-      offering: offerings.find(
-        (offering) => String(offering.subject_id) === String(subject.id),
-      ),
-    })),
+  offerings
+    .map((offering) => {
+      const subject = subjectById.get(String(offering.subject_id));
+      if (!subject || !subject.is_active) return null;
+      return { subject, offering };
+    })
+    .filter((item): item is { subject: NonNullable<typeof item>["subject"]; offering: NonNullable<typeof item>["offering"] } => item !== null),
 );
 const selectedOffering = $derived(
   offerings.find((offering) => String(offering.id) === sectionSubjectId) ??
@@ -181,16 +188,11 @@ const optionsError = $derived(
 );
 
 function getTeacherName(id: string | null | undefined) {
-  return getTeacherDisplayName(
-    teachers.find((item) => String(item.id) === String(id)),
-  );
+  return getTeacherDisplayName(id ? teacherById.get(String(id)) : undefined);
 }
 
-function getSubjectOptionValue(subjectId: string) {
-  const offering = offerings.find(
-    (item) => String(item.subject_id) === String(subjectId),
-  );
-  return offering?.id ?? `subject:${subjectId}`;
+function getSubjectOptionValue(offeringId: string) {
+  return offeringId;
 }
 
 const form = new FormController({
@@ -251,13 +253,17 @@ const scheduleMutation = createMutation(() => ({
       }
     }
 
-    return api.scheduleExam({
+    const result = await api.scheduleExam({
       exam_session_id: sessionId,
       section_subject_id: targetSectionSubjectId,
       exam_date: payload.exam_date,
       start_time: payload.start_time,
       end_time: payload.end_time,
     });
+    await queryClient.invalidateQueries({
+      queryKey: ["exam-session-subject-offerings", orgId, periodId],
+    });
+    return result;
   },
 }));
 
@@ -430,9 +436,7 @@ async function handleSubmit() {
                 <SelectTrigger id="exam-subject" class="h-9 w-full text-sm">
                   {#if sectionSubjectId}
                     {@const option = subjectOptions.find(
-                      (item) =>
-                        (item.offering?.id ??
-                          `subject:${item.subject.id}`) === sectionSubjectId,
+                      (item) => String(item.offering.id) === sectionSubjectId,
                     )}
                     {option?.subject.name_ar ||
                       option?.subject.name ||
@@ -442,12 +446,12 @@ async function handleSubmit() {
                   {/if}
                 </SelectTrigger>
                 <SelectContent>
-                  {#each subjectOptions as option (option.subject.id)}
+                  {#each subjectOptions as option (option.offering.id)}
                     <SelectItem
-                      value={getSubjectOptionValue(String(option.subject.id))}
+                      value={getSubjectOptionValue(String(option.offering.id))}
                     >
                       {option.subject.name_ar || option.subject.name}
-                      {#if option.offering?.instructor_id}
+                      {#if option.offering.instructor_id}
                         <span class="ms-1 text-muted-foreground">
                           · {getTeacherName(option.offering.instructor_id)}
                         </span>

@@ -52,6 +52,7 @@ mod m20261209_000004_lesson_uniqueness;
 mod m20261209_000005_period_type_uniqueness;
 mod m20261209_000006_exchange_rate_uniqueness;
 mod m20261209_000007_group_uniqueness;
+mod m20261209_000008_exam_control_accuracy;
 
 pub struct Migrator;
 
@@ -146,6 +147,7 @@ impl MigratorTrait for Migrator {
             Box::new(m20261209_000005_period_type_uniqueness::Migration),
             Box::new(m20261209_000006_exchange_rate_uniqueness::Migration),
             Box::new(m20261209_000007_group_uniqueness::Migration),
+            Box::new(m20261209_000008_exam_control_accuracy::Migration),
         ]
     }
 }

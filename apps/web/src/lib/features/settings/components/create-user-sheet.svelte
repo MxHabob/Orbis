@@ -26,34 +26,12 @@ import { Button } from "@orbis/ui/button";
 import { Input } from "@orbis/ui/input";
 import { Label } from "@orbis/ui/label";
 import { Badge } from "@orbis/ui/badge";
-import { Checkbox } from "@orbis/ui/checkbox";
 import { FormField } from "@orbis/ui";
+import { BilingualNameFields } from "@orbis/ui/bilingual-name-fields";
+import { suggestLocalTranslation } from "$lib/shared/translation/local-engine";
 import * as Sheet from "@orbis/ui/sheet";
-import {
-  Accordion,
-  AccordionContent,
-  AccordionItem,
-  AccordionTrigger,
-} from "@orbis/ui/accordion";
 import { toast } from "@orbis/ui";
-import {
-  AcademicCap,
-  BuildingOffice,
-  Check,
-  CheckCircle,
-  Eye,
-  EyeSlash,
-  InfoCircle,
-  LockClosed,
-  Phone,
-  Printer,
-  Refresh,
-  ShieldCheck,
-  Sparkles,
-  User,
-  UserGroup,
-  Users,
-} from "@orbis/icons";
+import { Eye, EyeSlash } from "@orbis/icons";
 import { createQuery, useQueryClient } from "@tanstack/svelte-query";
 import { createEmployeesQuery } from "$lib/features/employees/queries";
 import { createStudentsQuery } from "$lib/features/students/queries";
@@ -544,139 +522,139 @@ async function handleSubmit() {
       }}
       class="flex flex-col h-full overflow-hidden gap-0 bg-background text-foreground"
     >
-      <Sheet.Header class="px-6 py-4 border-b border-border/40 shrink-0 text-start flex flex-row items-center justify-between">
-        <Sheet.Title class="text-base font-bold text-foreground">
+      <Sheet.Header class="px-6 py-4 border-b border-border shrink-0 text-start flex flex-row items-center justify-between">
+        <Sheet.Title class="text-sm font-semibold text-foreground">
           {m.ui_copy_provision_user_account_796336f2()}
         </Sheet.Title>
       </Sheet.Header>
 
-      <div class="flex-1 min-h-0 overflow-y-auto px-4 py-4 sm:px-5 scrollbar-hide">
-        <Accordion
-          type="multiple"
-          value={["persona", "identity", "security", "channels"]}
-          class="flex flex-col"
-        >
+      <div class="flex-1 min-h-0 overflow-y-auto px-6 py-5 scrollbar-hide">
+        <div class="flex flex-col gap-6">
           <!-- 1. Persona & Target Entity Selection -->
-          <AccordionItem value="persona" class="border-b border-border/50">
-            <AccordionTrigger class="px-1 py-3 text-sm font-semibold hover:no-underline text-foreground">
-              <div class="flex items-center gap-2">
-                <User size={15} class="text-primary" />
-                <span>{m.ui_copy_account_persona_target_entity_a82adc96()}</span>
-              </div>
-            </AccordionTrigger>
-            <AccordionContent class="px-1 pb-5 pt-2 flex flex-col gap-4 [&_label]:text-[13px]">
-              <!-- Persona Grid -->
-              <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                <!-- Employee Card -->
-                <button
-                  type="button"
-                  class="flex flex-col items-start gap-1 p-2.5 rounded-lg border text-start transition-all cursor-pointer {personaType === 'employee' ? 'border-primary bg-primary/10 ring-1 ring-primary/30 font-bold' : 'border-border/70 hover:bg-muted/30'}"
-                  onclick={() => handlePersonaChange("employee")}
-                >
-                  <div class="flex items-center justify-between w-full">
-                    <BuildingOffice size={14} class={personaType === 'employee' ? 'text-primary' : 'text-muted-foreground'} />
-                    {#if personaType === "employee"}
-                      <CheckCircle size={12} class="text-primary" />
-                    {/if}
-                  </div>
-                  <span class="text-xs text-foreground mt-0.5">{m.ui_copy_employee_d0311cb2()}</span>
-                </button>
+          <section class="flex flex-col gap-3">
+            <h3 class="text-xs font-semibold text-foreground">
+              {m.ui_copy_account_persona_target_entity_a82adc96()}
+            </h3>
 
-                <!-- Student Card -->
-                <button
-                  type="button"
-                  class="flex flex-col items-start gap-1 p-2.5 rounded-lg border text-start transition-all cursor-pointer {personaType === 'student' ? 'border-primary bg-primary/10 ring-1 ring-primary/30 font-bold' : 'border-border/70 hover:bg-muted/30'}"
-                  onclick={() => handlePersonaChange("student")}
-                >
-                  <div class="flex items-center justify-between w-full">
-                    <AcademicCap size={14} class={personaType === 'student' ? 'text-primary' : 'text-muted-foreground'} />
-                    {#if personaType === "student"}
-                      <CheckCircle size={12} class="text-primary" />
-                    {/if}
-                  </div>
-                  <span class="text-xs text-foreground mt-0.5">{m.common_ledger_entity_student()}</span>
-                </button>
+            <!-- Persona Grid -->
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              <button
+                type="button"
+                class="flex items-center justify-center px-3 py-2.5 rounded-md border text-center text-xs transition-colors cursor-pointer {personaType === 'employee' ? 'border-primary bg-primary/5 font-semibold text-foreground' : 'border-border text-muted-foreground hover:bg-muted/40 hover:text-foreground'}"
+                onclick={() => handlePersonaChange("employee")}
+              >
+                {m.ui_copy_employee_d0311cb2()}
+              </button>
 
-                <!-- Guardian Card -->
-                <button
-                  type="button"
-                  class="flex flex-col items-start gap-1 p-2.5 rounded-lg border text-start transition-all cursor-pointer {personaType === 'guardian' ? 'border-primary bg-primary/10 ring-1 ring-primary/30 font-bold' : 'border-border/70 hover:bg-muted/30'}"
-                  onclick={() => handlePersonaChange("guardian")}
-                >
-                  <div class="flex items-center justify-between w-full">
-                    <Users size={14} class={personaType === 'guardian' ? 'text-primary' : 'text-muted-foreground'} />
-                    {#if personaType === "guardian"}
-                      <CheckCircle size={12} class="text-primary" />
-                    {/if}
-                  </div>
-                  <span class="text-xs text-foreground mt-0.5">{m.common_users_filter_guardian()}</span>
-                </button>
+              <button
+                type="button"
+                class="flex items-center justify-center px-3 py-2.5 rounded-md border text-center text-xs transition-colors cursor-pointer {personaType === 'student' ? 'border-primary bg-primary/5 font-semibold text-foreground' : 'border-border text-muted-foreground hover:bg-muted/40 hover:text-foreground'}"
+                onclick={() => handlePersonaChange("student")}
+              >
+                {m.common_ledger_entity_student()}
+              </button>
 
-                <!-- Custom Card -->
-                <button
-                  type="button"
-                  class="flex flex-col items-start gap-1 p-2.5 rounded-lg border text-start transition-all cursor-pointer {personaType === 'custom' ? 'border-primary bg-primary/10 ring-1 ring-primary/30 font-bold' : 'border-border/70 hover:bg-muted/30'}"
-                  onclick={() => handlePersonaChange("custom")}
-                >
-                  <div class="flex items-center justify-between w-full">
-                    <ShieldCheck size={14} class={personaType === 'custom' ? 'text-primary' : 'text-muted-foreground'} />
-                    {#if personaType === "custom"}
-                      <CheckCircle size={12} class="text-primary" />
-                    {/if}
-                  </div>
-                  <span class="text-xs text-foreground mt-0.5">{m.common_onboarding_break_custom()}</span>
-                </button>
-              </div>
+              <button
+                type="button"
+                class="flex items-center justify-center px-3 py-2.5 rounded-md border text-center text-xs transition-colors cursor-pointer {personaType === 'guardian' ? 'border-primary bg-primary/5 font-semibold text-foreground' : 'border-border text-muted-foreground hover:bg-muted/40 hover:text-foreground'}"
+                onclick={() => handlePersonaChange("guardian")}
+              >
+                {m.common_users_filter_guardian()}
+              </button>
 
-              <!-- Persona Picker (Employee) -->
-              {#if personaType === "employee"}
-                <FormField id="emp_picker" label={m.ui_copy_linked_employee_profile_2de2ffb8()} required>
+              <button
+                type="button"
+                class="flex items-center justify-center px-3 py-2.5 rounded-md border text-center text-xs transition-colors cursor-pointer {personaType === 'custom' ? 'border-primary bg-primary/5 font-semibold text-foreground' : 'border-border text-muted-foreground hover:bg-muted/40 hover:text-foreground'}"
+                onclick={() => handlePersonaChange("custom")}
+              >
+                {m.common_onboarding_break_custom()}
+              </button>
+            </div>
+
+            <!-- Persona Picker (Employee) -->
+            {#if personaType === "employee"}
+              <FormField id="emp_picker" label={m.ui_copy_linked_employee_profile_2de2ffb8()} required>
+                {#snippet children()}
+                <SearchableSelect
+                  id="emp_picker"
+                  items={rawEmployees}
+                  value={selectedEmployeeId}
+                  placeholder={m.ui_copy_search_by_name_id_or_department_3f1dc5aa()}
+                  emptyText={m.ui_copy_no_employees_found_3814cebc()}
+                  getItemValue={(emp: EmployeeDetailDto) => emp.id}
+                  getItemLabel={(emp: EmployeeDetailDto) =>
+                    l(
+                      `${emp.first_name_ar || ""} ${emp.last_name_ar || ""}`.trim(),
+                      `${emp.first_name} ${emp.last_name}`.trim(),
+                    ) || `${emp.first_name} ${emp.last_name}`}
+                  getItemSubtitle={(emp: EmployeeDetailDto) =>
+                    `${emp.employee_number || "—"} • ${l(emp.department, emp.department) || emp.employee_type}`}
+                  getItemBadge={(emp: EmployeeDetailDto) =>
+                    emp.user_id ? m.ui_copy_has_account_ffd704f7() : m.ui_copy_available_eebdcd8c()}
+                  onchange={handleSelectEmployee}
+                />
+                {/snippet}
+              </FormField>
+
+              {#if currentEmployee}
+                <p class="text-xs px-3 py-2 rounded-md border border-border {currentEmployee.user_id ? 'text-amber-600 dark:text-amber-400 bg-amber-500/10' : 'text-emerald-600 dark:text-emerald-400 bg-emerald-500/10'}">
+                  {currentEmployee.user_id
+                    ? l(
+                        m.settings_ui_employee_already_has_account(),
+                        "Employee already has an account. Credentials will update their original Person identity.",
+                      )
+                    : l(
+                        m.settings_ui_employee_account_link_description(),
+                        "Account will link directly to employee record without duplicating person details.",
+                      )}
+                </p>
+              {/if}
+            {:else if personaType === "student"}
+              <FormField id="std_picker" label={m.ui_copy_linked_student_profile_72144e3a()} required>
+                {#snippet children()}
+                <SearchableSelect
+                  id="std_picker"
+                  items={rawStudents}
+                  value={selectedStudentId}
+                  placeholder={m.ui_copy_search_by_name_student_or_class_7958c831()}
+                  emptyText={m.common_table_no_students()}
+                  getItemValue={(std: StudentDetailDto) => std.student?.id || ""}
+                  getItemLabel={(std: StudentDetailDto) =>
+                    l(
+                      `${std.person?.first_name_ar || ""} ${std.person?.last_name_ar || ""}`.trim(),
+                      `${std.person?.first_name || ""} ${std.person?.last_name || ""}`.trim(),
+                    ) || m.common_ledger_entity_student()}
+                  getItemSubtitle={(std: StudentDetailDto) =>
+                    std.student?.student_number || "—"}
+                  getItemBadge={(std: StudentDetailDto) =>
+                    std.student?.user_id ? m.ui_copy_has_account_ffd704f7() : m.ui_copy_available_eebdcd8c()}
+                  onchange={handleSelectStudent}
+                />
+                {/snippet}
+              </FormField>
+
+              {#if currentStudent}
+                <p class="text-xs px-3 py-2 rounded-md border border-border {currentStudent.student?.user_id ? 'text-amber-600 dark:text-amber-400 bg-amber-500/10' : 'text-emerald-600 dark:text-emerald-400 bg-emerald-500/10'}">
+                  {currentStudent.student?.user_id
+                    ? l(
+                        m.settings_ui_student_already_has_account(),
+                        "This student already has an active user account.",
+                      )
+                    : l(
+                        m.settings_ui_student_account_link_description(),
+                        "Account will link directly to the student record without duplicate Person row.",
+                      )}
+                </p>
+              {/if}
+            {:else if personaType === "guardian"}
+              <div class="flex flex-col gap-3">
+                <FormField id="g_std_picker" label={m.ui_copy_select_student_to_find_linked_guardians_0f20f702()}>
                   {#snippet children()}
                   <SearchableSelect
-                    id="emp_picker"
-                    items={rawEmployees}
-                    value={selectedEmployeeId}
-                    placeholder={m.ui_copy_search_by_name_id_or_department_3f1dc5aa()}
-                    emptyText={m.ui_copy_no_employees_found_3814cebc()}
-                    getItemValue={(emp: EmployeeDetailDto) => emp.id}
-                    getItemLabel={(emp: EmployeeDetailDto) =>
-                      l(
-                        `${emp.first_name_ar || ""} ${emp.last_name_ar || ""}`.trim(),
-                        `${emp.first_name} ${emp.last_name}`.trim(),
-                      ) || `${emp.first_name} ${emp.last_name}`}
-                    getItemSubtitle={(emp: EmployeeDetailDto) =>
-                      `${emp.employee_number || "—"} • ${l(emp.department, emp.department) || emp.employee_type}`}
-                    getItemBadge={(emp: EmployeeDetailDto) =>
-                      emp.user_id ? m.ui_copy_has_account_ffd704f7() : m.ui_copy_available_eebdcd8c()}
-                    onchange={handleSelectEmployee}
-                  />
-                  {/snippet}
-                </FormField>
-
-                {#if currentEmployee}
-                  <div class="flex items-center gap-2 text-xs {currentEmployee.user_id ? 'text-amber-600 dark:text-amber-400 bg-amber-500/10' : 'text-emerald-600 dark:text-emerald-400 bg-emerald-500/10'} p-2 rounded-lg border border-border/40">
-                    <InfoCircle size={13} class="shrink-0" />
-                    <span>
-                      {currentEmployee.user_id
-                        ? l(
-                            m.settings_ui_employee_already_has_account(),
-                            "Employee already has an account. Credentials will update their original Person identity.",
-                          )
-                        : l(
-                            m.settings_ui_employee_account_link_description(),
-                            "Account will link directly to employee record without duplicating person details.",
-                          )}
-                    </span>
-                  </div>
-                {/if}
-              {:else if personaType === "student"}
-                <FormField id="std_picker" label={m.ui_copy_linked_student_profile_72144e3a()} required>
-                  {#snippet children()}
-                  <SearchableSelect
-                    id="std_picker"
+                    id="g_std_picker"
                     items={rawStudents}
-                    value={selectedStudentId}
-                    placeholder={m.ui_copy_search_by_name_student_or_class_7958c831()}
+                    value={selectedGuardianStudentId}
+                    placeholder={m.ui_copy_search_student_by_name_or_number_494f6958()}
                     emptyText={m.common_table_no_students()}
                     getItemValue={(std: StudentDetailDto) => std.student?.id || ""}
                     getItemLabel={(std: StudentDetailDto) =>
@@ -686,408 +664,306 @@ async function handleSubmit() {
                       ) || m.common_ledger_entity_student()}
                     getItemSubtitle={(std: StudentDetailDto) =>
                       std.student?.student_number || "—"}
-                    getItemBadge={(std: StudentDetailDto) =>
-                      std.student?.user_id ? m.ui_copy_has_account_ffd704f7() : m.ui_copy_available_eebdcd8c()}
-                    onchange={handleSelectStudent}
+                    onchange={handleSelectGuardianStudent}
                   />
                   {/snippet}
                 </FormField>
 
-                {#if currentStudent}
-                  <div class="flex items-center gap-2 text-xs {currentStudent.student?.user_id ? 'text-amber-600 dark:text-amber-400 bg-amber-500/10' : 'text-emerald-600 dark:text-emerald-400 bg-emerald-500/10'} p-2 rounded-lg border border-border/40">
-                    <InfoCircle size={13} class="shrink-0" />
-                    <span>
-                      {currentStudent.student?.user_id
-                        ? l(
-                            m.settings_ui_student_already_has_account(),
-                            "This student already has an active user account.",
-                          )
-                        : l(
-                            m.settings_ui_student_account_link_description(),
-                            "Account will link directly to the student record without duplicate Person row.",
-                          )}
-                    </span>
+                {#if isLoadingGuardians}
+                  <div class="flex items-center gap-2 text-xs text-muted-foreground p-2">
+                    <LoadingIndicator class="text-primary" size={13} />
+                    <span>{m.ui_copy_loading_registered_guardians_16d08b44()}</span>
                   </div>
-                {/if}
-              {:else if personaType === "guardian"}
-                <div class="space-y-3">
-                  <FormField id="g_std_picker" label={m.ui_copy_select_student_to_find_linked_guardians_0f20f702()}>
-                    {#snippet children()}
-                    <SearchableSelect
-                      id="g_std_picker"
-                      items={rawStudents}
-                      value={selectedGuardianStudentId}
-                      placeholder={m.ui_copy_search_student_by_name_or_number_494f6958()}
-                      emptyText={m.common_table_no_students()}
-                      getItemValue={(std: StudentDetailDto) => std.student?.id || ""}
-                      getItemLabel={(std: StudentDetailDto) =>
-                        l(
-                          `${std.person?.first_name_ar || ""} ${std.person?.last_name_ar || ""}`.trim(),
-                          `${std.person?.first_name || ""} ${std.person?.last_name || ""}`.trim(),
-                        ) || m.common_ledger_entity_student()}
-                      getItemSubtitle={(std: StudentDetailDto) =>
-                        std.student?.student_number || "—"}
-                      onchange={handleSelectGuardianStudent}
-                    />
-                    {/snippet}
-                  </FormField>
-
-                  {#if isLoadingGuardians}
-                    <div class="flex items-center gap-2 text-xs text-muted-foreground p-2">
-                      <LoadingIndicator class="text-primary"  size={13} />
-                      <span>{m.ui_copy_loading_registered_guardians_16d08b44()}</span>
-                    </div>
-                  {:else if selectedGuardianStudentId}
-                    {#if guardianList.length > 0}
-                      <div class="space-y-1.5">
-                        <Label class="text-xs font-semibold">{m.ui_copy_select_guardian_to_link_account_700d1ac5()}</Label>
-                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                          {#each guardianList as g (g.id)}
-                            <button
-                              type="button"
-                              class="flex flex-col items-start gap-1 p-2.5 rounded-lg border text-start transition-all cursor-pointer {selectedGuardianPersonId === g.guardian_id ? 'border-primary bg-primary/10 ring-1 ring-primary/40 font-bold' : 'border-border/70 hover:bg-muted/40'}"
-                              onclick={() => handleSelectGuardianRecord(g)}
-                            >
-                              <div class="flex items-center justify-between w-full">
-                                <span class="text-xs text-foreground">{l(g.relationship_ar, g.relationship) || g.relationship}</span>
-                                {#if g.is_primary}
-                                  <Badge variant="outline" class="text-[9px] bg-primary/10 text-primary">{m.ui_copy_primary_13a3febb()}</Badge>
-                                {/if}
-                              </div>
-                              {#if g.work_phone}
-                                <span class="text-[10px] font-mono text-muted-foreground flex items-center gap-1">
-                                  <Phone size={10} /> {g.work_phone}
-                                </span>
+                {:else if selectedGuardianStudentId}
+                  {#if guardianList.length > 0}
+                    <div class="flex flex-col gap-1.5">
+                      <Label class="text-xs font-medium">{m.ui_copy_select_guardian_to_link_account_700d1ac5()}</Label>
+                      <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        {#each guardianList as g (g.id)}
+                          <button
+                            type="button"
+                            class="flex flex-col items-start gap-1 p-2.5 rounded-md border text-start transition-colors cursor-pointer {selectedGuardianPersonId === g.guardian_id ? 'border-primary bg-primary/5 font-semibold' : 'border-border hover:bg-muted/40'}"
+                            onclick={() => handleSelectGuardianRecord(g)}
+                          >
+                            <div class="flex items-center justify-between w-full gap-2">
+                              <span class="text-xs text-foreground">{l(g.relationship_ar, g.relationship) || g.relationship}</span>
+                              {#if g.is_primary}
+                                <Badge variant="outline" class="text-[10px] bg-primary/10 text-primary border-primary/20">{m.ui_copy_primary_13a3febb()}</Badge>
                               {/if}
-                            </button>
-                          {/each}
-                        </div>
+                            </div>
+                            {#if g.work_phone}
+                              <span class="text-[11px] font-mono text-muted-foreground">{g.work_phone}</span>
+                            {/if}
+                          </button>
+                        {/each}
                       </div>
-                    {:else}
-                      <div class="text-xs text-muted-foreground p-2 bg-muted/30 rounded-lg">
-                        {m.ui_copy_no_registered_guardians_found_you_may_fill_0fe73d2f()}
-                      </div>
-                    {/if}
+                    </div>
+                  {:else}
+                    <p class="text-xs text-muted-foreground p-2.5 bg-muted/30 rounded-md border border-border">
+                      {m.ui_copy_no_registered_guardians_found_you_may_fill_0fe73d2f()}
+                    </p>
                   {/if}
-                </div>
-              {/if}
-            </AccordionContent>
-          </AccordionItem>
+                {/if}
+              </div>
+            {/if}
+          </section>
 
           <!-- 2. Account & Demographic Details -->
-          <AccordionItem value="identity" class="border-b border-border/50">
-            <AccordionTrigger class="px-1 py-3 text-sm font-semibold hover:no-underline text-foreground">
-              <div class="flex items-center gap-2">
-                <ShieldCheck size={15} class="text-primary" />
-                <span>{m.ui_copy_identity_account_details_b5154e18()}</span>
-              </div>
-            </AccordionTrigger>
-            <AccordionContent class="px-1 pb-5 pt-2 flex flex-col gap-4 [&_label]:text-[13px]">
-              <!-- Full Name Grid -->
-              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <FormField id="dt_user_name_en" label={m.ui_copy_full_name_en_84cacaf7()}>
-                  {#snippet children()}
-                  <Input
-                    id="dt_user_name_en"
-                    type="text"
-                    placeholder={m.settings_ui_user_name_english_example()}
-                    bind:value={fullName}
-                    oninput={generateSuggestedUsername}
-                    disabled={isSubmitting}
-                    class="h-9 text-xs"
-                  />
-                  {/snippet}
-                </FormField>
+          <section class="flex flex-col gap-4 border-t border-border pt-5">
+            <h3 class="text-xs font-semibold text-foreground">
+              {m.ui_copy_identity_account_details_b5154e18()}
+            </h3>
 
-                <FormField id="dt_user_name_ar" label={m.ui_copy_full_name_ar_9214cac5()}>
-                  {#snippet children()}
-                  <Input
-                    id="dt_user_name_ar"
-                    type="text"
-                    placeholder={m.settings_ui_user_name_arabic_example()}
-                    bind:value={fullNameAr}
-                    disabled={isSubmitting}
-                    class="h-9 text-xs"
-                  />
-                  {/snippet}
-                </FormField>
-              </div>
+            <!-- Full Name (Bilingual with local translation suggestion) -->
+            <BilingualNameFields
+              arId="dt_user_name_ar"
+              enId="dt_user_name_en"
+              arLabel={m.ui_copy_full_name_ar_9214cac5()}
+              enLabel={m.ui_copy_full_name_en_84cacaf7()}
+              bind:arValue={fullNameAr}
+              bind:enValue={fullName}
+              arPlaceholder={m.settings_ui_user_name_arabic_example()}
+              enPlaceholder={m.settings_ui_user_name_english_example()}
+              kind="person-name"
+              requestSuggestion={suggestLocalTranslation}
+              disabled={isSubmitting}
+              loadingMessage={m.bilingual_entry_loading()}
+              failureMessage={m.bilingual_entry_failure()}
+            />
 
-              <!-- Username & Role Grid -->
-              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <!-- Username -->
-                <FormField id="dt_username" label={m.ui_copy_username_handle_914729f0()} required>
+            <!-- Username & Role Grid -->
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <FormField id="dt_username" label={m.ui_copy_username_handle_914729f0()} required>
+                {#snippet children()}
+                <div class="relative">
+                  <Input
+                    id="dt_username"
+                    type="text"
+                    placeholder={m.settings_ui_username_example()}
+                    bind:value={username}
+                    disabled={isSubmitting}
+                    class="h-9 text-xs font-mono lowercase pe-16"
+                    required
+                  />
+                  <button
+                    type="button"
+                    class="absolute inset-e-2.5 top-1/2 -translate-y-1/2 text-[11px] font-medium text-primary hover:underline cursor-pointer"
+                    onclick={generateSuggestedUsername}
+                  >
+                    {m.ui_copy_suggest_5645a4c7()}
+                  </button>
+                </div>
+                {/snippet}
+              </FormField>
+
+              <FormField id="dt_role" label={m.ui_copy_system_role_ae5b071c()} required>
+                {#snippet children()}
+                <RoleSelect
+                  bind:value={selectedRole}
+                  disabled={isSubmitting}
+                  size="sm"
+                />
+                {/snippet}
+              </FormField>
+            </div>
+
+            <!-- Contact Details Grid -->
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <FormField id="dt_email" label={m.employees_email()}>
+                {#snippet children()}
+                <Input
+                  id="dt_email"
+                  type="email"
+                  placeholder={m.settings_ui_email_example()}
+                  bind:value={email}
+                  disabled={isSubmitting}
+                  class="h-9 text-xs"
+                />
+                {/snippet}
+              </FormField>
+
+              <FormField id="dt_phone" label={m.ui_copy_phone_number_d163a03d()}>
+                {#snippet children()}
+                <Input
+                  id="dt_phone"
+                  type="tel"
+                  placeholder="+967 770 000 000"
+                  bind:value={phone}
+                  disabled={isSubmitting}
+                  class="h-9 text-xs font-mono"
+                />
+                {/snippet}
+              </FormField>
+            </div>
+          </section>
+
+          <!-- 3. Password & Security -->
+          <section class="flex flex-col gap-3 border-t border-border pt-5">
+            <h3 class="text-xs font-semibold text-foreground">
+              {m.ui_copy_password_security_0d1cc84e()}
+            </h3>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                class="flex flex-col gap-1 p-3 rounded-md border text-start transition-colors cursor-pointer {passwordMode === 'auto' ? 'border-primary bg-primary/5 font-medium' : 'border-border hover:bg-muted/40'}"
+                onclick={() => (passwordMode = "auto")}
+              >
+                <div class="flex items-center justify-between gap-2 w-full">
+                  <span class="text-xs text-foreground">{m.ui_copy_auto_generate_password_b761f0fd()}</span>
+                  <Badge variant="outline" class="text-[10px] px-1.5 py-0 bg-primary/10 text-primary border-primary/20">{m.ui_copy_recommended_4917dbf2()}</Badge>
+                </div>
+                <span class="text-[11px] font-normal text-muted-foreground leading-normal">
+                  {m.ui_copy_secure_12_char_temp_password_shown_once_on_75af1dae()}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                class="flex flex-col gap-1 p-3 rounded-md border text-start transition-colors cursor-pointer {passwordMode === 'custom' ? 'border-primary bg-primary/5 font-medium' : 'border-border hover:bg-muted/40'}"
+                onclick={() => (passwordMode = "custom")}
+              >
+                <span class="text-xs text-foreground">{m.ui_copy_custom_password_c4ade6bf()}</span>
+                <span class="text-[11px] font-normal text-muted-foreground leading-normal">
+                  {m.ui_copy_specify_a_direct_custom_password_748d3be2()}
+                </span>
+              </button>
+            </div>
+
+            {#if passwordMode === "custom"}
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                <FormField id="dt_pass" label={m.settings_security_new_password()} required>
                   {#snippet children()}
                   <div class="relative">
                     <Input
-                      id="dt_username"
-                      type="text"
-                      placeholder={m.settings_ui_username_example()}
-                      bind:value={username}
+                      id="dt_pass"
+                      type={showPassword ? "text" : "password"}
+                      placeholder="••••••••••••"
+                      bind:value={customPassword}
                       disabled={isSubmitting}
-                      class="h-9 text-xs font-mono lowercase pe-16"
-                      required
+                      class="h-9 pe-8 text-xs font-mono"
                     />
                     <button
                       type="button"
-                      class="absolute inset-e-2 top-1/2 -translate-y-1/2 text-[10px] text-primary hover:underline cursor-pointer flex items-center gap-0.5"
-                      onclick={generateSuggestedUsername}
+                      class="absolute inset-e-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground cursor-pointer"
+                      onclick={() => (showPassword = !showPassword)}
                     >
-                      <Sparkles size={11} />
-                      <span>{m.ui_copy_suggest_5645a4c7()}</span>
+                      {#if showPassword}
+                        <EyeSlash size={13} />
+                      {:else}
+                        <Eye size={13} />
+                      {/if}
                     </button>
                   </div>
                   {/snippet}
                 </FormField>
 
-                <!-- Role -->
-                <FormField id="dt_role" label={m.ui_copy_system_role_ae5b071c()} required>
-                  {#snippet children()}
-                  <RoleSelect
-                    bind:value={selectedRole}
-                    disabled={isSubmitting}
-                    size="sm"
-                  />
-                  {/snippet}
-                </FormField>
-              </div>
-
-              <!-- Contact Details Grid -->
-              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <FormField id="dt_email" label={m.employees_email()}>
+                <FormField id="dt_pass_confirm" label={m.settings_security_confirm_password()} required>
                   {#snippet children()}
                   <Input
-                    id="dt_email"
-                    type="email"
-                    placeholder={m.settings_ui_email_example()}
-                    bind:value={email}
-                    disabled={isSubmitting}
-                    class="h-9 text-xs"
-                  />
-                  {/snippet}
-                </FormField>
-
-                <FormField id="dt_phone" label={m.ui_copy_phone_number_d163a03d()}>
-                  {#snippet children()}
-                  <Input
-                    id="dt_phone"
-                    type="tel"
-                    placeholder="+967 770 000 000"
-                    bind:value={phone}
+                    id="dt_pass_confirm"
+                    type={showPassword ? "text" : "password"}
+                    placeholder="••••••••••••"
+                    bind:value={confirmPassword}
                     disabled={isSubmitting}
                     class="h-9 text-xs font-mono"
                   />
                   {/snippet}
                 </FormField>
               </div>
-            </AccordionContent>
-          </AccordionItem>
+            {/if}
+          </section>
 
-          <!-- 3. Password & Security -->
-          <AccordionItem value="security" class="border-b border-border/50">
-            <AccordionTrigger class="px-1 py-3 text-sm font-semibold hover:no-underline text-foreground">
-              <div class="flex items-center gap-2">
-                <LockClosed size={15} class="text-primary" />
-                <span>{m.ui_copy_password_security_0d1cc84e()}</span>
-              </div>
-            </AccordionTrigger>
-            <AccordionContent class="px-1 pb-5 pt-2 flex flex-col gap-4 [&_label]:text-[13px]">
-              <!-- Password Mode Grid -->
-              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <!-- 4. Delivery Channels & Groups -->
+          <section class="flex flex-col gap-3 border-t border-border pt-5">
+            <h3 class="text-xs font-semibold text-foreground">
+              {m.ui_copy_delivery_channels_connected_gateways_31a74a07()}
+            </h3>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {#each availableChannels as channel (channel.id)}
                 <button
                   type="button"
-                  class="flex items-start gap-2.5 p-3 rounded-lg border text-start transition-all cursor-pointer {passwordMode === 'auto' ? 'border-primary bg-primary/10 ring-1 ring-primary/30 font-semibold' : 'border-border/70 hover:bg-muted/30'}"
-                  onclick={() => (passwordMode = "auto")}
+                  class="flex flex-col gap-1 p-3 rounded-md border text-start transition-colors cursor-pointer {deliveryChannel === channel.id ? 'border-primary bg-primary/5' : (channel.isAvailable ? 'border-border hover:bg-muted/40' : 'border-border/50 opacity-60 bg-muted/10')}"
+                  onclick={() => {
+                    if (channel.isAvailable) {
+                      deliveryChannel = channel.id;
+                    } else {
+                      toast.info(m.ui_integration_not_configured({ channelName: channel.name }));
+                    }
+                  }}
                 >
-                  <div class="mt-0.5 flex size-3.5 shrink-0 items-center justify-center rounded-full border border-primary {passwordMode === 'auto' ? 'bg-primary' : ''}">
-                    {#if passwordMode === "auto"}
-                      <div class="size-1 rounded-full bg-white"></div>
-                    {/if}
-                  </div>
-                  <div class="flex flex-col gap-0.5">
-                    <span class="text-xs text-foreground flex items-center gap-1.5">
-                      <span>{m.ui_copy_auto_generate_password_b761f0fd()}</span>
-                      <Badge variant="outline" class="text-[9px] px-1 py-0 bg-primary/10 text-primary">{m.ui_copy_recommended_4917dbf2()}</Badge>
-                    </span>
-                    <span class="text-[10px] text-muted-foreground leading-normal">
-                      {m.ui_copy_secure_12_char_temp_password_shown_once_on_75af1dae()}
-                    </span>
-                  </div>
-                </button>
-
-                <button
-                  type="button"
-                  class="flex items-start gap-2.5 p-3 rounded-lg border text-start transition-all cursor-pointer {passwordMode === 'custom' ? 'border-primary bg-primary/10 ring-1 ring-primary/30 font-semibold' : 'border-border/70 hover:bg-muted/30'}"
-                  onclick={() => (passwordMode = "custom")}
-                >
-                  <div class="mt-0.5 flex size-3.5 shrink-0 items-center justify-center rounded-full border border-primary {passwordMode === 'custom' ? 'bg-primary' : ''}">
-                    {#if passwordMode === "custom"}
-                      <div class="size-1 rounded-full bg-white"></div>
-                    {/if}
-                  </div>
-                  <div class="flex flex-col gap-0.5">
-                    <span class="text-xs text-foreground">{m.ui_copy_custom_password_c4ade6bf()}</span>
-                    <span class="text-[10px] text-muted-foreground leading-normal">
-                      {m.ui_copy_specify_a_direct_custom_password_748d3be2()}
-                    </span>
-                  </div>
-                </button>
-              </div>
-
-              <!-- Custom Password Fields -->
-              {#if passwordMode === "custom"}
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                  <FormField id="dt_pass" label={m.settings_security_new_password()} required>
-                    {#snippet children()}
-                    <div class="relative">
-                      <Input
-                        id="dt_pass"
-                        type={showPassword ? "text" : "password"}
-                        placeholder="••••••••••••"
-                        bind:value={customPassword}
-                        disabled={isSubmitting}
-                        class="h-9 pe-8 text-xs font-mono"
-                      />
-                      <button
-                        type="button"
-                        class="absolute inset-e-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground cursor-pointer"
-                        onclick={() => (showPassword = !showPassword)}
+                  <div class="flex items-center justify-between gap-2 w-full">
+                    <span class="text-xs font-semibold text-foreground truncate">{channel.name}</span>
+                    {#if channel.badge}
+                      <Badge
+                        variant={channel.isAvailable ? "default" : "outline"}
+                        class="text-[10px] px-1.5 py-0 shrink-0 font-normal {channel.isAvailable ? 'bg-primary/10 text-primary border-primary/20' : 'text-muted-foreground'}"
                       >
-                        {#if showPassword}
-                          <EyeSlash size={13} />
-                        {:else}
-                          <Eye size={13} />
-                        {/if}
-                      </button>
-                    </div>
-                    {/snippet}
-                  </FormField>
+                        {channel.badge}
+                      </Badge>
+                    {/if}
+                  </div>
+                  <span class="text-[11px] text-muted-foreground line-clamp-1 leading-normal">
+                    {channel.desc}
+                  </span>
+                </button>
+              {/each}
+            </div>
 
-                  <FormField id="dt_pass_confirm" label={m.settings_security_confirm_password()} required>
-                    {#snippet children()}
-                    <Input
-                      id="dt_pass_confirm"
-                      type={showPassword ? "text" : "password"}
-                      placeholder="••••••••••••"
-                      bind:value={confirmPassword}
-                      disabled={isSubmitting}
-                      class="h-9 text-xs font-mono"
-                    />
-                    {/snippet}
-                  </FormField>
+            <div class="pt-3 border-t border-border/60">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-medium text-foreground">
+                  {m.ui_copy_user_groups_fa7b35be()}
+                </span>
+                <button
+                  type="button"
+                  class="text-xs text-primary hover:underline cursor-pointer"
+                  onclick={() => (showGroupsSection = !showGroupsSection)}
+                >
+                  {showGroupsSection ? m.ui_copy_hide_5290eebc() : m.ui_copy_assign_groups_6067d0c9()}
+                </button>
+              </div>
+
+              {#if showGroupsSection}
+                <div class="mt-2 p-3 rounded-md border border-border bg-card">
+                  <GroupSelector
+                    {orgId}
+                    bind:selectedGroupIds
+                    maxHeight="max-h-40"
+                  />
+                </div>
+              {:else if selectedGroupIds.length > 0}
+                <div class="flex items-center gap-2 mt-1.5">
+                  <Badge variant="secondary" class="text-[10px]">
+                    {selectedGroupIds.length} {m.ui_copy_groups_selected_dded0212()}
+                  </Badge>
                 </div>
               {/if}
-            </AccordionContent>
-          </AccordionItem>
-
-          <!-- 4. Dynamic Integrations-Based Delivery Channels -->
-          <AccordionItem value="channels" class="border-b border-border/50">
-            <AccordionTrigger class="px-1 py-3 text-sm font-semibold hover:no-underline text-foreground">
-              <div class="flex items-center gap-2">
-                <Printer size={15} class="text-primary" />
-                <span>{m.ui_copy_delivery_channels_connected_gateways_31a74a07()}</span>
-              </div>
-            </AccordionTrigger>
-            <AccordionContent class="px-1 pb-5 pt-2 flex flex-col gap-4 [&_label]:text-[13px]">
-              <p class="text-[11px] text-muted-foreground">
-                {l(
-                  m.settings_ui_delivery_channel_integrations_hint(),
-                  "Delivery channels depend on active integration gateways (SMS, WhatsApp, SMTP) in workspace settings:",
-                )}
-              </p>
-
-              <!-- Dynamic Channels Grid -->
-              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                {#each availableChannels as channel (channel.id)}
-                  <button
-                    type="button"
-                    class="flex items-start gap-2.5 p-3 rounded-lg border text-start transition-all cursor-pointer {deliveryChannel === channel.id ? 'border-primary bg-primary/10 ring-1 ring-primary/40' : (channel.isAvailable ? 'border-border/70 hover:bg-muted/30' : 'border-border/40 opacity-60 bg-muted/10')}"
-                    onclick={() => {
-                      if (channel.isAvailable) {
-                        deliveryChannel = channel.id;
-                      } else {
-                        toast.info(m.ui_integration_not_configured({ channelName: channel.name }));
-                      }
-                    }}
-                  >
-                    <span class="text-base mt-0.5">{channel.icon}</span>
-                    <div class="flex flex-col gap-0.5 flex-1 min-w-0">
-                      <div class="flex items-center justify-between gap-1">
-                        <span class="text-xs font-bold text-foreground truncate">{channel.name}</span>
-                        {#if channel.badge}
-                          <Badge
-                            variant={channel.isAvailable ? "default" : "outline"}
-                            class="text-[9px] px-1 py-0 shrink-0 font-normal {channel.isAvailable ? 'bg-primary/15 text-primary border-primary/20' : 'text-muted-foreground'}"
-                          >
-                            {channel.badge}
-                          </Badge>
-                        {/if}
-                      </div>
-                      <span class="text-[10px] text-muted-foreground line-clamp-1 leading-normal">
-                        {channel.desc}
-                      </span>
-                    </div>
-                  </button>
-                {/each}
-              </div>
-
-              <!-- User Groups Toggle -->
-              <div class="pt-2 border-t border-border/40">
-                <div class="flex items-center justify-between">
-                  <span class="text-xs font-semibold text-foreground flex items-center gap-1.5">
-                    <UserGroup size={13} class="text-primary" />
-                    <span>{m.ui_copy_user_groups_fa7b35be()}</span>
-                  </span>
-                  <button
-                    type="button"
-                    class="text-[11px] text-primary hover:underline cursor-pointer"
-                    onclick={() => (showGroupsSection = !showGroupsSection)}
-                  >
-                    {showGroupsSection ? m.ui_copy_hide_5290eebc() : m.ui_copy_assign_groups_6067d0c9()}
-                  </button>
-                </div>
-
-                {#if showGroupsSection}
-                  <div class="mt-2 p-3 rounded-lg border border-border/60 bg-card">
-                    <GroupSelector
-                      {orgId}
-                      bind:selectedGroupIds
-                      maxHeight="max-h-40"
-                    />
-                  </div>
-                {:else if selectedGroupIds.length > 0}
-                  <div class="flex items-center gap-2 mt-1.5">
-                    <Badge variant="secondary" class="text-[10px]">
-                      {selectedGroupIds.length} {m.ui_copy_groups_selected_dded0212()}
-                    </Badge>
-                  </div>
-                {/if}
-              </div>
-            </AccordionContent>
-          </AccordionItem>
-        </Accordion>
+            </div>
+          </section>
+        </div>
       </div>
 
-      <div class="px-4 py-3 sm:px-5 border-t border-border/40 flex gap-3 shrink-0 bg-background/95">
+      <div class="px-6 py-3.5 border-t border-border flex items-center justify-end gap-2 shrink-0 bg-background">
         <Button
           type="button"
           variant="ghost"
+          size="sm"
           onclick={() => (open = false)}
           disabled={isSubmitting}
-          class="flex-1 h-9 text-sm"
         >
           {m.common_action_cancel()}
         </Button>
         <Button
           type="submit"
+          size="sm"
           disabled={isSubmitting || !username.trim()}
-          class="flex-1 h-9 text-sm font-semibold"
         >
           {#if isSubmitting}
-            <LoadingIndicator   size={14} />
+            <LoadingIndicator size={14} />
             <span>{m.common_state_saving()}</span>
           {:else}
-            <Check size={14} />
             <span>{m.ui_copy_provision_user_3502e985()}</span>
           {/if}
         </Button>

@@ -1788,9 +1788,9 @@ impl AssessmentService {
             Permission::GradeWrite,
         )
         .await?;
-        if items.is_empty() || items.len() > 5000 {
+        if items.is_empty() || items.len() > 50_000 {
             return Err(DomainError::Validation(
-                "Grade batch must contain between 1 and 5000 rows".into(),
+                "Grade batch must contain between 1 and 50000 rows".into(),
             ));
         }
         let now = Utc::now();

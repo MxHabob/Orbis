@@ -21,9 +21,10 @@ import { getLocale, localizeHref } from "$lib/paraglide/runtime";
 import { Card } from "@orbis/ui/card";
 
 import ExamStatusBadge from "$lib/features/exams/components/status-badge.svelte";
-import ExamSessionConfigDialog from "$lib/features/exams/components/exam-session-config-dialog.svelte";
-import ExamProctorAssignDialog from "$lib/features/exams/components/exam-proctor-assign-dialog.svelte";
+import ExamProctorAssignSheet from "$lib/features/exams/components/exam-proctor-assign-sheet.svelte";
+import SecretGradeFileImport from "$lib/features/exams/components/secret-grade-file-import.svelte";
 import SubjectAddSheet from "$lib/features/exams/components/subject-add-sheet.svelte";
+import BulkSubjectAddSheet from "$lib/features/exams/components/bulk-subject-add-sheet.svelte";
 import SessionCreateSheet from "$lib/features/exams/components/session-create-sheet.svelte";
 import PrintDialog from "$lib/shared/components/print-dialog.svelte";
 import SettingsBottomBar from "$lib/shared/components/settings-bottom-bar.svelte";
@@ -69,25 +70,23 @@ function handleSeatingGridAction(event: GridActionEvent) {
 const selectedSeatingContexts = $derived.by(() => {
   return seatingNumbers
     .filter((sn) => selectedSeatIds.has(String(sn.id)))
-    .map((sn) => ({
-      exam: {
-        seatingNumber: sn.seating_number,
-        hallName:
-          rooms.find((room: any) => String(room.id) === String(sn.room_id))
-            ?.name_ar ||
-          rooms.find((room: any) => String(room.id) === String(sn.room_id))
-            ?.name ||
-          "",
-        deskNumber: "",
-        sessionName: session?.name ?? "",
-      },
-      student: {
-        name: getStudentName(sn.student_id),
-        studentNumber: sn.seating_number,
-        className: getStudentSectionName(sn.student_id),
-        level: getStudentLevel(sn.student_id),
-      },
-    }));
+    .map((sn) => {
+      const room = roomById.get(String(sn.room_id));
+      return {
+        exam: {
+          seatingNumber: sn.seating_number,
+          hallName: room?.name_ar || room?.name || "",
+          deskNumber: "",
+          sessionName: session?.name ?? "",
+        },
+        student: {
+          name: getStudentName(sn.student_id),
+          studentNumber: sn.seating_number,
+          className: getStudentSectionName(sn.student_id),
+          level: getStudentLevel(sn.student_id),
+        },
+      };
+    });
 });
 
 const selectedSeatingLabels = $derived.by(() => {
@@ -98,24 +97,28 @@ const selectedSeatingLabels = $derived.by(() => {
 
 let activeTab = $state("subjects");
 let isSubjectSheetOpen = $state(false);
+let isBulkSubjectSheetOpen = $state(false);
 let isEditSheetOpen = $state(false);
-let isProctorAssignDialogOpen = $state(false);
+let isProctorAssignSheetOpen = $state(false);
 
 const canRevealSecrets = $derived(
   effectiveContext.hasPermission("secret_number:reveal"),
 );
-const canGenerateSecrets = $derived(
-  effectiveContext.hasPermission("secret_number:generate"),
-);
+const canWriteGrades = $derived(effectiveContext.hasPermission("grade:write"));
+const canApproveGrades = $derived(effectiveContext.hasPermission("grade:approve"));
 const canEditSession = $derived(
   effectiveContext.hasPermission("exam_session:write"),
+);
+const canAssignProctors = $derived(
+  effectiveContext.hasPermission("proctor:assign"),
+);
+const canManageRooms = $derived(
+  effectiveContext.hasPermission("schedule:write"),
 );
 const canChangeSessionStatus = $derived(
   effectiveContext.hasPermission("exam_session:activate"),
 );
 
-let isConfigModalOpen = $state(false);
-let activeConfigTab = $state("schedule");
 const queryClient = useQueryClient();
 const sessionDetailsQuery = createQuery(() => ({
   queryKey: [...queryKeys.exam.details(orgId, sessionId), canRevealSecrets],
@@ -125,6 +128,22 @@ const sessionDetailsQuery = createQuery(() => ({
 }));
 const sessionDetails = $derived(sessionDetailsQuery.data);
 const session = $derived(sessionDetails?.session ?? null);
+const canSchedule = $derived(
+  effectiveContext.hasPermission("exam_schedule:write") &&
+    (session?.status === "draft" || session?.status === "scheduled"),
+);
+const canGenerateSeating = $derived(
+  effectiveContext.hasPermission("seating_number:generate") &&
+    (session?.status === "draft" || session?.status === "scheduled" || session?.status === "active"),
+);
+const canGenerateSecrets = $derived(
+  effectiveContext.hasPermission("secret_number:generate") &&
+    (session?.status === "draft" || session?.status === "scheduled" || session?.status === "active"),
+);
+const canDeleteIssuedNumbers = $derived(
+  canGenerateSeating &&
+    (session?.status === "draft" || session?.status === "scheduled"),
+);
 const subjects = $derived(sessionDetails?.sectionSubjects ?? []);
 const sectionSubjects = $derived(sessionDetails?.sectionSubjects ?? []);
 const schedules = $derived(sessionDetails?.schedules ?? []);
@@ -132,21 +151,31 @@ const seatingNumbers = $derived(sessionDetails?.seatingNumbers ?? []);
 const secretNumbers = $derived(sessionDetails?.secretNumbers ?? []);
 const students = $derived(sessionDetails?.students ?? []);
 const enrollments = $derived(sessionDetails?.enrollments ?? []);
+const pendingEnrollmentCount = $derived(sessionDetails?.pendingEnrollmentCount ?? 0);
 const teachers = $derived(sessionDetails?.teachers ?? []);
 const proctors = $derived(sessionDetails?.proctors ?? []);
 const rooms = $derived(sessionDetails?.rooms ?? []);
 const classes = $derived(sessionDetails?.classes ?? []);
 const schoolSubjects = $derived(sessionDetails?.schoolSubjects ?? []);
+const seatCountByRoomId = $derived.by(() => {
+  const counts = new Map<string, number>();
+  for (const seat of seatingNumbers) {
+    const roomId = String(seat.room_id ?? "");
+    counts.set(roomId, (counts.get(roomId) ?? 0) + 1);
+  }
+  return counts;
+});
 const halls = $derived(
   rooms
     .filter((room: any) => room.is_exam_hall)
     .map((room: any) => ({
       room_id: room.id,
       capacity: room.capacity,
-      allocated_count: seatingNumbers.filter(
-        (seat: any) => String(seat.room_id) === String(room.id),
-      ).length,
+      allocated_count: seatCountByRoomId.get(String(room.id)) ?? 0,
     })),
+);
+const hallByRoomId = $derived(
+  new Map(halls.map((hall) => [String(hall.room_id), hall])),
 );
 const isLoading = $derived(sessionDetailsQuery.isLoading);
 
@@ -170,26 +199,59 @@ const sessionStatusMutation = createMutation(() => ({
 
 const activeSchedules = $derived(schedules);
 
-const sessionDates = $derived(
-  session ? generateDatesRange(session.start_date, session.end_date) : [],
+const subjectById = $derived(
+  new Map(schoolSubjects.map((s: any) => [String(s.id), s])),
+);
+const classById = $derived(
+  new Map(classes.map((c: any) => [String(c.id), c])),
+);
+const sectionSubjectById = $derived(
+  new Map(sectionSubjects.map((ss: any) => [String(ss.id), ss])),
+);
+const studentById = $derived(
+  new Map(students.map((s: any) => [String(s.student?.id ?? s.id), s])),
+);
+const enrollmentByStudentId = $derived(
+  new Map(enrollments.map((e: any) => [String(e.student_id), e])),
+);
+const candidateStudents = $derived(
+  students.filter((student) =>
+    enrollmentByStudentId.has(String(student.student.id)),
+  ),
+);
+const seatedStudentIds = $derived(
+  new Set(seatingNumbers.map((seat) => String(seat.student_id))),
+);
+const pendingCandidates = $derived(
+  candidateStudents.filter((student) =>
+    !seatedStudentIds.has(String(student.student.id)),
+  ),
+);
+const roomById = $derived(
+  new Map(rooms.map((r: any) => [String(r.id), r])),
+);
+const teacherById = $derived(
+  new Map(teachers.map((t: any) => [String(t.id), t])),
+);
+const scheduleById = $derived(
+  new Map(schedules.map((s: any) => [String(s.id), s])),
+);
+const scheduleBySectionSubjectId = $derived(
+  new Map(schedules.map((s: any) => [String(s.section_subject_id), s])),
 );
 
 function getSubjectName(subjectId: string) {
-  const sub = schoolSubjects.find(
-    (s: any) => String(s.id) === String(subjectId),
-  );
+  const sub = subjectById.get(String(subjectId));
   return sub ? sub.name_ar || sub.name : subjectId;
 }
 
 function getClassName(classId: string) {
-  const cls = classes.find((c) => String(c.id) === String(classId));
+  const cls = classById.get(String(classId));
   return cls ? cls.name_ar || cls.name : classId;
 }
 
 function getSectionSubject(sectionSubjectId: string) {
-  return sectionSubjects.find(
-    (sectionSubject) => String(sectionSubject.id) === String(sectionSubjectId),
-  );
+  return sectionSubjectById.get(String(sectionSubjectId));
 }
 
 function getScheduleSubjectName(schedule: any) {
@@ -207,9 +269,7 @@ function getScheduleSectionName(schedule: any) {
 }
 
 function getStudentName(studentId: string) {
-  const student = students.find(
-    (item: any) => String(item.student?.id ?? item.id) === String(studentId),
-  );
+  const student = studentById.get(String(studentId));
   return (
     student?.person?.full_name_ar ||
     student?.person?.full_name ||
@@ -220,45 +280,23 @@ function getStudentName(studentId: string) {
 }
 
 function getStudentEnrollment(studentId: string) {
-  return enrollments.find(
-    (item: any) => String(item.student_id) === String(studentId),
-  );
+  return enrollmentByStudentId.get(String(studentId));
 }
 
 function getStudentSectionName(studentId: string) {
   const enrollment = getStudentEnrollment(studentId);
-  const section = classes.find(
-    (item: any) => String(item.id) === String(enrollment?.section_id),
-  );
+  const section = enrollment
+    ? classById.get(String(enrollment.section_id))
+    : undefined;
   return section?.name_ar || section?.name || "";
 }
 
 function getStudentLevel(studentId: string) {
   const enrollment = getStudentEnrollment(studentId);
-  const section = classes.find(
-    (item: any) => String(item.id) === String(enrollment?.section_id),
-  );
+  const section = enrollment
+    ? classById.get(String(enrollment.section_id))
+    : undefined;
   return section?.level || "";
-}
-
-function formatDateWithDay(dateStr: string): string {
-  return (
-    formatDate(dateStr, "date", {
-      weekday: "long",
-      day: "numeric",
-      month: "short",
-    }) || dateStr
-  );
-}
-
-function getExamsInCell(date: string, period: string) {
-  return activeSchedules.filter(
-    (s: any) =>
-      String(s.exam_date) === String(date) &&
-      (Number(String(s.start_time).split(":")[0]) < 12
-        ? "morning"
-        : "afternoon") === period,
-  );
 }
 
 const tabs = $derived([
@@ -275,7 +313,7 @@ const tabs = $derived([
   {
     id: "seating",
     label: m.common_exams_detail_seating(),
-    count: seatingNumbers.length,
+    count: candidateStudents.length,
   },
   ...(canRevealSecrets
     ? [
@@ -285,6 +323,9 @@ const tabs = $derived([
           count: secretNumbers.length,
         },
       ]
+    : []),
+  ...(canWriteGrades || canApproveGrades
+    ? [{ id: "secret_grading", label: getLocale() === "ar" ? "الرصد السري" : "Secret marking", count: schedules.length }]
     : []),
   {
     id: "halls",
@@ -298,35 +339,100 @@ const tabs = $derived([
   },
 ]);
 
-function openConfiguration(tab: "schedule" | "halls") {
-  activeConfigTab = tab;
-  isConfigModalOpen = true;
-}
+const primaryHeaderAction = $derived.by(() => {
+  switch (activeTab) {
+    case "subjects":
+    case "schedule":
+      return {
+        label: m.common_exams_subjects_add(),
+        disabled: isLoading || !canSchedule,
+        onSelect: () => (isSubjectSheetOpen = true),
+      };
+    case "secrets":
+      return {
+        label: m.operations_ui_secret_numbers(),
+        disabled:
+          isLoading ||
+          !canGenerateSecrets ||
+          schedules.length === 0 ||
+          candidateStudents.length === 0,
+        onSelect: handleGenerateSecrets,
+      };
+    case "halls":
+      return {
+        label: m.common_exams_actions_generate_seating(),
+        disabled: isLoading || !canGenerateSeating || !pendingCandidates.length,
+        onSelect: handleGenerateSeating,
+      };
+    case "proctors":
+      return {
+        label: m.common_exams_actions_assign_proctors(),
+        disabled: isLoading || !canAssignProctors || !schedules.length,
+        onSelect: () => (isProctorAssignSheetOpen = true),
+      };
+    case "seating":
+    default:
+      return {
+        label: m.operations_ui_seating_numbers(),
+        disabled: isLoading || !canGenerateSeating || !pendingCandidates.length,
+        onSelect: handleGenerateSeating,
+      };
+  }
+});
 
 const headerActions = $derived.by(() => {
   const actions: SplitActionItem[] = [
     {
-      id: "automatic-scheduling",
-      label: m.operations_ui_automatic_scheduling(),
-      onSelect: () => openConfiguration("schedule"),
+      id: "add-subject",
+      label: m.common_exams_subjects_add(),
+      disabled: !canSchedule,
+      onSelect: () => (isSubjectSheetOpen = true),
+    },
+    {
+      id: "add-subjects-bulk",
+      label: getLocale() === "ar" ? "إضافة المواد جماعيًا" : "Add subjects in bulk",
+      disabled: !canSchedule,
+      onSelect: () => (isBulkSubjectSheetOpen = true),
     },
     {
       id: "committee-distribution",
-      label: m.operations_ui_committee_distribution(),
-      onSelect: () => openConfiguration("halls"),
+      label: m.common_exams_stat_halls(),
+      onSelect: () => (activeTab = "halls"),
+    },
+    {
+      id: "seating-numbers",
+      label: m.operations_ui_seating_numbers(),
+      disabled: !canGenerateSeating || !pendingCandidates.length,
+      onSelect: handleGenerateSeating,
+    },
+    {
+      id: "assign-proctors",
+      label: m.common_exams_actions_assign_proctors(),
+      disabled: !canAssignProctors || !schedules.length,
+      onSelect: () => (isProctorAssignSheetOpen = true),
     },
   ];
+
+  if (canGenerateSecrets) {
+    actions.push({
+      id: "secret-numbers",
+      label: m.operations_ui_secret_numbers(),
+      disabled: schedules.length === 0 || students.length === 0,
+      onSelect: handleGenerateSecrets,
+    });
+  }
 
   if (canEditSession) {
     actions.push({
       id: "edit-session",
       label: m.common_action_edit(),
+      separatorBefore: true,
       onSelect: () => (isEditSheetOpen = true),
     });
   }
 
-  if (canChangeSessionStatus && session) {
-    const completesSession = session.status === "active";
+  if (canChangeSessionStatus && session && ["draft", "scheduled", "active", "grading"].includes(session.status)) {
+    const completesSession = session.status === "active" || session.status === "grading";
     actions.push({
       id: "change-session-status",
       label: completesSession
@@ -334,29 +440,36 @@ const headerActions = $derived.by(() => {
         : m.operations_ui_exam_session_activate(),
       destructive: completesSession,
       disabled: sessionStatusMutation.isPending,
-      separatorBefore: true,
+      separatorBefore: !canEditSession,
       onSelect: handleActivate,
     });
   }
 
-  if (canGenerateSecrets) {
-    actions.unshift({
-      id: "secret-numbers",
-      label: m.operations_ui_secret_numbers(),
-      disabled: schedules.length === 0 || students.length === 0,
-      onSelect: handleGenerateSecrets,
-    });
-  }
   return actions;
 });
 
 const subjectGridSource = $derived(
-  sectionSubjects.map((sectionSubject: any, index: number) => ({
-    ...sectionSubject,
-    __idx: index + 1,
-    subject_name: getSubjectName(sectionSubject.subject_id),
-    section_name: getClassName(sectionSubject.section_id),
-  })),
+  activeTab === "subjects"
+    ? sectionSubjects.map((sectionSubject: any, index: number) => {
+        const teacher = sectionSubject.instructor_id
+          ? teacherById.get(String(sectionSubject.instructor_id))
+          : undefined;
+        const schedule = scheduleBySectionSubjectId.get(
+          String(sectionSubject.id),
+        );
+        return {
+          ...sectionSubject,
+          __idx: index + 1,
+          subject_name: getSubjectName(sectionSubject.subject_id),
+          section_name: getClassName(sectionSubject.section_id),
+          teacher_display:
+            teacher?.full_name_ar || teacher?.full_name || "—",
+          schedule_display: schedule
+            ? `${formatDate(schedule.exam_date, "date") || schedule.exam_date} · ${schedule.start_time}–${schedule.end_time}`
+            : "—",
+        };
+      })
+    : [],
 );
 
 const subjectColumns: OrbisColumnDef[] = [
@@ -385,50 +498,125 @@ const subjectColumns: OrbisColumnDef[] = [
     prop: "section_name",
     header: m.common_table_class(),
     name: m.common_table_class(),
+    width: 170,
+    size: 170,
+    readonly: true,
+  },
+  {
+    id: "teacher_display",
+    prop: "teacher_display",
+    header: m.operations_ui_exam_subject_teacher(),
+    name: m.operations_ui_exam_subject_teacher(),
     width: 180,
     size: 180,
     readonly: true,
   },
+  {
+    id: "schedule_display",
+    prop: "schedule_display",
+    header: m.common_exams_detail_schedule(),
+    name: m.common_exams_detail_schedule(),
+    width: 190,
+    size: 190,
+    readonly: true,
+    cellClass: "font-mono text-xs",
+  },
 ];
+
+const scheduleGridSource = $derived(
+  activeTab === "schedule"
+    ? activeSchedules.map((schedule, index) => ({
+        ...schedule,
+        __idx: index + 1,
+        subject_name: getScheduleSubjectName(schedule),
+        section_name: getScheduleSectionName(schedule),
+      }))
+    : [],
+);
+
+const scheduleActions: ActionItem[] = [
+  {
+    id: "delete",
+    label: m.common_action_delete(),
+    variant: "destructive",
+    visible: () => canSchedule,
+  },
+];
+
+const scheduleColumns: OrbisColumnDef[] = [
+  { id: "__idx", prop: "__idx", header: "#", width: 48, readonly: true },
+  { id: "exam_date", prop: "exam_date", header: m.academics_exams_sessions_sessionId_day_date(), type: "date", width: 165, readonly: true, sort: true },
+  { id: "start_time", prop: "start_time", header: getLocale() === "ar" ? "من" : "From", width: 110, readonly: true, sort: true },
+  { id: "end_time", prop: "end_time", header: getLocale() === "ar" ? "إلى" : "To", width: 110, readonly: true },
+  { id: "subject_name", prop: "subject_name", header: m.common_word_subject(), flex: 1, readonly: true, sort: true },
+  { id: "section_name", prop: "section_name", header: m.common_table_class(), width: 180, readonly: true, sort: true },
+  { id: "actions", prop: "actions", header: "", type: "action", width: 70, readonly: true, meta: { items: scheduleActions } },
+];
+
+function handleScheduleGridAction(event: GridActionEvent) {
+  if (event.actionId === "delete") void handleDeleteSchedule(String(event.row.id));
+}
 
 const seatActions: ActionItem[] = [
   {
     id: "delete",
     label: m.common_action_delete(),
     variant: "destructive",
-    visible: () => canEditSession,
+    visible: () => canDeleteIssuedNumbers,
   },
 ];
 
+const candidateGridSource = $derived(
+  activeTab === "seating"
+    ? pendingCandidates.map((student, index) => {
+        const studentId = String(student.student.id);
+        const enrollment = enrollmentByStudentId.get(studentId);
+        const section = enrollment?.section_id
+          ? classById.get(String(enrollment.section_id))
+          : undefined;
+        return {
+          id: studentId,
+          __idx: index + 1,
+          student_number: student.student?.student_number ?? "—",
+          student_name: student.person?.full_name_ar || student.person?.full_name || "—",
+          section_name: section?.name_ar || section?.name || "—",
+        };
+      })
+    : [],
+);
+
+const candidateColumns: OrbisColumnDef[] = [
+  { id: "__idx", prop: "__idx", header: "#", name: "#", width: 48, size: 48, readonly: true },
+  { id: "student_number", prop: "student_number", header: getLocale() === "ar" ? "رقم الطالب" : "Student number", name: getLocale() === "ar" ? "رقم الطالب" : "Student number", width: 145, size: 145, readonly: true },
+  { id: "student_name", prop: "student_name", header: m.common_word_student(), name: m.common_word_student(), flex: 1, readonly: true },
+  { id: "section_name", prop: "section_name", header: m.common_table_class(), name: m.common_table_class(), width: 160, size: 160, readonly: true },
+];
+
 const seatingGridSource = $derived(
-  seatingNumbers.map((seat: any, index: number) => {
-    const student = students.find(
-      (item: any) =>
-        String(item.student?.id ?? item.id) === String(seat.student_id),
-    );
-    const enrollment = enrollments.find(
-      (item: any) => String(item.student_id) === String(seat.student_id),
-    );
-    const section = classes.find(
-      (item: any) => String(item.id) === String(enrollment?.section_id),
-    );
-    const room = rooms.find(
-      (item: any) => String(item.id) === String(seat.room_id),
-    );
-    return {
-      ...seat,
-      __idx: index + 1,
-      student_name_display:
-        student?.person?.full_name_ar ||
-        student?.person?.full_name ||
-        student?.student?.student_number ||
-        student?.student_number ||
-        "—",
-      room_display: room?.name_ar || room?.name || "—",
-      class_display: section?.name_ar || section?.name || "—",
-      level_display: section?.level || "—",
-    };
-  }),
+  activeTab === "seating"
+    ? seatingNumbers.map((seat: any, index: number) => {
+        const studentId = String(seat.student_id);
+        const student = studentById.get(studentId);
+        const enrollment = enrollmentByStudentId.get(studentId);
+        const section = enrollment
+          ? classById.get(String(enrollment.section_id))
+          : undefined;
+        const room = roomById.get(String(seat.room_id));
+        return {
+          ...seat,
+          __idx: index + 1,
+          student_name_display:
+            student?.person?.full_name_ar ||
+            student?.person?.full_name ||
+            student?.student?.student_number ||
+            student?.student_number ||
+            "—",
+          room_display: room?.name_ar || room?.name || "—",
+          class_display: section?.name_ar || section?.name || "—",
+          level_display: section?.level || "—",
+        };
+      })
+    : [],
 );
 
 const seatingColumns: OrbisColumnDef[] = [
@@ -513,19 +701,19 @@ const seatingColumns: OrbisColumnDef[] = [
 ];
 
 const secretGridSource = $derived(
-  secretNumbers.map((secret: any, index: number) => {
-    const schedule = schedules.find(
-      (item: any) => String(item.id) === String(secret.exam_schedule_id),
-    );
-    return {
-      ...secret,
-      __idx: index + 1,
-      student_display: getStudentName(secret.student_id) || "—",
-      subject_display: schedule ? getScheduleSubjectName(schedule) : "—",
-      section_display: schedule ? getScheduleSectionName(schedule) : "—",
-      date_display: schedule ? formatDate(schedule.exam_date) : "—",
-    };
-  }),
+  activeTab === "secrets"
+    ? secretNumbers.map((secret: any, index: number) => {
+        const schedule = scheduleById.get(String(secret.exam_schedule_id));
+        return {
+          ...secret,
+          __idx: index + 1,
+          student_display: getStudentName(secret.student_id) || "—",
+          subject_display: schedule ? getScheduleSubjectName(schedule) : "—",
+          section_display: schedule ? getScheduleSectionName(schedule) : "—",
+          date_display: schedule ? formatDate(schedule.exam_date) : "—",
+        };
+      })
+    : [],
 );
 
 const secretColumns: OrbisColumnDef[] = [
@@ -595,24 +783,25 @@ const proctorActions: ActionItem[] = [
 ];
 
 const proctorGridSource = $derived(
-  proctors.map((proctor: any) => ({
-    ...proctor,
-    teacher_display:
-      teachers.find((teacher: any) => teacher.id === proctor.teacher_id)
-        ?.full_name_ar ||
-      teachers.find((teacher: any) => teacher.id === proctor.teacher_id)
-        ?.full_name ||
-      proctor.teacher_id ||
-      "—",
-    hall_display:
-      rooms.find((room: any) => room.id === proctor.room_id)?.name_ar ||
-      rooms.find((room: any) => room.id === proctor.room_id)?.name ||
-      proctor.room_id ||
-      "—",
-    role_display: proctor.is_chief
-      ? m.operations_ui_proctor_chief()
-      : m.academics_exams_proctor(),
-  })),
+  activeTab === "proctors"
+    ? proctors.map((proctor: any) => {
+        const teacher = teacherById.get(String(proctor.teacher_id));
+        const room = roomById.get(String(proctor.room_id));
+        return {
+          ...proctor,
+          teacher_display:
+            teacher?.full_name_ar ||
+            teacher?.full_name ||
+            proctor.teacher_id ||
+            "—",
+          hall_display:
+            room?.name_ar || room?.name || proctor.room_id || "—",
+          role_display: proctor.is_chief
+            ? m.operations_ui_proctor_chief()
+            : m.academics_exams_proctor(),
+        };
+      })
+    : [],
 );
 
 const proctorColumns: OrbisColumnDef[] = [
@@ -679,24 +868,12 @@ async function loadSession() {
 }
 
 async function handleGenerateSeating() {
+  if (!canGenerateSeating) return;
   try {
-    const enrolledStudentIds = new Set(
-      enrollments
-        .filter((enrollment: any) => enrollment.status === "active")
-        .map((enrollment: any) => String(enrollment.student_id)),
-    );
-    const existingStudentIds = new Set(
-      seatingNumbers.map((seat: any) => String(seat.student_id)),
-    );
-    const studentIds = students
-      .map((student: any) => String(student.student?.id ?? student.id))
-      .filter(
-        (id: string) =>
-          enrolledStudentIds.has(id) && !existingStudentIds.has(id),
-      );
+    const studentIds = pendingCandidates.map((student) => String(student.student.id));
     if (!studentIds.length) {
       toast.error(
-        students.length === 0
+        candidateStudents.length === 0
           ? m.operations_ui_seating_no_students()
           : m.operations_ui_seating_all_assigned(),
       );
@@ -804,25 +981,8 @@ async function handleGenerateSecrets() {
   }
 }
 
-function generateDatesRange(startStr: string, endStr: string): string[] {
-  const dates: string[] = [];
-  try {
-    const start = new Date(startStr);
-    const end = new Date(endStr);
-    for (let d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) {
-      dates.push(d.toISOString().split("T")[0]);
-    }
-  } catch (e) {
-    console.error(e);
-  }
-  return dates;
-}
-
-async function handleAutoSchedule() {
-  toast.error(m.operations_ui_auto_scheduling_desktop_unavailable());
-}
-
 async function handleDeleteSchedule(scheduleId: string) {
+  if (!canSchedule) return;
   const confirmed = await confirmStore.prompt({
     title: m.operations_ui_delete_question_title(),
     description: m.academics_exams_sessions_sessionId_are_you_sure_you_want(),
@@ -845,13 +1005,15 @@ async function handleDeleteSchedule(scheduleId: string) {
   }
 }
 
-async function handleAllocateHalls() {
-  toast.error(m.operations_ui_hall_assignment_desktop_unavailable());
-}
-
 async function handleActivate() {
   if (!session) return;
-  const targetStatus = session.status === "active" ? "completed" : "active";
+  const targetStatus =
+    session.status === "draft" || session.status === "scheduled"
+      ? "active"
+      : session.status === "active" || session.status === "grading"
+        ? "completed"
+        : null;
+  if (!targetStatus) return;
   const confirmed = await confirmStore.prompt({
     title:
       targetStatus === "completed"
@@ -887,7 +1049,7 @@ async function handleActivate() {
 }
 
 async function handleDeleteSeating(seatingId: string) {
-  if (!canEditSession) return;
+  if (!canDeleteIssuedNumbers) return;
 
   const confirmed = await confirmStore.prompt({
     title: m.operations_ui_seating_delete_title(),
@@ -915,11 +1077,10 @@ async function handleDeleteSeating(seatingId: string) {
 }
 
 async function handleDeleteSelectedSeating() {
-  if (!canEditSession) return;
+  if (!canDeleteIssuedNumbers) return;
 
-  const seatingIds = [...selectedSeatIds].filter((id) =>
-    seatingNumbers.some((seat: any) => String(seat.id) === id),
-  );
+  const seatingIdSet = new Set(seatingNumbers.map((seat: any) => String(seat.id)));
+  const seatingIds = [...selectedSeatIds].filter((id) => seatingIdSet.has(id));
   if (seatingIds.length === 0) {
     selectedSeatIds = new Set();
     return;
@@ -968,6 +1129,7 @@ async function handleDeleteSelectedSeating() {
 }
 
 async function handleDeleteProctor(proctorId: string) {
+  if (!canAssignProctors) return;
   const confirmed = await confirmStore.prompt({
     title: m.operations_ui_proctor_assignment_cancel_title(),
     description: m.operations_ui_proctor_assignment_cancel_confirm(),
@@ -992,6 +1154,7 @@ async function handleDeleteProctor(proctorId: string) {
 }
 
 async function handleToggleHall(room: any) {
+  if (!canManageRooms) return;
   const isActivating = !room.is_exam_hall;
   const promise = api.updateRoom(room.id, { is_exam_hall: isActivating });
 
@@ -1022,105 +1185,98 @@ async function handleToggleHall(room: any) {
 }
 </script>
 
-<div class="h-full w-full min-w-0 max-w-full overflow-x-hidden overflow-y-auto scrollbar-hide p-6 flex flex-col gap-6 select-none text-start">
+<div class="flex h-full w-full min-w-0 max-w-full flex-col overflow-hidden bg-background text-start select-none">
 	{#if isLoading}
-		<Skeleton class="h-24 w-full rounded-xl" />
-		<Skeleton class="h-12 w-full rounded-lg" />
-		<Skeleton class="h-64 w-full rounded-xl" />
+		<div class="flex flex-col gap-4 p-6">
+			<Skeleton class="h-14 w-full rounded-md" />
+			<Skeleton class="h-10 w-full rounded-md" />
+			<Skeleton class="h-64 w-full rounded-md" />
+		</div>
 	{:else if sessionDetailsQuery.error}
-		<div class="flex flex-1 flex-col items-center justify-center gap-3 py-16 text-center">
+		<div class="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
 			<p class="text-xs font-semibold text-destructive">{m.common_load_error()}</p>
-			<p class="max-w-lg text-xs text-muted-foreground">
-				{extractErrorMessage(sessionDetailsQuery.error)}
-			</p>
 			<Button
 				variant="outline"
-				class="h-9 px-4 text-xs"
+				size="sm"
 				onclick={() => sessionDetailsQuery.refetch()}
 			>
 				{m.common_retry()}
 			</Button>
 		</div>
 	{:else}
-		<div class="sticky top-0 z-30 -mx-6 -mt-6 flex min-w-0 flex-col gap-2 bg-background/95 px-6 pt-6 backdrop-blur">
-		<!-- Back + Header -->
-		<div class="flex min-w-0 items-start gap-2">
-			<Button
-				href={localizeHref(`/${orgId}/academics/exams/sessions`)}
-				variant="ghost"
-				size="icon-sm"
-				class="shrink-0 text-muted-foreground"
-				title={m.common_action_back()}
-				aria-label={m.common_action_back()}
-			>
-				<ArrowLeft size={16} class="rtl:rotate-180" />
-			</Button>
+		<!-- Fixed Header & Tabs -->
+		<header class="shrink-0 border-b border-border bg-background px-6 pt-3.5">
+			<div class="flex min-w-0 items-center justify-between gap-3 pb-3.5">
+				<div class="flex min-w-0 items-center gap-2.5">
+					<Button
+						href={localizeHref(`/${orgId}/academics/exams/sessions`)}
+						variant="ghost"
+						size="icon-sm"
+						class="shrink-0 text-muted-foreground hover:text-foreground"
+						title={m.common_action_back()}
+						aria-label={m.common_action_back()}
+					>
+						<ArrowLeft size={16} class="rtl:rotate-180" />
+					</Button>
 
-			<div class="flex min-w-0 max-w-full flex-1 flex-col gap-4 border-b border-border/60 pb-5 sm:flex-row sm:items-center sm:justify-between">
-				<div class="flex flex-col gap-1.5">
-					<div class="flex items-center gap-2">
-						<span class="text-base font-semibold text-foreground">
-							{session?.name_ar || session?.name || `Session ${sessionId}`}
-						</span>
-						<ExamStatusBadge status={session?.status || "draft"} />
-					</div>
-					{#if session}
-						<div class="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-							<span>
-								{formatDate(session.start_date, "date") || session.start_date}
-								–
-								{formatDate(session.end_date, "date") || session.end_date}
-							</span>
-						</div>
-					{/if}
+					<h1 class="truncate text-base font-semibold text-foreground">
+						{session?.name_ar || session?.name || `Session ${sessionId}`}
+					</h1>
+					<ExamStatusBadge status={session?.status || "draft"} />
 				</div>
-				<div class="flex flex-wrap items-center gap-2">
+
+				<div class="flex shrink-0 items-center gap-2">
 					<SplitActionMenu
-						label={m.operations_ui_seating_numbers()}
+						label={primaryHeaderAction.label}
 						menuLabel={m.operations_ui_actions()}
 						actions={headerActions}
-						onprimary={handleGenerateSeating}
+						onprimary={primaryHeaderAction.onSelect}
 						variant="outline"
-						disabled={isLoading}
+						disabled={primaryHeaderAction.disabled}
 					/>
 				</div>
 			</div>
-		</div>
 
-		<!-- Tabs -->
-		<div class="flex min-w-0 max-w-full items-center gap-1 overflow-x-auto border-b border-border/60 pb-0 scrollbar-hide">
-			{#each tabs as tab (tab.id)}
-				<button
-					class="flex shrink-0 cursor-pointer items-center gap-2 border-b-2 px-3 py-3 text-xs font-medium transition-colors
-						{activeTab === tab.id
-							? 'border-primary text-primary font-semibold'
-							: 'border-transparent text-muted-foreground hover:text-foreground hover:border-border'}"
-					onclick={() => activeTab = tab.id}
-				>
-					<span>{tab.label}</span>
-					{#if tab.count > 0}
-						<span class="rounded-md bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">{tab.count}</span>
-					{/if}
-				</button>
-			{/each}
-		</div>
-		</div>
+			<nav class="-mb-px flex min-w-0 items-center gap-1 overflow-x-auto scrollbar-hide">
+				{#each tabs as tab (tab.id)}
+					<button
+						type="button"
+						class="flex shrink-0 cursor-pointer items-center gap-2 border-b-2 px-3 py-2.5 text-xs font-medium whitespace-nowrap transition-colors
+							{activeTab === tab.id
+								? 'border-primary font-semibold text-foreground'
+								: 'border-transparent text-muted-foreground hover:text-foreground'}"
+						onclick={() => (activeTab = tab.id)}
+					>
+						<span>{tab.label}</span>
+						{#if tab.count > 0}
+							<span class="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
+								{tab.count}
+							</span>
+						{/if}
+					</button>
+				{/each}
+			</nav>
+		</header>
 
-		<!-- Tab Content -->
-		<div class="min-w-0 max-w-full flex-1">
-
+		<!-- Scrollable Tab Content -->
+		<div class="min-h-0 min-w-0 flex-1 overflow-y-auto px-6 py-5">
 			<!-- ═══ Subjects Tab ═══ -->
 			{#if activeTab === "subjects"}
-				<div class="flex flex-col gap-4">
+				<div class="flex flex-col gap-3">
+					<div class="flex justify-end">
+						<Button variant="outline" size="sm" disabled={!canSchedule} onclick={() => (isBulkSubjectSheetOpen = true)}>
+							{getLocale() === "ar" ? "إضافة المواد جماعيًا" : "Add subjects in bulk"}
+						</Button>
+					</div>
 					{#if subjects.length === 0}
-						<div class="flex flex-col items-center justify-center py-12 gap-3 text-center">
+						<div class="flex flex-col items-center justify-center gap-3 rounded-md border border-dashed border-border py-12 text-center">
 							<p class="text-xs text-muted-foreground">{m.academics_exams_no_subjects()}</p>
-							<Button variant="outline" class="h-7 px-3 text-[10px] cursor-pointer" onclick={() => isSubjectSheetOpen = true}>
+							<Button variant="outline" size="sm" disabled={!canSchedule} onclick={() => (isSubjectSheetOpen = true)}>
 								{m.common_exams_subjects_add()}
 							</Button>
 						</div>
 					{:else}
-						<div class="h-[min(65dvh,48rem)] min-h-64 w-full min-w-0">
+						<div class="h-[min(68dvh,48rem)] min-h-64 w-full min-w-0">
 							<OrbisGrid
 								columns={subjectColumns}
 								source={subjectGridSource}
@@ -1130,130 +1286,103 @@ async function handleToggleHall(room: any) {
 								emptyTitle={m.academics_exams_no_subjects()}
 							/>
 						</div>
-						<Button variant="outline" class="w-fit h-7 px-3 text-[10px] cursor-pointer" onclick={() => isSubjectSheetOpen = true}>
-							{m.common_exams_subjects_add()}
-						</Button>
 					{/if}
 				</div>
 
 			<!-- ═══ Schedule Tab ═══ -->
 			{:else if activeTab === "schedule"}
-				<div class="flex flex-col gap-4">
+				<div class="flex flex-col gap-3">
 					{#if activeSchedules.length === 0}
-						<div class="flex flex-col items-center justify-center py-12 gap-3 text-center">
+						<div class="flex flex-col items-center justify-center gap-3 rounded-md border border-dashed border-border py-12 text-center">
 							<p class="text-xs text-muted-foreground">{m.academics_exams_no_exams_scheduled()}</p>
-							<Button variant="outline" class="h-7 px-3 text-[10px] cursor-pointer" onclick={() => openConfiguration("schedule")}>
-								{m.common_exams_actions_auto_schedule()}
+							<Button variant="outline" size="sm" disabled={!canSchedule} onclick={() => (isSubjectSheetOpen = true)}>
+								{m.common_exams_subjects_add()}
 							</Button>
 						</div>
 					{:else}
-						<Card class="timetable-container flex w-full min-w-0 max-w-full flex-col overflow-hidden rounded-xl border-border/60 shadow-xs select-none">
-							<div
-								class="grid w-full min-w-0 gap-px overflow-x-auto bg-border-line text-xs"
-								style="grid-template-columns: minmax(7rem, 11.25rem) repeat(2, minmax(14rem, 1fr));"
-							>
-								<!-- Header Row -->
-								<div class="timetable-header p-4 font-bold text-center flex items-center justify-center border-b uppercase text-[10px] tracking-wider">
-									{m.academics_exams_sessions_sessionId_day_date()}
-								</div>
-								<div class="timetable-header p-4 font-bold text-center flex items-center justify-center border-b uppercase text-[10px] tracking-wider">
-									{m.academics_exams_sessions_sessionId_morning_period_08_00()}
-								</div>
-								<div class="timetable-header p-4 font-bold text-center flex items-center justify-center border-b uppercase text-[10px] tracking-wider">
-									{m.academics_exams_sessions_sessionId_afternoon_period_13_00()}
-								</div>
-
-								<!-- Rows (Dates) -->
-								{#each sessionDates as date (date)}
-									<!-- Date Cell -->
-									<div class="timetable-period-info min-w-0 p-3 font-semibold text-center flex flex-col justify-center items-center gap-1 min-h-22.5 border-b bg-muted/10 border-e">
-										<span class="text-[11px] tracking-wide font-extrabold text-foreground text-center">
-											{formatDateWithDay(date)}
-										</span>
-									</div>
-
-									<!-- Morning Cell -->
-									<div class="timetable-cell min-w-0 p-3 text-start h-full min-h-22.5 relative flex flex-col justify-start items-stretch gap-2 border-b bg-card border-e">
-										{#each getExamsInCell(date, "morning") as sched (sched.id)}
-											<div class="relative flex w-full flex-row items-stretch justify-between gap-2.5 overflow-hidden rounded-lg border border-border/60 bg-card p-2.5 transition-colors hover:border-primary/20 hover:bg-muted/10">
-												<div class="flex-1 flex flex-col justify-center items-start text-start gap-1 min-w-0">
-													<div class="flex items-center gap-1.5 w-full">
-														<span class="font-bold text-[11px] leading-tight text-foreground line-clamp-1">
-															{getScheduleSubjectName(sched)}
-														</span>
-													</div>
-													
-													<div class="text-[9px] text-muted-foreground mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
-														<span class="font-bold text-primary">{getScheduleSectionName(sched)}</span>
-														<span class="font-mono">{sched.start_time} - {sched.end_time}</span>
-													</div>
-												</div>
-
-												<div class="flex items-center gap-1 shrink-0 self-center">
-													<button
-														type="button"
-														class="rounded px-2 py-1 text-[10px] text-muted-foreground transition-colors hover:text-destructive"
-														onclick={() => handleDeleteSchedule(sched.id)}
-														title={m.operations_ui_delete_exam_permanently()}
-													>
-														{m.common_action_delete()}
-													</button>
-												</div>
-											</div>
-										{/each}
-									</div>
-
-									<!-- Afternoon Cell -->
-									<div class="timetable-cell min-w-0 p-3 text-start h-full min-h-22.5 relative flex flex-col justify-start items-stretch gap-2 border-b bg-card">
-										{#each getExamsInCell(date, "afternoon") as sched (sched.id)}
-											<div class="relative flex w-full flex-row items-stretch justify-between gap-2.5 overflow-hidden rounded-lg border border-border/60 bg-card p-2.5 transition-colors hover:border-primary/20 hover:bg-muted/10">
-												<div class="flex-1 flex flex-col justify-center items-start text-start gap-1 min-w-0">
-													<div class="flex items-center gap-1.5 w-full">
-														<span class="font-bold text-[11px] leading-tight text-foreground line-clamp-1">
-															{getScheduleSubjectName(sched)}
-														</span>
-													</div>
-													
-													<div class="text-[9px] text-muted-foreground mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
-														<span class="font-bold text-primary">{getScheduleSectionName(sched)}</span>
-														<span class="font-mono">{sched.start_time} - {sched.end_time}</span>
-													</div>
-												</div>
-
-												<div class="flex items-center gap-1 shrink-0 self-center">
-													<button
-														type="button"
-														class="rounded px-2 py-1 text-[10px] text-muted-foreground transition-colors hover:text-destructive"
-														onclick={() => handleDeleteSchedule(sched.id)}
-														title={m.operations_ui_delete_exam_permanently()}
-													>
-														{m.common_action_delete()}
-													</button>
-												</div>
-											</div>
-										{/each}
-									</div>
-								{/each}
-							</div>
-						</Card>
+						<div class="h-[min(68dvh,48rem)] min-h-64 w-full min-w-0">
+							<OrbisGrid
+								columns={scheduleColumns}
+								source={scheduleGridSource}
+								rowIdKey="id"
+								clientQuery
+								headerSort
+								readonly
+								rtl={getLocale() === "ar"}
+								onaction={handleScheduleGridAction}
+								emptyTitle={m.academics_exams_no_exams_scheduled()}
+							/>
+						</div>
 					{/if}
 				</div>
 
 			<!-- ═══ Seating Tab ═══ -->
 			{:else if activeTab === "seating"}
-				<div class="flex flex-col gap-4">
-					{#if seatingNumbers.length === 0}
-						<div class="flex flex-col items-center justify-center py-12 gap-3 text-center">
-							<p class="text-xs text-muted-foreground">{m.academics_exams_no_seating_numbers()}</p>
-							<Button variant="default" class="h-7 px-3 text-[10px] cursor-pointer" onclick={handleGenerateSeating}>
-								{m.common_exams_actions_generate_seating()}
-							</Button>
+				<div class="flex flex-col gap-3">
+					<div class="flex flex-wrap items-center justify-between gap-3 rounded-md border border-border bg-card px-4 py-3">
+						<div class="flex flex-col gap-1">
+							<h2 class="text-sm font-semibold text-foreground">{getLocale() === "ar" ? "مرشحو الدورة" : "Session candidates"}</h2>
+							<p class="text-xs text-muted-foreground">
+								{getLocale() === "ar"
+									? `${candidateStudents.length} بقيد نشط · ${seatingNumbers.length} رقم جلوس صادر · ${pendingCandidates.length} بانتظار الإصدار`
+									: `${candidateStudents.length} active candidates · ${seatingNumbers.length} seating numbers issued · ${pendingCandidates.length} pending`}
+							</p>
+							{#if pendingEnrollmentCount > 0}
+								<div class="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+									<span>{getLocale() === "ar" ? `${pendingEnrollmentCount} قيد بانتظار الاعتماد؛ لا تصدر له أرقام بعد.` : `${pendingEnrollmentCount} enrollments await approval and cannot receive numbers yet.`}</span>
+									<a
+										href={localizeHref(`/${orgId}/students?enrollmentStatus=pending_approval`)}
+										class="font-medium text-primary hover:underline"
+									>
+										{getLocale() === "ar" ? "عرض الطلاب" : "View students"}
+									</a>
+									<span>·</span>
+									<a
+										href={localizeHref(`/${orgId}/approvals`)}
+										class="font-medium text-primary hover:underline"
+									>
+										{getLocale() === "ar" ? "مراجعة الاعتمادات" : "Review approvals"}
+									</a>
+								</div>
+							{/if}
 						</div>
-					{:else}
-						<div class="flex items-center justify-between gap-3 px-1 select-none">
-							<span class="text-xs text-muted-foreground">{m.academics_exams_issued()}{seatingNumbers.length}{m.academics_exams_seating_numbers_suffix()}</span>
+						<Button variant="default" size="sm" disabled={!canGenerateSeating || !pendingCandidates.length} onclick={handleGenerateSeating}>
+							{m.common_exams_actions_generate_seating()}
+						</Button>
+					</div>
+					{#if pendingCandidates.length > 0}
+						<div class="flex flex-col gap-2">
+							<h3 class="text-xs font-semibold text-foreground">{getLocale() === "ar" ? "طلاب بانتظار رقم الجلوس" : "Students awaiting seating numbers"}</h3>
+							<div class="h-[min(45dvh,30rem)] min-h-52 w-full min-w-0">
+								<OrbisGrid columns={candidateColumns} source={candidateGridSource} clientQuery readonly rowIdKey="id" rtl={getLocale() === "ar"} />
+							</div>
 						</div>
-						<div class="h-[min(65dvh,48rem)] min-h-64 w-full min-w-0">
+					{:else if seatingNumbers.length === 0}
+						<div class="rounded-md border border-dashed border-border px-6 py-10 text-center text-xs text-muted-foreground">
+							{#if schedules.length === 0}
+								{getLocale() === "ar" ? "لا توجد اختبارات مواد مجدولة في هذه الدورة. أضف مادة وشعبة وحدد موعد الاختبار أولًا." : "No subject exams are scheduled in this session. Add a subject and section, then schedule its exam first."}
+							{:else if enrollments.length > 0}
+								{getLocale() === "ar" ? "توجد قيود نشطة، لكن بيانات الطلاب المرتبطة بها لم تُحمّل. راجع ربط الطلاب بالشعب في هذه الفترة." : "Active enrollments exist, but their student records were not loaded. Check the students' section assignments for this period."}
+							{:else if pendingEnrollmentCount > 0}
+								<div class="flex flex-col items-center gap-2">
+									<span>{getLocale() === "ar" ? "طلاب الشعبة مسجلون لكن قيودهم بانتظار الاعتماد. اعتمد القيود أولًا لإصدار الأرقام." : "Students are registered in this section, but their enrollments await approval. Approve them before issuing numbers."}</span>
+									<div class="flex items-center gap-2">
+										<Button href={localizeHref(`/${orgId}/students?enrollmentStatus=pending_approval`)} variant="outline" size="sm">
+											{getLocale() === "ar" ? "عرض الطلاب" : "View students"}
+										</Button>
+										<Button href={localizeHref(`/${orgId}/approvals`)} variant="default" size="sm">
+											{getLocale() === "ar" ? "مراجعة الاعتمادات" : "Review approvals"}
+										</Button>
+									</div>
+								</div>
+							{:else}
+								{getLocale() === "ar" ? "لا توجد قيود نشطة لطلاب الشعب المجدولة في سلسلة فترة هذه الدورة. راجع العام والفصل والشعب والقيود؛ القيد بلا شعبة لا يدخل في التوليد التلقائي." : "No active enrollments were found for the scheduled sections in this period hierarchy. Check the year, term, sections, and enrollments; sectionless enrollments are not included automatically."}
+							{/if}
+						</div>
+					{/if}
+					{#if seatingNumbers.length > 0}
+						<h3 class="text-xs font-semibold text-foreground">{getLocale() === "ar" ? "أرقام الجلوس الصادرة" : "Issued seating numbers"}</h3>
+						<div class="h-[min(68dvh,48rem)] min-h-64 w-full min-w-0">
 							<OrbisGrid
 								columns={seatingColumns}
 								source={seatingGridSource}
@@ -1269,14 +1398,25 @@ async function handleToggleHall(room: any) {
 					{/if}
 				</div>
 
+			<!-- ═══ Secret Grading Tab ═══ -->
+			{:else if activeTab === "secret_grading"}
+				<SecretGradeFileImport
+					{schedules}
+					{sectionSubjects}
+					subjects={schoolSubjects}
+					canWrite={canWriteGrades}
+					canApprove={canApproveGrades}
+					onCommitted={() => queryClient.invalidateQueries({ queryKey: queryKeys.exam.details(orgId, sessionId) })}
+				/>
+
 			<!-- ═══ Secret Numbers Tab ═══ -->
 			{:else if activeTab === "secrets"}
 				{#if secretNumbers.length === 0}
-					<div class="flex flex-col items-center justify-center py-12 gap-3 text-center">
+					<div class="flex flex-col items-center justify-center gap-3 rounded-md border border-dashed border-border py-12 text-center">
 						<p class="text-xs text-muted-foreground">{m.operations_ui_secret_numbers_empty()}</p>
 					</div>
 				{:else}
-					<div class="h-[min(65dvh,48rem)] min-h-64 w-full min-w-0">
+					<div class="h-[min(68dvh,48rem)] min-h-64 w-full min-w-0">
 						<OrbisGrid
 							columns={secretColumns}
 							source={secretGridSource}
@@ -1291,63 +1431,55 @@ async function handleToggleHall(room: any) {
 
 			<!-- ═══ Halls Tab ═══ -->
 			{:else if activeTab === "halls"}
-				<div class="flex flex-col gap-4">
-					<div class="flex items-center justify-between text-xs text-muted-foreground select-none px-1">
-						<span>{m.academics_exams_activated()}{halls.length}{m.academics_exams_committees_out_of()}{rooms.length}{m.academics_exams_available_classrooms_suffix()}</span>
-						<Button variant="outline" class="h-6 px-2 text-[9px] cursor-pointer" onclick={() => { activeConfigTab = "halls"; isConfigModalOpen = true; }}>
-							{m.operations_ui_distribute_students_automatically()}
-						</Button>
-					</div>
-
+				<div class="flex flex-col gap-3">
 					{#if rooms.length === 0}
-						<div class="flex flex-col items-center justify-center py-12 gap-3 text-center">
+						<div class="flex flex-col items-center justify-center gap-3 rounded-md border border-dashed border-border py-12 text-center">
 							<p class="text-xs text-muted-foreground">{m.academics_exams_no_classrooms()}</p>
 						</div>
 					{:else}
 						<div class="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
 							{#each rooms as room (room.id)}
-								{@const activeHall = halls.find((h) => h.room_id === room.id)}
+								{@const activeHall = hallByRoomId.get(String(room.id))}
 								{@const isAct = !!activeHall}
-								<Card class="flex flex-col gap-3 rounded-xl border-border/60 bg-card p-4 shadow-xs transition-colors {isAct ? 'border-primary/40 ring-1 ring-primary/10' : 'hover:border-primary/30'}">
-									<div class="flex items-center justify-between">
-										<div class="flex flex-col">
-											<span class="text-sm font-semibold text-foreground">{room.name_ar || room.name}</span>
-											{#if room.floor != null}
-												<span class="mt-1 text-xs text-muted-foreground">{m.academics_exams_floor_connector()}{room.floor}</span>
-											{/if}
-										</div>
-										<span class="text-[9px] font-mono px-1.5 py-0.5 rounded {isAct ? 'bg-emerald-500/10 text-emerald-600 border border-emerald-500/20' : 'bg-muted text-muted-foreground border border-border/40'}">
+								<Card class="flex flex-col gap-3 rounded-md border-border bg-card p-4 transition-colors {isAct ? 'border-primary/50' : 'hover:border-primary/30'}">
+									<div class="flex items-center justify-between gap-2">
+										<span class="truncate text-sm font-medium text-foreground">{room.name_ar || room.name}</span>
+										<span class="shrink-0 rounded border px-2 py-0.5 text-[11px] font-medium {isAct ? 'border-success/25 bg-success/10 text-success' : 'border-border bg-muted text-muted-foreground'}">
 											{isAct ? m.operations_ui_active_committee() : m.operations_ui_inactive()}
 										</span>
 									</div>
 
 									{#if isAct}
-										{@const utilPct = activeHall.capacity > 0 ? Math.round((activeHall.allocated_count / activeHall.capacity) * 100) : 0}
-										<div class="flex flex-col gap-1.5">
-											<div class="flex justify-between text-[9px] text-muted-foreground font-mono">
+										{@const utilPct = activeHall.capacity > 0 ? Math.min(100, Math.round((activeHall.allocated_count / activeHall.capacity) * 100)) : 0}
+										<div class="flex flex-col gap-2">
+											<div class="flex justify-between font-mono text-xs text-muted-foreground">
 												<span>{m.academics_exams_allocated_capacity()}{activeHall.capacity}</span>
 												<span>{m.academics_exams_allocated()}{activeHall.allocated_count}{m.academics_exams_student_suffix()}</span>
 											</div>
-											<div class="h-1 w-full rounded-full bg-muted/40 overflow-hidden">
+											<div class="h-1.5 w-full overflow-hidden rounded-full bg-muted">
 												<div
-													class="h-full rounded-full transition-all duration-300 {utilPct > 90 ? 'bg-red-500' : utilPct > 70 ? 'bg-amber-500' : 'bg-emerald-500'}"
+													class="h-full rounded-full transition-all duration-300 {utilPct > 90 ? 'bg-destructive' : utilPct > 70 ? 'bg-warning' : 'bg-success'}"
 													style="width: {utilPct}%"
 												></div>
 											</div>
 											<Button
 												variant="ghost"
-												class="h-8 self-end px-2 text-xs text-muted-foreground hover:text-destructive"
+												size="sm"
+												disabled={!canManageRooms}
+												class="self-end text-muted-foreground hover:text-destructive"
 												onclick={() => handleToggleHall(room)}
 											>
 												{m.operations_ui_deactivate_exam_committee()}
 											</Button>
 										</div>
 									{:else}
-										<div class="flex items-center justify-between mt-1">
+										<div class="flex items-center justify-between pt-1">
 											<span class="text-xs text-muted-foreground">{m.academics_exams_default_capacity()}{room.capacity || 30}</span>
 											<Button
 												variant="ghost"
-												class="h-8 px-2 text-xs font-medium text-primary hover:bg-primary/5"
+												size="sm"
+												disabled={!canManageRooms}
+												class="text-primary hover:bg-primary/5"
 												onclick={() => handleToggleHall(room)}
 											>
 												{m.operations_ui_activate_as_committee()}
@@ -1362,20 +1494,21 @@ async function handleToggleHall(room: any) {
 
 			<!-- ═══ Proctors Tab ═══ -->
 			{:else if activeTab === "proctors"}
-				<div class="flex flex-col gap-4">
+				<div class="flex flex-col gap-3">
 					{#if proctors.length === 0}
-						<div class="flex flex-col items-center justify-center py-12 gap-3 text-center">
+						<div class="flex flex-col items-center justify-center gap-3 rounded-md border border-dashed border-border py-12 text-center">
 							<p class="text-xs text-muted-foreground">{m.academics_exams_no_proctors_assigned()}</p>
 							<Button
 								variant="outline"
-								class="h-7 px-3 text-[10px] cursor-pointer"
-								onclick={() => isProctorAssignDialogOpen = true}
+								size="sm"
+								disabled={!canAssignProctors || !schedules.length}
+								onclick={() => (isProctorAssignSheetOpen = true)}
 							>
 								{m.common_exams_actions_assign_proctors()}
 							</Button>
 						</div>
 					{:else}
-						<div class="h-[min(65dvh,48rem)] min-h-64 w-full min-w-0">
+						<div class="h-[min(68dvh,48rem)] min-h-64 w-full min-w-0">
 							<OrbisGrid
 								columns={proctorColumns}
 								source={proctorGridSource}
@@ -1395,20 +1528,11 @@ async function handleToggleHall(room: any) {
 				</div>
 			{/if}
 		</div>
-
 	{/if}
 </div>
 
-<ExamSessionConfigDialog
-	bind:open={isConfigModalOpen}
-	bind:activeTab={activeConfigTab}
-	{orgId}
-	onAutoSchedule={handleAutoSchedule}
-	onAllocateHalls={handleAllocateHalls}
-/>
-
-<ExamProctorAssignDialog
-	bind:open={isProctorAssignDialogOpen}
+<ExamProctorAssignSheet
+	bind:open={isProctorAssignSheetOpen}
 	{orgId}
 	{schedules}
 	onSuccess={loadSession}
@@ -1416,6 +1540,16 @@ async function handleToggleHall(room: any) {
 
 <SubjectAddSheet
 	bind:open={isSubjectSheetOpen}
+	{orgId}
+	{sessionId}
+	periodId={session?.period_id || ""}
+	examStartDate={session?.start_date || ""}
+	examEndDate={session?.end_date || ""}
+	onSuccess={loadSession}
+/>
+
+<BulkSubjectAddSheet
+	bind:open={isBulkSubjectSheetOpen}
 	{orgId}
 	{sessionId}
 	periodId={session?.period_id || ""}
@@ -1459,7 +1593,7 @@ async function handleToggleHall(room: any) {
 	>
 		{m.common_print_templates()}
 	</Button>
-	{#if canEditSession}
+	{#if canDeleteIssuedNumbers}
 		<Button
 			type="button"
 			variant="destructive"

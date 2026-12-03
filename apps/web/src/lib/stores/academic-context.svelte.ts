@@ -172,7 +172,11 @@ class AcademicContextStore {
         // non-blocking fallback if entity profile endpoint is unavailable
       }
 
-      if (!this._selectedPeriodId && this.activePeriod) {
+      if (
+        this.activePeriod &&
+        (!this._selectedPeriodId ||
+          !this.periods.some((p) => p.id === this._selectedPeriodId))
+      ) {
         this._selectedPeriodId = this.activePeriod.id;
       }
       this.isInitialized = true;

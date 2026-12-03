@@ -252,17 +252,6 @@ pub struct GradeImportPreviewRequest {
 }
 
 #[derive(ToSchema)]
-pub struct GradeImportFileRequest {
-    pub period_id: Uuid,
-    pub section_subject_id: Uuid,
-    pub component_code: Option<String>,
-    pub component_id: Option<Uuid>,
-    pub is_final: bool,
-    #[schema(value_type = String, format = "binary")]
-    pub file: String,
-}
-
-#[derive(ToSchema)]
 pub struct SecretGradeImportFileRequest {
     pub component_code: Option<String>,
     pub component_id: Option<Uuid>,
@@ -909,8 +898,23 @@ pub async fn batch_record_grades(
     State(state): State<AppState>,
     Json(p): Json<BatchRecordGradesRequest>,
 ) -> Result<Json<ApiResponse<BatchRecordGradesResponseDto>>, ApiError> {
-    let items = p
-        .items
+    let items = grade_batch_items(p);
+
+    let grades = state
+        .assessment_service
+        .batch_record_grades(&ctx, ctx.tenant_id, items)
+        .await?;
+    let dtos: Vec<GradeDto> = grades.into_iter().map(grade_to_dto).collect();
+    let count = dtos.len();
+
+    Ok(ApiResponse::ok(BatchRecordGradesResponseDto {
+        grades: dtos,
+        count,
+    }))
+}
+
+fn grade_batch_items(p: BatchRecordGradesRequest) -> Vec<BatchGradeItem> {
+    p.items
         .into_iter()
         .map(|i| BatchGradeItem {
             period_id: i.period_id,
@@ -929,19 +933,27 @@ pub async fn batch_record_grades(
             change_reason: i.change_reason,
             notes: i.notes,
         })
-        .collect();
+        .collect()
+}
 
-    let grades = state
+#[derive(Serialize, ToSchema)]
+pub struct BulkGradeCountDto {
+    pub count: usize,
+}
+
+#[utoipa::path(post, path = "/api/v1/grades/bulk", request_body = BatchRecordGradesRequest,
+    responses((status = 200, body = BulkGradeCountDto)), security(("bearer" = [])), tag = "Assessment")]
+pub async fn bulk_record_grades(
+    ctx: AuthContext,
+    State(state): State<AppState>,
+    Json(request): Json<BatchRecordGradesRequest>,
+) -> Result<Json<ApiResponse<BulkGradeCountDto>>, ApiError> {
+    let count = state
         .assessment_service
-        .batch_record_grades(&ctx, ctx.tenant_id, items)
-        .await?;
-    let dtos: Vec<GradeDto> = grades.into_iter().map(grade_to_dto).collect();
-    let count = dtos.len();
-
-    Ok(ApiResponse::ok(BatchRecordGradesResponseDto {
-        grades: dtos,
-        count,
-    }))
+        .batch_record_grades(&ctx, ctx.tenant_id, grade_batch_items(request))
+        .await?
+        .len();
+    Ok(ApiResponse::ok(BulkGradeCountDto { count }))
 }
 
 #[utoipa::path(
@@ -1153,118 +1165,6 @@ pub async fn preview_grade_import(
             rows,
             None,
             None,
-        )
-        .await?;
-    Ok(ApiResponse::ok(grade_import_to_dto(job, rows)))
-}
-
-#[utoipa::path(
-    post,
-    path = "/api/v1/grades/imports/preview-file",
-    request_body(content = GradeImportFileRequest, content_type = "multipart/form-data"),
-    responses((status = 200, body = GradeImportDto)),
-    security(("bearer" = [])),
-    tag = "Assessment"
-)]
-pub async fn preview_grade_import_file(
-    ctx: AuthContext,
-    State(state): State<AppState>,
-    mut multipart: Multipart,
-) -> Result<Json<ApiResponse<GradeImportDto>>, ApiError> {
-    let mut fields = HashMap::<String, String>::new();
-    let mut file: Option<(String, Vec<u8>)> = None;
-    while let Some(field) = multipart
-        .next_field()
-        .await
-        .map_err(|error| ApiError::bad_request(format!("تعذر قراءة الطلب متعدد الأجزاء: {error}")))?
-    {
-        let name = field.name().unwrap_or_default().to_owned();
-        if name == "file" {
-            if file.is_some() {
-                return Err(ApiError::bad_request("يجب إرسال ملف واحد فقط"));
-            }
-            let file_name = field
-                .file_name()
-                .and_then(|name| {
-                    name.replace('\\', "/")
-                        .rsplit('/')
-                        .next()
-                        .map(str::to_owned)
-                })
-                .filter(|name| !name.is_empty())
-                .ok_or_else(|| ApiError::bad_request("اسم ملف الاستيراد غير صالح"))?;
-            let bytes = field
-                .bytes()
-                .await
-                .map_err(|error| ApiError::bad_request(format!("تعذر قراءة الملف: {error}")))?;
-            if bytes.len() > crate::api::grade_import_parser::MAX_GRADE_IMPORT_FILE_BYTES {
-                return Err(ApiError::bad_request(
-                    "حجم الملف يتجاوز الحد الأقصى (8 ميغابايت)",
-                ));
-            }
-            file = Some((file_name, bytes.to_vec()));
-        } else if matches!(
-            name.as_str(),
-            "period_id" | "section_subject_id" | "component_code" | "component_id" | "is_final"
-        ) {
-            if fields.contains_key(&name) {
-                return Err(ApiError::bad_request(format!("حقل مكرر في الطلب: {name}")));
-            }
-            let value = field.text().await.map_err(|error| {
-                ApiError::bad_request(format!("قيمة الحقل {name} غير صالحة: {error}"))
-            })?;
-            fields.insert(name, value);
-        }
-    }
-
-    let required_uuid = |key: &str| -> Result<Uuid, ApiError> {
-        fields
-            .get(key)
-            .and_then(|value| Uuid::parse_str(value.trim()).ok())
-            .ok_or_else(|| {
-                ApiError::bad_request(format!("الحقل {key} مطلوب ويجب أن يكون UUID صالحًا"))
-            })
-    };
-    let period_id = required_uuid("period_id")?;
-    let section_subject_id = required_uuid("section_subject_id")?;
-    let component_code = fields
-        .get("component_code")
-        .map(|value| value.trim().to_owned())
-        .filter(|value| !value.is_empty());
-    let component_id = fields
-        .get("component_id")
-        .filter(|value| !value.trim().is_empty())
-        .map(|value| {
-            Uuid::parse_str(value.trim())
-                .map_err(|_| ApiError::bad_request("component_id غير صالح"))
-        })
-        .transpose()?;
-    let is_final = fields
-        .get("is_final")
-        .map(|value| match value.trim().to_ascii_lowercase().as_str() {
-            "true" | "1" | "yes" => Ok(true),
-            "false" | "0" | "no" | "" => Ok(false),
-            _ => Err(ApiError::bad_request("is_final يجب أن يكون true أو false")),
-        })
-        .transpose()?
-        .unwrap_or(false);
-    let (file_name, bytes) = file.ok_or_else(|| ApiError::bad_request("حقل الملف مطلوب"))?;
-    let rows = crate::api::grade_import_parser::parse_grade_import_file(&file_name, &bytes)
-        .map_err(ApiError::bad_request)?;
-    let digest = format!("{:x}", Sha256::digest(&bytes));
-    let (job, rows) = state
-        .assessment_service
-        .stage_grade_import(
-            &ctx.0,
-            ctx.tenant_id,
-            period_id,
-            section_subject_id,
-            component_code,
-            component_id,
-            is_final,
-            rows,
-            Some(file_name),
-            Some(digest),
         )
         .await?;
     Ok(ApiResponse::ok(grade_import_to_dto(job, rows)))
@@ -1946,14 +1846,15 @@ pub fn routes() -> Router<AppState> {
             post(revise_result_snapshots),
         )
         .route("/api/v1/grades", post(record_grade).get(list_grades))
-        .route("/api/v1/grades/batch", post(batch_record_grades))
-        .route("/api/v1/grades/imports/preview", post(preview_grade_import))
         .route(
-            "/api/v1/grades/imports/preview-file",
-            post(preview_grade_import_file).layer(DefaultBodyLimit::max(
-                crate::api::grade_import_parser::MAX_GRADE_IMPORT_FILE_BYTES + 512 * 1024,
-            )),
+            "/api/v1/grades/batch",
+            post(batch_record_grades).layer(DefaultBodyLimit::max(32 * 1024 * 1024)),
         )
+        .route(
+            "/api/v1/grades/bulk",
+            post(bulk_record_grades).layer(DefaultBodyLimit::max(32 * 1024 * 1024)),
+        )
+        .route("/api/v1/grades/imports/preview", post(preview_grade_import))
         .route("/api/v1/grades/imports/:id", get(get_grade_import))
         .route(
             "/api/v1/grades/imports/:id/commit",

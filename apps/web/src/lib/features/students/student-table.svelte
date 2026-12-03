@@ -60,7 +60,7 @@ let {
   orgId: string;
 } = $props();
 
-// Map student ID to active enrollment and class
+// Map student ID to active/pending enrollment class and status
 const studentClassMap = $derived.by(() => {
   const map: Record<string, string> = {};
   const classLookup = new Map(
@@ -73,6 +73,19 @@ const studentClassMap = $derived.by(() => {
     ) {
       const clsName = classLookup.get(e.section_id) || e.section_id;
       map[e.student_id] = clsName;
+    }
+  }
+  return map;
+});
+
+const studentEnrollmentStatusMap = $derived.by(() => {
+  const map = new Map<string, string>();
+  for (const e of enrollments) {
+    if (e.status === "active" || e.status === "pending_approval") {
+      // Prefer active if multiple exist
+      if (map.get(e.student_id) !== "active") {
+        map.set(e.student_id, e.status);
+      }
     }
   }
   return map;
@@ -118,6 +131,17 @@ const baseColumns: OrbisColumnDef[] = [
     name: m.common_table_class(),
     width: 150,
     size: 150,
+    readonly: true,
+  },
+  {
+    id: "enrollment_status",
+    prop: "enrollment_status",
+    header: getLocale() === "ar" ? "حالة القيد" : "Enrollment",
+    name: getLocale() === "ar" ? "حالة القيد" : "Enrollment",
+    width: 145,
+    size: 145,
+    type: "badge",
+    align: "center",
     readonly: true,
   },
   {
@@ -225,6 +249,25 @@ const studentFilterFields = $derived<FieldDefinition[]>([
   },
   { id: "class_name", label: m.common_table_class(), type: "string" },
   {
+    id: "enrollment_status",
+    label: getLocale() === "ar" ? "حالة القيد" : "Enrollment",
+    type: "select",
+    options: [
+      {
+        label: getLocale() === "ar" ? "قيد نشط" : "Active",
+        value: getLocale() === "ar" ? "قيد نشط" : "Active",
+      },
+      {
+        label: getLocale() === "ar" ? "بانتظار الاعتماد" : "Pending approval",
+        value: getLocale() === "ar" ? "بانتظار الاعتماد" : "Pending approval",
+      },
+      {
+        label: m.common_status_not_enrolled(),
+        value: m.common_status_not_enrolled(),
+      },
+    ],
+  },
+  {
     id: "gender_display",
     label: m.common_form_sex(),
     type: "select",
@@ -240,11 +283,18 @@ const studentFilterFields = $derived<FieldDefinition[]>([
     options: [
       { label: m.common_phase_active(), value: "active" },
       { label: m.operations_ui_inactive(), value: "inactive" },
+      { label: getLocale() === "ar" ? "إجازة" : "On leave", value: "on_leave" },
+      { label: getLocale() === "ar" ? "موقوف" : "Suspended", value: "suspended" },
+      { label: m.common_status_withdrawn(), value: "withdrawn" },
+      {
+        label: getLocale() === "ar" ? "منقول" : "Transferred out",
+        value: "transferred_out",
+      },
       {
         label: m.ui_copy_graduated_dc58b020(),
         value: "graduated",
       },
-      { label: m.common_status_withdrawn(), value: "withdrawn" },
+      { label: getLocale() === "ar" ? "مفصول" : "Expelled", value: "expelled" },
     ],
   },
   {
@@ -351,6 +401,17 @@ let gridSource = $derived(
     const studentName =
       l(p.full_name_ar, p.full_name) || p.first_name || m.common_word_student();
     const className = studentClassMap[s.id] || m.common_status_not_enrolled();
+    const rawEnrollmentStatus = studentEnrollmentStatusMap.get(s.id);
+    const enrollmentStatus =
+      rawEnrollmentStatus === "pending_approval"
+        ? getLocale() === "ar"
+          ? "بانتظار الاعتماد"
+          : "Pending approval"
+        : rawEnrollmentStatus === "active"
+          ? getLocale() === "ar"
+            ? "قيد نشط"
+            : "Active"
+          : m.common_status_not_enrolled();
 
     const rawGender = String(p.gender || "").toLowerCase();
     const genderDisplay =
@@ -367,6 +428,7 @@ let gridSource = $derived(
       student_number: s.student_number || "—",
       national_id: p.national_id || p.passport_number || "—",
       class_name: className,
+      enrollment_status: enrollmentStatus,
       status: s.status || "active",
       standing: formatStanding(s.standing),
       gender_display: genderDisplay,

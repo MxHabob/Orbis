@@ -444,6 +444,7 @@ impl AppState {
             scheduling_repo.clone(),
             calendar_repo.clone(),
             academic_repo.clone(),
+            student_repo.clone(),
             exam_repo.clone(),
             exam_repo.clone(),
             exam_repo.clone(),

@@ -722,7 +722,7 @@ export class StudentFormState {
 
     this.isSaving = true;
     let targetStudentId = "";
-    let targetEnrollmentId = this.studentId || "";
+    let targetEnrollmentId = "";
     let registrationArtifactWarnings: string[] = [];
     let studentArchiveFolderId: string | undefined;
 
@@ -835,7 +835,9 @@ export class StudentFormState {
         if (!saveAsDraft) {
           try {
             const detail = await api.getStudent(targetStudentId);
-            targetEnrollmentId = detail.enrollment?.id || "";
+            if (detail.enrollment?.status === "active") {
+              targetEnrollmentId = detail.enrollment.id;
+            }
           } catch (error) {
             console.error(
               "Failed to load the newly registered student:",
@@ -905,7 +907,6 @@ export class StudentFormState {
         );
       } else {
         targetStudentId = this.originalStudent?.student?.id || this.studentId!;
-        targetEnrollmentId = this.originalStudent?.enrollment?.id || "";
         try {
           const studentFolder = await getOrCreateStudentArchiveFolder(
             targetStudentId,
@@ -1085,7 +1086,9 @@ export class StudentFormState {
             targetStudentId.slice(0, 8),
           study_mode: this.studyMode,
         });
-        targetEnrollmentId = enrollment.id;
+        if (enrollment.status === "active") {
+          targetEnrollmentId = enrollment.id;
+        }
         await api.updateStudentStatus({
           student_id: targetStudentId,
           status: "active",
@@ -1093,13 +1096,14 @@ export class StudentFormState {
         toast.success(m.student_registration_draft_completed());
       }
 
-      // Assign optional fees after a draft has been enrolled.
+      // Assign registration fees only when creating a student or completing a draft.
       const activePeriod = effectiveContext.currentPeriodId;
       const today = new Date().toISOString().slice(0, 10);
       if (
         activePeriod &&
         targetStudentId &&
         targetEnrollmentId &&
+        (!this.isEditMode || isCompletingDraft) &&
         !saveAsDraft
       ) {
         for (const key in this.financial.selectedOptionalFees) {
@@ -1113,7 +1117,11 @@ export class StudentFormState {
                 due_date: today,
               });
             } catch (feeErr) {
-              console.error("Failed to assign optional fee:", key, feeErr);
+              const template = this.optionalFeesList.find((fee) => fee.id === key);
+              const name = template?.name_ar || template?.name || key;
+              registrationArtifactWarnings.push(
+                `${m.finance_ui_fee_assignment_failed()} ${name}. ${extractErrorMessage(feeErr)}`,
+              );
             }
           }
         }

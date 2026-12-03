@@ -1020,6 +1020,11 @@ pub trait ExamScheduleRepository: Send + Sync {
     async fn find_by_id(&self, id: Uuid) -> Result<Option<ExamSchedule>, DomainError>;
     async fn find_by_session(&self, session_id: Uuid) -> Result<Vec<ExamSchedule>, DomainError>;
     async fn save(&self, ctx: &RequestContext, schedule: &ExamSchedule) -> Result<(), DomainError>;
+    async fn save_bulk(
+        &self,
+        ctx: &RequestContext,
+        schedules: &[ExamSchedule],
+    ) -> Result<(), DomainError>;
     async fn delete(
         &self,
         ctx: &RequestContext,

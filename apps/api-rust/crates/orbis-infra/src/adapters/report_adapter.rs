@@ -4084,10 +4084,10 @@ impl ReportDataProvider for ExamOperationsReportDataProvider {
         } else {
             (
                 "rep.exam.unattended-log",
-                "Recorded Exam Absences",
-                "سجل الغياب المسجل للاختبارات",
+                "Recorded Grade Absences for Scheduled Subjects",
+                "سجل الغياب المرصود في درجات المواد المجدولة",
                 r#"WITH ranked_absences AS (
-                       SELECT CAST(sch.exam_date AS TEXT) AS action_date,
+                       SELECT SUBSTR(CAST(g.updated_at AS TEXT), 1, 10) AS action_date,
                               COALESCE(sec.name_ar, sec.name, '') AS section_name,
                               COALESCE(sub.name_ar, sub.name, '') AS subject_name,
                               COALESCE(s.student_number, '') AS person_number,
@@ -4095,7 +4095,7 @@ impl ReportDataProvider for ExamOperationsReportDataProvider {
                               COALESCE(g.notes, '') AS notes,
                               ROW_NUMBER() OVER (
                                   PARTITION BY g.student_id, g.section_subject_id
-                                  ORDER BY sch.exam_date, g.updated_at DESC
+                                  ORDER BY g.updated_at DESC
                               ) AS rn
                        FROM grades g
                        INNER JOIN students s ON s.id = g.student_id AND s.org_id = g.org_id
@@ -4105,7 +4105,8 @@ impl ReportDataProvider for ExamOperationsReportDataProvider {
                        LEFT JOIN section_subjects ss ON ss.id = sch.section_subject_id
                        LEFT JOIN sections sec ON sec.id = ss.section_id
                        LEFT JOIN subjects sub ON sub.id = ss.subject_id
-                       WHERE g.org_id = $1 AND xs.org_id = $1 AND xs.id = $2 AND g.is_absent = TRUE
+                       WHERE g.org_id = $1 AND xs.org_id = $1 AND xs.id = $2
+                         AND g.period_id = xs.period_id AND g.is_absent = TRUE
                    )
                    SELECT action_date, section_name, subject_name, person_number, person_name, notes
                    FROM ranked_absences

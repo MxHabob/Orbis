@@ -288,17 +288,71 @@ async fn deliver_storage_delete(
 
 #[cfg(test)]
 mod tests {
-    use super::{decode_events, deliver_storage_delete};
+    use super::{claim_next_job, decode_events, deliver_storage_delete};
     use crate::adapters::storage::filesystem::FilesystemStorageAdapter;
+    use crate::models::jobs;
+    use crate::repositories::job_persistence::{NewJob, insert_job};
     use async_trait::async_trait;
     use orbis_app::ports::storage::{StorageAdapter, StorageAdapterResolver};
     use orbis_domain::errors::StorageError;
     use orbis_domain::events::DomainEvent;
     use rust_decimal::Decimal;
+    use sea_orm::{ConnectionTrait, Database, DbBackend, Schema, Statement};
+    use sea_orm_migration::SchemaManager;
     use std::sync::Arc;
     use uuid::Uuid;
 
     struct FixedStorage(Arc<FilesystemStorageAdapter>);
+
+    #[tokio::test]
+    async fn sqlite_claims_a_pending_job_once() {
+        let db = Database::connect("sqlite::memory:").await.unwrap();
+        db.execute_unprepared("CREATE TABLE organizations (id BLOB PRIMARY KEY)")
+            .await
+            .unwrap();
+        let table = Schema::new(DbBackend::Sqlite).create_table_from_entity(jobs::Entity);
+        SchemaManager::new(&db).create_table(table).await.unwrap();
+        let job_id = Uuid::new_v4();
+        let org_id = Uuid::new_v4();
+        db.execute(Statement::from_sql_and_values(
+            DbBackend::Sqlite,
+            "INSERT INTO organizations (id) VALUES ($1)",
+            [org_id.into()],
+        ))
+        .await
+        .unwrap();
+        let now = chrono::Utc::now();
+        insert_job(
+            &db,
+            NewJob {
+                id: job_id,
+                org_id,
+                job_type: jobs::EVENT_DISPATCH_JOB_TYPE.into(),
+                status: "pending".into(),
+                payload: serde_json::json!({}),
+                result: serde_json::json!({}),
+                progress: 0,
+                attempts: 0,
+                max_attempts: 3,
+                requested_by: None,
+                idempotency_key: None,
+                scheduled_at: None,
+                started_at: None,
+                heartbeat_at: None,
+                completed_at: None,
+                error_message: None,
+                created_at: now,
+                updated_at: now,
+            },
+        )
+        .await
+        .unwrap();
+        let claimed = claim_next_job(&db).await.unwrap().unwrap();
+        assert_eq!(claimed.0, job_id);
+        assert_eq!(claimed.1, org_id);
+        assert_eq!(claimed.4, 1);
+        assert!(claim_next_job(&db).await.unwrap().is_none());
+    }
 
     #[async_trait]
     impl StorageAdapterResolver for FixedStorage {

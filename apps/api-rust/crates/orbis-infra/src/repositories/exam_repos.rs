@@ -321,51 +321,71 @@ impl ExamScheduleRepository for ExamRepoImpl {
         ctx: &RequestContext,
         schedule: &DomainExamSchedule,
     ) -> Result<(), DomainError> {
+        self.save_bulk(ctx, std::slice::from_ref(schedule)).await
+    }
+
+    async fn save_bulk(
+        &self,
+        ctx: &RequestContext,
+        schedules: &[DomainExamSchedule],
+    ) -> Result<(), DomainError> {
+        if schedules.is_empty() {
+            return Ok(());
+        }
+        let session_id = schedules[0].exam_session_id;
+        if schedules
+            .iter()
+            .any(|schedule| schedule.exam_session_id != session_id)
+        {
+            return Err(DomainError::Validation(
+                "Bulk exam schedules must share one session".into(),
+            ));
+        }
         let txn = self
             .db
             .begin()
             .await
             .map_err(|error| DomainError::Internal(error.to_string()))?;
-        let session = require_session_in_tenant(&txn, ctx, schedule.exam_session_id).await?;
-        let active = exam_schedule::ActiveModel {
-            id: Set(schedule.id),
-            exam_session_id: Set(schedule.exam_session_id),
-            section_subject_id: Set(schedule.section_subject_id),
-            exam_date: Set(schedule.exam_date),
-            start_time: Set(schedule.start_time),
-            end_time: Set(schedule.end_time),
-            created_at: Set(schedule.created_at),
-            updated_at: Set(schedule.updated_at),
-        };
-
-        if ExamScheduleEntity::find_by_id(schedule.id)
-            .one(&txn)
-            .await
-            .map_err(|e| DomainError::Internal(e.to_string()))?
-            .is_some()
-        {
-            return Err(DomainError::ConcurrencyConflict(
-                "Exam schedule already exists".into(),
-            ));
-        }
-        active
+        let session = require_session_in_tenant(&txn, ctx, session_id).await?;
+        for schedule in schedules {
+            if ExamScheduleEntity::find_by_id(schedule.id)
+                .one(&txn)
+                .await
+                .map_err(|e| DomainError::Internal(e.to_string()))?
+                .is_some()
+            {
+                return Err(DomainError::ConcurrencyConflict(
+                    "Exam schedule already exists".into(),
+                ));
+            }
+            exam_schedule::ActiveModel {
+                id: Set(schedule.id),
+                exam_session_id: Set(schedule.exam_session_id),
+                section_subject_id: Set(schedule.section_subject_id),
+                exam_date: Set(schedule.exam_date),
+                start_time: Set(schedule.start_time),
+                end_time: Set(schedule.end_time),
+                created_at: Set(schedule.created_at),
+                updated_at: Set(schedule.updated_at),
+            }
             .insert(&txn)
             .await
             .map_err(|e| DomainError::Internal(e.to_string()))?;
-        super::domain_event_persistence::insert_event(
-            &txn,
-            ctx,
-            &DomainEvent::ExamScheduled {
-                schedule_id: schedule.id,
-                session_id: session.id,
-                timestamp: schedule.created_at,
-            },
-            session.org_id,
-            "exam_schedule",
-            Some(schedule.id),
-            None,
-        )
-        .await?;
+            super::domain_event_persistence::insert_event(
+                &txn,
+                ctx,
+                &DomainEvent::ExamScheduled {
+                    schedule_id: schedule.id,
+                    session_id: session.id,
+                    timestamp: schedule.created_at,
+                },
+                session.org_id,
+                "exam_schedule",
+                Some(schedule.id),
+                None,
+            )
+            .await?;
+        }
         txn.commit()
             .await
             .map_err(|error| DomainError::Internal(error.to_string()))
@@ -947,7 +967,8 @@ impl ExamProctorRepository for ExamRepoImpl {
             .begin()
             .await
             .map_err(|error| DomainError::Internal(error.to_string()))?;
-        let (_, session) = require_schedule_in_tenant(&txn, ctx, proctor.exam_schedule_id).await?;
+        let (target_schedule, session) =
+            require_schedule_in_tenant(&txn, ctx, proctor.exam_schedule_id).await?;
         let room = RoomEntity::find_by_id(proctor.room_id)
             .filter(room::Column::OrgId.eq(ctx.tenant_id))
             .one(&txn)
@@ -964,12 +985,51 @@ impl ExamProctorRepository for ExamRepoImpl {
             .column(employee::Column::Id)
             .filter(employee::Column::OrgId.eq(ctx.tenant_id))
             .filter(employee::Column::IsDeleted.eq(false))
+            .filter(employee::Column::Status.eq("active"))
             .count(&txn)
             .await
             .map_err(|error| DomainError::Internal(error.to_string()))?
             == 1;
         if !teacher_exists {
-            return Err(DomainError::NotFound("Proctor employee not found".into()));
+            return Err(DomainError::NotFound(
+                "Active proctor employee not found".into(),
+            ));
+        }
+        let already_assigned = ExamProctorEntity::find()
+            .filter(exam_proctor::Column::ExamScheduleId.eq(proctor.exam_schedule_id))
+            .filter(exam_proctor::Column::TeacherId.eq(proctor.teacher_id))
+            .count(&txn)
+            .await
+            .map_err(|error| DomainError::Internal(error.to_string()))?
+            > 0;
+        if already_assigned {
+            return Err(DomainError::Validation(
+                "Employee is already assigned to this exam".into(),
+            ));
+        }
+        let other_duties = ExamProctorEntity::find()
+            .filter(exam_proctor::Column::TeacherId.eq(proctor.teacher_id))
+            .all(&txn)
+            .await
+            .map_err(|error| DomainError::Internal(error.to_string()))?;
+        if !other_duties.is_empty() {
+            let other_schedules = ExamScheduleEntity::find()
+                .filter(
+                    exam_schedule::Column::Id
+                        .is_in(other_duties.iter().map(|duty| duty.exam_schedule_id)),
+                )
+                .all(&txn)
+                .await
+                .map_err(|error| DomainError::Internal(error.to_string()))?;
+            if other_schedules.iter().any(|other_schedule| {
+                other_schedule.exam_date == target_schedule.exam_date
+                    && target_schedule.start_time < other_schedule.end_time
+                    && other_schedule.start_time < target_schedule.end_time
+            }) {
+                return Err(DomainError::Conflict(
+                    "Employee has an overlapping exam proctor duty".into(),
+                ));
+            }
         }
         let active = exam_proctor::ActiveModel {
             id: Set(proctor.id),
@@ -1124,7 +1184,7 @@ mod tests {
         .unwrap();
         db.execute(sea_orm::Statement::from_string(
             backend,
-            "CREATE TABLE employees (id TEXT PRIMARY KEY, org_id TEXT NOT NULL, is_deleted BOOLEAN NOT NULL)".to_string(),
+            "CREATE TABLE employees (id TEXT PRIMARY KEY, org_id TEXT NOT NULL, is_deleted BOOLEAN NOT NULL, status TEXT NOT NULL)".to_string(),
         ))
         .await
         .unwrap();
@@ -1176,6 +1236,19 @@ mod tests {
         ExamScheduleRepository::save(&repo, &ctx, &schedule)
             .await
             .unwrap();
+        let mut tentative = schedule.clone();
+        tentative.id = Uuid::new_v4();
+        assert!(ExamScheduleRepository::save_bulk(
+            &repo,
+            &ctx,
+            &[tentative.clone(), schedule.clone()],
+        )
+        .await
+        .is_err());
+        assert!(ExamScheduleRepository::find_by_id(&repo, tentative.id)
+            .await
+            .unwrap()
+            .is_none());
         let mut empty_session = session.clone();
         empty_session.id = Uuid::new_v4();
         ExamSessionRepository::save(&repo, &ctx, &empty_session)
@@ -1254,8 +1327,13 @@ mod tests {
         repo.db
             .execute(sea_orm::Statement::from_sql_and_values(
                 backend,
-                "INSERT INTO employees (id, org_id, is_deleted) VALUES (?, ?, ?)",
-                [teacher_id.into(), org_id.into(), false.into()],
+                "INSERT INTO employees (id, org_id, is_deleted, status) VALUES (?, ?, ?, ?)",
+                [
+                    teacher_id.into(),
+                    org_id.into(),
+                    false.into(),
+                    "active".into(),
+                ],
             ))
             .await
             .unwrap();
@@ -1295,6 +1373,31 @@ mod tests {
                 .unwrap(),
             6
         );
+
+        let mut concurrent_schedule = schedule.clone();
+        concurrent_schedule.id = Uuid::new_v4();
+        concurrent_schedule.section_subject_id = Uuid::new_v4();
+        concurrent_schedule.start_time = chrono::NaiveTime::from_hms_opt(9, 30, 0).unwrap();
+        concurrent_schedule.end_time = chrono::NaiveTime::from_hms_opt(10, 30, 0).unwrap();
+        repo.db
+            .execute(sea_orm::Statement::from_sql_and_values(
+                backend,
+                "INSERT INTO section_subjects (id) VALUES (?)",
+                [concurrent_schedule.section_subject_id.into()],
+            ))
+            .await
+            .unwrap();
+        ExamScheduleRepository::save(&repo, &ctx, &concurrent_schedule)
+            .await
+            .unwrap();
+        let mut overlapping_duty = proctor.clone();
+        overlapping_duty.id = Uuid::new_v4();
+        overlapping_duty.exam_schedule_id = concurrent_schedule.id;
+        overlapping_duty.is_chief = false;
+        assert!(matches!(
+            ExamProctorRepository::save(&repo, &ctx, &overlapping_duty).await,
+            Err(DomainError::Conflict(_))
+        ));
 
         repo.db
             .execute(sea_orm::Statement::from_string(

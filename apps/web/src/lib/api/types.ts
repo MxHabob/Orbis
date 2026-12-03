@@ -130,6 +130,10 @@ import type {
   RecordGradeItemRequest,
   BatchRecordGradesRequest,
   BatchRecordGradesResponseDto,
+  BulkGradeCountDto,
+  SecretGradeImportFileRequest,
+  GradeImportDto,
+  GradeImportCommitDto,
   MarkAttendanceRequest,
   MarkAttendanceItemRequest,
   BatchMarkAttendanceRequest,
@@ -150,6 +154,7 @@ import type {
   CreateExamSessionRequest,
   UpdateExamSessionRequest,
   ScheduleExamRequest,
+  ScheduleExamsBulkRequest,
   AssignSeatingRequest,
   AssignSecretRequest,
   AssignProctorRequest,
@@ -2361,6 +2366,14 @@ export interface OrbisApiClient {
   batchRecordGrades(
     req: BatchRecordGradesRequest,
   ): Promise<BatchRecordGradesResponseDto>;
+  bulkRecordGrades(req: BatchRecordGradesRequest): Promise<BulkGradeCountDto>;
+  previewSecretGradeImportFile(
+    scheduleId: string,
+    req: SecretGradeImportFileRequest,
+  ): Promise<GradeImportDto>;
+  getGradeImport(id: string): Promise<GradeImportDto>;
+  commitGradeImport(id: string): Promise<GradeImportCommitDto>;
+  approveSecretGradeImport(id: string): Promise<GradeImportDto>;
   deleteGrade(id: string): Promise<void>;
   listGrades(filter?: {
     studentId?: string;
@@ -2456,6 +2469,7 @@ export interface OrbisApiClient {
   ): Promise<ExamSessionDto>;
   deleteExamSession(id: string): Promise<void>;
   scheduleExam(req: ScheduleExamRequest): Promise<ExamScheduleDto>;
+  scheduleExamsBulk(req: ScheduleExamsBulkRequest): Promise<ExamScheduleDto[]>;
   listExamSchedules(sessionId: string): Promise<ExamScheduleDto[]>;
   deleteExamSchedule(id: string): Promise<void>;
   assignSeating(req: AssignSeatingRequest): Promise<SeatingDto>;

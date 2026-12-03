@@ -19,7 +19,7 @@ use orbis_domain::events::DomainEvent;
 use orbis_domain::queries::filters::{EnrollmentFilter, PaginatedList, StudentFilter};
 use sea_orm::{
     ActiveModelTrait, ColumnTrait, Condition, DatabaseConnection, EntityTrait, Order,
-    PaginatorTrait, QueryFilter, QueryOrder, Set, TransactionTrait,
+    PaginatorTrait, QueryFilter, QueryOrder, QuerySelect, QueryTrait, Set, TransactionTrait,
     sea_query::{Expr, Func, SimpleExpr},
 };
 use uuid::Uuid;
@@ -173,14 +173,14 @@ impl StudentRepository for StudentRepoImpl {
                 enrollment_query =
                     enrollment_query.filter(enrollment::Column::SectionId.eq(section_id));
             }
-            let enrolled_student_ids = enrollment_query
-                .all(&self.db)
-                .await
-                .map_err(|e| DomainError::Internal(e.to_string()))?
-                .into_iter()
-                .map(|enrollment| enrollment.student_id)
-                .collect::<Vec<_>>();
-            query = query.filter(student::Column::Id.is_in(enrolled_student_ids));
+            query = query.filter(
+                student::Column::Id.in_subquery(
+                    enrollment_query
+                        .select_only()
+                        .column(enrollment::Column::StudentId)
+                        .into_query(),
+                ),
+            );
         }
 
         if let Some(status) = filter.status {
@@ -789,7 +789,9 @@ impl EnrollmentRepository for StudentRepoImpl {
             query = query.filter(enrollment::Column::StudyMode.eq(study_mode.to_string()));
         }
 
-        query = query.order_by_desc(enrollment::Column::EnrolledAt);
+        query = query
+            .order_by_desc(enrollment::Column::EnrolledAt)
+            .order_by_desc(enrollment::Column::Id);
 
         let pagination = filter.pagination.unwrap_or_default();
         let page = pagination.page();

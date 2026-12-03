@@ -1,5 +1,6 @@
 <script lang="ts">
 import * as m from "$lib/paraglide/messages";
+import { createQuery } from "@tanstack/svelte-query";
 import { Button } from "@orbis/ui/button";
 import { Skeleton } from "@orbis/ui/skeleton";
 import { Card } from "@orbis/ui/card";
@@ -12,22 +13,24 @@ import {
   SelectItem,
 } from "@orbis/ui/select";
 import { toast } from "@orbis/ui";
-import { academicContext } from "$lib/stores";
+import { academicContext, effectiveContext } from "$lib/stores";
 import {
   createPeriodsQuery,
   createRoomsQuery,
   createSectionsQuery,
 } from "$lib/features/academics";
-import { createExamSessionsQuery } from "$lib/features/exams/queries";
+import { createExamSessionsQuery, createExamSubjectsQuery } from "$lib/features/exams/queries";
 import { createReportDefinitionsQuery } from "$lib/features/reporting/queries";
 import {
+  api,
   extractErrorMessage,
   type ExamSessionDto,
   type ReportDefinitionDto,
 } from "$lib/api";
-import { localizeHref } from "$lib/paraglide/runtime";
+import { getLocale, localizeHref } from "$lib/paraglide/runtime";
 import { openPrintDialog } from "$lib/stores/print.svelte";
 import PdfReportViewer from "$lib/shared/components/pdf-report-viewer.svelte";
+import PeriodSelect from "$lib/features/academics/components/period-select.svelte";
 
 let { orgId }: { orgId: string } = $props();
 
@@ -38,10 +41,12 @@ let selectedCode = $state<string>("");
 
 // ── Parameters State ──────────────────────────────────────────────────
 let selectedSessionId = $state<string>("");
+let selectedPeriodId = $state<string>("");
+let selectedScheduleId = $state<string>("");
 let selectedRoomId = $state<string>("");
 let selectedSectionId = $state<string>("");
 let selectedDate = $state<string>("");
-let selectedFormat = $state<"PDF" | "HTML" | "XLSX" | "CSV">("PDF");
+let extraParameterValues = $state<Record<string, string>>({});
 
 // ── Report Viewer Dialog ──────────────────────────────────────────────
 let isViewerOpen = $state(false);
@@ -61,8 +66,8 @@ const activePeriod = $derived(
       p.status === "grade_submission",
   ) || periods[0],
 );
-const activePeriodId = $derived(activePeriod ? String(activePeriod.id) : "");
-const activePeriodName = $derived(activePeriod ? activePeriod.name : null);
+const activePeriodId = $derived(selectedPeriodId || (activePeriod ? String(activePeriod.id) : ""));
+const activePeriodName = $derived(periods.find((period) => period.id === activePeriodId)?.name ?? null);
 
 // Grade Entry Lock Status
 // Dynamic Real Exam Reports from Catalog / Database
@@ -71,12 +76,30 @@ const examReportsQuery = createReportDefinitionsQuery(
   () => ({ domain: "exam" }),
 );
 const allExamReports = $derived<ReportDefinitionDto[]>(
-  examReportsQuery.data ?? [],
+  (examReportsQuery.data ?? []).filter(
+    (report) => report.is_active && (report.required_permissions ?? []).every((permission) => effectiveContext.hasPermission(permission)),
+  ),
 );
 
 // Exam Sessions Query
 const examSessionsQuery = createExamSessionsQuery(() => activePeriodId);
 const examSessions = $derived<ExamSessionDto[]>(examSessionsQuery.data ?? []);
+const schedulesQuery = createExamSubjectsQuery(() => selectedSessionId);
+const schedules = $derived(schedulesQuery.data ?? []);
+const offeringLabelsQuery = createQuery(() => ({
+  queryKey: ["exam-report-offering-labels", orgId, activePeriodId],
+  queryFn: async () => {
+    const [offerings, subjects] = await Promise.all([
+      api.listSectionSubjects(undefined, activePeriodId),
+      api.listSubjects(),
+    ]);
+    return { offerings, subjects };
+  },
+  enabled: Boolean(orgId && activePeriodId && selectedSessionId),
+  staleTime: 5 * 60 * 1000,
+}));
+const offeringById = $derived(new Map((offeringLabelsQuery.data?.offerings ?? []).map((offering) => [offering.id, offering])));
+const subjectById = $derived(new Map((offeringLabelsQuery.data?.subjects ?? []).map((subject) => [subject.id, subject])));
 
 // Rooms & Sections Queries
 const roomsQuery = createRoomsQuery(() => orgId);
@@ -84,6 +107,14 @@ const rooms = $derived(roomsQuery.data ?? []);
 
 const sectionsQuery = createSectionsQuery(() => orgId);
 const sections = $derived(sectionsQuery.data ?? []);
+
+function scheduleLabel(schedule: (typeof schedules)[number]): string {
+  const offering = offeringById.get(schedule.section_subject_id);
+  const subject = offering && subjectById.get(offering.subject_id);
+  const section = offering && sections.find((item) => item.id === offering.section_id);
+  const names = [subject?.name_ar || subject?.name, section?.name_ar || section?.name].filter(Boolean);
+  return `${schedule.exam_date} · ${schedule.start_time}–${schedule.end_time}${names.length ? ` · ${names.join(" / ")}` : ""}`;
+}
 
 const isLoading = $derived(
   periodsQuery.isLoading ||
@@ -141,31 +172,43 @@ const selectedReport = $derived<ReportDefinitionDto | null>(
   allExamReports.find((r) => r.code === selectedCode) ??
     (filteredReports[0] || null),
 );
+const selectedParameters = $derived(selectedReport?.parameters ?? []);
 
 function handleSelectReport(code: string) {
   selectedCode = code;
+  extraParameterValues = {};
 }
 
-function buildParameters(): Record<string, any> {
-  const params: Record<string, any> = {
-    org_id: orgId,
-    period_id: activePeriodId || undefined,
-  };
-  if (selectedSessionId) params.session_id = selectedSessionId;
-  if (selectedRoomId) params.room_id = selectedRoomId;
-  if (selectedSectionId) params.section_id = selectedSectionId;
-  if (selectedDate) params.date = selectedDate;
-  return params;
+const parameterValues = $derived<Record<string, string>>({
+  ...extraParameterValues,
+  exam_session_id: selectedSessionId,
+  exam_schedule_id: selectedScheduleId,
+  period_id: activePeriodId,
+  class_id: selectedSectionId,
+  section_id: selectedSectionId,
+  room_id: selectedRoomId,
+  date: selectedDate,
+});
+const missingParameters = $derived(
+  selectedParameters.filter((parameter) => parameter.required && !parameterValues[parameter.key]),
+);
+
+function buildParameters(): Record<string, string> {
+  return Object.fromEntries(
+    selectedParameters
+      .map((parameter) => [parameter.key, parameterValues[parameter.key]] as const)
+      .filter((entry): entry is readonly [string, string] => Boolean(entry[1])),
+  );
 }
 
 function handlePreviewAndPrint() {
-  if (!selectedReport) return;
+  if (!selectedReport || missingParameters.length) return;
   viewerParameters = buildParameters();
   isViewerOpen = true;
 }
 
 function handlePrintTemplate() {
-  if (!selectedReport) return;
+  if (!selectedReport || missingParameters.length) return;
   const session = examSessions.find((s) => String(s.id) === selectedSessionId);
   const room = rooms.find((r) => String(r.id) === selectedRoomId);
   const section = sections.find((sec) => String(sec.id) === selectedSectionId);
@@ -275,11 +318,23 @@ function handlePrintTemplate() {
             <span class="text-sm font-semibold text-foreground">{selectedReport.name_ar || selectedReport.name}</span>
 
             <div class="flex flex-col gap-3">
+              <div class="space-y-1">
+                <Label class="text-xs font-medium text-muted-foreground">{m.common_metrics_period()}</Label>
+                <PeriodSelect
+                  value={activePeriodId || null}
+                  {orgId}
+                  onchange={(periodId) => {
+                    selectedPeriodId = periodId || "";
+                    selectedSessionId = "";
+                    selectedScheduleId = "";
+                  }}
+                />
+              </div>
               <!-- Session Selector -->
-              {#if examSessions.length > 0}
+              {#if selectedParameters.some((parameter) => parameter.key === "exam_session_id" || parameter.key === "exam_schedule_id")}
                 <div class="space-y-1">
-                  <Label class="text-xs font-medium text-muted-foreground">{m.exam_reports_session_label()}</Label>
-                  <Select type="single" value={selectedSessionId} onValueChange={(v) => (selectedSessionId = v ?? "")}>
+                  <Label class="text-xs font-medium text-muted-foreground">{m.exam_reports_session_label()} *</Label>
+                  <Select type="single" value={selectedSessionId} onValueChange={(v) => { selectedSessionId = v ?? ""; selectedScheduleId = ""; }}>
                     <SelectTrigger class="h-8 text-xs bg-background/50">
                       <span>{examSessions.find((s) => String(s.id) === selectedSessionId)?.name_ar || examSessions.find((s) => String(s.id) === selectedSessionId)?.name || m.exam_reports_all_sessions()}</span>
                     </SelectTrigger>
@@ -293,8 +348,27 @@ function handlePrintTemplate() {
                 </div>
               {/if}
 
+              {#if selectedParameters.some((parameter) => parameter.key === "exam_schedule_id")}
+                <div class="space-y-1">
+                  <Label class="text-xs font-medium text-muted-foreground">{m.common_exams_detail_schedule()} *</Label>
+                  <Select type="single" value={selectedScheduleId} onValueChange={(value) => (selectedScheduleId = value ?? "")}>
+                    <SelectTrigger class="h-8 text-xs bg-background/50">
+                      <span>{schedules.find((schedule) => schedule.id === selectedScheduleId)
+                        ? scheduleLabel(schedules.find((schedule) => schedule.id === selectedScheduleId)!)
+                        : m.common_exams_detail_schedule()}</span>
+                    </SelectTrigger>
+                    <SelectContent>
+                      {#each schedules as schedule (schedule.id)}
+                        <SelectItem value={schedule.id} class="text-xs">{scheduleLabel(schedule)}</SelectItem>
+                      {/each}
+                    </SelectContent>
+                  </Select>
+                  {#if schedulesQuery.isLoading}<p class="text-xs text-muted-foreground">{m.common_loading()}</p>{/if}
+                </div>
+              {/if}
+
               <!-- Room / Hall Selector -->
-              {#if rooms.length > 0}
+              {#if rooms.length > 0 && selectedParameters.some((parameter) => parameter.key === "room_id")}
                 <div class="space-y-1">
                   <Label class="text-xs font-medium text-muted-foreground">{m.exam_reports_room_committee()}</Label>
                   <Select type="single" value={selectedRoomId} onValueChange={(v) => (selectedRoomId = v ?? "")}>
@@ -312,7 +386,7 @@ function handlePrintTemplate() {
               {/if}
 
               <!-- Section / Class Selector -->
-              {#if sections.length > 0}
+              {#if sections.length > 0 && selectedParameters.some((parameter) => parameter.key === "class_id" || parameter.key === "section_id")}
                 <div class="space-y-1">
                   <Label class="text-xs font-medium text-muted-foreground">{m.exam_reports_class_section()}</Label>
                   <Select type="single" value={selectedSectionId} onValueChange={(v) => (selectedSectionId = v ?? "")}>
@@ -330,6 +404,7 @@ function handlePrintTemplate() {
               {/if}
 
               <!-- Date Filter -->
+              {#if selectedParameters.some((parameter) => parameter.key === "date")}
               <div class="space-y-1">
                 <Label class="text-xs font-medium text-muted-foreground">{m.exam_reports_session_date()}</Label>
                 <Input
@@ -338,7 +413,23 @@ function handlePrintTemplate() {
                   class="h-8 text-xs bg-background/50 font-mono"
                 />
               </div>
+              {/if}
+              {#each selectedParameters.filter((parameter) => !["exam_session_id", "exam_schedule_id", "period_id", "class_id", "section_id", "room_id", "date"].includes(parameter.key)) as parameter (parameter.key)}
+                <label class="space-y-1 text-xs">
+                  <span class="block font-medium text-muted-foreground">{getLocale() === "ar" ? parameter.label_ar || parameter.label : parameter.label}{parameter.required ? " *" : ""}</span>
+                  <input
+                    type={parameter.param_type === "date" ? "date" : "text"}
+                    value={extraParameterValues[parameter.key] ?? ""}
+                    oninput={(event) => (extraParameterValues = { ...extraParameterValues, [parameter.key]: event.currentTarget.value })}
+                    class="h-8 w-full rounded-md border bg-background px-2 text-xs"
+                  />
+                </label>
+              {/each}
             </div>
+
+            {#if missingParameters.length}
+              <p class="text-xs text-muted-foreground">{missingParameters.map((parameter) => getLocale() === "ar" ? parameter.label_ar || parameter.label : parameter.label).join("، ")}</p>
+            {/if}
 
             <!-- Action Buttons -->
             <div class="pt-3 border-t border-border/40 flex flex-col gap-2">
@@ -347,6 +438,7 @@ function handlePrintTemplate() {
                 size="sm" 
                 class="h-9 w-full justify-center text-xs font-semibold"
                 onclick={handlePreviewAndPrint}
+                disabled={missingParameters.length > 0}
               >
                 {m.exam_reports_preview_print_pdf()}
               </Button>
@@ -356,6 +448,7 @@ function handlePrintTemplate() {
                 size="sm" 
                 class="h-9 w-full justify-center border-border/60 text-xs font-semibold"
                 onclick={handlePrintTemplate}
+                disabled={missingParameters.length > 0}
               >
                 {m.exam_reports_smart_template_print()}
               </Button>

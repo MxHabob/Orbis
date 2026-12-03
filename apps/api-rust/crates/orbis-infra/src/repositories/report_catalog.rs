@@ -519,12 +519,12 @@ pub fn get_master_report_catalog() -> Vec<ReportDefEntry> {
         },
         ReportDefEntry {
             code: "rep.exam.unattended-log",
-            name: "Exam Absence & Zero-Grade Log",
-            name_ar: "كشف حصر المتغيبين عن جلسات الاختبارات",
+            name: "Recorded Grade Absences for Scheduled Subjects",
+            name_ar: "سجل الغياب المرصود في درجات المواد المجدولة",
             domain: "exam",
             category: "control",
-            description: "Official record of missed examination sessions and excused absentees",
-            description_ar: "بيان الطلاب المتغيبين عن أداء الامتحانات وأسباب الغياب",
+            description: "Absence flags on grades for subjects scheduled in this exam session; not an exam attendance register",
+            description_ar: "علامات الغياب في درجات مواد مجدولة بالدورة؛ ليس سجل حضور فعلي لجلسات الاختبار",
             provider_key: "exam.unattended_log",
         },
         ReportDefEntry {

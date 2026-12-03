@@ -472,9 +472,6 @@ function handlePeriodSelect(value: string | null) {
   selectedPeriodId = value ?? "";
   selectedClassId = "all";
   selectedAssignmentIds = new Set();
-  if (!embedded && selectedPeriodId) {
-    academicContext.selectedPeriodId = selectedPeriodId;
-  }
 }
 
 function clearAllFilters() {

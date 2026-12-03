@@ -6,6 +6,7 @@ import type {
   StudentDetailDto,
 } from "$lib/api";
 import * as m from "$lib/paraglide/messages";
+import { academicPeriodChain as gradePeriodChain } from "$lib/features/academics/period-chain";
 import {
   extractSchemeComponents,
   scoreToGradeLetter,
@@ -31,6 +32,7 @@ export interface SheetSubject {
 
 export interface SheetRow extends Record<string, unknown> {
   student_id: string;
+  student_number: string;
   enrollment_id: string | undefined;
   student_name: string;
   student_name_ar: string;
@@ -165,26 +167,7 @@ async function loadStudents(classId: string, periodId: string) {
 export { isGradeEntryOpen } from "$lib/api/period-override";
 import { isGradeEntryOpen } from "$lib/api/period-override";
 
-export function gradePeriodChain(
-  periodId: string,
-  periods: AcademicPeriodDto[],
-): AcademicPeriodDto[] {
-  const byId = new Map(periods.map((period) => [period.id, period]));
-  const first = byId.get(periodId);
-  const chain: AcademicPeriodDto[] = [];
-  const seen = new Set<string>();
-  let current = first;
-  while (
-    current &&
-    current.year_id === first?.year_id &&
-    !seen.has(current.id)
-  ) {
-    chain.push(current);
-    seen.add(current.id);
-    current = current.parent_id ? byId.get(current.parent_id) : undefined;
-  }
-  return chain;
-}
+export { gradePeriodChain };
 
 export function makeGradeItem(
   periodId: string,
@@ -242,6 +225,7 @@ export async function loadClassGradeSheet(
     ({ student, person, enrollment }, index) => ({
       __rowIndex: index + 1,
       student_id: student.id,
+      student_number: student.student_number,
       enrollment_id: enrollment?.id,
       student_name:
         person.full_name ||

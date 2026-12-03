@@ -1,14 +1,15 @@
 <script lang="ts">
 import * as m from "$lib/paraglide/messages";
-import { createQuery, useQueryClient } from "@tanstack/svelte-query";
+import { useQueryClient } from "@tanstack/svelte-query";
 import { Button } from "@orbis/ui/button";
 import { Input } from "@orbis/ui/input";
 import { Skeleton } from "@orbis/ui/skeleton";
 import { Card } from "@orbis/ui/card";
 import { formatDate } from "$lib/core/i18n";
 import { localizeHref } from "$lib/paraglide/runtime";
-import { api, extractErrorMessage, queryKeys } from "$lib/api";
+import { extractErrorMessage, queryKeys, type ExamSessionDto } from "$lib/api";
 import { authStore, academicContext, uiStore } from "$lib/stores";
+import { createPeriodsQuery } from "$lib/features/academics";
 
 import ExamStatusBadge from "$lib/features/exams/components/status-badge.svelte";
 import SessionCreateSheet from "$lib/features/exams/components/session-create-sheet.svelte";
@@ -22,23 +23,22 @@ let isSheetOpen = $state(false);
 let selectedPeriodId = $state("");
 
 const queryClient = useQueryClient();
-const periodsQuery = createQuery(() => ({
-  queryKey: ["exam-session-periods", orgId],
-  queryFn: () => api.listAcademicPeriods(),
-  enabled: !!orgId,
-  staleTime: 5 * 60 * 1000,
-}));
-const periods = $derived((periodsQuery.data || []) as any[]);
+const periodsQuery = createPeriodsQuery(() => orgId);
+const periods = $derived(periodsQuery.data ?? []);
 const activePeriodId = $derived.by(() => {
   const active = periods.find(
-    (period) => period.status === "active" || period.is_active,
+    (period) =>
+      period.status === "active" ||
+      period.status === "active_teaching" ||
+      period.status === "final_exams" ||
+      period.status === "grade_submission",
   );
   return String(active?.id || periods[0]?.id || "");
 });
 const listPeriodId = $derived(selectedPeriodId || activePeriodId);
 const sessionsQuery = createExamSessionsQuery(() => listPeriodId);
-const sessions = $derived((sessionsQuery.data || []) as any[]);
-const isLoading = $derived(sessionsQuery.isLoading);
+const sessions = $derived<ExamSessionDto[]>(sessionsQuery.data ?? []);
+const isLoading = $derived(periodsQuery.isLoading || sessionsQuery.isLoading);
 const preferenceScope = () => ({
   userId: authStore.userId,
   organizationId: orgId,
@@ -65,7 +65,6 @@ $effect(() => {
 
   if (nextPeriodId !== selectedPeriodId) selectedPeriodId = nextPeriodId;
   if (nextPeriodId) {
-    academicContext.selectedPeriodId = nextPeriodId;
     uiStore.setPreference(
       preferenceScope(),
       "exams.selectedPeriodId",
@@ -75,7 +74,7 @@ $effect(() => {
 });
 
 const filtered = $derived(
-  sessions.filter((s: any) => {
+  sessions.filter((s) => {
     const q = searchQuery.toLowerCase();
     return (
       (s.name || "").toLowerCase().includes(q) ||
@@ -187,11 +186,7 @@ function getTypeLabel(type: string): string {
 					</div>
 
 					<!-- Bottom Row: Counts + Action -->
-					<div class="flex items-center justify-between border-t border-border/50 pt-3">
-						<div class="flex items-center gap-3 text-xs text-muted-foreground">
-							<span>{session.subjects_count || 0} {m.common_word_type()}</span>
-							<span>{session.students_count || 0}</span>
-						</div>
+						<div class="flex items-center justify-end border-t border-border/50 pt-3">
 						<Button
 							href={localizeHref(`/${orgId}/academics/exams/sessions/${session.id}`)}
 							variant="ghost"
