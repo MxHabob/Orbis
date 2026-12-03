@@ -1,6 +1,55 @@
 use sea_orm::{ConnectOptions, Database, DatabaseConnection, SqlxSqliteConnector};
 use std::str::FromStr;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, RwLock};
+
+/// Swappable desktop backend state so database switches, restores, and mode
+/// changes take effect immediately without requiring an app restart.
+#[derive(Default)]
+pub struct BackendState {
+    inner: RwLock<Option<AppState>>,
+}
+
+impl BackendState {
+    pub fn get(&self) -> Result<AppState, String> {
+        self.inner
+            .read()
+            .map_err(|e| format!("Backend state lock error: {e}"))?
+            .clone()
+            .ok_or_else(|| "The application backend is not initialized.".to_string())
+    }
+
+    pub fn try_get(&self) -> Option<AppState> {
+        self.inner.read().ok().and_then(|guard| guard.clone())
+    }
+
+    pub fn is_initialized(&self) -> bool {
+        self.inner
+            .read()
+            .map(|guard| guard.is_some())
+            .unwrap_or(false)
+    }
+
+    pub async fn replace(&self, next: Option<AppState>) -> Result<(), String> {
+        let previous = {
+            let mut guard = self
+                .inner
+                .write()
+                .map_err(|e| format!("Backend state lock error: {e}"))?;
+            std::mem::replace(&mut *guard, next)
+        };
+        if let Some(prev) = previous {
+            prev.shutdown().await;
+        }
+        Ok(())
+    }
+
+    pub async fn shutdown(&self) {
+        let previous = { self.inner.write().ok().and_then(|mut guard| guard.take()) };
+        if let Some(prev) = previous {
+            prev.shutdown().await;
+        }
+    }
+}
 
 #[derive(Clone)]
 pub struct AppState {
@@ -11,11 +60,25 @@ pub struct AppState {
     pub solver_sidecar: Arc<crate::features::solver_sidecar::SolverSidecarManager>,
     pub camera_stream_manager: Arc<crate::features::camera_stream::CameraStreamManager>,
     pub app_data_dir: std::path::PathBuf,
+    background_tasks: Arc<Mutex<Vec<tokio::task::AbortHandle>>>,
 }
 
 impl AppState {
     pub(crate) fn uses_database(&self, database_url: &str) -> bool {
         self.database_target.as_ref() == database_url
+    }
+
+    pub async fn shutdown(&self) {
+        if let Ok(mut handles) = self.background_tasks.lock() {
+            for handle in handles.drain(..) {
+                handle.abort();
+            }
+        }
+        self.solver_sidecar.stop().await;
+        self.camera_stream_manager.stop().await;
+        if let Err(err) = self.db.clone().close().await {
+            tracing::warn!("Desktop database close failed during shutdown: {err}");
+        }
     }
 
     pub async fn init(
@@ -122,28 +185,74 @@ impl AppState {
             crate::features::camera_stream::CameraStreamManager::new(app_data_dir),
         );
 
+        if let Err(err) = server_state.report_service.recover_pending_jobs().await {
+            tracing::warn!("Desktop pending report job recovery failed: {err}");
+        }
+
+        let event_delivery_handle = orbis_infra::event_delivery::spawn(
+            db.clone(),
+            server_state.notification_service.clone(),
+            server_state.storage_resolver.clone(),
+        );
+
         let autopilot_scheduler =
             Arc::new(orbis_infra::autopilot::scheduler::AutopilotScheduler::new(
                 server_state.autopilot_service.clone(),
                 server_state.org_repo.clone(),
             ));
-        let _scheduler_handle = autopilot_scheduler.spawn(60);
+        let scheduler_handle = autopilot_scheduler.spawn(60);
 
-        let _license_sync_handle =
+        let license_sync_handle =
             orbis_infra::adapters::license_runtime::spawn_background_sync(license_runtime, 30);
 
+        let report_cleanup_service = server_state.report_service.clone();
+        let report_cleanup_handle = tokio::spawn(async move {
+            let mut interval = tokio::time::interval(std::time::Duration::from_secs(60 * 60));
+            interval.tick().await;
+            loop {
+                interval.tick().await;
+                match report_cleanup_service.cleanup_expired_reports().await {
+                    Ok(removed) if removed > 0 => {
+                        tracing::info!(removed, "Desktop expired report files cleaned up");
+                    }
+                    Ok(_) => {}
+                    Err(err) => {
+                        tracing::warn!("Desktop expired report cleanup failed: {err}");
+                    }
+                }
+            }
+        });
+
+        let notification_cleanup = server_state.notification_service.clone();
         let desktop_session_repo = server_state.session_repo.clone();
-        tauri::async_runtime::spawn(async move {
+        let cleanup_handle = tokio::spawn(async move {
             let mut interval = tokio::time::interval(std::time::Duration::from_secs(60 * 60 * 6));
             interval.tick().await;
             loop {
                 interval.tick().await;
+                match notification_cleanup.cleanup_expired().await {
+                    Ok(removed) if removed > 0 => {
+                        tracing::info!(removed, "Desktop expired notifications cleaned up");
+                    }
+                    Ok(_) => {}
+                    Err(err) => {
+                        tracing::warn!("Desktop expired notification cleanup failed: {err}");
+                    }
+                }
                 let cutoff = chrono::Utc::now() - chrono::Duration::days(7);
                 if let Err(err) = desktop_session_repo.cleanup_expired(cutoff).await {
                     tracing::warn!("Desktop expired session cleanup failed: {err}");
                 }
             }
         });
+
+        let background_tasks = Arc::new(Mutex::new(vec![
+            event_delivery_handle.abort_handle(),
+            scheduler_handle.abort_handle(),
+            license_sync_handle.abort_handle(),
+            report_cleanup_handle.abort_handle(),
+            cleanup_handle.abort_handle(),
+        ]));
 
         Ok(Self {
             db,
@@ -153,6 +262,7 @@ impl AppState {
             solver_sidecar,
             camera_stream_manager,
             app_data_dir: app_data_dir.to_path_buf(),
+            background_tasks,
         })
     }
 

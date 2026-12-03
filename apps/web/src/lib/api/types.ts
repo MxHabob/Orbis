@@ -859,18 +859,6 @@ export interface RejectOverrideInput {
   requestId?: string;
 }
 
-export interface ProgressionDetailDto {
-  id: string;
-  job_id: string;
-  student_id: string;
-  enrollment_id: string;
-  source_class_id?: string | null;
-  target_class_id?: string | null;
-  decision: string;
-  reason: string;
-  created_at: string;
-}
-
 export interface PromotionSettingsDto {
   financial_clearance_mode: "ignore" | "warn" | "block";
   check_attendance: boolean;
@@ -909,6 +897,7 @@ export interface ProgressionDetailDto {
   job_id: string;
   student_id: string;
   enrollment_id: string;
+  target_enrollment_id?: string | null;
   source_section_id?: string | null;
   target_section_id?: string | null;
   decision: string;
@@ -919,6 +908,17 @@ export interface ProgressionDetailDto {
   final_gpa?: string | number | null;
   attendance_rate?: string | number | null;
   created_at: string;
+}
+
+export interface ProgressionFeeAssessmentSummaryDto {
+  promotion_job_id: string;
+  enrollment_count: number;
+  invoices_created: number;
+}
+
+export interface AssessEnrollmentFeesResultDto {
+  assessed_count: number;
+  fees: unknown[];
 }
 
 export interface PromoteCohortInput {
@@ -1325,10 +1325,16 @@ export interface BootstrapResult {
 
 export interface BootstrapStatusResponse {
   status: "required" | "in_progress" | "completed";
-  organization_id?: string;
-  organization_name?: string;
-  institution_type?: string;
+  organization_id?: string | null;
+  organization_name?: string | null;
+  institution_type?: string | null;
   has_admin: boolean;
+  manifest_status?: string | null;
+  current_stage?: string | null;
+  completed_stages?: number;
+  failed_stages?: number;
+  total_stages?: number;
+  country_profile_version?: number | null;
 }
 
 export interface CompleteOrganizationOnboardingRequest {
@@ -1571,6 +1577,8 @@ export interface ProvisionDefaultsReqDto {
   hijri_month_lengths?: number[];
   provision_time_slots?: boolean;
   enable_period_autopilot?: boolean;
+  stage_codes?: string[];
+  level_codes?: string[];
 }
 
 export interface ProvisionDefaultsResultDto {
@@ -2209,6 +2217,7 @@ export interface OrbisApiClient {
   enrollStudent(req: EnrollStudentRequest): Promise<EnrollmentDto>;
   listEnrollments(filter?: EnrollmentFilterParams): Promise<EnrollmentDto[]>;
   getEnrollment(id: string): Promise<EnrollmentDto>;
+  assessEnrollmentFees(id: string): Promise<AssessEnrollmentFeesResultDto>;
   assignGuardian(req: AssignGuardianRequest): Promise<GuardianDto>;
   listGuardians(studentId: string): Promise<GuardianDto[]>;
   removeGuardian(studentId: string, guardianId: string): Promise<boolean>;
@@ -2387,6 +2396,9 @@ export interface OrbisApiClient {
   listprogressionJobs(): Promise<ProgressionJobDto[]>;
   getprogressionJob(id: string): Promise<ProgressionJobDto>;
   getprogressionJobDetails(id: string): Promise<ProgressionDetailDto[]>;
+  retryTargetFeeAssessment(
+    id: string,
+  ): Promise<ProgressionFeeAssessmentSummaryDto>;
   rollbackprogressionJob(id: string): Promise<ProgressionJobDto>;
 
   // ── Workflow & Academic Overrides ───────────────────────────

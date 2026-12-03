@@ -338,7 +338,7 @@ async function handleSubmit() {
   }}
 >
   <SheetContent
-    contentClass="data-[side=end]:sm:!max-w-md"
+    contentClass="data-[side=end]:sm:!max-w-xl"
     class="flex h-full flex-col overflow-hidden p-0"
   >
     <form

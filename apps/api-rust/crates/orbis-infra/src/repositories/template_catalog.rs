@@ -5,6 +5,18 @@ use serde_json::json;
 use tracing::info;
 use uuid::Uuid;
 
+fn parse_json_column(row: &sea_orm::QueryResult, column: &str) -> Option<serde_json::Value> {
+    row.try_get::<Option<serde_json::Value>>("", column)
+        .ok()
+        .flatten()
+        .or_else(|| {
+            row.try_get::<Option<String>>("", column)
+                .ok()
+                .flatten()
+                .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
+        })
+}
+
 async fn resolve_country_pack<C: ConnectionTrait>(
     db: &C,
     org_id: Uuid,
@@ -12,10 +24,7 @@ async fn resolve_country_pack<C: ConnectionTrait>(
     let row = db
         .query_one(Statement::from_sql_and_values(
             db.get_database_backend(),
-            "SELECT UPPER(metadata->>'country_code') AS country_code, \
-                    NULLIF(metadata->>'country_profile_version', '')::integer AS profile_version, \
-                    COALESCE(NULLIF(metadata->>'institution_type', ''), institution_type, 'general') AS institution_type \
-             FROM organizations WHERE id = $1",
+            "SELECT institution_type, settings, metadata FROM organizations WHERE id = $1",
             vec![org_id.into()],
         ))
         .await
@@ -27,20 +36,45 @@ async fn resolve_country_pack<C: ConnectionTrait>(
     let Some(row) = row else {
         return Ok((None, "general".to_owned()));
     };
+    let settings = parse_json_column(&row, "settings");
+    let entity_profile = settings
+        .as_ref()
+        .and_then(|value| value.get("entity_profile"));
+    let metadata = parse_json_column(&row, "metadata");
+
+    let read_str = |obj: Option<&serde_json::Value>, key: &str| -> Option<String> {
+        obj.and_then(|value| value.get(key))
+            .and_then(|value| value.as_str())
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(ToOwned::to_owned)
+    };
+    let read_i32 = |obj: Option<&serde_json::Value>, key: &str| -> Option<i32> {
+        obj.and_then(|value| value.get(key)).and_then(|value| {
+            value
+                .as_i64()
+                .and_then(|n| i32::try_from(n).ok())
+                .or_else(|| value.as_str().and_then(|s| s.trim().parse::<i32>().ok()))
+        })
+    };
+
     let institution_type = row
-        .try_get::<String>("", "institution_type")
-        .unwrap_or_else(|_| "general".to_owned());
-    let country_pack = (|| {
-        let code = row
-            .try_get::<Option<String>>("", "country_code")
-            .ok()
-            .flatten()?;
-        let version = row
-            .try_get::<Option<i32>>("", "profile_version")
-            .ok()
-            .flatten();
-        Some((code, version))
-    })();
+        .try_get::<Option<String>>("", "institution_type")
+        .ok()
+        .flatten()
+        .map(|value| value.trim().to_owned())
+        .filter(|value| !value.is_empty())
+        .or_else(|| read_str(entity_profile, "institution_type"))
+        .or_else(|| read_str(metadata.as_ref(), "institution_type"))
+        .unwrap_or_else(|| "general".to_owned());
+
+    let country_pack = read_str(entity_profile, "country_code")
+        .or_else(|| read_str(metadata.as_ref(), "country_code"))
+        .map(|code| {
+            let version = read_i32(entity_profile, "country_profile_version")
+                .or_else(|| read_i32(metadata.as_ref(), "country_profile_version"));
+            (code.to_ascii_uppercase(), version)
+        });
     Ok((country_pack, institution_type))
 }
 
@@ -86,14 +120,15 @@ async fn archive_ineligible_country_templates<C: ConnectionTrait>(
     {
         return Ok(0);
     }
+    let now = chrono::Utc::now();
     let result = db
         .execute(Statement::from_sql_and_values(
             db.get_database_backend(),
-            "UPDATE report_templates SET deleted_at = NOW(), updated_at = NOW() \
+            "UPDATE report_templates SET deleted_at = $2, updated_at = $2 \
              WHERE org_id = $1 AND code = 'academic.student-certificate-yemeni' \
                AND is_system = TRUE AND deleted_at IS NULL \
                AND version = 1 AND published_version = 1 AND updated_at = created_at",
-            vec![org_id.into()],
+            vec![org_id.into(), now.into()],
         ))
         .await
         .map_err(|error| {
@@ -114,14 +149,15 @@ async fn archive_ineligible_general_templates<C: ConnectionTrait>(
     {
         return Ok(0);
     }
+    let now = chrono::Utc::now();
     let result = db
         .execute(Statement::from_sql_and_values(
             db.get_database_backend(),
-            "UPDATE report_templates SET deleted_at = NOW(), updated_at = NOW() \
+            "UPDATE report_templates SET deleted_at = $2, updated_at = $2 \
              WHERE org_id = $1 AND is_system = TRUE AND deleted_at IS NULL \
                AND entity_type NOT IN ('finance', 'organization', 'employee', 'hr', 'document', 'user', 'department', 'general') \
                AND version = 1 AND published_version = 1 AND updated_at = created_at",
-            vec![org_id.into()],
+            vec![org_id.into(), now.into()],
         ))
         .await
         .map_err(|error| DomainError::Internal(format!("Failed to archive education templates for general ERP organization: {error}")))?;

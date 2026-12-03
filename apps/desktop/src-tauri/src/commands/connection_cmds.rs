@@ -175,6 +175,8 @@ pub async fn connection_connect(
         return Err(validation.message);
     }
 
+    let backend_state = app.state::<crate::state::BackendState>();
+
     match config.mode {
         ConnectionMode::Local => {
             let db_url = config
@@ -182,18 +184,18 @@ pub async fn connection_connect(
                 .ok_or_else(|| {
                     "No database URL is configured for local connection mode".to_string()
                 })?;
-            if let Some(active) = app.try_state::<crate::state::AppState>() {
-                if !active.uses_database(&db_url) {
-                    return Err("Restart Orbis to switch to the newly configured database".into());
-                }
-            } else {
+            let already_connected = backend_state
+                .try_get()
+                .is_some_and(|active| active.uses_database(&db_url));
+            if !already_connected {
+                backend_state.replace(None).await?;
                 let app_state =
                     crate::state::AppState::init(&conn_state.app_data_dir, &db_url, true)
                         .await
                         .map_err(|e| {
                             format!("Failed to initialize local database connection: {e}")
                         })?;
-                app.manage(app_state);
+                backend_state.replace(Some(app_state)).await?;
             }
             Ok(serde_json::json!({
                 "connected": true,
@@ -202,9 +204,6 @@ pub async fn connection_connect(
             }))
         }
         ConnectionMode::Api => {
-            if app.try_state::<crate::state::AppState>().is_some() {
-                return Err("Restart Orbis to switch from the local database to the API".into());
-            }
             let server_url = validation
                 .resolved_url
                 .ok_or("Remote server URL not configured")?;
@@ -219,6 +218,9 @@ pub async fn connection_connect(
                         .unwrap_or_else(|| "Server unreachable".to_string())
                 ));
             }
+
+            // Shut down any previously active local backend cleanly when switching to API mode
+            backend_state.replace(None).await?;
 
             Ok(serde_json::json!({
                 "connected": true,

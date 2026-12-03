@@ -14,6 +14,7 @@ import {
   enrollStudent as sdk_enrollStudent,
   listEnrollments as sdk_listEnrollments,
   getEnrollment as sdk_getEnrollment,
+  assessEnrollmentFees as sdk_assessEnrollmentFees,
   assignGuardian as sdk_assignGuardian,
   listGuardians as sdk_listGuardians,
   removeGuardian as sdk_removeGuardian,
@@ -258,6 +259,14 @@ export function createPeopleApi(transport: ApiTransport) {
       return transport.call(
         sdk_getEnrollment({ client: transport.client, path: { id } }),
       );
+    },
+
+    async assessEnrollmentFees(
+      id: string,
+    ): Promise<import("../types").AssessEnrollmentFeesResultDto> {
+      return transport.call(
+        sdk_assessEnrollmentFees({ client: transport.client, path: { id } }),
+      ) as Promise<import("../types").AssessEnrollmentFeesResultDto>;
     },
 
     async assignGuardian(req: AssignGuardianRequest): Promise<GuardianDto> {

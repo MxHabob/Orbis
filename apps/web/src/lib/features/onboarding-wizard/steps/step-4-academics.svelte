@@ -129,7 +129,7 @@ async function handleProvisionDefaultSubjects() {
   if (isProvisioningSubjects) return;
   isProvisioningSubjects = true;
   try {
-    await api.onboardingProvisionDefaults({ provision_subjects: true } as any);
+    await api.onboardingProvisionDefaults({ provision_subjects: true });
     await invalidateAcademics();
     toast.success(m.onboarding_step4_subjects_imported_success());
   } catch (err) {
@@ -146,7 +146,7 @@ async function handleProvisionSelectedStages() {
     await api.onboardingProvisionDefaults({
       provision_stages_and_grades: true,
       stage_codes: selectedStageCodes,
-    } as any);
+    });
     await invalidateAcademics();
     toast.success(m.onboarding_step4_classes_imported_success());
   } catch (err) {

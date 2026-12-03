@@ -4,8 +4,12 @@
 -->
 <script lang="ts">
 import * as m from "$lib/paraglide/messages";
+import { goto } from "$app/navigation";
+import { localizeHref } from "$lib/paraglide/runtime";
+import { isDesktopApp } from "$lib/api";
+import { Button } from "@orbis/ui/button";
 import { Card } from "@orbis/ui/card";
-import { Logo } from "@orbis/icons";
+import { Database, Logo } from "@orbis/icons";
 import { MULVERSE_URLS } from "@orbis/utils";
 
 import AnnouncementBanner from "./components/announcement-banner.svelte";
@@ -47,6 +51,18 @@ import EnvironmentSelect from "./components/environment-select.svelte";
 								{m.auth_login_submit()}
 							</span>
 						</div>
+						{#if isDesktopApp}
+							<Button
+								type="button"
+								variant="ghost"
+								size="sm"
+								class="h-7 px-2 gap-1.5 text-xs text-muted-foreground hover:text-foreground"
+								onclick={() => goto(localizeHref("/connection"))}
+							>
+								<Database class="size-3.5" />
+								<span>{m.setup_connection_page_title()}</span>
+							</Button>
+						{/if}
 					</div>
 
 					<!-- Split Grid for Credentials Form & Environment Inputs -->

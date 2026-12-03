@@ -518,7 +518,7 @@ async function handleConfirmCommit() {
       orgId: orgContext.orgId || "",
       chunkSize:
         currentProfile.id === "students"
-          ? Math.max(1, validCount)
+          ? 50
           : currentProfile.id === "employees"
             ? 500
             : currentProfile.id === "grades"

@@ -357,21 +357,61 @@ impl GradeImportRepository for AssessmentRepoImpl {
         approver_id: Uuid,
     ) -> Result<(), DomainError> {
         let now = Utc::now();
+        let row = self
+            .db
+            .query_one(Statement::from_sql_and_values(
+                self.db.get_database_backend(),
+                "SELECT payload, result FROM jobs WHERE id = $1 AND org_id = $2 AND job_type = $3 AND status = 'awaiting_commit'",
+                vec![
+                    job_id.into(),
+                    org_id.into(),
+                    jobs::SECRET_GRADE_IMPORT_JOB_TYPE.into(),
+                ],
+            ))
+            .await
+            .map_err(|error| DomainError::Internal(error.to_string()))?;
+        let Some(row) = row else {
+            return Err(DomainError::NotFound(
+                "Secret grade import job not found or already processed".into(),
+            ));
+        };
+        let mut payload = row
+            .try_get::<Option<serde_json::Value>>("", "payload")
+            .ok()
+            .flatten()
+            .unwrap_or_else(|| serde_json::json!({}));
+        if let Some(obj) = payload.as_object_mut() {
+            obj.insert(
+                "approved_by".to_string(),
+                serde_json::Value::String(approver_id.to_string()),
+            );
+        }
+        let mut job_result = row
+            .try_get::<Option<serde_json::Value>>("", "result")
+            .ok()
+            .flatten()
+            .unwrap_or_else(|| serde_json::json!({}));
+        if let Some(obj) = job_result.as_object_mut() {
+            obj.insert(
+                "approved_at".to_string(),
+                serde_json::Value::String(now.to_rfc3339()),
+            );
+        }
         let result = self
             .db
             .execute(Statement::from_sql_and_values(
                 self.db.get_database_backend(),
                 "UPDATE jobs \
                  SET status = 'approved', \
-                     payload = payload || jsonb_build_object('approved_by', $3::text), \
-                     result = result || jsonb_build_object('approved_at', $4::text), \
+                     payload = $3, \
+                     result = $4, \
                      updated_at = $5 \
                  WHERE id = $1 AND org_id = $2 AND job_type = $6 AND status = 'awaiting_commit'",
                 vec![
                     job_id.into(),
                     org_id.into(),
-                    approver_id.to_string().into(),
-                    now.to_rfc3339().into(),
+                    payload.into(),
+                    job_result.into(),
                     now.into(),
                     jobs::SECRET_GRADE_IMPORT_JOB_TYPE.into(),
                 ],

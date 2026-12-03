@@ -123,7 +123,7 @@ async function handleSubmit(e?: Event) {
 
 <Sheet bind:open onOpenChange={(value) => value && resetForm()}>
   <SheetContent
-    contentClass="data-[side=end]:sm:!max-w-lg"
+    contentClass="data-[side=end]:sm:!max-w-xl"
     class="w-full p-0 flex flex-col justify-between bg-background overflow-y-auto"
   >
     <div class="p-6 flex flex-col gap-6 text-start">

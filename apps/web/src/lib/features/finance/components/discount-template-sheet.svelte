@@ -23,7 +23,7 @@ let {
 <Sheet.Root bind:open>
   <Sheet.Content
     side="end"
-    contentClass="data-[side=end]:sm:!max-w-lg"
+    contentClass="data-[side=end]:sm:!max-w-xl"
     class="flex flex-col h-full overflow-hidden p-0 gap-0"
   >
     <DiscountTemplateForm 

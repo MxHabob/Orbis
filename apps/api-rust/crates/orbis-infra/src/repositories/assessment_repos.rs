@@ -316,17 +316,16 @@ async fn insert_grade_audit_batch<C: ConnectionTrait>(
         let mut sql = String::from(
             "INSERT INTO audit_events (id, org_id, actor_id, actor_type, action, entity_type, entity_id, source, changes, metadata, created_at) VALUES ",
         );
-        let mut values = Vec::with_capacity(chunk.len() * 14);
+        let mut values = Vec::with_capacity(chunk.len() * 9);
         for (row_index, entry) in chunk.iter().enumerate() {
             if row_index > 0 {
                 sql.push(',');
             }
-            let first_parameter = row_index * 14 + 1;
+            let first_parameter = row_index * 9 + 1;
             sql.push_str(&format!(
-                "(${},${},${},CASE WHEN ${}::uuid IS NULL THEN 'system' ELSE 'user' END,${},'grade',${},'assessment',jsonb_build_object('score',jsonb_build_object('old',${}::numeric,'new',${}::numeric),'flags',jsonb_build_object('old',${}::jsonb,'new',${}::jsonb)),jsonb_build_object('reason',${},'student_id',${}::text,'period_id',${}::text,'section_subject_id',${}::text),${})",
+                "(${},${},${},${},${},'grade',${},'assessment',${},${},${})",
                 first_parameter,
                 first_parameter + 1,
-                first_parameter + 2,
                 first_parameter + 2,
                 first_parameter + 3,
                 first_parameter + 4,
@@ -334,11 +333,6 @@ async fn insert_grade_audit_batch<C: ConnectionTrait>(
                 first_parameter + 6,
                 first_parameter + 7,
                 first_parameter + 8,
-                first_parameter + 9,
-                first_parameter + 10,
-                first_parameter + 11,
-                first_parameter + 12,
-                first_parameter + 13,
             ));
             let action = match entry.action {
                 "created" => "grade.created",
@@ -346,20 +340,36 @@ async fn insert_grade_audit_batch<C: ConnectionTrait>(
                 "deleted" => "grade.deleted",
                 other => other,
             };
+            let actor_type = if entry.actor_id.is_some() {
+                "user"
+            } else {
+                "system"
+            };
+            let changes = serde_json::json!({
+                "score": {
+                    "old": entry.old_score,
+                    "new": entry.new_score,
+                },
+                "flags": {
+                    "old": entry.old_flags,
+                    "new": entry.new_flags,
+                },
+            });
+            let metadata = serde_json::json!({
+                "reason": entry.reason,
+                "student_id": entry.student_id.to_string(),
+                "period_id": entry.period_id.to_string(),
+                "section_subject_id": entry.section_subject_id.to_string(),
+            });
             values.extend([
                 Uuid::new_v4().into(),
                 entry.org_id.into(),
                 entry.actor_id.into(),
+                actor_type.into(),
                 action.to_owned().into(),
                 entry.grade_id.into(),
-                entry.old_score.into(),
-                entry.new_score.into(),
-                entry.old_flags.as_ref().map(ToString::to_string).into(),
-                entry.new_flags.as_ref().map(ToString::to_string).into(),
-                entry.reason.clone().into(),
-                entry.student_id.into(),
-                entry.period_id.into(),
-                entry.section_subject_id.into(),
+                changes.into(),
+                metadata.into(),
                 Utc::now().into(),
             ]);
         }

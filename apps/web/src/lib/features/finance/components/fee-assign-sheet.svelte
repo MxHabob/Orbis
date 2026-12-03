@@ -22,7 +22,7 @@ let {
 
 <Sheet bind:open>
 	<SheetContent
-		contentClass="data-[side=end]:sm:!max-w-md"
+		contentClass="data-[side=end]:sm:!max-w-xl"
 		class="flex flex-col h-full"
 	>
 		<SheetHeader class="text-start select-none">

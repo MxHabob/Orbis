@@ -15,7 +15,7 @@ pub mod events;
 pub mod features;
 pub mod state;
 use connection::ConnectionConfig;
-use state::AppState;
+use state::{AppState, BackendState};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -56,6 +56,7 @@ pub fn run() {
             #[cfg(desktop)]
             app.handle().plugin(tauri_plugin_updater::Builder::new().build())?;
             app.manage(commands::system_cmds::PendingUpdateState::default());
+            app.manage(BackendState::default());
             // 1. Initialize local AppData directory
             let app_data_dir = app
                 .path()
@@ -85,7 +86,10 @@ pub fn run() {
                     let _lock = crate::features::database_manager::OPERATION_LOCK
                         .lock()
                         .await;
-                    if bg_app.try_state::<AppState>().is_some() {
+                    if bg_app
+                        .try_state::<BackendState>()
+                        .is_some_and(|backend| backend.is_initialized())
+                    {
                         return;
                     }
                     let init_result = async {
@@ -97,7 +101,11 @@ pub fn run() {
                     .await;
                     match init_result {
                         Ok(app_state) => {
-                            bg_app.manage(app_state);
+                            if let Some(backend) = bg_app.try_state::<BackendState>() {
+                                if let Err(err) = backend.replace(Some(app_state)).await {
+                                    tracing::warn!("Auto-connect backend swap failed: {err}");
+                                }
+                            }
                         }
                         Err(e) => {
                             tracing::warn!("Auto-connect failed (user will see setup): {e}");
@@ -315,10 +323,9 @@ pub fn run() {
                             });
                         }
                         "exit" => {
-                            if let Some(state) = app.try_state::<AppState>() {
-                                let sidecar = state.solver_sidecar.clone();
+                            if let Some(backend) = app.try_state::<BackendState>() {
                                 tauri::async_runtime::block_on(async move {
-                                    sidecar.stop().await;
+                                    backend.shutdown().await;
                                 });
                             }
                             app.exit(0);
@@ -368,10 +375,9 @@ pub fn run() {
                 }
             }
             tauri::RunEvent::Exit => {
-                if let Some(state) = app_handle.try_state::<AppState>() {
-                    let sidecar = state.solver_sidecar.clone();
+                if let Some(backend) = app_handle.try_state::<BackendState>() {
                     tauri::async_runtime::block_on(async move {
-                        sidecar.stop().await;
+                        backend.shutdown().await;
                     });
                 }
             }

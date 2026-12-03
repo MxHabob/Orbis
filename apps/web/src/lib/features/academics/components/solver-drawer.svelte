@@ -82,7 +82,7 @@ async function handleCancelJob(jobId: string) {
 
 <Sheet bind:open>
   <SheetContent
-    contentClass="data-[side=end]:sm:!max-w-lg"
+    contentClass="data-[side=end]:sm:!max-w-xl"
     class="w-full overflow-y-auto flex flex-col p-6 text-start"
   >
     <SheetHeader>

@@ -111,7 +111,7 @@ const PRESET_DOCUMENTS = [
     code: "PREV_TRANSCRIPT",
     mandatory: true,
     blocks: false,
-    condition: "transfer_only",
+    condition: "transfer_students_only",
   },
   {
     nameEn: "Guardian Authorization",

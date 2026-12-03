@@ -109,6 +109,9 @@ export function createSystemApi(transport: ApiTransport) {
     },
 
     async systemGetAppInfo(): Promise<AppInfo> {
+      if (isDesktopApp) {
+        return transport.invokeDesktop<AppInfo>("system_get_app_info");
+      }
       return {
         name: appPackage.productName,
         version: appPackage.version,
@@ -491,7 +494,7 @@ export function createSystemApi(transport: ApiTransport) {
 
     async connectionOpenWindow(): Promise<void> {
       if (isDesktopApp) {
-        return transport.invokeDesktop<void>("connection_open_window");
+        return transport.invokeDesktop<void>("open_connection_window");
       }
     },
 

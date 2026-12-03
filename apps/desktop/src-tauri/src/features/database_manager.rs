@@ -11,7 +11,7 @@
 
 use crate::commands::connection_cmds::ConnectionState;
 use crate::connection::{ConnectionConfig, ConnectionMode};
-use crate::state::AppState;
+use crate::state::BackendState;
 use orbis_infra::migration::Migrator;
 use sea_orm::{ConnectionTrait, Database, DatabaseBackend, DatabaseConnection, Statement};
 use sea_orm_migration::MigratorTrait;
@@ -701,7 +701,10 @@ pub async fn run_auto_backup_scheduler(app: AppHandle) {
             continue;
         }
 
-        let Some(database_state) = app.try_state::<AppState>() else {
+        let Some(database_state) = app
+            .try_state::<BackendState>()
+            .and_then(|backend| backend.try_get())
+        else {
             continue;
         };
         let db = database_state.db.clone();

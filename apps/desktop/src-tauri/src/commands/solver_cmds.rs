@@ -1,7 +1,7 @@
 //! Native Desktop Solver IPC Commands (Timefold Sidecar Integration).
 
 use crate::features::solver_sidecar::{SidecarStatus, SolverSetupStatus};
-use crate::state::AppState;
+use crate::state::{AppState, BackendState};
 use orbis_app::ports::gateways::SchedulingSolverPort;
 use orbis_domain::entities::solver::{
     ExamProblem, ExamSolveJobStatus, JobStatus, SolveJobStatus, TimetableProblem,
@@ -21,31 +21,35 @@ fn ok<T: Serialize>(data: T) -> ApiResponse<T> {
 
 #[tauri::command]
 pub async fn solver_get_sidecar_status(
-    state: State<'_, AppState>,
+    backend: State<'_, BackendState>,
 ) -> Result<ApiResponse<SidecarStatus>, String> {
+    let state = backend.get()?;
     let status = state.solver_sidecar.status().await;
     Ok(ok(status))
 }
 
 #[tauri::command]
 pub async fn solver_get_setup_status(
-    state: State<'_, AppState>,
+    backend: State<'_, BackendState>,
 ) -> Result<ApiResponse<SolverSetupStatus>, String> {
+    let state = backend.get()?;
     Ok(ok(state.solver_sidecar.setup_status().await))
 }
 
 #[tauri::command]
 pub async fn solver_start_setup(
     app: tauri::AppHandle,
-    state: State<'_, AppState>,
+    backend: State<'_, BackendState>,
 ) -> Result<ApiResponse<SolverSetupStatus>, String> {
+    let state = backend.get()?;
     Ok(ok(state.solver_sidecar.start_setup(app).await))
 }
 
 #[tauri::command]
 pub async fn solver_stop_sidecar(
-    state: State<'_, AppState>,
+    backend: State<'_, BackendState>,
 ) -> Result<ApiResponse<SidecarStatus>, String> {
+    let state = backend.get()?;
     state.solver_sidecar.stop().await;
     let status = state.solver_sidecar.status().await;
     Ok(ok(status))
@@ -54,8 +58,9 @@ pub async fn solver_stop_sidecar(
 #[tauri::command]
 pub async fn solver_submit_timetable(
     problem: TimetableProblem,
-    state: State<'_, AppState>,
+    backend: State<'_, BackendState>,
 ) -> Result<ApiResponse<()>, String> {
+    let state = backend.get()?;
     let ctx = orbis_app::context::RequestContext {
         tenant_id: Uuid::parse_str(&problem.org_id).unwrap_or_else(|_| Uuid::nil()),
         actor: orbis_domain::iam::actor::Actor::System,
@@ -92,8 +97,9 @@ pub async fn solver_submit_timetable(
 #[tauri::command]
 pub async fn solver_get_timetable_status(
     job_id: String,
-    state: State<'_, AppState>,
+    backend: State<'_, BackendState>,
 ) -> Result<ApiResponse<SolveJobStatus>, String> {
+    let state = backend.get()?;
     let ctx = orbis_app::context::RequestContext {
         tenant_id: Uuid::nil(),
         actor: orbis_domain::iam::actor::Actor::System,
@@ -123,8 +129,9 @@ pub async fn solver_get_timetable_status(
 #[tauri::command]
 pub async fn solver_submit_exam(
     problem: ExamProblem,
-    state: State<'_, AppState>,
+    backend: State<'_, BackendState>,
 ) -> Result<ApiResponse<()>, String> {
+    let state = backend.get()?;
     let ctx = orbis_app::context::RequestContext {
         tenant_id: Uuid::parse_str(&problem.org_id).unwrap_or_else(|_| Uuid::nil()),
         actor: orbis_domain::iam::actor::Actor::System,
@@ -161,8 +168,9 @@ pub async fn solver_submit_exam(
 #[tauri::command]
 pub async fn solver_get_exam_status(
     job_id: String,
-    state: State<'_, AppState>,
+    backend: State<'_, BackendState>,
 ) -> Result<ApiResponse<ExamSolveJobStatus>, String> {
+    let state = backend.get()?;
     let ctx = orbis_app::context::RequestContext {
         tenant_id: Uuid::nil(),
         actor: orbis_domain::iam::actor::Actor::System,

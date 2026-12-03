@@ -303,15 +303,23 @@ impl PromotionRepository for ProgressionRepoImpl {
             )));
         }
 
+        let mut rolled_back_result = job_row.result.clone();
+        if let Some(obj) = rolled_back_result.as_object_mut() {
+            obj.insert(
+                "progression_status".to_string(),
+                serde_json::Value::String("rolled_back".to_string()),
+            );
+        }
         let updated = txn
             .execute(Statement::from_sql_and_values(
                 txn.get_database_backend(),
-                "UPDATE jobs SET result = jsonb_set(result, '{progression_status}', '\"rolled_back\"'::jsonb), updated_at = $3 \
-                 WHERE id = $1 AND org_id = $2 AND job_type = $4 \
+                "UPDATE jobs SET result = $3, updated_at = $4 \
+                 WHERE id = $1 AND org_id = $2 AND job_type = $5 \
                    AND result->>'progression_status' = 'completed'",
                 vec![
                     job_id.into(),
                     org_id.into(),
+                    rolled_back_result.into(),
                     updated_at.into(),
                     jobs::STUDENT_PROGRESSION_JOB_TYPE.into(),
                 ],

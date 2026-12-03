@@ -39,7 +39,7 @@ function componentWeight(
 <Sheet bind:open>
   <SheetContent
     side="end"
-    contentClass="data-[side=end]:sm:!max-w-md"
+    contentClass="data-[side=end]:sm:!max-w-xl"
     class="w-full p-0 flex flex-col h-full border-border/50"
   >
     <div class="p-6 border-b border-border/40 bg-muted/20">

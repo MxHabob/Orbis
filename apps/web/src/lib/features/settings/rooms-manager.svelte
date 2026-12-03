@@ -54,7 +54,6 @@ const loadError = $derived(
 
 let searchQuery = $state("");
 let isSheetOpen = $state(false);
-let sheetInitialMode = $state<"single" | "bulk">("single");
 let editingRoom = $state<RoomDto | null>(null);
 let selectedIds = $state<Set<string>>(new Set());
 let bulkTargetOrgUnitId = $state("");
@@ -235,13 +234,6 @@ const columns: OrbisColumnDef[] = [
 
 function openCreateSheet() {
   editingRoom = null;
-  sheetInitialMode = "single";
-  isSheetOpen = true;
-}
-
-function openBulkCreateSheet() {
-  editingRoom = null;
-  sheetInitialMode = "bulk";
   isSheetOpen = true;
 }
 
@@ -398,9 +390,6 @@ async function handleBulkAssignLocation() {
       <Button variant="ghost" size="icon-sm" onclick={loadRooms} class="text-muted-foreground">
         {#if isLoading}<LoadingIndicator  size={14} />{:else}<Refresh size={14}   />{/if}
       </Button>
-      <Button variant="outline" class="text-xs h-8 px-3 font-medium shrink-0" onclick={openBulkCreateSheet}>
-        {m.common_rooms_bulk_button()}
-      </Button>
       <Button variant="lime" class="text-xs h-8 px-4 font-semibold shrink-0" onclick={openCreateSheet}>
         <Plus size={14} class="me-1.5" />
         {m.common_rooms_add()}
@@ -511,6 +500,5 @@ async function handleBulkAssignLocation() {
   bind:open={isSheetOpen}
   {orgId}
   room={editingRoom}
-  initialMode={sheetInitialMode}
   onSuccess={loadRooms}
 />

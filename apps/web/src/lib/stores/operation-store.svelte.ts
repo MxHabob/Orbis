@@ -13,6 +13,7 @@ export type OperationStatus =
 
 export type AppOperation = {
   id: string;
+  sessionId?: string;
   kind: "bulk-import" | "student-transfer";
   jobId?: string;
   jobProfile?: BulkProfileId;
@@ -26,9 +27,27 @@ export type AppOperation = {
 };
 
 const STORAGE_KEY = "orbis:active-operations";
+const TAB_SESSION_KEY = "orbis:tab-session-id";
+const STALE_RUNNING_MS = 5 * 60 * 1000;
 
-function readOperations(): AppOperation[] {
+function getTabSessionId(): string {
+  if (typeof window === "undefined") return "server";
+  try {
+    let id = window.sessionStorage.getItem(TAB_SESSION_KEY);
+    if (!id) {
+      id = crypto.randomUUID();
+      window.sessionStorage.setItem(TAB_SESSION_KEY, id);
+    }
+    return id;
+  } catch {
+    return "default";
+  }
+}
+
+function readOperations(markOwnRunningInterrupted = true): AppOperation[] {
   if (typeof window === "undefined") return [];
+  const currentSessionId = getTabSessionId();
+  const now = Date.now();
   try {
     const parsed = JSON.parse(
       window.localStorage.getItem(STORAGE_KEY) ?? "[]",
@@ -39,24 +58,40 @@ function readOperations(): AppOperation[] {
           (item.kind === "bulk-import" || item.kind === "student-transfer") &&
           item.status !== "completed",
       )
-      .map((item) =>
-        item.status === "running"
-          ? { ...item, status: "interrupted" as const }
-          : item,
-      );
+      .map((item) => {
+        if (item.status !== "running") return item;
+        const isOwnSession =
+          !item.sessionId || item.sessionId === currentSessionId;
+        const isStale = now - (item.updatedAt ?? 0) > STALE_RUNNING_MS;
+        if ((markOwnRunningInterrupted && isOwnSession) || isStale) {
+          return { ...item, status: "interrupted" as const };
+        }
+        return item;
+      });
   } catch {
     return [];
   }
 }
 
 class OperationStore {
-  operations = $state<AppOperation[]>(readOperations());
+  private readonly sessionId = getTabSessionId();
+  operations = $state<AppOperation[]>(readOperations(true));
   results = $state<Record<string, BulkCommitResult>>({});
 
   constructor() {
     if (typeof window !== "undefined") {
       window.addEventListener("beforeunload", () => {
-        this.persist();
+        const ownsActive = this.operations.some(
+          (item) => item.sessionId === this.sessionId,
+        );
+        if (ownsActive) {
+          this.persist();
+        }
+      });
+      window.addEventListener("storage", (event) => {
+        if (event.key === STORAGE_KEY) {
+          this.operations = readOperations(false);
+        }
       });
     }
   }
@@ -68,6 +103,7 @@ class OperationStore {
   ): AppOperation {
     const operation: AppOperation = {
       id: crypto.randomUUID(),
+      sessionId: this.sessionId,
       kind,
       title,
       status: "running",

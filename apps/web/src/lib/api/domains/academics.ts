@@ -77,6 +77,7 @@ import {
   promoteCohort as sdk_promoteCohort,
   listJobs as sdk_listJobs,
   getJob as sdk_getJob,
+  retryTargetFeeAssessment as sdk_retryTargetFeeAssessment,
   submitOverride as sdk_submitOverride,
   approveOverride as sdk_approveOverride,
   rejectOverride as sdk_rejectOverride,
@@ -1325,6 +1326,17 @@ export function createAcademicsApi(transport: ApiTransport) {
             path: { id },
           }) as any,
         ) ?? []
+      );
+    },
+
+    async retryTargetFeeAssessment(
+      id: string,
+    ): Promise<import("../types").ProgressionFeeAssessmentSummaryDto> {
+      return transport.call(
+        sdk_retryTargetFeeAssessment({
+          client: transport.client,
+          path: { id },
+        }),
       );
     },
 

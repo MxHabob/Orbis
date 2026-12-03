@@ -1,7 +1,7 @@
 //! System Tauri IPC commands — system status, health, readiness, entitlements,
 //! Application metadata, GitHub releases, and signed update management.
 
-use crate::state::AppState;
+use crate::state::BackendState;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
 
@@ -536,13 +536,15 @@ pub async fn system_install_update(
     pending: State<'_, PendingUpdateState>,
 ) -> Result<(), String> {
     let _update_guard = app
-        .try_state::<AppState>()
+        .try_state::<BackendState>()
+        .and_then(|backend| backend.try_get())
         .map(|state| state.solver_sidecar.begin_application_update())
         .transpose()?;
 
     // Take an automatic safety backup of the local SQLite database before applying an update.
     if let (Some(app_state), Some(conn_state)) = (
-        app.try_state::<AppState>(),
+        app.try_state::<BackendState>()
+            .and_then(|backend| backend.try_get()),
         app.try_state::<super::connection_cmds::ConnectionState>(),
     ) {
         let config_opt = conn_state.config.read().ok().map(|guard| guard.clone());
@@ -580,14 +582,16 @@ pub async fn system_install_update(
 /// System health check.
 #[tauri::command]
 pub async fn system_health(
-    state: State<'_, AppState>,
+    backend: State<'_, BackendState>,
 ) -> Result<orbis_app::services::HealthResponse, String> {
+    let state = backend.get()?;
     Ok(state.server_state.system_service.health().await)
 }
 
 /// Check if any organization exists in the system.
 #[tauri::command]
-pub async fn system_has_organization(state: State<'_, AppState>) -> Result<bool, String> {
+pub async fn system_has_organization(backend: State<'_, BackendState>) -> Result<bool, String> {
+    let state = backend.get()?;
     state
         .server_state
         .system_service
@@ -599,8 +603,9 @@ pub async fn system_has_organization(state: State<'_, AppState>) -> Result<bool,
 /// Get organization readiness status.
 #[tauri::command]
 pub async fn system_get_readiness(
-    state: State<'_, AppState>,
+    backend: State<'_, BackendState>,
 ) -> Result<orbis_app::services::OrganizationReadiness, String> {
+    let state = backend.get()?;
     state
         .server_state
         .system_service
@@ -612,8 +617,9 @@ pub async fn system_get_readiness(
 /// Get system entitlement summary.
 #[tauri::command]
 pub async fn system_get_entitlement(
-    state: State<'_, AppState>,
+    backend: State<'_, BackendState>,
 ) -> Result<orbis_domain::entities::entitlement::EntitlementResult, String> {
+    let state = backend.get()?;
     use orbis_app::ports::entitlement::EntitlementProvider;
     let bridge = orbis_infra::adapters::license_runtime::LicenseEntitlementBridge::new(
         state.server_state.license_runtime.clone(),
