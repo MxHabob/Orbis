@@ -194,9 +194,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         jwt_secret,
         mfa_encryption_key,
     );
+    let _event_delivery_handle = orbis_infra::event_delivery::spawn(
+        db.clone(),
+        state.notification_service.clone(),
+        state.storage_resolver.clone(),
+    );
     let autopilot_service = state.autopilot_service.clone();
     let org_repo = state.org_repo.clone();
     let report_service = state.report_service.clone();
+    let recovered_reports = report_service.recover_pending_jobs().await?;
+    if recovered_reports > 0 {
+        tracing::info!(recovered_reports, "Resumed durable pending report jobs");
+    }
 
     // Spawn Autopilot Background Scheduler (checks every 60 seconds)
     let autopilot_scheduler = Arc::new(orbis_infra::autopilot::scheduler::AutopilotScheduler::new(

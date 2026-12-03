@@ -2,7 +2,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-/// A single audit trail entry, stored in the `audit_events` table.
+/// A single immutable audit trail entry, stored in the shared `audit_events` table.
 ///
 /// Represents a recorded action performed by an actor on an entity.
 /// Audit events are append-only — they are never updated or deleted.
@@ -48,6 +48,7 @@ pub struct AuditEventFilter {
     pub actor_id: Option<Uuid>,
     pub action: Option<String>,
     pub org_unit_id: Option<Uuid>,
+    pub org_unit_ids: Vec<Uuid>,
     pub from_date: Option<DateTime<Utc>>,
     pub to_date: Option<DateTime<Utc>>,
     pub limit: Option<u64>,

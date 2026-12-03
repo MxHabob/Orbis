@@ -347,19 +347,7 @@ impl IdentityProvisioningService {
                 group_id: *group_id,
                 created_at: now,
             };
-            let _ = self.group_repo.add_member(&membership).await;
-            let _ = self
-                .event_bus
-                .publish(
-                    ctx,
-                    &DomainEvent::UserGroupAssigned {
-                        user_id,
-                        group_id: *group_id,
-                        org_id,
-                        timestamp: now,
-                    },
-                )
-                .await;
+            self.group_repo.add_member(ctx, &membership).await?;
         }
 
         // 8. Publish Domain Event

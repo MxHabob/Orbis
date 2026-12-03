@@ -39,11 +39,13 @@ interface ClassFormValues {
 let {
   orgId,
   section,
+  showHeader = true,
   onSuccess,
   onCancel,
 }: {
   orgId: string;
   section?: SectionDto | null;
+  showHeader?: boolean;
   onSuccess: () => void;
   onCancel: () => void;
 } = $props();
@@ -108,11 +110,13 @@ async function handleSubmit(e: SubmitEvent) {
 </script>
 
 <form onsubmit={handleSubmit} class="flex flex-col h-full overflow-hidden gap-0">
-	<SheetHeader class="text-start select-none px-6 py-4 border-b border-border/40 shrink-0">
-		<SheetTitle class="text-xl font-bold text-foreground">
-			{section ? m.common_action_edit() : m.academics_class_sheet_title()}
-		</SheetTitle>
-	</SheetHeader>
+	{#if showHeader}
+		<SheetHeader class="text-start select-none px-6 py-4 border-b border-border/40 shrink-0">
+			<SheetTitle class="text-xl font-bold text-foreground">
+				{section ? m.common_action_edit() : m.academics_class_sheet_title()}
+			</SheetTitle>
+		</SheetHeader>
+	{/if}
 
 	<div class="flex-1 overflow-y-auto p-6 flex flex-col gap-5 scrollbar-hide text-start">
 		<BilingualNameFields

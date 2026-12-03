@@ -1,8 +1,13 @@
 use async_trait::async_trait;
+use orbis_app::context::RequestContext;
 use orbis_app::ports::repositories::OrganizationRepository;
 use orbis_domain::entities::organization::Organization as DomainOrganization;
 use orbis_domain::errors::DomainError;
-use sea_orm::{ActiveModelTrait, ColumnTrait, DatabaseConnection, EntityTrait, QueryFilter, Set};
+use orbis_domain::events::DomainEvent;
+use sea_orm::{
+    ActiveModelTrait, ColumnTrait, DatabaseConnection, EntityTrait, QueryFilter, Set,
+    TransactionTrait,
+};
 use uuid::Uuid;
 
 use crate::models::organization::{self, Entity as OrganizationEntity};
@@ -87,7 +92,19 @@ impl OrganizationRepository for OrgRepoImpl {
         Ok(models.into_iter().map(map_org_model_to_domain).collect())
     }
 
-    async fn save(&self, org: &DomainOrganization) -> Result<(), DomainError> {
+    async fn save(
+        &self,
+        ctx: &RequestContext,
+        org: &DomainOrganization,
+    ) -> Result<(), DomainError> {
+        if org.id != ctx.tenant_id {
+            return Err(DomainError::NotFound("Organization not found".into()));
+        }
+        let txn = self
+            .db
+            .begin()
+            .await
+            .map_err(|error| DomainError::Internal(error.to_string()))?;
         let active_model = organization::ActiveModel {
             id: Set(org.id),
             name: Set(org.name.clone()),
@@ -125,23 +142,146 @@ impl OrganizationRepository for OrgRepoImpl {
             ..Default::default()
         };
 
-        if OrganizationEntity::find_by_id(org.id)
-            .one(&self.db)
+        let existing = OrganizationEntity::find_by_id(org.id)
+            .one(&txn)
             .await
-            .map_err(|e| DomainError::Internal(e.to_string()))?
-            .is_some()
-        {
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        let event = if existing.is_some() {
             active_model
-                .update(&self.db)
+                .update(&txn)
                 .await
                 .map_err(|e| DomainError::Internal(e.to_string()))?;
+            DomainEvent::OrganizationUpdated {
+                org_id: org.id,
+                timestamp: org.updated_at,
+            }
         } else {
             active_model
-                .insert(&self.db)
+                .insert(&txn)
                 .await
                 .map_err(|e| DomainError::Internal(e.to_string()))?;
-        }
+            DomainEvent::OrganizationCreated {
+                org_id: org.id,
+                name: org.name.clone(),
+                timestamp: org.created_at,
+            }
+        };
+        super::domain_event_persistence::insert_event(
+            &txn,
+            ctx,
+            &event,
+            org.id,
+            "organization",
+            Some(org.id),
+            None,
+        )
+        .await?;
+        txn.commit()
+            .await
+            .map_err(|error| DomainError::Internal(error.to_string()))
+    }
+}
 
-        Ok(())
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sea_orm::{ConnectionTrait, Database, PaginatorTrait, Schema};
+
+    #[tokio::test]
+    async fn organization_and_audit_commit_together() {
+        let db = Database::connect("sqlite::memory:").await.unwrap();
+        let backend = db.get_database_backend();
+        let schema = Schema::new(backend);
+        for table in [
+            schema
+                .create_table_from_entity(OrganizationEntity)
+                .to_owned(),
+            schema
+                .create_table_from_entity(crate::models::audit_event::Entity)
+                .to_owned(),
+        ] {
+            db.execute(backend.build(&table)).await.unwrap();
+        }
+        let repo = OrgRepoImpl { db };
+        let mut org = DomainOrganization::new(
+            "Institution".into(),
+            "institution".into(),
+            "UTC".into(),
+            "en".into(),
+        )
+        .unwrap();
+        let ctx = RequestContext {
+            tenant_id: org.id,
+            actor: orbis_domain::iam::actor::Actor::System,
+            request_id: "organization-audit-test".into(),
+            source: orbis_app::context::ActionSource::System,
+            org_unit_path: None,
+        };
+        OrganizationRepository::save(&repo, &ctx, &org)
+            .await
+            .unwrap();
+        org.name = "Updated".into();
+        OrganizationRepository::save(&repo, &ctx, &org)
+            .await
+            .unwrap();
+        assert_eq!(
+            crate::models::audit_event::Entity::find()
+                .count(&repo.db)
+                .await
+                .unwrap(),
+            2
+        );
+        let foreign_ctx = RequestContext {
+            tenant_id: Uuid::new_v4(),
+            ..ctx.clone()
+        };
+        assert!(
+            OrganizationRepository::save(&repo, &foreign_ctx, &org)
+                .await
+                .is_err()
+        );
+        repo.db
+            .execute(sea_orm::Statement::from_string(
+                backend,
+                "DROP TABLE audit_events",
+            ))
+            .await
+            .unwrap();
+        org.name = "Failed update".into();
+        assert!(
+            OrganizationRepository::save(&repo, &ctx, &org)
+                .await
+                .is_err()
+        );
+        assert_eq!(
+            OrganizationRepository::find_by_id(&repo, org.id)
+                .await
+                .unwrap()
+                .unwrap()
+                .name,
+            "Updated"
+        );
+        let another = DomainOrganization::new(
+            "Another".into(),
+            "another".into(),
+            "UTC".into(),
+            "en".into(),
+        )
+        .unwrap();
+        let another_ctx = RequestContext {
+            tenant_id: another.id,
+            ..ctx
+        };
+        assert!(
+            OrganizationRepository::save(&repo, &another_ctx, &another)
+                .await
+                .is_err()
+        );
+        assert!(
+            OrganizationRepository::find_by_id(&repo, another.id)
+                .await
+                .unwrap()
+                .is_none()
+        );
     }
 }

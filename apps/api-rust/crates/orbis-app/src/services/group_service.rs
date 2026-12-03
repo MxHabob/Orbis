@@ -5,11 +5,9 @@ use uuid::Uuid;
 
 use orbis_domain::entities::group::{Group, GroupDetail, GroupMemberInfo, UserGroupMembership};
 use orbis_domain::errors::DomainError;
-use orbis_domain::events::DomainEvent;
 use orbis_domain::iam::permission::Permission;
 
 use crate::context::RequestContext;
-use crate::ports::event_bus::EventBus;
 use crate::ports::iam::PermissionCheckerPort;
 use crate::ports::repositories::GroupRepository;
 
@@ -38,19 +36,24 @@ pub struct BulkAssignGroupInput {
 
 pub struct GroupService {
     pub group_repo: Arc<dyn GroupRepository>,
-    pub event_bus: Arc<dyn EventBus>,
     pub permission_checker: Arc<dyn PermissionCheckerPort>,
 }
 
 impl GroupService {
+    async fn group_for_ctx(&self, ctx: &RequestContext, id: Uuid) -> Result<Group, DomainError> {
+        self.group_repo
+            .find_by_id(id)
+            .await?
+            .filter(|group| group.org_id == ctx.tenant_id)
+            .ok_or_else(|| DomainError::NotFound(format!("Group {id} not found")))
+    }
+
     pub fn new(
         group_repo: Arc<dyn GroupRepository>,
-        event_bus: Arc<dyn EventBus>,
         permission_checker: Arc<dyn PermissionCheckerPort>,
     ) -> Self {
         Self {
             group_repo,
-            event_bus,
             permission_checker,
         }
     }
@@ -65,6 +68,9 @@ impl GroupService {
         self.permission_checker
             .check(ctx, Permission::GroupWrite)
             .await?;
+        if org_id != ctx.tenant_id {
+            return Err(DomainError::NotFound("Organization not found".into()));
+        }
 
         let trimmed_name = input.name.trim().to_string();
         if trimmed_name.is_empty() {
@@ -100,26 +106,9 @@ impl GroupService {
             updated_at: now,
         };
 
-        self.group_repo.save(&group).await?;
-
-        if !input.permissions.is_empty() {
-            self.group_repo
-                .set_group_permissions(org_id, group_id, &input.permissions)
-                .await?;
-        }
-
-        let _ = self
-            .event_bus
-            .publish(
-                ctx,
-                &DomainEvent::GroupCreated {
-                    group_id,
-                    org_id,
-                    name: trimmed_name,
-                    timestamp: now,
-                },
-            )
-            .await;
+        self.group_repo
+            .save_with_permissions(ctx, &group, Some(&input.permissions))
+            .await?;
 
         let detail = self
             .group_repo
@@ -141,11 +130,7 @@ impl GroupService {
             .check(ctx, Permission::GroupWrite)
             .await?;
 
-        let mut group = self
-            .group_repo
-            .find_by_id(group_id)
-            .await?
-            .ok_or_else(|| DomainError::NotFound(format!("Group {} not found", group_id)))?;
+        let mut group = self.group_for_ctx(ctx, group_id).await?;
 
         let now = Utc::now();
 
@@ -166,25 +151,9 @@ impl GroupService {
         }
         group.updated_at = now;
 
-        self.group_repo.save(&group).await?;
-
-        if let Some(perms) = input.permissions {
-            self.group_repo
-                .set_group_permissions(group.org_id, group_id, &perms)
-                .await?;
-        }
-
-        let _ = self
-            .event_bus
-            .publish(
-                ctx,
-                &DomainEvent::GroupUpdated {
-                    group_id,
-                    org_id: group.org_id,
-                    timestamp: now,
-                },
-            )
-            .await;
+        self.group_repo
+            .save_with_permissions(ctx, &group, input.permissions.as_deref())
+            .await?;
 
         let detail = self
             .group_repo
@@ -205,11 +174,7 @@ impl GroupService {
             .check(ctx, Permission::GroupDelete)
             .await?;
 
-        let group = self
-            .group_repo
-            .find_by_id(group_id)
-            .await?
-            .ok_or_else(|| DomainError::NotFound(format!("Group {} not found", group_id)))?;
+        let group = self.group_for_ctx(ctx, group_id).await?;
 
         if group.is_system {
             return Err(DomainError::Forbidden(
@@ -217,19 +182,7 @@ impl GroupService {
             ));
         }
 
-        self.group_repo.delete(group_id).await?;
-
-        let _ = self
-            .event_bus
-            .publish(
-                ctx,
-                &DomainEvent::GroupDeleted {
-                    group_id,
-                    org_id: group.org_id,
-                    timestamp: Utc::now(),
-                },
-            )
-            .await;
+        self.group_repo.delete(ctx, group_id).await?;
 
         Ok(())
     }
@@ -243,6 +196,9 @@ impl GroupService {
         self.permission_checker
             .check(ctx, Permission::GroupRead)
             .await?;
+        if org_id != ctx.tenant_id {
+            return Err(DomainError::NotFound("Organization not found".into()));
+        }
         self.group_repo.list_by_org(org_id).await
     }
 
@@ -255,7 +211,8 @@ impl GroupService {
         self.permission_checker
             .check(ctx, Permission::GroupRead)
             .await?;
-        self.group_repo.find_detail_by_id(group_id).await
+        let detail = self.group_repo.find_detail_by_id(group_id).await?;
+        Ok(detail.filter(|detail| detail.group.org_id == ctx.tenant_id))
     }
 
     /// Get members of a Group
@@ -267,6 +224,7 @@ impl GroupService {
         self.permission_checker
             .check(ctx, Permission::GroupRead)
             .await?;
+        self.group_for_ctx(ctx, group_id).await?;
         self.group_repo.get_members(group_id).await
     }
 
@@ -281,11 +239,7 @@ impl GroupService {
             .check(ctx, Permission::GroupAssign)
             .await?;
 
-        let group = self
-            .group_repo
-            .find_by_id(group_id)
-            .await?
-            .ok_or_else(|| DomainError::NotFound(format!("Group {} not found", group_id)))?;
+        let group = self.group_for_ctx(ctx, group_id).await?;
 
         let now = Utc::now();
         let membership = UserGroupMembership {
@@ -296,20 +250,7 @@ impl GroupService {
             created_at: now,
         };
 
-        self.group_repo.add_member(&membership).await?;
-
-        let _ = self
-            .event_bus
-            .publish(
-                ctx,
-                &DomainEvent::UserGroupAssigned {
-                    user_id,
-                    group_id,
-                    org_id: group.org_id,
-                    timestamp: now,
-                },
-            )
-            .await;
+        self.group_repo.add_member(ctx, &membership).await?;
 
         Ok(())
     }
@@ -325,26 +266,10 @@ impl GroupService {
             .check(ctx, Permission::GroupAssign)
             .await?;
 
-        let group = self
-            .group_repo
-            .find_by_id(group_id)
-            .await?
-            .ok_or_else(|| DomainError::NotFound(format!("Group {} not found", group_id)))?;
-
-        self.group_repo.remove_member(user_id, group_id).await?;
-
-        let _ = self
-            .event_bus
-            .publish(
-                ctx,
-                &DomainEvent::UserGroupRemoved {
-                    user_id,
-                    group_id,
-                    org_id: group.org_id,
-                    timestamp: Utc::now(),
-                },
-            )
-            .await;
+        self.group_for_ctx(ctx, group_id).await?;
+        self.group_repo
+            .remove_member(ctx, user_id, group_id)
+            .await?;
 
         Ok(())
     }
@@ -359,11 +284,7 @@ impl GroupService {
             .check(ctx, Permission::GroupAssign)
             .await?;
 
-        let group = self
-            .group_repo
-            .find_by_id(input.group_id)
-            .await?
-            .ok_or_else(|| DomainError::NotFound(format!("Group {} not found", input.group_id)))?;
+        let group = self.group_for_ctx(ctx, input.group_id).await?;
 
         let now = Utc::now();
         let memberships: Vec<UserGroupMembership> = input
@@ -378,7 +299,7 @@ impl GroupService {
             })
             .collect();
 
-        let assigned_count = self.group_repo.bulk_add_members(&memberships).await?;
+        let assigned_count = self.group_repo.bulk_add_members(ctx, &memberships).await?;
         Ok(assigned_count)
     }
 
@@ -393,14 +314,10 @@ impl GroupService {
             .check(ctx, Permission::GroupWrite)
             .await?;
 
-        let group = self
-            .group_repo
-            .find_by_id(group_id)
-            .await?
-            .ok_or_else(|| DomainError::NotFound(format!("Group {} not found", group_id)))?;
+        self.group_for_ctx(ctx, group_id).await?;
 
         self.group_repo
-            .set_group_permissions(group.org_id, group_id, &permissions)
+            .set_group_permissions(ctx, group_id, &permissions)
             .await?;
         Ok(())
     }

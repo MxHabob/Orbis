@@ -44,6 +44,8 @@ pub struct StudentFee {
     pub due_date: NaiveDate,
     pub discount_details: Option<serde_json::Value>,
     pub installment_number: Option<u32>,
+    #[serde(default, skip_serializing)]
+    pub billing_key: Option<String>,
     pub notes: Option<String>,
     pub created_by: Option<Uuid>,
     pub created_at: DateTime<Utc>,

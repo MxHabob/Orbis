@@ -3,13 +3,11 @@ use orbis_domain::entities::org_unit::OrgUnit;
 use orbis_domain::entities::organization::Organization;
 use orbis_domain::entities::settings::OrganizationSettings;
 use orbis_domain::errors::DomainError;
-use orbis_domain::events::DomainEvent;
 use orbis_domain::iam::permission::Permission;
 use std::sync::Arc;
 use uuid::Uuid;
 
 use crate::context::RequestContext;
-use crate::ports::event_bus::EventBus;
 use crate::ports::iam::{PermissionCheckerPort, PermissionScope};
 use crate::ports::repositories::{
     DashboardCounts, DashboardRepository, OrgUnitRepository, OrganizationRepository,
@@ -78,7 +76,6 @@ pub struct OrganizationService {
     pub org_unit_repo: Arc<dyn OrgUnitRepository>,
     pub settings_repo: Arc<dyn SettingsRepository>,
     pub dashboard_repo: Arc<dyn DashboardRepository>,
-    pub event_bus: Arc<dyn EventBus>,
     pub permission_checker: Arc<dyn PermissionCheckerPort>,
 }
 
@@ -127,7 +124,6 @@ impl OrganizationService {
         org_unit_repo: Arc<dyn OrgUnitRepository>,
         settings_repo: Arc<dyn SettingsRepository>,
         dashboard_repo: Arc<dyn DashboardRepository>,
-        event_bus: Arc<dyn EventBus>,
         permission_checker: Arc<dyn PermissionCheckerPort>,
     ) -> Self {
         Self {
@@ -135,34 +131,8 @@ impl OrganizationService {
             org_unit_repo,
             settings_repo,
             dashboard_repo,
-            event_bus,
             permission_checker,
         }
-    }
-
-    /// Create a new tenant organization
-    pub async fn create_organization(
-        &self,
-        ctx: &RequestContext,
-        name: String,
-        slug: String,
-        timezone: String,
-        locale: String,
-    ) -> Result<Organization, DomainError> {
-        let now = Utc::now();
-        let org = Organization::new(name.clone(), slug, timezone, locale)?;
-        let org_id = org.id;
-
-        self.org_repo.save(&org).await?;
-
-        let event = DomainEvent::OrganizationCreated {
-            org_id,
-            name,
-            timestamp: now,
-        };
-        self.event_bus.publish(ctx, &event).await?;
-
-        Ok(org)
     }
 
     /// Update organization profile
@@ -180,6 +150,9 @@ impl OrganizationService {
             self.org_repo.find_by_id(org_id).await?.ok_or_else(|| {
                 DomainError::NotFound(format!("Organization {} not found", org_id))
             })?;
+        if org.id != ctx.tenant_id {
+            return Err(DomainError::NotFound("Organization not found".into()));
+        }
 
         if let Some(n) = req.name {
             org.name = n;
@@ -209,7 +182,11 @@ impl OrganizationService {
             org.is_hijri_enabled = h;
         }
         if let Some(curr) = req.base_currency_code {
-            org.base_currency_code = Some(curr);
+            if org.base_currency_code.as_deref() != Some(curr.as_str()) {
+                return Err(DomainError::Validation(
+                    "Change the base currency through the currency endpoint".into(),
+                ));
+            }
         }
         if let Some(c) = req.primary_color {
             org.primary_color = Some(c);
@@ -233,13 +210,7 @@ impl OrganizationService {
         org.updated_at = Utc::now();
         org.version += 1;
 
-        self.org_repo.save(&org).await?;
-
-        let event = DomainEvent::OrganizationUpdated {
-            org_id,
-            timestamp: Utc::now(),
-        };
-        self.event_bus.publish(ctx, &event).await?;
+        self.org_repo.save(ctx, &org).await?;
 
         Ok(org)
     }
@@ -272,7 +243,7 @@ impl OrganizationService {
             let parent = self
                 .authorized_unit(ctx, pid, Permission::OrgUnitWrite)
                 .await?;
-            (format!("{}.{}", parent.path, unit_id), parent.depth + 1)
+            (OrgUnit::child_path(&parent.path, unit_id), parent.depth + 1)
         } else {
             if self.operation_scope(ctx, Permission::OrgUnitWrite).await?
                 != PermissionScope::Organization
@@ -281,7 +252,7 @@ impl OrganizationService {
                     "Creating a root unit requires organization-wide permission".into(),
                 ));
             }
-            (unit_id.to_string(), 0)
+            (OrgUnit::root_path(unit_id), 0)
         };
 
         let unit = OrgUnit {
@@ -312,16 +283,7 @@ impl OrganizationService {
             updated_at: now,
         };
 
-        self.org_unit_repo.save(&unit).await?;
-
-        let event = DomainEvent::OrgUnitCreated {
-            unit_id,
-            org_id,
-            parent_id: req.parent_id,
-            unit_type: req.unit_type,
-            timestamp: now,
-        };
-        self.event_bus.publish(ctx, &event).await?;
+        self.org_unit_repo.save(ctx, &unit).await?;
 
         Ok(unit)
     }
@@ -395,7 +357,7 @@ impl OrganizationService {
                     ));
                 }
                 unit.parent_id = Some(new_parent_id);
-                unit.path = format!("{}.{}", parent.path, unit.id);
+                unit.path = OrgUnit::child_path(&parent.path, unit.id);
                 unit.depth = parent.depth + 1;
             }
         }
@@ -403,14 +365,7 @@ impl OrganizationService {
         unit.updated_by = ctx.user_id();
         unit.updated_at = now;
 
-        self.org_unit_repo.save(&unit).await?;
-
-        let event = DomainEvent::OrgUnitUpdated {
-            unit_id: id,
-            org_id: unit.org_id,
-            timestamp: now,
-        };
-        self.event_bus.publish(ctx, &event).await?;
+        self.org_unit_repo.save(ctx, &unit).await?;
 
         Ok(unit)
     }
@@ -440,18 +395,10 @@ impl OrganizationService {
 
     /// Delete org unit
     pub async fn delete_org_unit(&self, ctx: &RequestContext, id: Uuid) -> Result<(), DomainError> {
-        let unit = self
-            .authorized_unit(ctx, id, Permission::OrgUnitDelete)
+        self.authorized_unit(ctx, id, Permission::OrgUnitDelete)
             .await?;
 
-        self.org_unit_repo.delete(id).await?;
-
-        let event = DomainEvent::OrgUnitDeleted {
-            unit_id: id,
-            org_id: unit.org_id,
-            timestamp: Utc::now(),
-        };
-        self.event_bus.publish(ctx, &event).await?;
+        self.org_unit_repo.delete(ctx, id).await?;
 
         Ok(())
     }
@@ -471,8 +418,48 @@ impl OrganizationService {
         self.permission_checker
             .check(ctx, Permission::OrganizationWrite)
             .await?;
+        if org_id != ctx.tenant_id {
+            return Err(DomainError::NotFound("Organization not found".into()));
+        }
+        let org = self
+            .org_repo
+            .find_by_id(org_id)
+            .await?
+            .ok_or_else(|| DomainError::NotFound("Organization not found".into()))?;
+        if let Some(base) = org.base_currency_code.as_deref()
+            && !settings.finance.currency.eq_ignore_ascii_case(base)
+        {
+            return Err(DomainError::Validation(
+                "Change the base currency through the currency endpoint".into(),
+            ));
+        }
 
         settings.security.validate()?;
+
+        let standing_thresholds = settings
+            .entity_profile
+            .as_ref()
+            .map(|profile| {
+                (
+                    profile.policy.gpa_warning_threshold,
+                    profile.policy.gpa_good_standing_threshold,
+                    profile.policy.gpa_honors_threshold,
+                )
+            })
+            .unwrap_or((
+                settings.academic.gpa_warning_threshold,
+                settings.academic.gpa_good_standing_threshold,
+                settings.academic.gpa_honors_threshold,
+            ));
+        if standing_thresholds.0 < rust_decimal::Decimal::ZERO
+            || standing_thresholds.0 > standing_thresholds.1
+            || standing_thresholds.1 > standing_thresholds.2
+            || standing_thresholds.2 > rust_decimal::Decimal::from(4)
+        {
+            return Err(DomainError::Validation(
+                "GPA standing thresholds must be ordered within the canonical 0–4 scale".into(),
+            ));
+        }
 
         if settings.finance.cashier_cash_accounts.is_none() {
             settings.finance.cashier_cash_accounts = self
@@ -506,7 +493,9 @@ impl OrganizationService {
             )?;
         }
 
-        self.settings_repo.save_settings(org_id, &settings).await?;
+        self.settings_repo
+            .save_settings(ctx, org_id, &settings)
+            .await?;
         Ok(settings)
     }
 

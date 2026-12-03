@@ -1,7 +1,7 @@
 use orbis_server::ApiDoc;
 use std::fs::File;
 use std::io::Write;
-use std::path::Path;
+use std::path::PathBuf;
 use utoipa::OpenApi;
 
 fn main() {
@@ -9,22 +9,23 @@ fn main() {
     let json = doc.to_json().expect("Failed to serialize OpenAPI document");
 
     let args: Vec<String> = std::env::args().collect();
-    let paths: Vec<String> = if args.len() > 1 {
-        vec![args[1].clone()]
+    let paths: Vec<PathBuf> = if args.len() > 1 {
+        vec![PathBuf::from(&args[1])]
     } else {
-        vec!["../../packages/sdk/openapi.json".to_string()]
+        vec![
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../../packages/sdk/openapi.json"),
+        ]
     };
 
-    for path_str in paths {
-        let path = Path::new(&path_str);
+    for path in paths {
         if let Some(parent) = path.parent() {
             if !parent.as_os_str().is_empty() {
-                let _ = std::fs::create_dir_all(parent);
+                std::fs::create_dir_all(parent).expect("Failed to create OpenAPI output directory");
             }
         }
-        if let Ok(mut file) = File::create(path) {
-            let _ = file.write_all(json.as_bytes());
-            println!("OpenAPI documentation exported to {}", path_str);
-        }
+        let mut file = File::create(&path).expect("Failed to create OpenAPI output file");
+        file.write_all(json.as_bytes())
+            .expect("Failed to write OpenAPI output file");
+        println!("OpenAPI documentation exported to {}", path.display());
     }
 }

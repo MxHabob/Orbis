@@ -480,6 +480,10 @@ pub struct ReportJob {
     pub requested_by: Uuid,
     pub report_code: String,
     pub parameters: serde_json::Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub selected_columns: Option<Vec<String>>,
     pub output_format: OutputFormat,
     pub locale: ReportLocale,
     pub status: JobStatus,
@@ -504,6 +508,7 @@ pub enum JobStatus {
     Completed,
     Failed,
     Cancelled,
+    Expired,
 }
 
 impl std::fmt::Display for JobStatus {
@@ -514,6 +519,7 @@ impl std::fmt::Display for JobStatus {
             Self::Completed => write!(f, "completed"),
             Self::Failed => write!(f, "failed"),
             Self::Cancelled => write!(f, "cancelled"),
+            Self::Expired => write!(f, "expired"),
         }
     }
 }
@@ -525,6 +531,7 @@ impl JobStatus {
             "completed" => Self::Completed,
             "failed" => Self::Failed,
             "cancelled" => Self::Cancelled,
+            "expired" => Self::Expired,
             _ => Self::Pending,
         }
     }
@@ -646,6 +653,8 @@ pub struct OrgReportContext {
     pub name: String,
     pub name_ar: String,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub timezone: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub currency_code: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub code: Option<String>,
@@ -697,25 +706,6 @@ pub struct ExportResult {
     pub filename: String,
     pub data: Vec<u8>,
     pub size: u64,
-}
-
-// ═══════════════════════════════════════════════════════════════
-// 8. AUDIT
-// ═══════════════════════════════════════════════════════════════
-
-/// Audit log entry for report/template operations.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ReportAuditEntry {
-    pub id: Uuid,
-    pub org_id: Uuid,
-    pub actor_id: Uuid,
-    pub action: String,
-    pub entity_type: String,
-    pub entity_id: Uuid,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub details: Option<serde_json::Value>,
-    pub created_at: DateTime<Utc>,
 }
 
 // ── Serde Helpers ───────────────────────────────────────────────

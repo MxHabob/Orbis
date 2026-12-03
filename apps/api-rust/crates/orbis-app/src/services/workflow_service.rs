@@ -13,7 +13,6 @@ use std::sync::Arc;
 use uuid::Uuid;
 
 use crate::context::RequestContext;
-use crate::ports::event_bus::EventBus;
 use crate::ports::iam::{PermissionCheckerPort, PermissionScope};
 use crate::ports::repositories::{
     OrgUnitRepository, OverrideRequestFilter, OverrideRequestRepository,
@@ -38,7 +37,6 @@ pub struct SubmitOverrideInput {
 pub struct WorkflowService {
     override_repo: Arc<dyn OverrideRequestRepository>,
     org_unit_repo: Arc<dyn OrgUnitRepository>,
-    event_bus: Arc<dyn EventBus>,
     permission_checker: Arc<dyn PermissionCheckerPort>,
 }
 
@@ -244,13 +242,11 @@ impl WorkflowService {
     pub fn new(
         override_repo: Arc<dyn OverrideRequestRepository>,
         org_unit_repo: Arc<dyn OrgUnitRepository>,
-        event_bus: Arc<dyn EventBus>,
         permission_checker: Arc<dyn PermissionCheckerPort>,
     ) -> Self {
         Self {
             override_repo,
             org_unit_repo,
-            event_bus,
             permission_checker,
         }
     }
@@ -406,10 +402,10 @@ impl WorkflowService {
             ));
         }
         apply_policy(&mut request, &targets);
-        self.override_repo.save(&request).await?;
-        self.event_bus
-            .publish(
+        self.override_repo
+            .submit(
                 ctx,
+                &request,
                 &DomainEvent::OverrideSubmitted {
                     request_id: request.id,
                     org_id: request.org_id,
@@ -528,26 +524,31 @@ impl WorkflowService {
         }
         let expected = request.updated_at;
         request.updated_at = now.max(expected + Duration::microseconds(1));
-        self.override_repo.save_decision(&request, expected).await?;
         let event = match request.status {
-            OverrideStatus::Approved => Some(DomainEvent::OverrideApproved {
+            OverrideStatus::Approved => DomainEvent::OverrideApproved {
                 request_id,
                 org_id: request.org_id,
                 approver_id: reviewer,
                 timestamp: now,
-            }),
-            OverrideStatus::Rejected => Some(DomainEvent::OverrideRejected {
+            },
+            OverrideStatus::Rejected => DomainEvent::OverrideRejected {
                 request_id,
                 org_id: request.org_id,
                 rejecter_id: reviewer,
                 reason: notes.unwrap_or_default(),
                 timestamp: now,
-            }),
-            _ => None,
+            },
+            _ => DomainEvent::OverrideStepDecided {
+                request_id,
+                org_id: request.org_id,
+                approver_id: reviewer,
+                decision: decision.to_string(),
+                timestamp: now,
+            },
         };
-        if let Some(event) = event {
-            self.event_bus.publish(ctx, &event).await?;
-        }
+        self.override_repo
+            .save_decision(ctx, &request, expected, &event)
+            .await?;
         Ok(request)
     }
 

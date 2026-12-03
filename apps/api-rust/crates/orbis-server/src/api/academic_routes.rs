@@ -532,6 +532,10 @@ async fn list_subjects(
     ctx: AuthContext,
     State(state): State<AppState>,
 ) -> Result<Json<ApiResponse<Vec<SubjectDto>>>, ApiError> {
+    state
+        .permission_checker
+        .check(&ctx, orbis_domain::iam::permission::Permission::SubjectRead)
+        .await?;
     let subjects = state
         .academic_service
         .list_all_subjects(ctx.tenant_id)
@@ -545,14 +549,19 @@ async fn list_subjects(
     responses((status = 200, body = SubjectDto)),
     security(("bearer" = [])), tag = "Academic")]
 async fn get_subject(
-    _ctx: AuthContext,
+    ctx: AuthContext,
     State(state): State<AppState>,
     Path(id): Path<Uuid>,
 ) -> Result<Json<ApiResponse<SubjectDto>>, ApiError> {
+    state
+        .permission_checker
+        .check(&ctx, orbis_domain::iam::permission::Permission::SubjectRead)
+        .await?;
     let s = state
         .academic_service
         .get_subject(id)
         .await?
+        .filter(|subject| subject.org_id == ctx.tenant_id)
         .ok_or_else(|| ApiError::not_found(format!("Subject {} not found", id)))?;
     Ok(ApiResponse::ok(subject_to_dto(s)))
 }
@@ -626,6 +635,10 @@ async fn list_sections(
     ctx: AuthContext,
     State(state): State<AppState>,
 ) -> Result<Json<ApiResponse<Vec<SectionDto>>>, ApiError> {
+    state
+        .permission_checker
+        .check(&ctx, orbis_domain::iam::permission::Permission::SectionRead)
+        .await?;
     let classes = state
         .academic_service
         .list_sections(ctx.tenant_id, SectionFilter::default())
@@ -643,6 +656,10 @@ async fn get_sections_summary(
     State(state): State<AppState>,
     Query(q): Query<SectionsSummaryQuery>,
 ) -> Result<Json<ApiResponse<SectionsSummaryDto>>, ApiError> {
+    state
+        .permission_checker
+        .check(&ctx, orbis_domain::iam::permission::Permission::SectionRead)
+        .await?;
     let summary = state
         .academic_service
         .get_sections_summary(ctx.tenant_id, q.period_id)
@@ -682,14 +699,19 @@ async fn get_sections_summary(
     responses((status = 200, body = SectionDto)),
     security(("bearer" = [])), tag = "Academic")]
 async fn get_section(
-    _ctx: AuthContext,
+    ctx: AuthContext,
     State(state): State<AppState>,
     Path(id): Path<Uuid>,
 ) -> Result<Json<ApiResponse<SectionDto>>, ApiError> {
+    state
+        .permission_checker
+        .check(&ctx, orbis_domain::iam::permission::Permission::SectionRead)
+        .await?;
     let c = state
         .academic_service
         .get_section(id)
         .await?
+        .filter(|section| section.org_id == ctx.tenant_id)
         .ok_or_else(|| ApiError::not_found(format!("Section {} not found", id)))?;
     Ok(ApiResponse::ok(section_to_dto(c)))
 }
@@ -745,14 +767,19 @@ async fn assign_section_subject(
     responses((status = 200, body = SectionSubjectDto)),
     security(("bearer" = [])), tag = "Academic")]
 async fn get_section_subject(
-    _ctx: AuthContext,
+    ctx: AuthContext,
     State(state): State<AppState>,
     Path(id): Path<Uuid>,
 ) -> Result<Json<ApiResponse<SectionSubjectDto>>, ApiError> {
+    state
+        .permission_checker
+        .check(&ctx, orbis_domain::iam::permission::Permission::SectionRead)
+        .await?;
     let cs = state
         .academic_service
         .get_section_subject(id)
         .await?
+        .filter(|section_subject| section_subject.org_id == ctx.tenant_id)
         .ok_or_else(|| ApiError::not_found(format!("SectionSubject {} not found", id)))?;
     Ok(ApiResponse::ok(section_subject_to_dto(cs)))
 }
@@ -801,6 +828,10 @@ async fn list_section_subjects(
     State(state): State<AppState>,
     axum::extract::Query(params): axum::extract::Query<SectionSubjectQuery>,
 ) -> Result<Json<ApiResponse<Vec<SectionSubjectDto>>>, ApiError> {
+    state
+        .permission_checker
+        .check(&ctx, orbis_domain::iam::permission::Permission::SectionRead)
+        .await?;
     let filter = SectionSubjectFilter {
         section_id: params.section_id,
         period_id: params.period_id,

@@ -1,0 +1,257 @@
+{
+  "metadata": {
+    "name": "Orbis General ERP Chart of Accounts",
+    "name_en": "Orbis General ERP Chart of Accounts",
+    "description": "Sector-neutral starter chart. Organizations should review account mapping and local statutory requirements before posting.",
+    "blueprint_id": "orbis_coa_general_erp_v1",
+    "version": "1.0.0",
+    "levels": 3,
+    "account_count": 32,
+    "leaf_account_count": 23
+  },
+  "accounts": [
+    {
+      "code": "1",
+      "name_ar": "الأصول",
+      "name_en": "Assets",
+      "type": "ASSET",
+      "level": 1,
+      "children": [
+        {
+          "code": "11",
+          "name_ar": "الأصول المتداولة",
+          "name_en": "Current Assets",
+          "type": "ASSET",
+          "level": 2,
+          "children": [
+            {
+              "code": "1101",
+              "name_ar": "الصندوق",
+              "name_en": "Cash on Hand",
+              "type": "ASSET",
+              "level": 3
+            },
+            {
+              "code": "1102",
+              "name_ar": "البنوك",
+              "name_en": "Bank Accounts",
+              "type": "ASSET",
+              "level": 3
+            },
+            {
+              "code": "1103",
+              "name_ar": "الذمم المدينة",
+              "name_en": "Accounts Receivable",
+              "type": "ASSET",
+              "level": 3
+            },
+            {
+              "code": "1104",
+              "name_ar": "المخزون",
+              "name_en": "Inventory",
+              "type": "ASSET",
+              "level": 3
+            },
+            {
+              "code": "1105",
+              "name_ar": "مصروفات مدفوعة مقدمًا",
+              "name_en": "Prepaid Expenses",
+              "type": "ASSET",
+              "level": 3
+            }
+          ]
+        },
+        {
+          "code": "12",
+          "name_ar": "الأصول غير المتداولة",
+          "name_en": "Non-current Assets",
+          "type": "ASSET",
+          "level": 2,
+          "children": [
+            {
+              "code": "1201",
+              "name_ar": "الممتلكات والمعدات",
+              "name_en": "Property and Equipment",
+              "type": "ASSET",
+              "level": 3
+            },
+            {
+              "code": "1202",
+              "name_ar": "مجمع الإهلاك",
+              "name_en": "Accumulated Depreciation",
+              "type": "ASSET",
+              "nature": "credit",
+              "level": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "code": "2",
+      "name_ar": "الالتزامات",
+      "name_en": "Liabilities",
+      "type": "LIABILITY",
+      "level": 1,
+      "children": [
+        {
+          "code": "21",
+          "name_ar": "الالتزامات المتداولة",
+          "name_en": "Current Liabilities",
+          "type": "LIABILITY",
+          "level": 2,
+          "children": [
+            {
+              "code": "2101",
+              "name_ar": "الذمم الدائنة",
+              "name_en": "Accounts Payable",
+              "type": "LIABILITY",
+              "level": 3
+            },
+            {
+              "code": "2102",
+              "name_ar": "مصروفات مستحقة",
+              "name_en": "Accrued Expenses",
+              "type": "LIABILITY",
+              "level": 3
+            },
+            {
+              "code": "2103",
+              "name_ar": "ضرائب مستحقة",
+              "name_en": "Taxes Payable",
+              "type": "LIABILITY",
+              "level": 3
+            },
+            {
+              "code": "2104",
+              "name_ar": "إيرادات مؤجلة",
+              "name_en": "Deferred Revenue",
+              "type": "LIABILITY",
+              "level": 3
+            }
+          ]
+        },
+        {
+          "code": "22",
+          "name_ar": "الالتزامات طويلة الأجل",
+          "name_en": "Long-term Liabilities",
+          "type": "LIABILITY",
+          "level": 2,
+          "children": [
+            {
+              "code": "2201",
+              "name_ar": "قروض طويلة الأجل",
+              "name_en": "Long-term Loans",
+              "type": "LIABILITY",
+              "level": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "code": "3",
+      "name_ar": "حقوق الملكية",
+      "name_en": "Equity",
+      "type": "EQUITY",
+      "level": 1,
+      "children": [
+        {
+          "code": "31",
+          "name_ar": "رأس المال",
+          "name_en": "Capital",
+          "type": "EQUITY",
+          "level": 2
+        },
+        {
+          "code": "32",
+          "name_ar": "الأرباح المبقاة",
+          "name_en": "Retained Earnings",
+          "type": "EQUITY",
+          "level": 2
+        },
+        {
+          "code": "33",
+          "name_ar": "نتيجة الفترة",
+          "name_en": "Current Period Result",
+          "type": "EQUITY",
+          "level": 2
+        }
+      ]
+    },
+    {
+      "code": "4",
+      "name_ar": "الإيرادات",
+      "name_en": "Revenue",
+      "type": "REVENUE",
+      "level": 1,
+      "children": [
+        {
+          "code": "41",
+          "name_ar": "إيرادات النشاط",
+          "name_en": "Operating Revenue",
+          "type": "REVENUE",
+          "level": 2
+        },
+        {
+          "code": "42",
+          "name_ar": "إيرادات أخرى",
+          "name_en": "Other Revenue",
+          "type": "REVENUE",
+          "level": 2
+        }
+      ]
+    },
+    {
+      "code": "5",
+      "name_ar": "المصروفات",
+      "name_en": "Expenses",
+      "type": "EXPENSE",
+      "level": 1,
+      "children": [
+        {
+          "code": "51",
+          "name_ar": "تكلفة المبيعات والخدمات",
+          "name_en": "Cost of Sales and Services",
+          "type": "EXPENSE",
+          "level": 2
+        },
+        {
+          "code": "52",
+          "name_ar": "الرواتب والمزايا",
+          "name_en": "Payroll and Benefits",
+          "type": "EXPENSE",
+          "level": 2
+        },
+        {
+          "code": "53",
+          "name_ar": "الإيجار والمرافق",
+          "name_en": "Rent and Utilities",
+          "type": "EXPENSE",
+          "level": 2
+        },
+        {
+          "code": "54",
+          "name_ar": "الإهلاك",
+          "name_en": "Depreciation",
+          "type": "EXPENSE",
+          "level": 2
+        },
+        {
+          "code": "55",
+          "name_ar": "مصروفات إدارية",
+          "name_en": "Administrative Expenses",
+          "type": "EXPENSE",
+          "level": 2
+        },
+        {
+          "code": "56",
+          "name_ar": "مصروفات أخرى",
+          "name_en": "Other Expenses",
+          "type": "EXPENSE",
+          "level": 2
+        }
+      ]
+    }
+  ]
+}

@@ -54,6 +54,10 @@ pub struct CountryGradingPolicy {
     pub honors_percentage: rust_decimal::Decimal,
     pub default_scale: String,
     pub grade_bands: Vec<CountryGradeBand>,
+    /// Minimum percentage required on a final written examination when the
+    /// country rule defines a conditional exam gate.
+    #[serde(default)]
+    pub minimum_final_exam_percentage: Option<rust_decimal::Decimal>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -126,6 +130,17 @@ pub struct CountryProfile {
     pub updated_at: DateTime<Utc>,
 }
 
+fn canonical_education_institution_type(value: &str) -> Option<&'static str> {
+    match value.trim().to_ascii_lowercase().as_str() {
+        "school" | "k12_school" | "k12" => Some("school"),
+        "university" | "college" | "higher_education" => Some("university"),
+        "institute" | "training_center" | "vocational_institute" | "language_center" => {
+            Some("institute")
+        }
+        _ => None,
+    }
+}
+
 impl CountryProfile {
     /// Factory for the official Yemeni educational profile (YE).
     pub fn yemen() -> Self {
@@ -166,16 +181,18 @@ impl CountryProfile {
 
     /// Resolve regulatory/ministry authority for an institution type under this country profile.
     pub fn authority_for(&self, inst_type: &str) -> Option<&RegulatoryAuthority> {
-        let normalized = inst_type.trim().to_lowercase();
+        let normalized = canonical_education_institution_type(inst_type)?;
         self.authorities
             .iter()
-            .find(|a| a.institution_type == normalized)
+            .find(|a| canonical_education_institution_type(&a.institution_type) == Some(normalized))
     }
 
     /// Filter applicable education stages for an institution type under this country profile.
     pub fn stages_for(&self, inst_type: &str) -> Vec<&EducationStage> {
-        let normalized = inst_type.trim().to_lowercase();
-        match normalized.as_str() {
+        let Some(normalized) = canonical_education_institution_type(inst_type) else {
+            return Vec::new();
+        };
+        match normalized {
             "school" => self
                 .stages
                 .iter()
@@ -186,21 +203,25 @@ impl CountryProfile {
                 .iter()
                 .filter(|s| s.code == "HIGHER_ED")
                 .collect(),
-            "institute" | "training_center" => self
+            "institute" => self
                 .stages
                 .iter()
                 .filter(|s| s.code == "VOCATIONAL")
                 .collect(),
-            _ => self.stages.iter().collect(),
+            _ => Vec::new(),
         }
     }
 
     /// Filter default subjects for an institution type under this country profile.
     pub fn subjects_for(&self, inst_type: &str) -> Vec<&DefaultSubjectDef> {
-        let normalized = inst_type.trim().to_lowercase();
+        let Some(normalized) = canonical_education_institution_type(inst_type) else {
+            return Vec::new();
+        };
         self.default_subjects
             .iter()
-            .filter(|s| s.institution_type == normalized)
+            .filter(|s| {
+                canonical_education_institution_type(&s.institution_type) == Some(normalized)
+            })
             .collect()
     }
 

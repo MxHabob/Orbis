@@ -8,14 +8,12 @@ use orbis_domain::entities::seating_number::SeatingNumber;
 use orbis_domain::entities::secret_number::SecretNumber;
 use orbis_domain::entities::time_slot::TimeSlot;
 use orbis_domain::errors::DomainError;
-use orbis_domain::events::DomainEvent;
 use orbis_domain::iam::permission::Permission;
 use std::collections::HashSet;
 use std::sync::Arc;
 use uuid::Uuid;
 
 use crate::context::RequestContext;
-use crate::ports::event_bus::EventBus;
 use crate::ports::iam::PermissionCheckerPort;
 use crate::ports::repositories::{
     AcademicPeriodRepository, ExamProctorRepository, ExamScheduleRepository, ExamSessionRepository,
@@ -35,7 +33,6 @@ pub struct SchedulingService {
     pub seating_number_repo: Arc<dyn SeatingNumberRepository>,
     pub secret_number_repo: Arc<dyn SecretNumberRepository>,
     pub exam_proctor_repo: Arc<dyn ExamProctorRepository>,
-    pub event_bus: Arc<dyn EventBus>,
     pub permission_checker: Arc<dyn PermissionCheckerPort>,
 }
 
@@ -116,7 +113,6 @@ impl SchedulingService {
         seating_number_repo: Arc<dyn SeatingNumberRepository>,
         secret_number_repo: Arc<dyn SecretNumberRepository>,
         exam_proctor_repo: Arc<dyn ExamProctorRepository>,
-        event_bus: Arc<dyn EventBus>,
         permission_checker: Arc<dyn PermissionCheckerPort>,
     ) -> Self {
         Self {
@@ -131,7 +127,6 @@ impl SchedulingService {
             seating_number_repo,
             secret_number_repo,
             exam_proctor_repo,
-            event_bus,
             permission_checker,
         }
     }
@@ -154,6 +149,10 @@ impl SchedulingService {
             .check(ctx, Permission::ScheduleWrite)
             .await?;
 
+        if org_id != ctx.tenant_id {
+            return Err(DomainError::NotFound("Organization not found".into()));
+        }
+
         if let Some(unit_id) = org_unit_id {
             self.validate_room_org_unit(org_id, unit_id).await?;
         }
@@ -175,14 +174,7 @@ impl SchedulingService {
             updated_at: now,
         };
 
-        self.room_repo.save(&room).await?;
-
-        let event = DomainEvent::RoomCreated {
-            room_id,
-            org_id,
-            timestamp: now,
-        };
-        self.event_bus.publish(ctx, &event).await?;
+        self.room_repo.save(ctx, &room).await?;
 
         Ok(room)
     }
@@ -207,6 +199,7 @@ impl SchedulingService {
             .room_repo
             .find_by_id(id)
             .await?
+            .filter(|room| room.org_id == ctx.tenant_id)
             .ok_or_else(|| DomainError::NotFound("Room not found".into()))?;
 
         if let Some(Some(unit_id)) = org_unit_id {
@@ -237,14 +230,7 @@ impl SchedulingService {
         }
         room.updated_at = now;
 
-        self.room_repo.save(&room).await?;
-
-        let event = DomainEvent::RoomUpdated {
-            room_id: id,
-            org_id: room.org_id,
-            timestamp: now,
-        };
-        self.event_bus.publish(ctx, &event).await?;
+        self.room_repo.save(ctx, &room).await?;
 
         Ok(room)
     }
@@ -258,16 +244,10 @@ impl SchedulingService {
             .room_repo
             .find_by_id(id)
             .await?
+            .filter(|room| room.org_id == ctx.tenant_id)
             .ok_or_else(|| DomainError::NotFound("Room not found".into()))?;
 
-        self.room_repo.delete(id).await?;
-
-        let event = DomainEvent::RoomDeleted {
-            room_id: id,
-            org_id: room.org_id,
-            timestamp: Utc::now(),
-        };
-        self.event_bus.publish(ctx, &event).await?;
+        self.room_repo.delete(ctx, &room).await?;
 
         Ok(())
     }
@@ -339,14 +319,7 @@ impl SchedulingService {
         let existing = self.time_slot_repo.find_by_period(period_id).await?;
         validate_time_slots(&existing, std::slice::from_ref(&slot))?;
 
-        self.time_slot_repo.save(&slot).await?;
-
-        let event = DomainEvent::TimeSlotCreated {
-            time_slot_id: slot_id,
-            period_id,
-            timestamp: now,
-        };
-        self.event_bus.publish(ctx, &event).await?;
+        self.time_slot_repo.save(ctx, &slot).await?;
 
         Ok(slot)
     }
@@ -404,14 +377,7 @@ impl SchedulingService {
         let existing = self.time_slot_repo.find_by_period(slot.period_id).await?;
         validate_time_slots(&existing, std::slice::from_ref(&slot))?;
 
-        self.time_slot_repo.save(&slot).await?;
-
-        let event = DomainEvent::TimeSlotUpdated {
-            time_slot_id: id,
-            period_id: slot.period_id,
-            timestamp: now,
-        };
-        self.event_bus.publish(ctx, &event).await?;
+        self.time_slot_repo.save(ctx, &slot).await?;
 
         Ok(slot)
     }
@@ -431,14 +397,7 @@ impl SchedulingService {
             .await?
             .ok_or_else(|| DomainError::NotFound("Time slot not found".into()))?;
 
-        self.time_slot_repo.delete(id).await?;
-
-        let event = DomainEvent::TimeSlotDeleted {
-            time_slot_id: id,
-            period_id: slot.period_id,
-            timestamp: Utc::now(),
-        };
-        self.event_bus.publish(ctx, &event).await?;
+        self.time_slot_repo.delete(ctx, &slot).await?;
 
         Ok(())
     }
@@ -487,16 +446,7 @@ impl SchedulingService {
         let existing = self.time_slot_repo.find_by_period(period_id).await?;
         validate_time_slots(&existing, &slots)?;
 
-        self.time_slot_repo.save_bulk(&slots).await?;
-
-        for s in &slots {
-            let event = DomainEvent::TimeSlotCreated {
-                time_slot_id: s.id,
-                period_id,
-                timestamp: now,
-            };
-            self.event_bus.publish(ctx, &event).await?;
-        }
+        self.time_slot_repo.save_bulk(ctx, &slots).await?;
 
         Ok(slots)
     }
@@ -534,25 +484,7 @@ impl SchedulingService {
             updated_at: now,
         };
 
-        if self
-            .lesson_repo
-            .has_conflicts(std::slice::from_ref(&lesson), &[])
-            .await?
-        {
-            return Err(DomainError::Conflict(
-                "The section, teacher, or room is already scheduled in this time slot".into(),
-            ));
-        }
-
-        self.lesson_repo.save(&lesson).await?;
-
-        let event = DomainEvent::LessonScheduled {
-            lesson_id: lesson.id,
-            section_subject_id,
-            time_slot_id,
-            timestamp: now,
-        };
-        self.event_bus.publish(ctx, &event).await?;
+        self.lesson_repo.save(ctx, &lesson).await?;
 
         Ok(lesson)
     }
@@ -581,24 +513,7 @@ impl SchedulingService {
         lesson.teacher_id = teacher_id;
         lesson.updated_at = Utc::now();
 
-        if self
-            .lesson_repo
-            .has_conflicts(std::slice::from_ref(&lesson), &[id])
-            .await?
-        {
-            return Err(DomainError::Conflict(
-                "The section, teacher, or room is already scheduled in this time slot".into(),
-            ));
-        }
-
-        self.lesson_repo.save(&lesson).await?;
-        let event = DomainEvent::LessonUpdated {
-            lesson_id: id,
-            section_subject_id,
-            time_slot_id,
-            timestamp: lesson.updated_at,
-        };
-        self.event_bus.publish(ctx, &event).await?;
+        self.lesson_repo.save(ctx, &lesson).await?;
 
         Ok(lesson)
     }
@@ -617,13 +532,7 @@ impl SchedulingService {
             .await?
             .ok_or_else(|| DomainError::NotFound("Scheduled lesson not found".into()))?;
 
-        self.lesson_repo.delete(id).await?;
-
-        let event = DomainEvent::LessonDeleted {
-            lesson_id: id,
-            timestamp: Utc::now(),
-        };
-        self.event_bus.publish(ctx, &event).await?;
+        self.lesson_repo.delete(ctx, id).await?;
 
         Ok(())
     }
@@ -652,23 +561,7 @@ impl SchedulingService {
             lessons.push(lesson);
         }
 
-        if self.lesson_repo.has_conflicts(&lessons, &[]).await? {
-            return Err(DomainError::Conflict(
-                "The section, teacher, or room is already scheduled in this time slot".into(),
-            ));
-        }
-
-        self.lesson_repo.save_bulk(&lessons).await?;
-
-        for l in &lessons {
-            let event = DomainEvent::LessonScheduled {
-                lesson_id: l.id,
-                section_subject_id: l.section_subject_id,
-                time_slot_id: l.time_slot_id,
-                timestamp: now,
-            };
-            self.event_bus.publish(ctx, &event).await?;
-        }
+        self.lesson_repo.save_bulk(ctx, &lessons).await?;
 
         Ok(lessons)
     }
@@ -743,14 +636,7 @@ impl SchedulingService {
             updated_at: now,
         };
 
-        self.exam_session_repo.save(&session).await?;
-
-        let event = DomainEvent::ExamSessionCreated {
-            session_id,
-            org_id,
-            timestamp: now,
-        };
-        self.event_bus.publish(ctx, &event).await?;
+        self.exam_session_repo.save(ctx, &session).await?;
 
         Ok(session)
     }
@@ -855,14 +741,7 @@ impl SchedulingService {
             updated_at: now,
         };
 
-        self.exam_schedule_repo.save(&schedule).await?;
-
-        let event = DomainEvent::ExamScheduled {
-            schedule_id,
-            session_id,
-            timestamp: now,
-        };
-        self.event_bus.publish(ctx, &event).await?;
+        self.exam_schedule_repo.save(ctx, &schedule).await?;
 
         Ok(schedule)
     }
@@ -911,15 +790,7 @@ impl SchedulingService {
             updated_at: now,
         };
 
-        self.seating_number_repo.save(&seating).await?;
-
-        let event = DomainEvent::SeatingNumberAssigned {
-            student_id,
-            session_id,
-            seating_number,
-            timestamp: now,
-        };
-        self.event_bus.publish(ctx, &event).await?;
+        self.seating_number_repo.save(ctx, &seating).await?;
 
         Ok(seating)
     }
@@ -1045,23 +916,128 @@ impl SchedulingService {
         }
 
         if !seatings.is_empty() {
-            self.seating_number_repo.insert_bulk(&seatings).await?;
-        }
-
-        for s in &seatings {
-            let event = DomainEvent::SeatingNumberAssigned {
-                student_id: s.student_id,
-                session_id: s.exam_session_id,
-                seating_number: s.seating_number.clone(),
-                timestamp: now,
-            };
-            self.event_bus.publish(ctx, &event).await?;
+            self.seating_number_repo.insert_bulk(ctx, &seatings).await?;
         }
 
         Ok(seatings)
     }
 
     // ── Secret Numbers ──────────────────────────────────────────────
+
+    /// Resolve the private identity for a secret-marking request. This method
+    /// is intentionally permissioned for grade entry and callers must not
+    /// return the resolved student identity to the marking operator.
+    pub async fn resolve_secret_grade_target(
+        &self,
+        ctx: &RequestContext,
+        schedule_id: Uuid,
+        secret_number: &str,
+    ) -> Result<(Uuid, Uuid, Uuid), DomainError> {
+        self.resolve_secret_grade_targets(ctx, schedule_id, &[secret_number.to_owned()])
+            .await?
+            .into_iter()
+            .next()
+            .ok_or_else(|| DomainError::NotFound("Secret candidate number not found".into()))
+    }
+
+    pub async fn resolve_secret_grade_targets(
+        &self,
+        ctx: &RequestContext,
+        schedule_id: Uuid,
+        secret_numbers: &[String],
+    ) -> Result<Vec<(Uuid, Uuid, Uuid)>, DomainError> {
+        self.permission_checker
+            .check(ctx, Permission::GradeWrite)
+            .await?;
+        let schedule = self.exam_schedule_in_tenant(ctx, schedule_id).await?;
+        let session = self
+            .exam_session_in_tenant(ctx, schedule.exam_session_id)
+            .await?;
+        let requested: HashSet<String> = secret_numbers
+            .iter()
+            .map(|number| number.trim().to_owned())
+            .collect();
+        if requested.len() != secret_numbers.len() {
+            return Err(DomainError::Validation(
+                "A secret-grade batch cannot contain duplicate secret numbers".into(),
+            ));
+        }
+        let secrets = self
+            .secret_number_repo
+            .find_by_schedule_and_secret_numbers(schedule_id, secret_numbers)
+            .await?;
+        let mut student_by_number = std::collections::HashMap::new();
+        for secret in secrets {
+            if student_by_number
+                .insert(secret.secret_number.trim().to_owned(), secret.student_id)
+                .is_some()
+            {
+                return Err(DomainError::Conflict(
+                    "Secret number is ambiguous in this exam schedule; resolve duplicate assignments before marking".into(),
+                ));
+            }
+        }
+        secret_numbers
+            .iter()
+            .map(|number| {
+                let student_id =
+                    student_by_number
+                        .get(number.trim())
+                        .copied()
+                        .ok_or_else(|| {
+                            DomainError::NotFound("Secret candidate number not found".into())
+                        })?;
+                Ok((session.period_id, student_id, schedule.section_subject_id))
+            })
+            .collect()
+    }
+
+    pub async fn preview_secret_grade_targets(
+        &self,
+        ctx: &RequestContext,
+        schedule_id: Uuid,
+        secret_numbers: &[String],
+    ) -> Result<(Uuid, Uuid, Vec<Result<Uuid, String>>), DomainError> {
+        self.permission_checker
+            .check(ctx, Permission::GradeWrite)
+            .await?;
+        let schedule = self.exam_schedule_in_tenant(ctx, schedule_id).await?;
+        let session = self
+            .exam_session_in_tenant(ctx, schedule.exam_session_id)
+            .await?;
+        let secrets = self
+            .secret_number_repo
+            .find_by_schedule_and_secret_numbers(schedule_id, secret_numbers)
+            .await?;
+        let mut student_by_number = std::collections::HashMap::<String, Vec<Uuid>>::new();
+        for secret in secrets {
+            student_by_number
+                .entry(secret.secret_number.trim().to_owned())
+                .or_default()
+                .push(secret.student_id);
+        }
+        let mut counts = HashSet::<String>::new();
+        let matches = secret_numbers
+            .iter()
+            .map(|number| {
+                let normalized = number.trim().to_lowercase();
+                if normalized.is_empty() {
+                    return Err("Secret number is required".to_owned());
+                }
+                if !counts.insert(normalized) {
+                    return Err("Secret number occurs more than once in this import".to_owned());
+                }
+                match student_by_number.get(number.trim()).map(Vec::as_slice) {
+                    Some([student_id]) => Ok(*student_id),
+                    Some([]) | None => {
+                        Err("Secret candidate number was not found in this schedule".into())
+                    }
+                    Some(_) => Err("Secret candidate number is ambiguous in this schedule".into()),
+                }
+            })
+            .collect();
+        Ok((session.period_id, schedule.section_subject_id, matches))
+    }
 
     pub async fn assign_secret_number(
         &self,
@@ -1074,6 +1050,35 @@ impl SchedulingService {
             .check(ctx, Permission::SecretNumberGenerate)
             .await?;
         self.exam_schedule_in_tenant(ctx, schedule_id).await?;
+        let secret_number = secret_number.trim().to_owned();
+        if secret_number.is_empty() {
+            return Err(DomainError::Validation(
+                "Secret number cannot be empty".into(),
+            ));
+        }
+
+        if let Some(existing) = self
+            .secret_number_repo
+            .find_by_schedule_and_secret_number(schedule_id, &secret_number)
+            .await?
+        {
+            if existing.student_id == student_id {
+                return Ok(existing);
+            }
+            return Err(DomainError::Conflict(
+                "Secret number is already assigned in this exam schedule".into(),
+            ));
+        }
+        if self
+            .secret_number_repo
+            .find_by_schedule_and_student(schedule_id, student_id)
+            .await?
+            .is_some()
+        {
+            return Err(DomainError::Conflict(
+                "Student already has a secret number in this exam schedule".into(),
+            ));
+        }
 
         let now = Utc::now();
         let id = Uuid::new_v4();
@@ -1087,7 +1092,7 @@ impl SchedulingService {
             updated_at: now,
         };
 
-        self.secret_number_repo.save(&secret).await?;
+        self.secret_number_repo.save(ctx, &secret).await?;
         Ok(secret)
     }
 
@@ -1158,7 +1163,7 @@ impl SchedulingService {
         }
 
         if !secrets.is_empty() {
-            self.secret_number_repo.insert_bulk(&secrets).await?;
+            self.secret_number_repo.insert_bulk(ctx, &secrets).await?;
         }
         Ok(secrets)
     }
@@ -1221,7 +1226,7 @@ impl SchedulingService {
             updated_at: now,
         };
 
-        self.exam_proctor_repo.save(&proctor).await?;
+        self.exam_proctor_repo.save(ctx, &proctor).await?;
         Ok(proctor)
     }
 
@@ -1262,14 +1267,7 @@ impl SchedulingService {
         validate_exam_session(&session.session_type, session.start_date, session.end_date)?;
         session.updated_at = Utc::now();
 
-        self.exam_session_repo.save(&session).await?;
-
-        let event = DomainEvent::ExamSessionUpdated {
-            session_id: session.id,
-            org_id: session.org_id,
-            timestamp: session.updated_at,
-        };
-        self.event_bus.publish(ctx, &event).await?;
+        self.exam_session_repo.save(ctx, &session).await?;
         Ok(session)
     }
 
@@ -1283,14 +1281,7 @@ impl SchedulingService {
             .await?;
         let session = self.exam_session_in_tenant(ctx, id).await?;
 
-        self.exam_session_repo.delete(id).await?;
-
-        let event = DomainEvent::ExamSessionDeleted {
-            session_id: id,
-            org_id: session.org_id,
-            timestamp: Utc::now(),
-        };
-        self.event_bus.publish(ctx, &event).await?;
+        self.exam_session_repo.delete(ctx, &session).await?;
         Ok(())
     }
 
@@ -1304,14 +1295,7 @@ impl SchedulingService {
             .await?;
         let schedule = self.exam_schedule_in_tenant(ctx, id).await?;
 
-        self.exam_schedule_repo.delete(id).await?;
-
-        let event = DomainEvent::ExamScheduleDeleted {
-            schedule_id: id,
-            session_id: schedule.exam_session_id,
-            timestamp: Utc::now(),
-        };
-        self.event_bus.publish(ctx, &event).await?;
+        self.exam_schedule_repo.delete(ctx, &schedule).await?;
         Ok(())
     }
 
@@ -1330,12 +1314,7 @@ impl SchedulingService {
             .ok_or_else(|| DomainError::NotFound("Exam record not found".into()))?;
         self.exam_session_in_tenant(ctx, record.exam_session_id)
             .await?;
-        self.seating_number_repo.delete(id).await?;
-        let event = DomainEvent::SeatingNumberDeleted {
-            seating_id: id,
-            timestamp: Utc::now(),
-        };
-        self.event_bus.publish(ctx, &event).await?;
+        self.seating_number_repo.delete(ctx, &record).await?;
         Ok(())
     }
 
@@ -1354,12 +1333,7 @@ impl SchedulingService {
             .ok_or_else(|| DomainError::NotFound("Exam record not found".into()))?;
         self.exam_schedule_in_tenant(ctx, record.exam_schedule_id)
             .await?;
-        self.secret_number_repo.delete(id).await?;
-        let event = DomainEvent::SecretNumberDeleted {
-            secret_id: id,
-            timestamp: Utc::now(),
-        };
-        self.event_bus.publish(ctx, &event).await?;
+        self.secret_number_repo.delete(ctx, &record).await?;
         Ok(())
     }
 
@@ -1374,12 +1348,7 @@ impl SchedulingService {
             .ok_or_else(|| DomainError::NotFound("Exam record not found".into()))?;
         self.exam_schedule_in_tenant(ctx, record.exam_schedule_id)
             .await?;
-        self.exam_proctor_repo.delete(id).await?;
-        let event = DomainEvent::ProctorDeleted {
-            proctor_id: id,
-            timestamp: Utc::now(),
-        };
-        self.event_bus.publish(ctx, &event).await?;
+        self.exam_proctor_repo.delete(ctx, &record).await?;
         Ok(())
     }
 

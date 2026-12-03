@@ -1,5 +1,4 @@
 use crate::context::RequestContext;
-use crate::ports::event_bus::EventBus;
 use crate::ports::iam::PermissionCheckerPort;
 use crate::ports::license::LicenseRuntime;
 use crate::ports::repositories::{
@@ -18,6 +17,7 @@ use orbis_domain::entities::override_request::{
 use orbis_domain::entities::person::Person;
 use orbis_domain::entities::settings::OrganizationSettings;
 use orbis_domain::entities::student::{AcademicStanding, Student, StudentDetail, StudentStatus};
+use orbis_domain::entities::student_fee::StudentFee;
 use orbis_domain::entities::student_guardian::StudentGuardian;
 use orbis_domain::errors::{DomainError, PeriodOverrideTarget};
 use orbis_domain::events::DomainEvent;
@@ -41,7 +41,6 @@ pub struct StudentService {
     pub fee_template_repo: Arc<dyn FeeTemplateRepository>,
     pub student_fee_repo: Arc<dyn StudentFeeRepository>,
     pub override_repo: Arc<dyn OverrideRequestRepository>,
-    pub event_bus: Arc<dyn EventBus>,
     pub permission_checker: Arc<dyn PermissionCheckerPort>,
     license_runtime: Option<Arc<dyn LicenseRuntime>>,
     pub finance_service: Option<Arc<FinanceService>>,
@@ -51,6 +50,7 @@ pub struct StudentService {
 fn capacity_override_request(
     org_id: Uuid,
     student_id: Uuid,
+    period_id: Uuid,
     section_id: Uuid,
     requested_by: Uuid,
     now: chrono::DateTime<Utc>,
@@ -77,7 +77,7 @@ fn capacity_override_request(
         resolved_at: None,
         resolution_notes: None,
         expires_at: None,
-        metadata: serde_json::json!({ "section_id": section_id }),
+        metadata: serde_json::json!({ "period_id": period_id, "section_id": section_id }),
         created_at: now,
         updated_at: now,
     }
@@ -160,6 +160,7 @@ pub struct RegisterStudentResult {
     pub student: StudentDetail,
     pub enrollment: Option<Enrollment>,
     pub override_request: Option<AcademicOverrideRequest>,
+    pub override_requests: Vec<AcademicOverrideRequest>,
     pub auto_assigned_fees_count: usize,
 }
 
@@ -524,7 +525,6 @@ impl StudentService {
         fee_template_repo: Arc<dyn FeeTemplateRepository>,
         student_fee_repo: Arc<dyn StudentFeeRepository>,
         override_repo: Arc<dyn OverrideRequestRepository>,
-        event_bus: Arc<dyn EventBus>,
         permission_checker: Arc<dyn PermissionCheckerPort>,
     ) -> Self {
         Self {
@@ -541,7 +541,6 @@ impl StudentService {
             fee_template_repo,
             student_fee_repo,
             override_repo,
-            event_bus,
             permission_checker,
             license_runtime: None,
             finance_service: None,
@@ -569,12 +568,21 @@ impl StudentService {
         section_id: Option<Uuid>,
         study_mode: StudyMode,
         fallback_org_unit_id: Option<Uuid>,
-    ) -> usize {
+    ) -> Result<usize, DomainError> {
         let Some(finance_service) = &self.finance_service else {
-            return 0;
+            return Err(DomainError::Internal(
+                "Automatic enrollment fee assessment is enabled but FinanceService is unavailable"
+                    .into(),
+            ));
         };
         let section = match section_id {
-            Some(id) => self.section_repo.find_by_id(id).await.ok().flatten(),
+            Some(id) => Some(
+                self.section_repo
+                    .find_by_id(id)
+                    .await?
+                    .filter(|section| section.org_id == org_id && !section.is_deleted)
+                    .ok_or_else(|| DomainError::NotFound("Enrollment section not found".into()))?,
+            ),
             None => None,
         };
         let section_level = section.as_ref().and_then(|s| s.level.as_deref());
@@ -582,7 +590,7 @@ impl StudentService {
             .as_ref()
             .and_then(|s| s.org_unit_id)
             .or(fallback_org_unit_id);
-        match finance_service
+        let fees = finance_service
             .assess_enrollment_fees(
                 ctx,
                 org_id,
@@ -594,10 +602,12 @@ impl StudentService {
                 org_unit_id,
             )
             .await
-        {
-            Ok(fees) => fees.len(),
-            Err(_) => 0,
-        }
+            .map_err(|error| {
+                DomainError::Internal(format!(
+                    "Enrollment {enrollment_id} was saved, but mandatory fee assessment failed: {error}. Retry with POST /api/v1/enrollments/{enrollment_id}/assess-fees"
+                ))
+            })?;
+        Ok(fees.len())
     }
 
     async fn find_student_in_org(
@@ -1020,6 +1030,7 @@ impl StudentService {
         // 5. Optionally create initial enrollment & evaluate policy / capacity
         let mut created_enrollment: Option<Enrollment> = None;
         let mut created_override_req: Option<AcademicOverrideRequest> = None;
+        let mut created_override_reqs: Vec<AcademicOverrideRequest> = Vec::new();
         let mut auto_assigned_fees_count = 0usize;
 
         if let Some(period_id) = resolved_period_id.filter(|_| !is_draft) {
@@ -1043,6 +1054,7 @@ impl StudentService {
                 capacity_override_request(
                     org_id,
                     student_id,
+                    period_id,
                     section_id,
                     ctx.user_id().unwrap_or(student_id),
                     now,
@@ -1059,14 +1071,25 @@ impl StudentService {
                     now,
                 )
             });
+            let enrollment_event = DomainEvent::StudentEnrolled {
+                enrollment_id: enrollment.id,
+                student_id,
+                section_id: input.initial_section_id,
+                org_id,
+                study_mode: mode.to_string(),
+                timestamp: now,
+            };
             let save_result = match self
                 .enrollment_repo
-                .save_with_capacity(
+                .save_with_capacity_with_event(
                     &mut enrollment,
                     org_settings.enrollment.max_class_size_default.max(0),
                     org_settings.enrollment.allow_waitlist || admission_policy.allow_waitlist,
                     capacity_override,
                     admission_override,
+                    ctx,
+                    &enrollment_event,
+                    student.org_unit_id,
                 )
                 .await
             {
@@ -1079,61 +1102,39 @@ impl StudentService {
                     return Err(err);
                 }
             };
-            enrollment_status = enrollment.status;
             created_override_req = save_result.override_request;
-
-            // 6. Auto-assign tuition fee templates via FinanceService (atomic GL journal + sub-ledger)
-            if admission_policy.auto_assign_fees && enrollment_status == EnrollmentStatus::Active {
-                auto_assigned_fees_count = self
-                    .auto_assign_enrollment_fees(
-                        ctx,
-                        org_id,
-                        period_id,
-                        student_id,
-                        enrollment.id,
-                        input.initial_section_id,
-                        mode,
-                        student.org_unit_id,
-                    )
-                    .await;
-            }
-
-            let _ = self
-                .event_bus
-                .publish(
-                    ctx,
-                    &DomainEvent::StudentEnrolled {
-                        enrollment_id: enrollment.id,
-                        student_id,
-                        section_id: input.initial_section_id,
-                        org_id,
-                        study_mode: mode.to_string(),
-                        timestamp: now,
-                    },
-                )
-                .await;
+            created_override_reqs = save_result.override_requests;
 
             created_enrollment = Some(enrollment);
         }
 
-        // 7. Publish Domain Event
-        let _ = self
-            .event_bus
-            .publish(
-                ctx,
-                &DomainEvent::StudentRegistered {
-                    student_id,
-                    org_id,
-                    student_number,
-                    timestamp: now,
-                },
-            )
-            .await;
+        // Bill after the enrollment write. Billing retries use the per-template key.
+        // Billing can partially succeed, so retries rely on the per-template key.
+        if admission_policy.auto_assign_fees {
+            if let Some(enrollment) = created_enrollment
+                .as_ref()
+                .filter(|enrollment| enrollment.status == EnrollmentStatus::Active)
+            {
+                auto_assigned_fees_count = self
+                    .auto_assign_enrollment_fees(
+                        ctx,
+                        org_id,
+                        enrollment.period_id,
+                        student_id,
+                        enrollment.id,
+                        enrollment.section_id,
+                        enrollment.study_mode,
+                        student.org_unit_id,
+                    )
+                    .await?;
+            }
+        }
 
         Ok(RegisterStudentResult {
             student: StudentDetail { student, person },
             enrollment: created_enrollment,
             override_request: created_override_req,
+            override_requests: created_override_reqs,
             auto_assigned_fees_count,
         })
     }
@@ -1227,6 +1228,7 @@ impl StudentService {
             capacity_override_request(
                 org_id,
                 student_id,
+                period_id,
                 section_id,
                 ctx.user_id().unwrap_or(student_id),
                 now,
@@ -1243,49 +1245,41 @@ impl StudentService {
                 now,
             )
         });
+        let enrollment_event = DomainEvent::StudentEnrolled {
+            enrollment_id: enrollment.id,
+            student_id,
+            section_id,
+            org_id,
+            study_mode: study_mode.to_string(),
+            timestamp: now,
+        };
         self.enrollment_repo
-            .save_with_capacity(
+            .save_with_capacity_with_event(
                 &mut enrollment,
                 max_class_capacity,
                 allow_waitlist,
                 capacity_override,
                 admission_override,
+                ctx,
+                &enrollment_event,
+                student.org_unit_id,
             )
             .await?;
         enrollment_status = enrollment.status;
 
-        if completing_draft
-            && admission_policy.auto_assign_fees
-            && enrollment_status == EnrollmentStatus::Active
-        {
-            let _ = self
-                .auto_assign_enrollment_fees(
-                    ctx,
-                    org_id,
-                    period_id,
-                    student_id,
-                    enrollment.id,
-                    section_id,
-                    study_mode,
-                    student.org_unit_id,
-                )
-                .await;
-        }
-
-        let _ = self
-            .event_bus
-            .publish(
+        if admission_policy.auto_assign_fees && enrollment_status == EnrollmentStatus::Active {
+            self.auto_assign_enrollment_fees(
                 ctx,
-                &DomainEvent::StudentEnrolled {
-                    enrollment_id: enrollment.id,
-                    student_id,
-                    section_id,
-                    org_id,
-                    study_mode: study_mode.to_string(),
-                    timestamp: now,
-                },
+                org_id,
+                period_id,
+                student_id,
+                enrollment.id,
+                section_id,
+                study_mode,
+                student.org_unit_id,
             )
-            .await;
+            .await?;
+        }
 
         Ok(enrollment)
     }
@@ -1296,7 +1290,7 @@ impl StudentService {
         ctx: &RequestContext,
         student_id: Uuid,
         new_status: StudentStatus,
-        _reason: Option<String>,
+        reason: Option<String>,
     ) -> Result<Student, DomainError> {
         self.permission_checker
             .check(ctx, Permission::StudentUpdate)
@@ -1312,20 +1306,16 @@ impl StudentService {
             student.graduated_at = Some(Utc::now());
         }
 
-        self.student_repo.save(&student).await?;
-
-        let _ = self
-            .event_bus
-            .publish(
-                ctx,
-                &DomainEvent::StudentStatusChanged {
-                    student_id,
-                    old_status: old_status.to_string(),
-                    new_status: new_status.to_string(),
-                    timestamp: Utc::now(),
-                },
-            )
-            .await;
+        let event = DomainEvent::StudentStatusChanged {
+            student_id,
+            old_status: old_status.to_string(),
+            new_status: new_status.to_string(),
+            reason,
+            timestamp: Utc::now(),
+        };
+        self.student_repo
+            .save_with_event(&student, ctx, &event)
+            .await?;
 
         Ok(student)
     }
@@ -1397,6 +1387,65 @@ impl StudentService {
         Ok(enrollment)
     }
 
+    /// Re-run idempotent mandatory-fee assessment for an active enrollment.
+    /// This is the recovery path when approval completed but billing failed.
+    pub async fn assess_enrollment_fees(
+        &self,
+        ctx: &RequestContext,
+        enrollment_id: Uuid,
+    ) -> Result<Vec<StudentFee>, DomainError> {
+        self.permission_checker
+            .check(ctx, Permission::FinanceWrite)
+            .await?;
+        let enrollment = self
+            .enrollment_repo
+            .find_by_id(enrollment_id)
+            .await?
+            .filter(|row| row.org_id == ctx.tenant_id)
+            .ok_or_else(|| DomainError::NotFound("Enrollment not found".into()))?;
+        if enrollment.status != EnrollmentStatus::Active {
+            return Err(DomainError::BusinessRule(
+                "Fees can only be assessed for an active enrollment".into(),
+            ));
+        }
+        let student = self
+            .student_repo
+            .find_by_id(enrollment.student_id)
+            .await?
+            .filter(|row| row.org_id == ctx.tenant_id)
+            .ok_or_else(|| DomainError::NotFound("Student not found".into()))?;
+        let Some(finance_service) = &self.finance_service else {
+            return Err(DomainError::Internal(
+                "Finance service is unavailable for fee assessment".into(),
+            ));
+        };
+        let section = match enrollment.section_id {
+            Some(id) => self
+                .section_repo
+                .find_by_id(id)
+                .await?
+                .filter(|section| section.org_id == ctx.tenant_id),
+            None => None,
+        };
+        finance_service
+            .assess_enrollment_fees(
+                ctx,
+                ctx.tenant_id,
+                enrollment.period_id,
+                enrollment.student_id,
+                enrollment.id,
+                section
+                    .as_ref()
+                    .and_then(|section| section.level.as_deref()),
+                enrollment.study_mode,
+                section
+                    .as_ref()
+                    .and_then(|section| section.org_unit_id)
+                    .or(student.org_unit_id),
+            )
+            .await
+    }
+
     /// List students with pagination & filters returning StudentDetail items
     pub async fn list_students(
         &self,
@@ -1421,7 +1470,7 @@ impl StudentService {
         ctx: &RequestContext,
         enrollment_id: Uuid,
         target_section_id: Uuid,
-        _reason: Option<String>,
+        reason: Option<String>,
     ) -> Result<Enrollment, DomainError> {
         self.permission_checker
             .check(ctx, Permission::StudentUpdate)
@@ -1455,23 +1504,40 @@ impl StudentService {
                 "Target class is not active in this organization".into(),
             ));
         }
+        let old_section_id = enrollment.section_id;
         enrollment.section_id = Some(target_section_id);
         enrollment.updated_at = Utc::now();
         let capacity_override = Some(capacity_override_request(
             enrollment.org_id,
             enrollment.student_id,
+            enrollment.period_id,
             target_section_id,
             ctx.user_id().unwrap_or(enrollment.student_id),
             Utc::now(),
         ));
-
+        let event = DomainEvent::StudentClassTransferred {
+            student_id: enrollment.student_id,
+            enrollment_id: enrollment.id,
+            old_section_id,
+            new_section_id: target_section_id,
+            reason: reason
+                .as_deref()
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .unwrap_or("Class transfer")
+                .to_owned(),
+            timestamp: enrollment.updated_at,
+        };
         self.enrollment_repo
-            .save_with_capacity(
+            .save_with_capacity_with_event(
                 &mut enrollment,
                 target_section.capacity.unwrap_or(default_capacity).max(0),
                 allow_waitlist,
                 capacity_override,
                 None,
+                ctx,
+                &event,
+                target_section.org_unit_id,
             )
             .await?;
         Ok(enrollment)
@@ -1621,7 +1687,7 @@ impl StudentService {
         ctx: &RequestContext,
         enrollment_id: Uuid,
         new_mode: StudyMode,
-        _reason: Option<String>,
+        reason: Option<String>,
     ) -> Result<Enrollment, DomainError> {
         self.permission_checker
             .check(ctx, Permission::StudentUpdate)
@@ -1638,10 +1704,25 @@ impl StudentService {
             return Err(DomainError::NotFound("Enrollment not found".into()));
         }
 
+        let old_mode = enrollment.study_mode;
         enrollment.study_mode = new_mode;
         enrollment.updated_at = Utc::now();
-
-        self.enrollment_repo.save(&enrollment).await?;
+        let org_unit_id = self
+            .find_student_in_org(enrollment.student_id, ctx.tenant_id)
+            .await?
+            .org_unit_id;
+        let event = DomainEvent::EnrollmentStudyModeChanged {
+            enrollment_id: enrollment.id,
+            student_id: enrollment.student_id,
+            org_id: ctx.tenant_id,
+            old_mode: old_mode.to_string(),
+            new_mode: new_mode.to_string(),
+            reason,
+            timestamp: enrollment.updated_at,
+        };
+        self.enrollment_repo
+            .save_with_event(&enrollment, ctx, &event, org_unit_id)
+            .await?;
         Ok(enrollment)
     }
 
@@ -1773,6 +1854,31 @@ impl StudentService {
         let mut person = self
             .find_person_in_org(student.person_id, ctx.tenant_id)
             .await?;
+        let updated_fields = [
+            ("first_name", input.first_name.is_some()),
+            ("middle_name", input.middle_name.is_some()),
+            ("last_name", input.last_name.is_some()),
+            ("first_name_ar", input.first_name_ar.is_some()),
+            ("middle_name_ar", input.middle_name_ar.is_some()),
+            ("last_name_ar", input.last_name_ar.is_some()),
+            ("display_name", input.display_name.is_some()),
+            ("national_id", input.national_id.is_some()),
+            ("passport_number", input.passport_number.is_some()),
+            ("gender", input.gender.is_some()),
+            ("birth_date", input.birth_date.is_some()),
+            ("place_of_birth", input.place_of_birth.is_some()),
+            ("nationality", input.nationality.is_some()),
+            ("blood_type", input.blood_type.is_some()),
+            ("medical_notes", input.medical_notes.is_some()),
+            ("special_needs_notes", input.special_needs_notes.is_some()),
+            ("phone", input.phone.is_some()),
+            ("email", input.email.is_some()),
+            ("address", input.address.is_some()),
+            ("avatar_url", input.avatar_url.is_some()),
+        ]
+        .into_iter()
+        .filter_map(|(field, is_set)| is_set.then_some(field))
+        .collect::<Vec<_>>();
 
         if let Some(v) = input.first_name {
             person.first_name = v;
@@ -1836,7 +1942,16 @@ impl StudentService {
         }
         person.updated_at = Utc::now();
 
-        self.person_repo.save(&person).await?;
+        let event = DomainEvent::StudentProfileFieldsUpdated {
+            student_id: student.id,
+            person_id: person.id,
+            org_id: ctx.tenant_id,
+            fields: updated_fields.into_iter().map(str::to_string).collect(),
+            timestamp: Utc::now(),
+        };
+        self.person_repo
+            .save_with_event(&person, ctx, &event, student.org_unit_id)
+            .await?;
         Ok(StudentDetail { student, person })
     }
 
@@ -1856,7 +1971,15 @@ impl StudentService {
         student.deleted_at = Some(Utc::now());
         student.updated_at = Utc::now();
 
-        self.student_repo.save(&student).await
+        let event = DomainEvent::StudentDeleted {
+            student_id: student.id,
+            org_id: ctx.tenant_id,
+            timestamp: Utc::now(),
+        };
+        self.student_repo
+            .save_with_event(&student, ctx, &event)
+            .await?;
+        Ok(())
     }
 
     /// Restore student
@@ -1877,7 +2000,14 @@ impl StudentService {
         student.deleted_at = None;
         student.updated_at = Utc::now();
 
-        self.student_repo.save(&student).await?;
+        let event = DomainEvent::StudentRestored {
+            student_id: student.id,
+            org_id: ctx.tenant_id,
+            timestamp: Utc::now(),
+        };
+        self.student_repo
+            .save_with_event(&student, ctx, &event)
+            .await?;
         Ok(student)
     }
 

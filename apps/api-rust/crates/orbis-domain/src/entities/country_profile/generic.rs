@@ -23,6 +23,7 @@ pub(crate) fn subj(
 
 pub(crate) fn default_subjects_for(inst_type: &str) -> Vec<DefaultSubjectDef> {
     match inst_type {
+        "general" | "organization" | "business" | "enterprise" | "erp" => Vec::new(),
         "university" => vec![
             subj(
                 "CS101",

@@ -1,13 +1,15 @@
 use async_trait::async_trait;
 use chrono::{Duration, Utc};
+use orbis_app::context::RequestContext;
 use orbis_app::ports::repositories::{OverrideRequestFilter, OverrideRequestRepository};
 use orbis_domain::entities::override_request::{
     AcademicOverrideRequest, ApprovalStep, OverrideStatus, OverrideType, RiskLevel,
 };
 use orbis_domain::errors::DomainError;
+use orbis_domain::events::DomainEvent;
 use sea_orm::{
     ActiveModelTrait, ColumnTrait, Condition, DatabaseConnection, EntityTrait, PaginatorTrait,
-    QueryFilter, QueryOrder, Set,
+    QueryFilter, QueryOrder, Set, TransactionTrait,
 };
 use uuid::Uuid;
 
@@ -158,9 +160,41 @@ impl OverrideRequestRepository for OverrideRepoImpl {
 
     async fn save_decision(
         &self,
+        ctx: &RequestContext,
         request: &AcademicOverrideRequest,
         expected_updated_at: chrono::DateTime<chrono::Utc>,
+        event: &DomainEvent,
     ) -> Result<(), DomainError> {
+        if ctx.tenant_id != request.org_id {
+            return Err(DomainError::NotFound("Override request not found".into()));
+        }
+        let event_matches = match (&request.status, event) {
+            (
+                OverrideStatus::Approved,
+                DomainEvent::OverrideApproved {
+                    request_id, org_id, ..
+                },
+            )
+            | (
+                OverrideStatus::Rejected,
+                DomainEvent::OverrideRejected {
+                    request_id, org_id, ..
+                },
+            )
+            | (
+                OverrideStatus::Pending,
+                DomainEvent::OverrideStepDecided {
+                    request_id, org_id, ..
+                },
+            ) => *request_id == request.id && *org_id == request.org_id,
+            _ => false,
+        };
+        if !event_matches {
+            return Err(DomainError::Validation(
+                "Override decision event does not match the new status".into(),
+            ));
+        }
+        let transaction = self.db.begin().await.map_err(database_error)?;
         let active = override_to_active_model(request)?;
         let result = OverrideEntity::update_many()
             .set(override_request::ActiveModel {
@@ -179,7 +213,7 @@ impl OverrideRequestRepository for OverrideRepoImpl {
             .filter(override_request::Column::OrgId.eq(request.org_id))
             .filter(override_request::Column::Status.eq(OverrideStatus::Pending.to_string()))
             .filter(override_request::Column::UpdatedAt.eq(expected_updated_at))
-            .exec(&self.db)
+            .exec(&transaction)
             .await
             .map_err(database_error)?;
         if result.rows_affected != 1 {
@@ -187,6 +221,115 @@ impl OverrideRequestRepository for OverrideRepoImpl {
                 "The override changed before the decision was saved".into(),
             ));
         }
+
+        if matches!(
+            request.override_type,
+            OverrideType::AdmissionApproval | OverrideType::CapacityOverride
+        ) && request.entity_type == "student"
+        {
+            let mut enrollments = enrollment::Entity::find()
+                .filter(enrollment::Column::OrgId.eq(request.org_id))
+                .filter(enrollment::Column::StudentId.eq(request.entity_id))
+                .filter(enrollment::Column::Status.eq("pending_approval"));
+            if let Some(period_id) = request
+                .metadata
+                .get("period_id")
+                .and_then(serde_json::Value::as_str)
+                .and_then(|value| Uuid::parse_str(value).ok())
+            {
+                enrollments = enrollments.filter(enrollment::Column::PeriodId.eq(period_id));
+            }
+            if let Some(section_id) = request
+                .metadata
+                .get("section_id")
+                .and_then(serde_json::Value::as_str)
+                .and_then(|value| Uuid::parse_str(value).ok())
+            {
+                enrollments =
+                    enrollments.filter(enrollment::Column::SectionId.eq(Some(section_id)));
+            }
+            for row in enrollments
+                .all(&transaction)
+                .await
+                .map_err(database_error)?
+            {
+                let decisions = OverrideEntity::find()
+                    .filter(override_request::Column::OrgId.eq(request.org_id))
+                    .filter(override_request::Column::EntityId.eq(request.entity_id))
+                    .filter(override_request::Column::EntityType.eq("student"))
+                    .filter(override_request::Column::OverrideType.is_in([
+                        OverrideType::AdmissionApproval.to_string(),
+                        OverrideType::CapacityOverride.to_string(),
+                    ]))
+                    .all(&transaction)
+                    .await
+                    .map_err(database_error)?;
+                let decisions = decisions
+                    .into_iter()
+                    .filter(|item| {
+                        item.id == request.id
+                            || item
+                                .metadata
+                                .as_ref()
+                                .and_then(serde_json::Value::as_object)
+                                .and_then(|metadata| metadata.get("period_id"))
+                                .and_then(serde_json::Value::as_str)
+                                .and_then(|value| Uuid::parse_str(value).ok())
+                                == Some(row.period_id)
+                    })
+                    .collect::<Vec<_>>();
+                let has_pending = decisions.iter().any(|item| item.status == "pending");
+                let rejected = decisions.iter().any(|item| item.status == "rejected");
+                if has_pending {
+                    continue;
+                }
+                let enrollment_status = if rejected { "on_hold" } else { "active" };
+                enrollment::Entity::update_many()
+                    .col_expr(
+                        enrollment::Column::Status,
+                        sea_orm::sea_query::Expr::value(enrollment_status),
+                    )
+                    .col_expr(
+                        enrollment::Column::UpdatedAt,
+                        sea_orm::sea_query::Expr::current_timestamp().into(),
+                    )
+                    .filter(enrollment::Column::Id.eq(row.id))
+                    .filter(enrollment::Column::OrgId.eq(request.org_id))
+                    .filter(enrollment::Column::Status.eq("pending_approval"))
+                    .exec(&transaction)
+                    .await
+                    .map_err(database_error)?;
+                if !rejected {
+                    student::Entity::update_many()
+                        .col_expr(
+                            student::Column::Status,
+                            sea_orm::sea_query::Expr::value("active"),
+                        )
+                        .col_expr(
+                            student::Column::UpdatedAt,
+                            sea_orm::sea_query::Expr::current_timestamp().into(),
+                        )
+                        .filter(student::Column::Id.eq(request.entity_id))
+                        .filter(student::Column::OrgId.eq(request.org_id))
+                        .filter(student::Column::IsDeleted.eq(false))
+                        .filter(student::Column::Status.eq("inactive"))
+                        .exec(&transaction)
+                        .await
+                        .map_err(database_error)?;
+                }
+            }
+        }
+        super::domain_event_persistence::insert_event(
+            &transaction,
+            ctx,
+            event,
+            request.org_id,
+            "override_request",
+            Some(request.id),
+            None,
+        )
+        .await?;
+        transaction.commit().await.map_err(database_error)?;
         Ok(())
     }
 
@@ -336,26 +479,43 @@ impl OverrideRequestRepository for OverrideRepoImpl {
         Ok(model.map(map_model_to_domain))
     }
 
-    async fn save(&self, r: &AcademicOverrideRequest) -> Result<(), DomainError> {
-        let active = override_to_active_model(r)?;
-
-        if OverrideEntity::find_by_id(r.id)
-            .one(&self.db)
-            .await
-            .map_err(|e| DomainError::Internal(e.to_string()))?
-            .is_some()
-        {
-            active
-                .update(&self.db)
-                .await
-                .map_err(|e| DomainError::Internal(e.to_string()))?;
-        } else {
-            active
-                .insert(&self.db)
-                .await
-                .map_err(|e| DomainError::Internal(e.to_string()))?;
+    async fn submit(
+        &self,
+        ctx: &RequestContext,
+        request: &AcademicOverrideRequest,
+        event: &DomainEvent,
+    ) -> Result<(), DomainError> {
+        if ctx.tenant_id != request.org_id {
+            return Err(DomainError::NotFound("Override request not found".into()));
         }
-        Ok(())
+        if !matches!(
+            event,
+            DomainEvent::OverrideSubmitted {
+                request_id,
+                org_id,
+                ..
+            } if *request_id == request.id && *org_id == request.org_id
+        ) {
+            return Err(DomainError::Validation(
+                "Override submission event does not match the request".into(),
+            ));
+        }
+        let transaction = self.db.begin().await.map_err(database_error)?;
+        override_to_active_model(request)?
+            .insert(&transaction)
+            .await
+            .map_err(database_error)?;
+        super::domain_event_persistence::insert_event(
+            &transaction,
+            ctx,
+            event,
+            request.org_id,
+            "override_request",
+            Some(request.id),
+            None,
+        )
+        .await?;
+        transaction.commit().await.map_err(database_error)
     }
 }
 
@@ -441,11 +601,18 @@ mod tests {
     use sea_orm::{ConnectionTrait, Database, Schema};
 
     #[tokio::test]
-    async fn a_stale_decision_cannot_overwrite_an_intermediate_approval() {
+    async fn submitted_override_and_audit_commit_together() {
         let db = Database::connect("sqlite::memory:").await.unwrap();
         let backend = db.get_database_backend();
-        let table = Schema::new(backend).create_table_from_entity(OverrideEntity);
-        db.execute(backend.build(&table)).await.unwrap();
+        let schema = Schema::new(backend);
+        for table in [
+            schema.create_table_from_entity(OverrideEntity).to_owned(),
+            schema
+                .create_table_from_entity(crate::models::audit_event::Entity)
+                .to_owned(),
+        ] {
+            db.execute(backend.build(&table)).await.unwrap();
+        }
         let repo = OverrideRepoImpl { db };
         let now = Utc::now();
         let mut request: AcademicOverrideRequest = serde_json::from_value(serde_json::json!({
@@ -455,19 +622,131 @@ mod tests {
             "approval_chain": [], "created_at": now, "updated_at": now, "metadata": {}
         }))
         .unwrap();
-        repo.save(&request).await.unwrap();
+        let ctx = RequestContext {
+            tenant_id: request.org_id,
+            actor: orbis_domain::iam::actor::Actor::User(request.requested_by),
+            request_id: "override-submit-test".into(),
+            source: orbis_app::context::ActionSource::Api,
+            org_unit_path: None,
+        };
+        let event = |request: &AcademicOverrideRequest| DomainEvent::OverrideSubmitted {
+            request_id: request.id,
+            org_id: request.org_id,
+            override_type: request.override_type.to_string(),
+            requested_by: request.requested_by,
+            timestamp: request.created_at,
+        };
+        repo.submit(&ctx, &request, &event(&request)).await.unwrap();
+        assert!(repo.find_by_id(request.id).await.unwrap().is_some());
+        repo.db
+            .execute(sea_orm::Statement::from_string(
+                backend,
+                "DROP TABLE audit_events",
+            ))
+            .await
+            .unwrap();
+        request.id = Uuid::new_v4();
+        assert!(repo.submit(&ctx, &request, &event(&request)).await.is_err());
+        assert!(repo.find_by_id(request.id).await.unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn a_stale_decision_cannot_overwrite_an_intermediate_approval() {
+        let db = Database::connect("sqlite::memory:").await.unwrap();
+        let backend = db.get_database_backend();
+        let schema = Schema::new(backend);
+        for table in [
+            schema.create_table_from_entity(OverrideEntity).to_owned(),
+            schema
+                .create_table_from_entity(crate::models::audit_event::Entity)
+                .to_owned(),
+        ] {
+            db.execute(backend.build(&table)).await.unwrap();
+        }
+        let repo = OverrideRepoImpl { db };
+        let now = Utc::now();
+        let mut request: AcademicOverrideRequest = serde_json::from_value(serde_json::json!({
+            "id": Uuid::new_v4(), "org_id": Uuid::new_v4(), "entity_type": "grade",
+            "entity_id": Uuid::new_v4(), "override_type": "grade_change", "risk_level": "high",
+            "reason": "Correction", "requested_by": Uuid::new_v4(), "status": "pending",
+            "approval_chain": [], "created_at": now, "updated_at": now, "metadata": {}
+        }))
+        .unwrap();
+        override_to_active_model(&request)
+            .unwrap()
+            .insert(&repo.db)
+            .await
+            .unwrap();
+        let ctx = RequestContext {
+            tenant_id: request.org_id,
+            actor: orbis_domain::iam::actor::Actor::System,
+            request_id: "override-decision-test".into(),
+            source: orbis_app::context::ActionSource::System,
+            org_unit_path: None,
+        };
         let mut stale = repo.find_by_id(request.id).await.unwrap().unwrap();
         let expected = stale.updated_at;
         request.current_approver_role = Some("org_admin".into());
         request.updated_at = expected + Duration::seconds(1);
-        repo.save_decision(&request, expected).await.unwrap();
+        repo.save_decision(
+            &ctx,
+            &request,
+            expected,
+            &DomainEvent::OverrideStepDecided {
+                request_id: request.id,
+                org_id: request.org_id,
+                approver_id: request.requested_by,
+                decision: "approved".into(),
+                timestamp: request.updated_at,
+            },
+        )
+        .await
+        .unwrap();
 
         stale.status = OverrideStatus::Rejected;
         stale.updated_at = expected + Duration::seconds(2);
         assert!(matches!(
-            repo.save_decision(&stale, expected).await,
+            repo.save_decision(
+                &ctx,
+                &stale,
+                expected,
+                &DomainEvent::OverrideRejected {
+                    request_id: stale.id,
+                    org_id: stale.org_id,
+                    rejecter_id: stale.requested_by,
+                    reason: "No".into(),
+                    timestamp: stale.updated_at,
+                },
+            )
+            .await,
             Err(DomainError::Conflict(_))
         ));
+        repo.db
+            .execute(sea_orm::Statement::from_string(
+                backend,
+                "DROP TABLE audit_events",
+            ))
+            .await
+            .unwrap();
+        let mut rejected = request.clone();
+        rejected.status = OverrideStatus::Rejected;
+        rejected.updated_at += Duration::seconds(1);
+        assert!(
+            repo.save_decision(
+                &ctx,
+                &rejected,
+                request.updated_at,
+                &DomainEvent::OverrideRejected {
+                    request_id: rejected.id,
+                    org_id: rejected.org_id,
+                    rejecter_id: rejected.requested_by,
+                    reason: "No".into(),
+                    timestamp: rejected.updated_at,
+                },
+            )
+            .await
+            .is_err()
+        );
         let stored = repo.find_by_id(request.id).await.unwrap().unwrap();
         assert_eq!(stored.status, OverrideStatus::Pending);
         assert_eq!(stored.current_approver_role.as_deref(), Some("org_admin"));
@@ -513,7 +792,11 @@ mod tests {
                 "metadata": {}
             }))
             .unwrap();
-            repo.save(&request).await.unwrap();
+            override_to_active_model(&request)
+                .unwrap()
+                .insert(&repo.db)
+                .await
+                .unwrap();
         }
 
         let page = repo

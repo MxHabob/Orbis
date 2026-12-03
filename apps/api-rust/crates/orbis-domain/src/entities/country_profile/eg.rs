@@ -71,6 +71,7 @@ pub fn build() -> CountryProfile {
         passing_percentage: Decimal::from(50),
         honors_percentage: Decimal::from(85),
         default_scale: "percentage".to_string(),
+        minimum_final_exam_percentage: None,
         grade_bands: standard_arab_grade_bands(50),
     };
 
@@ -85,7 +86,7 @@ pub fn build() -> CountryProfile {
         default_currency: "EGP".to_string(),
         default_calendar: "gregorian".to_string(),
         is_active: true,
-        version: 1,
+        version: 2,
         stages,
         grading_policy: Some(grading_policy),
         authorities,
@@ -115,7 +116,15 @@ pub fn build() -> CountryProfile {
         metadata: serde_json::json!({
             "currency_symbol": "ج.م",
             "phone_prefix": "+20",
-            "default_academic_term_model": "two_semesters"
+            "default_academic_term_model": "two_semesters",
+            "grading_policy_provenance": {
+                "status": "incomplete",
+                "source_title": "Ministerial Decision No. 230 of 2025 amending Decision No. 137 of 2024",
+                "source_url": "https://mediadr.sis.gov.eg/bitstream/handle/123456789/111536/WQ234_20251020_5502.pdf?sequence=2&isAllowed=y",
+                "issuer": "Ministry of Education and Technical Education, Egypt",
+                "reviewed_on": "2026-12-02",
+                "coverage_note": "The country pack does not yet model the current grade-specific assessment and pass rules; the configured percentage bands are provisional defaults, not a complete transcription of the applicable decisions."
+            }
         }),
         created_at: now,
         updated_at: now,

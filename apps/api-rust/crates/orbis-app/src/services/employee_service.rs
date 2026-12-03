@@ -739,7 +739,7 @@ impl EmployeeService {
                 group_id,
                 created_at: Utc::now(),
             };
-            let _ = self.group_repo.add_member(&membership).await;
+            self.group_repo.add_member(ctx, &membership).await?;
         }
 
         Ok(())

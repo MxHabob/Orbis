@@ -104,6 +104,32 @@ pub struct UpdatePreferencesRequest {
     pub preferences: Vec<NotificationPreferenceDto>,
 }
 
+// Concrete response schemas keep the OpenAPI generator from emitting an
+// unresolved generic `T` while preserving the shared runtime envelope.
+#[derive(ToSchema)]
+pub struct NotificationListResponse {
+    pub data: Vec<NotificationDto>,
+    pub request_id: Option<String>,
+}
+
+#[derive(ToSchema)]
+pub struct UnreadCountResponse {
+    pub data: UnreadCountDto,
+    pub request_id: Option<String>,
+}
+
+#[derive(ToSchema)]
+pub struct MarkAllReadResponse {
+    pub data: MarkAllReadDto,
+    pub request_id: Option<String>,
+}
+
+#[derive(ToSchema)]
+pub struct NotificationPreferencesResponse {
+    pub data: Vec<NotificationPreferenceResponseDto>,
+    pub request_id: Option<String>,
+}
+
 // ── Handlers ───────────────────────────────────────────────────
 
 /// List notifications for the authenticated user.
@@ -113,7 +139,7 @@ pub struct UpdatePreferencesRequest {
     tag = "Notifications",
     params(ListNotificationsQuery),
     responses(
-        (status = 200, description = "List of user notifications", body = ApiResponse<Vec<NotificationDto>>),
+        (status = 200, description = "List of user notifications", body = NotificationListResponse),
         (status = 401, description = "Unauthorized")
     )
 )]
@@ -187,7 +213,7 @@ pub async fn notification_stream(
     path = "/api/v1/notifications/unread-count",
     tag = "Notifications",
     responses(
-        (status = 200, description = "Unread notification count", body = ApiResponse<UnreadCountDto>),
+        (status = 200, description = "Unread notification count", body = UnreadCountResponse),
         (status = 401, description = "Unauthorized")
     )
 )]
@@ -228,7 +254,7 @@ pub async fn mark_read(
     path = "/api/v1/notifications/read-all",
     tag = "Notifications",
     responses(
-        (status = 200, description = "All notifications marked as read", body = ApiResponse<MarkAllReadDto>),
+        (status = 200, description = "All notifications marked as read", body = MarkAllReadResponse),
         (status = 401, description = "Unauthorized")
     )
 )]
@@ -269,7 +295,7 @@ pub async fn dismiss_notification(
     path = "/api/v1/notifications/dismiss-all",
     tag = "Notifications",
     responses(
-        (status = 200, description = "All notifications dismissed", body = ApiResponse<MarkAllReadDto>),
+        (status = 200, description = "All notifications dismissed", body = MarkAllReadResponse),
         (status = 401, description = "Unauthorized")
     )
 )]
@@ -288,7 +314,7 @@ pub async fn dismiss_all_notifications(
     path = "/api/v1/notifications/preferences",
     tag = "Notifications",
     responses(
-        (status = 200, description = "User notification preferences", body = ApiResponse<Vec<NotificationPreferenceResponseDto>>),
+        (status = 200, description = "User notification preferences", body = NotificationPreferencesResponse),
         (status = 401, description = "Unauthorized")
     )
 )]
@@ -319,7 +345,7 @@ pub async fn get_preferences(
     tag = "Notifications",
     request_body = UpdatePreferencesRequest,
     responses(
-        (status = 200, description = "Updated notification preferences", body = ApiResponse<Vec<NotificationPreferenceResponseDto>>),
+        (status = 200, description = "Updated notification preferences", body = NotificationPreferencesResponse),
         (status = 400, description = "Invalid request"),
         (status = 401, description = "Unauthorized")
     )

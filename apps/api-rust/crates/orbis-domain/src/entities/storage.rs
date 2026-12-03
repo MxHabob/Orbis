@@ -1,5 +1,43 @@
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+/// Only canonical object keys inside the organization's storage namespace may be used.
+pub fn is_tenant_storage_key(org_id: Uuid, key: &str) -> bool {
+    let prefix = format!("org_{org_id}/");
+    key.starts_with(&prefix)
+        && key.len() > prefix.len()
+        && !key.contains("..")
+        && !key.contains('\\')
+        && !key.contains(':')
+        && key.split('/').all(|segment| {
+            !segment.is_empty() && segment != "." && !segment.chars().any(char::is_control)
+        })
+}
+
+#[cfg(test)]
+mod storage_key_tests {
+    use super::is_tenant_storage_key;
+    use uuid::Uuid;
+
+    #[test]
+    fn object_keys_must_stay_in_the_tenant_namespace() {
+        let org = Uuid::new_v4();
+        assert!(is_tenant_storage_key(
+            org,
+            &format!("org_{org}/docs/file.pdf")
+        ));
+        for key in [
+            format!("org_{}/docs/file.pdf", Uuid::new_v4()),
+            format!("org_{org}/../other/file.pdf"),
+            format!("org_{org}/docs\\file.pdf"),
+            format!("org_{org}//file.pdf"),
+            format!("org_{org}/"),
+        ] {
+            assert!(!is_tenant_storage_key(org, &key), "{key}");
+        }
+    }
+}
 
 /// Canonical metadata describing a stored object across providers.
 #[derive(Debug, Clone, Serialize, Deserialize)]

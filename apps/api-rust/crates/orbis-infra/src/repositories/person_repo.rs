@@ -1,14 +1,49 @@
 use async_trait::async_trait;
-use sea_orm::{ActiveModelTrait, ColumnTrait, DatabaseConnection, EntityTrait, QueryFilter, Set};
+use orbis_app::context::RequestContext;
+use sea_orm::{
+    ActiveModelTrait, ColumnTrait, DatabaseConnection, EntityTrait, QueryFilter, Set,
+    TransactionTrait,
+};
 use uuid::Uuid;
 
 use crate::models::person::{self, Entity as PersonEntity};
 use orbis_app::ports::repositories::PersonRepository;
 use orbis_domain::entities::person::Person;
 use orbis_domain::errors::DomainError;
+use orbis_domain::events::DomainEvent;
 
 pub struct PersonRepoImpl {
     pub db: DatabaseConnection,
+}
+
+pub(crate) fn person_to_active_model(person: &Person) -> person::ActiveModel {
+    person::ActiveModel {
+        id: Set(person.id),
+        org_id: Set(person.org_id),
+        first_name: Set(person.first_name.clone()),
+        middle_name: Set(person.middle_name.clone()),
+        last_name: Set(person.last_name.clone()),
+        first_name_ar: Set(person.first_name_ar.clone()),
+        middle_name_ar: Set(person.middle_name_ar.clone()),
+        last_name_ar: Set(person.last_name_ar.clone()),
+        display_name: Set(person.display_name.clone()),
+        national_id: Set(person.national_id.clone()),
+        passport_number: Set(person.passport_number.clone()),
+        gender: Set(person.gender.clone()),
+        birth_date: Set(person.birth_date),
+        place_of_birth: Set(person.place_of_birth.clone()),
+        nationality: Set(person.nationality.clone()),
+        blood_type: Set(person.blood_type.clone()),
+        marital_status: Set(person.marital_status.clone()),
+        medical_notes: Set(person.medical_notes.clone()),
+        special_needs_notes: Set(person.special_needs_notes.clone()),
+        phone: Set(person.phone.clone()),
+        email: Set(person.email.clone()),
+        address: Set(person.address.clone()),
+        avatar_url: Set(person.avatar_url.clone()),
+        created_at: Set(person.created_at),
+        updated_at: Set(person.updated_at),
+    }
 }
 
 fn map_model_to_person(m: person::Model) -> Person {
@@ -110,33 +145,7 @@ impl PersonRepository for PersonRepoImpl {
     }
 
     async fn save(&self, person: &Person) -> Result<(), DomainError> {
-        let active_model = person::ActiveModel {
-            id: Set(person.id),
-            org_id: Set(person.org_id),
-            first_name: Set(person.first_name.clone()),
-            middle_name: Set(person.middle_name.clone()),
-            last_name: Set(person.last_name.clone()),
-            first_name_ar: Set(person.first_name_ar.clone()),
-            middle_name_ar: Set(person.middle_name_ar.clone()),
-            last_name_ar: Set(person.last_name_ar.clone()),
-            display_name: Set(person.display_name.clone()),
-            national_id: Set(person.national_id.clone()),
-            passport_number: Set(person.passport_number.clone()),
-            gender: Set(person.gender.clone()),
-            birth_date: Set(person.birth_date),
-            place_of_birth: Set(person.place_of_birth.clone()),
-            nationality: Set(person.nationality.clone()),
-            blood_type: Set(person.blood_type.clone()),
-            marital_status: Set(person.marital_status.clone()),
-            medical_notes: Set(person.medical_notes.clone()),
-            special_needs_notes: Set(person.special_needs_notes.clone()),
-            phone: Set(person.phone.clone()),
-            email: Set(person.email.clone()),
-            address: Set(person.address.clone()),
-            avatar_url: Set(person.avatar_url.clone()),
-            created_at: Set(person.created_at),
-            updated_at: Set(person.updated_at),
-        };
+        let active_model = person_to_active_model(person);
 
         if PersonEntity::find_by_id(person.id)
             .one(&self.db)
@@ -156,6 +165,54 @@ impl PersonRepository for PersonRepoImpl {
         }
 
         Ok(())
+    }
+
+    async fn save_with_event(
+        &self,
+        person: &Person,
+        ctx: &RequestContext,
+        event: &DomainEvent,
+        org_unit_id: Option<Uuid>,
+    ) -> Result<(), DomainError> {
+        let org_id = person.org_id.ok_or_else(|| {
+            DomainError::Validation("Audited person must belong to an organization".into())
+        })?;
+        let transaction = self
+            .db
+            .begin()
+            .await
+            .map_err(|error| DomainError::Internal(error.to_string()))?;
+        let active_model = person_to_active_model(person);
+        if PersonEntity::find_by_id(person.id)
+            .one(&transaction)
+            .await
+            .map_err(|error| DomainError::Internal(error.to_string()))?
+            .is_some()
+        {
+            active_model
+                .update(&transaction)
+                .await
+                .map_err(|error| DomainError::Internal(error.to_string()))?;
+        } else {
+            active_model
+                .insert(&transaction)
+                .await
+                .map_err(|error| DomainError::Internal(error.to_string()))?;
+        }
+        super::domain_event_persistence::insert_event(
+            &transaction,
+            ctx,
+            event,
+            org_id,
+            "student",
+            None,
+            org_unit_id,
+        )
+        .await?;
+        transaction
+            .commit()
+            .await
+            .map_err(|error| DomainError::Internal(error.to_string()))
     }
 
     async fn delete(&self, id: Uuid) -> Result<(), DomainError> {

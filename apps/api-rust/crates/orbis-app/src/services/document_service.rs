@@ -3,14 +3,13 @@ use orbis_domain::entities::document::Document;
 use orbis_domain::entities::document_requirement::{
     DocumentCondition, DocumentRequirement, RequirementTargetType,
 };
+use orbis_domain::entities::storage::is_tenant_storage_key;
 use orbis_domain::errors::DomainError;
-use orbis_domain::events::DomainEvent;
 use orbis_domain::iam::permission::Permission;
 use std::sync::Arc;
 use uuid::Uuid;
 
 use crate::context::RequestContext;
-use crate::ports::event_bus::EventBus;
 use crate::ports::iam::PermissionCheckerPort;
 use crate::ports::repositories::{DocumentRepository, DocumentRequirementRepository};
 
@@ -115,7 +114,6 @@ pub struct StudentDocumentFulfillment {
 pub struct DocumentService {
     pub document_repo: Arc<dyn DocumentRepository>,
     pub doc_requirement_repo: Arc<dyn DocumentRequirementRepository>,
-    pub event_bus: Arc<dyn EventBus>,
     pub permission_checker: Arc<dyn PermissionCheckerPort>,
 }
 
@@ -123,13 +121,11 @@ impl DocumentService {
     pub fn new(
         document_repo: Arc<dyn DocumentRepository>,
         doc_requirement_repo: Arc<dyn DocumentRequirementRepository>,
-        event_bus: Arc<dyn EventBus>,
         permission_checker: Arc<dyn PermissionCheckerPort>,
     ) -> Self {
         Self {
             document_repo,
             doc_requirement_repo,
-            event_bus,
             permission_checker,
         }
     }
@@ -144,6 +140,19 @@ impl DocumentService {
         self.permission_checker
             .check(ctx, Permission::DocumentWrite)
             .await?;
+        if org_id != ctx.tenant_id {
+            return Err(DomainError::NotFound("Organization not found".into()));
+        }
+        if !input
+            .storage_key
+            .as_deref()
+            .is_some_and(|key| is_tenant_storage_key(org_id, key) && key == input.file_path)
+        {
+            return Err(DomainError::Validation(
+                "Document storage key must belong to the organization and match the file path"
+                    .into(),
+            ));
+        }
 
         let now = Utc::now();
         let doc_id = Uuid::new_v4();
@@ -185,15 +194,7 @@ impl DocumentService {
             updated_at: now,
         };
 
-        self.document_repo.save(&doc).await?;
-
-        let event = DomainEvent::DocumentUploaded {
-            document_id: doc_id,
-            entity_type: input.entity_type,
-            entity_id: input.entity_id,
-            timestamp: now,
-        };
-        self.event_bus.publish(ctx, &event).await?;
+        self.document_repo.save(ctx, &doc).await?;
 
         Ok(doc)
     }
@@ -244,14 +245,7 @@ impl DocumentService {
         }
         doc.updated_at = Utc::now();
 
-        self.document_repo.save(&doc).await?;
-
-        let event = DomainEvent::DocumentUpdated {
-            document_id: id,
-            org_id: doc.org_id,
-            timestamp: doc.updated_at,
-        };
-        self.event_bus.publish(ctx, &event).await?;
+        self.document_repo.save(ctx, &doc).await?;
 
         Ok(doc)
     }
@@ -259,6 +253,22 @@ impl DocumentService {
     /// Get document by ID
     pub async fn get_document(&self, id: Uuid) -> Result<Option<Document>, DomainError> {
         self.document_repo.find_by_id(id).await
+    }
+
+    pub async fn get_document_for_org(
+        &self,
+        ctx: &RequestContext,
+        org_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<Document>, DomainError> {
+        self.permission_checker
+            .check(ctx, Permission::DocumentRead)
+            .await?;
+        Ok(self
+            .document_repo
+            .find_by_id(id)
+            .await?
+            .filter(|document| document.org_id == org_id))
     }
 
     /// List active documents for an organization
@@ -269,11 +279,12 @@ impl DocumentService {
     /// List documents attached to an entity (e.g., Student, Employee)
     pub async fn list_documents_by_entity(
         &self,
+        org_id: Uuid,
         entity_type: &str,
         entity_id: Uuid,
     ) -> Result<Vec<Document>, DomainError> {
         self.document_repo
-            .find_by_entity(entity_type, entity_id)
+            .find_by_entity(org_id, entity_type, entity_id)
             .await
     }
 
@@ -318,15 +329,7 @@ impl DocumentService {
         doc.archive_reason = reason.clone();
         doc.updated_at = Utc::now();
 
-        self.document_repo.save(&doc).await?;
-
-        let event = DomainEvent::DocumentArchived {
-            document_id: id,
-            org_id: doc.org_id,
-            reason,
-            timestamp: doc.updated_at,
-        };
-        self.event_bus.publish(ctx, &event).await?;
+        self.document_repo.save(ctx, &doc).await?;
 
         Ok(doc)
     }
@@ -341,20 +344,13 @@ impl DocumentService {
             .check(ctx, Permission::DocumentWrite)
             .await?;
 
-        self.document_repo.restore(id).await?;
+        self.document_repo.restore(ctx, id).await?;
 
         let doc = self
             .document_repo
             .find_by_id(id)
             .await?
             .ok_or_else(|| DomainError::NotFound(format!("Document {id} not found")))?;
-
-        let event = DomainEvent::DocumentRestored {
-            document_id: id,
-            org_id: doc.org_id,
-            timestamp: Utc::now(),
-        };
-        self.event_bus.publish(ctx, &event).await?;
 
         Ok(doc)
     }
@@ -370,13 +366,7 @@ impl DocumentService {
             _ => None,
         };
 
-        self.document_repo.soft_delete(id, actor_id).await?;
-
-        let event = DomainEvent::DocumentDeleted {
-            document_id: id,
-            timestamp: Utc::now(),
-        };
-        self.event_bus.publish(ctx, &event).await?;
+        self.document_repo.soft_delete(ctx, id, actor_id).await?;
 
         Ok(())
     }
@@ -387,14 +377,7 @@ impl DocumentService {
             .check(ctx, Permission::DocumentDelete)
             .await?;
 
-        self.document_repo.purge(id).await?;
-
-        let event = DomainEvent::DocumentPurged {
-            document_id: id,
-            org_id: ctx.tenant_id,
-            timestamp: Utc::now(),
-        };
-        self.event_bus.publish(ctx, &event).await?;
+        self.document_repo.purge(ctx, id).await?;
 
         Ok(())
     }
@@ -424,15 +407,7 @@ impl DocumentService {
             input.condition,
         );
 
-        self.doc_requirement_repo.save(&req).await?;
-
-        let event = DomainEvent::DocumentRequirementCreated {
-            requirement_id: req.id,
-            org_id,
-            code: req.code.clone(),
-            timestamp: req.created_at,
-        };
-        self.event_bus.publish(ctx, &event).await?;
+        self.doc_requirement_repo.save(ctx, &req).await?;
 
         Ok(req)
     }
@@ -443,6 +418,22 @@ impl DocumentService {
         id: Uuid,
     ) -> Result<Option<DocumentRequirement>, DomainError> {
         self.doc_requirement_repo.find_by_id(id).await
+    }
+
+    pub async fn get_document_requirement_for_org(
+        &self,
+        ctx: &RequestContext,
+        org_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<DocumentRequirement>, DomainError> {
+        self.permission_checker
+            .check(ctx, Permission::DocumentRead)
+            .await?;
+        Ok(self
+            .doc_requirement_repo
+            .find_by_id(id)
+            .await?
+            .filter(|requirement| requirement.org_id == org_id))
     }
 
     /// Update an existing document requirement
@@ -488,14 +479,7 @@ impl DocumentService {
         }
         req.updated_at = Utc::now();
 
-        self.doc_requirement_repo.save(&req).await?;
-
-        let event = DomainEvent::DocumentRequirementUpdated {
-            requirement_id: id,
-            org_id: req.org_id,
-            timestamp: req.updated_at,
-        };
-        self.event_bus.publish(ctx, &event).await?;
+        self.doc_requirement_repo.save(ctx, &req).await?;
 
         Ok(req)
     }
@@ -529,17 +513,7 @@ impl DocumentService {
         self.permission_checker
             .check(ctx, Permission::DocumentDelete)
             .await?;
-        let req = self.doc_requirement_repo.find_by_id(id).await?;
-        self.doc_requirement_repo.delete(id).await?;
-
-        if let Some(r) = req {
-            let event = DomainEvent::DocumentRequirementDeleted {
-                requirement_id: id,
-                org_id: r.org_id,
-                timestamp: Utc::now(),
-            };
-            self.event_bus.publish(ctx, &event).await?;
-        }
+        self.doc_requirement_repo.delete(ctx, id).await?;
         Ok(())
     }
 
@@ -556,7 +530,7 @@ impl DocumentService {
         let all_org_reqs = self.doc_requirement_repo.find_by_org(org_id).await?;
         let student_docs = self
             .document_repo
-            .find_by_entity("student", student_id)
+            .find_by_entity(org_id, "student", student_id)
             .await?;
 
         let mut results = Vec::new();

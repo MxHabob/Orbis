@@ -74,6 +74,9 @@ pub struct ProgressionDetail {
     pub job_id: Uuid,
     pub student_id: Uuid,
     pub enrollment_id: Uuid,
+    /// Target-period enrollment created by this decision, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_enrollment_id: Option<Uuid>,
     pub source_section_id: Option<Uuid>,
     pub target_section_id: Option<Uuid>,
     pub decision: PromotionDecision,

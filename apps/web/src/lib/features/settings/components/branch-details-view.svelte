@@ -713,6 +713,7 @@ const staffGridSource = $derived(
 <RoomCreateSheet
   bind:open={isRoomSheetOpen}
   {orgId}
+  defaultOrgUnitId={branch.id}
   onSuccess={() => {
     loadBranchData();
   }}

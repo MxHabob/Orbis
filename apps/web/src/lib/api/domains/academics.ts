@@ -35,7 +35,7 @@ import {
   deleteSectionSubject as sdk_deleteSectionSubject,
   batchUpdateSectionSubjects as sdk_batchUpdateSectionSubjects,
   copyPeriodSectionSubjects as sdk_copyPeriodSectionSubjects,
-  listSectionSubjects2 as sdk_listSectionSubjects2,
+  listSectionSubjects as sdk_listSectionSubjects,
   createRoom as sdk_createRoom,
   listRooms as sdk_listRooms,
   getRoom as sdk_getRoom,
@@ -559,7 +559,7 @@ export function createAcademicsApi(transport: ApiTransport) {
     ): Promise<SectionSubjectDto[]> {
       return (
         transport.call(
-          sdk_listSectionSubjects2({
+          sdk_listSectionSubjects({
             client: transport.client,
             query: {
               section_id: classId || undefined,
@@ -919,13 +919,26 @@ export function createAcademicsApi(transport: ApiTransport) {
       const academic = current.academic ?? {
         default_grading_system: "percentage",
       };
-      const academicWithEngine: NonNullable<
-        OrganizationSettingsDto["academic"]
-      > & {
-        outcome_policy: CalculationOutcomePolicy | null;
-      } = {
+      const outcomePolicy = engineSettings.outcome_policy;
+      const academicWithEngine = {
         ...academic,
-        outcome_policy: engineSettings.outcome_policy,
+        outcome_policy: outcomePolicy
+          ? {
+              ...outcomePolicy,
+              pass_at_or_above:
+                outcomePolicy.pass_at_or_above == null
+                  ? null
+                  : String(outcomePolicy.pass_at_or_above),
+              honors_at_or_above:
+                outcomePolicy.honors_at_or_above == null
+                  ? null
+                  : String(outcomePolicy.honors_at_or_above),
+              grade_bands: outcomePolicy.grade_bands.map((band) => ({
+                ...band,
+                minimum_score: String(band.minimum_score),
+              })),
+            }
+          : null,
         ranking_enabled: engineSettings.ranking_enabled,
         ranking_scope: engineSettings.ranking_scope,
         tie_policy: engineSettings.tie_policy,

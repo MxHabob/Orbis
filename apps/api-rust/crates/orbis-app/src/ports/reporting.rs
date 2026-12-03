@@ -102,30 +102,19 @@ pub trait ReportJobRepository: Send + Sync {
         error: Option<String>,
     ) -> Result<(), DomainError>;
     async fn list_by_org(&self, org_id: Uuid, limit: u32) -> Result<Vec<ReportJob>, DomainError>;
+    async fn list_pending(&self, limit: u32) -> Result<Vec<ReportJob>, DomainError>;
+    /// Fail stale processing reports after a worker/process interruption.
+    /// Active workers remain protected by their heartbeat lease.
+    async fn fail_stale_processing_before(
+        &self,
+        cutoff: chrono::DateTime<chrono::Utc>,
+    ) -> Result<u32, DomainError>;
+    async fn heartbeat(&self, job_id: Uuid) -> Result<(), DomainError>;
     async fn find_expired_completed_before(
         &self,
         cutoff: chrono::DateTime<chrono::Utc>,
         limit: u32,
     ) -> Result<Vec<(Uuid, String)>, DomainError>;
-}
-
-#[async_trait]
-pub trait ReportAuditRepository: Send + Sync {
-    async fn save(&self, entry: &ReportAuditEntry) -> Result<(), DomainError>;
-    async fn list_by_org(
-        &self,
-        org_id: Uuid,
-        limit: Option<u64>,
-        offset: Option<u64>,
-    ) -> Result<Vec<ReportAuditEntry>, DomainError>;
-    async fn list_by_entity(
-        &self,
-        org_id: Uuid,
-        entity_type: &str,
-        entity_id: Uuid,
-        limit: Option<u64>,
-        offset: Option<u64>,
-    ) -> Result<Vec<ReportAuditEntry>, DomainError>;
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -139,6 +128,12 @@ pub trait ReportAuditRepository: Send + Sync {
 pub trait ReportDataProvider: Send + Sync {
     /// The unique key this provider handles (e.g., "finance.fee_collection").
     fn provider_key(&self) -> &str;
+
+    /// Whether this provider can produce the semantics promised by a definition.
+    /// Providers with a generic fallback should narrow this to their supported codes.
+    fn supports_report_code(&self, _report_code: &str) -> bool {
+        true
+    }
 
     /// Fetch data and return a fully populated ReportDataset.
     async fn fetch_data(

@@ -3,13 +3,15 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-/// Institution type — determines blueprints for grading, periods, COA, and defaults.
+/// Organization profile selector. `General` keeps non-education ERP tenants away
+/// from school grading, calendar, and onboarding defaults.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum InstitutionType {
     School,
     University,
     Institute,
+    General,
 }
 
 impl InstitutionType {
@@ -19,7 +21,10 @@ impl InstitutionType {
             "institute" | "training_center" | "vocational_institute" | "language_center" => {
                 Self::Institute
             }
-            "school" | "k12_school" | "k12" | _ => Self::School,
+            "school" | "k12_school" | "k12" => Self::School,
+            "general" | "organization" | "business" | "enterprise" | "erp" | "nonprofit"
+            | "charity" => Self::General,
+            _ => Self::General,
         }
     }
 
@@ -28,6 +33,7 @@ impl InstitutionType {
             Self::School => "school",
             Self::University => "university",
             Self::Institute => "institute",
+            Self::General => "general",
         }
     }
 }

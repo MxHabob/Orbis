@@ -3,13 +3,12 @@ use std::sync::Arc;
 use uuid::Uuid;
 
 use orbis_domain::entities::document::Document;
+use orbis_domain::entities::storage::is_tenant_storage_key;
 use orbis_domain::entities::storage::{PresignMethod, PresignedUrlRequest};
 use orbis_domain::errors::DomainError;
-use orbis_domain::events::DomainEvent;
 use orbis_domain::iam::permission::Permission;
 
 use crate::context::RequestContext;
-use crate::ports::event_bus::EventBus;
 use crate::ports::iam::PermissionCheckerPort;
 use crate::ports::repositories::DocumentRepository;
 use crate::ports::storage::{ObjectStream, StorageAdapterResolver};
@@ -35,7 +34,6 @@ pub struct UploadFileInput {
 pub struct FileStorageService {
     pub storage_resolver: Arc<dyn StorageAdapterResolver>,
     pub document_repo: Arc<dyn DocumentRepository>,
-    pub event_bus: Arc<dyn EventBus>,
     pub permission_checker: Arc<dyn PermissionCheckerPort>,
 }
 
@@ -43,13 +41,11 @@ impl FileStorageService {
     pub fn new(
         storage_resolver: Arc<dyn StorageAdapterResolver>,
         document_repo: Arc<dyn DocumentRepository>,
-        event_bus: Arc<dyn EventBus>,
         permission_checker: Arc<dyn PermissionCheckerPort>,
     ) -> Self {
         Self {
             storage_resolver,
             document_repo,
-            event_bus,
             permission_checker,
         }
     }
@@ -64,6 +60,9 @@ impl FileStorageService {
         self.permission_checker
             .check(ctx, Permission::DocumentWrite)
             .await?;
+        if org_id != ctx.tenant_id {
+            return Err(DomainError::NotFound("Organization not found".into()));
+        }
 
         // 1. Basic validation
         if input.data.is_empty() {
@@ -101,6 +100,11 @@ impl FileStorageService {
             "org_{}/{}{}/{}/{}/{}_{}",
             org_id, unit_part, domain_folder, entity_folder, entity_id_str, doc_id, sanitized_name
         );
+        if !is_tenant_storage_key(org_id, &storage_key) {
+            return Err(DomainError::Validation(
+                "Invalid document storage path".into(),
+            ));
+        }
 
         // 3. Store physical binary via storage adapter
         let metadata = storage_adapter
@@ -152,7 +156,7 @@ impl FileStorageService {
         };
 
         // 4. Save metadata record (with compensation cleanup on error)
-        if let Err(err) = self.document_repo.save(&doc).await {
+        if let Err(err) = self.document_repo.save(ctx, &doc).await {
             if let Err(cleanup_error) = storage_adapter.delete_object(&storage_key).await {
                 tracing::error!(
                     "Failed to remove uploaded storage object after metadata save failed: {cleanup_error}"
@@ -160,15 +164,6 @@ impl FileStorageService {
             }
             return Err(err);
         }
-
-        // 5. Emit event
-        let event = DomainEvent::DocumentUploaded {
-            document_id: doc_id,
-            entity_type: input.entity_type,
-            entity_id: input.entity_id,
-            timestamp: now,
-        };
-        self.event_bus.publish(ctx, &event).await?;
 
         Ok(doc)
     }
@@ -187,10 +182,10 @@ impl FileStorageService {
             .document_repo
             .find_by_id(doc_id)
             .await?
+            .filter(|doc| doc.org_id == ctx.tenant_id && doc.deleted_at.is_none())
             .ok_or_else(|| DomainError::NotFound(format!("Document {doc_id} not found")))?;
-
         let storage_adapter = self.storage_resolver.resolve(doc.org_id).await?;
-        let key = doc.storage_key.as_deref().unwrap_or(&doc.file_path);
+        let key = managed_storage_key(&doc)?;
         let bytes = storage_adapter
             .get_bytes(key)
             .await
@@ -213,10 +208,11 @@ impl FileStorageService {
             .document_repo
             .find_by_id(doc_id)
             .await?
+            .filter(|doc| doc.org_id == ctx.tenant_id && doc.deleted_at.is_none())
             .ok_or_else(|| DomainError::NotFound(format!("Document {doc_id} not found")))?;
 
         let storage_adapter = self.storage_resolver.resolve(doc.org_id).await?;
-        let key = doc.storage_key.as_deref().unwrap_or(&doc.file_path);
+        let key = managed_storage_key(&doc)?;
         let stream = storage_adapter
             .get_object(key)
             .await
@@ -240,10 +236,11 @@ impl FileStorageService {
             .document_repo
             .find_by_id(doc_id)
             .await?
+            .filter(|doc| doc.org_id == ctx.tenant_id && doc.deleted_at.is_none())
             .ok_or_else(|| DomainError::NotFound(format!("Document {doc_id} not found")))?;
 
         let storage_adapter = self.storage_resolver.resolve(doc.org_id).await?;
-        let key = doc.storage_key.as_deref().unwrap_or(&doc.file_path);
+        let key = managed_storage_key(&doc)?;
 
         if storage_adapter.capabilities().supports_presigned_urls {
             storage_adapter
@@ -276,6 +273,7 @@ impl FileStorageService {
             .document_repo
             .find_by_id(doc_id)
             .await?
+            .filter(|doc| doc.org_id == ctx.tenant_id)
             .ok_or_else(|| DomainError::NotFound(format!("Document {doc_id} not found")))?;
 
         let actor_id = match ctx.actor {
@@ -289,15 +287,7 @@ impl FileStorageService {
         doc.archive_reason = reason.clone();
         doc.updated_at = Utc::now();
 
-        self.document_repo.save(&doc).await?;
-
-        let event = DomainEvent::DocumentArchived {
-            document_id: doc_id,
-            org_id: doc.org_id,
-            reason,
-            timestamp: doc.updated_at,
-        };
-        self.event_bus.publish(ctx, &event).await?;
+        self.document_repo.save(ctx, &doc).await?;
 
         Ok(doc)
     }
@@ -312,20 +302,14 @@ impl FileStorageService {
             .check(ctx, Permission::DocumentWrite)
             .await?;
 
-        self.document_repo.restore(doc_id).await?;
+        self.document_repo.restore(ctx, doc_id).await?;
 
         let doc = self
             .document_repo
             .find_by_id(doc_id)
             .await?
+            .filter(|doc| doc.org_id == ctx.tenant_id)
             .ok_or_else(|| DomainError::NotFound(format!("Document {doc_id} not found")))?;
-
-        let event = DomainEvent::DocumentRestored {
-            document_id: doc_id,
-            org_id: doc.org_id,
-            timestamp: Utc::now(),
-        };
-        self.event_bus.publish(ctx, &event).await?;
 
         Ok(doc)
     }
@@ -345,18 +329,14 @@ impl FileStorageService {
             _ => None,
         };
 
-        self.document_repo.soft_delete(doc_id, actor_id).await?;
-
-        let event = DomainEvent::DocumentDeleted {
-            document_id: doc_id,
-            timestamp: Utc::now(),
-        };
-        self.event_bus.publish(ctx, &event).await?;
+        self.document_repo
+            .soft_delete(ctx, doc_id, actor_id)
+            .await?;
 
         Ok(())
     }
 
-    /// Permanently purge a document (deletes both database row and physical storage object).
+    /// Purge metadata and queue physical deletion in the same database transaction.
     pub async fn purge_document(
         &self,
         ctx: &RequestContext,
@@ -366,27 +346,20 @@ impl FileStorageService {
             .check(ctx, Permission::DocumentDelete)
             .await?;
 
-        let doc = self
-            .document_repo
-            .find_by_id(doc_id)
-            .await?
-            .ok_or_else(|| DomainError::NotFound(format!("Document {doc_id} not found")))?;
-
-        let storage_adapter = self.storage_resolver.resolve(doc.org_id).await?;
-        let key = doc.storage_key.as_deref().unwrap_or(&doc.file_path);
-        storage_adapter.delete_object(key).await?;
-
-        self.document_repo.purge(doc_id).await?;
-
-        let event = DomainEvent::DocumentPurged {
-            document_id: doc_id,
-            org_id: doc.org_id,
-            timestamp: Utc::now(),
-        };
-        self.event_bus.publish(ctx, &event).await?;
+        self.document_repo.purge(ctx, doc_id).await?;
 
         Ok(())
     }
+}
+
+fn managed_storage_key(doc: &Document) -> Result<&str, DomainError> {
+    let key = doc.storage_key.as_deref().unwrap_or(&doc.file_path);
+    if !is_tenant_storage_key(doc.org_id, key) {
+        return Err(DomainError::NotFound(
+            "Document storage object not found".into(),
+        ));
+    }
+    Ok(key)
 }
 
 fn sanitize_filename(name: &str) -> String {

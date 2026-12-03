@@ -2,18 +2,23 @@
 
 use async_trait::async_trait;
 use orbis_app::ports::reporting::*;
+use orbis_app::ports::repositories::AuditEventRepository;
+use orbis_domain::entities::audit::{AuditEvent, AuditEventFilter};
 use orbis_domain::entities::report::*;
 use orbis_domain::errors::DomainError;
+use sea_orm::sea_query::Expr;
 use sea_orm::{
-    ActiveModelTrait, ColumnTrait, DatabaseConnection, EntityTrait, QueryFilter, QueryOrder,
-    QuerySelect, Set, TransactionTrait,
+    ActiveModelTrait, ColumnTrait, ConnectionTrait, DatabaseConnection, EntityTrait, QueryFilter,
+    QueryOrder, QuerySelect, Set, Statement, TransactionTrait,
 };
 use uuid::Uuid;
 
+use crate::models::audit_event;
+use crate::models::jobs;
 use crate::models::report::{
-    report_audit_log, report_definition, report_job, report_template, report_template_binding,
-    report_template_version,
+    report_definition, report_template, report_template_binding, report_template_version,
 };
+use crate::repositories::job_persistence::NewJob;
 
 fn db_err(e: sea_orm::DbErr) -> DomainError {
     DomainError::Internal(e.to_string())
@@ -55,6 +60,48 @@ fn model_to_definition(m: report_definition::Model) -> ReportDefinition {
     }
 }
 
+async fn organization_is_general(
+    db: &DatabaseConnection,
+    org_id: Uuid,
+) -> Result<bool, DomainError> {
+    let row = db
+        .query_one(Statement::from_sql_and_values(
+            db.get_database_backend(),
+            "SELECT COALESCE(NULLIF(metadata->>'institution_type', ''), institution_type, 'general') AS institution_type FROM organizations WHERE id = $1",
+            vec![org_id.into()],
+        ))
+        .await
+        .map_err(db_err)?;
+    let institution_type = row
+        .and_then(|row| row.try_get::<String>("", "institution_type").ok())
+        .unwrap_or_else(|| "general".to_owned());
+    Ok(
+        orbis_domain::entities::organization::InstitutionType::from_str_loose(&institution_type)
+            == orbis_domain::entities::organization::InstitutionType::General,
+    )
+}
+
+fn general_report_domain_enabled(domain: &ReportDomain) -> bool {
+    matches!(
+        domain,
+        ReportDomain::Finance
+            | ReportDomain::Staff
+            | ReportDomain::Hr
+            | ReportDomain::Document
+            | ReportDomain::Organization
+            | ReportDomain::Administration
+            | ReportDomain::System
+    )
+}
+
+async fn report_domain_enabled_for_org(
+    db: &DatabaseConnection,
+    org_id: Uuid,
+    domain: &ReportDomain,
+) -> Result<bool, DomainError> {
+    Ok(!organization_is_general(db, org_id).await? || general_report_domain_enabled(domain))
+}
+
 #[async_trait]
 impl ReportDefinitionRepository for ReportDefinitionRepoImpl {
     async fn find_by_id(&self, id: Uuid) -> Result<Option<ReportDefinition>, DomainError> {
@@ -62,7 +109,15 @@ impl ReportDefinitionRepository for ReportDefinitionRepoImpl {
             .one(&self.db)
             .await
             .map_err(db_err)?;
-        Ok(model.map(model_to_definition))
+        let Some(model) = model else {
+            return Ok(None);
+        };
+        let definition = model_to_definition(model);
+        if report_domain_enabled_for_org(&self.db, definition.org_id, &definition.domain).await? {
+            Ok(Some(definition))
+        } else {
+            Ok(None)
+        }
     }
 
     async fn find_by_code(
@@ -80,36 +135,20 @@ impl ReportDefinitionRepository for ReportDefinitionRepoImpl {
 
         let model = report_definition::Entity::find()
             .filter(report_definition::Column::OrgId.eq(org_id))
-            .filter(report_definition::Column::Code.is_in(codes.clone()))
+            .filter(report_definition::Column::Code.is_in(codes))
             .one(&self.db)
             .await
             .map_err(db_err)?;
 
-        if let Some(m) = model {
-            return Ok(Some(model_to_definition(m)));
+        let Some(model) = model else {
+            return Ok(None);
+        };
+        let definition = model_to_definition(model);
+        if report_domain_enabled_for_org(&self.db, org_id, &definition.domain).await? {
+            Ok(Some(definition))
+        } else {
+            Ok(None)
         }
-
-        // Auto-provision master report definitions if a known system report is requested
-        let catalog = super::report_catalog::get_master_report_catalog();
-        if catalog
-            .iter()
-            .any(|entry| codes.iter().any(|c| c == entry.code))
-        {
-            let now = chrono::Utc::now().to_rfc3339();
-            let _ =
-                super::report_catalog::provision_master_report_definitions(&self.db, org_id, &now)
-                    .await;
-
-            let recheck = report_definition::Entity::find()
-                .filter(report_definition::Column::OrgId.eq(org_id))
-                .filter(report_definition::Column::Code.is_in(codes))
-                .one(&self.db)
-                .await
-                .map_err(db_err)?;
-            return Ok(recheck.map(model_to_definition));
-        }
-
-        Ok(None)
     }
 
     async fn list_by_org(
@@ -128,26 +167,28 @@ impl ReportDefinitionRepository for ReportDefinitionRepoImpl {
             query = query.filter(report_definition::Column::Category.eq(c));
         }
 
-        let mut models = query
-            .clone()
+        let models = query
             .order_by_asc(report_definition::Column::SortOrder)
             .all(&self.db)
             .await
             .map_err(db_err)?;
 
-        if models.is_empty() {
-            let now = chrono::Utc::now().to_rfc3339();
-            let _ =
-                super::report_catalog::provision_master_report_definitions(&self.db, org_id, &now)
-                    .await;
-            models = query
-                .order_by_asc(report_definition::Column::SortOrder)
-                .all(&self.db)
-                .await
-                .map_err(db_err)?;
+        let definitions = models
+            .into_iter()
+            .map(model_to_definition)
+            .collect::<Vec<_>>();
+        if definitions.is_empty() {
+            return Ok(definitions);
         }
-
-        Ok(models.into_iter().map(model_to_definition).collect())
+        let general = organization_is_general(&self.db, org_id).await?;
+        if general {
+            Ok(definitions
+                .into_iter()
+                .filter(|definition| general_report_domain_enabled(&definition.domain))
+                .collect())
+        } else {
+            Ok(definitions)
+        }
     }
 
     async fn save(&self, def: &ReportDefinition) -> Result<(), DomainError> {
@@ -283,24 +324,11 @@ impl ReportTemplateRepository for ReportTemplateRepoImpl {
             query = query.filter(report_template::Column::EntityType.eq(et));
         }
 
-        let mut models = query
-            .clone()
+        let models = query
             .order_by_desc(report_template::Column::UpdatedAt)
             .all(&self.db)
             .await
             .map_err(db_err)?;
-
-        if models.is_empty() {
-            let now = chrono::Utc::now().to_rfc3339();
-            let _ =
-                super::template_catalog::provision_master_templates(&self.db, org_id, org_id, &now)
-                    .await;
-            models = query
-                .order_by_desc(report_template::Column::UpdatedAt)
-                .all(&self.db)
-                .await
-                .map_err(db_err)?;
-        }
 
         Ok(models.into_iter().map(model_to_template).collect())
     }
@@ -606,60 +634,54 @@ pub struct ReportJobRepoImpl {
 #[async_trait]
 impl ReportJobRepository for ReportJobRepoImpl {
     async fn find_by_id(&self, id: Uuid) -> Result<Option<ReportJob>, DomainError> {
-        let model = report_job::Entity::find_by_id(id)
+        let model = jobs::Entity::find_by_id(id)
+            .filter(jobs::Column::JobType.eq(jobs::REPORT_GENERATE_JOB_TYPE))
             .one(&self.db)
             .await
             .map_err(db_err)?;
-        Ok(model.map(|m| ReportJob {
-            id: m.id,
-            org_id: m.org_id,
-            report_definition_id: m.report_definition_id,
-            template_id: m.template_id,
-            requested_by: m.requested_by,
-            report_code: m.report_code,
-            parameters: m.parameters,
-            output_format: OutputFormat::from_str(&m.output_format),
-            locale: ReportLocale::from_str(&m.locale),
-            status: JobStatus::from_str(&m.status),
-            output_path: m.output_path,
-            output_size_bytes: m.output_size_bytes,
-            error_message: m.error_message,
-            created_at: m.created_at.into(),
-            started_at: m.started_at.map(|d| d.into()),
-            completed_at: m.completed_at.map(|d| d.into()),
-        }))
+        model.map(report_job_from_shared).transpose()
     }
 
     async fn save(&self, job: &ReportJob) -> Result<(), DomainError> {
-        let active = report_job::ActiveModel {
-            id: Set(job.id),
-            org_id: Set(job.org_id),
-            report_definition_id: Set(job.report_definition_id),
-            template_id: Set(job.template_id),
-            requested_by: Set(job.requested_by),
-            report_code: Set(job.report_code.clone()),
-            parameters: Set(job.parameters.clone()),
-            output_format: Set(job.output_format.to_string()),
-            locale: Set(job.locale.primary_lang().to_string()),
-            status: Set(job.status.to_string()),
-            output_path: Set(job.output_path.clone()),
-            output_size_bytes: Set(job.output_size_bytes),
-            error_message: Set(job.error_message.clone()),
-            created_at: Set(job.created_at.into()),
-            started_at: Set(job.started_at.map(|d| d.into())),
-            completed_at: Set(job.completed_at.map(|d| d.into())),
-        };
-
-        if report_job::Entity::find_by_id(job.id)
-            .one(&self.db)
-            .await
-            .map_err(db_err)?
-            .is_some()
-        {
-            active.update(&self.db).await.map_err(db_err)?;
-        } else {
-            active.insert(&self.db).await.map_err(db_err)?;
+        let active = NewJob {
+            id: job.id,
+            org_id: job.org_id,
+            job_type: jobs::REPORT_GENERATE_JOB_TYPE.into(),
+            status: job.status.to_string(),
+            payload: serde_json::json!({
+                "report_definition_id": job.report_definition_id,
+                "template_id": job.template_id,
+                "report_code": job.report_code,
+                "parameters": job.parameters,
+                "title": job.title,
+                "selected_columns": job.selected_columns,
+                "output_format": job.output_format.to_string(),
+                "locale": job.locale.primary_lang(),
+            }),
+            result: serde_json::json!({
+                "output_path": job.output_path,
+                "output_size_bytes": job.output_size_bytes,
+            }),
+            progress: if job.status == JobStatus::Completed {
+                100
+            } else {
+                0
+            },
+            attempts: 0,
+            max_attempts: 3,
+            requested_by: Some(job.requested_by),
+            idempotency_key: None,
+            scheduled_at: None,
+            started_at: job.started_at,
+            heartbeat_at: None,
+            completed_at: job.completed_at,
+            error_message: job.error_message.clone(),
+            created_at: job.created_at,
+            updated_at: chrono::Utc::now(),
         }
+        .into_active_model();
+
+        active.insert(&self.db).await.map_err(db_err)?;
         Ok(())
     }
 
@@ -671,61 +693,150 @@ impl ReportJobRepository for ReportJobRepoImpl {
         output_size: Option<i64>,
         error: Option<String>,
     ) -> Result<(), DomainError> {
-        if let Some(model) = report_job::Entity::find_by_id(job_id)
+        let model = jobs::Entity::find_by_id(job_id)
+            .filter(jobs::Column::JobType.eq(jobs::REPORT_GENERATE_JOB_TYPE))
             .one(&self.db)
             .await
             .map_err(db_err)?
-        {
-            let mut active: report_job::ActiveModel = model.into();
-            active.status = Set(status.to_string());
-            active.output_path = Set(output_path);
-            active.output_size_bytes = Set(output_size);
-            active.error_message = Set(error);
-            if *status == JobStatus::Processing {
-                active.started_at = Set(Some(chrono::Utc::now().into()));
+            .ok_or_else(|| DomainError::NotFound("Report job not found".into()))?;
+        let expected_statuses: &[&str] = match status {
+            JobStatus::Processing => &["pending"],
+            JobStatus::Completed => &["processing"],
+            JobStatus::Failed => &["pending", "processing"],
+            JobStatus::Cancelled => &["pending", "processing"],
+            JobStatus::Expired => &["completed"],
+            JobStatus::Pending => {
+                return Err(DomainError::Validation(
+                    "A persisted report job cannot transition back to pending".into(),
+                ));
             }
-            if matches!(
-                status,
-                JobStatus::Completed | JobStatus::Failed | JobStatus::Cancelled
-            ) {
-                active.completed_at = Set(Some(chrono::Utc::now().into()));
+        };
+        let now = chrono::Utc::now();
+        let mut result = model.result;
+        result["output_path"] = serde_json::json!(output_path);
+        result["output_size_bytes"] = serde_json::json!(output_size);
+        let mut update = jobs::Entity::update_many()
+            .col_expr(jobs::Column::Status, Expr::value(status.to_string()))
+            .col_expr(jobs::Column::Result, Expr::value(result))
+            .col_expr(jobs::Column::ErrorMessage, Expr::value(error))
+            .col_expr(jobs::Column::UpdatedAt, Expr::value(now))
+            .filter(jobs::Column::Id.eq(job_id))
+            .filter(jobs::Column::JobType.eq(jobs::REPORT_GENERATE_JOB_TYPE))
+            .filter(jobs::Column::Status.is_in(expected_statuses.iter().copied()));
+        match status {
+            JobStatus::Processing => {
+                update = update
+                    .col_expr(jobs::Column::StartedAt, Expr::value(Some(now)))
+                    .col_expr(
+                        jobs::Column::CompletedAt,
+                        Expr::value(None::<chrono::DateTime<chrono::Utc>>),
+                    )
+                    .col_expr(
+                        jobs::Column::Attempts,
+                        Expr::col(jobs::Column::Attempts).add(1),
+                    )
+                    .col_expr(jobs::Column::Progress, Expr::value(0));
             }
-            active.update(&self.db).await.map_err(db_err)?;
+            JobStatus::Completed => {
+                update = update
+                    .col_expr(jobs::Column::CompletedAt, Expr::value(Some(now)))
+                    .col_expr(jobs::Column::Progress, Expr::value(100));
+            }
+            JobStatus::Failed | JobStatus::Cancelled | JobStatus::Expired => {
+                update = update.col_expr(jobs::Column::CompletedAt, Expr::value(Some(now)));
+            }
+            JobStatus::Pending => unreachable!("pending transition rejected above"),
+        }
+        let result = update.exec(&self.db).await.map_err(db_err)?;
+        if result.rows_affected != 1 {
+            return Err(DomainError::ConcurrencyConflict(format!(
+                "Report job cannot transition from its current state to {status}"
+            )));
         }
         Ok(())
     }
 
     async fn list_by_org(&self, org_id: Uuid, limit: u32) -> Result<Vec<ReportJob>, DomainError> {
         use sea_orm::QuerySelect;
-        let models = report_job::Entity::find()
-            .filter(report_job::Column::OrgId.eq(org_id))
-            .order_by_desc(report_job::Column::CreatedAt)
+        let models = jobs::Entity::find()
+            .filter(jobs::Column::OrgId.eq(org_id))
+            .filter(jobs::Column::JobType.eq(jobs::REPORT_GENERATE_JOB_TYPE))
+            .order_by_desc(jobs::Column::CreatedAt)
             .limit(limit as u64)
             .all(&self.db)
             .await
             .map_err(db_err)?;
 
-        Ok(models
-            .into_iter()
-            .map(|m| ReportJob {
-                id: m.id,
-                org_id: m.org_id,
-                report_definition_id: m.report_definition_id,
-                template_id: m.template_id,
-                requested_by: m.requested_by,
-                report_code: m.report_code,
-                parameters: m.parameters,
-                output_format: OutputFormat::from_str(&m.output_format),
-                locale: ReportLocale::from_str(&m.locale),
-                status: JobStatus::from_str(&m.status),
-                output_path: m.output_path,
-                output_size_bytes: m.output_size_bytes,
-                error_message: m.error_message,
-                created_at: m.created_at.into(),
-                started_at: m.started_at.map(|d| d.into()),
-                completed_at: m.completed_at.map(|d| d.into()),
-            })
-            .collect())
+        models.into_iter().map(report_job_from_shared).collect()
+    }
+
+    async fn list_pending(&self, limit: u32) -> Result<Vec<ReportJob>, DomainError> {
+        let models = jobs::Entity::find()
+            .filter(jobs::Column::JobType.eq(jobs::REPORT_GENERATE_JOB_TYPE))
+            .filter(jobs::Column::Status.eq(JobStatus::Pending.to_string()))
+            .order_by_asc(jobs::Column::CreatedAt)
+            .limit(limit as u64)
+            .all(&self.db)
+            .await
+            .map_err(db_err)?;
+        models.into_iter().map(report_job_from_shared).collect()
+    }
+
+    async fn fail_stale_processing_before(
+        &self,
+        cutoff: chrono::DateTime<chrono::Utc>,
+    ) -> Result<u32, DomainError> {
+        let result = jobs::Entity::update_many()
+            .col_expr(jobs::Column::Status, Expr::value("failed"))
+            .col_expr(
+                jobs::Column::CompletedAt,
+                Expr::value(Some(chrono::Utc::now())),
+            )
+            .col_expr(
+                jobs::Column::ErrorMessage,
+                Expr::value(Some(
+                    "Report worker heartbeat expired; submit the report again",
+                )),
+            )
+            .col_expr(jobs::Column::UpdatedAt, Expr::value(chrono::Utc::now()))
+            .filter(jobs::Column::JobType.eq(jobs::REPORT_GENERATE_JOB_TYPE))
+            .filter(jobs::Column::Status.eq(JobStatus::Processing.to_string()))
+            .filter(
+                jobs::Column::StartedAt
+                    .is_null()
+                    .or(jobs::Column::StartedAt.lt(cutoff)),
+            )
+            .filter(
+                jobs::Column::HeartbeatAt
+                    .is_null()
+                    .or(jobs::Column::HeartbeatAt.lt(cutoff)),
+            )
+            .exec(&self.db)
+            .await
+            .map_err(db_err)?;
+
+        Ok(result.rows_affected as u32)
+    }
+
+    async fn heartbeat(&self, job_id: Uuid) -> Result<(), DomainError> {
+        let result = jobs::Entity::update_many()
+            .col_expr(
+                jobs::Column::HeartbeatAt,
+                Expr::value(Some(chrono::Utc::now())),
+            )
+            .col_expr(jobs::Column::UpdatedAt, Expr::value(chrono::Utc::now()))
+            .filter(jobs::Column::Id.eq(job_id))
+            .filter(jobs::Column::JobType.eq(jobs::REPORT_GENERATE_JOB_TYPE))
+            .filter(jobs::Column::Status.eq(JobStatus::Processing.to_string()))
+            .exec(&self.db)
+            .await
+            .map_err(db_err)?;
+        if result.rows_affected != 1 {
+            return Err(DomainError::ConcurrencyConflict(
+                "Report job is no longer processing".into(),
+            ));
+        }
+        Ok(())
     }
 
     async fn find_expired_completed_before(
@@ -733,11 +844,11 @@ impl ReportJobRepository for ReportJobRepoImpl {
         cutoff: chrono::DateTime<chrono::Utc>,
         limit: u32,
     ) -> Result<Vec<(Uuid, String)>, DomainError> {
-        let models = report_job::Entity::find()
-            .filter(report_job::Column::Status.eq(JobStatus::Completed.to_string()))
-            .filter(report_job::Column::CreatedAt.lt(cutoff))
-            .filter(report_job::Column::OutputPath.is_not_null())
-            .order_by_asc(report_job::Column::CreatedAt)
+        let models = jobs::Entity::find()
+            .filter(jobs::Column::JobType.eq(jobs::REPORT_GENERATE_JOB_TYPE))
+            .filter(jobs::Column::Status.eq(JobStatus::Completed.to_string()))
+            .filter(jobs::Column::CreatedAt.lt(cutoff))
+            .order_by_asc(jobs::Column::CreatedAt)
             .limit(limit as u64)
             .all(&self.db)
             .await
@@ -745,103 +856,152 @@ impl ReportJobRepository for ReportJobRepoImpl {
 
         Ok(models
             .into_iter()
-            .filter_map(|model| model.output_path.map(|path| (model.id, path)))
+            .filter_map(|model| {
+                model
+                    .result
+                    .get("output_path")
+                    .and_then(serde_json::Value::as_str)
+                    .map(|path| (model.id, path.to_owned()))
+            })
             .collect())
     }
 }
 
+fn report_job_from_shared(model: jobs::Model) -> Result<ReportJob, DomainError> {
+    let payload = model.payload;
+    let result = model.result;
+    let uuid = |key: &str| -> Result<Uuid, DomainError> {
+        payload
+            .get(key)
+            .and_then(serde_json::Value::as_str)
+            .and_then(|value| Uuid::parse_str(value).ok())
+            .ok_or_else(|| DomainError::Internal(format!("Report job payload is missing {key}")))
+    };
+    let required_string = |key: &str| -> Result<String, DomainError> {
+        payload
+            .get(key)
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_owned)
+            .ok_or_else(|| DomainError::Internal(format!("Report job payload is missing {key}")))
+    };
+    Ok(ReportJob {
+        id: model.id,
+        org_id: model.org_id,
+        report_definition_id: uuid("report_definition_id")?,
+        template_id: payload
+            .get("template_id")
+            .and_then(serde_json::Value::as_str)
+            .and_then(|value| Uuid::parse_str(value).ok()),
+        requested_by: model
+            .requested_by
+            .ok_or_else(|| DomainError::Internal("Report job has no requester".into()))?,
+        report_code: required_string("report_code")?,
+        parameters: payload
+            .get("parameters")
+            .cloned()
+            .unwrap_or_else(|| serde_json::json!({})),
+        title: payload
+            .get("title")
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_owned),
+        selected_columns: payload
+            .get("selected_columns")
+            .and_then(serde_json::Value::as_array)
+            .map(|values| {
+                values
+                    .iter()
+                    .filter_map(serde_json::Value::as_str)
+                    .map(str::to_owned)
+                    .collect()
+            }),
+        output_format: OutputFormat::from_str(&required_string("output_format")?),
+        locale: ReportLocale::from_str(&required_string("locale")?),
+        status: JobStatus::from_str(&model.status),
+        output_path: result
+            .get("output_path")
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_owned),
+        output_size_bytes: result
+            .get("output_size_bytes")
+            .and_then(serde_json::Value::as_i64),
+        error_message: model.error_message,
+        created_at: model.created_at.into(),
+        started_at: model.started_at.map(Into::into),
+        completed_at: model.completed_at.map(Into::into),
+    })
+}
+
 // ═══════════════════════════════════════════════════════════════
-// ReportAuditRepository
+// AuditEventRepository
 // ═══════════════════════════════════════════════════════════════
 
-pub struct ReportAuditRepoImpl {
+pub struct AuditEventRepoImpl {
     pub db: DatabaseConnection,
 }
 
 #[async_trait]
-impl ReportAuditRepository for ReportAuditRepoImpl {
-    async fn save(&self, entry: &ReportAuditEntry) -> Result<(), DomainError> {
-        let active = report_audit_log::ActiveModel {
-            id: Set(entry.id),
-            org_id: Set(entry.org_id),
-            actor_id: Set(entry.actor_id),
-            action: Set(entry.action.clone()),
-            entity_type: Set(entry.entity_type.clone()),
-            entity_id: Set(entry.entity_id),
-            details: Set(entry.details.clone()),
-            created_at: Set(entry.created_at.into()),
-        };
+impl AuditEventRepository for AuditEventRepoImpl {
+    async fn save(&self, event: &AuditEvent) -> Result<(), DomainError> {
+        let active = audit_event::to_active_model(event);
         active.insert(&self.db).await.map_err(db_err)?;
         Ok(())
     }
 
-    async fn list_by_org(
+    async fn list(
         &self,
         org_id: Uuid,
-        limit: Option<u64>,
-        offset: Option<u64>,
-    ) -> Result<Vec<ReportAuditEntry>, DomainError> {
-        let mut query = report_audit_log::Entity::find()
-            .filter(report_audit_log::Column::OrgId.eq(org_id))
-            .order_by_desc(report_audit_log::Column::CreatedAt);
-
-        if let Some(l) = limit {
-            query = query.limit(l);
+        filter: AuditEventFilter,
+    ) -> Result<Vec<AuditEvent>, DomainError> {
+        let mut query = audit_event::Entity::find()
+            .filter(audit_event::Column::OrgId.eq(org_id))
+            .order_by_desc(audit_event::Column::CreatedAt)
+            .order_by_desc(audit_event::Column::Id);
+        if let Some(entity_type) = filter.entity_type {
+            query = query.filter(audit_event::Column::EntityType.eq(entity_type));
         }
-        if let Some(o) = offset {
-            query = query.offset(o);
+        if let Some(entity_id) = filter.entity_id {
+            query = query.filter(audit_event::Column::EntityId.eq(entity_id));
         }
-
-        let models = query.all(&self.db).await.map_err(db_err)?;
-        Ok(models
-            .into_iter()
-            .map(|m| ReportAuditEntry {
-                id: m.id,
-                org_id: m.org_id,
-                actor_id: m.actor_id,
-                action: m.action,
-                entity_type: m.entity_type,
-                entity_id: m.entity_id,
-                details: m.details,
-                created_at: m.created_at.into(),
-            })
-            .collect())
-    }
-
-    async fn list_by_entity(
-        &self,
-        org_id: Uuid,
-        entity_type: &str,
-        entity_id: Uuid,
-        limit: Option<u64>,
-        offset: Option<u64>,
-    ) -> Result<Vec<ReportAuditEntry>, DomainError> {
-        let mut query = report_audit_log::Entity::find()
-            .filter(report_audit_log::Column::OrgId.eq(org_id))
-            .filter(report_audit_log::Column::EntityType.eq(entity_type))
-            .filter(report_audit_log::Column::EntityId.eq(entity_id))
-            .order_by_desc(report_audit_log::Column::CreatedAt)
-            .order_by_desc(report_audit_log::Column::Id);
-
-        if let Some(limit) = limit {
-            query = query.limit(limit);
+        if let Some(actor_id) = filter.actor_id {
+            query = query.filter(audit_event::Column::ActorId.eq(actor_id));
         }
-        if let Some(offset) = offset {
+        if let Some(action) = filter.action {
+            query = query.filter(audit_event::Column::Action.eq(action));
+        }
+        if let Some(org_unit_id) = filter.org_unit_id {
+            query = query.filter(audit_event::Column::OrgUnitId.eq(org_unit_id));
+        }
+        if !filter.org_unit_ids.is_empty() {
+            query = query.filter(audit_event::Column::OrgUnitId.is_in(filter.org_unit_ids));
+        }
+        if let Some(from_date) = filter.from_date {
+            query = query.filter(audit_event::Column::CreatedAt.gte(from_date));
+        }
+        if let Some(to_date) = filter.to_date {
+            query = query.filter(audit_event::Column::CreatedAt.lte(to_date));
+        }
+        query = query.limit(filter.limit.unwrap_or(100).clamp(1, 1000));
+        if let Some(offset) = filter.offset {
             query = query.offset(offset);
         }
 
         let models = query.all(&self.db).await.map_err(db_err)?;
         Ok(models
             .into_iter()
-            .map(|m| ReportAuditEntry {
-                id: m.id,
-                org_id: m.org_id,
-                actor_id: m.actor_id,
-                action: m.action,
-                entity_type: m.entity_type,
-                entity_id: m.entity_id,
-                details: m.details,
-                created_at: m.created_at.into(),
+            .map(|model| AuditEvent {
+                id: model.id,
+                org_id: model.org_id,
+                actor_id: model.actor_id,
+                actor_type: model.actor_type,
+                action: model.action,
+                entity_type: model.entity_type,
+                entity_id: model.entity_id,
+                org_unit_id: model.org_unit_id,
+                request_id: model.request_id,
+                source: model.source,
+                changes: model.changes,
+                metadata: model.metadata,
+                created_at: model.created_at.into(),
             })
             .collect())
     }

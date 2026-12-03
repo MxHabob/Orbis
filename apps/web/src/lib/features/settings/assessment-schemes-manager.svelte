@@ -154,6 +154,22 @@ const schemeComponents = $derived.by<SchemeComponent[]>(() => {
 function toAssessmentComponents(
   components: SchemeComponent[],
 ): AssessmentComponent[] {
+  const validKinds = new Set([
+    "coursework",
+    "assignment",
+    "quiz",
+    "oral",
+    "attendance",
+    "participation",
+    "midterm",
+    "final_exam",
+    "practical",
+    "lab",
+    "project",
+    "competency",
+    "fieldwork",
+    "other",
+  ]);
   return components.map((component, index) => {
     const weight = component.weight / 100;
     const componentType =
@@ -165,6 +181,20 @@ function toAssessmentComponents(
             ? "final_exam"
             : component.component_type;
 
+    const selectedType =
+      component.stored_component_type &&
+      component.component_type ===
+        (component.stored_component_type === "assignment"
+          ? "homework"
+          : component.stored_component_type === "coursework"
+            ? "classwork"
+            : component.stored_component_type === "final_exam" ||
+                component.stored_component_type === "midterm"
+              ? "exam"
+              : component.stored_component_type)
+        ? component.stored_component_type
+        : componentType;
+
     return {
       code: component.code,
       name: component.name,
@@ -173,19 +203,9 @@ function toAssessmentComponents(
       weight: String(weight),
       sortOrder: component.sort_order || index + 1,
       isRequired: component.is_required,
-      componentType:
-        component.stored_component_type &&
-        component.component_type ===
-          (component.stored_component_type === "assignment"
-            ? "homework"
-            : component.stored_component_type === "coursework"
-              ? "classwork"
-              : component.stored_component_type === "final_exam" ||
-                  component.stored_component_type === "midterm"
-                ? "exam"
-                : component.stored_component_type)
-          ? component.stored_component_type
-          : componentType,
+      componentType: (validKinds.has(selectedType)
+        ? selectedType
+        : "other") as AssessmentComponent["componentType"],
       minScore:
         component.passing_score > 0 ? String(component.passing_score) : null,
     };

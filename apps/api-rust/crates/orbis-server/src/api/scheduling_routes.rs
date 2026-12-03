@@ -12,6 +12,7 @@ use uuid::Uuid;
 use super::extractors::AuthContext;
 use super::{ApiError, ApiResponse};
 use crate::state::AppState;
+use orbis_domain::iam::permission::Permission;
 
 #[derive(Serialize, ToSchema)]
 pub struct RoomDto {
@@ -234,6 +235,10 @@ async fn list_rooms(
     ctx: AuthContext,
     State(state): State<AppState>,
 ) -> Result<Json<ApiResponse<Vec<RoomDto>>>, ApiError> {
+    state
+        .permission_checker
+        .check(&ctx, Permission::ScheduleRead)
+        .await?;
     let rooms = state.scheduling_service.list_rooms(ctx.tenant_id).await?;
     let dtos = rooms
         .into_iter()
@@ -257,14 +262,19 @@ async fn list_rooms(
 #[utoipa::path(get, path = "/api/v1/rooms/{id}", params(("id" = Uuid, Path, description = "Room ID")),
     responses((status = 200, body = RoomDto)), security(("bearer" = [])), tag = "Scheduling")]
 async fn get_room(
-    _ctx: AuthContext,
+    ctx: AuthContext,
     State(state): State<AppState>,
     Path(id): Path<Uuid>,
 ) -> Result<Json<ApiResponse<RoomDto>>, ApiError> {
+    state
+        .permission_checker
+        .check(&ctx, Permission::ScheduleRead)
+        .await?;
     let r = state
         .scheduling_service
         .get_room(id)
         .await?
+        .filter(|room| room.org_id == ctx.tenant_id)
         .ok_or_else(|| ApiError::not_found("Room not found"))?;
     Ok(ApiResponse::ok(RoomDto {
         id: r.id,
@@ -417,12 +427,24 @@ async fn batch_create_time_slots(
 #[utoipa::path(get, path = "/api/v1/time-slots", responses((status = 200, body = Vec<TimeSlotDto>)),
     security(("bearer" = [])), tag = "Scheduling")]
 async fn list_time_slots(
-    _ctx: AuthContext,
+    ctx: AuthContext,
     State(state): State<AppState>,
     Query(q): Query<TimeSlotQuery>,
 ) -> Result<Json<ApiResponse<Vec<TimeSlotDto>>>, ApiError> {
+    state
+        .permission_checker
+        .check(&ctx, Permission::ScheduleRead)
+        .await?;
     let slots = match q.period_id {
-        Some(pid) => state.scheduling_service.list_time_slots(pid).await?,
+        Some(pid) => {
+            let period = state
+                .period_repo
+                .find_by_id(pid)
+                .await?
+                .filter(|period| period.org_id == ctx.tenant_id)
+                .ok_or_else(|| ApiError::not_found("Academic period not found"))?;
+            state.scheduling_service.list_time_slots(period.id).await?
+        }
         None => vec![],
     };
     let dtos = slots
@@ -448,14 +470,24 @@ async fn list_time_slots(
 #[utoipa::path(get, path = "/api/v1/time-slots/{id}", params(("id" = Uuid, Path, description = "TimeSlot ID")),
     responses((status = 200, body = TimeSlotDto)), security(("bearer" = [])), tag = "Scheduling")]
 async fn get_time_slot(
-    _ctx: AuthContext,
+    ctx: AuthContext,
     State(state): State<AppState>,
     Path(id): Path<Uuid>,
 ) -> Result<Json<ApiResponse<TimeSlotDto>>, ApiError> {
+    state
+        .permission_checker
+        .check(&ctx, Permission::ScheduleRead)
+        .await?;
     let t = state
         .scheduling_service
         .get_time_slot(id)
         .await?
+        .ok_or_else(|| ApiError::not_found("Time slot not found"))?;
+    state
+        .period_repo
+        .find_by_id(t.period_id)
+        .await?
+        .filter(|period| period.org_id == ctx.tenant_id)
         .ok_or_else(|| ApiError::not_found("Time slot not found"))?;
     Ok(ApiResponse::ok(TimeSlotDto {
         id: t.id,
@@ -626,24 +658,69 @@ async fn bulk_schedule_lessons(
 #[utoipa::path(get, path = "/api/v1/scheduled-lessons", responses((status = 200, body = Vec<ScheduledLessonDto>)),
     security(("bearer" = [])), tag = "Scheduling")]
 async fn list_lessons(
-    _ctx: AuthContext,
+    ctx: AuthContext,
     State(state): State<AppState>,
     Query(q): Query<LessonQuery>,
 ) -> Result<Json<ApiResponse<Vec<ScheduledLessonDto>>>, ApiError> {
+    state
+        .permission_checker
+        .check(&ctx, Permission::ScheduleRead)
+        .await?;
+    let filter_count = [
+        q.section_subject_id.is_some(),
+        q.period_id.is_some(),
+        q.section_id.is_some(),
+        q.teacher_id.is_some(),
+    ]
+    .into_iter()
+    .filter(|present| *present)
+    .count();
+    if filter_count != 1 {
+        return Err(ApiError::bad_request(
+            "Exactly one organization-scoped schedule filter is required",
+        ));
+    }
     let lessons = if let Some(csid) = q.section_subject_id {
+        state
+            .section_subject_repo
+            .find_by_id(csid)
+            .await?
+            .filter(|item| item.org_id == ctx.tenant_id)
+            .ok_or_else(|| ApiError::not_found("Section subject not found"))?;
         state
             .scheduling_service
             .list_lessons_by_section_subject(csid)
             .await?
     } else if let Some(cid) = q.section_id {
+        state
+            .section_repo
+            .find_by_id(cid)
+            .await?
+            .filter(|section| section.org_id == ctx.tenant_id)
+            .ok_or_else(|| ApiError::not_found("Section not found"))?;
         state.scheduling_service.list_lessons_by_class(cid).await?
     } else if let Some(tid) = q.teacher_id {
+        state
+            .employee_repo
+            .find_by_id(tid)
+            .await?
+            .filter(|employee| employee.org_id == ctx.tenant_id)
+            .ok_or_else(|| ApiError::not_found("Employee not found"))?;
         state
             .scheduling_service
             .list_lessons_by_teacher(tid)
             .await?
     } else if let Some(pid) = q.period_id {
-        state.scheduling_service.list_lessons_by_period(pid).await?
+        let period = state
+            .period_repo
+            .find_by_id(pid)
+            .await?
+            .filter(|period| period.org_id == ctx.tenant_id)
+            .ok_or_else(|| ApiError::not_found("Academic period not found"))?;
+        state
+            .scheduling_service
+            .list_lessons_by_period(period.id)
+            .await?
     } else {
         vec![]
     };

@@ -255,6 +255,43 @@ export type TimetableSolveStatus =
   | "failed"
   | "cancelled";
 
+export interface TeacherConstraintDto {
+  teacher_id: string;
+  employment_type?: string | null;
+  allowed_days?: number[] | null;
+  min_slot_number?: number | null;
+  max_slot_number?: number | null;
+  max_weekly_hours?: number | null;
+  min_weekly_hours?: number | null;
+  max_daily_hours?: number | null;
+  max_consecutive_hours?: number | null;
+  preferred_period?: "early" | "late" | "any" | null;
+}
+
+export interface EmploymentTypeRuleDto {
+  employment_type: string;
+  allowed_days?: number[] | null;
+  min_slot_number?: number | null;
+  max_slot_number?: number | null;
+  prefer_last_slots?: boolean;
+  max_weekly_hours?: number | null;
+  max_daily_hours?: number | null;
+  max_consecutive_hours?: number | null;
+  preferred_period?: "early" | "late" | "any" | null;
+}
+
+export interface SolverPreferencesDto {
+  minimize_teacher_gaps: boolean;
+  minimize_section_gaps: boolean;
+  spread_subject_across_days: boolean;
+  max_same_subject_per_day: number;
+  enforce_room_type_match: boolean;
+  prefer_core_in_morning: boolean;
+  enforce_room_capacity: boolean;
+  default_max_daily_hours?: number | null;
+  default_max_consecutive_hours?: number | null;
+}
+
 export interface TimetableProblem {
   job_id: string;
   org_id: string;
@@ -281,6 +318,9 @@ export interface TimetableProblem {
     subject_id: string;
     teacher_id: string;
     hour_index: number;
+    requires_lab?: boolean | null;
+    is_core?: boolean | null;
+    student_count?: number | null;
     time_slot_id?: string | null;
     day_of_week?: number | null;
     room_id?: string | null;
@@ -300,6 +340,9 @@ export interface TimetableProblem {
     day_of_week: number;
     time_slot_id: string;
   }>;
+  teacher_constraints?: TeacherConstraintDto[];
+  employment_type_rules?: EmploymentTypeRuleDto[];
+  solver_preferences?: SolverPreferencesDto;
 }
 
 export interface TimetableSolveStatusDto {

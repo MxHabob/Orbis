@@ -35,6 +35,7 @@ export { default as TimeSlotSheet } from "./components/time-slot-sheet.svelte";
 export { default as SolverDrawer } from "./components/solver-drawer.svelte";
 export { default as ScheduleGeneratorStudio } from "./components/schedule-generator-studio.svelte";
 export { default as ClassCreateSheet } from "./components/class-create-sheet.svelte";
+export { default as ClassBulkForm } from "./components/class-bulk-form.svelte";
 export { default as ClassForm } from "./components/class-form.svelte";
 export { default as SectionSubjectForm } from "./components/class-subject-form.svelte";
 export { default as SectionSubjectSheet } from "./components/class-subject-sheet.svelte";
@@ -44,6 +45,7 @@ export { default as PeriodCreateSheet } from "./components/period-create-sheet.s
 export { default as PeriodForm } from "./components/period-form.svelte";
 export { default as RoomCreateSheet } from "./components/room-create-sheet.svelte";
 export { default as RoomForm } from "./components/room-form.svelte";
+export { default as RoomBulkForm } from "./components/room-bulk-form.svelte";
 export { default as OrgUnitSheet } from "./components/org-unit-sheet.svelte";
 export { default as OrgUnitForm } from "./components/org-unit-form.svelte";
 export { default as AssessmentCreateSheet } from "./components/assessment-create-sheet.svelte";

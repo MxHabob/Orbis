@@ -1,6 +1,6 @@
 use anyhow::{Context, Result, anyhow};
 use colored::*;
-use sea_orm::{ConnectionTrait, DatabaseConnection, Statement};
+use sea_orm::{ConnectionTrait, DatabaseConnection, Statement, TransactionTrait};
 use uuid::Uuid;
 
 use crate::core::database;
@@ -335,6 +335,10 @@ pub async fn execute(email: Option<String>, generate: bool) -> Result<()> {
 
     // ── Update database ─────────────────────────────────────────────────
     let now = chrono::Utc::now().to_rfc3339();
+    let txn = db
+        .begin()
+        .await
+        .context("Failed to begin password reset transaction")?;
 
     // 1. Set new password hash + reset failed attempts + unlock
     let update_sql = r#"
@@ -345,7 +349,7 @@ pub async fn execute(email: Option<String>, generate: bool) -> Result<()> {
             updated_at = $2
         WHERE id = $3
     "#;
-    db.execute(Statement::from_sql_and_values(
+    txn.execute(Statement::from_sql_and_values(
         backend,
         update_sql,
         vec![hash.into(), now.clone().into(), target.id.into()],
@@ -359,39 +363,39 @@ pub async fn execute(email: Option<String>, generate: bool) -> Result<()> {
         SET revoked_at = $1
         WHERE user_id = $2 AND revoked_at IS NULL
     "#;
-    let revoked = db
+    let sessions_revoked = txn
         .execute(Statement::from_sql_and_values(
             backend,
             revoke_sql,
             vec![now.clone().into(), target.id.into()],
         ))
-        .await;
-
-    let sessions_revoked = match revoked {
-        Ok(res) => res.rows_affected(),
-        Err(_) => 0,
-    };
+        .await
+        .context("Failed to revoke existing sessions")?
+        .rows_affected();
 
     // 3. Write audit log entry
     let audit_id = Uuid::new_v4();
     let audit_sql = r#"
-        INSERT INTO audit_logs (id, org_id, action, entity_type, entity_id, actor_id, actor_type, details, created_at)
-        SELECT $1, u.org_id, 'admin_password_reset_via_cli', 'user', $2, $2, 'system',
-               '{"method":"cli","sessions_revoked":' || $3 || '}', $4
+        INSERT INTO audit_events (id, org_id, actor_id, actor_type, action, entity_type, entity_id, source, metadata, created_at)
+        SELECT $1, u.org_id, NULL, 'system', 'admin_password_reset_via_cli', 'user', $2, 'cli',
+               jsonb_build_object('method', 'cli', 'sessions_revoked', $3), $4
         FROM users u WHERE u.id = $2
     "#;
-    let _ = db
-        .execute(Statement::from_sql_and_values(
-            backend,
-            audit_sql,
-            vec![
-                audit_id.into(),
-                target.id.into(),
-                (sessions_revoked as i64).into(),
-                now.into(),
-            ],
-        ))
-        .await;
+    txn.execute(Statement::from_sql_and_values(
+        backend,
+        audit_sql,
+        vec![
+            audit_id.into(),
+            target.id.into(),
+            (sessions_revoked as i64).into(),
+            now.into(),
+        ],
+    ))
+    .await
+    .context("Failed to record password reset audit event")?;
+    txn.commit()
+        .await
+        .context("Failed to commit password reset transaction")?;
 
     // ── Summary ─────────────────────────────────────────────────────────
     println!();

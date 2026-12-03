@@ -11,8 +11,8 @@ import {
   restoreStudent as sdk_restoreStudent,
   changeStudyMode as sdk_changeStudyMode,
   transferClass as sdk_transferClass,
-  enrollStudent2 as sdk_enrollStudent2,
-  listEnrollments2 as sdk_listEnrollments2,
+  enrollStudent as sdk_enrollStudent,
+  listEnrollments as sdk_listEnrollments,
   getEnrollment as sdk_getEnrollment,
   assignGuardian as sdk_assignGuardian,
   listGuardians as sdk_listGuardians,
@@ -227,7 +227,7 @@ export function createPeopleApi(transport: ApiTransport) {
 
     async enrollStudent(req: EnrollStudentRequest): Promise<EnrollmentDto> {
       return transport.call(
-        sdk_enrollStudent2({ client: transport.client, body: req }),
+        sdk_enrollStudent({ client: transport.client, body: req }),
       );
     },
 
@@ -246,7 +246,7 @@ export function createPeopleApi(transport: ApiTransport) {
         : undefined;
       return (
         transport.call(
-          sdk_listEnrollments2({
+          sdk_listEnrollments({
             client: transport.client,
             query: query as any,
           }),

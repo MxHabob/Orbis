@@ -4308,11 +4308,13 @@ dependencies = [
  "orbis-app",
  "orbis-domain",
  "orbis-infra",
+ "roxmltree",
  "rust_decimal",
  "sea-orm",
  "sea-orm-migration",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "tokio",
  "tokio-stream",
  "tower-http 0.5.2",
@@ -4321,6 +4323,7 @@ dependencies = [
  "utoipa",
  "utoipa-swagger-ui",
  "uuid",
+ "zip 0.6.6",
 ]
 
 [[package]]

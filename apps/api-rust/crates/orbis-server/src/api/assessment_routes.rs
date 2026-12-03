@@ -2,12 +2,13 @@
 
 use axum::{
     Json, Router,
-    extract::{Path, Query, State},
+    extract::{DefaultBodyLimit, Multipart, Path, Query, State},
     routing::{delete, get, post},
 };
 use chrono::{NaiveDate, Utc};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -15,14 +16,37 @@ use uuid::Uuid;
 use super::extractors::AuthContext;
 use super::{ApiError, ApiResponse};
 use crate::state::AppState;
-use orbis_app::services::assessment_service::{BatchAttendanceItem, BatchGradeItem};
+use orbis_app::services::assessment_service::{
+    BatchAttendanceItem, BatchGradeItem, GradeImportInputRow,
+};
 use orbis_domain::entities::academic_policy::{
     AcademicPolicy, AcademicResultView, PolicyGradeBand, ResultSnapshot, StudentAnnualReportCard,
     StudentCertificateReportCard, StudentTermReportCard, TiePolicy,
 };
 use orbis_domain::entities::assessment_scheme::{
-    AssessmentComponent, AssessmentLevel, AssessmentScheme, InstitutionScope,
+    AssessmentComponent, AssessmentComponentKind, AssessmentLevel, AssessmentScheme,
+    InstitutionScope,
 };
+
+async fn resolve_org_profile_type(
+    state: &AppState,
+    org_id: Uuid,
+    configured_profile: Option<&orbis_domain::entities::entity_profile::EntityProfile>,
+) -> Result<String, ApiError> {
+    if let Some(profile) = configured_profile {
+        return Ok(profile.institution_type.clone());
+    }
+    let organization = state.org_repo.find_by_id(org_id).await?.ok_or_else(|| {
+        orbis_domain::errors::DomainError::NotFound("Organization not found".into())
+    })?;
+    Ok(organization
+        .metadata
+        .as_ref()
+        .and_then(|metadata| metadata.get("institution_type"))
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or(&organization.institution_type)
+        .to_owned())
+}
 
 #[derive(Serialize, Deserialize, ToSchema)]
 pub struct AssessmentSchemeDto {
@@ -77,6 +101,7 @@ pub struct GradeDto {
     pub enrollment_id: Option<Uuid>,
     pub section_subject_id: Uuid,
     pub component_code: Option<String>,
+    pub component_type: Option<AssessmentComponentKind>,
     pub component_id: Option<Uuid>,
     pub score: Decimal,
     pub max_score: Decimal,
@@ -111,6 +136,7 @@ pub struct RecordGradeRequest {
     pub is_absent: bool,
     #[serde(default)]
     pub is_deprived: bool,
+    pub change_reason: Option<String>,
     pub notes: Option<String>,
 }
 
@@ -130,12 +156,165 @@ pub struct RecordGradeItemRequest {
     pub is_absent: bool,
     #[serde(default)]
     pub is_deprived: bool,
+    #[serde(default)]
+    pub is_final: bool,
+    pub change_reason: Option<String>,
     pub notes: Option<String>,
 }
 
 #[derive(Deserialize, ToSchema)]
 pub struct BatchRecordGradesRequest {
     pub items: Vec<RecordGradeItemRequest>,
+}
+
+#[derive(Deserialize, ToSchema)]
+pub struct SecretGradeRequest {
+    pub secret_number: String,
+    pub component_code: String,
+    pub component_id: Option<Uuid>,
+    pub score: Decimal,
+    pub max_score: Option<Decimal>,
+    #[serde(default)]
+    pub is_absent: bool,
+    #[serde(default)]
+    pub is_excused: bool,
+    #[serde(default)]
+    pub is_exempt: bool,
+    #[serde(default)]
+    pub is_deprived: bool,
+    pub change_reason: Option<String>,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct SecretGradeReceiptDto {
+    pub accepted: bool,
+    pub secret_number: String,
+    pub component_code: String,
+    pub score: Decimal,
+    pub max_score: Decimal,
+    pub recorded_at: chrono::DateTime<chrono::Utc>,
+}
+
+#[derive(Deserialize, ToSchema)]
+pub struct SecretGradeBatchItemRequest {
+    pub secret_number: String,
+    pub score: Decimal,
+    pub max_score: Option<Decimal>,
+    #[serde(default)]
+    pub is_absent: bool,
+    #[serde(default)]
+    pub is_excused: bool,
+    #[serde(default)]
+    pub is_exempt: bool,
+    #[serde(default)]
+    pub is_deprived: bool,
+    pub change_reason: Option<String>,
+}
+
+#[derive(Deserialize, ToSchema)]
+pub struct SecretGradeBatchRequest {
+    pub component_code: String,
+    pub component_id: Option<Uuid>,
+    pub entries: Vec<SecretGradeBatchItemRequest>,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct SecretGradeBatchReceiptDto {
+    pub accepted: usize,
+    pub secret_numbers: Vec<String>,
+}
+
+#[derive(Deserialize, ToSchema)]
+pub struct GradeImportRowRequest {
+    pub student_number: String,
+    pub score: Decimal,
+    pub max_score: Option<Decimal>,
+    #[serde(default)]
+    pub is_absent: bool,
+    #[serde(default)]
+    pub is_excused: bool,
+    #[serde(default)]
+    pub is_exempt: bool,
+    #[serde(default)]
+    pub is_deprived: bool,
+    pub notes: Option<String>,
+}
+
+#[derive(Deserialize, ToSchema)]
+pub struct GradeImportPreviewRequest {
+    pub period_id: Uuid,
+    pub section_subject_id: Uuid,
+    pub component_code: Option<String>,
+    pub component_id: Option<Uuid>,
+    #[serde(default)]
+    pub is_final: bool,
+    pub rows: Vec<GradeImportRowRequest>,
+}
+
+#[derive(ToSchema)]
+pub struct GradeImportFileRequest {
+    pub period_id: Uuid,
+    pub section_subject_id: Uuid,
+    pub component_code: Option<String>,
+    pub component_id: Option<Uuid>,
+    pub is_final: bool,
+    #[schema(value_type = String, format = "binary")]
+    pub file: String,
+}
+
+#[derive(ToSchema)]
+pub struct SecretGradeImportFileRequest {
+    pub component_code: Option<String>,
+    pub component_id: Option<Uuid>,
+    #[schema(value_type = String, format = "binary")]
+    pub file: String,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct GradeImportJobDto {
+    pub id: Uuid,
+    pub period_id: Uuid,
+    pub section_subject_id: Uuid,
+    pub component_code: Option<String>,
+    pub component_id: Option<Uuid>,
+    pub is_final: bool,
+    pub is_secret_marking: bool,
+    pub secret_schedule_id: Option<Uuid>,
+    pub status: String,
+    pub row_count: usize,
+    pub valid_count: usize,
+    pub rejected_count: usize,
+    pub commit_error: Option<String>,
+    pub source_file_name: Option<String>,
+    pub source_file_sha256: Option<String>,
+    pub approved_by: Option<Uuid>,
+    pub approved_at: Option<chrono::DateTime<chrono::Utc>>,
+    pub created_at: chrono::DateTime<chrono::Utc>,
+    pub committed_at: Option<chrono::DateTime<chrono::Utc>>,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct GradeImportRowDto {
+    pub row_number: u32,
+    pub student_number: String,
+    pub student_id: Option<Uuid>,
+    pub enrollment_id: Option<Uuid>,
+    pub score: Decimal,
+    pub max_score: Option<Decimal>,
+    pub errors: Vec<String>,
+    pub grade_id: Option<Uuid>,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct GradeImportDto {
+    pub job: GradeImportJobDto,
+    pub rows: Vec<GradeImportRowDto>,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct GradeImportCommitDto {
+    pub job: GradeImportJobDto,
+    pub committed_count: usize,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -217,6 +396,7 @@ pub struct AcademicPolicyDto {
     pub passing_threshold_percentage: Decimal,
     pub honors_threshold_percentage: Decimal,
     pub minimum_final_exam_score: Option<Decimal>,
+    pub minimum_final_exam_percentage: Option<Decimal>,
     pub max_failed_subjects_for_conditional_pass: usize,
     pub rounding_mode: String,
     pub decimal_places: u32,
@@ -338,6 +518,7 @@ fn grade_to_dto(g: orbis_domain::entities::grade::Grade) -> GradeDto {
         enrollment_id: g.enrollment_id,
         section_subject_id: g.section_subject_id,
         component_code: g.component_code,
+        component_type: g.component_type,
         component_id: g.component_id,
         score: g.score,
         max_score: g.max_score,
@@ -398,6 +579,7 @@ fn academic_policy_to_dto(policy: AcademicPolicy) -> AcademicPolicyDto {
         passing_threshold_percentage: policy.passing_threshold_percentage,
         honors_threshold_percentage: policy.honors_threshold_percentage,
         minimum_final_exam_score: policy.minimum_final_exam_score,
+        minimum_final_exam_percentage: policy.minimum_final_exam_percentage,
         max_failed_subjects_for_conditional_pass: policy.max_failed_subjects_for_conditional_pass,
         rounding_mode: format!("{:?}", policy.rounding_mode),
         decimal_places: policy.decimal_places,
@@ -466,7 +648,7 @@ pub async fn list_schemes(
 ) -> Result<Json<ApiResponse<Vec<AssessmentSchemeDto>>>, ApiError> {
     let schemes = state
         .assessment_service
-        .list_assessment_schemes(ctx.tenant_id)
+        .list_assessment_schemes(&ctx, ctx.tenant_id)
         .await?;
     let dtos = schemes.into_iter().map(scheme_to_dto).collect();
     Ok(ApiResponse::ok(dtos))
@@ -476,15 +658,14 @@ pub async fn list_schemes(
     params(("id" = Uuid, Path, description = "Assessment Scheme ID")),
     responses((status = 200, body = AssessmentSchemeDto)), security(("bearer" = [])), tag = "Assessment")]
 pub async fn get_scheme(
-    _ctx: AuthContext,
+    ctx: AuthContext,
     State(state): State<AppState>,
     Path(id): Path<Uuid>,
 ) -> Result<Json<ApiResponse<AssessmentSchemeDto>>, ApiError> {
     let s = state
-        .assessment_scheme_repo
-        .find_by_id(id)
-        .await?
-        .ok_or_else(|| ApiError::not_found("Scheme not found"))?;
+        .assessment_service
+        .get_assessment_scheme(&ctx, ctx.tenant_id, id)
+        .await?;
     Ok(ApiResponse::ok(scheme_to_dto(s)))
 }
 
@@ -541,12 +722,9 @@ pub async fn get_current_academic_policy(
     State(state): State<AppState>,
 ) -> Result<Json<ApiResponse<AcademicPolicyDto>>, ApiError> {
     let settings = state.settings_repo.get_settings(ctx.tenant_id).await?;
-    let inst_type = settings
-        .entity_profile
-        .as_ref()
-        .map(|ep| ep.institution_type.as_str())
-        .unwrap_or("school");
-    let policy = settings.resolved_academic_policy(ctx.tenant_id, inst_type);
+    let inst_type =
+        resolve_org_profile_type(&state, ctx.tenant_id, settings.entity_profile.as_ref()).await?;
+    let policy = settings.resolved_academic_policy(ctx.tenant_id, &inst_type);
     Ok(ApiResponse::ok(academic_policy_to_dto(policy)))
 }
 
@@ -558,12 +736,9 @@ pub async fn preview_academic_result(
     Json(p): Json<AcademicResultPreviewRequest>,
 ) -> Result<Json<ApiResponse<AcademicResultViewDto>>, ApiError> {
     let settings = state.settings_repo.get_settings(ctx.tenant_id).await?;
-    let inst_type = settings
-        .entity_profile
-        .as_ref()
-        .map(|ep| ep.institution_type.as_str())
-        .unwrap_or("school");
-    let policy = settings.resolved_academic_policy(ctx.tenant_id, inst_type);
+    let inst_type =
+        resolve_org_profile_type(&state, ctx.tenant_id, settings.entity_profile.as_ref()).await?;
+    let policy = settings.resolved_academic_policy(ctx.tenant_id, &inst_type);
     let snapshot = ResultSnapshot::new(
         ctx.tenant_id,
         p.learner_id,
@@ -708,11 +883,18 @@ pub async fn record_grade(
             ctx.tenant_id,
             p.period_id,
             p.student_id,
+            p.enrollment_id,
             p.section_subject_id,
             p.component_code,
             p.component_id,
             p.score,
             p.max_score,
+            p.is_excused.unwrap_or(false),
+            p.is_exempt.unwrap_or(false),
+            p.is_absent,
+            p.is_deprived,
+            p.change_reason,
+            p.notes,
             false,
         )
         .await?;
@@ -743,6 +925,8 @@ pub async fn batch_record_grades(
             is_exempt: i.is_exempt.unwrap_or(false),
             is_absent: i.is_absent,
             is_deprived: i.is_deprived,
+            is_final: i.is_final,
+            change_reason: i.change_reason,
             notes: i.notes,
         })
         .collect();
@@ -757,6 +941,495 @@ pub async fn batch_record_grades(
     Ok(ApiResponse::ok(BatchRecordGradesResponseDto {
         grades: dtos,
         count,
+    }))
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/v1/exams/schedules/{schedule_id}/secret-grades",
+    params(("schedule_id" = Uuid, Path, description = "Exam schedule")),
+    request_body = SecretGradeRequest,
+    responses((status = 200, body = SecretGradeReceiptDto)),
+    security(("bearer" = [])),
+    tag = "Assessment"
+)]
+pub async fn record_secret_grade(
+    ctx: AuthContext,
+    Path(schedule_id): Path<Uuid>,
+    State(state): State<AppState>,
+    Json(request): Json<SecretGradeRequest>,
+) -> Result<Json<ApiResponse<SecretGradeReceiptDto>>, ApiError> {
+    let (period_id, student_id, section_subject_id) = state
+        .scheduling_service
+        .resolve_secret_grade_target(&ctx.0, schedule_id, &request.secret_number)
+        .await?;
+    let grade = state
+        .assessment_service
+        .record_grade(
+            &ctx.0,
+            ctx.tenant_id,
+            period_id,
+            student_id,
+            None,
+            section_subject_id,
+            Some(request.component_code.clone()),
+            request.component_id,
+            request.score,
+            request.max_score,
+            request.is_excused,
+            request.is_exempt,
+            request.is_absent,
+            request.is_deprived,
+            request.change_reason,
+            None,
+            true,
+        )
+        .await?;
+
+    // Never return the resolved student identity through the anonymous marking API.
+    Ok(ApiResponse::ok(SecretGradeReceiptDto {
+        accepted: true,
+        secret_number: request.secret_number,
+        component_code: grade.component_code.unwrap_or_default(),
+        score: grade.score,
+        max_score: grade.max_score,
+        recorded_at: grade.updated_at,
+    }))
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/v1/exams/schedules/{schedule_id}/secret-grades/batch",
+    params(("schedule_id" = Uuid, Path, description = "Exam schedule")),
+    request_body = SecretGradeBatchRequest,
+    responses((status = 200, body = SecretGradeBatchReceiptDto)),
+    security(("bearer" = [])),
+    tag = "Assessment"
+)]
+pub async fn batch_record_secret_grades(
+    ctx: AuthContext,
+    Path(schedule_id): Path<Uuid>,
+    State(state): State<AppState>,
+    Json(request): Json<SecretGradeBatchRequest>,
+) -> Result<Json<ApiResponse<SecretGradeBatchReceiptDto>>, ApiError> {
+    if request.entries.is_empty() || request.entries.len() > 1000 {
+        return Err(orbis_domain::errors::DomainError::Validation(
+            "Secret-grade batches must contain between 1 and 1000 rows".into(),
+        )
+        .into());
+    }
+    let mut items = Vec::with_capacity(request.entries.len());
+    let secret_numbers = request
+        .entries
+        .iter()
+        .map(|entry| entry.secret_number.clone())
+        .collect::<Vec<_>>();
+    let targets = state
+        .scheduling_service
+        .resolve_secret_grade_targets(&ctx.0, schedule_id, &secret_numbers)
+        .await?;
+    for (entry, (period_id, student_id, section_subject_id)) in request.entries.iter().zip(targets)
+    {
+        items.push(BatchGradeItem {
+            period_id,
+            student_id,
+            enrollment_id: None,
+            section_subject_id,
+            component_code: Some(request.component_code.clone()),
+            component_id: request.component_id,
+            score: entry.score,
+            max_score: entry.max_score,
+            is_excused: entry.is_excused,
+            is_exempt: entry.is_exempt,
+            is_absent: entry.is_absent,
+            is_deprived: entry.is_deprived,
+            is_final: true,
+            change_reason: entry.change_reason.clone(),
+            notes: None,
+        });
+    }
+    let grades = state
+        .assessment_service
+        .batch_record_grades(&ctx.0, ctx.tenant_id, items)
+        .await?;
+    Ok(ApiResponse::ok(SecretGradeBatchReceiptDto {
+        accepted: grades.len(),
+        secret_numbers,
+    }))
+}
+
+fn grade_import_to_dto(
+    job: orbis_domain::entities::grade_import::GradeImportJob,
+    rows: Vec<orbis_domain::entities::grade_import::GradeImportRow>,
+) -> GradeImportDto {
+    let hide_student_identity = job.is_secret_marking;
+    let job_dto = GradeImportJobDto {
+        id: job.id,
+        period_id: job.period_id,
+        section_subject_id: job.section_subject_id,
+        component_code: job.component_code,
+        component_id: job.component_id,
+        is_final: job.is_final,
+        is_secret_marking: job.is_secret_marking,
+        secret_schedule_id: job.secret_schedule_id,
+        status: job.status.as_str().into(),
+        row_count: job.row_count,
+        valid_count: job.valid_count,
+        rejected_count: job.rejected_count,
+        commit_error: job.commit_error,
+        source_file_name: job.source_file_name,
+        source_file_sha256: job.source_file_sha256,
+        approved_by: job.approved_by,
+        approved_at: job.approved_at,
+        created_at: job.created_at,
+        committed_at: job.committed_at,
+    };
+    let rows = rows
+        .into_iter()
+        .map(|row| GradeImportRowDto {
+            row_number: row.row_number,
+            student_number: row.student_number,
+            student_id: if hide_student_identity {
+                None
+            } else {
+                row.student_id
+            },
+            enrollment_id: if hide_student_identity {
+                None
+            } else {
+                row.enrollment_id
+            },
+            score: row.score,
+            max_score: row.max_score,
+            errors: row.errors,
+            grade_id: if hide_student_identity {
+                None
+            } else {
+                row.grade_id
+            },
+        })
+        .collect();
+    GradeImportDto { job: job_dto, rows }
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/v1/grades/imports/preview",
+    request_body = GradeImportPreviewRequest,
+    responses((status = 200, body = GradeImportDto)),
+    security(("bearer" = [])),
+    tag = "Assessment"
+)]
+pub async fn preview_grade_import(
+    ctx: AuthContext,
+    State(state): State<AppState>,
+    Json(request): Json<GradeImportPreviewRequest>,
+) -> Result<Json<ApiResponse<GradeImportDto>>, ApiError> {
+    let rows = request
+        .rows
+        .into_iter()
+        .map(|row| GradeImportInputRow {
+            student_number: row.student_number,
+            score: row.score,
+            max_score: row.max_score,
+            is_absent: row.is_absent,
+            is_excused: row.is_excused,
+            is_exempt: row.is_exempt,
+            is_deprived: row.is_deprived,
+            notes: row.notes,
+            input_errors: Vec::new(),
+        })
+        .collect();
+    let (job, rows) = state
+        .assessment_service
+        .stage_grade_import(
+            &ctx.0,
+            ctx.tenant_id,
+            request.period_id,
+            request.section_subject_id,
+            request.component_code,
+            request.component_id,
+            request.is_final,
+            rows,
+            None,
+            None,
+        )
+        .await?;
+    Ok(ApiResponse::ok(grade_import_to_dto(job, rows)))
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/v1/grades/imports/preview-file",
+    request_body(content = GradeImportFileRequest, content_type = "multipart/form-data"),
+    responses((status = 200, body = GradeImportDto)),
+    security(("bearer" = [])),
+    tag = "Assessment"
+)]
+pub async fn preview_grade_import_file(
+    ctx: AuthContext,
+    State(state): State<AppState>,
+    mut multipart: Multipart,
+) -> Result<Json<ApiResponse<GradeImportDto>>, ApiError> {
+    let mut fields = HashMap::<String, String>::new();
+    let mut file: Option<(String, Vec<u8>)> = None;
+    while let Some(field) = multipart
+        .next_field()
+        .await
+        .map_err(|error| ApiError::bad_request(format!("تعذر قراءة الطلب متعدد الأجزاء: {error}")))?
+    {
+        let name = field.name().unwrap_or_default().to_owned();
+        if name == "file" {
+            if file.is_some() {
+                return Err(ApiError::bad_request("يجب إرسال ملف واحد فقط"));
+            }
+            let file_name = field
+                .file_name()
+                .and_then(|name| {
+                    name.replace('\\', "/")
+                        .rsplit('/')
+                        .next()
+                        .map(str::to_owned)
+                })
+                .filter(|name| !name.is_empty())
+                .ok_or_else(|| ApiError::bad_request("اسم ملف الاستيراد غير صالح"))?;
+            let bytes = field
+                .bytes()
+                .await
+                .map_err(|error| ApiError::bad_request(format!("تعذر قراءة الملف: {error}")))?;
+            if bytes.len() > crate::api::grade_import_parser::MAX_GRADE_IMPORT_FILE_BYTES {
+                return Err(ApiError::bad_request(
+                    "حجم الملف يتجاوز الحد الأقصى (8 ميغابايت)",
+                ));
+            }
+            file = Some((file_name, bytes.to_vec()));
+        } else if matches!(
+            name.as_str(),
+            "period_id" | "section_subject_id" | "component_code" | "component_id" | "is_final"
+        ) {
+            if fields.contains_key(&name) {
+                return Err(ApiError::bad_request(format!("حقل مكرر في الطلب: {name}")));
+            }
+            let value = field.text().await.map_err(|error| {
+                ApiError::bad_request(format!("قيمة الحقل {name} غير صالحة: {error}"))
+            })?;
+            fields.insert(name, value);
+        }
+    }
+
+    let required_uuid = |key: &str| -> Result<Uuid, ApiError> {
+        fields
+            .get(key)
+            .and_then(|value| Uuid::parse_str(value.trim()).ok())
+            .ok_or_else(|| {
+                ApiError::bad_request(format!("الحقل {key} مطلوب ويجب أن يكون UUID صالحًا"))
+            })
+    };
+    let period_id = required_uuid("period_id")?;
+    let section_subject_id = required_uuid("section_subject_id")?;
+    let component_code = fields
+        .get("component_code")
+        .map(|value| value.trim().to_owned())
+        .filter(|value| !value.is_empty());
+    let component_id = fields
+        .get("component_id")
+        .filter(|value| !value.trim().is_empty())
+        .map(|value| {
+            Uuid::parse_str(value.trim())
+                .map_err(|_| ApiError::bad_request("component_id غير صالح"))
+        })
+        .transpose()?;
+    let is_final = fields
+        .get("is_final")
+        .map(|value| match value.trim().to_ascii_lowercase().as_str() {
+            "true" | "1" | "yes" => Ok(true),
+            "false" | "0" | "no" | "" => Ok(false),
+            _ => Err(ApiError::bad_request("is_final يجب أن يكون true أو false")),
+        })
+        .transpose()?
+        .unwrap_or(false);
+    let (file_name, bytes) = file.ok_or_else(|| ApiError::bad_request("حقل الملف مطلوب"))?;
+    let rows = crate::api::grade_import_parser::parse_grade_import_file(&file_name, &bytes)
+        .map_err(ApiError::bad_request)?;
+    let digest = format!("{:x}", Sha256::digest(&bytes));
+    let (job, rows) = state
+        .assessment_service
+        .stage_grade_import(
+            &ctx.0,
+            ctx.tenant_id,
+            period_id,
+            section_subject_id,
+            component_code,
+            component_id,
+            is_final,
+            rows,
+            Some(file_name),
+            Some(digest),
+        )
+        .await?;
+    Ok(ApiResponse::ok(grade_import_to_dto(job, rows)))
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/v1/exams/schedules/{schedule_id}/secret-grades/imports/preview-file",
+    params(("schedule_id" = Uuid, Path, description = "Exam schedule")),
+    request_body(content = SecretGradeImportFileRequest, content_type = "multipart/form-data"),
+    responses((status = 200, body = GradeImportDto)),
+    security(("bearer" = [])),
+    tag = "Assessment"
+)]
+pub async fn preview_secret_grade_import_file(
+    ctx: AuthContext,
+    Path(schedule_id): Path<Uuid>,
+    State(state): State<AppState>,
+    mut multipart: Multipart,
+) -> Result<Json<ApiResponse<GradeImportDto>>, ApiError> {
+    let mut fields = HashMap::<String, String>::new();
+    let mut file: Option<(String, Vec<u8>)> = None;
+    while let Some(field) = multipart
+        .next_field()
+        .await
+        .map_err(|error| ApiError::bad_request(format!("تعذر قراءة الطلب متعدد الأجزاء: {error}")))?
+    {
+        let name = field.name().unwrap_or_default().to_owned();
+        if name == "file" {
+            if file.is_some() {
+                return Err(ApiError::bad_request("يجب إرسال ملف واحد فقط"));
+            }
+            let file_name = field
+                .file_name()
+                .and_then(|name| {
+                    name.replace('\\', "/")
+                        .rsplit('/')
+                        .next()
+                        .map(str::to_owned)
+                })
+                .filter(|name| !name.is_empty())
+                .ok_or_else(|| ApiError::bad_request("اسم ملف الاستيراد غير صالح"))?;
+            let bytes = field
+                .bytes()
+                .await
+                .map_err(|error| ApiError::bad_request(format!("تعذر قراءة الملف: {error}")))?;
+            if bytes.len() > crate::api::grade_import_parser::MAX_GRADE_IMPORT_FILE_BYTES {
+                return Err(ApiError::bad_request(
+                    "حجم الملف يتجاوز الحد الأقصى (8 ميغابايت)",
+                ));
+            }
+            file = Some((file_name, bytes.to_vec()));
+        } else if matches!(name.as_str(), "component_code" | "component_id") {
+            if fields.contains_key(&name) {
+                return Err(ApiError::bad_request(format!("حقل مكرر في الطلب: {name}")));
+            }
+            let value = field.text().await.map_err(|error| {
+                ApiError::bad_request(format!("قيمة الحقل {name} غير صالحة: {error}"))
+            })?;
+            fields.insert(name, value);
+        }
+    }
+    let component_code = fields
+        .get("component_code")
+        .map(|value| value.trim().to_owned())
+        .filter(|value| !value.is_empty());
+    let component_id = fields
+        .get("component_id")
+        .filter(|value| !value.trim().is_empty())
+        .map(|value| {
+            Uuid::parse_str(value.trim())
+                .map_err(|_| ApiError::bad_request("component_id غير صالح"))
+        })
+        .transpose()?;
+    let (file_name, bytes) = file.ok_or_else(|| ApiError::bad_request("حقل الملف مطلوب"))?;
+    let rows = crate::api::grade_import_parser::parse_secret_grade_import_file(&file_name, &bytes)
+        .map_err(ApiError::bad_request)?;
+    let secret_numbers = rows
+        .iter()
+        .map(|row| row.student_number.clone())
+        .collect::<Vec<_>>();
+    let (period_id, section_subject_id, resolved_students) = state
+        .scheduling_service
+        .preview_secret_grade_targets(&ctx.0, schedule_id, &secret_numbers)
+        .await?;
+    let digest = format!("{:x}", Sha256::digest(&bytes));
+    let (job, rows) = state
+        .assessment_service
+        .stage_secret_grade_import(
+            &ctx.0,
+            ctx.tenant_id,
+            schedule_id,
+            period_id,
+            section_subject_id,
+            resolved_students,
+            component_code,
+            component_id,
+            rows,
+            Some(file_name),
+            Some(digest),
+        )
+        .await?;
+    Ok(ApiResponse::ok(grade_import_to_dto(job, rows)))
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/v1/grades/imports/{id}",
+    params(("id" = Uuid, Path, description = "Grade import job id")),
+    responses((status = 200, body = GradeImportDto)),
+    security(("bearer" = [])),
+    tag = "Assessment"
+)]
+pub async fn get_grade_import(
+    ctx: AuthContext,
+    Path(id): Path<Uuid>,
+    State(state): State<AppState>,
+) -> Result<Json<ApiResponse<GradeImportDto>>, ApiError> {
+    let (job, rows) = state
+        .assessment_service
+        .get_grade_import(&ctx.0, ctx.tenant_id, id)
+        .await?;
+    Ok(ApiResponse::ok(grade_import_to_dto(job, rows)))
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/v1/grades/imports/{id}/approve",
+    params(("id" = Uuid, Path, description = "Secret grade import job id")),
+    responses((status = 200, body = GradeImportDto)),
+    security(("bearer" = [])),
+    tag = "Assessment"
+)]
+pub async fn approve_secret_grade_import(
+    ctx: AuthContext,
+    Path(id): Path<Uuid>,
+    State(state): State<AppState>,
+) -> Result<Json<ApiResponse<GradeImportDto>>, ApiError> {
+    let (job, rows) = state
+        .assessment_service
+        .approve_secret_grade_import(&ctx.0, ctx.tenant_id, id)
+        .await?;
+    Ok(ApiResponse::ok(grade_import_to_dto(job, rows)))
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/v1/grades/imports/{id}/commit",
+    params(("id" = Uuid, Path, description = "Grade import job id")),
+    responses((status = 200, body = GradeImportCommitDto)),
+    security(("bearer" = [])),
+    tag = "Assessment"
+)]
+pub async fn commit_grade_import(
+    ctx: AuthContext,
+    Path(id): Path<Uuid>,
+    State(state): State<AppState>,
+) -> Result<Json<ApiResponse<GradeImportCommitDto>>, ApiError> {
+    let (job, rows) = state
+        .assessment_service
+        .commit_grade_import(&ctx.0, ctx.tenant_id, id)
+        .await?;
+    Ok(ApiResponse::ok(GradeImportCommitDto {
+        committed_count: rows.iter().filter(|row| row.grade_id.is_some()).count(),
+        job: grade_import_to_dto(job, Vec::new()).job,
     }))
 }
 
@@ -937,13 +1610,13 @@ pub async fn delete_attendance(
 #[utoipa::path(get, path = "/api/v1/attendance",
     responses((status = 200, body = Vec<AttendanceDto>)), security(("bearer" = [])), tag = "Assessment")]
 pub async fn list_attendance(
-    _ctx: AuthContext,
+    ctx: AuthContext,
     State(state): State<AppState>,
     Query(q): Query<AttendanceQuery>,
 ) -> Result<Json<ApiResponse<Vec<AttendanceDto>>>, ApiError> {
     let list = state
-        .attendance_repo
-        .find_by_section_and_date(q.section_id, q.date)
+        .assessment_service
+        .list_section_attendance(&ctx, q.section_id, q.date)
         .await?;
     let dtos = list.into_iter().map(attendance_to_dto).collect();
     Ok(ApiResponse::ok(dtos))
@@ -1274,6 +1947,36 @@ pub fn routes() -> Router<AppState> {
         )
         .route("/api/v1/grades", post(record_grade).get(list_grades))
         .route("/api/v1/grades/batch", post(batch_record_grades))
+        .route("/api/v1/grades/imports/preview", post(preview_grade_import))
+        .route(
+            "/api/v1/grades/imports/preview-file",
+            post(preview_grade_import_file).layer(DefaultBodyLimit::max(
+                crate::api::grade_import_parser::MAX_GRADE_IMPORT_FILE_BYTES + 512 * 1024,
+            )),
+        )
+        .route("/api/v1/grades/imports/:id", get(get_grade_import))
+        .route(
+            "/api/v1/grades/imports/:id/commit",
+            post(commit_grade_import),
+        )
+        .route(
+            "/api/v1/grades/imports/:id/approve",
+            post(approve_secret_grade_import),
+        )
+        .route(
+            "/api/v1/exams/schedules/:schedule_id/secret-grades",
+            post(record_secret_grade),
+        )
+        .route(
+            "/api/v1/exams/schedules/:schedule_id/secret-grades/batch",
+            post(batch_record_secret_grades),
+        )
+        .route(
+            "/api/v1/exams/schedules/:schedule_id/secret-grades/imports/preview-file",
+            post(preview_secret_grade_import_file).layer(DefaultBodyLimit::max(
+                crate::api::grade_import_parser::MAX_GRADE_IMPORT_FILE_BYTES + 512 * 1024,
+            )),
+        )
         .route("/api/v1/grades/:id", delete(delete_grade))
         .route("/api/v1/grades/actions/calculate", post(calculate_grades))
         .route("/api/v1/grades/actions/calculate-gpa", post(calculate_gpa))

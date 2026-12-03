@@ -1426,17 +1426,19 @@ mod academic_service_tests {
         }
         async fn save(
             &self,
-            _grade: &orbis_domain::entities::grade::Grade,
-        ) -> Result<(), DomainError> {
-            Ok(())
+            grade: &orbis_domain::entities::grade::Grade,
+            _ctx: &crate::context::RequestContext,
+        ) -> Result<orbis_domain::entities::grade::Grade, DomainError> {
+            Ok(grade.clone())
         }
         async fn save_batch(
             &self,
-            _grades: &[orbis_domain::entities::grade::Grade],
-        ) -> Result<(), DomainError> {
-            Ok(())
+            grades: &[orbis_domain::entities::grade::Grade],
+            _ctx: &crate::context::RequestContext,
+        ) -> Result<Vec<orbis_domain::entities::grade::Grade>, DomainError> {
+            Ok(grades.to_vec())
         }
-        async fn delete(&self, _id: Uuid) -> Result<(), DomainError> {
+        async fn delete(&self, _id: Uuid, _actor_id: Option<Uuid>) -> Result<(), DomainError> {
             Ok(())
         }
     }

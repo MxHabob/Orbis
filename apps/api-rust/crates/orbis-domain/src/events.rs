@@ -14,6 +14,10 @@ pub enum DomainEvent {
         org_id: Uuid,
         timestamp: DateTime<Utc>,
     },
+    OrganizationSettingsUpdated {
+        org_id: Uuid,
+        timestamp: DateTime<Utc>,
+    },
     OrgUnitCreated {
         unit_id: Uuid,
         org_id: Uuid,
@@ -58,9 +62,29 @@ pub enum DomainEvent {
         org_id: Uuid,
         timestamp: DateTime<Utc>,
     },
+    AcademicCalendarUpdated {
+        year_id: Uuid,
+        org_id: Uuid,
+        timestamp: DateTime<Utc>,
+    },
+    AcademicCalendarDeleted {
+        year_id: Uuid,
+        org_id: Uuid,
+        timestamp: DateTime<Utc>,
+    },
     AcademicPeriodCreated {
         period_id: Uuid,
         year_id: Uuid,
+        org_id: Uuid,
+        timestamp: DateTime<Utc>,
+    },
+    AcademicPeriodUpdated {
+        period_id: Uuid,
+        org_id: Uuid,
+        timestamp: DateTime<Utc>,
+    },
+    AcademicPeriodDeleted {
+        period_id: Uuid,
         org_id: Uuid,
         timestamp: DateTime<Utc>,
     },
@@ -117,6 +141,33 @@ pub enum DomainEvent {
         student_id: Uuid,
         old_status: String,
         new_status: String,
+        reason: Option<String>,
+        timestamp: DateTime<Utc>,
+    },
+    StudentDeleted {
+        student_id: Uuid,
+        org_id: Uuid,
+        timestamp: DateTime<Utc>,
+    },
+    StudentRestored {
+        student_id: Uuid,
+        org_id: Uuid,
+        timestamp: DateTime<Utc>,
+    },
+    StudentProfileFieldsUpdated {
+        student_id: Uuid,
+        person_id: Uuid,
+        org_id: Uuid,
+        fields: Vec<String>,
+        timestamp: DateTime<Utc>,
+    },
+    EnrollmentStudyModeChanged {
+        enrollment_id: Uuid,
+        student_id: Uuid,
+        org_id: Uuid,
+        old_mode: String,
+        new_mode: String,
+        reason: Option<String>,
         timestamp: DateTime<Utc>,
     },
     StudentProfileUpdated {
@@ -176,6 +227,11 @@ pub enum DomainEvent {
         period_id: Uuid,
         timestamp: DateTime<Utc>,
     },
+    TimeSlotsCreated {
+        period_id: Uuid,
+        count: usize,
+        timestamp: DateTime<Utc>,
+    },
     TimeSlotUpdated {
         time_slot_id: Uuid,
         period_id: Uuid,
@@ -190,6 +246,11 @@ pub enum DomainEvent {
         lesson_id: Uuid,
         section_subject_id: Uuid,
         time_slot_id: Uuid,
+        timestamp: DateTime<Utc>,
+    },
+    LessonsScheduled {
+        org_id: Uuid,
+        count: usize,
         timestamp: DateTime<Utc>,
     },
     LessonUpdated {
@@ -294,9 +355,13 @@ pub enum DomainEvent {
         timestamp: DateTime<Utc>,
     },
     SeatingNumberAssigned {
-        student_id: Uuid,
+        seating_id: Uuid,
         session_id: Uuid,
-        seating_number: String,
+        timestamp: DateTime<Utc>,
+    },
+    SeatingNumbersGenerated {
+        session_id: Uuid,
+        count: usize,
         timestamp: DateTime<Utc>,
     },
     SeatingNumberDeleted {
@@ -306,6 +371,11 @@ pub enum DomainEvent {
     SecretNumberAssigned {
         secret_id: Uuid,
         schedule_id: Uuid,
+        timestamp: DateTime<Utc>,
+    },
+    SecretNumbersGenerated {
+        schedule_id: Uuid,
+        count: usize,
         timestamp: DateTime<Utc>,
     },
     SecretNumberDeleted {
@@ -323,6 +393,14 @@ pub enum DomainEvent {
     },
 
     // Finance
+    ExchangeRateConfigured {
+        rate_id: Uuid,
+        org_id: Uuid,
+        from_currency: String,
+        to_currency: String,
+        rate: Decimal,
+        timestamp: DateTime<Utc>,
+    },
     AccountCreated {
         account_id: Uuid,
         org_id: Uuid,
@@ -388,6 +466,24 @@ pub enum DomainEvent {
         org_id: Uuid,
         timestamp: DateTime<Utc>,
     },
+    StudentFeeCancelled {
+        fee_id: Uuid,
+        org_id: Uuid,
+        reason: String,
+        timestamp: DateTime<Utc>,
+    },
+    StudentFeeRefunded {
+        fee_id: Uuid,
+        org_id: Uuid,
+        amount: Decimal,
+        timestamp: DateTime<Utc>,
+    },
+    StudentFeeInstallmentsScheduled {
+        fee_id: Uuid,
+        org_id: Uuid,
+        installment_ids: Vec<Uuid>,
+        timestamp: DateTime<Utc>,
+    },
     PaymentReceived {
         payment_id: Uuid,
         fee_id: Option<Uuid>,
@@ -402,6 +498,12 @@ pub enum DomainEvent {
     JournalEntryPosted {
         entry_id: Uuid,
         amount: Decimal,
+        timestamp: DateTime<Utc>,
+    },
+    JournalEntrySaved {
+        entry_id: Uuid,
+        org_id: Uuid,
+        status: String,
         timestamp: DateTime<Utc>,
     },
     JournalEntryReversed {
@@ -433,6 +535,13 @@ pub enum DomainEvent {
         org_id: Uuid,
         rejecter_id: Uuid,
         reason: String,
+        timestamp: DateTime<Utc>,
+    },
+    OverrideStepDecided {
+        request_id: Uuid,
+        org_id: Uuid,
+        approver_id: Uuid,
+        decision: String,
         timestamp: DateTime<Utc>,
     },
 
@@ -532,6 +641,12 @@ pub enum DomainEvent {
         user_id: Uuid,
         group_id: Uuid,
         org_id: Uuid,
+        timestamp: DateTime<Utc>,
+    },
+    GroupMembersAssigned {
+        group_id: Uuid,
+        org_id: Uuid,
+        count: u64,
         timestamp: DateTime<Utc>,
     },
     UserGroupRemoved {
@@ -636,6 +751,9 @@ impl DomainEvent {
             DomainEvent::OrganizationUpdated { org_id, .. } => {
                 Some(("organization.updated", "organization", *org_id))
             }
+            DomainEvent::OrganizationSettingsUpdated { org_id, .. } => {
+                Some(("organization.settings_updated", "organization", *org_id))
+            }
             DomainEvent::OrgUnitCreated { unit_id, .. } => {
                 Some(("org_unit.created", "org_unit", *unit_id))
             }
@@ -660,8 +778,20 @@ impl DomainEvent {
             DomainEvent::AcademicCalendarCreated { year_id, .. } => {
                 Some(("academic_calendar.created", "academic_calendar", *year_id))
             }
+            DomainEvent::AcademicCalendarUpdated { year_id, .. } => {
+                Some(("academic_calendar.updated", "academic_calendar", *year_id))
+            }
+            DomainEvent::AcademicCalendarDeleted { year_id, .. } => {
+                Some(("academic_calendar.deleted", "academic_calendar", *year_id))
+            }
             DomainEvent::AcademicPeriodCreated { period_id, .. } => {
                 Some(("academic_period.created", "academic_period", *period_id))
+            }
+            DomainEvent::AcademicPeriodUpdated { period_id, .. } => {
+                Some(("academic_period.updated", "academic_period", *period_id))
+            }
+            DomainEvent::AcademicPeriodDeleted { period_id, .. } => {
+                Some(("academic_period.deleted", "academic_period", *period_id))
             }
             DomainEvent::AcademicPeriodStateChanged { period_id, .. } => Some((
                 "academic_period.state_changed",
@@ -698,12 +828,28 @@ impl DomainEvent {
             DomainEvent::StudentStatusChanged { student_id, .. } => {
                 Some(("student.status_changed", "student", *student_id))
             }
+            DomainEvent::StudentDeleted { student_id, .. } => {
+                Some(("student.deleted", "student", *student_id))
+            }
+            DomainEvent::StudentRestored { student_id, .. } => {
+                Some(("student.restored", "student", *student_id))
+            }
+            DomainEvent::StudentProfileFieldsUpdated { student_id, .. } => {
+                Some(("student.updated", "student", *student_id))
+            }
+            DomainEvent::EnrollmentStudyModeChanged { enrollment_id, .. } => Some((
+                "enrollment.study_mode_changed",
+                "enrollment",
+                *enrollment_id,
+            )),
             DomainEvent::StudentProfileUpdated { student_id, .. } => {
                 Some(("student.updated", "student", *student_id))
             }
-            DomainEvent::StudentClassTransferred { enrollment_id, .. } => {
-                Some(("enrollment.transferred", "enrollment", *enrollment_id))
-            }
+            DomainEvent::StudentClassTransferred { enrollment_id, .. } => Some((
+                "enrollment.section_transferred",
+                "enrollment",
+                *enrollment_id,
+            )),
             DomainEvent::StudentWithdrawn { enrollment_id, .. } => {
                 Some(("enrollment.withdrawn", "enrollment", *enrollment_id))
             }
@@ -729,13 +875,21 @@ impl DomainEvent {
             DomainEvent::TimeSlotCreated { time_slot_id, .. } => {
                 Some(("time_slot.created", "time_slot", *time_slot_id))
             }
+            DomainEvent::TimeSlotsCreated { period_id, .. } => {
+                Some(("time_slots.created", "academic_period", *period_id))
+            }
             DomainEvent::TimeSlotUpdated { time_slot_id, .. } => {
                 Some(("time_slot.updated", "time_slot", *time_slot_id))
             }
             DomainEvent::TimeSlotDeleted { time_slot_id, .. } => {
                 Some(("time_slot.deleted", "time_slot", *time_slot_id))
             }
-            DomainEvent::LessonScheduled { .. } => None, // Bulk operation — audit the solver job instead
+            DomainEvent::LessonScheduled { lesson_id, .. } => {
+                Some(("scheduled_lesson.created", "scheduled_lesson", *lesson_id))
+            }
+            DomainEvent::LessonsScheduled { org_id, .. } => {
+                Some(("scheduled_lessons.created", "organization", *org_id))
+            }
             DomainEvent::LessonUpdated { lesson_id, .. } => {
                 Some(("scheduled_lesson.updated", "scheduled_lesson", *lesson_id))
             }
@@ -792,12 +946,20 @@ impl DomainEvent {
             DomainEvent::ExamScheduleDeleted { schedule_id, .. } => {
                 Some(("exam.schedule_deleted", "exam_schedule", *schedule_id))
             }
-            DomainEvent::SeatingNumberAssigned { .. } => None, // Bulk operation
+            DomainEvent::SeatingNumberAssigned { seating_id, .. } => {
+                Some(("exam.seating_assigned", "seating_number", *seating_id))
+            }
+            DomainEvent::SeatingNumbersGenerated { session_id, .. } => {
+                Some(("exam.seatings_generated", "exam_session", *session_id))
+            }
             DomainEvent::SeatingNumberDeleted { seating_id, .. } => {
                 Some(("exam.seating_deleted", "seating_number", *seating_id))
             }
             DomainEvent::SecretNumberAssigned { secret_id, .. } => {
                 Some(("exam.secret_assigned", "secret_number", *secret_id))
+            }
+            DomainEvent::SecretNumbersGenerated { schedule_id, .. } => {
+                Some(("exam.secrets_generated", "exam_schedule", *schedule_id))
             }
             DomainEvent::SecretNumberDeleted { secret_id, .. } => {
                 Some(("exam.secret_deleted", "secret_number", *secret_id))
@@ -810,6 +972,9 @@ impl DomainEvent {
             }
 
             // Finance
+            DomainEvent::ExchangeRateConfigured { rate_id, .. } => {
+                Some(("exchange_rate.configured", "exchange_rate", *rate_id))
+            }
             DomainEvent::AccountCreated { account_id, .. } => {
                 Some(("account.created", "account", *account_id))
             }
@@ -852,6 +1017,15 @@ impl DomainEvent {
             DomainEvent::StudentFeeDeleted { fee_id, .. } => {
                 Some(("student_fee.deleted", "student_fee", *fee_id))
             }
+            DomainEvent::StudentFeeCancelled { fee_id, .. } => {
+                Some(("student_fee.cancelled", "student_fee", *fee_id))
+            }
+            DomainEvent::StudentFeeRefunded { fee_id, .. } => {
+                Some(("student_fee.refunded", "student_fee", *fee_id))
+            }
+            DomainEvent::StudentFeeInstallmentsScheduled { fee_id, .. } => {
+                Some(("student_fee.installments_scheduled", "student_fee", *fee_id))
+            }
             DomainEvent::PaymentReceived { payment_id, .. } => {
                 Some(("payment.received", "payment", *payment_id))
             }
@@ -860,6 +1034,9 @@ impl DomainEvent {
             }
             DomainEvent::JournalEntryPosted { entry_id, .. } => {
                 Some(("journal_entry.posted", "journal_entry", *entry_id))
+            }
+            DomainEvent::JournalEntrySaved { entry_id, .. } => {
+                Some(("journal_entry.saved", "journal_entry", *entry_id))
             }
             DomainEvent::JournalEntryReversed { entry_id, .. } => {
                 Some(("journal_entry.reversed", "journal_entry", *entry_id))
@@ -877,6 +1054,9 @@ impl DomainEvent {
             }
             DomainEvent::OverrideRejected { request_id, .. } => {
                 Some(("override.rejected", "override_request", *request_id))
+            }
+            DomainEvent::OverrideStepDecided { request_id, .. } => {
+                Some(("override.step_decided", "override_request", *request_id))
             }
 
             // Documents
@@ -941,6 +1121,9 @@ impl DomainEvent {
             }
             DomainEvent::UserGroupAssigned { group_id, .. } => {
                 Some(("user_group.assigned", "group", *group_id))
+            }
+            DomainEvent::GroupMembersAssigned { group_id, .. } => {
+                Some(("user_group.bulk_assigned", "group", *group_id))
             }
             DomainEvent::UserGroupRemoved { group_id, .. } => {
                 Some(("user_group.removed", "group", *group_id))

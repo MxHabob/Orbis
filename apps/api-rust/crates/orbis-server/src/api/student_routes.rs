@@ -13,8 +13,8 @@ use uuid::Uuid;
 use super::extractors::AuthContext;
 use super::{ApiError, ApiResponse};
 use crate::state::AppState;
+use orbis_domain::entities::audit::AuditEvent;
 use orbis_domain::entities::enrollment::{Enrollment, StudyMode};
-use orbis_domain::entities::report::ReportAuditEntry;
 use orbis_domain::entities::settings::{
     StudentSortCriterion, StudentSortDirection, StudentSortField,
 };
@@ -23,26 +23,51 @@ use orbis_domain::queries::filters::{
     EnrollmentFilter, PaginatedList, PaginationParams, StudentFilter,
 };
 
-async fn record_student_audit(
+async fn record_audit_event(
     state: &AppState,
     ctx: &AuthContext,
-    student_id: Uuid,
+    entity_type: &str,
+    entity_id: Uuid,
+    org_unit_id: Option<Uuid>,
     action: &str,
     details: serde_json::Value,
 ) -> Result<(), ApiError> {
-    let entry = ReportAuditEntry {
+    let actor_id = ctx.user_id();
+    let event = AuditEvent {
         id: Uuid::new_v4(),
         org_id: ctx.tenant_id,
-        actor_id: ctx.user_id().unwrap_or_default(),
+        actor_id,
+        actor_type: if actor_id.is_some() { "user" } else { "system" }.into(),
         action: action.to_string(),
-        entity_type: "student".to_string(),
-        entity_id: student_id,
-        details: Some(details),
+        entity_type: entity_type.to_string(),
+        entity_id,
+        org_unit_id,
+        request_id: None,
+        source: "api".into(),
+        changes: None,
+        metadata: Some(details),
         created_at: Utc::now(),
     };
-    state.report_audit_repo.save(&entry).await.map_err(|error| {
-        ApiError::internal(format!("Failed to record student audit entry: {error}"))
-    })
+    state
+        .audit_event_repo
+        .save(&event)
+        .await
+        .map_err(|error| ApiError::internal(format!("Failed to record audit event: {error}")))
+}
+
+#[derive(ToSchema)]
+pub struct StudentPageResponse {
+    pub data: StudentPage,
+    pub request_id: Option<String>,
+}
+
+#[derive(ToSchema)]
+pub struct StudentPage {
+    pub items: Vec<StudentDto>,
+    pub total_count: u64,
+    pub page: u64,
+    pub page_size: u64,
+    pub total_pages: u64,
 }
 
 #[derive(Serialize, Deserialize, ToSchema)]
@@ -524,6 +549,20 @@ fn parse_study_mode(mode_str: Option<&str>) -> StudyMode {
     }
 }
 
+fn try_parse_study_mode(mode: &str) -> Option<StudyMode> {
+    match mode {
+        "regular" => Some(StudyMode::Regular),
+        "homeschooled" | "homeschool" => Some(StudyMode::Homeschooled),
+        "auditor" => Some(StudyMode::Auditor),
+        "visiting" => Some(StudyMode::Visiting),
+        "distance_learning" => Some(StudyMode::DistanceLearning),
+        "part_time" => Some(StudyMode::PartTime),
+        "exchange" => Some(StudyMode::Exchange),
+        "special_needs" => Some(StudyMode::SpecialNeeds),
+        _ => None,
+    }
+}
+
 // ── Handlers ────────────────────────────────────────────────────
 
 #[utoipa::path(post, path = "/api/v1/students", request_body = RegisterStudentRequest,
@@ -581,10 +620,12 @@ pub async fn register_student(
         .student_service
         .register_student(&ctx, ctx.tenant_id, input)
         .await?;
-    record_student_audit(
+    record_audit_event(
         &state,
         &ctx,
+        "student",
         result.student.student.id,
+        result.student.student.org_unit_id,
         "student.created",
         serde_json::json!({}),
     )
@@ -594,7 +635,7 @@ pub async fn register_student(
 
 #[utoipa::path(get, path = "/api/v1/students",
     params(StudentQuery),
-    responses((status = 200, body = PaginatedList<StudentDto>)),
+    responses((status = 200, body = StudentPageResponse)),
     security(("bearer" = [])), tag = "Student")]
 pub async fn list_students(
     ctx: AuthContext,
@@ -730,6 +771,7 @@ pub async fn update_student_status(
     Json(p): Json<UpdateStudentStatusRequest>,
 ) -> Result<Json<ApiResponse<StudentDto>>, ApiError> {
     let new_status = match p.status.as_str() {
+        "active" => StudentStatus::Active,
         "inactive" => StudentStatus::Inactive,
         "on_leave" => StudentStatus::OnLeave,
         "suspended" => StudentStatus::Suspended,
@@ -737,21 +779,19 @@ pub async fn update_student_status(
         "transferred_out" => StudentStatus::TransferredOut,
         "graduated" => StudentStatus::Graduated,
         "expelled" => StudentStatus::Expelled,
-        _ => StudentStatus::Active,
+        _ => {
+            return Err(ApiError::bad_request(format!(
+                "Unsupported student status: {}",
+                p.status
+            )));
+        }
     };
 
+    let reason = p.reason;
     let student = state
         .student_service
-        .update_student_status(&ctx, id, new_status, p.reason)
+        .update_student_status(&ctx, id, new_status, reason)
         .await?;
-    record_student_audit(
-        &state,
-        &ctx,
-        id,
-        "student.status_changed",
-        serde_json::json!({ "status": student.status.to_string() }),
-    )
-    .await?;
     let person = state
         .person_repo
         .find_by_id(student.person_id)
@@ -771,31 +811,6 @@ pub async fn update_student_profile(
     Path(id): Path<Uuid>,
     Json(p): Json<UpdateStudentProfileRequest>,
 ) -> Result<Json<ApiResponse<StudentDto>>, ApiError> {
-    let updated_fields = [
-        ("first_name", p.first_name.is_some()),
-        ("middle_name", p.middle_name.is_some()),
-        ("last_name", p.last_name.is_some()),
-        ("first_name_ar", p.first_name_ar.is_some()),
-        ("middle_name_ar", p.middle_name_ar.is_some()),
-        ("last_name_ar", p.last_name_ar.is_some()),
-        ("display_name", p.display_name.is_some()),
-        ("national_id", p.national_id.is_some()),
-        ("passport_number", p.passport_number.is_some()),
-        ("gender", p.gender.is_some()),
-        ("birth_date", p.birth_date.is_some()),
-        ("place_of_birth", p.place_of_birth.is_some()),
-        ("nationality", p.nationality.is_some()),
-        ("blood_type", p.blood_type.is_some()),
-        ("medical_notes", p.medical_notes.is_some()),
-        ("special_needs_notes", p.special_needs_notes.is_some()),
-        ("phone", p.phone.is_some()),
-        ("email", p.email.is_some()),
-        ("address", p.address.is_some()),
-        ("avatar_url", p.avatar_url.is_some()),
-    ]
-    .into_iter()
-    .filter_map(|(field, is_set)| is_set.then_some(field))
-    .collect::<Vec<_>>();
     let input = orbis_app::services::student_service::UpdateStudentProfileInput {
         first_name: p.first_name,
         middle_name: p.middle_name,
@@ -823,14 +838,6 @@ pub async fn update_student_profile(
         .student_service
         .update_student_profile(&ctx, id, input)
         .await?;
-    record_student_audit(
-        &state,
-        &ctx,
-        id,
-        "student.updated",
-        serde_json::json!({ "updated_fields": updated_fields }),
-    )
-    .await?;
     Ok(ApiResponse::ok(detail.into()))
 }
 
@@ -1060,6 +1067,25 @@ pub async fn get_enrollment(
     Ok(ApiResponse::ok(e.into()))
 }
 
+#[utoipa::path(post, path = "/api/v1/enrollments/{id}/assess-fees",
+    params(("id" = Uuid, Path, description = "Enrollment ID")),
+    responses((status = 200, description = "Idempotent mandatory-fee assessment")),
+    security(("bearer" = [])), tag = "Finance")]
+pub async fn assess_enrollment_fees(
+    ctx: AuthContext,
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+) -> Result<Json<ApiResponse<serde_json::Value>>, ApiError> {
+    let fees = state
+        .student_service
+        .assess_enrollment_fees(&ctx, id)
+        .await?;
+    Ok(ApiResponse::ok(serde_json::json!({
+        "assessed_count": fees.len(),
+        "fees": fees,
+    })))
+}
+
 #[utoipa::path(patch, path = "/api/v1/enrollments/{id}/study-mode", request_body = ChangeStudyModeRequest,
     params(("id" = Uuid, Path, description = "Enrollment ID")),
     responses((status = 200, body = EnrollmentDto)),
@@ -1070,10 +1096,12 @@ pub async fn change_study_mode(
     Path(id): Path<Uuid>,
     Json(p): Json<ChangeStudyModeRequest>,
 ) -> Result<Json<ApiResponse<EnrollmentDto>>, ApiError> {
-    let new_mode = parse_study_mode(Some(&p.new_mode));
+    let new_mode = try_parse_study_mode(&p.new_mode)
+        .ok_or_else(|| ApiError::bad_request(format!("Unsupported study mode: {}", p.new_mode)))?;
+    let reason = p.reason;
     let e = state
         .student_service
-        .change_study_mode(&ctx, id, new_mode, p.reason)
+        .change_study_mode(&ctx, id, new_mode, reason)
         .await?;
     Ok(ApiResponse::ok(e.into()))
 }
@@ -1318,6 +1346,10 @@ pub fn routes() -> Router<AppState> {
             post(enroll_student).get(list_enrollments),
         )
         .route("/api/v1/enrollments/:id", get(get_enrollment))
+        .route(
+            "/api/v1/enrollments/:id/assess-fees",
+            post(assess_enrollment_fees),
+        )
         .route(
             "/api/v1/enrollments/:id/study-mode",
             patch(change_study_mode),

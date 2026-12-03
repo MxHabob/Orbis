@@ -1,6 +1,7 @@
 pub mod academic_service;
 pub mod ai_service;
 pub mod assessment_service;
+pub mod audit_service;
 pub mod auth_service;
 pub mod autopilot_service;
 pub mod bootstrap_service;

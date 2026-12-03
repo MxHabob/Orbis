@@ -186,6 +186,36 @@ pub struct CreateDiscountTemplateRequest {
     pub priority: Option<u32>,
 }
 
+#[derive(ToSchema)]
+pub struct StudentFeePageResponse {
+    pub data: StudentFeePage,
+    pub request_id: Option<String>,
+}
+
+#[derive(ToSchema)]
+pub struct StudentFeePage {
+    pub items: Vec<StudentFeeDto>,
+    pub total_count: u64,
+    pub page: u64,
+    pub page_size: u64,
+    pub total_pages: u64,
+}
+
+#[derive(ToSchema)]
+pub struct PaymentPageResponse {
+    pub data: PaymentPage,
+    pub request_id: Option<String>,
+}
+
+#[derive(ToSchema)]
+pub struct PaymentPage {
+    pub items: Vec<PaymentDto>,
+    pub total_count: u64,
+    pub page: u64,
+    pub page_size: u64,
+    pub total_pages: u64,
+}
+
 #[derive(Serialize, Deserialize, ToSchema, Clone)]
 pub struct StudentFeeDto {
     pub id: Uuid,
@@ -640,6 +670,10 @@ pub async fn get_account(
     State(state): State<AppState>,
     Path(id): Path<Uuid>,
 ) -> Result<Json<ApiResponse<AccountDto>>, ApiError> {
+    state
+        .permission_checker
+        .check(&ctx, orbis_domain::iam::permission::Permission::FinanceRead)
+        .await?;
     let a = state
         .finance_service
         .get_account(ctx.tenant_id, id)
@@ -758,6 +792,10 @@ pub async fn list_accounts(
     ctx: AuthContext,
     State(state): State<AppState>,
 ) -> Result<Json<ApiResponse<Vec<AccountDto>>>, ApiError> {
+    state
+        .permission_checker
+        .check(&ctx, orbis_domain::iam::permission::Permission::FinanceRead)
+        .await?;
     let accounts = state.finance_service.list_accounts(ctx.tenant_id).await?;
     let fixed_account_ids = state
         .finance_service
@@ -844,6 +882,10 @@ pub async fn list_fee_templates(
     ctx: AuthContext,
     State(state): State<AppState>,
 ) -> Result<Json<ApiResponse<Vec<FeeTemplateDto>>>, ApiError> {
+    state
+        .permission_checker
+        .check(&ctx, orbis_domain::iam::permission::Permission::FinanceRead)
+        .await?;
     let templates = state
         .finance_service
         .list_fee_templates(ctx.tenant_id)
@@ -914,12 +956,16 @@ pub async fn generate_fee(
 }
 
 #[utoipa::path(get, path = "/api/v1/student-fees",
-    responses((status = 200, body = PaginatedList<StudentFeeDto>)), security(("bearer" = [])), tag = "Finance")]
+    responses((status = 200, body = StudentFeePageResponse)), security(("bearer" = [])), tag = "Finance")]
 pub async fn list_fees(
     ctx: AuthContext,
     State(state): State<AppState>,
     Query(q): Query<FeeQuery>,
 ) -> Result<Json<ApiResponse<PaginatedList<StudentFeeDto>>>, ApiError> {
+    state
+        .permission_checker
+        .check(&ctx, orbis_domain::iam::permission::Permission::FinanceRead)
+        .await?;
     let page = q.page.unwrap_or(1).max(1);
     let page_size = q.page_size.unwrap_or(50).clamp(1, 100);
     let filter = orbis_domain::queries::filters::StudentFeeFilter {
@@ -982,6 +1028,10 @@ pub async fn summarize_student_fees(
     State(state): State<AppState>,
     Query(q): Query<FeeQuery>,
 ) -> Result<Json<ApiResponse<Vec<StudentFeeSummaryDto>>>, ApiError> {
+    state
+        .permission_checker
+        .check(&ctx, orbis_domain::iam::permission::Permission::FinanceRead)
+        .await?;
     let summary = state
         .finance_service
         .summarize_student_fees(
@@ -1081,12 +1131,16 @@ pub async fn process_payment(
 }
 
 #[utoipa::path(get, path = "/api/v1/payments",
-    responses((status = 200, body = PaginatedList<PaymentDto>)), security(("bearer" = [])), tag = "Finance")]
+    responses((status = 200, body = PaymentPageResponse)), security(("bearer" = [])), tag = "Finance")]
 pub async fn list_payments(
     ctx: AuthContext,
     State(state): State<AppState>,
     Query(q): Query<PaymentQuery>,
 ) -> Result<Json<ApiResponse<PaginatedList<PaymentDto>>>, ApiError> {
+    state
+        .permission_checker
+        .check(&ctx, orbis_domain::iam::permission::Permission::FinanceRead)
+        .await?;
     let page = q.page.unwrap_or(1).max(1);
     let page_size = q.page_size.unwrap_or(50).clamp(1, 100);
     let method = q
@@ -1162,6 +1216,10 @@ pub async fn list_currencies(
     ctx: AuthContext,
     State(state): State<AppState>,
 ) -> Result<Json<ApiResponse<Vec<CurrencyDto>>>, ApiError> {
+    state
+        .permission_checker
+        .check(&ctx, orbis_domain::iam::permission::Permission::FinanceRead)
+        .await?;
     let organization = state
         .org_repo
         .find_by_id(ctx.tenant_id)
@@ -1231,6 +1289,22 @@ async fn save_currency(
     request: CurrencyInput,
     updating: bool,
 ) -> Result<(), ApiError> {
+    state
+        .permission_checker
+        .check(
+            &ctx,
+            orbis_domain::iam::permission::Permission::FinanceWrite,
+        )
+        .await?;
+    if request.is_base {
+        state
+            .permission_checker
+            .check(
+                &ctx,
+                orbis_domain::iam::permission::Permission::OrganizationWrite,
+            )
+            .await?;
+    }
     let code = request.code.trim().to_ascii_uppercase();
     if !(2..=3).contains(&code.len())
         || !code.bytes().all(|byte| byte.is_ascii_alphabetic())
@@ -1256,17 +1330,16 @@ async fn save_currency(
         )));
     }
 
-    let mut organization = state
+    let organization = state
         .org_repo
         .find_by_id(ctx.tenant_id)
         .await?
         .ok_or_else(|| ApiError::not_found("Organization not found"))?;
-    if request.is_base {
-        organization.base_currency_code = Some(code.clone());
-    } else if organization
-        .base_currency_code
-        .as_deref()
-        .map_or(true, |base_code| base_code.eq_ignore_ascii_case(&code))
+    if !request.is_base
+        && organization
+            .base_currency_code
+            .as_deref()
+            .map_or(true, |base_code| base_code.eq_ignore_ascii_case(&code))
     {
         return Err(ApiError::bad_request(
             "Choose a different base currency before changing this currency",
@@ -1290,33 +1363,32 @@ async fn save_currency(
         is_active: true,
         updated_at: Utc::now(),
     };
-    state.currency_repo.save(&currency).await?;
     if request.is_base {
-        state.org_repo.save(&organization).await?;
+        state
+            .currency_repo
+            .save_base_currency(&ctx, &currency)
+            .await?;
     } else {
         let base_code = organization
             .base_currency_code
             .as_deref()
             .ok_or_else(|| ApiError::bad_request("A base currency is required"))?;
-        let existing_rate = state
-            .currency_repo
-            .get_exchange_rate(ctx.tenant_id, base_code, &code)
-            .await?;
         let now = Utc::now();
         state
             .currency_repo
-            .save_rate(&orbis_domain::entities::exchange_rate::ExchangeRate {
-                id: existing_rate
-                    .as_ref()
-                    .map(|rate| rate.id)
-                    .unwrap_or_else(Uuid::new_v4),
-                org_id: ctx.tenant_id,
-                from_currency: base_code.to_string(),
-                to_currency: code,
-                rate: request.exchange_rate,
-                effective_date: now,
-                created_at: existing_rate.map(|rate| rate.created_at).unwrap_or(now),
-            })
+            .save_currency_with_rate(
+                &ctx,
+                &currency,
+                &orbis_domain::entities::exchange_rate::ExchangeRate {
+                    id: Uuid::new_v4(),
+                    org_id: ctx.tenant_id,
+                    from_currency: base_code.to_string(),
+                    to_currency: code,
+                    rate: request.exchange_rate,
+                    effective_date: now,
+                    created_at: now,
+                },
+            )
             .await?;
     }
     Ok(())
@@ -1328,6 +1400,10 @@ pub async fn list_journal_entries(
     ctx: AuthContext,
     State(state): State<AppState>,
 ) -> Result<Json<ApiResponse<Vec<JournalEntryDto>>>, ApiError> {
+    state
+        .permission_checker
+        .check(&ctx, orbis_domain::iam::permission::Permission::FinanceRead)
+        .await?;
     let entries = state.journal_entry_repo.find_by_org(ctx.tenant_id).await?;
     let dtos = entries.into_iter().map(map_journal_entry_to_dto).collect();
     Ok(ApiResponse::ok(dtos))
@@ -1341,6 +1417,10 @@ pub async fn get_journal_entry(
     State(state): State<AppState>,
     Path(id): Path<Uuid>,
 ) -> Result<Json<ApiResponse<JournalEntryDto>>, ApiError> {
+    state
+        .permission_checker
+        .check(&ctx, orbis_domain::iam::permission::Permission::FinanceRead)
+        .await?;
     let entry = state
         .journal_entry_repo
         .find_by_id(id)
@@ -1553,6 +1633,10 @@ pub async fn get_fee_template(
     State(state): State<AppState>,
     Path(id): Path<Uuid>,
 ) -> Result<Json<ApiResponse<FeeTemplateDto>>, ApiError> {
+    state
+        .permission_checker
+        .check(&ctx, orbis_domain::iam::permission::Permission::FinanceRead)
+        .await?;
     let t = state
         .finance_service
         .get_fee_template(ctx.tenant_id, id)
@@ -1653,6 +1737,10 @@ pub async fn list_discount_templates(
     ctx: AuthContext,
     State(state): State<AppState>,
 ) -> Result<Json<ApiResponse<Vec<DiscountTemplateDto>>>, ApiError> {
+    state
+        .permission_checker
+        .check(&ctx, orbis_domain::iam::permission::Permission::FinanceRead)
+        .await?;
     let templates = state
         .finance_service
         .list_discount_templates(ctx.tenant_id)
@@ -1820,6 +1908,10 @@ pub async fn get_account_statement(
     State(state): State<AppState>,
     Query(q): Query<StatementFilterQuery>,
 ) -> Result<Json<ApiResponse<StatementResponseDto>>, ApiError> {
+    state
+        .permission_checker
+        .check(&ctx, orbis_domain::iam::permission::Permission::FinanceRead)
+        .await?;
     let filter = StatementFilter {
         account_id: q.account_id,
         entity_type: q.entity_type,

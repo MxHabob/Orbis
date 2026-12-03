@@ -172,6 +172,36 @@ pub struct PeriodTypeDto {
     pub sort_order: i32,
 }
 
+#[utoipa::path(get, path = "/api/v1/academic-period-types",
+    responses((status = 200, body = Vec<PeriodTypeDto>)),
+    security(("bearer" = [])), tag = "Calendar")]
+async fn list_period_types(
+    ctx: AuthContext,
+    State(state): State<AppState>,
+) -> Result<Json<ApiResponse<Vec<PeriodTypeDto>>>, ApiError> {
+    state
+        .permission_checker
+        .check(&ctx, orbis_domain::iam::permission::Permission::PeriodRead)
+        .await?;
+    let period_types = state
+        .calendar_service
+        .list_period_types(ctx.tenant_id)
+        .await?;
+    Ok(ApiResponse::ok(
+        period_types
+            .into_iter()
+            .map(|period_type| PeriodTypeDto {
+                id: period_type.id,
+                org_id: period_type.org_id,
+                code: period_type.code,
+                name: period_type.name,
+                name_ar: period_type.name_ar,
+                sort_order: period_type.sort_order,
+            })
+            .collect(),
+    ))
+}
+
 // ── Helpers ─────────────────────────────────────────────────────
 
 fn year_to_dto(
@@ -293,14 +323,19 @@ async fn get_current_context(
     responses((status = 200, body = AcademicCalendarDto)),
     security(("bearer" = [])), tag = "Calendar")]
 async fn get_year(
-    _ctx: AuthContext,
+    ctx: AuthContext,
     State(state): State<AppState>,
     Path(id): Path<Uuid>,
 ) -> Result<Json<ApiResponse<AcademicCalendarDto>>, ApiError> {
+    state
+        .permission_checker
+        .check(&ctx, orbis_domain::iam::permission::Permission::PeriodRead)
+        .await?;
     let y = state
         .calendar_service
         .get_year(id)
         .await?
+        .filter(|year| year.org_id == ctx.tenant_id)
         .ok_or_else(|| ApiError::not_found(format!("Academic year {} not found", id)))?;
     Ok(ApiResponse::ok(year_to_dto(y)))
 }
@@ -430,14 +465,19 @@ async fn list_periods(
     responses((status = 200, body = AcademicPeriodDto)),
     security(("bearer" = [])), tag = "Calendar")]
 async fn get_period(
-    _ctx: AuthContext,
+    ctx: AuthContext,
     State(state): State<AppState>,
     Path(id): Path<Uuid>,
 ) -> Result<Json<ApiResponse<AcademicPeriodDto>>, ApiError> {
+    state
+        .permission_checker
+        .check(&ctx, orbis_domain::iam::permission::Permission::PeriodRead)
+        .await?;
     let p = state
         .period_repo
         .find_by_id(id)
         .await?
+        .filter(|period| period.org_id == ctx.tenant_id)
         .ok_or_else(|| ApiError::not_found(format!("Academic period {} not found", id)))?;
     Ok(ApiResponse::ok(period_to_dto(p)))
 }
@@ -704,6 +744,7 @@ async fn apply_calendar_template(
 
 pub fn routes() -> Router<AppState> {
     Router::new()
+        .route("/api/v1/academic-period-types", get(list_period_types))
         .route("/api/v1/academic-years", post(create_year).get(list_years))
         .route("/api/v1/academic-years/current", get(get_current_context))
         .route(

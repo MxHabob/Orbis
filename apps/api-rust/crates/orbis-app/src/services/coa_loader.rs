@@ -14,6 +14,7 @@ const COA_UNIVERSITY: &str = include_str!("../defaults/coa/orbis_coa_university_
 const COA_INSTITUTE: &str = include_str!("../defaults/coa/orbis_coa_institute_v2.json");
 const COA_VOCATIONAL: &str = include_str!("../defaults/coa/orbis_coa_vocational_training_v2.json");
 const COA_NONPROFIT: &str = include_str!("../defaults/coa/orbis_coa_nonprofit_education_v2.json");
+const COA_GENERAL: &str = include_str!("../defaults/coa/orbis_coa_general_erp_v1.json");
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct CoaMetadata {
@@ -54,8 +55,10 @@ impl CoaBlueprintLoader {
             "university" | "higher_education" => COA_UNIVERSITY,
             "institute" | "language_center" | "training_center" => COA_INSTITUTE,
             "vocational" | "vocational_institute" | "vocational_training" => COA_VOCATIONAL,
-            "nonprofit" | "nonprofit_education" | "charity" => COA_NONPROFIT,
-            _ => COA_SCHOOL, // Default: K12 School
+            "nonprofit_education" => COA_NONPROFIT,
+            "general" | "organization" | "business" | "enterprise" | "erp" => COA_GENERAL,
+            "school" | "k12_school" | "k12" => COA_SCHOOL,
+            _ => COA_GENERAL,
         }
     }
 

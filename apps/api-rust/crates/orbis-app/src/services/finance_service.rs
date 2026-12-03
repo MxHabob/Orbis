@@ -1,5 +1,4 @@
 use crate::context::RequestContext;
-use crate::ports::event_bus::EventBus;
 use crate::ports::gateways::{NotificationPort, PaymentGatewayPort};
 use crate::ports::iam::PermissionCheckerPort;
 use crate::ports::repositories::{
@@ -16,7 +15,6 @@ use orbis_domain::entities::journal_entry::{JournalEntry, JournalEntryLine, Jour
 use orbis_domain::entities::payment::{Payment, PaymentMethod};
 use orbis_domain::entities::student_fee::{FeeStatus, StudentFee};
 use orbis_domain::errors::DomainError;
-use orbis_domain::events::DomainEvent;
 use orbis_domain::iam::permission::Permission;
 use orbis_domain::queries::filters::{PaginatedList, PaymentFilter, StudentFeeFilter};
 use rust_decimal::Decimal;
@@ -139,6 +137,55 @@ fn is_receivable_account(account: &Account, org_id: Uuid, currency_code: &str) -
         && account.is_active
         && !is_cash_or_bank_treasury(account, org_id)
         && account.currency_code.eq_ignore_ascii_case(currency_code)
+}
+
+fn parse_fee_frequency(value: &str) -> Result<FeeFrequency, DomainError> {
+    match value.trim().to_ascii_lowercase().as_str() {
+        "once" => Ok(FeeFrequency::Once),
+        "monthly" => Ok(FeeFrequency::Monthly),
+        "termly" | "per_term" => Ok(FeeFrequency::PerTerm),
+        "yearly" | "annual" => Ok(FeeFrequency::Annual),
+        _ => Err(DomainError::Validation(format!(
+            "Unsupported fee frequency '{}'",
+            value
+        ))),
+    }
+}
+
+async fn validate_fee_template_accounts(
+    accounts: &dyn AccountRepository,
+    template: &FeeTemplate,
+) -> Result<(), DomainError> {
+    let receivable = accounts
+        .find_by_id(template.receivable_account_id)
+        .await?
+        .ok_or_else(|| DomainError::NotFound("Receivable account not found".into()))?;
+    let revenue = accounts
+        .find_by_id(template.revenue_account_id)
+        .await?
+        .ok_or_else(|| DomainError::NotFound("Revenue account not found".into()))?;
+    if receivable.org_id != template.org_id
+        || receivable.account_type != AccountType::Asset
+        || !receivable.is_active
+        || !receivable
+            .currency_code
+            .eq_ignore_ascii_case(&template.currency_code)
+    {
+        return Err(DomainError::Validation(
+            "The receivable account must be active, an asset, and use the fee currency in this organization".into(),
+        ));
+    }
+    if revenue.org_id != template.org_id
+        || revenue.account_type != AccountType::Revenue
+        || !revenue.is_active
+        || !revenue
+            .currency_code
+            .eq_ignore_ascii_case(&template.currency_code)
+    {
+        return Err(DomainError::Validation(
+            "The revenue account must be active, revenue, and use the fee currency in this organization".into()));
+    }
+    Ok(())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -500,7 +547,6 @@ pub struct FinanceService {
     pub organization_repo: Arc<dyn OrganizationRepository>,
     pub currency_repo: Arc<dyn CurrencyRepository>,
     pub policy_repo: Arc<dyn PolicyRepository>,
-    pub event_bus: Arc<dyn EventBus>,
     pub payment_gateway: Arc<dyn PaymentGatewayPort>,
     pub notification_gateway: Arc<dyn NotificationPort>,
     pub permission_checker: Arc<dyn PermissionCheckerPort>,
@@ -541,13 +587,14 @@ impl FinanceService {
         org_id: Uuid,
         currency: &str,
         base: &str,
+        accounting_date: chrono::NaiveDate,
     ) -> Result<Decimal, DomainError> {
         if currency.eq_ignore_ascii_case(base) {
             return Ok(Decimal::ONE);
         }
         if let Some(rate) = self
             .currency_repo
-            .get_exchange_rate(org_id, currency, base)
+            .get_exchange_rate_on(org_id, currency, base, accounting_date)
             .await?
         {
             if rate.rate > Decimal::ZERO {
@@ -556,7 +603,7 @@ impl FinanceService {
         }
         if let Some(rate) = self
             .currency_repo
-            .get_exchange_rate(org_id, base, currency)
+            .get_exchange_rate_on(org_id, base, currency, accounting_date)
             .await?
         {
             if rate.rate > Decimal::ZERO {
@@ -640,7 +687,6 @@ impl FinanceService {
         organization_repo: Arc<dyn OrganizationRepository>,
         currency_repo: Arc<dyn CurrencyRepository>,
         policy_repo: Arc<dyn PolicyRepository>,
-        event_bus: Arc<dyn EventBus>,
         payment_gateway: Arc<dyn PaymentGatewayPort>,
         notification_gateway: Arc<dyn NotificationPort>,
         permission_checker: Arc<dyn PermissionCheckerPort>,
@@ -655,7 +701,6 @@ impl FinanceService {
             organization_repo,
             currency_repo,
             policy_repo,
-            event_bus,
             payment_gateway,
             notification_gateway,
             permission_checker,
@@ -893,7 +938,12 @@ impl FinanceService {
         };
 
         let exchange_rate_value = self
-            .rate_to_base(org_id, &transaction_currency, &base_currency)
+            .rate_to_base(
+                org_id,
+                &transaction_currency,
+                &base_currency,
+                accounting_date,
+            )
             .await?;
 
         // 3. Validate and prepare StudentFee update if fee_id is provided
@@ -1171,6 +1221,7 @@ impl FinanceService {
         };
         self.payment_repo
             .save_payment_posting(
+                ctx,
                 &payment,
                 &entry,
                 fee_update
@@ -1178,36 +1229,6 @@ impl FinanceService {
                     .map(|(previous, updated)| (previous, updated)),
             )
             .await?;
-
-        // 7. Publish Events
-        let _ = self
-            .event_bus
-            .publish(
-                ctx,
-                &DomainEvent::JournalEntryPosted {
-                    entry_id: journal_entry_id,
-                    amount,
-                    timestamp: now,
-                },
-            )
-            .await;
-
-        let _ = self
-            .event_bus
-            .publish(
-                ctx,
-                &DomainEvent::PaymentReceived {
-                    payment_id,
-                    fee_id,
-                    amount,
-                    timestamp: now,
-                },
-            )
-            .await;
-
-        // 8. Notification — receipt dispatch is handled by the PaymentReceived event subscriber,
-        // which has access to guardian/person repos for email lookup.
-        // The event was already published above.
 
         Ok(payment)
     }
@@ -1247,6 +1268,7 @@ impl FinanceService {
             discount_amount,
             None,
             due_date,
+            None,
             None,
             None,
             None,
@@ -1330,7 +1352,16 @@ impl FinanceService {
                     None,
                     None,
                     None,
-                    Some(1),
+                    None,
+                    Some(match template.frequency {
+                        FeeFrequency::Once => {
+                            format!("mandatory:{}:student:{}:once", template.id, student_id)
+                        }
+                        _ => format!(
+                            "mandatory:{}:student:{}:period:{}",
+                            template.id, student_id, period_id
+                        ),
+                    }),
                     Some(format!("Auto-assigned mandatory fee: {}", template.name)),
                     org_unit_id,
                 )
@@ -1354,6 +1385,7 @@ impl FinanceService {
         discount_code: Option<&str>,
         due_date: Option<chrono::NaiveDate>,
         installment_number: Option<u32>,
+        billing_key: Option<String>,
         notes: Option<String>,
         org_unit_id: Option<Uuid>,
     ) -> Result<StudentFee, DomainError> {
@@ -1422,6 +1454,7 @@ impl FinanceService {
             due_date: due_date.unwrap_or_else(|| current_date + chrono::Duration::days(due_days)),
             discount_details: None,
             installment_number,
+            billing_key,
             notes,
             created_by: ctx.user_id(),
             created_at: now,
@@ -1433,6 +1466,7 @@ impl FinanceService {
                 org_id,
                 &template.currency_code,
                 &org_settings.finance.currency,
+                current_date,
             )
             .await?;
 
@@ -1517,36 +1551,15 @@ impl FinanceService {
             version: 1,
         };
 
-        self.student_fee_repo
-            .save_fee_invoice(&fee, &invoice_entry)
+        let saved_fee = self
+            .student_fee_repo
+            .save_fee_invoice(ctx, &fee, &invoice_entry)
             .await?;
-        let _ = self
-            .event_bus
-            .publish(
-                ctx,
-                &DomainEvent::JournalEntryPosted {
-                    entry_id: journal_entry_id,
-                    amount: template.default_amount,
-                    timestamp: now,
-                },
-            )
-            .await;
+        if saved_fee.id != fee.id {
+            return Ok(saved_fee);
+        }
 
-        let _ = self
-            .event_bus
-            .publish(
-                ctx,
-                &DomainEvent::StudentFeeGenerated {
-                    fee_id,
-                    student_id,
-                    enrollment_id,
-                    net_amount,
-                    timestamp: now,
-                },
-            )
-            .await;
-
-        Ok(fee)
+        Ok(saved_fee)
     }
 
     pub async fn create_fee_template(
@@ -1608,51 +1621,7 @@ impl FinanceService {
                     .id
             }
         };
-        let receivable_account = self
-            .account_repo
-            .find_by_id(receivable_account_id)
-            .await?
-            .ok_or_else(|| {
-                DomainError::NotFound(format!(
-                    "Receivable account {} not found",
-                    receivable_account_id
-                ))
-            })?;
-        if receivable_account.org_id != org_id
-            || receivable_account.account_type
-                != orbis_domain::entities::account::AccountType::Asset
-        {
-            return Err(DomainError::Validation(
-                "The receivable account must be an asset account in this organization".into(),
-            ));
-        }
-        let revenue_account = self
-            .account_repo
-            .find_by_id(revenue_account_id)
-            .await?
-            .ok_or_else(|| {
-                DomainError::NotFound(format!("Revenue account {} not found", revenue_account_id))
-            })?;
-        if revenue_account.org_id != org_id
-            || revenue_account.account_type != orbis_domain::entities::account::AccountType::Revenue
-        {
-            return Err(DomainError::Validation(
-                "The revenue account must be a revenue account in this organization".into(),
-            ));
-        }
-
-        let frequency = match frequency.as_deref().unwrap_or("yearly") {
-            "once" => orbis_domain::entities::fee_template::FeeFrequency::Once,
-            "monthly" => orbis_domain::entities::fee_template::FeeFrequency::Monthly,
-            "termly" | "per_term" => orbis_domain::entities::fee_template::FeeFrequency::PerTerm,
-            "yearly" | "annual" => orbis_domain::entities::fee_template::FeeFrequency::Annual,
-            value => {
-                return Err(DomainError::Validation(format!(
-                    "Unsupported fee frequency '{}'",
-                    value
-                )));
-            }
-        };
+        let frequency = parse_fee_frequency(frequency.as_deref().unwrap_or("yearly"))?;
         let now = Utc::now();
         let tmpl_id = Uuid::new_v4();
 
@@ -1681,7 +1650,8 @@ impl FinanceService {
             updated_at: now,
         };
 
-        self.fee_template_repo.save(&tmpl).await?;
+        validate_fee_template_accounts(self.account_repo.as_ref(), &tmpl).await?;
+        self.fee_template_repo.save(ctx, &tmpl).await?;
         Ok(tmpl)
     }
 
@@ -1737,6 +1707,11 @@ impl FinanceService {
         if tmpl.org_id != org_id {
             return Err(DomainError::Unauthorized("Organization mismatch".into()));
         }
+        if default_amount <= Decimal::ZERO {
+            return Err(DomainError::Validation(
+                "Fee template amount must be greater than zero".into(),
+            ));
+        }
 
         tmpl.name = name;
         tmpl.name_ar = name_ar;
@@ -1759,12 +1734,7 @@ impl FinanceService {
             tmpl.receivable_account_id = rec;
         }
         if let Some(freq) = frequency {
-            tmpl.frequency = match freq.to_lowercase().as_str() {
-                "once" => orbis_domain::entities::fee_template::FeeFrequency::Once,
-                "monthly" => orbis_domain::entities::fee_template::FeeFrequency::Monthly,
-                "annual" => orbis_domain::entities::fee_template::FeeFrequency::Annual,
-                _ => orbis_domain::entities::fee_template::FeeFrequency::PerTerm,
-            };
+            tmpl.frequency = parse_fee_frequency(&freq)?;
         }
         if let Some(mand) = is_mandatory {
             tmpl.is_mandatory = mand;
@@ -1775,19 +1745,8 @@ impl FinanceService {
         tmpl.applicable_levels = applicable_levels;
         tmpl.updated_at = Utc::now();
 
-        self.fee_template_repo.save(&tmpl).await?;
-
-        let _ = self
-            .event_bus
-            .publish(
-                ctx,
-                &DomainEvent::FeeTemplateUpdated {
-                    template_id: id,
-                    org_id,
-                    timestamp: tmpl.updated_at,
-                },
-            )
-            .await;
+        validate_fee_template_accounts(self.account_repo.as_ref(), &tmpl).await?;
+        self.fee_template_repo.save(ctx, &tmpl).await?;
 
         Ok(tmpl)
     }
@@ -1813,19 +1772,7 @@ impl FinanceService {
             return Err(DomainError::Unauthorized("Organization mismatch".into()));
         }
 
-        self.fee_template_repo.delete(id).await?;
-
-        let _ = self
-            .event_bus
-            .publish(
-                ctx,
-                &DomainEvent::FeeTemplateDeleted {
-                    template_id: id,
-                    org_id,
-                    timestamp: Utc::now(),
-                },
-            )
-            .await;
+        self.fee_template_repo.delete(ctx, &tmpl).await?;
 
         Ok(())
     }
@@ -1908,7 +1855,7 @@ impl FinanceService {
             updated_at: now,
         };
 
-        self.account_repo.save(&account).await?;
+        self.account_repo.save(ctx, &account).await?;
         Ok(account)
     }
 
@@ -2062,19 +2009,7 @@ impl FinanceService {
         account.updated_at = Utc::now();
         account.version += 1;
 
-        self.account_repo.save(&account).await?;
-
-        let _ = self
-            .event_bus
-            .publish(
-                ctx,
-                &DomainEvent::AccountUpdated {
-                    account_id: id,
-                    org_id,
-                    timestamp: account.updated_at,
-                },
-            )
-            .await;
+        self.account_repo.save(ctx, &account).await?;
 
         Ok(account)
     }
@@ -2139,19 +2074,7 @@ impl FinanceService {
                 "An account with journal activity cannot be deleted".into(),
             ));
         }
-        self.account_repo.delete(id).await?;
-
-        let _ = self
-            .event_bus
-            .publish(
-                ctx,
-                &DomainEvent::AccountDeleted {
-                    account_id: id,
-                    org_id,
-                    timestamp: Utc::now(),
-                },
-            )
-            .await;
+        self.account_repo.delete(ctx, &account).await?;
 
         Ok(())
     }
@@ -2355,7 +2278,7 @@ impl FinanceService {
         };
 
         self.journal_repo
-            .save_reversal(&reversing_entry, entry_id, &reason)
+            .save_reversal(ctx, &reversing_entry, entry_id, &reason)
             .await?;
         Ok(reversing_entry)
     }
@@ -2525,6 +2448,7 @@ impl FinanceService {
         fee.balance_due += refund_amount;
         if fee.paid_amount == Decimal::ZERO {
             fee.status = FeeStatus::Refunded;
+            fee.billing_key = None;
         } else {
             fee.status = FeeStatus::PartiallyPaid;
         }
@@ -2537,7 +2461,7 @@ impl FinanceService {
         fee.updated_at = Utc::now();
 
         self.student_fee_repo
-            .save_fee_refund(&previous, &fee, &entry)
+            .save_fee_refund(ctx, &previous, &fee, &entry)
             .await?;
         Ok(fee)
     }
@@ -2642,6 +2566,11 @@ impl FinanceService {
                 due_date,
                 discount_details: None,
                 installment_number: Some((i + 1) as u32),
+                billing_key: if i == 0 {
+                    base_fee.billing_key.clone()
+                } else {
+                    None
+                },
                 notes: Some(format!("Installment {} of {}", i + 1, num_installments)),
                 created_by: ctx.user_id(),
                 created_at: now,
@@ -2651,7 +2580,7 @@ impl FinanceService {
         }
 
         self.student_fee_repo
-            .save_fee_installments(&base_fee, &created_fees)
+            .save_fee_installments(ctx, &base_fee, &created_fees)
             .await?;
         Ok(created_fees)
     }
@@ -2702,20 +2631,7 @@ impl FinanceService {
             updated_at: now,
         };
 
-        self.discount_template_repo.save(&tmpl).await?;
-
-        let _ = self
-            .event_bus
-            .publish(
-                ctx,
-                &DomainEvent::DiscountTemplateCreated {
-                    template_id: tmpl_id,
-                    org_id,
-                    code: tmpl.code.clone(),
-                    timestamp: now,
-                },
-            )
-            .await;
+        self.discount_template_repo.save(ctx, &tmpl).await?;
 
         Ok(tmpl)
     }
@@ -2749,19 +2665,7 @@ impl FinanceService {
             return Err(DomainError::Unauthorized("Organization mismatch".into()));
         }
 
-        self.discount_template_repo.delete(id).await?;
-
-        let _ = self
-            .event_bus
-            .publish(
-                ctx,
-                &DomainEvent::DiscountTemplateDeleted {
-                    template_id: id,
-                    org_id,
-                    timestamp: Utc::now(),
-                },
-            )
-            .await;
+        self.discount_template_repo.delete(ctx, &tmpl).await?;
 
         Ok(())
     }
@@ -2863,26 +2767,22 @@ impl FinanceService {
             let mut cancelled = fee.clone();
             cancelled.status = FeeStatus::Cancelled;
             cancelled.balance_due = Decimal::ZERO;
+            cancelled.billing_key = None;
             cancelled.updated_at = now;
 
             self.student_fee_repo
-                .save_fee_cancellation(&fee, &cancelled, &reversal_entry, Some(orig.id), reason)
+                .save_fee_cancellation(
+                    ctx,
+                    &fee,
+                    &cancelled,
+                    &reversal_entry,
+                    Some(orig.id),
+                    reason,
+                )
                 .await?;
         } else {
-            self.student_fee_repo.delete_fee_posting(&fee).await?;
+            self.student_fee_repo.delete_fee_posting(ctx, &fee).await?;
         }
-
-        let _ = self
-            .event_bus
-            .publish(
-                ctx,
-                &DomainEvent::StudentFeeDeleted {
-                    fee_id: id,
-                    org_id,
-                    timestamp: Utc::now(),
-                },
-            )
-            .await;
 
         Ok(())
     }
@@ -2946,24 +2846,13 @@ impl FinanceService {
         };
         self.payment_repo
             .delete_payment_posting(
+                ctx,
                 &payment,
                 fee_update
                     .as_ref()
                     .map(|(previous, updated)| (previous, updated)),
             )
             .await?;
-
-        let _ = self
-            .event_bus
-            .publish(
-                ctx,
-                &DomainEvent::PaymentDeleted {
-                    payment_id: id,
-                    org_id,
-                    timestamp: Utc::now(),
-                },
-            )
-            .await;
 
         Ok(())
     }
@@ -3014,19 +2903,7 @@ impl FinanceService {
                 .chain([entry.debit_account_id, entry.credit_account_id]),
         )
         .await?;
-        self.journal_repo.delete(id).await?;
-
-        let _ = self
-            .event_bus
-            .publish(
-                ctx,
-                &DomainEvent::JournalEntryDeleted {
-                    entry_id: id,
-                    org_id,
-                    timestamp: Utc::now(),
-                },
-            )
-            .await;
+        self.journal_repo.delete(ctx, &entry).await?;
 
         Ok(())
     }
@@ -3147,12 +3024,17 @@ impl FinanceService {
 
         let settings = self.policy_repo.get_settings(org_id).await?;
         entry.exchange_rate = self
-            .rate_to_base(org_id, &entry.currency_code, &settings.finance.currency)
+            .rate_to_base(
+                org_id,
+                &entry.currency_code,
+                &settings.finance.currency,
+                entry.accounting_date,
+            )
             .await?;
         entry.base_amount = entry.amount * entry.exchange_rate;
 
         entry.validate_balance().map_err(DomainError::Validation)?;
-        self.journal_repo.save(&entry).await?;
+        self.journal_repo.save(ctx, &entry).await?;
         Ok(entry)
     }
 
@@ -3238,7 +3120,12 @@ impl FinanceService {
         }
 
         let exchange_rate = self
-            .rate_to_base(org_id, &currency, &settings.finance.currency)
+            .rate_to_base(
+                org_id,
+                &currency,
+                &settings.finance.currency,
+                accounting_date,
+            )
             .await?;
 
         // 2. Multi-line balanced entry
@@ -3345,19 +3232,7 @@ impl FinanceService {
             return Err(DomainError::Validation(e));
         }
 
-        self.journal_repo.save(&entry).await?;
-
-        let _ = self
-            .event_bus
-            .publish(
-                ctx,
-                &DomainEvent::JournalEntryPosted {
-                    entry_id: journal_entry_id,
-                    amount,
-                    timestamp: now,
-                },
-            )
-            .await;
+        self.journal_repo.save(ctx, &entry).await?;
 
         Ok(entry)
     }
@@ -3430,7 +3305,12 @@ impl FinanceService {
         };
         let settings = self.policy_repo.get_settings(org_id).await?;
         let exchange_rate = self
-            .rate_to_base(org_id, &bank.currency_code, &settings.finance.currency)
+            .rate_to_base(
+                org_id,
+                &bank.currency_code,
+                &settings.finance.currency,
+                accounting_date,
+            )
             .await?;
 
         let mut lines = vec![
@@ -3535,19 +3415,7 @@ impl FinanceService {
             return Err(DomainError::Validation(e));
         }
 
-        self.journal_repo.save(&entry).await?;
-
-        let _ = self
-            .event_bus
-            .publish(
-                ctx,
-                &DomainEvent::JournalEntryPosted {
-                    entry_id: journal_entry_id,
-                    amount: input.gross_amount,
-                    timestamp: now,
-                },
-            )
-            .await;
+        self.journal_repo.save(ctx, &entry).await?;
 
         Ok(entry)
     }
@@ -3703,19 +3571,7 @@ impl FinanceService {
             return Err(DomainError::Validation(e));
         }
 
-        self.journal_repo.save(&entry).await?;
-
-        let _ = self
-            .event_bus
-            .publish(
-                ctx,
-                &DomainEvent::JournalEntryPosted {
-                    entry_id: journal_entry_id,
-                    amount: total_gross,
-                    timestamp: now,
-                },
-            )
-            .await;
+        self.journal_repo.save(ctx, &entry).await?;
 
         Ok(entry)
     }
@@ -4025,20 +3881,7 @@ impl FinanceService {
             updated_at: now,
         };
 
-        self.account_repo.save(&sub_account).await?;
-
-        let _ = self
-            .event_bus
-            .publish(
-                ctx,
-                &DomainEvent::AccountCreated {
-                    account_id: sub_id,
-                    org_id,
-                    code,
-                    timestamp: now,
-                },
-            )
-            .await;
+        self.account_repo.save(ctx, &sub_account).await?;
 
         Ok(sub_account)
     }
@@ -4047,6 +3890,16 @@ impl FinanceService {
 #[cfg(test)]
 mod treasury_account_tests {
     use super::*;
+
+    #[test]
+    fn fee_frequency_rejects_unknown_values() {
+        assert_eq!(
+            parse_fee_frequency("per_term").unwrap(),
+            FeeFrequency::PerTerm
+        );
+        assert_eq!(parse_fee_frequency("ANNUAL").unwrap(), FeeFrequency::Annual);
+        assert!(parse_fee_frequency("every_week").is_err());
+    }
 
     #[test]
     fn payment_days_follow_the_organization_timezone() {
