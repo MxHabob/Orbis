@@ -2305,8 +2305,26 @@ impl ReportDataProvider for FinanceReportDataProvider {
         use rust_decimal::prelude::ToPrimitive;
         use sea_orm::{ConnectionTrait, Statement};
 
-        let sql = match self.key {
-            "finance.student_ar" => {
+        let is_sqlite = self.db.get_database_backend() == sea_orm::DbBackend::Sqlite;
+        let sql = match (self.key, is_sqlite) {
+            ("finance.student_ar", true) => {
+                r#"SELECT CAST(sf.id AS text) AS record_id,
+                COALESCE(NULLIF(TRIM(COALESCE(p.first_name_ar, '') || ' ' || COALESCE(p.last_name_ar, '')), ''), NULLIF(TRIM(COALESCE(p.first_name, '') || ' ' || COALESCE(p.last_name, '')), ''), s.student_number, '') AS label,
+                CAST(sf.due_date AS text) AS entry_date, COALESCE(ft.name, '') AS category,
+                CAST(NULL AS DECIMAL) AS debit, CAST(NULL AS DECIMAL) AS credit,
+                CASE WHEN sf.net_amount - COALESCE(sf.paid_amount, 0) > 0 THEN sf.net_amount - COALESCE(sf.paid_amount, 0) ELSE 0 END AS balance,
+                COALESCE(NULLIF(ft.currency_code, ''), 'UNKNOWN') AS currency,
+                sf.status AS status, COALESCE(s.student_number, '') AS reference
+                FROM student_fees sf JOIN students s ON s.id = sf.student_id AND s.org_id = sf.org_id
+                LEFT JOIN persons p ON p.id = s.person_id
+                LEFT JOIN fee_templates ft ON ft.id = sf.fee_template_id AND ft.org_id = sf.org_id
+                WHERE sf.org_id = $1 AND sf.status NOT IN ('cancelled', 'refunded')
+                    AND sf.net_amount > COALESCE(sf.paid_amount, 0)
+                    AND sf.due_date < DATE('now')
+                    AND ($2 IS NULL OR sf.due_date >= $2) AND ($3 IS NULL OR sf.due_date <= $3)
+                ORDER BY sf.due_date ASC, s.student_number ASC LIMIT 5000"#
+            }
+            ("finance.student_ar", false) => {
                 r#"SELECT CAST(sf.id AS text) AS record_id,
                 COALESCE(NULLIF(TRIM(COALESCE(p.first_name_ar, '') || ' ' || COALESCE(p.last_name_ar, '')), ''), NULLIF(TRIM(COALESCE(p.first_name, '') || ' ' || COALESCE(p.last_name, '')), ''), s.student_number, '') AS label,
                 CAST(sf.due_date AS text) AS entry_date, COALESCE(ft.name, '') AS category,
@@ -2323,7 +2341,43 @@ impl ReportDataProvider for FinanceReportDataProvider {
                     AND ($2 IS NULL OR sf.due_date >= $2) AND ($3 IS NULL OR sf.due_date <= $3)
                 ORDER BY sf.due_date ASC, s.student_number ASC LIMIT 5000"#
             }
-            "finance.aged_receivables" => {
+            ("finance.aged_receivables", true) => {
+                r#"WITH organization_clock AS (
+                    SELECT DATE('now') AS as_of_date
+                ), open_fees AS (
+                    SELECT sf.student_id, s.student_number,
+                        COALESCE(NULLIF(TRIM(COALESCE(p.first_name_ar, '') || ' ' || COALESCE(p.last_name_ar, '')), ''), NULLIF(TRIM(COALESCE(p.first_name, '') || ' ' || COALESCE(p.last_name, '')), ''), s.student_number, '') AS label,
+                        sf.due_date,
+                        sf.net_amount - COALESCE(sf.paid_amount, 0) AS balance,
+                        COALESCE(NULLIF(ft.currency_code, ''), 'UNKNOWN') AS currency,
+                        CASE
+                            WHEN sf.due_date >= organization_clock.as_of_date THEN 'current'
+                            WHEN sf.due_date >= DATE(organization_clock.as_of_date, '-30 days') THEN '1-30 days'
+                            WHEN sf.due_date >= DATE(organization_clock.as_of_date, '-60 days') THEN '31-60 days'
+                            WHEN sf.due_date >= DATE(organization_clock.as_of_date, '-90 days') THEN '61-90 days'
+                            ELSE '90+ days'
+                        END AS bucket
+                    FROM student_fees sf
+                    CROSS JOIN organization_clock
+                    JOIN students s ON s.id = sf.student_id AND s.org_id = sf.org_id
+                    LEFT JOIN persons p ON p.id = s.person_id
+                    LEFT JOIN fee_templates ft ON ft.id = sf.fee_template_id AND ft.org_id = sf.org_id
+                    WHERE sf.org_id = $1
+                        AND sf.status NOT IN ('cancelled', 'refunded')
+                        AND sf.net_amount > COALESCE(sf.paid_amount, 0)
+                        AND ($2 IS NULL OR sf.due_date >= $2)
+                        AND ($3 IS NULL OR sf.due_date <= $3)
+                )
+                SELECT CAST(student_id AS text) || ':' || currency || ':' || bucket AS record_id,
+                    label, CAST(MIN(due_date) AS text) AS entry_date, bucket AS category,
+                    CAST(NULL AS DECIMAL) AS debit, CAST(NULL AS DECIMAL) AS credit,
+                    SUM(balance) AS balance, currency, 'open' AS status,
+                    student_number AS reference
+                FROM open_fees
+                GROUP BY student_id, student_number, label, currency, bucket
+                ORDER BY student_number, currency, bucket LIMIT 5000"#
+            }
+            ("finance.aged_receivables", false) => {
                 r#"WITH organization_clock AS (
                     SELECT CAST(CURRENT_TIMESTAMP AT TIME ZONE $4 AS DATE) AS as_of_date
                 ), open_fees AS (
@@ -2359,7 +2413,25 @@ impl ReportDataProvider for FinanceReportDataProvider {
                 GROUP BY student_id, student_number, label, currency, bucket
                 ORDER BY student_number, currency, bucket LIMIT 5000"#
             }
-            "finance.installments" => {
+            ("finance.installments", true) => {
+                r#"SELECT CAST(sf.id AS text) AS record_id,
+                COALESCE(NULLIF(TRIM(COALESCE(p.first_name_ar, '') || ' ' || COALESCE(p.last_name_ar, '')), ''), NULLIF(TRIM(COALESCE(p.first_name, '') || ' ' || COALESCE(p.last_name, '')), ''), s.student_number, '') AS label,
+                CAST(sf.due_date AS text) AS entry_date, COALESCE(ft.name, '') AS category,
+                CAST(NULL AS DECIMAL) AS debit, CAST(NULL AS DECIMAL) AS credit,
+                CASE WHEN sf.net_amount - COALESCE(sf.paid_amount, 0) > 0 THEN sf.net_amount - COALESCE(sf.paid_amount, 0) ELSE 0 END AS balance,
+                COALESCE(NULLIF(ft.currency_code, ''), 'UNKNOWN') AS currency,
+                sf.status AS status, COALESCE(s.student_number, '') AS reference
+                FROM student_fees sf JOIN students s ON s.id = sf.student_id AND s.org_id = sf.org_id
+                LEFT JOIN persons p ON p.id = s.person_id
+                LEFT JOIN fee_templates ft ON ft.id = sf.fee_template_id AND ft.org_id = sf.org_id
+                WHERE sf.org_id = $1 AND sf.installment_number IS NOT NULL
+                    AND sf.status NOT IN ('cancelled', 'refunded')
+                    AND sf.net_amount > COALESCE(sf.paid_amount, 0)
+                    AND sf.due_date >= DATE('now')
+                    AND ($2 IS NULL OR sf.due_date >= $2) AND ($3 IS NULL OR sf.due_date <= $3)
+                ORDER BY sf.due_date ASC, s.student_number ASC LIMIT 5000"#
+            }
+            ("finance.installments", false) => {
                 r#"SELECT CAST(sf.id AS text) AS record_id,
                 COALESCE(NULLIF(TRIM(COALESCE(p.first_name_ar, '') || ' ' || COALESCE(p.last_name_ar, '')), ''), NULLIF(TRIM(COALESCE(p.first_name, '') || ' ' || COALESCE(p.last_name, '')), ''), s.student_number, '') AS label,
                 CAST(sf.due_date AS text) AS entry_date, COALESCE(ft.name, '') AS category,
@@ -2377,7 +2449,43 @@ impl ReportDataProvider for FinanceReportDataProvider {
                     AND ($2 IS NULL OR sf.due_date >= $2) AND ($3 IS NULL OR sf.due_date <= $3)
                 ORDER BY sf.due_date ASC, s.student_number ASC LIMIT 5000"#
             }
-            "finance.cash_collection" => {
+            ("finance.cash_collection", true) => {
+                r#"WITH cash_movements AS (
+                    SELECT DATE(p.paid_at) AS movement_date,
+                        p.method AS movement_type,
+                        COALESCE(NULLIF(p.currency_code, ''), 'UNKNOWN') AS currency,
+                        COUNT(*) AS transaction_count,
+                        SUM(p.amount) AS amount
+                    FROM payments p
+                    WHERE p.org_id = $1
+                        AND ($2 IS NULL OR DATE(p.paid_at) >= $2)
+                        AND ($3 IS NULL OR DATE(p.paid_at) <= $3)
+                    GROUP BY DATE(p.paid_at), p.method, COALESCE(NULLIF(p.currency_code, ''), 'UNKNOWN')
+                    UNION ALL
+                    SELECT j.accounting_date AS movement_date,
+                        'refund/' || p.method AS movement_type,
+                        COALESCE(NULLIF(p.currency_code, ''), 'UNKNOWN') AS currency,
+                        COUNT(*) AS transaction_count,
+                        -SUM(j.amount) AS amount
+                    FROM journal_entries j
+                    JOIN payments p ON p.id = j.source_id AND p.org_id = j.org_id
+                    WHERE j.org_id = $1 AND j.source_type = 'student_fee_refund'
+                        AND COALESCE(j.status, 'posted') = 'posted'
+                        AND COALESCE(j.is_reversed, FALSE) = FALSE
+                        AND ($2 IS NULL OR j.accounting_date >= $2)
+                        AND ($3 IS NULL OR j.accounting_date <= $3)
+                    GROUP BY j.accounting_date, p.method, COALESCE(NULLIF(p.currency_code, ''), 'UNKNOWN')
+                )
+                SELECT CAST(movement_date AS text) || ':' || movement_type || ':' || currency AS record_id,
+                    CAST(movement_date AS text) AS label, CAST(movement_date AS text) AS entry_date,
+                    movement_type AS category, SUM(amount) AS debit, CAST(NULL AS DECIMAL) AS credit,
+                    CAST(NULL AS DECIMAL) AS balance, currency, 'received' AS status,
+                    CAST(SUM(transaction_count) AS text) || ' transactions' AS reference
+                FROM cash_movements
+                GROUP BY movement_date, movement_type, currency
+                ORDER BY movement_date DESC, movement_type, currency LIMIT 5000"#
+            }
+            ("finance.cash_collection", false) => {
                 r#"WITH cash_movements AS (
                     SELECT CAST(p.paid_at AT TIME ZONE $4 AS DATE) AS movement_date,
                         p.method AS movement_type,
@@ -2413,7 +2521,7 @@ impl ReportDataProvider for FinanceReportDataProvider {
                 GROUP BY movement_date, movement_type, currency
                 ORDER BY movement_date DESC, movement_type, currency LIMIT 5000"#
             }
-            "finance.trial_balance" => {
+            ("finance.trial_balance", _) => {
                 r#"SELECT CAST(a.id AS text) AS record_id,
                 a.code || ' — ' || COALESCE(a.name_ar, a.name) AS label, '' AS entry_date,
                 a.account_type AS category, COALESCE(SUM(CASE WHEN j.id IS NOT NULL THEN l.debit_amount ELSE 0 END), 0) AS debit,
@@ -2427,7 +2535,7 @@ impl ReportDataProvider for FinanceReportDataProvider {
                 GROUP BY a.id, a.code, a.name, a.name_ar, a.account_type, a.currency_code
                 ORDER BY a.code LIMIT 5000"#
             }
-            "finance.income_statement" | "finance.balance_sheet" | "finance.expenses" => {
+            ("finance.income_statement" | "finance.balance_sheet" | "finance.expenses", _) => {
                 r#"SELECT CAST(a.id AS text) AS record_id,
                 a.code || ' — ' || COALESCE(a.name_ar, a.name) AS label, '' AS entry_date,
                 a.account_type AS category, COALESCE(SUM(l.debit_amount), 0) AS debit,
@@ -2448,7 +2556,7 @@ impl ReportDataProvider for FinanceReportDataProvider {
                 GROUP BY a.id, a.code, a.name, a.name_ar, a.account_type, a.currency_code
                 ORDER BY a.account_type, a.code LIMIT 5000"#
             }
-            "finance.general_ledger" | "finance.journal_entries" => {
+            ("finance.general_ledger" | "finance.journal_entries", _) => {
                 r#"SELECT CAST(j.id AS text) AS record_id,
                 a.code || ' — ' || COALESCE(a.name_ar, a.name) AS label,
                 CAST(j.accounting_date AS text) AS entry_date, j.description AS category,
@@ -2505,13 +2613,15 @@ impl ReportDataProvider for FinanceReportDataProvider {
         };
         values.push(date_from.into());
         values.push(date_to.into());
-        if matches!(
-            self.key,
-            "finance.cash_collection"
-                | "finance.aged_receivables"
-                | "finance.student_ar"
-                | "finance.installments"
-        ) {
+        if !is_sqlite
+            && matches!(
+                self.key,
+                "finance.cash_collection"
+                    | "finance.aged_receivables"
+                    | "finance.student_ar"
+                    | "finance.installments"
+            )
+        {
             values.push(
                 org_context
                     .timezone
@@ -2914,29 +3024,32 @@ impl ReportDataProvider for AdmissionPipelineReportDataProvider {
             .db
             .query_all(Statement::from_sql_and_values(
                 self.db.get_database_backend(),
-                r#"SELECT s.student_number,
+                r#"WITH latest_enrollments AS (
+                       SELECT e.org_id, e.student_id, e.status, e.period_id, e.section_id,
+                              ROW_NUMBER() OVER (
+                                  PARTITION BY e.org_id, e.student_id
+                                  ORDER BY CASE WHEN e.status = 'pending_approval' THEN 0 ELSE 1 END,
+                                           e.enrolled_at DESC, e.id DESC
+                              ) AS rn
+                       FROM enrollments e
+                       WHERE e.org_id = $1
+                         AND e.status = 'pending_approval'
+                         AND ($2 IS NULL OR e.period_id = $2)
+                         AND ($3 IS NULL OR e.section_id = $3)
+                   )
+                   SELECT s.student_number,
                           COALESCE(NULLIF(TRIM(COALESCE(p.first_name_ar, '') || ' ' || COALESCE(p.last_name_ar, '')), ''), NULLIF(TRIM(COALESCE(p.first_name, '') || ' ' || COALESCE(p.last_name, '')), ''), p.display_name, s.student_number, '') AS student_name,
-                          s.created_at::date::text AS submitted_at,
+                          SUBSTR(CAST(s.created_at AS TEXT), 1, 10) AS submitted_at,
                           COALESCE(e.status, 'draft') AS admission_status,
                           COALESCE(ap.name_ar, ap.name, '') AS period_name,
                           COALESCE(sec.name_ar, sec.name, '') AS section_name
                    FROM students s
                    LEFT JOIN persons p ON p.id = s.person_id
-                   LEFT JOIN LATERAL (
-                       SELECT e.status, e.period_id, e.section_id
-                       FROM enrollments e
-                       WHERE e.org_id = s.org_id AND e.student_id = s.id
-                         AND e.status = 'pending_approval'
-                         AND ($2::uuid IS NULL OR e.period_id = $2)
-                         AND ($3::uuid IS NULL OR e.section_id = $3)
-                       ORDER BY CASE WHEN e.status = 'pending_approval' THEN 0 ELSE 1 END,
-                                e.enrolled_at DESC, e.id DESC
-                       LIMIT 1
-                   ) e ON TRUE
+                   LEFT JOIN latest_enrollments e ON e.org_id = s.org_id AND e.student_id = s.id AND e.rn = 1
                    LEFT JOIN academic_periods ap ON ap.id = e.period_id AND ap.org_id = s.org_id
                    LEFT JOIN sections sec ON sec.id = e.section_id AND sec.org_id = s.org_id
                    WHERE s.org_id = $1 AND s.is_deleted = FALSE AND s.status = 'inactive'
-                     AND (($2::uuid IS NULL AND $3::uuid IS NULL) OR e.period_id IS NOT NULL)
+                     AND (($2 IS NULL AND $3 IS NULL) OR e.period_id IS NOT NULL)
                    ORDER BY s.admitted_at DESC, s.student_number
                    LIMIT 5000"#,
                 vec![org_id.into(), period_id.into(), section_id.into()],
@@ -3565,7 +3678,7 @@ impl ReportDataProvider for TermResultDataProvider {
 
         let mut sql = r#"SELECT
             g.id, g.score, COALESCE(g.max_score, 100) as max_score,
-            COALESCE(NULLIF(TRIM(COALESCE(p.first_name_ar, '') || ' ' || COALESCE(p.last_name_ar, '')), ''), NULLIF(TRIM(COALESCE(p.first_name, '') || ' ' || COALESCE(p.last_name, '')), ''), p.display_name, st.student_number, '') as student_name
+            COALESCE(NULLIF(TRIM(COALESCE(p.first_name_ar, '') || ' ' || COALESCE(p.last_name_ar, '')), ''), NULLIF(TRIM(COALESCE(p.first_name, '') || ' ' || COALESCE(p.last_name, '')), ''), p.display_name, st.student_number, '') as student_name,
             COALESCE(s.name, '') as subject_name,
             COALESCE(s.code, '') as subject_code,
             COALESCE(c.name, '') as class_name,
@@ -3778,8 +3891,8 @@ impl ReportDataProvider for ExamEnvelopeFormDataProvider {
             .db
             .query_one(Statement::from_sql_and_values(
                 self.db.get_database_backend(),
-                r#"SELECT xs.name AS session_name, sch.exam_date::text AS exam_date,
-                          sch.start_time::text AS start_time, sch.end_time::text AS end_time,
+                r#"SELECT xs.name AS session_name, CAST(sch.exam_date AS TEXT) AS exam_date,
+                          CAST(sch.start_time AS TEXT) AS start_time, CAST(sch.end_time AS TEXT) AS end_time,
                           COALESCE(sec.name_ar, sec.name, '') AS section_name,
                           COALESCE(sub.name_ar, sub.name, '') AS subject_name
                    FROM exam_schedules sch
@@ -3946,9 +4059,9 @@ impl ReportDataProvider for ExamOperationsReportDataProvider {
                 "rep.exam.proctor-roster",
                 "Exam Proctors & Invigilators Duty Roster",
                 "جدول توزيع المراقبين والمشرفين",
-                r#"SELECT sch.exam_date::text AS action_date,
-                          sch.start_time::text AS start_time,
-                          sch.end_time::text AS end_time,
+                r#"SELECT CAST(sch.exam_date AS TEXT) AS action_date,
+                          CAST(sch.start_time AS TEXT) AS start_time,
+                          CAST(sch.end_time AS TEXT) AS end_time,
                           COALESCE(r.name_ar, r.name, '') AS room_name,
                           COALESCE(sec.name_ar, sec.name, '') AS section_name,
                           COALESCE(sub.name_ar, sub.name, '') AS subject_name,
@@ -3973,23 +4086,30 @@ impl ReportDataProvider for ExamOperationsReportDataProvider {
                 "rep.exam.unattended-log",
                 "Recorded Exam Absences",
                 "سجل الغياب المسجل للاختبارات",
-                r#"SELECT DISTINCT ON (g.student_id, g.section_subject_id)
-                          sch.exam_date::text AS action_date,
-                          COALESCE(sec.name_ar, sec.name, '') AS section_name,
-                          COALESCE(sub.name_ar, sub.name, '') AS subject_name,
-                          COALESCE(s.student_number, '') AS person_number,
-                          COALESCE(NULLIF(TRIM(COALESCE(p.first_name_ar, '') || ' ' || COALESCE(p.last_name_ar, '')), ''), NULLIF(TRIM(COALESCE(p.first_name, '') || ' ' || COALESCE(p.last_name, '')), ''), p.display_name, s.student_number, '') AS person_name,
-                          COALESCE(g.notes, '') AS notes
-                   FROM grades g
-                   INNER JOIN students s ON s.id = g.student_id AND s.org_id = g.org_id
-                   INNER JOIN exam_schedules sch ON sch.section_subject_id = g.section_subject_id
-                   INNER JOIN exam_sessions xs ON xs.id = sch.exam_session_id
-                   LEFT JOIN persons p ON p.id = s.person_id
-                   LEFT JOIN section_subjects ss ON ss.id = sch.section_subject_id
-                   LEFT JOIN sections sec ON sec.id = ss.section_id
-                   LEFT JOIN subjects sub ON sub.id = ss.subject_id
-                   WHERE g.org_id = $1 AND xs.org_id = $1 AND xs.id = $2 AND g.is_absent = TRUE
-                   ORDER BY g.student_id, g.section_subject_id, sch.exam_date, g.updated_at DESC
+                r#"WITH ranked_absences AS (
+                       SELECT CAST(sch.exam_date AS TEXT) AS action_date,
+                              COALESCE(sec.name_ar, sec.name, '') AS section_name,
+                              COALESCE(sub.name_ar, sub.name, '') AS subject_name,
+                              COALESCE(s.student_number, '') AS person_number,
+                              COALESCE(NULLIF(TRIM(COALESCE(p.first_name_ar, '') || ' ' || COALESCE(p.last_name_ar, '')), ''), NULLIF(TRIM(COALESCE(p.first_name, '') || ' ' || COALESCE(p.last_name, '')), ''), p.display_name, s.student_number, '') AS person_name,
+                              COALESCE(g.notes, '') AS notes,
+                              ROW_NUMBER() OVER (
+                                  PARTITION BY g.student_id, g.section_subject_id
+                                  ORDER BY sch.exam_date, g.updated_at DESC
+                              ) AS rn
+                       FROM grades g
+                       INNER JOIN students s ON s.id = g.student_id AND s.org_id = g.org_id
+                       INNER JOIN exam_schedules sch ON sch.section_subject_id = g.section_subject_id
+                       INNER JOIN exam_sessions xs ON xs.id = sch.exam_session_id
+                       LEFT JOIN persons p ON p.id = s.person_id
+                       LEFT JOIN section_subjects ss ON ss.id = sch.section_subject_id
+                       LEFT JOIN sections sec ON sec.id = ss.section_id
+                       LEFT JOIN subjects sub ON sub.id = ss.subject_id
+                       WHERE g.org_id = $1 AND xs.org_id = $1 AND xs.id = $2 AND g.is_absent = TRUE
+                   )
+                   SELECT action_date, section_name, subject_name, person_number, person_name, notes
+                   FROM ranked_absences
+                   WHERE rn = 1
                    LIMIT 5000"#,
             )
         };
@@ -4315,7 +4435,7 @@ impl ReportDataProvider for PaymentReceiptDataProvider {
 
         let mut sql = r#"SELECT
             py.id, py.receipt_number, py.amount, py.currency_code, py.payment_method, py.payment_date, COALESCE(py.notes, '') as notes,
-            COALESCE(NULLIF(TRIM(COALESCE(p.first_name_ar, '') || ' ' || COALESCE(p.last_name_ar, '')), ''), NULLIF(TRIM(COALESCE(p.first_name, '') || ' ' || COALESCE(p.last_name, '')), ''), p.display_name, st.student_number, '') as student_name
+            COALESCE(NULLIF(TRIM(COALESCE(p.first_name_ar, '') || ' ' || COALESCE(p.last_name_ar, '')), ''), NULLIF(TRIM(COALESCE(p.first_name, '') || ' ' || COALESCE(p.last_name, '')), ''), p.display_name, st.student_number, '') as student_name,
             COALESCE(ft.name, '') as fee_name
         FROM payments py
         LEFT JOIN student_fees sf ON py.fee_id = sf.id

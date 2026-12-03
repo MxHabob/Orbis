@@ -716,6 +716,42 @@ export interface StudentFeeSummaryDto {
   balance: number;
 }
 
+export interface FinanceCurrencyOverviewDto {
+  currency: string;
+  due: string | number;
+  paid: string | number;
+  balance: string | number;
+  receipts_total: string | number;
+  collection_rate: number;
+}
+
+export interface BranchReceivableOverviewDto {
+  id: string;
+  name: string;
+  name_ar?: string | null;
+  balance: string | number;
+  currency: string;
+}
+
+export interface OverdueDebtorOverviewDto {
+  student_id: string;
+  student_number?: string | null;
+  student_name: string;
+  student_name_ar?: string | null;
+  class_name?: string | null;
+  class_name_ar?: string | null;
+  remaining: string | number;
+  days_late: number;
+  due_date: string;
+  currency: string;
+}
+
+export interface FinanceOverviewDto {
+  summaries_by_currency: FinanceCurrencyOverviewDto[];
+  branch_receivables: BranchReceivableOverviewDto[];
+  overdue_debtors: OverdueDebtorOverviewDto[];
+}
+
 export interface PaymentFilterParams {
   fee_id?: string;
   student_id?: string;
@@ -2455,6 +2491,12 @@ export interface OrbisApiClient {
       "org_unit_id" | "from_date" | "to_date" | "currency_code"
     >,
   ): Promise<StudentFeeSummaryDto[]>;
+  getFinanceOverview(
+    filter?: Pick<
+      StudentFeeFilterParams,
+      "org_unit_id" | "from_date" | "to_date" | "currency_code"
+    >,
+  ): Promise<FinanceOverviewDto>;
   listStudentFees(filter?: StudentFeeFilterParams): Promise<StudentFeeDto[]>;
   listStudentFeesPaginated(
     filter?: StudentFeeFilterParams,

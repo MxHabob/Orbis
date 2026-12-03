@@ -244,6 +244,46 @@ pub struct StudentFeeSummaryDto {
     pub balance: Decimal,
 }
 
+#[derive(Serialize, ToSchema, Clone)]
+pub struct FinanceCurrencyOverviewDto {
+    pub currency: String,
+    pub due: Decimal,
+    pub paid: Decimal,
+    pub balance: Decimal,
+    pub receipts_total: Decimal,
+    pub collection_rate: u32,
+}
+
+#[derive(Serialize, ToSchema, Clone)]
+pub struct BranchReceivableOverviewDto {
+    pub id: Uuid,
+    pub name: String,
+    pub name_ar: Option<String>,
+    pub balance: Decimal,
+    pub currency: String,
+}
+
+#[derive(Serialize, ToSchema, Clone)]
+pub struct OverdueDebtorOverviewDto {
+    pub student_id: Uuid,
+    pub student_number: Option<String>,
+    pub student_name: String,
+    pub student_name_ar: Option<String>,
+    pub class_name: Option<String>,
+    pub class_name_ar: Option<String>,
+    pub remaining: Decimal,
+    pub days_late: i64,
+    pub due_date: String,
+    pub currency: String,
+}
+
+#[derive(Serialize, ToSchema, Clone)]
+pub struct FinanceOverviewDto {
+    pub summaries_by_currency: Vec<FinanceCurrencyOverviewDto>,
+    pub branch_receivables: Vec<BranchReceivableOverviewDto>,
+    pub overdue_debtors: Vec<OverdueDebtorOverviewDto>,
+}
+
 #[derive(Deserialize, ToSchema)]
 pub struct GenerateFeeRequest {
     pub period_id: Uuid,
@@ -1056,6 +1096,73 @@ pub async fn summarize_student_fees(
             })
             .collect(),
     ))
+}
+
+#[utoipa::path(get, path = "/api/v1/finance/overview", params(FeeQuery),
+    responses((status = 200, body = FinanceOverviewDto)), security(("bearer" = [])), tag = "Finance")]
+pub async fn get_finance_overview(
+    ctx: AuthContext,
+    State(state): State<AppState>,
+    Query(q): Query<FeeQuery>,
+) -> Result<Json<ApiResponse<FinanceOverviewDto>>, ApiError> {
+    state
+        .permission_checker
+        .check(&ctx, orbis_domain::iam::permission::Permission::FinanceRead)
+        .await?;
+    let overview = state
+        .finance_service
+        .get_finance_overview(
+            ctx.tenant_id,
+            orbis_domain::queries::filters::StudentFeeFilter {
+                org_unit_id: q.org_unit_id,
+                currency_code: q.currency_code,
+                from_date: q.from_date,
+                to_date: q.to_date,
+                ..Default::default()
+            },
+        )
+        .await?;
+    Ok(ApiResponse::ok(FinanceOverviewDto {
+        summaries_by_currency: overview
+            .summaries_by_currency
+            .into_iter()
+            .map(|s| FinanceCurrencyOverviewDto {
+                currency: s.currency,
+                due: s.due,
+                paid: s.paid,
+                balance: s.balance,
+                receipts_total: s.receipts_total,
+                collection_rate: s.collection_rate,
+            })
+            .collect(),
+        branch_receivables: overview
+            .branch_receivables
+            .into_iter()
+            .map(|b| BranchReceivableOverviewDto {
+                id: b.id,
+                name: b.name,
+                name_ar: b.name_ar,
+                balance: b.balance,
+                currency: b.currency,
+            })
+            .collect(),
+        overdue_debtors: overview
+            .overdue_debtors
+            .into_iter()
+            .map(|d| OverdueDebtorOverviewDto {
+                student_id: d.student_id,
+                student_number: d.student_number,
+                student_name: d.student_name,
+                student_name_ar: d.student_name_ar,
+                class_name: d.class_name,
+                class_name_ar: d.class_name_ar,
+                remaining: d.remaining,
+                days_late: d.days_late,
+                due_date: d.due_date,
+                currency: d.currency,
+            })
+            .collect(),
+    }))
 }
 
 #[utoipa::path(post, path = "/api/v1/payments", request_body = ProcessPaymentRequest,
@@ -2192,6 +2299,7 @@ pub fn routes() -> Router<AppState> {
             post(reverse_journal_entry),
         )
         .route("/api/v1/finance/statement", get(get_account_statement))
+        .route("/api/v1/finance/overview", get(get_finance_overview))
         .route("/api/v1/finance/disbursements", post(process_disbursement))
         .route("/api/v1/finance/sub-accounts", post(create_sub_account))
         .route(

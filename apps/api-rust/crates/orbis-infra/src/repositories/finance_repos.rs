@@ -17,7 +17,8 @@ use orbis_domain::entities::journal_entry::{
 use orbis_domain::entities::payment::{Payment as DomainPayment, PaymentMethod};
 use orbis_domain::entities::settings::OrganizationSettings;
 use orbis_domain::entities::student_fee::{
-    FeeStatus, StudentFee as DomainStudentFee, StudentFeeCurrencySummary,
+    BranchReceivableOverview, FeeStatus, FinanceCurrencyOverview, FinanceOverviewSummary,
+    OverdueDebtorOverview, StudentFee as DomainStudentFee, StudentFeeCurrencySummary,
 };
 use orbis_domain::errors::DomainError;
 use orbis_domain::events::DomainEvent;
@@ -1213,7 +1214,7 @@ fn build_payment_list_query(
     if let Some(org_unit_id) = filter.org_unit_id {
         query = query.filter(Expr::cust_with_values(
             format!(
-                "COALESCE(payments.org_unit_id, (SELECT s.org_unit_id FROM students s +                 WHERE s.id = payments.student_id AND s.org_id = payments.org_id)) = {}",
+                "COALESCE(payments.org_unit_id, (SELECT s.org_unit_id FROM students s WHERE s.id = payments.student_id AND s.org_id = payments.org_id)) = {}",
                 placeholder(1),
             ),
             [org_unit_id],
@@ -1574,6 +1575,289 @@ impl StudentFeeRepository for FinanceRepoImpl {
                 })
             })
             .collect()
+    }
+
+    async fn finance_overview(
+        &self,
+        org_id: Uuid,
+        filter: orbis_domain::queries::filters::StudentFeeFilter,
+    ) -> Result<FinanceOverviewSummary, DomainError> {
+        use rust_decimal::prelude::ToPrimitive;
+
+        let backend = self.db.get_database_backend();
+        let fee_summaries = self.summarize_by_currency(org_id, filter.clone()).await?;
+
+        let placeholder = |index: usize| match backend {
+            sea_orm::DatabaseBackend::Postgres => format!("${index}"),
+            _ => "?".to_string(),
+        };
+
+        // 1. Receipts grouped by currency from payments table
+        let mut pay_values: Vec<sea_orm::Value> = vec![org_id.into()];
+        let mut pay_conditions = vec![format!("p.org_id = {}", placeholder(1))];
+        if let Some(from_date) = filter.from_date {
+            let from_dt = from_date.and_hms_opt(0, 0, 0).map(|dt| {
+                chrono::DateTime::<chrono::Utc>::from_naive_utc_and_offset(dt, chrono::Utc)
+            });
+            if let Some(dt) = from_dt {
+                pay_values.push(dt.into());
+                pay_conditions.push(format!("p.paid_at >= {}", placeholder(pay_values.len())));
+            }
+        }
+        if let Some(to_date) = filter.to_date {
+            let next_day = to_date.succ_opt().unwrap_or(to_date);
+            if let Some(dt) = next_day.and_hms_opt(0, 0, 0).map(|ndt| {
+                chrono::DateTime::<chrono::Utc>::from_naive_utc_and_offset(ndt, chrono::Utc)
+            }) {
+                pay_values.push(dt.into());
+                pay_conditions.push(format!("p.paid_at < {}", placeholder(pay_values.len())));
+            }
+        }
+        if let Some(org_unit_id) = filter.org_unit_id {
+            pay_values.push(org_unit_id.into());
+            let ph = placeholder(pay_values.len());
+            pay_conditions.push(format!(
+                "COALESCE(p.org_unit_id, (SELECT s.org_unit_id FROM students s WHERE s.id = p.student_id AND s.org_id = p.org_id)) = {ph}"
+            ));
+        }
+        if let Some(currency_code) = filter
+            .currency_code
+            .as_deref()
+            .map(str::trim)
+            .filter(|c| !c.is_empty())
+        {
+            pay_values.push(currency_code.to_string().into());
+            pay_conditions.push(format!(
+                "p.currency_code = {}",
+                placeholder(pay_values.len())
+            ));
+        }
+
+        let pay_sql = format!(
+            "SELECT p.currency_code AS currency, CAST(COALESCE(SUM(p.amount), 0) AS TEXT) AS total \
+             FROM payments p \
+             WHERE {} \
+             GROUP BY p.currency_code",
+            pay_conditions.join(" AND ")
+        );
+        let pay_rows = self
+            .db
+            .query_all(Statement::from_sql_and_values(backend, pay_sql, pay_values))
+            .await
+            .map_err(|error| {
+                DomainError::Internal(format!("Finance overview payments query failed: {error}"))
+            })?;
+
+        let mut receipts_map = std::collections::HashMap::<String, Decimal>::new();
+        for row in pay_rows {
+            let currency: String = row.try_get("", "currency").unwrap_or_default();
+            let total_str: String = row.try_get("", "total").unwrap_or_else(|_| "0".to_string());
+            let total: Decimal = total_str.parse().unwrap_or(Decimal::ZERO);
+            if !currency.is_empty() {
+                receipts_map.insert(currency, total);
+            }
+        }
+
+        let mut summaries_by_currency: Vec<FinanceCurrencyOverview> = fee_summaries
+            .into_iter()
+            .map(|summary| {
+                let receipts_total = receipts_map
+                    .remove(&summary.currency)
+                    .unwrap_or(Decimal::ZERO);
+                let collection_rate = if summary.due > Decimal::ZERO {
+                    ((summary.paid / summary.due) * Decimal::from(100))
+                        .round()
+                        .to_u32()
+                        .unwrap_or(0)
+                } else {
+                    0
+                };
+                FinanceCurrencyOverview {
+                    currency: summary.currency,
+                    due: summary.due,
+                    paid: summary.paid,
+                    balance: summary.balance,
+                    receipts_total,
+                    collection_rate,
+                }
+            })
+            .collect();
+
+        for (currency, receipts_total) in receipts_map {
+            summaries_by_currency.push(FinanceCurrencyOverview {
+                currency,
+                due: Decimal::ZERO,
+                paid: Decimal::ZERO,
+                balance: Decimal::ZERO,
+                receipts_total,
+                collection_rate: 0,
+            });
+        }
+        summaries_by_currency.sort_by(|a, b| a.currency.cmp(&b.currency));
+
+        // 2. Branch receivables grouped in SQL
+        let mut sf_values: Vec<sea_orm::Value> = vec![org_id.into()];
+        let mut sf_conditions = vec![format!("sf.org_id = {}", placeholder(1))];
+        if let Some(from_date) = filter.from_date {
+            sf_values.push(from_date.into());
+            sf_conditions.push(format!("sf.due_date >= {}", placeholder(sf_values.len())));
+        }
+        if let Some(to_date) = filter.to_date {
+            sf_values.push(to_date.into());
+            sf_conditions.push(format!("sf.due_date <= {}", placeholder(sf_values.len())));
+        }
+        if let Some(org_unit_id) = filter.org_unit_id {
+            sf_values.push(org_unit_id.into());
+            let ph = placeholder(sf_values.len());
+            sf_conditions.push(format!("COALESCE(s.org_unit_id, sec.org_unit_id) = {ph}"));
+        }
+        if let Some(currency_code) = filter
+            .currency_code
+            .as_deref()
+            .map(str::trim)
+            .filter(|c| !c.is_empty())
+        {
+            sf_values.push(currency_code.to_string().into());
+            sf_conditions.push(format!(
+                "COALESCE(ft.currency_code, '') = {}",
+                placeholder(sf_values.len())
+            ));
+        }
+        let sf_where = sf_conditions.join(" AND ");
+
+        let branch_sql = format!(
+            "SELECT ou.id AS branch_id, ou.name AS branch_name, ou.name_ar AS branch_name_ar, \
+                    COALESCE(ft.currency_code, '') AS currency, \
+                    CAST(COALESCE(SUM(COALESCE(sf.balance_due, sf.net_amount - COALESCE(sf.paid_amount, 0))), 0) AS TEXT) AS balance \
+             FROM student_fees sf \
+             LEFT JOIN fee_templates ft ON ft.id = sf.fee_template_id AND ft.org_id = sf.org_id \
+             LEFT JOIN students s ON s.id = sf.student_id AND s.org_id = sf.org_id \
+             LEFT JOIN enrollments enr ON enr.id = sf.enrollment_id AND enr.org_id = sf.org_id \
+             LEFT JOIN sections sec ON sec.id = enr.section_id AND sec.org_id = sf.org_id \
+             INNER JOIN org_units ou ON ou.id = COALESCE(sec.org_unit_id, s.org_unit_id) AND ou.org_id = sf.org_id \
+             WHERE {sf_where} \
+               AND sf.status != 'paid' \
+               AND COALESCE(sf.balance_due, sf.net_amount - COALESCE(sf.paid_amount, 0)) > 0 \
+             GROUP BY ou.id, ou.name, ou.name_ar, ft.currency_code \
+             ORDER BY SUM(COALESCE(sf.balance_due, sf.net_amount - COALESCE(sf.paid_amount, 0))) DESC"
+        );
+        let branch_rows = self
+            .db
+            .query_all(Statement::from_sql_and_values(
+                backend,
+                branch_sql,
+                sf_values.clone(),
+            ))
+            .await
+            .map_err(|error| {
+                DomainError::Internal(format!("Finance overview branch query failed: {error}"))
+            })?;
+
+        let mut branch_receivables = Vec::with_capacity(branch_rows.len());
+        for row in branch_rows {
+            let id: Uuid = row
+                .try_get("", "branch_id")
+                .map_err(|error| DomainError::Internal(error.to_string()))?;
+            let name: String = row.try_get("", "branch_name").unwrap_or_default();
+            let name_ar: Option<String> = row.try_get("", "branch_name_ar").ok().flatten();
+            let currency: String = row.try_get("", "currency").unwrap_or_default();
+            let bal_str: String = row
+                .try_get("", "balance")
+                .unwrap_or_else(|_| "0".to_string());
+            let balance: Decimal = bal_str.parse().unwrap_or(Decimal::ZERO);
+            if balance > Decimal::ZERO {
+                branch_receivables.push(BranchReceivableOverview {
+                    id,
+                    name,
+                    name_ar,
+                    balance,
+                    currency,
+                });
+            }
+        }
+
+        // 3. Top overdue debtors grouped in SQL
+        let today = chrono::Utc::now().date_naive();
+        sf_values.push(today.into());
+        let today_ph = placeholder(sf_values.len());
+        let overdue_sql = format!(
+            "SELECT sf.student_id AS student_id, s.student_number AS student_number, \
+                    COALESCE(NULLIF(TRIM(COALESCE(per.first_name, '') || ' ' || COALESCE(per.last_name, '')), ''), per.display_name, s.student_number, '') AS student_name, \
+                    NULLIF(TRIM(COALESCE(per.first_name_ar, '') || ' ' || COALESCE(per.last_name_ar, '')), '') AS student_name_ar, \
+                    sec.name AS class_name, sec.name_ar AS class_name_ar, \
+                    COALESCE(ft.currency_code, '') AS currency, \
+                    MIN(sf.due_date) AS earliest_due_date, \
+                    CAST(COALESCE(SUM(COALESCE(sf.balance_due, sf.net_amount - COALESCE(sf.paid_amount, 0))), 0) AS TEXT) AS remaining \
+             FROM student_fees sf \
+             LEFT JOIN fee_templates ft ON ft.id = sf.fee_template_id AND ft.org_id = sf.org_id \
+             INNER JOIN students s ON s.id = sf.student_id AND s.org_id = sf.org_id \
+             LEFT JOIN persons per ON per.id = s.person_id \
+             LEFT JOIN enrollments enr ON enr.id = sf.enrollment_id AND enr.org_id = sf.org_id \
+             LEFT JOIN sections sec ON sec.id = enr.section_id AND sec.org_id = sf.org_id \
+             WHERE {sf_where} \
+               AND sf.status != 'paid' \
+               AND sf.due_date < {today_ph} \
+               AND COALESCE(sf.balance_due, sf.net_amount - COALESCE(sf.paid_amount, 0)) > 0 \
+             GROUP BY sf.student_id, s.student_number, per.first_name, per.last_name, per.display_name, per.first_name_ar, per.last_name_ar, sec.name, sec.name_ar, ft.currency_code \
+             ORDER BY SUM(COALESCE(sf.balance_due, sf.net_amount - COALESCE(sf.paid_amount, 0))) DESC \
+             LIMIT 10"
+        );
+        let overdue_rows = self
+            .db
+            .query_all(Statement::from_sql_and_values(
+                backend,
+                overdue_sql,
+                sf_values,
+            ))
+            .await
+            .map_err(|error| {
+                DomainError::Internal(format!("Finance overview overdue query failed: {error}"))
+            })?;
+
+        let mut overdue_debtors = Vec::with_capacity(overdue_rows.len());
+        for row in overdue_rows {
+            let student_id: Uuid = row
+                .try_get("", "student_id")
+                .map_err(|error| DomainError::Internal(error.to_string()))?;
+            let student_number: Option<String> = row.try_get("", "student_number").ok().flatten();
+            let student_name: String = row.try_get("", "student_name").unwrap_or_default();
+            let student_name_ar: Option<String> = row.try_get("", "student_name_ar").ok().flatten();
+            let class_name: Option<String> = row.try_get("", "class_name").ok().flatten();
+            let class_name_ar: Option<String> = row.try_get("", "class_name_ar").ok().flatten();
+            let currency: String = row.try_get("", "currency").unwrap_or_default();
+            let earliest_due: Option<chrono::NaiveDate> =
+                row.try_get("", "earliest_due_date").ok().flatten();
+            let due_date_str = earliest_due
+                .map(|d| d.format("%Y-%m-%d").to_string())
+                .unwrap_or_default();
+            let days_late = earliest_due
+                .map(|d| (today - d).num_days().max(0))
+                .unwrap_or(0);
+            let rem_str: String = row
+                .try_get("", "remaining")
+                .unwrap_or_else(|_| "0".to_string());
+            let remaining: Decimal = rem_str.parse().unwrap_or(Decimal::ZERO);
+            if remaining > Decimal::ZERO && days_late > 0 {
+                overdue_debtors.push(OverdueDebtorOverview {
+                    student_id,
+                    student_number,
+                    student_name,
+                    student_name_ar,
+                    class_name,
+                    class_name_ar,
+                    remaining,
+                    days_late,
+                    due_date: due_date_str,
+                    currency,
+                });
+            }
+        }
+
+        Ok(FinanceOverviewSummary {
+            summaries_by_currency,
+            branch_receivables,
+            overdue_debtors,
+        })
     }
 
     async fn delete_fee_posting(

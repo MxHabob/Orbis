@@ -2142,6 +2142,14 @@ impl FinanceService {
             })
     }
 
+    pub async fn get_finance_overview(
+        &self,
+        org_id: Uuid,
+        filter: StudentFeeFilter,
+    ) -> Result<orbis_domain::entities::student_fee::FinanceOverviewSummary, DomainError> {
+        self.student_fee_repo.finance_overview(org_id, filter).await
+    }
+
     /// List payments
     pub async fn list_payments(
         &self,

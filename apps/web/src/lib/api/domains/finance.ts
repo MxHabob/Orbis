@@ -161,6 +161,22 @@ export function createFinanceApi(transport: ApiTransport) {
       );
     },
 
+    async getFinanceOverview(
+      filter?: Pick<
+        StudentFeeFilterParams,
+        "org_unit_id" | "from_date" | "to_date" | "currency_code"
+      >,
+    ): Promise<import("../types").FinanceOverviewDto> {
+      const query = new URLSearchParams();
+      for (const [key, value] of Object.entries(filter ?? {})) {
+        if (value) query.set(key, value);
+      }
+      const queryString = query.toString();
+      return transport.fetchApi(
+        `/api/v1/finance/overview${queryString ? `?${queryString}` : ""}`,
+      );
+    },
+
     async listStudentFees(
       filter?: StudentFeeFilterParams,
     ): Promise<StudentFeeDto[]> {

@@ -232,7 +232,7 @@ async fn latest_grade_audit_state<C: ConnectionTrait>(
     let row = connection
         .query_one(Statement::from_sql_and_values(
             connection.get_database_backend(),
-            "SELECT NULLIF(changes #>> '{score,new}', '')::numeric AS new_score, changes->'flags'->'new' AS new_flags_json \
+            "SELECT changes \
              FROM audit_events WHERE org_id = $1 AND entity_type = 'grade' AND entity_id = $2 AND source = 'assessment' \
              ORDER BY created_at DESC, id DESC LIMIT 1",
             vec![org_id.into(), grade_id.into()],
@@ -240,13 +240,26 @@ async fn latest_grade_audit_state<C: ConnectionTrait>(
         .await
         .map_err(|error| DomainError::Internal(error.to_string()))?;
     row.map(|row| {
-        let score = row
-            .try_get::<Option<rust_decimal::Decimal>>("", "new_score")
+        let changes = row
+            .try_get::<Option<serde_json::Value>>("", "changes")
             .map_err(|error| DomainError::Internal(error.to_string()))?;
-        let flags = row
-            .try_get::<Option<serde_json::Value>>("", "new_flags_json")
-            .map_err(|error| DomainError::Internal(error.to_string()))?
-            .filter(|value| !value.is_null());
+        let score = changes
+            .as_ref()
+            .and_then(|value| value.get("score"))
+            .and_then(|value| value.get("new"))
+            .and_then(|value| match value {
+                serde_json::Value::Number(num) => num.to_string().parse().ok(),
+                serde_json::Value::String(text) if !text.trim().is_empty() => {
+                    text.trim().parse().ok()
+                }
+                _ => None,
+            });
+        let flags = changes
+            .as_ref()
+            .and_then(|value| value.get("flags"))
+            .and_then(|value| value.get("new"))
+            .filter(|value| !value.is_null())
+            .cloned();
         Ok((score, flags))
     })
     .transpose()

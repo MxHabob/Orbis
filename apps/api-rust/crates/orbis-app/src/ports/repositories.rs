@@ -54,7 +54,7 @@ use orbis_domain::{
         settings::OrganizationSettings,
         student::{Student, StudentDetail},
         student_fee::StudentFee,
-        student_fee::StudentFeeCurrencySummary,
+        student_fee::{FinanceOverviewSummary, StudentFeeCurrencySummary},
         student_guardian::StudentGuardian,
         subject::Subject,
         time_slot::TimeSlot,
@@ -1167,6 +1167,11 @@ pub trait StudentFeeRepository: Send + Sync {
         org_id: Uuid,
         filter: orbis_domain::queries::filters::StudentFeeFilter,
     ) -> Result<Vec<StudentFeeCurrencySummary>, DomainError>;
+    async fn finance_overview(
+        &self,
+        org_id: Uuid,
+        filter: orbis_domain::queries::filters::StudentFeeFilter,
+    ) -> Result<FinanceOverviewSummary, DomainError>;
     async fn delete_fee_posting(
         &self,
         ctx: &RequestContext,

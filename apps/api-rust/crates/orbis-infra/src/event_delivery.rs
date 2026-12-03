@@ -52,14 +52,17 @@ pub fn spawn(
 }
 
 async fn cleanup_completed(db: &DatabaseConnection) -> Result<(), DbErr> {
+    let backend = db.get_database_backend();
+    let cutoff = chrono::Utc::now() - chrono::Duration::days(30);
     for _ in 0..20 {
         let deleted = db
-            .execute(Statement::from_string(
-                DbBackend::Postgres,
+            .execute(Statement::from_sql_and_values(
+                backend,
                 "DELETE FROM jobs WHERE id IN ( \
                  SELECT id FROM jobs WHERE job_type IN ('event.dispatch', 'storage.delete') AND status = 'completed' \
-                 AND completed_at < NOW() - INTERVAL '30 days' \
+                 AND completed_at < $1 \
                  ORDER BY completed_at LIMIT 500)",
+                [cutoff.into()],
             ))
             .await?
             .rows_affected();
@@ -70,38 +73,101 @@ async fn cleanup_completed(db: &DatabaseConnection) -> Result<(), DbErr> {
     Ok(())
 }
 
-async fn dispatch_pending(
+async fn claim_next_job(
     db: &DatabaseConnection,
-    notifications: &NotificationService,
-    storage: &dyn StorageAdapterResolver,
-) -> Result<(), DbErr> {
-    db.execute(Statement::from_string(
-        DbBackend::Postgres,
-        "UPDATE jobs SET status = 'pending', scheduled_at = NOW(), updated_at = NOW() \
-         WHERE job_type IN ('event.dispatch', 'storage.delete') AND status = 'processing' \
-         AND started_at < NOW() - INTERVAL '5 minutes'",
-    ))
-    .await?;
-
-    for _ in 0..32 {
+) -> Result<Option<(Uuid, Uuid, String, serde_json::Value, i32, i32)>, DbErr> {
+    let backend = db.get_database_backend();
+    let now = chrono::Utc::now();
+    if backend == DbBackend::Sqlite {
         let row = db
-            .query_one(Statement::from_string(
-                DbBackend::Postgres,
-                "WITH next AS (SELECT id FROM jobs WHERE job_type IN ('event.dispatch', 'storage.delete') \
-             AND status = 'pending' AND (scheduled_at IS NULL OR scheduled_at <= NOW()) \
-             ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT 1) \
-             UPDATE jobs AS j SET status = 'processing', attempts = j.attempts + 1, \
-             started_at = NOW(), updated_at = NOW() FROM next WHERE j.id = next.id \
-             RETURNING j.id, j.org_id, j.job_type, j.payload, j.attempts, j.max_attempts",
+            .query_one(Statement::from_sql_and_values(
+                backend,
+                "SELECT id, org_id, job_type, payload, attempts, max_attempts FROM jobs \
+                 WHERE job_type IN ('event.dispatch', 'storage.delete') \
+                 AND status = 'pending' AND (scheduled_at IS NULL OR scheduled_at <= $1) \
+                 ORDER BY created_at LIMIT 1",
+                [now.into()],
             ))
             .await?;
-        let Some(row) = row else { break };
+        let Some(row) = row else {
+            return Ok(None);
+        };
         let id: Uuid = row.try_get("", "id")?;
         let org_id: Uuid = row.try_get("", "org_id")?;
         let job_type: String = row.try_get("", "job_type")?;
         let payload: serde_json::Value = row.try_get("", "payload")?;
         let attempts: i32 = row.try_get("", "attempts")?;
         let max_attempts: i32 = row.try_get("", "max_attempts")?;
+        let updated = db
+            .execute(Statement::from_sql_and_values(
+                backend,
+                "UPDATE jobs SET status = 'processing', attempts = attempts + 1, \
+                 started_at = $1, updated_at = $1 WHERE id = $2 AND status = 'pending'",
+                [now.into(), id.into()],
+            ))
+            .await?
+            .rows_affected();
+        if updated == 0 {
+            return Ok(None);
+        }
+        return Ok(Some((
+            id,
+            org_id,
+            job_type,
+            payload,
+            attempts + 1,
+            max_attempts,
+        )));
+    }
+
+    let row = db
+        .query_one(Statement::from_sql_and_values(
+            backend,
+            "WITH next AS (SELECT id FROM jobs WHERE job_type IN ('event.dispatch', 'storage.delete') \
+             AND status = 'pending' AND (scheduled_at IS NULL OR scheduled_at <= $1) \
+             ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT 1) \
+             UPDATE jobs AS j SET status = 'processing', attempts = j.attempts + 1, \
+             started_at = $1, updated_at = $1 FROM next WHERE j.id = next.id \
+             RETURNING j.id, j.org_id, j.job_type, j.payload, j.attempts, j.max_attempts",
+            [now.into()],
+        ))
+        .await?;
+    let Some(row) = row else {
+        return Ok(None);
+    };
+    Ok(Some((
+        row.try_get("", "id")?,
+        row.try_get("", "org_id")?,
+        row.try_get("", "job_type")?,
+        row.try_get("", "payload")?,
+        row.try_get("", "attempts")?,
+        row.try_get("", "max_attempts")?,
+    )))
+}
+
+async fn dispatch_pending(
+    db: &DatabaseConnection,
+    notifications: &NotificationService,
+    storage: &dyn StorageAdapterResolver,
+) -> Result<(), DbErr> {
+    let backend = db.get_database_backend();
+    let now = chrono::Utc::now();
+    let stale_cutoff = now - chrono::Duration::minutes(5);
+    db.execute(Statement::from_sql_and_values(
+        backend,
+        "UPDATE jobs SET status = 'pending', scheduled_at = $1, updated_at = $1 \
+         WHERE job_type IN ('event.dispatch', 'storage.delete') AND status = 'processing' \
+         AND started_at < $2",
+        [now.into(), stale_cutoff.into()],
+    ))
+    .await?;
+
+    for _ in 0..32 {
+        let Some((id, org_id, job_type, payload, attempts, max_attempts)) =
+            claim_next_job(db).await?
+        else {
+            break;
+        };
         let delivery = match job_type.as_str() {
             jobs::EVENT_DISPATCH_JOB_TYPE => deliver_events(notifications, org_id, &payload).await,
             jobs::STORAGE_DELETE_JOB_TYPE => {
@@ -109,13 +175,14 @@ async fn dispatch_pending(
             }
             _ => Err(DbErr::Custom("Unsupported background job type".into())),
         };
+        let finished_at = chrono::Utc::now();
         match delivery {
             Ok(()) => {
                 db.execute(Statement::from_sql_and_values(
-                    DbBackend::Postgres,
-                    "UPDATE jobs SET status = 'completed', progress = 100, completed_at = NOW(), \
-                     error_message = NULL, updated_at = NOW() WHERE id = $1 AND status = 'processing'",
-                    [id.into()],
+                    backend,
+                    "UPDATE jobs SET status = 'completed', progress = 100, completed_at = $2, \
+                     error_message = NULL, updated_at = $2 WHERE id = $1 AND status = 'processing'",
+                    [id.into(), finished_at.into()],
                 ))
                 .await?;
             }
@@ -125,16 +192,23 @@ async fn dispatch_pending(
                 } else {
                     "pending"
                 };
+                let retry_at = (status == "pending")
+                    .then(|| finished_at + chrono::Duration::seconds(10 * i64::from(attempts)));
                 db.execute(Statement::from_sql_and_values(
-                    DbBackend::Postgres,
+                    backend,
                     "UPDATE jobs SET status = $2, error_message = $3, \
-                     scheduled_at = CASE WHEN $2 = 'pending' THEN NOW() + ($4 * INTERVAL '10 seconds') \
-                     ELSE NULL END, updated_at = NOW() WHERE id = $1 AND status = 'processing'",
+                     scheduled_at = $4, updated_at = $5 WHERE id = $1 AND status = 'processing'",
                     [
                         id.into(),
                         status.into(),
-                        error.to_string().chars().take(1000).collect::<String>().into(),
-                        attempts.into(),
+                        error
+                            .to_string()
+                            .chars()
+                            .take(1000)
+                            .collect::<String>()
+                            .into(),
+                        retry_at.into(),
+                        finished_at.into(),
                     ],
                 ))
                 .await?;

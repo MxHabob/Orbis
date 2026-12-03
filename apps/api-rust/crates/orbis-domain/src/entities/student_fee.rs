@@ -60,6 +60,46 @@ pub struct StudentFeeCurrencySummary {
     pub balance: Decimal,
 }
 
+#[derive(Debug, Clone)]
+pub struct FinanceCurrencyOverview {
+    pub currency: String,
+    pub due: Decimal,
+    pub paid: Decimal,
+    pub balance: Decimal,
+    pub receipts_total: Decimal,
+    pub collection_rate: u32,
+}
+
+#[derive(Debug, Clone)]
+pub struct BranchReceivableOverview {
+    pub id: Uuid,
+    pub name: String,
+    pub name_ar: Option<String>,
+    pub balance: Decimal,
+    pub currency: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct OverdueDebtorOverview {
+    pub student_id: Uuid,
+    pub student_number: Option<String>,
+    pub student_name: String,
+    pub student_name_ar: Option<String>,
+    pub class_name: Option<String>,
+    pub class_name_ar: Option<String>,
+    pub remaining: Decimal,
+    pub days_late: i64,
+    pub due_date: String,
+    pub currency: String,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct FinanceOverviewSummary {
+    pub summaries_by_currency: Vec<FinanceCurrencyOverview>,
+    pub branch_receivables: Vec<BranchReceivableOverview>,
+    pub overdue_debtors: Vec<OverdueDebtorOverview>,
+}
+
 impl StudentFee {
     pub fn apply_payment(&mut self, payment_amount: Decimal) {
         self.paid_amount += payment_amount;
