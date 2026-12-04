@@ -1424,4 +1424,18 @@ pub fn routes() -> Router<AppState> {
                 .patch(update_org_unit)
                 .delete(delete_org_unit),
         )
+        .route("/api/v1/jobs/active", get(list_active_jobs))
+}
+
+pub async fn list_active_jobs(
+    ctx: AuthContext,
+    State(state): State<AppState>,
+) -> Result<Json<ApiResponse<Vec<orbis_infra::repositories::job_persistence::ActiveJobRecord>>>, ApiError> {
+    let items = orbis_infra::repositories::job_persistence::list_active_jobs(
+        &state.db,
+        ctx.tenant_id,
+    )
+    .await
+    .map_err(|err| ApiError::internal(format!("Failed to list active jobs: {err}")))?;
+    Ok(ApiResponse::ok(items))
 }

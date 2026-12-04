@@ -107,9 +107,7 @@ const selectedAccount = $derived(
   ),
 );
 const selectedAccountLabel = $derived(
-  selectedAccount
-    ? `${selectedAccount.code ? `${selectedAccount.code} - ` : ""}${getAccountName(selectedAccount)}`
-    : "",
+  selectedAccount ? getAccountName(selectedAccount) : "",
 );
 const searchableAccounts = $derived(
   selectableAccounts.map((account) => ({
@@ -331,12 +329,9 @@ function handleFocusOut(event: FocusEvent) {
             <span class="min-w-0 flex-1 truncate font-medium">
               {getAccountName(account)}
             </span>
-            <span class="flex shrink-0 items-center gap-2">
-              <span class="font-mono text-xs text-muted-foreground">{account.code || "—"}</span>
-              {#if selected}
-                <Check size={14} class="text-primary" />
-              {/if}
-            </span>
+            {#if selected}
+              <Check size={14} class="shrink-0 text-primary" />
+            {/if}
           </button>
         {/each}
       {/if}

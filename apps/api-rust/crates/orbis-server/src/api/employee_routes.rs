@@ -674,19 +674,11 @@ pub async fn assign_groups(
     Ok(ApiResponse::ok(true))
 }
 
-#[utoipa::path(post, path = "/api/v1/employees/bulk-register",
-    request_body = BulkRegisterEmployeesRequest,
-    responses((status = 200, body = BulkRegisterEmployeesResponseDto)),
-    security(("bearer" = [])), tag = "Employee")]
-pub async fn bulk_register_employees(
-    ctx: AuthContext,
-    State(state): State<AppState>,
-    Json(p): Json<BulkRegisterEmployeesRequest>,
-) -> Result<Json<ApiResponse<BulkRegisterEmployeesResponseDto>>, ApiError> {
-    let org_id = ctx.tenant_id;
-    let mut domain_items = Vec::with_capacity(p.items.len());
-
-    for item in p.items {
+fn map_bulk_register_employee_items(
+    items: Vec<BulkRegisterEmployeeItemRequest>,
+) -> Vec<orbis_app::services::employee_service::BulkRegisterEmployeeItemInput> {
+    let mut domain_items = Vec::with_capacity(items.len());
+    for item in items {
         let reg = item.registration;
         let account_cfg = reg.account.map(|acc| AccountProvisioningConfig {
             enabled: acc.enabled,
@@ -759,6 +751,46 @@ pub async fn bulk_register_employees(
             },
         );
     }
+    domain_items
+}
+
+fn to_bulk_register_employees_response(
+    res: orbis_app::services::employee_service::BulkRegisterEmployeeResult,
+) -> BulkRegisterEmployeesResponseDto {
+    let items_dto = res
+        .items
+        .into_iter()
+        .map(|it| BulkRegisterEmployeeItemResultDto {
+            row_index: it.row_index,
+            success: it.success,
+            employee_id: it.employee_id,
+            employee_number: it.employee_number,
+            user_id: it.user_id,
+            error: it.error,
+        })
+        .collect();
+
+    BulkRegisterEmployeesResponseDto {
+        total: res.total,
+        succeeded: res.succeeded,
+        failed: res.failed,
+        is_atomic: res.is_atomic,
+        is_dry_run: res.is_dry_run,
+        items: items_dto,
+    }
+}
+
+#[utoipa::path(post, path = "/api/v1/employees/bulk-register",
+    request_body = BulkRegisterEmployeesRequest,
+    responses((status = 200, body = BulkRegisterEmployeesResponseDto)),
+    security(("bearer" = [])), tag = "Employee")]
+pub async fn bulk_register_employees(
+    ctx: AuthContext,
+    State(state): State<AppState>,
+    Json(p): Json<BulkRegisterEmployeesRequest>,
+) -> Result<Json<ApiResponse<BulkRegisterEmployeesResponseDto>>, ApiError> {
+    let org_id = ctx.tenant_id;
+    let domain_items = map_bulk_register_employee_items(p.items);
 
     let res = state
         .employee_service
@@ -773,27 +805,100 @@ pub async fn bulk_register_employees(
         )
         .await?;
 
-    let items_dto = res
-        .items
-        .into_iter()
-        .map(|it| BulkRegisterEmployeeItemResultDto {
-            row_index: it.row_index,
-            success: it.success,
-            employee_id: it.employee_id,
-            employee_number: it.employee_number,
-            user_id: it.user_id,
-            error: it.error,
-        })
-        .collect();
+    Ok(ApiResponse::ok(to_bulk_register_employees_response(res)))
+}
 
-    Ok(ApiResponse::ok(BulkRegisterEmployeesResponseDto {
-        total: res.total,
-        succeeded: res.succeeded,
-        failed: res.failed,
-        is_atomic: res.is_atomic,
-        is_dry_run: res.is_dry_run,
-        items: items_dto,
-    }))
+pub async fn start_bulk_register_employees_job(
+    ctx: AuthContext,
+    State(state): State<AppState>,
+    Json(p): Json<BulkRegisterEmployeesRequest>,
+) -> Result<
+    Json<ApiResponse<orbis_infra::repositories::job_persistence::BulkJobStatusRecord>>,
+    ApiError,
+> {
+    let org_id = ctx.tenant_id;
+    let domain_items = map_bulk_register_employee_items(p.items);
+    let total = domain_items.len();
+    let job = orbis_infra::repositories::job_persistence::create_running_job(
+        &state.db,
+        org_id,
+        ctx.user_id(),
+        "bulk_register_employees",
+        total,
+    )
+    .await
+    .map_err(|err| ApiError::internal(format!("Failed to persist bulk job: {err}")))?;
+
+    let job_id = job.id;
+    let atomic = p.atomic;
+    let dry_run = p.dry_run;
+
+    tokio::spawn(async move {
+        let res = state
+            .employee_service
+            .bulk_register_employees(
+                &ctx,
+                org_id,
+                orbis_app::services::employee_service::BulkRegisterEmployeesInput {
+                    items: domain_items,
+                    atomic,
+                    dry_run,
+                },
+            )
+            .await;
+
+        match res {
+            Ok(result) => {
+                let dto = to_bulk_register_employees_response(result);
+                let total = dto.total;
+                let succeeded = dto.succeeded;
+                let failed = dto.failed;
+                let result_json = serde_json::to_value(&dto).unwrap_or_default();
+                orbis_infra::repositories::job_persistence::complete_job(
+                    &state.db,
+                    job_id,
+                    total,
+                    succeeded,
+                    failed,
+                    result_json,
+                    None,
+                )
+                .await;
+            }
+            Err(err) => {
+                orbis_infra::repositories::job_persistence::fail_job(
+                    &state.db,
+                    job_id,
+                    total,
+                    err.to_string(),
+                    None,
+                )
+                .await;
+            }
+        }
+    });
+
+    Ok(ApiResponse::ok(job))
+}
+
+pub async fn get_bulk_register_employees_job(
+    ctx: AuthContext,
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+) -> Result<
+    Json<ApiResponse<orbis_infra::repositories::job_persistence::BulkJobStatusRecord>>,
+    ApiError,
+> {
+    let job = orbis_infra::repositories::job_persistence::get_job_status(
+        &state.db,
+        ctx.tenant_id,
+        id,
+        "bulk_register_employees",
+    )
+    .await
+    .map_err(|err| ApiError::internal(format!("Failed to load bulk job: {err}")))?
+    .ok_or_else(|| ApiError::not_found("Bulk import job not found"))?;
+    Ok(ApiResponse::ok(job))
 }
 
 #[utoipa::path(delete, path = "/api/v1/employees/{id}",
@@ -832,6 +937,14 @@ pub fn routes() -> Router<AppState> {
         .route(
             "/api/v1/employees/bulk-register",
             post(bulk_register_employees),
+        )
+        .route(
+            "/api/v1/employees/bulk-register/jobs",
+            post(start_bulk_register_employees_job),
+        )
+        .route(
+            "/api/v1/employees/bulk-register/jobs/:id",
+            get(get_bulk_register_employees_job),
         )
         .route(
             "/api/v1/employees/:id",

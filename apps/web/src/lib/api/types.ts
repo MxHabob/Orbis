@@ -574,6 +574,19 @@ export interface BulkRegisterStudentCommandResultDto {
   items: BulkRegisterItemCommandResultDto[];
 }
 
+export interface ActiveJobDto {
+  id: string;
+  job_type: string;
+  status: "running" | "completed" | "failed";
+  progress: number;
+  total: number;
+  processed: number;
+  succeeded: number;
+  failed: number;
+  error?: string | null;
+  updated_at: number;
+}
+
 export interface BulkRegisterJobDto {
   id: string;
   status: "running" | "completed" | "failed";
@@ -2309,6 +2322,7 @@ export interface OrbisApiClient {
     options?: { atomic?: boolean; dryRun?: boolean },
   ): Promise<BulkRegisterJobDto>;
   getBulkRegisterJob(jobId: string): Promise<BulkRegisterJobDto | null>;
+  listActiveJobs(): Promise<ActiveJobDto[]>;
   bulkTransferStudents(
     items: BulkTransferStudentCommandItem[],
     options?: { atomic?: boolean },

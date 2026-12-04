@@ -335,12 +335,43 @@ async function dismissChangelogBadge() {
   }
 }
 
+function resolveJobTitle(jobType: string): string {
+  switch (jobType) {
+    case "bulk_register_students":
+      return m.bulk_entry_profile_students();
+    case "bulk_register_employees":
+      return m.employees_nav_title();
+    case "report.generate":
+      return m.common_nav_reports();
+    case "grades.import":
+    case "grades.secret_import":
+      return m.academics_nav_grade_entry();
+    case "student.progression":
+      return m.common_promo_title();
+    default:
+      return jobType;
+  }
+}
+
 onMount(() => {
   void updateManager.initialize();
   void checkChangelogNotification();
   let disposed = false;
-  const jobPoll = window.setInterval(() => {
+
+  const pollBackgroundJobs = () => {
     if (disposed) return;
+    if (authStore.isAuthenticated) {
+      void api
+        .listActiveJobs()
+        .then((jobs) => {
+          if (disposed) return;
+          operationStore.syncActiveJobs(jobs, resolveJobTitle);
+        })
+        .catch(() => {
+          // Non-fatal background sync error
+        });
+    }
+
     for (const operation of operationStore.operations) {
       if (
         operation.kind !== "bulk-import" ||
@@ -356,7 +387,7 @@ onMount(() => {
           : api.getBulkRegisterJob(operation.jobId);
       void jobRequest
         .then((job) => {
-          if (!job) return;
+          if (!job || disposed) return;
           if (operation.jobProfile === "employees") {
             operationStore.syncEmployeeJob(
               operation.id,
@@ -370,7 +401,10 @@ onMount(() => {
           console.error("Failed to sync bulk import job", error);
         });
     }
-  }, 750);
+  };
+
+  pollBackgroundJobs();
+  const jobPoll = window.setInterval(pollBackgroundJobs, 1000);
   if (!isDesktopApp) {
     return () => {
       disposed = true;
@@ -693,18 +727,20 @@ async function retrySolverSetup() {
                     </span>
                   </div>
                   {#if operation.status === "running"}
-                    {#if operation.processed > 0}
+                    {@const hasItemProgress = operation.total > 0 && operation.processed > 0}
+                    {@const hasPercentProgress = operation.total === 0 && (operation.progressPercent ?? 0) > 0}
+                    {#if hasItemProgress || hasPercentProgress}
                       <div class="mt-1.5 flex items-center gap-2">
                         <Progress
-                          value={operation.processed}
-                          max={Math.max(operation.total, 1)}
+                          value={hasItemProgress ? operation.processed : (operation.progressPercent ?? 0)}
+                          max={hasItemProgress ? Math.max(operation.total, 1) : 100}
                           class="h-1 flex-1"
                           aria-label={m.ui_shell_status_progress()}
                         />
                         <span class="shrink-0 tabular-nums text-[10px] text-muted-foreground">
-                          {operation.total > 0
+                          {hasItemProgress
                             ? Math.round((operation.processed / operation.total) * 100)
-                            : 0}%
+                            : Math.round(operation.progressPercent ?? 0)}%
                         </span>
                       </div>
                     {:else}
@@ -713,17 +749,23 @@ async function retrySolverSetup() {
                       </div>
                     {/if}
                     <p class="mt-1 text-[10px] text-muted-foreground">
-                      {operation.processed > 0
-                        ? `${operation.processed} / ${operation.total}`
-                        : m.ui_shell_status_running()}
+                      {#if hasItemProgress}
+                        {`${operation.processed} / ${operation.total}`}
+                      {:else if hasPercentProgress}
+                        {`${Math.round(operation.progressPercent ?? 0)}%`}
+                      {:else}
+                        {m.ui_shell_status_running()}
+                      {/if}
                     </p>
                   {:else}
                     <div
                       class="mt-1 flex items-center justify-between gap-2 text-[10px] text-muted-foreground"
                     >
-                      <span class="tabular-nums">
-                        {operation.committed} / {operation.total}
-                      </span>
+                      {#if operation.total > 0}
+                        <span class="tabular-nums">
+                          {operation.committed} / {operation.total}
+                        </span>
+                      {/if}
                       {#if operation.failed > 0}
                         <span class="text-destructive">
                           {operation.failed}
