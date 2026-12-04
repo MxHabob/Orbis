@@ -3,7 +3,7 @@ use std::{sync::Arc, time::Duration};
 use orbis_app::{
     context::{ActionSource, RequestContext},
     ports::storage::StorageAdapterResolver,
-    services::NotificationService,
+    services::{FinanceService, NotificationService, StudentService},
 };
 use orbis_domain::{
     entities::storage::is_tenant_storage_key, events::DomainEvent, iam::actor::Actor,
@@ -30,6 +30,8 @@ pub fn spawn(
     db: DatabaseConnection,
     notifications: Arc<NotificationService>,
     storage: Arc<dyn StorageAdapterResolver>,
+    students: Arc<StudentService>,
+    finance: Arc<FinanceService>,
 ) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         let mut interval = tokio::time::interval(Duration::from_secs(5));
@@ -37,7 +39,7 @@ pub fn spawn(
         loop {
             tokio::select! {
                 _ = interval.tick() => {
-                    if let Err(error) = dispatch_pending(&db, &notifications, storage.as_ref()).await {
+                    if let Err(error) = dispatch_pending(&db, &notifications, storage.as_ref(), &students, &finance).await {
                         tracing::error!(%error, "Background job delivery failed");
                     }
                 }
@@ -83,7 +85,7 @@ async fn claim_next_job(
             .query_one(Statement::from_sql_and_values(
                 backend,
                 "SELECT id, org_id, job_type, payload, attempts, max_attempts FROM jobs \
-                 WHERE job_type IN ('event.dispatch', 'storage.delete') \
+                 WHERE job_type IN ('event.dispatch', 'storage.delete', 'finance.enrollment_billing', 'finance.gateway_payment') \
                  AND status = 'pending' AND (scheduled_at IS NULL OR scheduled_at <= $1) \
                  ORDER BY created_at LIMIT 1",
                 [now.into()],
@@ -102,8 +104,9 @@ async fn claim_next_job(
             .execute(Statement::from_sql_and_values(
                 backend,
                 "UPDATE jobs SET status = 'processing', attempts = attempts + 1, \
-                 started_at = $1, updated_at = $1 WHERE id = $2 AND status = 'pending'",
-                [now.into(), id.into()],
+                 started_at = $1, updated_at = $1 WHERE id = $2 AND status = 'pending' \
+                 AND attempts = $3 AND (scheduled_at IS NULL OR scheduled_at <= $1)",
+                [now.into(), id.into(), attempts.into()],
             ))
             .await?
             .rows_affected();
@@ -123,7 +126,7 @@ async fn claim_next_job(
     let row = db
         .query_one(Statement::from_sql_and_values(
             backend,
-            "WITH next AS (SELECT id FROM jobs WHERE job_type IN ('event.dispatch', 'storage.delete') \
+            "WITH next AS (SELECT id FROM jobs WHERE job_type IN ('event.dispatch', 'storage.delete', 'finance.enrollment_billing', 'finance.gateway_payment') \
              AND status = 'pending' AND (scheduled_at IS NULL OR scheduled_at <= $1) \
              ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT 1) \
              UPDATE jobs AS j SET status = 'processing', attempts = j.attempts + 1, \
@@ -149,14 +152,16 @@ async fn dispatch_pending(
     db: &DatabaseConnection,
     notifications: &NotificationService,
     storage: &dyn StorageAdapterResolver,
+    students: &StudentService,
+    finance: &FinanceService,
 ) -> Result<(), DbErr> {
     let backend = db.get_database_backend();
     let now = chrono::Utc::now();
     let stale_cutoff = now - chrono::Duration::minutes(5);
     db.execute(Statement::from_sql_and_values(
         backend,
-        "UPDATE jobs SET status = 'pending', scheduled_at = $1, updated_at = $1 \
-         WHERE job_type IN ('event.dispatch', 'storage.delete') AND status = 'processing' \
+        "UPDATE jobs SET status = CASE WHEN attempts >= max_attempts THEN 'failed' ELSE 'pending' END, scheduled_at = $1, updated_at = $1 \
+         WHERE job_type IN ('event.dispatch', 'storage.delete', 'finance.enrollment_billing', 'finance.gateway_payment') AND status = 'processing' \
          AND started_at < $2",
         [now.into(), stale_cutoff.into()],
     ))
@@ -169,6 +174,30 @@ async fn dispatch_pending(
             break;
         };
         let delivery = match job_type.as_str() {
+            jobs::GATEWAY_PAYMENT_JOB_TYPE => match serde_json::from_value(payload.clone()) {
+                Ok(plan) => tokio::time::timeout(
+                    Duration::from_secs(60), finance.recover_gateway_payment(org_id, id, plan),
+                ).await
+                    .map_err(|_| DbErr::Custom("Gateway confirmation timed out".into()))
+                    .and_then(|result| result.map_err(|error| DbErr::Custom(error.to_string()))),
+                Err(error) => Err(DbErr::Custom(error.to_string())),
+            },
+            jobs::ENROLLMENT_BILLING_JOB_TYPE => {
+                tokio::time::timeout(Duration::from_secs(120), students.run_enrollment_billing(org_id, id, id.to_string()))
+                    .await
+                    .map_err(|_| DbErr::Custom("Enrollment billing timed out".into()))
+                    .and_then(|result| result.map_err(|error| {
+                        use orbis_domain::errors::DomainError;
+                        match error {
+                            DomainError::NotFound(message) | DomainError::Validation(message)
+                            | DomainError::BusinessRule(message) | DomainError::Conflict(message) => DbErr::Custom(message),
+                            _ => {
+                                tracing::warn!(job_id = %id, %error, "Enrollment billing failed");
+                                DbErr::Custom("Enrollment billing could not be completed".into())
+                            }
+                        }
+                    }))
+            }
             jobs::EVENT_DISPATCH_JOB_TYPE => deliver_events(notifications, org_id, &payload).await,
             jobs::STORAGE_DELETE_JOB_TYPE => {
                 deliver_storage_delete(storage, org_id, &payload).await
@@ -181,8 +210,8 @@ async fn dispatch_pending(
                 db.execute(Statement::from_sql_and_values(
                     backend,
                     "UPDATE jobs SET status = 'completed', progress = 100, completed_at = $2, \
-                     error_message = NULL, updated_at = $2 WHERE id = $1 AND status = 'processing'",
-                    [id.into(), finished_at.into()],
+                     error_message = NULL, updated_at = $2 WHERE id = $1 AND status = 'processing' AND attempts = $3",
+                    [id.into(), finished_at.into(), attempts.into()],
                 ))
                 .await?;
             }
@@ -197,7 +226,7 @@ async fn dispatch_pending(
                 db.execute(Statement::from_sql_and_values(
                     backend,
                     "UPDATE jobs SET status = $2, error_message = $3, \
-                     scheduled_at = $4, updated_at = $5 WHERE id = $1 AND status = 'processing'",
+                     scheduled_at = $4, updated_at = $5 WHERE id = $1 AND status = 'processing' AND attempts = $6",
                     [
                         id.into(),
                         status.into(),
@@ -209,6 +238,7 @@ async fn dispatch_pending(
                             .into(),
                         retry_at.into(),
                         finished_at.into(),
+                        attempts.into(),
                     ],
                 ))
                 .await?;
@@ -352,6 +382,40 @@ mod tests {
         assert_eq!(claimed.1, org_id);
         assert_eq!(claimed.4, 1);
         assert!(claim_next_job(&db).await.unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn enrollment_billing_is_transactional_and_claimed_once() {
+        use crate::repositories::job_persistence::enqueue_enrollment_billing;
+        use sea_orm::TransactionTrait;
+        let db = Database::connect("sqlite::memory:").await.unwrap();
+        db.execute_unprepared("CREATE TABLE organizations (id BLOB PRIMARY KEY)")
+            .await.unwrap();
+        SchemaManager::new(&db)
+            .create_table(Schema::new(DbBackend::Sqlite).create_table_from_entity(jobs::Entity))
+            .await.unwrap();
+        let org_id = Uuid::new_v4();
+        let enrollment_id = Uuid::new_v4();
+        db.execute(Statement::from_sql_and_values(
+            DbBackend::Sqlite, "INSERT INTO organizations (id) VALUES ($1)", [org_id.into()],
+        )).await.unwrap();
+        let meta = serde_json::json!({"registration_billing": true});
+
+        let transaction = db.begin().await.unwrap();
+        enqueue_enrollment_billing(&transaction, org_id, enrollment_id, Some(&meta)).await.unwrap();
+        transaction.rollback().await.unwrap();
+        assert!(claim_next_job(&db).await.unwrap().is_none());
+
+        let transaction = db.begin().await.unwrap();
+        for _ in 0..2 {
+            enqueue_enrollment_billing(&transaction, org_id, enrollment_id, Some(&meta)).await.unwrap();
+        }
+        transaction.commit().await.unwrap();
+        let (first, second) = tokio::join!(claim_next_job(&db), claim_next_job(&db));
+        let claimed = [first.unwrap(), second.unwrap()].into_iter().flatten().collect::<Vec<_>>();
+        assert_eq!(claimed.len(), 1);
+        assert_eq!(claimed[0].0, enrollment_id);
+        assert_eq!(claimed[0].2, jobs::ENROLLMENT_BILLING_JOB_TYPE);
     }
 
     #[async_trait]

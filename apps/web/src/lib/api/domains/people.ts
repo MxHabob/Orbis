@@ -261,6 +261,12 @@ export function createPeopleApi(transport: ApiTransport) {
       );
     },
 
+    enrollmentBillingStatus(id: string) {
+      return transport.fetchApi<{ status: string; error?: string | null } | null>(
+        `/api/v1/enrollments/${encodeURIComponent(id)}/assess-fees`,
+      );
+    },
+
     async assessEnrollmentFees(
       id: string,
     ): Promise<import("../types").AssessEnrollmentFeesResultDto> {
@@ -335,6 +341,10 @@ export function createPeopleApi(transport: ApiTransport) {
                 student_id: item.student_id ?? undefined,
                 student_number: item.student_number ?? undefined,
                 error: item.error ?? undefined,
+                billing_warning:
+                  "billing_warning" in item && typeof item.billing_warning === "string"
+                    ? item.billing_warning
+                    : undefined,
               })),
             };
             bulkRegisterJobs.set(jobId, {

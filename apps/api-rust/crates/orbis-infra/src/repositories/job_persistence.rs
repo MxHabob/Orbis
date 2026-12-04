@@ -59,3 +59,42 @@ where
         .await?;
     Ok(())
 }
+
+pub async fn enqueue_enrollment_billing(
+    connection: &impl sea_orm::ConnectionTrait,
+    org_id: Uuid,
+    enrollment_id: Uuid,
+    meta: Option<&Value>,
+) -> Result<(), orbis_domain::errors::DomainError> {
+    if !meta.is_some_and(|meta| meta.get("registration_billing").is_some()) {
+        return Ok(());
+    }
+    let now = chrono::Utc::now();
+    let job = NewJob {
+        id: enrollment_id,
+        org_id,
+        job_type: jobs::ENROLLMENT_BILLING_JOB_TYPE.into(),
+        status: "pending".into(),
+        payload: serde_json::json!({"enrollment_id": enrollment_id}),
+        result: serde_json::json!({}),
+        progress: 0,
+        attempts: 0,
+        max_attempts: 5,
+        requested_by: None,
+        idempotency_key: Some(enrollment_id.to_string()),
+        scheduled_at: None,
+        started_at: None,
+        heartbeat_at: None,
+        completed_at: None,
+        error_message: None,
+        created_at: now,
+        updated_at: now,
+    };
+    jobs::Entity::insert(job.into_active_model())
+        .on_conflict(sea_orm::sea_query::OnConflict::column(jobs::Column::Id).do_nothing().to_owned())
+        .do_nothing()
+        .exec(connection)
+        .await
+        .map_err(|error| orbis_domain::errors::DomainError::Internal(error.to_string()))?;
+    Ok(())
+}

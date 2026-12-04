@@ -148,7 +148,7 @@ export function createFinanceApi(transport: ApiTransport) {
     async getStudentFeeSummary(
       filter?: Pick<
         StudentFeeFilterParams,
-        "org_unit_id" | "from_date" | "to_date" | "currency_code"
+        "student_id" | "org_unit_id" | "from_date" | "to_date" | "currency_code"
       >,
     ): Promise<StudentFeeSummaryDto[]> {
       const query = new URLSearchParams();
@@ -219,6 +219,12 @@ export function createFinanceApi(transport: ApiTransport) {
         sdk_deleteStudentFee({ client: transport.client, path: { id } }),
       );
       return true;
+    },
+
+    gatewayPaymentStatus(id: string) {
+      return transport.fetchApi<{ status: string | null }>(
+        `/api/v1/payments/attempts/${encodeURIComponent(id)}`,
+      );
     },
 
     async processPayment(req: ProcessPaymentRequest): Promise<PaymentDto> {
@@ -420,6 +426,12 @@ export function createFinanceApi(transport: ApiTransport) {
           method: "POST",
           body: JSON.stringify(req),
         },
+      );
+    },
+
+    previewPayroll(period: string) {
+      return transport.fetchApi<import("../types").PayrollItemInputDto[]>(
+        `/api/v1/finance/payroll/preview?${new URLSearchParams({ period })}`,
       );
     },
 

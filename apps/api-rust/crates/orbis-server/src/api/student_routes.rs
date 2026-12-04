@@ -108,6 +108,8 @@ pub struct StudentDto {
     pub updated_by: Option<Uuid>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub billing_warning: Option<String>,
 }
 
 impl From<StudentDetail> for StudentDto {
@@ -117,6 +119,7 @@ impl From<StudentDetail> for StudentDto {
         let full_name = p.full_name();
         let full_name_ar = p.full_name_ar();
         Self {
+            billing_warning: None,
             id: s.id,
             org_id: s.org_id,
             person_id: s.person_id,
@@ -264,6 +267,10 @@ pub struct RegisterStudentRequest {
     pub study_mode: Option<String>,
     #[serde(default)]
     pub is_draft: bool,
+    pub discount_template_id: Option<Uuid>,
+    pub discount_amount: Option<rust_decimal::Decimal>,
+    #[serde(default)]
+    pub optional_fees: std::collections::BTreeMap<Uuid, rust_decimal::Decimal>,
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -309,12 +316,19 @@ pub struct EnrollmentDto {
     pub updated_by: Option<Uuid>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub billing_warning: Option<String>,
 }
 
 impl From<Enrollment> for EnrollmentDto {
     fn from(e: Enrollment) -> Self {
         Self {
             id: e.id,
+            billing_warning: e
+                .meta
+                .get("billing_warning")
+                .and_then(serde_json::Value::as_str)
+                .map(str::to_owned),
             org_id: e.org_id,
             period_id: e.period_id,
             student_id: e.student_id,
@@ -342,6 +356,10 @@ pub struct EnrollStudentRequest {
     pub section_id: Option<Uuid>,
     pub student_number: String,
     pub study_mode: Option<String>,
+    pub discount_template_id: Option<Uuid>,
+    pub discount_amount: Option<rust_decimal::Decimal>,
+    #[serde(default)]
+    pub optional_fees: std::collections::BTreeMap<Uuid, rust_decimal::Decimal>,
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -485,6 +503,8 @@ pub struct BulkRegisterItemResultDto {
     pub student_id: Option<Uuid>,
     pub student_number: Option<String>,
     pub error: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub billing_warning: Option<String>,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -614,6 +634,9 @@ pub async fn register_student(
         initial_section_id: p.initial_section_id,
         study_mode,
         is_draft: p.is_draft,
+        discount_template_id: p.discount_template_id,
+        discount_amount: p.discount_amount,
+        optional_fees: p.optional_fees,
     };
 
     let result = state
@@ -630,7 +653,9 @@ pub async fn register_student(
         serde_json::json!({}),
     )
     .await?;
-    Ok(ApiResponse::ok(result.student.into()))
+    let mut student = StudentDto::from(result.student);
+    student.billing_warning = result.billing_warning;
+    Ok(ApiResponse::ok(student))
 }
 
 #[utoipa::path(get, path = "/api/v1/students",
@@ -935,6 +960,9 @@ pub async fn bulk_register_students(
             initial_section_id: item.registration.initial_section_id,
             study_mode,
             is_draft: item.registration.is_draft,
+            discount_template_id: item.registration.discount_template_id,
+            discount_amount: item.registration.discount_amount,
+            optional_fees: item.registration.optional_fees,
         };
 
         domain_items.push(
@@ -970,6 +998,7 @@ pub async fn bulk_register_students(
             student_id: it.student_id,
             student_number: it.student_number,
             error: it.error,
+            billing_warning: it.billing_warning,
         })
         .collect();
 
@@ -1013,6 +1042,9 @@ pub async fn enroll_student(
             p.section_id,
             p.student_number,
             study_mode,
+            p.discount_template_id,
+            p.discount_amount,
+            p.optional_fees,
         )
         .await?;
 
@@ -1067,6 +1099,19 @@ pub async fn get_enrollment(
     Ok(ApiResponse::ok(e.into()))
 }
 
+#[utoipa::path(get, path = "/api/v1/enrollments/{id}/assess-fees",
+    params(("id" = Uuid, Path, description = "Enrollment ID")),
+    responses((status = 200, description = "Durable billing job status")),
+    security(("bearer" = [])), tag = "Finance")]
+pub async fn enrollment_billing_status(
+    ctx: AuthContext,
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+) -> Result<Json<ApiResponse<serde_json::Value>>, ApiError> {
+    let status = state.student_service.enrollment_billing_status(&ctx, id).await?;
+    Ok(ApiResponse::ok(serde_json::to_value(status).map_err(|error| orbis_domain::errors::DomainError::Internal(error.to_string()))?))
+}
+
 #[utoipa::path(post, path = "/api/v1/enrollments/{id}/assess-fees",
     params(("id" = Uuid, Path, description = "Enrollment ID")),
     responses((status = 200, description = "Idempotent mandatory-fee assessment")),
@@ -1076,6 +1121,11 @@ pub async fn assess_enrollment_fees(
     State(state): State<AppState>,
     Path(id): Path<Uuid>,
 ) -> Result<Json<ApiResponse<serde_json::Value>>, ApiError> {
+    if state.student_service.retry_enrollment_billing(&ctx, id).await? {
+        return Ok(ApiResponse::ok(serde_json::json!({
+            "assessed_count": 0, "fees": [], "queued": true,
+        })));
+    }
     let fees = state
         .student_service
         .assess_enrollment_fees(&ctx, id)
@@ -1348,7 +1398,7 @@ pub fn routes() -> Router<AppState> {
         .route("/api/v1/enrollments/:id", get(get_enrollment))
         .route(
             "/api/v1/enrollments/:id/assess-fees",
-            post(assess_enrollment_fees),
+            post(assess_enrollment_fees).get(enrollment_billing_status),
         )
         .route(
             "/api/v1/enrollments/:id/study-mode",

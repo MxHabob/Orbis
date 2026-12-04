@@ -193,6 +193,8 @@ impl AppState {
             db.clone(),
             server_state.notification_service.clone(),
             server_state.storage_resolver.clone(),
+        server_state.student_service.clone(),
+            server_state.finance_service.clone(),
         );
 
         let autopilot_scheduler =

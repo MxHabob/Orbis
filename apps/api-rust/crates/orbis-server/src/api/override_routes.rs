@@ -45,6 +45,8 @@ pub struct OverrideRequestDto {
     pub status: String,
     pub current_approver_role: Option<String>,
     pub approval_chain: Vec<ApprovalStepDto>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub billing_warning: Option<String>,
     pub resolved_by: Option<Uuid>,
     pub resolved_by_name: Option<String>,
     pub resolved_at: Option<DateTime<Utc>>,
@@ -58,6 +60,7 @@ impl From<AcademicOverrideRequest> for OverrideRequestDto {
     fn from(r: AcademicOverrideRequest) -> Self {
         Self {
             id: r.id,
+            billing_warning: None,
             org_id: r.org_id,
             override_type: r.override_type.to_string(),
             risk_level: r.risk_level.to_string(),

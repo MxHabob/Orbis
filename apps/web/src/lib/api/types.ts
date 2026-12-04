@@ -1,3 +1,26 @@
+import type {
+  EmployeeDetailDto as SdkEmployeeDetailDto,
+  RegisterEmployeeRequest as SdkRegisterEmployeeRequest,
+  UpdateEmployeeRequest as SdkUpdateEmployeeRequest,
+} from "@orbis/sdk";
+
+export interface EmployeeCompensation {
+  basic_salary?: number | string;
+  housing_allowance?: number | string;
+  transport_allowance?: number | string;
+  other_allowances?: number | string;
+  gosi_deduction?: number | string;
+  other_deductions?: number | string;
+  bank_name?: string | null;
+  bank_iban?: string | null;
+  payment_method?: string | null;
+}
+
+type WithEmployeeCompensation<T> = Omit<T, "compensation"> & { compensation?: EmployeeCompensation | null };
+export type EmployeeDetailDto = WithEmployeeCompensation<SdkEmployeeDetailDto>;
+export type RegisterEmployeeRequest = WithEmployeeCompensation<SdkRegisterEmployeeRequest>;
+export type UpdateEmployeeRequest = WithEmployeeCompensation<SdkUpdateEmployeeRequest>;
+
 /**
  * @module @orbis/desktop-api
  *
@@ -79,15 +102,12 @@ import type {
   EnrollStudentRequest,
   GuardianDto,
   AssignGuardianRequest,
-  EmployeeDetailDto,
-  RegisterEmployeeRequest,
   RegisterEmployeeResponseDto,
   BulkRegisterEmployeeItemRequest,
   BulkRegisterEmployeesRequest,
   BulkRegisterEmployeeItemResultDto,
   BulkRegisterEmployeesResponseDto,
   PaginatedEmployeesDto,
-  UpdateEmployeeRequest,
   UpdateEmployeeStatusRequest,
   ProvisionEmployeeAccountRequest,
   AssignEmployeeGroupsRequest,
@@ -469,7 +489,13 @@ export interface EnrollmentFilterParams {
   sortDir?: string;
 }
 
-export interface RegisterStudentInput {
+export interface RegistrationFinanceInput {
+  optional_fees?: Record<string, string>;
+  discount_template_id?: string;
+  discount_amount?: string;
+}
+
+export interface RegisterStudentInput extends RegistrationFinanceInput {
   person_id?: string;
   user_id?: string;
   student_number?: string;
@@ -534,6 +560,7 @@ export interface BulkRegisterItemCommandResultDto {
   student_id?: string;
   student_number?: string;
   error?: string;
+  billing_warning?: string;
 }
 
 export interface BulkRegisterStudentCommandResultDto {
@@ -859,6 +886,7 @@ export interface PayrollItemInputDto {
   base_salary: number | string;
   allowances: number | string;
   deductions: number | string;
+  other_withholdings?: number | string;
   gosi_deduction: number | string;
   net_salary: number | string;
 }
@@ -872,7 +900,7 @@ export interface PostPayrollRequest {
 export interface DisbursePayrollRequest {
   bank_account_id: string;
   payroll_period: string;
-  amount: number | string;
+  amount?: number | string;
   notes?: string;
 }
 
@@ -958,6 +986,7 @@ export interface ProgressionFeeAssessmentSummaryDto {
 }
 
 export interface AssessEnrollmentFeesResultDto {
+  queued?: boolean;
   assessed_count: number;
   fees: unknown[];
 }
@@ -2258,6 +2287,7 @@ export interface OrbisApiClient {
   enrollStudent(req: EnrollStudentRequest): Promise<EnrollmentDto>;
   listEnrollments(filter?: EnrollmentFilterParams): Promise<EnrollmentDto[]>;
   getEnrollment(id: string): Promise<EnrollmentDto>;
+  enrollmentBillingStatus(id: string): Promise<{ status: string; error?: string | null } | null>;
   assessEnrollmentFees(id: string): Promise<AssessEnrollmentFeesResultDto>;
   assignGuardian(req: AssignGuardianRequest): Promise<GuardianDto>;
   listGuardians(studentId: string): Promise<GuardianDto[]>;
@@ -2502,7 +2532,7 @@ export interface OrbisApiClient {
   getStudentFeeSummary(
     filter?: Pick<
       StudentFeeFilterParams,
-      "org_unit_id" | "from_date" | "to_date" | "currency_code"
+      "student_id" | "org_unit_id" | "from_date" | "to_date" | "currency_code"
     >,
   ): Promise<StudentFeeSummaryDto[]>;
   getFinanceOverview(
@@ -2517,6 +2547,7 @@ export interface OrbisApiClient {
   ): Promise<PaginatedList<StudentFeeDto>>;
   deleteStudentFee(id: string): Promise<boolean>;
   processPayment(req: ProcessPaymentRequest): Promise<PaymentDto>;
+  gatewayPaymentStatus(id: string): Promise<{ status: string | null }>;
   listPayments(filter?: PaymentFilterParams): Promise<PaymentDto[]>;
   listPaymentsPaginated(
     filter?: PaymentFilterParams,
@@ -2553,6 +2584,7 @@ export interface OrbisApiClient {
   settleGatewayPayout(
     req: SettleGatewayPayoutRequest,
   ): Promise<JournalEntryDto>;
+  previewPayroll(period: string): Promise<PayrollItemInputDto[]>;
   postPayrollAccrual(req: PostPayrollRequest): Promise<JournalEntryDto>;
   disbursePayroll(req: DisbursePayrollRequest): Promise<JournalEntryDto>;
 

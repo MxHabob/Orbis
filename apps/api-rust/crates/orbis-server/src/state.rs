@@ -305,7 +305,10 @@ impl AppState {
                 notification_adapter.clone(),
                 permission_checker.clone(),
             )
-            .with_student_repo(student_repo.clone()),
+            .with_student_repo(student_repo.clone())
+            .with_enrollment_repo(student_repo.clone())
+            .with_employee_repo(employee_repo.clone())
+            .with_period_repo(calendar_repo.clone()),
         );
 
         let student_service = Arc::new(
@@ -590,7 +593,8 @@ impl AppState {
                 event_bus.clone(),
                 permission_checker.clone(),
             )
-            .with_license_runtime(license_runtime.clone()),
+            .with_license_runtime(license_runtime.clone())
+            .with_finance_service(finance_service.clone()),
         );
 
         let group_service = Arc::new(orbis_app::services::GroupService::new(

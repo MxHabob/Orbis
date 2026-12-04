@@ -5,6 +5,7 @@
 -->
 <script lang="ts">
 import * as m from "$lib/paraglide/messages";
+import { effectiveContext } from "$lib/stores/effective-context.svelte";
 import { Label } from "@orbis/ui/label";
 import { Input } from "@orbis/ui/input";
 import { Button } from "@orbis/ui/button";
@@ -28,6 +29,7 @@ import { formatCurrency } from "$lib/core/i18n";
 import type { StudentFormState } from "../form-state.svelte";
 
 let { state }: { state: StudentFormState } = $props();
+const canEditFees = $derived(effectiveContext.hasPermission("finance:write"));
 </script>
 
 <div class="flex flex-col gap-6">
@@ -66,7 +68,7 @@ let { state }: { state: StudentFormState } = $props();
                   <span class="text-[10px] text-muted-foreground capitalize">{feeTpl.category || m.common_ft_category_tuition()}</span>
                 </div>
                 <span class="font-mono font-bold text-foreground">
-                  {formatCurrency(Number(feeTpl.default_amount) || 0, state.currency)}
+                  {formatCurrency(Number(feeTpl.default_amount) || 0, feeTpl.currency)}
                 </span>
               </div>
             {/each}
@@ -94,7 +96,7 @@ let { state }: { state: StudentFormState } = $props();
           <Label class="text-[11px] font-semibold text-muted-foreground cursor-pointer" for="applyDiscountSwitch">
             {m.common_form_apply_discount()}
           </Label>
-          <Switch id="applyDiscountSwitch" bind:checked={state.financial.applyDiscount} />
+          <Switch id="applyDiscountSwitch" bind:checked={state.financial.applyDiscount} disabled={!canEditFees || !state.mandatoryFeesList.length} />
         </div>
       </CardAction>
     </CardHeader>
@@ -155,7 +157,7 @@ let { state }: { state: StudentFormState } = $props();
                     </span>
                   </SelectTrigger>
                   <SelectContent class="text-start max-h-48 overflow-y-auto" align="end">
-                    {#each state.financial.discountTemplates as tpl}
+                    {#each state.financial.discountTemplates.filter((item) => item.is_active && !item.is_approval_required && item.eligibility_rules == null) as tpl}
                       <SelectItem value={tpl.id} class="text-xs text-start cursor-pointer justify-start">
                         {tpl.name_ar || tpl.name} ({tpl.discount_type === 'percentage' ? `${tpl.value}%` : formatCurrency(Number(tpl.value), state.currency)})
                       </SelectItem>
@@ -211,6 +213,7 @@ let { state }: { state: StudentFormState } = $props();
                 <Checkbox 
                   id={`fee_${fTpl.id}`} 
                   checked={isChecked}
+                  disabled={!canEditFees}
                   onCheckedChange={(checked) => {
                     if (state.financial.selectedOptionalFees[fTpl.id]) {
                       state.financial.selectedOptionalFees[fTpl.id].checked = !!checked;
@@ -230,7 +233,7 @@ let { state }: { state: StudentFormState } = $props();
               <div class="w-28 shrink-0 flex items-center gap-1.5">
                 <Input 
                   type="number"
-                  disabled={!isChecked}
+                  disabled={!isChecked || !canEditFees}
                   class="text-xs h-8 text-center font-bold px-1 bg-background font-mono"
                   bind:value={state.financial.selectedOptionalFees[fTpl.id].amount}
                 />

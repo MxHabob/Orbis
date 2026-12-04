@@ -1,7 +1,7 @@
 use async_trait::async_trait;
 use orbis_app::context::RequestContext;
 use orbis_app::ports::repositories::{
-    EnrollmentRepository, EnrollmentSaveResult, StudentGuardianRepository, StudentRepository,
+    EnrollmentBillingStatus, EnrollmentRepository, EnrollmentSaveResult, StudentGuardianRepository, StudentRepository,
 };
 use orbis_domain::entities::enrollment::{
     Enrollment as DomainEnrollment, EnrollmentStatus, StudyMode,
@@ -715,8 +715,67 @@ fn map_person_model_to_domain(m: person::Model) -> DomainPerson {
     }
 }
 
+async fn insert_registered_student(
+    transaction: &sea_orm::DatabaseTransaction,
+    student: &DomainStudent,
+    person: Option<&DomainPerson>,
+    max_students: Option<u64>,
+) -> Result<(), DomainError> {
+    if let Some(max_students) = max_students {
+        super::license_quota::acquire_organization_quota_lock(transaction, student.org_id).await?;
+        let current = StudentEntity::find()
+            .filter(student::Column::OrgId.eq(student.org_id))
+            .filter(student::Column::IsDeleted.eq(false))
+            .count(transaction).await
+            .map_err(|error| DomainError::Internal(error.to_string()))?;
+        if current >= max_students {
+            return Err(DomainError::LicenseRequired(format!(
+                "The student quota of {max_students} has been reached"
+            )));
+        }
+    }
+    if let Some(person) = person {
+        if person.id != student.person_id || person.org_id != Some(student.org_id) {
+            return Err(DomainError::Validation("Registration person mismatch".into()));
+        }
+        super::person_repo::person_to_active_model(person).insert(transaction).await
+            .map_err(|error| DomainError::Internal(error.to_string()))?;
+    }
+    student_to_active_model(student).insert(transaction).await
+        .map_err(|error| DomainError::Internal(error.to_string()))?;
+    Ok(())
+}
+
 #[async_trait]
 impl EnrollmentRepository for StudentRepoImpl {
+    async fn billing_job_status(
+        &self, org_id: Uuid, enrollment_id: Uuid,
+    ) -> Result<Option<EnrollmentBillingStatus>, DomainError> {
+        use crate::models::jobs;
+        jobs::Entity::find_by_id(enrollment_id)
+            .filter(jobs::Column::OrgId.eq(org_id))
+            .filter(jobs::Column::JobType.eq(jobs::ENROLLMENT_BILLING_JOB_TYPE))
+            .one(&self.db).await
+            .map(|job| job.map(|job| EnrollmentBillingStatus { status: job.status, error: job.error_message }))
+            .map_err(|error| DomainError::Internal(error.to_string()))
+    }
+
+    async fn retry_billing_job(&self, org_id: Uuid, enrollment_id: Uuid) -> Result<(), DomainError> {
+        use crate::models::jobs;
+        jobs::Entity::update_many()
+            .col_expr(jobs::Column::Status, Expr::value("pending"))
+            .col_expr(jobs::Column::MaxAttempts, Expr::col(jobs::Column::Attempts).add(5))
+            .col_expr(jobs::Column::ScheduledAt, Expr::value(None::<chrono::DateTime<chrono::Utc>>))
+            .col_expr(jobs::Column::UpdatedAt, Expr::value(chrono::Utc::now()))
+            .filter(jobs::Column::Id.eq(enrollment_id))
+            .filter(jobs::Column::OrgId.eq(org_id))
+            .filter(jobs::Column::JobType.eq(jobs::ENROLLMENT_BILLING_JOB_TYPE))
+            .filter(jobs::Column::Status.eq("failed"))
+            .exec(&self.db).await
+            .map_err(|error| DomainError::Internal(error.to_string()))?;
+        Ok(())
+    }
+
     async fn find_by_id(&self, id: Uuid) -> Result<Option<DomainEnrollment>, DomainError> {
         let model = EnrollmentEntity::find_by_id(id)
             .one(&self.db)
@@ -944,6 +1003,7 @@ impl EnrollmentRepository for StudentRepoImpl {
             None,
             None,
             None,
+            None,
         )
         .await
     }
@@ -972,8 +1032,35 @@ impl EnrollmentRepository for StudentRepoImpl {
             Some(ctx),
             Some(event),
             org_unit_id,
+            None,
         )
         .await
+    }
+
+    async fn create_student_registration(
+        &self,
+        student: &DomainStudent,
+        new_person: Option<&DomainPerson>,
+        max_students: Option<u64>,
+        initial_enrollment: Option<(&mut DomainEnrollment, i32, bool, Option<orbis_domain::entities::override_request::AcademicOverrideRequest>, Option<orbis_domain::entities::override_request::AcademicOverrideRequest>, &DomainEvent)>,
+        ctx: &RequestContext,
+    ) -> Result<Option<EnrollmentSaveResult>, DomainError> {
+        if student.org_id != ctx.tenant_id {
+            return Err(DomainError::Forbidden("Registration organization mismatch".into()));
+        }
+        if let Some((enrollment, capacity, waitlist, capacity_override, admission_override, event)) = initial_enrollment {
+            if enrollment.org_id != student.org_id || enrollment.student_id != student.id {
+                return Err(DomainError::Validation("Registration enrollment mismatch".into()));
+            }
+            return self.save_with_capacity_impl(
+                enrollment, capacity, waitlist, capacity_override, admission_override,
+                Some(ctx), Some(event), student.org_unit_id, Some((student, new_person, max_students)),
+            ).await.map(Some);
+        }
+        let transaction = self.db.begin().await.map_err(|error| DomainError::Internal(error.to_string()))?;
+        insert_registered_student(&transaction, student, new_person, max_students).await?;
+        transaction.commit().await.map_err(|error| DomainError::Internal(error.to_string()))?;
+        Ok(None)
     }
 
     async fn save_with_capacity_impl(
@@ -990,12 +1077,16 @@ impl EnrollmentRepository for StudentRepoImpl {
         ctx: Option<&RequestContext>,
         event: Option<&DomainEvent>,
         org_unit_id: Option<Uuid>,
+        registration: Option<(&DomainStudent, Option<&DomainPerson>, Option<u64>)>,
     ) -> Result<EnrollmentSaveResult, DomainError> {
         let transaction = self
             .db
             .begin()
             .await
             .map_err(|error| DomainError::Internal(error.to_string()))?;
+        if let Some((student, person, max_students)) = registration {
+            insert_registered_student(&transaction, student, person, max_students).await?;
+        }
         if let Some(section_id) = enrollment_record.section_id {
             crate::repositories::enrollment_capacity::acquire_capacity_lock(
                 &transaction,
@@ -1153,6 +1244,11 @@ impl EnrollmentRepository for StudentRepoImpl {
                 .insert(&transaction)
                 .await
                 .map_err(|error| DomainError::Internal(error.to_string()))?;
+        }
+        if enrollment_record.status == EnrollmentStatus::Active {
+            super::job_persistence::enqueue_enrollment_billing(
+                &transaction, enrollment_record.org_id, enrollment_record.id, Some(&enrollment_record.meta),
+            ).await?;
         }
         if let Some(event) = event {
             let event_ctx =
@@ -1495,6 +1591,36 @@ mod tests {
                 .capacity_breach
                 .is_none()
         );
+
+        // Without the jobs table, a billable registration must roll back both records.
+        let mut pending_student = StudentRepository::find_by_id(&repository, first_student_id)
+            .await.unwrap().unwrap();
+        pending_student.id = Uuid::new_v4();
+        pending_student.person_id = Uuid::new_v4();
+        pending_student.student_number = "ROLLBACK".into();
+        let mut pending_enrollment = DomainEnrollment::new(
+            org_id, period_id, pending_student.id, None,
+            pending_student.student_number.clone(), StudyMode::Regular,
+        );
+        pending_enrollment.meta = serde_json::json!({"registration_billing": true});
+        let pending_id = pending_enrollment.id;
+        let ctx = RequestContext {
+            tenant_id: org_id,
+            actor: orbis_domain::iam::actor::Actor::System,
+            request_id: "billing-rollback".into(),
+            source: orbis_app::context::ActionSource::System,
+            org_unit_path: None,
+        };
+        let event = DomainEvent::StudentEnrolled {
+            enrollment_id: pending_id, student_id: pending_student.id, section_id: None,
+            org_id, study_mode: "regular".into(), timestamp: now,
+        };
+        assert!(repository.create_student_registration(
+            &pending_student, None, None,
+            Some((&mut pending_enrollment, 30, false, None, None, &event)), &ctx,
+        ).await.is_err());
+        assert!(StudentRepository::find_by_id(&repository, pending_student.id).await.unwrap().is_none());
+        assert!(EnrollmentRepository::find_by_id(&repository, pending_id).await.unwrap().is_none());
 
         let mut second = DomainEnrollment::new(
             org_id,

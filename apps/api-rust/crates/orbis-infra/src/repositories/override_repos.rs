@@ -253,6 +253,22 @@ impl OverrideRequestRepository for OverrideRepoImpl {
                 .await
                 .map_err(database_error)?
             {
+                // Serialize decisions targeting the same pending enrollment before reading
+                // the other requests. A concurrent approval can then activate it exactly once.
+                let reserved = enrollment::Entity::update_many()
+                    .col_expr(
+                        enrollment::Column::Status,
+                        sea_orm::sea_query::Expr::value("pending_approval"),
+                    )
+                    .filter(enrollment::Column::Id.eq(row.id))
+                    .filter(enrollment::Column::OrgId.eq(request.org_id))
+                    .filter(enrollment::Column::Status.eq("pending_approval"))
+                    .exec(&transaction)
+                    .await
+                    .map_err(database_error)?;
+                if reserved.rows_affected == 0 {
+                    continue;
+                }
                 let decisions = OverrideEntity::find()
                     .filter(override_request::Column::OrgId.eq(request.org_id))
                     .filter(override_request::Column::EntityId.eq(request.entity_id))
@@ -284,7 +300,7 @@ impl OverrideRequestRepository for OverrideRepoImpl {
                     continue;
                 }
                 let enrollment_status = if rejected { "on_hold" } else { "active" };
-                enrollment::Entity::update_many()
+                let transitioned = enrollment::Entity::update_many()
                     .col_expr(
                         enrollment::Column::Status,
                         sea_orm::sea_query::Expr::value(enrollment_status),
@@ -299,7 +315,14 @@ impl OverrideRequestRepository for OverrideRepoImpl {
                     .exec(&transaction)
                     .await
                     .map_err(database_error)?;
-                if !rejected {
+                if !rejected && transitioned.rows_affected == 1 {
+                    let legacy_billing = serde_json::json!({"registration_billing": null});
+                    let billing = row.meta.as_ref()
+                        .filter(|meta| meta.get("registration_billing_enabled").is_some())
+                        .unwrap_or(&legacy_billing);
+                    super::job_persistence::enqueue_enrollment_billing(
+                        &transaction, request.org_id, row.id, Some(billing),
+                    ).await?;
                     student::Entity::update_many()
                         .col_expr(
                             student::Column::Status,

@@ -60,13 +60,22 @@ let sheetOpen = $state(false);
 let sheetMode = $state<"preview" | "create" | "edit">("create");
 let selectedEmployee = $state<EmployeeDetailDto | null>(null);
 
-function openEmployeeSheet(
+let sheetLoad = 0;
+
+async function openEmployeeSheet(
   emp: EmployeeDetailDto | null,
   mode: "preview" | "create" | "edit",
 ) {
-  selectedEmployee = emp;
-  sheetMode = mode;
-  sheetOpen = true;
+  const request = ++sheetLoad;
+  try {
+    const detail = emp ? await api.getEmployee(emp.id) : null;
+    if (request !== sheetLoad) return;
+    selectedEmployee = detail;
+    sheetMode = mode;
+    sheetOpen = true;
+  } catch (error) {
+    if (request === sheetLoad) toast.error(extractErrorMessage(error));
+  }
 }
 
 // Query filter payload
@@ -566,6 +575,11 @@ function handleGridAction(event: GridActionEvent) {
                 isActive: statusFilter === "terminated",
                 onclick: () => setStatusFilter("terminated"),
               },
+              {
+                label: getLocale() === "ar" ? "مستقيل" : "Resigned",
+                isActive: statusFilter === "resigned",
+                onclick: () => setStatusFilter("resigned"),
+              },
             ],
           },
           {
@@ -583,19 +597,39 @@ function handleGridAction(event: GridActionEvent) {
                 onclick: () => setTypeFilter("teacher"),
               },
               {
+                label: getLocale() === "ar" ? "مدير مدرسة" : "Principal",
+                isActive: typeFilter === "principal",
+                onclick: () => setTypeFilter("principal"),
+              },
+              {
                 label: m.employees_type_admin(),
                 isActive: typeFilter === "admin",
                 onclick: () => setTypeFilter("admin"),
               },
               {
-                label: m.employees_type_specialist(),
-                isActive: typeFilter === "specialist",
-                onclick: () => setTypeFilter("specialist"),
+                label: getLocale() === "ar" ? "مشرف" : "Supervisor",
+                isActive: typeFilter === "supervisor",
+                onclick: () => setTypeFilter("supervisor"),
               },
               {
-                label: m.employees_type_support(),
-                isActive: typeFilter === "support",
-                onclick: () => setTypeFilter("support"),
+                label: getLocale() === "ar" ? "محاسب" : "Accountant",
+                isActive: typeFilter === "accountant",
+                onclick: () => setTypeFilter("accountant"),
+              },
+              {
+                label: getLocale() === "ar" ? "موظف" : "Staff",
+                isActive: typeFilter === "staff",
+                onclick: () => setTypeFilter("staff"),
+              },
+              {
+                label: getLocale() === "ar" ? "سائق" : "Driver",
+                isActive: typeFilter === "driver",
+                onclick: () => setTypeFilter("driver"),
+              },
+              {
+                label: getLocale() === "ar" ? "عامل" : "Worker",
+                isActive: typeFilter === "worker",
+                onclick: () => setTypeFilter("worker"),
               },
             ],
           },

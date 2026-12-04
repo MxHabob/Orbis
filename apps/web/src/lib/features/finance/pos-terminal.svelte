@@ -33,7 +33,7 @@ import {
   type PaymentDto,
 } from "$lib/api";
 import { paymentMethodLabel, receiptPrintContext } from "./record-presentation";
-import { paymentRequestFingerprint } from "./payment-attempt-key";
+import { gatewayAttemptMessage, gatewayAttemptStorageKey, paymentRequestFingerprint, persistentGatewayAttempt } from "./payment-attempt-key";
 import PaymentMethodField from "./components/payment-method-field.svelte";
 import AccountSearchInput from "$lib/features/finance/components/account-search-input.svelte";
 import PrintDialog from "$lib/shared/components/print-dialog.svelte";
@@ -270,6 +270,7 @@ async function handlePaymentSubmit(e: SubmitEvent) {
   }
 
   isPreparingPayment = true;
+  let gatewayAttemptId: string | undefined;
   try {
     const request = {
       fee_id: formFeeId || undefined,
@@ -288,15 +289,21 @@ async function handlePaymentSubmit(e: SubmitEvent) {
         undefined,
       notes: notes.trim() || undefined,
     };
+    const storageKey = request.source
+      ? await gatewayAttemptStorageKey(orgId, authStore.userId, request)
+      : undefined;
     const fingerprint = await paymentRequestFingerprint(request);
-    const idempotencyKey =
-      paymentAttempts.get(fingerprint) ?? crypto.randomUUID();
-    paymentAttempts.set(fingerprint, idempotencyKey);
+    const idempotencyKey = storageKey
+      ? persistentGatewayAttempt(storageKey)
+      : (paymentAttempts.get(fingerprint) ?? crypto.randomUUID());
+    if (storageKey) gatewayAttemptId = idempotencyKey;
+    else paymentAttempts.set(fingerprint, idempotencyKey);
     const payment = await processPaymentMutation.mutateAsync({
       ...request,
       idempotency_key: idempotencyKey,
     });
-    paymentAttempts.delete(fingerprint);
+    if (storageKey) localStorage.removeItem(storageKey);
+    else paymentAttempts.delete(fingerprint);
 
     toast.success(m.common_payment_toast_success());
     lastReceiptPayment = payment;
@@ -315,7 +322,8 @@ async function handlePaymentSubmit(e: SubmitEvent) {
       handlePrintReceipt(payment, lastReceiptNotes || payment.reference || "");
     }
   } catch (err) {
-    paymentError = extractErrorMessage(err);
+    paymentError = (gatewayAttemptId ? await gatewayAttemptMessage(gatewayAttemptId) : undefined)
+      ?? extractErrorMessage(err);
   } finally {
     isPreparingPayment = false;
   }

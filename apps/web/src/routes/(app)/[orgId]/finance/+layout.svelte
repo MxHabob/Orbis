@@ -77,6 +77,11 @@ const navItems = $derived([
   },
 
   {
+    path: "payroll",
+    label: m.finance_payroll_title(),
+    icon: Banknotes,
+  },
+  {
     path: "accounts",
     label: m.finance_layout_nav_cash_accounts(),
     icon: BuildingLibrary,

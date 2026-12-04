@@ -8,7 +8,7 @@ use axum::{
 use chrono::{DateTime, NaiveDate, Utc};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
-use utoipa::ToSchema;
+use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use super::extractors::AuthContext;
@@ -33,6 +33,8 @@ pub struct AccountDto {
     pub account_type: String,
     pub sub_type: Option<String>,
     pub parent_id: Option<Uuid>,
+    pub entity_type: Option<String>,
+    pub entity_id: Option<Uuid>,
     pub currency: String,
     pub is_active: bool,
     pub is_control_account: bool,
@@ -291,7 +293,7 @@ pub struct GenerateFeeRequest {
     pub enrollment_id: Option<Uuid>,
     pub fee_template_id: Uuid,
     pub discount_amount: Option<Decimal>,
-    pub due_date: NaiveDate,
+    pub due_date: Option<NaiveDate>,
 }
 
 #[derive(Serialize, Deserialize, ToSchema, Clone)]
@@ -527,7 +529,7 @@ pub struct StatementResponseDto {
     pub transactions: Vec<StatementTransactionItemDto>,
 }
 
-#[derive(Deserialize, ToSchema)]
+#[derive(Serialize, Deserialize, ToSchema)]
 pub struct PayrollItemDto {
     pub employee_id: Uuid,
     pub employee_name: String,
@@ -535,6 +537,8 @@ pub struct PayrollItemDto {
     pub base_salary: Decimal,
     pub allowances: Decimal,
     pub deductions: Decimal,
+    #[serde(default)]
+    pub other_withholdings: Decimal,
     pub gosi_deduction: Decimal,
     pub net_salary: Decimal,
 }
@@ -550,7 +554,7 @@ pub struct PostPayrollRequest {
 pub struct DisbursePayrollRequest {
     pub bank_account_id: Uuid,
     pub payroll_period: String,
-    pub amount: Decimal,
+    pub amount: Option<Decimal>,
     pub notes: Option<String>,
 }
 
@@ -688,6 +692,8 @@ pub async fn create_account(
         account_type: a.account_type.to_string(),
         sub_type: a.sub_type,
         parent_id: a.parent_id,
+        entity_type: a.entity_type,
+        entity_id: a.entity_id,
         currency: a.currency_code,
         is_active: a.is_active,
         is_control_account: a.is_control_account,
@@ -734,6 +740,8 @@ pub async fn get_account(
         account_type: a.account_type.to_string(),
         sub_type: a.sub_type,
         parent_id: a.parent_id,
+        entity_type: a.entity_type,
+        entity_id: a.entity_id,
         currency: a.currency_code,
         is_active: a.is_active,
         is_control_account: a.is_control_account,
@@ -797,6 +805,8 @@ pub async fn update_account(
         account_type: a.account_type.to_string(),
         sub_type: a.sub_type,
         parent_id: a.parent_id,
+        entity_type: a.entity_type,
+        entity_id: a.entity_id,
         currency: a.currency_code,
         is_active: a.is_active,
         is_control_account: a.is_control_account,
@@ -852,6 +862,8 @@ pub async fn list_accounts(
             account_type: a.account_type.to_string(),
             sub_type: a.sub_type,
             parent_id: a.parent_id,
+            entity_type: a.entity_type,
+            entity_id: a.entity_id,
             currency: a.currency_code,
             is_active: a.is_active,
             is_control_account: a.is_control_account,
@@ -972,7 +984,7 @@ pub async fn generate_fee(
             p.enrollment_id,
             p.fee_template_id,
             p.discount_amount,
-            Some(p.due_date),
+            p.due_date,
         )
         .await?;
     Ok(ApiResponse::ok(StudentFeeDto {
@@ -1077,6 +1089,7 @@ pub async fn summarize_student_fees(
         .summarize_student_fees(
             ctx.tenant_id,
             orbis_domain::queries::filters::StudentFeeFilter {
+                student_id: q.student_id,
                 org_unit_id: q.org_unit_id,
                 currency_code: q.currency_code,
                 from_date: q.from_date,
@@ -1235,6 +1248,19 @@ pub async fn process_payment(
         created_at: pay.created_at,
         updated_at: pay.updated_at,
     }))
+}
+
+#[utoipa::path(get, path = "/api/v1/payments/attempts/{id}",
+    params(("id" = Uuid, Path, description = "Payment attempt ID")),
+    responses((status = 200, description = "Gateway payment reconciliation status")),
+    security(("bearer" = [])), tag = "Finance")]
+pub async fn gateway_payment_status(
+    ctx: AuthContext,
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+) -> Result<Json<ApiResponse<serde_json::Value>>, ApiError> {
+    let status = state.finance_service.gateway_payment_status(&ctx, id).await?;
+    Ok(ApiResponse::ok(serde_json::json!({"status": status})))
 }
 
 #[utoipa::path(get, path = "/api/v1/payments",
@@ -2155,6 +2181,8 @@ pub async fn create_sub_account(
         account_type: a.account_type.to_string(),
         sub_type: a.sub_type,
         parent_id: a.parent_id,
+        entity_type: a.entity_type,
+        entity_id: a.entity_id,
         currency: a.currency_code,
         is_active: a.is_active,
         is_control_account: a.is_control_account,
@@ -2193,6 +2221,40 @@ pub async fn settle_gateway_payout(
     Ok(ApiResponse::ok(map_journal_entry_to_dto(entry)))
 }
 
+#[derive(Deserialize, IntoParams)]
+pub struct PayrollPreviewQuery {
+    pub period: String,
+}
+
+#[utoipa::path(get, path = "/api/v1/finance/payroll/preview", params(PayrollPreviewQuery),
+    responses((status = 200, body = Vec<PayrollItemDto>)), security(("bearer" = [])), tag = "Finance")]
+pub async fn preview_payroll(
+    ctx: AuthContext,
+    State(state): State<AppState>,
+    Query(query): Query<PayrollPreviewQuery>,
+) -> Result<Json<ApiResponse<Vec<PayrollItemDto>>>, ApiError> {
+    let items = state
+        .finance_service
+        .preview_payroll(&ctx, &query.period)
+        .await?;
+    Ok(ApiResponse::ok(
+        items
+            .into_iter()
+            .map(|item| PayrollItemDto {
+                employee_id: item.employee_id,
+                employee_name: item.employee_name,
+                is_academic: item.is_academic,
+                base_salary: item.base_salary,
+                allowances: item.allowances,
+                deductions: item.deductions,
+                other_withholdings: item.other_withholdings,
+                gosi_deduction: item.gosi_deduction,
+                net_salary: item.net_salary,
+            })
+            .collect(),
+    ))
+}
+
 #[utoipa::path(post, path = "/api/v1/finance/payroll/accrual", request_body = PostPayrollRequest,
     responses((status = 201, body = JournalEntryDto)), security(("bearer" = [])), tag = "Finance")]
 pub async fn post_payroll_accrual(
@@ -2213,6 +2275,7 @@ pub async fn post_payroll_accrual(
                 base_salary: i.base_salary,
                 allowances: i.allowances,
                 deductions: i.deductions,
+                other_withholdings: i.other_withholdings,
                 gosi_deduction: i.gosi_deduction,
                 net_salary: i.net_salary,
             })
@@ -2280,6 +2343,7 @@ pub fn routes() -> Router<AppState> {
         .route("/api/v1/student-fees/:id/split", post(split_fee))
         .route("/api/v1/student-fees/:id/refund", post(refund_fee))
         .route("/api/v1/payments", post(process_payment).get(list_payments))
+        .route("/api/v1/payments/attempts/:id", get(gateway_payment_status))
         .route("/api/v1/payments/:id", delete(delete_payment))
         .route(
             "/api/v1/currencies",
@@ -2306,6 +2370,7 @@ pub fn routes() -> Router<AppState> {
             "/api/v1/finance/gateway/settlement",
             post(settle_gateway_payout),
         )
+        .route("/api/v1/finance/payroll/preview", get(preview_payroll))
         .route(
             "/api/v1/finance/payroll/accrual",
             post(post_payroll_accrual),

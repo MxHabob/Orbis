@@ -37,6 +37,22 @@ impl EmployeeRepoImpl {
     }
 
     fn model_to_employee(m: employee::Model) -> Employee {
+        let legacy_compensation = m
+            .notes
+            .as_deref()
+            .and_then(|notes| serde_json::from_str::<serde_json::Value>(notes).ok())
+            .filter(|notes| notes.get("basic_salary").is_some());
+        let compensation = m
+            .compensation
+            .or_else(|| legacy_compensation.clone())
+            .and_then(|value| serde_json::from_value(value).ok());
+        let notes = match legacy_compensation {
+            Some(value) => value
+                .get("text_notes")
+                .and_then(|notes| notes.as_str())
+                .map(str::to_owned),
+            None => m.notes,
+        };
         Employee {
             id: m.id,
             org_id: m.org_id,
@@ -52,7 +68,8 @@ impl EmployeeRepoImpl {
             status: EmployeeStatus::from(m.status.as_str()),
             employment_type: EmploymentType::from(m.employment_type.as_str()),
             work_shift: m.work_shift,
-            notes: m.notes,
+            notes,
+            compensation,
             is_deleted: m.is_deleted,
             deleted_at: m.deleted_at,
             created_by: m.created_by,
@@ -630,6 +647,10 @@ fn employee_to_active_model(employee: &Employee) -> employee::ActiveModel {
         employment_type: Set(employee.employment_type.to_string()),
         work_shift: Set(employee.work_shift.clone()),
         notes: Set(employee.notes.clone()),
+        compensation: Set(employee
+            .compensation
+            .as_ref()
+            .map(|value| serde_json::json!(value))),
         is_deleted: Set(employee.is_deleted),
         deleted_at: Set(employee.deleted_at),
         created_by: Set(employee.created_by),

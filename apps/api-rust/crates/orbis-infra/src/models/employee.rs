@@ -19,6 +19,7 @@ pub struct Model {
     pub employment_type: String,
     pub work_shift: Option<String>,
     pub notes: Option<String>,
+    pub compensation: Option<Json>,
     pub is_deleted: bool,
     pub deleted_at: Option<DateTimeUtc>,
     pub created_by: Option<Uuid>,

@@ -48,6 +48,7 @@ pub struct RegisterEmployeeInput {
     pub employment_type: Option<EmploymentType>,
     pub work_shift: Option<String>,
     pub notes: Option<String>,
+    pub compensation: Option<orbis_domain::entities::employee::EmployeeCompensation>,
 
     // Person fields (used if person_id is None or for updating)
     pub first_name: String,
@@ -87,6 +88,7 @@ pub struct UpdateEmployeeInput {
     pub employment_type: Option<EmploymentType>,
     pub work_shift: Option<String>,
     pub notes: Option<String>,
+    pub compensation: Option<orbis_domain::entities::employee::EmployeeCompensation>,
 
     // Person fields
     pub first_name: Option<String>,
@@ -159,6 +161,7 @@ pub struct EmployeeService {
     pub event_bus: Arc<dyn EventBus>,
     pub permission_checker: Arc<dyn PermissionCheckerPort>,
     license_runtime: Option<Arc<dyn LicenseRuntime>>,
+    finance_service: Option<Arc<crate::services::FinanceService>>,
 }
 
 impl EmployeeService {
@@ -178,11 +181,17 @@ impl EmployeeService {
             event_bus,
             permission_checker,
             license_runtime: None,
+            finance_service: None,
         }
     }
 
     pub fn with_license_runtime(mut self, runtime: Arc<dyn LicenseRuntime>) -> Self {
         self.license_runtime = Some(runtime);
+        self
+    }
+
+    pub fn with_finance_service(mut self, finance: Arc<crate::services::FinanceService>) -> Self {
+        self.finance_service = Some(finance);
         self
     }
 
@@ -193,6 +202,12 @@ impl EmployeeService {
         org_id: Uuid,
         input: RegisterEmployeeInput,
     ) -> Result<RegisterEmployeeResult, DomainError> {
+        if let Some(compensation) = &input.compensation {
+            self.permission_checker
+                .check(ctx, Permission::FinanceWrite)
+                .await?;
+            compensation.validate().map_err(DomainError::Validation)?;
+        }
         self.permission_checker
             .check(ctx, Permission::EmployeeCreate)
             .await?;
@@ -363,6 +378,7 @@ impl EmployeeService {
             employment_type,
             work_shift: input.work_shift,
             notes: input.notes,
+            compensation: input.compensation,
             is_deleted: false,
             deleted_at: None,
             created_by: ctx.user_id(),
@@ -438,6 +454,14 @@ impl EmployeeService {
                 DomainError::Internal("Failed to load created employee detail".into())
             })?;
 
+        if let Some(finance) = &self.finance_service
+            && let Err(error) = finance
+                .open_registration_account(ctx, &detail.person, "employee", employee.id)
+                .await
+        {
+            tracing::warn!(employee_id = %employee.id, %error, "Employee account provisioning failed");
+        }
+
         Ok(RegisterEmployeeResult {
             detail,
             provisioning: provisioning_result,
@@ -451,6 +475,12 @@ impl EmployeeService {
         employee_id: Uuid,
         input: UpdateEmployeeInput,
     ) -> Result<EmployeeDetail, DomainError> {
+        if let Some(compensation) = &input.compensation {
+            self.permission_checker
+                .check(ctx, Permission::FinanceWrite)
+                .await?;
+            compensation.validate().map_err(DomainError::Validation)?;
+        }
         self.permission_checker
             .check(ctx, Permission::EmployeeUpdate)
             .await?;
@@ -496,6 +526,9 @@ impl EmployeeService {
         }
         if let Some(v) = input.work_shift {
             employee.work_shift = Some(v);
+        }
+        if let Some(compensation) = input.compensation {
+            employee.compensation = Some(compensation);
         }
         if let Some(v) = input.notes {
             employee.notes = Some(v);

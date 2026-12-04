@@ -513,8 +513,24 @@ pub trait GradeImportRepository: Send + Sync {
     ) -> Result<(), DomainError>;
 }
 
+#[derive(serde::Serialize)]
+pub struct EnrollmentBillingStatus {
+    pub status: String,
+    pub error: Option<String>,
+}
+
 #[async_trait]
 pub trait EnrollmentRepository: Send + Sync {
+    async fn billing_job_status(
+        &self, _org_id: Uuid, _enrollment_id: Uuid,
+    ) -> Result<Option<EnrollmentBillingStatus>, DomainError> {
+        Ok(None)
+    }
+    async fn retry_billing_job(
+        &self, _org_id: Uuid, _enrollment_id: Uuid,
+    ) -> Result<(), DomainError> {
+        Ok(())
+    }
     async fn find_by_id(&self, id: Uuid) -> Result<Option<Enrollment>, DomainError>;
     async fn find_by_ids(&self, ids: &[Uuid]) -> Result<Vec<Enrollment>, DomainError> {
         let mut enrollments = Vec::with_capacity(ids.len());
@@ -580,6 +596,7 @@ pub trait EnrollmentRepository: Send + Sync {
             None,
             None,
             None,
+            None,
         )
         .await
     }
@@ -594,6 +611,14 @@ pub trait EnrollmentRepository: Send + Sync {
         event: &DomainEvent,
         org_unit_id: Option<Uuid>,
     ) -> Result<EnrollmentSaveResult, DomainError>;
+    async fn create_student_registration(
+        &self,
+        student: &Student,
+        new_person: Option<&Person>,
+        max_students: Option<u64>,
+        initial_enrollment: Option<(&mut Enrollment, i32, bool, Option<AcademicOverrideRequest>, Option<AcademicOverrideRequest>, &DomainEvent)>,
+        ctx: &RequestContext,
+    ) -> Result<Option<EnrollmentSaveResult>, DomainError>;
     #[doc(hidden)]
     async fn save_with_capacity_impl(
         &self,
@@ -605,6 +630,7 @@ pub trait EnrollmentRepository: Send + Sync {
         ctx: Option<&RequestContext>,
         event: Option<&DomainEvent>,
         org_unit_id: Option<Uuid>,
+        registration: Option<(&Student, Option<&Person>, Option<u64>)>,
     ) -> Result<EnrollmentSaveResult, DomainError>;
     async fn save_batch(&self, enrollments: &[Enrollment]) -> Result<(), DomainError>;
     async fn update_status_batch(
@@ -1212,8 +1238,28 @@ pub trait StudentFeeRepository: Send + Sync {
     ) -> Result<(), DomainError>;
 }
 
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+pub struct GatewayPaymentPlan {
+    pub payment: Payment,
+    pub journal: JournalEntry,
+    pub request_fingerprint: String,
+    pub gateway_account_scope: String,
+}
+
 #[async_trait]
 pub trait PaymentRepository: Send + Sync {
+    async fn gateway_payment_status(
+        &self, _org_id: Uuid, _actor_id: Uuid, _id: Uuid,
+    ) -> Result<Option<String>, DomainError> {
+        Ok(None)
+    }
+
+    async fn reserve_gateway_payment(
+        &self, _plan: &GatewayPaymentPlan,
+    ) -> Result<GatewayPaymentPlan, DomainError> {
+        Err(DomainError::Internal("Gateway payment persistence is unavailable".into()))
+    }
+
     async fn find_by_id(&self, id: Uuid) -> Result<Option<Payment>, DomainError>;
     async fn find_by_student(&self, student_id: Uuid) -> Result<Vec<Payment>, DomainError>;
     async fn find_by_org(&self, org_id: Uuid) -> Result<Vec<Payment>, DomainError>;

@@ -17,8 +17,11 @@ use orbis_app::ports::repositories::EmployeeFilter;
 use orbis_app::services::employee_service::{
     AccountProvisioningConfig, RegisterEmployeeInput, UpdateEmployeeInput,
 };
-use orbis_domain::entities::employee::{EmployeeDetail, EmployeeStatus, EmploymentType};
+use orbis_domain::entities::employee::{
+    EmployeeCompensation, EmployeeDetail, EmployeeStatus, EmploymentType,
+};
 use orbis_domain::entities::identity_provisioning::{AccountProvisioningResult, DeliveryChannel};
+use orbis_domain::iam::permission::Permission;
 
 #[derive(Serialize, Deserialize, ToSchema)]
 pub struct EmployeeDetailDto {
@@ -37,6 +40,7 @@ pub struct EmployeeDetailDto {
     pub employment_type: String,
     pub work_shift: Option<String>,
     pub notes: Option<String>,
+    pub compensation: Option<EmployeeCompensation>,
 
     // Person fields
     pub national_id: Option<String>,
@@ -102,6 +106,7 @@ impl From<EmployeeDetail> for EmployeeDetailDto {
             employment_type: e.employment_type.to_string(),
             work_shift: e.work_shift,
             notes: e.notes,
+            compensation: None,
 
             national_id: p.national_id,
             passport_number: p.passport_number,
@@ -209,6 +214,7 @@ pub struct RegisterEmployeeRequest {
     pub employment_type: Option<String>,
     pub work_shift: Option<String>,
     pub notes: Option<String>,
+    pub compensation: Option<EmployeeCompensation>,
 
     pub first_name: String,
     pub middle_name: Option<String>,
@@ -246,6 +252,7 @@ pub struct UpdateEmployeeRequest {
     pub employment_type: Option<String>,
     pub work_shift: Option<String>,
     pub notes: Option<String>,
+    pub compensation: Option<EmployeeCompensation>,
 
     pub first_name: Option<String>,
     pub middle_name: Option<String>,
@@ -404,6 +411,7 @@ pub async fn register_employee(
         employment_type,
         work_shift: p.work_shift,
         notes: p.notes,
+        compensation: p.compensation,
         first_name: p.first_name,
         middle_name: p.middle_name,
         last_name: p.last_name,
@@ -505,7 +513,19 @@ pub async fn get_employee(
         .get_employee(&ctx, id)
         .await?
         .ok_or_else(|| ApiError::not_found(format!("Employee {} not found", id)))?;
-    Ok(ApiResponse::ok(detail.into()))
+    let compensation = if state
+        .permission_checker
+        .check(&ctx, Permission::FinanceRead)
+        .await
+        .is_ok()
+    {
+        detail.employee.compensation.clone()
+    } else {
+        None
+    };
+    let mut response = EmployeeDetailDto::from(detail);
+    response.compensation = compensation;
+    Ok(ApiResponse::ok(response))
 }
 
 #[utoipa::path(patch, path = "/api/v1/employees/{id}",
@@ -547,6 +567,7 @@ pub async fn update_employee(
         employment_type,
         work_shift: p.work_shift,
         notes: p.notes,
+        compensation: p.compensation,
         first_name: p.first_name,
         middle_name: p.middle_name,
         last_name: p.last_name,
@@ -706,6 +727,7 @@ pub async fn bulk_register_employees(
             employment_type,
             work_shift: reg.work_shift,
             notes: reg.notes,
+            compensation: reg.compensation,
             first_name: reg.first_name,
             middle_name: reg.middle_name,
             last_name: reg.last_name,

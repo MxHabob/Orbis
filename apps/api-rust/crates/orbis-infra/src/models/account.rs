@@ -12,6 +12,8 @@ pub struct Model {
     pub account_type: String,
     pub sub_type: Option<String>,
     pub parent_id: Option<Uuid>,
+    pub entity_type: Option<String>,
+    pub entity_id: Option<Uuid>,
     pub currency_code: String,
     pub is_active: bool,
     pub balances: Json,

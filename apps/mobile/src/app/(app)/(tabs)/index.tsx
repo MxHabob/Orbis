@@ -170,20 +170,7 @@ export default function HomeTabScreen() {
   const teacherClasses: HomeTileData[] = (
     effectiveContext?.teaching_classes ?? []
   )
-    .filter(
-      (
-        classItem,
-      ): classItem is {
-        section_id: string;
-        name?: string;
-        name_ar?: string | null;
-        level?: string | null;
-      } =>
-        typeof classItem === "object" &&
-        classItem !== null &&
-        "section_id" in classItem &&
-        typeof classItem.section_id === "string",
-    )
+    .filter((classItem) => typeof classItem?.section_id === "string")
     .map((classItem) => ({
       id: classItem.section_id,
       title:

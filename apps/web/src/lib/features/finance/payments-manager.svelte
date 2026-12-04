@@ -72,7 +72,7 @@ import { formatCurrency, formatDate, isAr } from "$lib/core/i18n";
 import { orgContext } from "$lib/stores/org-context.svelte";
 import type { CurrencyDto } from "$lib/api/types";
 
-import { paymentRequestFingerprint } from "./payment-attempt-key";
+import { gatewayAttemptMessage, gatewayAttemptStorageKey, paymentRequestFingerprint, persistentGatewayAttempt } from "./payment-attempt-key";
 import PaymentMethodField from "./components/payment-method-field.svelte";
 import {
   createAvailablePaymentMethodsQuery,
@@ -465,6 +465,7 @@ async function handleSavePayment() {
   }
 
   isSubmitting = true;
+  let gatewayAttemptId: string | undefined;
   try {
     const [first, ...additional] = receiptLines.map((line) => ({
       account_id: line.accountId,
@@ -492,17 +493,22 @@ async function handleSavePayment() {
         : undefined,
       notes: first.notes,
     };
+    const storageKey = request.source
+      ? await gatewayAttemptStorageKey(orgId, authStore.userId, request)
+      : undefined;
+    if (storageKey) gatewayAttemptId = persistentGatewayAttempt(storageKey);
     await api.processPayment({
       ...request,
-      idempotency_key: await getPaymentAttemptKey(request),
+      idempotency_key: gatewayAttemptId ?? await getPaymentAttemptKey(request),
     });
+    if (storageKey) localStorage.removeItem(storageKey);
     toast.success(m.finance_ui_receipt_posted_success());
     void refreshPaymentData(queryClient, orgId);
     clearForm();
     showAddForm = false;
   } catch (error) {
-    formError =
-      extractErrorMessage(error) || m.finance_ui_receipt_save_failed();
+    formError = (gatewayAttemptId ? await gatewayAttemptMessage(gatewayAttemptId) : undefined)
+      ?? (extractErrorMessage(error) || m.finance_ui_receipt_save_failed());
   } finally {
     isSubmitting = false;
   }

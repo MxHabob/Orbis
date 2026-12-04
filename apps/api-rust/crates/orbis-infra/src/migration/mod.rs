@@ -53,6 +53,8 @@ mod m20261209_000005_period_type_uniqueness;
 mod m20261209_000006_exchange_rate_uniqueness;
 mod m20261209_000007_group_uniqueness;
 mod m20261209_000008_exam_control_accuracy;
+mod m20261210_000001_person_ledger_accounts;
+mod m20261210_000002_employee_compensation;
 
 pub struct Migrator;
 
@@ -148,6 +150,8 @@ impl MigratorTrait for Migrator {
             Box::new(m20261209_000006_exchange_rate_uniqueness::Migration),
             Box::new(m20261209_000007_group_uniqueness::Migration),
             Box::new(m20261209_000008_exam_control_accuracy::Migration),
+            Box::new(m20261210_000001_person_ledger_accounts::Migration),
+            Box::new(m20261210_000002_employee_compensation::Migration),
         ]
     }
 }
@@ -155,6 +159,47 @@ impl MigratorTrait for Migrator {
 #[cfg(test)]
 mod sqlite_tests {
     use super::*;
+
+    #[tokio::test]
+    async fn finance_migrations_upgrade_existing_people_tables() {
+        use sea_orm::{ConnectionTrait, Database};
+        let db = Database::connect("sqlite::memory:").await.unwrap();
+        db.execute_unprepared(
+            "CREATE TABLE students (id TEXT, org_id TEXT);
+             CREATE TABLE accounts (id TEXT, org_id TEXT, code TEXT);
+             CREATE TABLE employees (id TEXT, notes TEXT);
+             INSERT INTO students VALUES ('12345678-1234-1234-1234-123456789abc', 'school');
+             INSERT INTO accounts VALUES ('account', 'school', '1103-STU-12345678123412341234123456789ABC');",
+        ).await.unwrap();
+        let manager = SchemaManager::new(&db);
+        m20261210_000001_person_ledger_accounts::Migration
+            .up(&manager)
+            .await
+            .unwrap();
+        m20261210_000002_employee_compensation::Migration
+            .up(&manager)
+            .await
+            .unwrap();
+        assert!(
+            manager
+                .has_column("employees", "compensation")
+                .await
+                .unwrap()
+        );
+        let row = db
+            .query_one(sea_orm::Statement::from_string(
+                db.get_database_backend(),
+                "SELECT entity_type, entity_id FROM accounts WHERE id = 'account'",
+            ))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(row.try_get::<String>("", "entity_type").unwrap(), "student");
+        assert_eq!(
+            row.try_get::<String>("", "entity_id").unwrap(),
+            "12345678-1234-1234-1234-123456789abc"
+        );
+    }
 
     #[tokio::test]
     async fn all_migrations_apply_to_desktop_sqlite() {

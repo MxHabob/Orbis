@@ -110,7 +110,7 @@ let refundNotes = $state("");
 let searchQuery = $state("");
 let dateRange = $state(createDefaultDateRange());
 let statusFilter = $state<
-  "all" | "pending" | "partially_paid" | "paid" | "overdue"
+  "all" | "pending" | "partially_paid" | "paid" | "overdue" | "cancelled" | "refunded"
 >("all");
 let gridSort = $state<SortSpec[]>([]);
 const feePageSort = $derived.by(() => {
@@ -777,7 +777,7 @@ async function exportCsv() {
           type="single"
           value={statusFilter}
           onValueChange={(value) => {
-            if (value === "all" || value === "pending" || value === "partially_paid" || value === "paid" || value === "overdue") {
+            if (value === "all" || value === "pending" || value === "partially_paid" || value === "paid" || value === "overdue" || value === "cancelled" || value === "refunded") {
               statusFilter = value;
             }
           }}
@@ -789,7 +789,7 @@ async function exportCsv() {
               {m.finance_ui_fee_status_unpaid()}
             {:else if statusFilter === "partially_paid"}
               {m.finance_ui_fee_status_partially_paid()}
-            {:else if statusFilter === "paid"}
+            {:else if statusFilter === "cancelled"}{isAr() ? "ملغاة" : "Cancelled"}{:else if statusFilter === "refunded"}{isAr() ? "مستردة" : "Refunded"}{:else if statusFilter === "paid"}
               {m.finance_ui_fee_status_paid_full()}
             {:else}
               {m.finance_ui_fee_status_overdue()}
@@ -801,6 +801,8 @@ async function exportCsv() {
             <SelectItem value="partially_paid">{m.finance_ui_fee_status_partially_paid()}</SelectItem>
             <SelectItem value="paid">{m.finance_ui_fee_status_paid_full()}</SelectItem>
             <SelectItem value="overdue">{m.finance_ui_fee_status_overdue()}</SelectItem>
+            <SelectItem value="cancelled">{isAr() ? "ملغاة" : "Cancelled"}</SelectItem>
+            <SelectItem value="refunded">{isAr() ? "مستردة" : "Refunded"}</SelectItem>
           </SelectContent>
         </Select>
 

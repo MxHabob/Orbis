@@ -2761,6 +2761,9 @@ impl AiOrchestrationService {
                     initial_section_id,
                     study_mode: None,
                     is_draft: false,
+                    discount_template_id: None,
+                    discount_amount: None,
+                    optional_fees: Default::default(),
                 };
                 let result = self
                     .student_service
@@ -2831,6 +2834,9 @@ impl AiOrchestrationService {
                         section_id,
                         student_number,
                         StudyMode::Regular,
+                        None,
+                        None,
+                        Default::default(),
                     )
                     .await?;
                 Ok(json!({

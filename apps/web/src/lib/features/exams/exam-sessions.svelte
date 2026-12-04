@@ -6,7 +6,13 @@ import { Input } from "@orbis/ui/input";
 import { Skeleton } from "@orbis/ui/skeleton";
 import { Card } from "@orbis/ui/card";
 import { formatDate } from "$lib/core/i18n";
-import { localizeHref } from "$lib/paraglide/runtime";
+import { getLocale, localizeHref } from "$lib/paraglide/runtime";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+} from "@orbis/ui/select";
 import { extractErrorMessage, queryKeys, type ExamSessionDto } from "$lib/api";
 import { authStore, academicContext, uiStore } from "$lib/stores";
 import { createPeriodsQuery } from "$lib/features/academics";
@@ -19,6 +25,7 @@ import PeriodSelect from "$lib/features/academics/components/period-select.svelt
 let { orgId }: { orgId: string } = $props();
 
 let searchQuery = $state("");
+let statusFilter = $state<string>("all");
 let isSheetOpen = $state(false);
 let selectedPeriodId = $state("");
 
@@ -75,6 +82,7 @@ $effect(() => {
 
 const filtered = $derived(
   sessions.filter((s) => {
+    if (statusFilter !== "all" && s.status !== statusFilter) return false;
     const q = searchQuery.toLowerCase();
     return (
       (s.name || "").toLowerCase().includes(q) ||
@@ -112,6 +120,38 @@ function getTypeLabel(type: string): string {
 				bind:value={searchQuery}
 			/>
 		</div>
+		<Select
+			type="single"
+			value={statusFilter}
+			onValueChange={(value) => (statusFilter = value ?? "all")}
+		>
+			<SelectTrigger class="h-9 w-full shrink-0 text-xs sm:w-40">
+				{#if statusFilter === "all"}
+					{getLocale() === "ar" ? "كل الحالات" : "All statuses"}
+				{:else if statusFilter === "draft"}
+					{m.common_status_draft()}
+				{:else if statusFilter === "scheduled"}
+					{m.common_exams_status_scheduled()}
+				{:else if statusFilter === "active"}
+					{m.common_phase_active()}
+				{:else if statusFilter === "grading"}
+					{m.common_exams_status_grading()}
+				{:else if statusFilter === "completed"}
+					{m.common_exams_status_completed()}
+				{:else}
+					{m.common_year_status_archived()}
+				{/if}
+			</SelectTrigger>
+			<SelectContent>
+				<SelectItem value="all">{getLocale() === "ar" ? "كل الحالات" : "All statuses"}</SelectItem>
+				<SelectItem value="draft">{m.common_status_draft()}</SelectItem>
+				<SelectItem value="scheduled">{m.common_exams_status_scheduled()}</SelectItem>
+				<SelectItem value="active">{m.common_phase_active()}</SelectItem>
+				<SelectItem value="grading">{m.common_exams_status_grading()}</SelectItem>
+				<SelectItem value="completed">{m.common_exams_status_completed()}</SelectItem>
+				<SelectItem value="archived">{m.common_year_status_archived()}</SelectItem>
+			</SelectContent>
+		</Select>
 		<Button
 			variant="lime"
 			class="h-9 shrink-0 px-4 text-xs font-semibold"

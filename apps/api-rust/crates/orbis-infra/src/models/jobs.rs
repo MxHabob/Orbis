@@ -5,6 +5,8 @@ pub const GRADE_IMPORT_JOB_TYPE: &str = "grades.import";
 pub const SECRET_GRADE_IMPORT_JOB_TYPE: &str = "grades.secret_import";
 pub const STUDENT_PROGRESSION_JOB_TYPE: &str = "student.progression";
 pub const AUTOPILOT_JOB_PREFIX: &str = "autopilot.";
+pub const GATEWAY_PAYMENT_JOB_TYPE: &str = "finance.gateway_payment";
+pub const ENROLLMENT_BILLING_JOB_TYPE: &str = "finance.enrollment_billing";
 pub const EVENT_DISPATCH_JOB_TYPE: &str = "event.dispatch";
 pub const STORAGE_DELETE_JOB_TYPE: &str = "storage.delete";
 

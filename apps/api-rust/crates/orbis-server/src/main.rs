@@ -198,6 +198,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         db.clone(),
         state.notification_service.clone(),
         state.storage_resolver.clone(),
+        state.student_service.clone(),
+        state.finance_service.clone(),
     );
     let autopilot_service = state.autopilot_service.clone();
     let org_repo = state.org_repo.clone();
@@ -213,6 +215,31 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         org_repo.clone(),
     ));
     let _scheduler_handle = autopilot_scheduler.spawn(60);
+
+    let monthly_billing = state.student_service.clone();
+    let billing_org_repo = org_repo.clone();
+    tokio::spawn(async move {
+        let mut interval = tokio::time::interval(std::time::Duration::from_secs(6 * 60 * 60));
+        loop {
+            interval.tick().await;
+            match billing_org_repo.list_all().await {
+                Ok(organizations) => {
+                    for org in organizations
+                        .into_iter()
+                        .filter(|org| org.is_active && !org.is_deleted)
+                    {
+                        if let Err(error) = monthly_billing.assess_current_month_fees(org.id).await
+                        {
+                            tracing::warn!(org_id = %org.id, %error, "Monthly billing failed");
+                        }
+                    }
+                }
+                Err(error) => {
+                    tracing::warn!(%error, "Unable to load organizations for monthly billing")
+                }
+            }
+        }
+    });
 
     let report_cleanup_service = report_service.clone();
     tokio::spawn(async move {

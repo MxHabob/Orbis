@@ -245,11 +245,14 @@ async function processDecision(
 
   try {
     if (action === "approve") {
-      await api.approveOverride({
+      const result = await api.approveOverride({
         request_id: request.id,
         notes: notes || undefined,
       });
       toast.success(m.ui_copy_request_approved_successfully_0d97b0bc());
+      if ("billing_warning" in result && typeof result.billing_warning === "string") {
+        toast.warning(result.billing_warning);
+      }
     } else {
       await api.rejectOverride({
         request_id: request.id,

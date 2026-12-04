@@ -1,65 +1,11 @@
-import type { AccountDto, FolderDto, ProvisionUserRequest } from "$lib/api";
+import type { FolderDto, ProvisionUserRequest } from "$lib/api";
 import { api } from "$lib/api";
-import * as m from "$lib/paraglide/messages";
-import { orgContext } from "$lib/stores/org-context.svelte";
-
-interface RegistrationArtifactOptions {
-  accounts?: AccountDto[];
-  accountListError?: string;
-  studentFolder?: FolderDto;
-}
 
 export function getOrCreateStudentArchiveFolder(
   studentId: string,
   studentName: string,
 ): Promise<FolderDto> {
   return api.getOrCreateStudentFolder(studentId, studentName);
-}
-
-export async function ensureStudentRegistrationArtifacts(
-  studentId: string,
-  studentName: string,
-  options: RegistrationArtifactOptions = {},
-): Promise<{
-  warnings: string[];
-  studentFolder?: FolderDto;
-  folderError?: string;
-}> {
-  const warnings: string[] = [];
-
-  try {
-    if (options.accountListError) throw new Error(options.accountListError);
-    const accounts = options.accounts ?? (await api.listAccounts());
-    const codeSuffix = studentId.replace(/-/g, "").toUpperCase();
-    const existingCode = accounts.find((account) =>
-      account.code.endsWith(`-STU-${codeSuffix}`),
-    );
-    if (!existingCode) {
-      const receivables = accounts.find(
-        (account) =>
-          account.code === "1103" ||
-          account.name.toLowerCase() === "accounts receivable" ||
-          account.name_ar?.trim() === "الحسابات المدينة",
-      );
-      if (!receivables) {
-        throw new Error(m.student_registration_receivables_missing());
-      }
-
-      await api.createSubAccount({
-        parent_id: receivables.id,
-        code: `${receivables.code}-STU-${codeSuffix}`,
-        name: studentName,
-        name_ar: studentName,
-        entity_type: "student",
-        entity_id: studentId,
-        currency_code: orgContext.baseCurrency || receivables.currency,
-      });
-    }
-  } catch (error) {
-    warnings.push(error instanceof Error ? error.message : String(error));
-  }
-
-  return { warnings, studentFolder: options.studentFolder };
 }
 
 export async function provisionStudentLoginAccount(input: {

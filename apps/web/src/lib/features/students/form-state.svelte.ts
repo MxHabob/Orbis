@@ -25,7 +25,6 @@ import { PersonalInfoState } from "./state/personal-info.svelte";
 import { GuardianState } from "./state/guardian-info.svelte";
 import { splitPersonName } from "$lib/shared/utils/person-name";
 import {
-  ensureStudentRegistrationArtifacts,
   getOrCreateStudentArchiveFolder,
   provisionStudentLoginAccount,
 } from "./registration-effects";
@@ -464,39 +463,17 @@ export class StudentFormState {
   }
 
   get mandatoryFeesList() {
-    const level = this.classLevel;
-    const classId = this.personal.classId;
-    return this.financial.feeTemplates.filter((t) => {
-      if (!t.is_mandatory) return false;
-
-      if (t.applicable_levels) {
-        try {
-          const rules =
-            typeof t.applicable_levels === "string"
-              ? JSON.parse(t.applicable_levels)
-              : t.applicable_levels;
-          let targetLevels: string[] = [];
-          if (Array.isArray(rules)) {
-            targetLevels = rules.map(String);
-          } else if (rules.levels && Array.isArray(rules.levels)) {
-            targetLevels = rules.levels.map(String);
-          } else if (rules.level) {
-            targetLevels = [String(rules.level)];
-          }
-
-          if (targetLevels.length > 0) {
-            const matchesLevel = level ? targetLevels.includes(level) : false;
-            const matchesClassId = classId
-              ? targetLevels.includes(classId)
-              : false;
-            return matchesLevel || matchesClassId;
-          }
-        } catch {
-          return false;
-        }
-      }
-      return true;
-    });
+    if (!this.admissionPolicy.autoAssignFees) return [];
+    const level = this.classLevel.trim().toLowerCase();
+    const mode = this.studyMode.trim().toLowerCase();
+    return this.financial.feeTemplates.filter((template) =>
+      template.is_mandatory &&
+      template.is_active &&
+      (!template.applicable_study_modes?.length ||
+        template.applicable_study_modes.some((allowed) => allowed.trim().toLowerCase() === mode)) &&
+      (!template.applicable_levels?.length ||
+        (!!level && template.applicable_levels.some((allowed) => allowed.trim().toLowerCase() === level))),
+    );
   }
 
   get mandatoryTotal() {
@@ -533,7 +510,7 @@ export class StudentFormState {
   }
 
   get optionalFeesList() {
-    return this.financial.feeTemplates.filter((t) => !t.is_mandatory);
+    return this.financial.feeTemplates.filter((t) => !t.is_mandatory && t.is_active);
   }
 
   get optionalTotal() {
@@ -720,9 +697,25 @@ export class StudentFormState {
     const primaryGuardian = this.primaryGuardian;
     const blockingRequirements = this.blockingDocumentRequirements;
 
+    const registrationDiscount = !saveAsDraft && this.financial.applyDiscount
+      ? this.financial.discountType === "template"
+        ? { discount_template_id: this.financial.selectedDiscountTemplateId || undefined }
+        : { discount_amount: String(this.financial.customDiscountAmount ?? 0) }
+      : {};
+
+    const registrationFinance = saveAsDraft
+      ? {}
+      : {
+          ...registrationDiscount,
+          optional_fees: Object.fromEntries(
+            Object.entries(this.financial.selectedOptionalFees)
+              .filter(([, fee]) => fee.checked)
+              .map(([id, fee]) => [id, String(fee.amount)]),
+          ),
+        };
+
     this.isSaving = true;
     let targetStudentId = "";
-    let targetEnrollmentId = "";
     let registrationArtifactWarnings: string[] = [];
     let studentArchiveFolderId: string | undefined;
 
@@ -792,6 +785,7 @@ export class StudentFormState {
                   : this.personal.classId || undefined,
                 study_mode: this.studyMode,
                 is_draft: saveAsDraft,
+                ...registrationFinance,
               },
               guardian_name: primaryGuardian?.full_name.trim() || undefined,
               guardian_phone: primaryGuardian?.phone.trim() || undefined,
@@ -832,49 +826,17 @@ export class StudentFormState {
           );
         }
         targetStudentId = registrationResultItem.student_id;
-        if (!saveAsDraft) {
-          try {
-            const detail = await api.getStudent(targetStudentId);
-            if (detail.enrollment?.status === "active") {
-              targetEnrollmentId = detail.enrollment.id;
-            }
-          } catch (error) {
-            console.error(
-              "Failed to load the newly registered student:",
-              error,
-            );
-            registrationArtifactWarnings.push(extractErrorMessage(error));
-          }
-
-          const registrationArtifacts =
-            await ensureStudentRegistrationArtifacts(
-              targetStudentId,
-              displayName,
-            );
-          studentArchiveFolderId = registrationArtifacts.studentFolder?.id;
-          registrationArtifactWarnings.push(...registrationArtifacts.warnings);
-          if (registrationArtifacts.folderError) {
-            registrationArtifactWarnings.push(
-              m.students_archive_folder_failed({
-                error: registrationArtifacts.folderError,
-              }),
-            );
-          }
-        } else {
-          try {
-            studentArchiveFolderId = (
-              await getOrCreateStudentArchiveFolder(
-                targetStudentId,
-                displayName,
-              )
-            ).id;
-          } catch (error) {
-            registrationArtifactWarnings.push(
-              m.students_archive_folder_failed({
-                error: extractErrorMessage(error),
-              }),
-            );
-          }
+        if (registrationResultItem.billing_warning) {
+          registrationArtifactWarnings.push(registrationResultItem.billing_warning);
+        }
+        try {
+          studentArchiveFolderId = (
+            await getOrCreateStudentArchiveFolder(targetStudentId, displayName)
+          ).id;
+        } catch (error) {
+          registrationArtifactWarnings.push(
+            m.students_archive_folder_failed({ error: extractErrorMessage(error) }),
+          );
         }
         if (this.createLoginAccount && !saveAsDraft) {
           try {
@@ -1085,46 +1047,18 @@ export class StudentFormState {
             this.originalStudent?.student?.student_number ||
             targetStudentId.slice(0, 8),
           study_mode: this.studyMode,
+          ...registrationFinance,
         });
+        if ("billing_warning" in enrollment && typeof enrollment.billing_warning === "string") {
+          registrationArtifactWarnings.push(enrollment.billing_warning);
+        }
         if (enrollment.status === "active") {
-          targetEnrollmentId = enrollment.id;
+          await api.updateStudentStatus({
+            student_id: targetStudentId,
+            status: "active",
+          });
         }
-        await api.updateStudentStatus({
-          student_id: targetStudentId,
-          status: "active",
-        });
         toast.success(m.student_registration_draft_completed());
-      }
-
-      // Assign registration fees only when creating a student or completing a draft.
-      const activePeriod = effectiveContext.currentPeriodId;
-      const today = new Date().toISOString().slice(0, 10);
-      if (
-        activePeriod &&
-        targetStudentId &&
-        targetEnrollmentId &&
-        (!this.isEditMode || isCompletingDraft) &&
-        !saveAsDraft
-      ) {
-        for (const key in this.financial.selectedOptionalFees) {
-          if (this.financial.selectedOptionalFees[key].checked) {
-            try {
-              await api.generateStudentFee({
-                student_id: targetStudentId,
-                enrollment_id: targetEnrollmentId,
-                fee_template_id: key,
-                period_id: activePeriod,
-                due_date: today,
-              });
-            } catch (feeErr) {
-              const template = this.optionalFeesList.find((fee) => fee.id === key);
-              const name = template?.name_ar || template?.name || key;
-              registrationArtifactWarnings.push(
-                `${m.finance_ui_fee_assignment_failed()} ${name}. ${extractErrorMessage(feeErr)}`,
-              );
-            }
-          }
-        }
       }
 
       if (queryClient) {

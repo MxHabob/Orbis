@@ -202,6 +202,8 @@ export type AccountDto = {
     created_at: string;
     created_by?: string | null;
     currency: string;
+    entity_id?: string | null;
+    entity_type?: string | null;
     id: string;
     is_active: boolean;
     is_control_account: boolean;
@@ -919,6 +921,7 @@ export type BulkRegisterEmployeesResponseDto = {
 };
 
 export type BulkRegisterItemResultDto = {
+    billing_warning?: string | null;
     error?: string | null;
     row_index: number;
     student_id?: string | null;
@@ -1448,6 +1451,13 @@ export type DeploymentDto = {
     verification_status: string;
 };
 
+export type DisbursePayrollRequest = {
+    amount?: string | null;
+    bank_account_id: string;
+    notes?: string | null;
+    payroll_period: string;
+};
+
 export type DiscountTemplateDto = {
     code: string;
     created_at: string;
@@ -1630,11 +1640,24 @@ export type EffectiveContextDto = {
     teaching_classes: Array<TeachingClassDto>;
 };
 
+export type EmployeeCompensation = {
+    bank_iban?: string | null;
+    bank_name?: string | null;
+    basic_salary?: string;
+    gosi_deduction?: string;
+    housing_allowance?: string;
+    other_allowances?: string;
+    other_deductions?: string;
+    payment_method?: string | null;
+    transport_allowance?: string;
+};
+
 export type EmployeeDetailDto = {
     address?: string | null;
     avatar_url?: string | null;
     birth_date?: string | null;
     blood_type?: string | null;
+    compensation?: EmployeeCompensation | null;
     created_at: string;
     created_by?: string | null;
     department?: string | null;
@@ -1691,6 +1714,11 @@ export type EndpointDto = {
 };
 
 export type EnrollStudentRequest = {
+    discount_amount?: string | null;
+    discount_template_id?: string | null;
+    optional_fees?: {
+        [key: string]: string;
+    };
     period_id: string;
     section_id?: string | null;
     student_id: string;
@@ -1699,6 +1727,7 @@ export type EnrollStudentRequest = {
 };
 
 export type EnrollmentDto = {
+    billing_warning?: string | null;
     created_at: string;
     created_by?: string | null;
     enrollment_date: string;
@@ -1902,7 +1931,7 @@ export type FormFieldConfigDto = {
 
 export type GenerateFeeRequest = {
     discount_amount?: string | null;
-    due_date: string;
+    due_date?: string | null;
     enrollment_id?: string | null;
     fee_template_id: string;
     period_id: string;
@@ -2503,6 +2532,7 @@ export type OverdueDebtorOverviewDto = {
 
 export type OverrideRequestDto = {
     approval_chain: Array<ApprovalStepDto>;
+    billing_warning?: string | null;
     created_at: string;
     current_approver_role?: string | null;
     entity_id: string;
@@ -2573,6 +2603,18 @@ export type PaymentPage = {
 export type PaymentPageResponse = {
     data: PaymentPage;
     request_id?: string | null;
+};
+
+export type PayrollItemDto = {
+    allowances: string;
+    base_salary: string;
+    deductions: string;
+    employee_id: string;
+    employee_name: string;
+    gosi_deduction: string;
+    is_academic: boolean;
+    net_salary: string;
+    other_withholdings?: string;
 };
 
 /**
@@ -2676,6 +2718,12 @@ export type PolicyGradeBand = {
      * Minimum percentage for this band (inclusive).
      */
     minimum_score: string;
+};
+
+export type PostPayrollRequest = {
+    accounting_date: string;
+    items: Array<PayrollItemDto>;
+    payroll_period: string;
 };
 
 export type PresignRequest = {
@@ -2946,6 +2994,7 @@ export type RegisterEmployeeRequest = {
     avatar_url?: string | null;
     birth_date?: string | null;
     blood_type?: string | null;
+    compensation?: EmployeeCompensation | null;
     department?: string | null;
     display_name?: string | null;
     email?: string | null;
@@ -2987,6 +3036,8 @@ export type RegisterStudentRequest = {
     birth_date?: string | null;
     blood_type?: string | null;
     date_of_birth?: string | null;
+    discount_amount?: string | null;
+    discount_template_id?: string | null;
     display_name?: string | null;
     email?: string | null;
     first_name: string;
@@ -3003,6 +3054,9 @@ export type RegisterStudentRequest = {
     name_ar?: string | null;
     national_id?: string | null;
     nationality?: string | null;
+    optional_fees?: {
+        [key: string]: string;
+    };
     passport_number?: string | null;
     person_id?: string | null;
     phone?: string | null;
@@ -3387,6 +3441,7 @@ export type StudentDto = {
     address?: string | null;
     admitted_at: string;
     avatar_url?: string | null;
+    billing_warning?: string | null;
     blood_type?: string | null;
     created_at: string;
     created_by?: string | null;
@@ -3787,6 +3842,7 @@ export type UpdateEmployeeRequest = {
     avatar_url?: string | null;
     birth_date?: string | null;
     blood_type?: string | null;
+    compensation?: EmployeeCompensation | null;
     department?: string | null;
     display_name?: string | null;
     email?: string | null;
@@ -6055,6 +6111,25 @@ export type GetEnrollmentResponses = {
 
 export type GetEnrollmentResponse = GetEnrollmentResponses[keyof GetEnrollmentResponses];
 
+export type EnrollmentBillingStatusData = {
+    body?: never;
+    path: {
+        /**
+         * Enrollment ID
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/enrollments/{id}/assess-fees';
+};
+
+export type EnrollmentBillingStatusResponses = {
+    /**
+     * Durable billing job status
+     */
+    200: unknown;
+};
+
 export type AssessEnrollmentFeesData = {
     body?: never;
     path: {
@@ -6576,6 +6651,47 @@ export type GetFinanceOverviewResponses = {
 };
 
 export type GetFinanceOverviewResponse = GetFinanceOverviewResponses[keyof GetFinanceOverviewResponses];
+
+export type PostPayrollAccrualData = {
+    body: PostPayrollRequest;
+    path?: never;
+    query?: never;
+    url: '/api/v1/finance/payroll/accrual';
+};
+
+export type PostPayrollAccrualResponses = {
+    201: JournalEntryDto;
+};
+
+export type PostPayrollAccrualResponse = PostPayrollAccrualResponses[keyof PostPayrollAccrualResponses];
+
+export type DisbursePayrollHandlerData = {
+    body: DisbursePayrollRequest;
+    path?: never;
+    query?: never;
+    url: '/api/v1/finance/payroll/disbursement';
+};
+
+export type DisbursePayrollHandlerResponses = {
+    201: JournalEntryDto;
+};
+
+export type DisbursePayrollHandlerResponse = DisbursePayrollHandlerResponses[keyof DisbursePayrollHandlerResponses];
+
+export type PreviewPayrollData = {
+    body?: never;
+    path?: never;
+    query: {
+        period: string;
+    };
+    url: '/api/v1/finance/payroll/preview';
+};
+
+export type PreviewPayrollResponses = {
+    200: Array<PayrollItemDto>;
+};
+
+export type PreviewPayrollResponse = PreviewPayrollResponses[keyof PreviewPayrollResponses];
 
 export type ListFoldersData = {
     body?: never;
@@ -8280,6 +8396,25 @@ export type ProcessPaymentResponses = {
 };
 
 export type ProcessPaymentResponse = ProcessPaymentResponses[keyof ProcessPaymentResponses];
+
+export type GatewayPaymentStatusData = {
+    body?: never;
+    path: {
+        /**
+         * Payment attempt ID
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/payments/attempts/{id}';
+};
+
+export type GatewayPaymentStatusResponses = {
+    /**
+     * Gateway payment reconciliation status
+     */
+    200: unknown;
+};
 
 export type DeletePaymentData = {
     body?: never;

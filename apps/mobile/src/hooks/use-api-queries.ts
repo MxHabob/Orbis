@@ -211,7 +211,7 @@ export function useTeacherClassDataQuery(classId?: string) {
         throw new Error("The section response was invalid.");
       }
       const [classSubjectsResponse, subjectsResponse] = await Promise.all([
-        api.listSectionSubjects2({
+        api.listSectionSubjects({
           query: {
             section_id: classId,
             period_id: classItem.period_id ?? "",
@@ -223,7 +223,7 @@ export function useTeacherClassDataQuery(classId?: string) {
       const pageSize = 100;
       const enrollments: EnrollmentDto[] = [];
       for (let page = 1; ; page += 1) {
-        const response = await api.listEnrollments2({
+        const response = await api.listEnrollments({
           query: {
             section_id: classId,
             period_id: classItem.period_id ?? undefined,
@@ -368,7 +368,7 @@ export function useClassScheduleQuery(classId?: string) {
       if (!sectionItem || !Array.isArray(subjects)) {
         throw new Error("The section schedule response was invalid.");
       }
-      const classSubjectsResponse = await api.listSectionSubjects2({
+      const classSubjectsResponse = await api.listSectionSubjects({
         query: {
           section_id: classId,
           period_id: sectionItem.period_id ?? "",
@@ -473,7 +473,7 @@ export function useEnrollmentsQuery(filter?: {
   return useQuery({
     queryKey: queryKeys.student.enrollments(filter),
     queryFn: async (): Promise<EnrollmentDto[]> => {
-      const res = await api.listEnrollments2({
+      const res = await api.listEnrollments({
         query: { section_id: filter?.classId, student_id: filter?.studentId },
         throwOnError: true,
       });
@@ -753,7 +753,7 @@ export function useStudentExamsQuery(studentId?: string) {
     queryKey: queryKeys.student.exams(studentId ?? ""),
     queryFn: async (): Promise<StudentExamItem[]> => {
       if (!studentId) throw new Error("A student ID is required.");
-      const enrollmentResponse = await api.listEnrollments2({
+      const enrollmentResponse = await api.listEnrollments({
         query: { student_id: studentId },
         throwOnError: true,
       });
@@ -772,7 +772,7 @@ export function useStudentExamsQuery(studentId?: string) {
           if (!enrollment.section_id) {
             throw new Error("An active enrollment is missing its section.");
           }
-          return api.listSectionSubjects2({
+          return api.listSectionSubjects({
             query: {
               section_id: enrollment.section_id,
               period_id: enrollment.period_id ?? "",
@@ -882,7 +882,7 @@ export function useStudentScheduleQuery(studentId?: string) {
     queryFn: async (): Promise<StudentScheduleItem[]> => {
       if (!studentId) throw new Error("A student ID is required.");
 
-      const enrollmentResponse = await api.listEnrollments2({
+      const enrollmentResponse = await api.listEnrollments({
         query: { student_id: studentId },
         throwOnError: true,
       });
@@ -902,7 +902,7 @@ export function useStudentScheduleQuery(studentId?: string) {
       );
       const classSubjectsByEnrollment = await Promise.all(
         activeClasses.map(async ({ classId, periodId }) => {
-          const response = await api.listSectionSubjects2({
+          const response = await api.listSectionSubjects({
             query: { section_id: classId, period_id: periodId },
             throwOnError: true,
           });
