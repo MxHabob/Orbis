@@ -565,7 +565,7 @@ function handleCancelClick() {
 
             <FormField label={m.employees_nationality()}>
               {#snippet children()}
-              <NationalitySelect bind:value={nationality} disabled={isSaving || mode === "preview"} />
+              <NationalitySelect bind:value={nationality} autoSelectDefault={mode === "create"} disabled={isSaving || mode === "preview"} />
               {/snippet}
             </FormField>
 

@@ -46,6 +46,7 @@ import { localizeHref } from "$lib/paraglide/runtime";
 import { createStudentQuery } from "$lib/features/students";
 import { createClassesQuery } from "$lib/features/academics";
 import NationalitySelect from "$lib/shared/components/nationality-select.svelte";
+import { getOrgDefaultNationality } from "$lib/shared/utils/nationality";
 import StudentMetricCard from "$lib/features/students/components/student-metric-card.svelte";
 import {
   api,
@@ -214,7 +215,7 @@ function populateForm(detail: StudentDetailDto) {
   isActiveState = s?.status === "active";
   nationalId = p?.national_id || "";
   passportNumber = p?.passport_number || "";
-  nationality = p?.nationality || "Saudi";
+  nationality = p?.nationality || getOrgDefaultNationality();
   placeOfBirth = p?.place_of_birth || "";
   bloodType = p?.blood_type || "";
   medicalNotes = p?.medical_notes || "";
