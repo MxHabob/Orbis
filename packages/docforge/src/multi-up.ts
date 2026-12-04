@@ -112,6 +112,7 @@ export function createDefaultMultiUpConfig(
     cutLineWidthMm: 0.5,
     cutLineColor: "#cccccc",
     centerOnSheet: true,
+    scaleToFit: true,
   };
 }
 

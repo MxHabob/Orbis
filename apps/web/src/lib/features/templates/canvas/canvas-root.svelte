@@ -397,7 +397,7 @@ function handleDrop(e: DragEvent) {
         {
           content: `{{${varName}}}`,
           fontSize: 12,
-          fontFamily: "Rubik",
+          fontFamily: "IBM Plex Sans Arabic",
         },
         docPos.x,
         docPos.y,

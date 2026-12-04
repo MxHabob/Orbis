@@ -1115,7 +1115,7 @@ function createDefaultNode(
         props: {
           content: m.template_text_new(),
           fontSize: 14,
-          fontFamily: "Rubik",
+          fontFamily: "IBM Plex Sans Arabic",
           fontWeight: "400",
           color: "#000000",
           textAlign: "start",

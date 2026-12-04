@@ -165,7 +165,7 @@ const requesterDisplay = $derived(
             <span class="font-medium text-foreground">{requesterDisplay}</span>
           </span>
         {/if}
-        <time datetime={request.created_at} class="font-mono text-[11px]">
+        <time datetime={request.created_at} class="font-sans tabular-nums text-[11px]">
           {formatDate(request.created_at)}
         </time>
       </div>

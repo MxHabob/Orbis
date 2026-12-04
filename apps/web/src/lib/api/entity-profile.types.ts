@@ -197,7 +197,8 @@ export interface StudentPeriodReportCard {
   student_name: string;
   student_number?: string | null;
   section_id: string;
-  class_name: string;
+  section_name: string;
+  section_name_ar?: string | null;
   period_id: string;
   period_code: string;
   period_name: string;

@@ -1850,7 +1850,7 @@ fn build_certificate_context_envelope(
     student_id: Uuid,
     student_name: &str,
     student_number: Option<&str>,
-    class_name: &str,
+    section_name: &str,
     rank_in_class: Option<u32>,
     rank_is_tied: bool,
     total_students_in_class: usize,
@@ -1883,10 +1883,8 @@ fn build_certificate_context_envelope(
             "fullName": student_name,
             "student_number": student_number.unwrap_or(""),
             "studentNumber": student_number.unwrap_or(""),
-            "className": class_name,
-            "class_name": class_name,
-            "sectionName": class_name,
-            "section_name": class_name,
+            "sectionName": section_name,
+            "section_name": section_name,
             "rankInClass": rank_val,
             "rank_in_class": rank_val,
             "rankIsTied": rank_is_tied,
@@ -1978,11 +1976,13 @@ fn period_card_to_context(
         })
         .collect();
 
+    let localized_section_name =
+        localized_name(is_rtl, &card.section_name, card.section_name_ar.as_deref());
     build_certificate_context_envelope(
         card.student_id,
         &card.student_name,
         card.student_number.as_deref(),
-        &card.class_name,
+        &localized_section_name,
         card.rank_in_class,
         rank_is_tied,
         card.total_students_in_class,
@@ -2066,11 +2066,13 @@ fn term_card_to_context(
         })
         .collect();
 
+    let localized_section_name =
+        localized_name(is_rtl, &card.section_name, card.section_name_ar.as_deref());
     build_certificate_context_envelope(
         card.student_id,
         &card.student_name,
         card.student_number.as_deref(),
-        &card.class_name,
+        &localized_section_name,
         card.rank_in_class,
         rank_is_tied,
         card.total_students_in_class,
@@ -2221,11 +2223,13 @@ fn annual_card_to_context(
         })
         .collect();
 
+    let localized_section_name =
+        localized_name(is_rtl, &card.section_name, card.section_name_ar.as_deref());
     build_certificate_context_envelope(
         card.student_id,
         &card.student_name,
         card.student_number.as_deref(),
-        &card.class_name,
+        &localized_section_name,
         card.rank_in_class,
         rank_is_tied,
         card.total_students_in_class,

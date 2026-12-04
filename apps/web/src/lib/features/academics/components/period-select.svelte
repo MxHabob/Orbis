@@ -14,32 +14,38 @@ import { authStore } from "$lib/stores";
 interface Props {
   value?: string | null;
   orgId?: string;
+  items?: any[];
   placeholder?: string;
   searchPlaceholder?: string;
   periodType?: "academic_calendar" | "term" | "semester" | "quarter" | string;
   disabled?: boolean;
+  size?: "sm" | "default";
   id?: string;
   showAllOption?: boolean;
   allOptionLabel?: string;
   createLabel?: string;
   onCreate?: () => void;
   class?: string;
+  contentClass?: string;
   onchange?: (val: string | null) => void;
 }
 
 let {
   value = $bindable<string | null>(null),
   orgId,
+  items = undefined,
   placeholder = m.common_metrics_period(),
   searchPlaceholder = m.shared_ui_search_periods_placeholder(),
   periodType = undefined,
   disabled = false,
+  size = "default",
   id = undefined,
   showAllOption = false,
   allOptionLabel = m.common_ledger_period_all(),
   createLabel = m.shared_ui_add_academic_period(),
   onCreate = undefined,
   class: className = "",
+  contentClass = "",
   onchange = undefined,
 }: Props = $props();
 
@@ -51,7 +57,7 @@ const resolvedOrgId = $derived(
 const periodsQuery = createPeriodsQuery(() => resolvedOrgId);
 
 const periods = $derived.by(() => {
-  const all = periodsQuery.data ?? [];
+  const all = items ?? periodsQuery.data ?? [];
   if (!periodType) return all;
   if (periodType === "academic_calendar" || periodType === "year") {
     return all.filter(
@@ -90,12 +96,14 @@ function getPeriodSubtitle(p: any): string | undefined {
   {searchPlaceholder}
   emptyText={m.shared_ui_no_matching_periods()}
   {disabled}
+  {size}
   {id}
   {showAllOption}
   {allOptionLabel}
   {createLabel}
   {onCreate}
   class={className}
+  {contentClass}
   getItemValue={(p) => String(p?.id ?? "")}
   getItemLabel={getPeriodLabel}
   getItemSubtitle={getPeriodSubtitle}

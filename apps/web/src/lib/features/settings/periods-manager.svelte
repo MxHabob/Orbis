@@ -623,7 +623,7 @@ async function handleDelete(periodId: string) {
                   </TableCell>
 
                   <TableCell class="py-2.5">
-                    <span class="font-mono text-xs text-muted-foreground">
+                    <span class="font-sans tabular-nums text-xs text-muted-foreground">
                       {formatDate(node.start_date)} — {formatDate(node.end_date)}
                     </span>
                   </TableCell>
@@ -681,7 +681,7 @@ async function handleDelete(periodId: string) {
               </div>
 
               <div class="flex flex-wrap items-center justify-between gap-2">
-                <span class="font-mono text-[11px] text-muted-foreground">
+                <span class="font-sans tabular-nums text-[11px] text-muted-foreground">
                   {formatDate(node.start_date)} — {formatDate(node.end_date)}
                 </span>
                 {@render periodStatusBadges(node)}

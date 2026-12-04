@@ -39,12 +39,6 @@ import {
 } from "@orbis/ui/dialog";
 import { Input } from "@orbis/ui/input";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-} from "@orbis/ui/select";
-import {
   AcademicCap,
   AdjustmentsHorizontal,
   BookOpen,
@@ -68,6 +62,8 @@ import {
 import { confirmStore } from "$lib/stores/confirm.svelte";
 import { academicContext } from "$lib/stores";
 import AssignmentsWorkspace from "../assignments-workspace.svelte";
+import ClassSelect from "./class-select.svelte";
+import PeriodSelect from "./period-select.svelte";
 import SectionSubjectSheet from "./class-subject-sheet.svelte";
 import { createAllEmployeesQuery } from "$lib/features/employees/queries";
 import { getTeacherDisplayName } from "./teacher-select.svelte";
@@ -605,7 +601,7 @@ function dateRange(start: string, end: string): string {
   return `${formatDate(start, "date")} – ${formatDate(end, "date")}`;
 }
 
-function handleYearChange(value: string | undefined) {
+function handleYearChange(value: string | null | undefined) {
   activeYearId = value ?? "";
   selectedClassId = "all";
   const yearPeriods = periods.filter(
@@ -619,7 +615,7 @@ function handleYearChange(value: string | undefined) {
   activeJobApplied = false;
 }
 
-function handlePeriodChange(value: string | undefined) {
+function handlePeriodChange(value: string | null | undefined) {
   activePeriodId = value ?? "";
   selectedClassId = "all";
   activeJobId = "";
@@ -861,54 +857,43 @@ const pageError = $derived(
           {m.academics_studio_data_filters()}
         </summary>
         <div class="space-y-3 px-4 pb-4">
-          <label class="block space-y-1.5">
+          <div class="block space-y-1.5">
             <span class="text-[11px] text-muted-foreground">{m.academics_studio_academic_year()}</span>
-            <Select type="single" value={effectiveYearId} onValueChange={handleYearChange}>
-              <SelectTrigger class="h-9 w-full bg-background text-xs">
-                <span class="truncate">{activeYear?.name_ar || activeYear?.name || m.academics_studio_manage_years()}</span>
-              </SelectTrigger>
-              <SelectContent class="text-start">
-                {#each years as year (year.id)}
-                  <SelectItem value={year.id} class="text-xs">{year.name_ar || year.name}</SelectItem>
-                {/each}
-              </SelectContent>
-            </Select>
-          </label>
-          <label class="block space-y-1.5">
+            <PeriodSelect
+              {orgId}
+              items={years}
+              value={effectiveYearId || null}
+              placeholder={m.academics_studio_manage_years()}
+              size="sm"
+              class="h-9 bg-background text-xs"
+              onchange={handleYearChange}
+            />
+          </div>
+          <div class="block space-y-1.5">
             <span class="text-[11px] text-muted-foreground">{m.academics_studio_select_period()}</span>
-            <Select type="single" value={effectiveActivePeriodId} onValueChange={handlePeriodChange}>
-              <SelectTrigger class="h-9 w-full bg-background text-xs">
-                <span class="truncate">{activePeriod?.name_ar || activePeriod?.name || m.academics_studio_select_period()}</span>
-              </SelectTrigger>
-              <SelectContent class="text-start">
-                {#each periodsForYear as period (period.id)}
-                  <SelectItem value={period.id} class="text-xs">{period.name_ar || period.name}</SelectItem>
-                {/each}
-              </SelectContent>
-            </Select>
-          </label>
-          <label class="block space-y-1.5">
+            <PeriodSelect
+              {orgId}
+              items={periodsForYear}
+              value={effectiveActivePeriodId || null}
+              placeholder={m.academics_studio_select_period()}
+              size="sm"
+              class="h-9 bg-background text-xs"
+              onchange={handlePeriodChange}
+            />
+          </div>
+          <div class="block space-y-1.5">
             <span class="text-[11px] text-muted-foreground">{m.academics_studio_classes()}</span>
-            <Select
-              type="single"
+            <ClassSelect
+              {orgId}
+              items={classesWithCurriculum}
               value={selectedClassId}
-              onValueChange={(value) => (selectedClassId = value ?? "all")}
-            >
-              <SelectTrigger class="h-9 w-full bg-background text-xs">
-                <span class="truncate">
-                  {selectedClassId !== "all" && selectedScheduleClassId
-                    ? getClassName(selectedScheduleClassId)
-                    : m.academics_studio_all_sections()}
-                </span>
-              </SelectTrigger>
-              <SelectContent class="text-start">
-                <SelectItem value="all" class="text-xs">{m.academics_studio_all_sections()}</SelectItem>
-                {#each classesWithCurriculum as section (section.id)}
-                  <SelectItem value={section.id} class="text-xs">{getClassName(section.id)}</SelectItem>
-                {/each}
-              </SelectContent>
-            </Select>
-          </label>
+              showAllOption
+              allOptionLabel={m.academics_studio_all_sections()}
+              size="sm"
+              class="h-9 bg-background text-xs"
+              onchange={(val) => (selectedClassId = val ?? "all")}
+            />
+          </div>
           <div class="grid grid-cols-1 gap-1.5">
             <Button variant="outline" size="sm" class="h-8 w-full justify-start gap-1.5 px-2.5 text-[11px]" onclick={openYearSettings}>
               <Calendar size={12} class="shrink-0" />
@@ -1221,20 +1206,14 @@ const pageError = $derived(
             </div>
             <div class="flex flex-wrap gap-2">
               {#if classesWithCurriculum.length > 0}
-                <Select
-                  type="single"
-                  value={selectedScheduleClassId}
-                  onValueChange={(value) => (selectedClassId = value ?? "")}
-                >
-                  <SelectTrigger class="h-9 w-52 bg-card text-xs">
-                    <span class="truncate">{getClassName(selectedScheduleClassId)}</span>
-                  </SelectTrigger>
-                  <SelectContent class="max-h-60 text-start">
-                    {#each classesWithCurriculum as section (section.id)}
-                      <SelectItem value={section.id} class="text-xs">{getClassName(section.id)}</SelectItem>
-                    {/each}
-                  </SelectContent>
-                </Select>
+                <ClassSelect
+                  {orgId}
+                  items={classesWithCurriculum}
+                  value={selectedScheduleClassId || null}
+                  size="sm"
+                  class="h-9 w-52 bg-card text-xs"
+                  onchange={(val) => (selectedClassId = val ?? "")}
+                />
               {/if}
             </div>
           </div>

@@ -24,6 +24,7 @@ import type {
   BulkRegisterJobDto,
   BulkRegisterEmployeeJobDto,
 } from "$lib/api/types";
+import { formatDate } from "$lib/core/i18n";
 import { l } from "$lib/core/i18n/locale";
 import { Progress } from "@orbis/ui/progress";
 import { Button } from "@orbis/ui/button";
@@ -34,6 +35,7 @@ import {
   BuildingOffice,
   CheckCircle,
   Lock,
+  Logo,
   Sparkles,
   XMark,
 } from "@orbis/icons";
@@ -214,15 +216,18 @@ const promotionNeedsAttention = $derived(
   visiblePromotionJob?.status === "draft" ||
     visiblePromotionJob?.status === "preview_ready",
 );
+const updateInfo = $derived(updateManager.updateResult);
 const showUpdate = $derived.by(() => {
-  const latestVersion = updateManager.updateResult?.latest_version;
-  if (updateManager.updateResult?.status === "unavailable") return false;
+  const latestVersion = updateInfo?.latest_version;
+  if (updateInfo?.status === "unavailable") {
+    return false;
+  }
   const isVisible =
     updateManager.isDownloading ||
     updateManager.isApplying ||
     updateManager.isReadyToRestart ||
     !!updateManager.error ||
-    !!updateManager.updateResult?.has_update;
+    !!updateInfo?.has_update;
   return isVisible && dismissedUpdateVersion !== latestVersion;
 });
 const showSolverSetup = $derived(
@@ -254,7 +259,7 @@ const operationLabel = $derived(
               : updateManager.isApplying
                 ? m.ui_download_manager_restart_to_update()
                 : m.shared_ui_update_available({
-                    version: updateManager.updateResult?.latest_version ?? "",
+                    version: updateInfo?.latest_version ?? "",
                   })
           : showSolverSetup
             ? solverSetup?.state === "preparing"
@@ -444,7 +449,7 @@ onMount(() => {
 });
 
 function dismissUpdate() {
-  const version = updateManager.updateResult?.latest_version;
+  const version = updateInfo?.latest_version;
   if (!version) return;
   dismissedUpdateVersion = version;
   try {
@@ -810,40 +815,77 @@ async function retrySolverSetup() {
             {/each}
             {#if showUpdate}
               <section
-                class="flex min-w-0 items-start gap-2.5 px-3 py-2.5"
+                class="flex min-w-0 flex-col gap-2.5 px-3 py-2.5"
                 role="status"
                 aria-live="polite"
               >
-                <div class="mt-0.5 shrink-0">
-                  {#if updateManager.isDownloading || updateManager.isApplying}
-                    <ArrowPath size={15} class="animate-spin text-primary" />
-                  {:else if updateManager.error}
-                    <XMark size={15} class="text-destructive" />
-                  {:else if updateManager.isReadyToRestart}
-                    <CheckCircle size={15} class="text-primary" />
-                  {:else}
-                    <ArrowPath size={15} class="text-primary" />
+                <div class="flex items-center justify-between gap-2">
+                  <span class="truncate text-sm font-semibold text-foreground">
+                    {updateManager.isReadyToRestart
+                      ? m.ui_download_manager_update_ready()
+                      : updateManager.isDownloading
+                        ? m.ui_download_manager_downloading_update()
+                        : updateManager.isApplying
+                          ? m.ui_download_manager_restart_to_update()
+                          : updateManager.error
+                            ? m.ui_download_manager_update_failed()
+                            : m.ui_update_available_title()}
+                  </span>
+                  {#if !updateManager.isDownloading && !updateManager.isApplying}
+                    <Button
+                      variant="ghost"
+                      size="icon-xs"
+                      class="shrink-0"
+                      title={m.common_action_cancel()}
+                      aria-label={m.common_action_cancel()}
+                      onclick={dismissUpdate}
+                    >
+                      <XMark size={14} />
+                    </Button>
                   {/if}
                 </div>
-                <div class="min-w-0 flex-1">
-                  <div class="flex min-w-0 items-center justify-between gap-2">
-                    <span class="truncate text-xs font-medium">
-                      {updateManager.isReadyToRestart
-                        ? m.ui_download_manager_update_ready()
-                        : updateManager.isDownloading
-                          ? m.ui_download_manager_downloading_update()
-                          : updateManager.isApplying
-                            ? m.ui_download_manager_restart_to_update()
-                            : updateManager.error
-                              ? m.ui_download_manager_update_failed()
-                              : m.shared_ui_update_available({
-                                  version:
-                                    updateManager.updateResult
-                                      ?.latest_version ?? "",
-                                })}
-                    </span>
+
+                <div class="flex min-w-0 items-center gap-3.5">
+                  <Logo class="size-11 shrink-0" />
+                  <div class="min-w-0 flex-1 space-y-0.5 text-xs leading-relaxed">
+                    <div class="text-sm font-semibold text-foreground">Orbis</div>
+                    {#if updateInfo?.current_version || currentAppVersion}
+                      <div class="truncate text-muted-foreground tabular-nums">
+                        {m.ui_update_current_version({
+                          version:
+                            updateInfo?.current_version ||
+                            currentAppVersion ||
+                            "",
+                        })}
+                      </div>
+                    {/if}
+                    {#if updateInfo?.latest_version}
+                      <div class="truncate text-muted-foreground tabular-nums">
+                        {m.ui_update_latest_version({
+                          version: updateInfo.latest_version,
+                        })}
+                      </div>
+                    {/if}
+                    {#if updateInfo?.release_date}
+                      <div class="truncate text-muted-foreground">
+                        {m.ui_update_released_on({
+                          date: formatDate(updateInfo.release_date),
+                        })}
+                      </div>
+                    {/if}
+                  </div>
+                </div>
+
+                {#if updateManager.error}
+                  <p class="break-words text-[10px] text-destructive">
+                    {getUpdateErrorMessage(updateManager.error)}
+                  </p>
+                {/if}
+
+                {#if updateManager.isDownloading}
+                  <div class="space-y-1">
                     {#if updateManager.progress?.total_bytes}
-                      <span class="shrink-0 text-[10px] tabular-nums text-muted-foreground">
+                      <div class="flex justify-end text-[10px] tabular-nums text-muted-foreground">
                         {Math.min(
                           100,
                           Math.round(
@@ -852,71 +894,80 @@ async function retrySolverSetup() {
                               100,
                           ),
                         )}%
-                      </span>
+                      </div>
                     {/if}
-                  </div>
-                  {#if updateManager.error}
-                    <p class="mt-1 break-words text-[10px] text-destructive">
-                      {getUpdateErrorMessage(updateManager.error)}
-                    </p>
-                  {/if}
-                  {#if updateManager.isDownloading}
                     <Progress
                       value={updateManager.progress?.downloaded_bytes ?? 0}
                       max={Math.max(
                         updateManager.progress?.total_bytes ?? 1,
                         1,
                       )}
-                      class="mt-1.5 h-1 w-full"
+                      class="h-1 w-full"
                       aria-label={m.ui_download_manager_downloading_update()}
                     />
-                  {/if}
-                </div>
-                {#if updateManager.error}
+                  </div>
+                {/if}
+
+                <div class="flex items-center justify-between gap-2 pt-1">
                   <Button
                     variant="outline"
                     size="sm"
-                    class="h-6 shrink-0 px-2.5 text-[10px] font-bold"
-                    disabled={isUpdateActionRunning}
-                    onclick={() => void retryUpdate()}
+                    class="h-8 px-3 text-xs font-medium"
+                    onclick={() => void openChangelog()}
                   >
-                    {m.common_retry()}
+                    {m.ui_system_about_changelog()}
                   </Button>
-                {:else if updateManager.isReadyToRestart}
-                  <Button
-                    variant="default"
-                    size="sm"
-                    class="h-6 shrink-0 px-2.5 text-[10px] font-bold"
-                    disabled={isUpdateActionRunning}
-                    onclick={() => void installUpdate()}
-                  >
-                    {m.ui_download_manager_restart_to_update()}
-                  </Button>
-                {:else if updateManager.isDownloading || updateManager.isApplying}
-                  <span class="shrink-0 text-[10px] text-muted-foreground">
-                    {m.common_loading()}
-                  </span>
-                {:else}
-                  <Button
-                    variant="default"
-                    size="sm"
-                    class="h-6 shrink-0 px-2.5 text-[10px] font-bold"
-                    disabled={isUpdateActionRunning}
-                    onclick={() => void downloadUpdate()}
-                  >
-                    {m.ui_download_manager_download_update()}
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="icon-xs"
-                    class="shrink-0"
-                    title={m.common_action_cancel()}
-                    aria-label={m.common_action_cancel()}
-                    onclick={dismissUpdate}
-                  >
-                    <XMark size={14} />
-                  </Button>
-                {/if}
+
+                  {#if updateManager.error}
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      class="h-8 shrink-0 px-3 text-xs font-semibold"
+                      disabled={isUpdateActionRunning}
+                      onclick={() => void retryUpdate()}
+                    >
+                      {m.common_retry()}
+                    </Button>
+                  {:else if updateManager.isReadyToRestart}
+                    <Button
+                      variant="default"
+                      size="sm"
+                      class="h-8 shrink-0 px-3 text-xs font-semibold"
+                      disabled={isUpdateActionRunning}
+                      onclick={() => void installUpdate()}
+                    >
+                      {m.ui_download_manager_restart_to_update()}
+                    </Button>
+                  {:else if updateManager.isDownloading || updateManager.isApplying}
+                    {@const downloadPct = updateManager.progress?.total_bytes
+                      ? Math.min(
+                          100,
+                          Math.round(
+                            (updateManager.progress.downloaded_bytes /
+                              updateManager.progress.total_bytes) *
+                              100,
+                          ),
+                        )
+                      : null}
+                    <span class="shrink-0 text-xs font-medium tabular-nums text-muted-foreground">
+                      {updateManager.isApplying
+                        ? m.ui_download_manager_restart_to_update()
+                        : downloadPct !== null
+                          ? `${m.ui_download_manager_downloading_update()} ${downloadPct}%`
+                          : m.common_loading()}
+                    </span>
+                  {:else}
+                    <Button
+                      variant="default"
+                      size="sm"
+                      class="h-8 shrink-0 px-3 text-xs font-semibold"
+                      disabled={isUpdateActionRunning}
+                      onclick={() => void downloadUpdate()}
+                    >
+                      {m.ui_download_manager_download_update()}
+                    </Button>
+                  {/if}
+                </div>
               </section>
             {/if}
             {#if showSolverSetup}

@@ -5,12 +5,14 @@
 <script lang="ts">
 import * as m from "$lib/paraglide/messages";
 import { onMount } from "svelte";
-import { Button } from "@orbis/ui/button";
 import { Skeleton } from "@orbis/ui/skeleton";
+import SettingsBottomBar from "$lib/shared/components/settings-bottom-bar.svelte";
 import { themeStore, authStore } from "$lib/stores";
 import { toast } from "@orbis/ui";
 import { getLocale } from "$lib/paraglide/runtime";
 import { changeAppLocale } from "$lib/core/i18n";
+import { z } from "zod";
+import { FormController } from "$lib/shared/forms/form-controller.svelte";
 import { createUpdateUserProfileMutation } from "./queries";
 
 import {
@@ -19,9 +21,39 @@ import {
   AccountAvatarCard,
 } from "$lib/features/auth";
 
+const accountProfileSchema = z.object({
+  fullName: z.string().trim().min(1),
+  fullNameAr: z.string().trim(),
+  phone: z.string().trim(),
+  nationalId: z.string().trim(),
+  gender: z.string(),
+  birthDate: z.string(),
+  address: z.string().trim(),
+});
+
+type AccountDetailsSnapshot = z.infer<typeof accountProfileSchema>;
+
+const accountForm = new FormController<
+  AccountDetailsSnapshot,
+  AccountDetailsSnapshot
+>({
+  initialValues: {
+    fullName: "",
+    fullNameAr: "",
+    phone: "",
+    nationalId: "",
+    gender: "",
+    birthDate: "",
+    address: "",
+  } satisfies AccountDetailsSnapshot,
+  schema: accountProfileSchema,
+});
+
 let isLoading = $state(true);
 const updateProfile = createUpdateUserProfileMutation();
-let isSavingDetails = $derived(updateProfile.isPending);
+let isSavingDetails = $derived(
+  updateProfile.isPending || accountForm.isSubmitting,
+);
 let isSavingAvatar = $state(false);
 
 let fullName = $state("");
@@ -40,6 +72,45 @@ let selectedLanguage = $state("ar");
 let avatarUrl = $state<string | null>(null);
 let useGravatar = $state(false);
 let gravatarUrl = $state("");
+
+let initialValues = $state<AccountDetailsSnapshot | null>(null);
+
+function captureSnapshot(): AccountDetailsSnapshot {
+  return {
+    fullName,
+    fullNameAr,
+    phone,
+    nationalId,
+    gender,
+    birthDate,
+    address,
+  };
+}
+
+const isDirty = $derived.by(() => {
+  if (!initialValues) return false;
+  return (
+    fullName !== initialValues.fullName ||
+    fullNameAr !== initialValues.fullNameAr ||
+    phone !== initialValues.phone ||
+    nationalId !== initialValues.nationalId ||
+    gender !== initialValues.gender ||
+    birthDate !== initialValues.birthDate ||
+    address !== initialValues.address
+  );
+});
+
+function handleReset() {
+  if (!initialValues) return;
+  fullName = initialValues.fullName;
+  fullNameAr = initialValues.fullNameAr;
+  phone = initialValues.phone;
+  nationalId = initialValues.nationalId;
+  gender = initialValues.gender;
+  birthDate = initialValues.birthDate;
+  address = initialValues.address;
+  accountForm.reset();
+}
 
 async function getGravatarUrl(emailAddress: string) {
   const cleanEmail = emailAddress.trim().toLowerCase();
@@ -94,6 +165,8 @@ async function loadUserAccount() {
       // Ignore gravatar error
     }
   }
+  initialValues = captureSnapshot();
+  accountForm.reset();
   isLoading = false;
 }
 
@@ -101,31 +174,44 @@ onMount(() => {
   loadUserAccount();
 });
 
-async function handleSaveDetails(e: Event) {
-  e.preventDefault();
+async function handleSaveDetails(e?: Event) {
+  e?.preventDefault();
   if (!authStore.userId) return;
-  try {
+  accountForm.values = captureSnapshot();
+  const submitted = await accountForm.submit(async (result) => {
     const updatedUser = await updateProfile.mutateAsync({
-      userId: authStore.userId,
+      userId: authStore.userId!,
       data: {
-        full_name: fullName.trim(),
-        full_name_ar: fullNameAr.trim() || null,
-        phone: phone.trim() || null,
-        national_id: nationalId.trim() || null,
-        gender: gender || null,
-        birth_date: birthDate || null,
-        address: address.trim() || null,
+        full_name: result.fullName.trim(),
+        full_name_ar: result.fullNameAr.trim() || null,
+        phone: result.phone.trim() || null,
+        national_id: result.nationalId.trim() || null,
+        gender: result.gender || null,
+        birth_date: result.birthDate || null,
+        address: result.address.trim() || null,
       },
     });
 
     authStore.user = updatedUser;
     localStorage.setItem("orbis_user", JSON.stringify(updatedUser));
+    fullName = updatedUser.full_name || "";
+    fullNameAr = updatedUser.full_name_ar || "";
+    phone = updatedUser.phone || "";
+    nationalId = updatedUser.national_id || "";
+    gender = updatedUser.gender || "";
+    birthDate = updatedUser.birth_date || "";
+    address = updatedUser.address || "";
     themeStore.set(selectedTheme);
+    initialValues = captureSnapshot();
+    accountForm.reset();
     toast.success(m.common_account_save_success());
-  } catch (e) {
-    console.error("Failed to update user details:", e);
-    const msg = (e as any)?.message || String(e);
-    toast.error(m.common_account_save_error({ error: msg }));
+  });
+
+  if (!submitted) {
+    const msg = accountForm.formError || accountForm.firstError;
+    if (msg) {
+      toast.error(m.common_account_save_error({ error: msg }));
+    }
   }
 }
 
@@ -154,7 +240,7 @@ async function handleSaveAvatar(e: Event) {
 }
 </script>
 
-<div class="flex flex-col gap-6">
+<div class="flex flex-col gap-6 pb-16">
   {#if isLoading}
     <div class="border border-border rounded-md overflow-hidden flex flex-col bg-card" aria-busy="true">
       <div class="bg-muted/20 px-6 py-4 border-b border-border">
@@ -187,16 +273,6 @@ async function handleSaveAvatar(e: Event) {
         onThemeChange={handleThemeChange}
         onLanguageChange={handleLanguageChange}
       />
-
-      <div class="flex justify-start pb-2">
-        <Button
-          type="submit"
-          class="px-6 font-semibold h-9 text-xs"
-          disabled={isSavingDetails}
-        >
-          {isSavingDetails ? (m.common_state_saving()) : m.settings_action_save_changes()}
-        </Button>
-      </div>
     </form>
 
     <AccountAvatarCard
@@ -206,6 +282,14 @@ async function handleSaveAvatar(e: Event) {
       bind:useGravatar
       {isSavingAvatar}
       onsave={handleSaveAvatar}
+    />
+
+    <SettingsBottomBar
+      visible={isDirty}
+      isSaving={isSavingDetails}
+      {isDirty}
+      onsave={handleSaveDetails}
+      onreset={handleReset}
     />
   {/if}
 </div>

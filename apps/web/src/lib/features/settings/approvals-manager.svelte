@@ -511,7 +511,7 @@ async function processDecision(
                     <Icon size={11} />
                     {meta.label}
                   </Badge>
-                  <time datetime={request.created_at} class="font-mono text-[11px] text-muted-foreground shrink-0">
+                  <time datetime={request.created_at} class="font-sans tabular-nums text-[11px] text-muted-foreground shrink-0">
                     {formatDate(request.created_at)}
                   </time>
                 </div>

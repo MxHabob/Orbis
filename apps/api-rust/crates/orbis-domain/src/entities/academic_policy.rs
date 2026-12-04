@@ -285,7 +285,10 @@ pub struct StudentPeriodReportCard {
     pub student_name: String,
     pub student_number: Option<String>,
     pub section_id: Uuid,
-    pub class_name: String,
+    #[serde(alias = "class_name")]
+    pub section_name: String,
+    #[serde(default, alias = "class_name_ar")]
+    pub section_name_ar: Option<String>,
     pub period_id: Uuid,
     pub period_code: String,
     pub period_name: String,
@@ -325,7 +328,10 @@ pub struct StudentTermReportCard {
     pub student_name: String,
     pub student_number: Option<String>,
     pub section_id: Uuid,
-    pub class_name: String,
+    #[serde(alias = "class_name")]
+    pub section_name: String,
+    #[serde(default, alias = "class_name_ar")]
+    pub section_name_ar: Option<String>,
     pub period_id: Uuid,
     pub period_name: String,
     pub subjects: Vec<SubjectTermResult>,
@@ -366,7 +372,10 @@ pub struct StudentAnnualReportCard {
     pub student_name: String,
     pub student_number: Option<String>,
     pub section_id: Uuid,
-    pub class_name: String,
+    #[serde(alias = "class_name")]
+    pub section_name: String,
+    #[serde(default, alias = "class_name_ar")]
+    pub section_name_ar: Option<String>,
     pub calendar_id: Uuid,
     pub academic_calendar_name: String,
     pub subjects: Vec<SubjectAnnualResult>,
@@ -403,7 +412,10 @@ pub struct StudentCertificateReportCard {
     pub student_name: String,
     pub student_number: Option<String>,
     pub section_id: Uuid,
-    pub class_name: String,
+    #[serde(alias = "class_name")]
+    pub section_name: String,
+    #[serde(default, alias = "class_name_ar")]
+    pub section_name_ar: Option<String>,
     pub calendar_id: Uuid,
     pub academic_calendar_name: String,
     /// Certificate type: "basic_grade9" or "secondary_thanawiya"

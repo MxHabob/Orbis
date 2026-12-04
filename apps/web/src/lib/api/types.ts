@@ -1866,8 +1866,9 @@ export interface StudentTermReportCard {
   student_id: string;
   student_name: string;
   student_number?: string | null;
-  class_id: string;
-  class_name: string;
+  section_id: string;
+  section_name: string;
+  section_name_ar?: string | null;
   period_id: string;
   period_name: string;
   subjects: SubjectTermResult[];
@@ -1887,8 +1888,9 @@ export interface StudentAnnualReportCard {
   student_id: string;
   student_name: string;
   student_number?: string | null;
-  class_id: string;
-  class_name: string;
+  section_id: string;
+  section_name: string;
+  section_name_ar?: string | null;
   calendar_id: string;
   academic_calendar_name: string;
   subjects: SubjectAnnualResult[];
@@ -1909,7 +1911,8 @@ export interface StudentCertificateReportCard {
   student_name: string;
   student_number?: string | null;
   section_id: string;
-  class_name: string;
+  section_name: string;
+  section_name_ar?: string | null;
   calendar_id: string;
   academic_calendar_name: string;
   /** "basic_grade9" or "secondary_thanawiya" */

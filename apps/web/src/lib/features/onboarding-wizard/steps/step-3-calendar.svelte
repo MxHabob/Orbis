@@ -418,7 +418,7 @@ async function deletePeriod(period: AcademicPeriodDto) {
                       <div class="truncate font-medium text-foreground">
                         {l(yr.name_ar, yr.name)}
                       </div>
-                      <div class="font-mono text-[11px] text-muted-foreground">
+                      <div class="font-sans tabular-nums text-[11px] text-muted-foreground">
                         {formatDate(yr.start_date)} — {formatDate(yr.end_date)}
                       </div>
                     </div>
@@ -568,7 +568,7 @@ async function deletePeriod(period: AcademicPeriodDto) {
                     <div class="truncate font-medium text-foreground">
                       {l(p.name_ar, p.name)}
                     </div>
-                    <div class="font-mono text-[10px] text-muted-foreground">
+                    <div class="font-sans tabular-nums text-[10px] text-muted-foreground">
                       {formatDate(p.start_date)} — {formatDate(p.end_date)}
                     </div>
                   </div>

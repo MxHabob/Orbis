@@ -321,7 +321,7 @@ const reviewItems = $derived([
   {
     step: steps[2],
     value: [
-      form.selectedClassName,
+      form.selectedSectionName,
       l(currentPeriod?.name_ar, currentPeriod?.name),
     ]
       .filter(Boolean)

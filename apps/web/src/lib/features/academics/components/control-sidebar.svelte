@@ -89,13 +89,13 @@ let {
         {#if selectedPeriod.grade_entry_start}
           <div class="flex items-center justify-between">
             <span class="text-muted-foreground">{m.common_control_grade_entry_start()}</span>
-            <span class="font-mono text-[10px]">{formatDate(selectedPeriod.grade_entry_start)}</span>
+            <span class="font-sans tabular-nums text-[10px]">{formatDate(selectedPeriod.grade_entry_start)}</span>
           </div>
         {/if}
         {#if selectedPeriod.grade_entry_end}
           <div class="flex items-center justify-between">
             <span class="text-muted-foreground">{m.common_control_grade_entry_end()}</span>
-            <span class="font-mono text-[10px]">{formatDate(selectedPeriod.grade_entry_end)}</span>
+            <span class="font-sans tabular-nums text-[10px]">{formatDate(selectedPeriod.grade_entry_end)}</span>
           </div>
         {/if}
         {#if selectedPeriod.locked_by}

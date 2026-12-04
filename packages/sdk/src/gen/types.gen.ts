@@ -137,6 +137,10 @@ export type AcademicPolicyProfileConfig = {
   resit_enabled?: boolean;
   rounding_mode?: RoundingMode;
   /**
+   * Whether tied ranks show "مكرر" (e.g. "الأول مكرر") on reports/certificates.
+   */
+  show_tied_rank_label?: boolean;
+  /**
    * Per-subject or per-stage/grade-level policy overrides.
    */
   subject_overrides?: Array<SubjectPolicyOverride>;
@@ -199,6 +203,7 @@ export type AcademicSettingsDto = {
   ranking_enabled?: boolean;
   ranking_scope?: RankingScope;
   rounding_mode?: RoundingMode;
+  show_tied_rank_label?: boolean;
   tie_policy?: TiePolicy;
 };
 
@@ -2595,6 +2600,7 @@ export type OverrideRequestDto = {
   old_value?: string | null;
   org_id: string;
   override_type: string;
+  provisioning?: AccountProvisioningResultDto | null;
   reason: string;
   requested_by: string;
   requested_by_name?: string | null;

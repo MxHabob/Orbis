@@ -1477,9 +1477,13 @@ impl AuthService {
             if let Ok(Some(mut person)) = self.person_repo.find_by_id(user.person_id).await {
                 let parts: Vec<&str> = name.split_whitespace().collect();
                 person.first_name = parts.first().unwrap_or(&"").to_string();
-                if parts.len() > 1 {
-                    person.last_name = parts[1..].join(" ");
-                }
+                person.middle_name = None;
+                person.last_name = if parts.len() > 1 {
+                    parts[1..].join(" ")
+                } else {
+                    String::new()
+                };
+                person.display_name = None;
                 person.updated_at = Utc::now();
                 self.person_repo.save(&person).await?;
             }

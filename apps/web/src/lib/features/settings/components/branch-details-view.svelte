@@ -551,7 +551,7 @@ const staffGridSource = $derived(
             </div>
             <div class="flex justify-between py-1.5">
               <span class="text-muted-foreground">{m.ui_copy_created_at_01f6ea5f()}:</span>
-              <span class="font-mono text-muted-foreground">{branch.created_at ? formatDate(branch.created_at, "datetime") : "—"}</span>
+              <span class="font-sans tabular-nums text-muted-foreground">{branch.created_at ? formatDate(branch.created_at, "datetime") : "—"}</span>
             </div>
           </CardContent>
         </Card>

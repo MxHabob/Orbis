@@ -476,7 +476,7 @@ function isOptionSelected(option: NavigableOption): boolean {
                         </span>
                         {#if option.subtitle}
                           <span
-                            class="text-[10px] font-mono text-muted-foreground/80 whitespace-normal break-words leading-tight mt-0.5"
+                            class="text-[10px] font-sans tabular-nums text-muted-foreground/80 whitespace-normal break-words leading-tight mt-0.5"
                             dir="auto"
                           >
                             {option.subtitle}

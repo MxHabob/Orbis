@@ -230,7 +230,7 @@ async function handleCancelJob(jobId: string) {
               <div class="flex items-center justify-between p-2 rounded-md border border-border/40 bg-card text-xs">
                 <div class="flex items-center gap-1.5">
                   <ClockRotateRight size={11} class="text-muted-foreground" />
-                  <span class="text-[10px] text-muted-foreground font-mono">
+                  <span class="text-[10px] text-muted-foreground font-sans tabular-nums">
                     {formatDate(job.created_at, "time")}
                   </span>
                   <Badge variant="outline" class="h-4 text-[9px]">{job.status}</Badge>

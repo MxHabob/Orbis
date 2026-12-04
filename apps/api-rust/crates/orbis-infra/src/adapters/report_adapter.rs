@@ -3708,7 +3708,7 @@ impl ReportDataProvider for TermResultDataProvider {
         org_id: Uuid,
         org_context: &OrgReportContext,
         parameters: &HashMap<String, ParamValue>,
-        _locale: &ReportLocale,
+        locale: &ReportLocale,
     ) -> Result<ReportDataset, DomainError> {
         use sea_orm::{ConnectionTrait, Statement};
 
@@ -3720,12 +3720,19 @@ impl ReportDataProvider for TermResultDataProvider {
         let is_general_mode = student_filter.is_none();
         let student_order = student_sort_clause(&org_context.student_sort, "st");
 
-        let mut sql = r#"SELECT
+        let class_name_expr = if locale.is_rtl() {
+            "COALESCE(NULLIF(TRIM(c.name_ar), ''), c.name, '') as class_name"
+        } else {
+            "COALESCE(c.name, '') as class_name"
+        };
+
+        let mut sql = format!(
+            r#"SELECT
             g.id, g.score, COALESCE(g.max_score, 100) as max_score,
             COALESCE(NULLIF(TRIM(COALESCE(p.first_name_ar, '') || ' ' || COALESCE(p.last_name_ar, '')), ''), NULLIF(TRIM(COALESCE(p.first_name, '') || ' ' || COALESCE(p.last_name, '')), ''), p.display_name, st.student_number, '') as student_name,
             COALESCE(s.name, '') as subject_name,
             COALESCE(s.code, '') as subject_code,
-            COALESCE(c.name, '') as class_name,
+            {class_name_expr},
             COALESCE(ap.name, '') as period_name
         FROM grades g
         LEFT JOIN students st ON g.student_id = st.id
@@ -3735,7 +3742,7 @@ impl ReportDataProvider for TermResultDataProvider {
         LEFT JOIN sections c ON cs.section_id = c.id
         LEFT JOIN academic_periods ap ON g.period_id = ap.id
         WHERE g.org_id = $1"#
-            .to_string();
+        );
 
         let mut values: Vec<sea_orm::Value> = vec![org_id.into()];
 
@@ -4632,7 +4639,7 @@ impl ReportDataProvider for AnnualResultDataProvider {
         org_id: Uuid,
         org_context: &OrgReportContext,
         parameters: &HashMap<String, ParamValue>,
-        _locale: &ReportLocale,
+        locale: &ReportLocale,
     ) -> Result<ReportDataset, DomainError> {
         use sea_orm::{ConnectionTrait, Statement};
 
@@ -4643,12 +4650,19 @@ impl ReportDataProvider for AnnualResultDataProvider {
         let is_general_mode = student_filter.is_none();
         let student_order = student_sort_clause(&org_context.student_sort, "st");
 
-        let mut sql = r#"SELECT
+        let class_name_expr = if locale.is_rtl() {
+            "COALESCE(NULLIF(TRIM(c.name_ar), ''), c.name, '') as class_name"
+        } else {
+            "COALESCE(c.name, '') as class_name"
+        };
+
+        let mut sql = format!(
+            r#"SELECT
             g.id, g.score, COALESCE(g.max_score, 100) as max_score,
             COALESCE(NULLIF(TRIM(COALESCE(p.first_name_ar, '') || ' ' || COALESCE(p.last_name_ar, '')), ''), NULLIF(TRIM(COALESCE(p.first_name, '') || ' ' || COALESCE(p.last_name, '')), ''), p.display_name, st.student_number, '') as student_name,
             COALESCE(s.name, '') as subject_name,
             COALESCE(s.code, '') as subject_code,
-            COALESCE(c.name, '') as class_name,
+            {class_name_expr},
             COALESCE(ay.name, '') as year_name
         FROM grades g
         LEFT JOIN students st ON g.student_id = st.id
@@ -4659,7 +4673,7 @@ impl ReportDataProvider for AnnualResultDataProvider {
         LEFT JOIN academic_periods ap ON g.period_id = ap.id
         LEFT JOIN academic_calendars ay ON ap.calendar_id = ay.id
         WHERE g.org_id = $1"#
-            .to_string();
+        );
 
         let mut values: Vec<sea_orm::Value> = vec![org_id.into()];
 
@@ -4837,7 +4851,7 @@ impl ReportDataProvider for AcademicCertificateDataProvider {
         org_id: Uuid,
         org_context: &OrgReportContext,
         parameters: &HashMap<String, ParamValue>,
-        _locale: &ReportLocale,
+        locale: &ReportLocale,
     ) -> Result<ReportDataset, DomainError> {
         use sea_orm::{ConnectionTrait, Statement};
 
@@ -4849,7 +4863,14 @@ impl ReportDataProvider for AcademicCertificateDataProvider {
         let is_general_mode = student_filter.is_none();
         let student_order = student_sort_clause(&org_context.student_sort, "st");
 
-        let mut sql = r#"SELECT
+        let class_name_expr = if locale.is_rtl() {
+            "COALESCE(NULLIF(TRIM(c.name_ar), ''), c.name, '') as class_name"
+        } else {
+            "COALESCE(c.name, '') as class_name"
+        };
+
+        let mut sql = format!(
+            r#"SELECT
             g.id, g.student_id, s.id as subject_id, g.score, COALESCE(g.max_score, 100) as max_score,
             COALESCE(g.is_final, false) as is_final,
             COALESCE(ap.period_kind, 'teaching') as period_kind,
@@ -4861,7 +4882,7 @@ impl ReportDataProvider for AcademicCertificateDataProvider {
             COALESCE(sn_agg.seating_number, '') as seat_number,
             COALESCE(s.name, '') as subject_name,
             COALESCE(s.code, '') as subject_code,
-            COALESCE(c.name, '') as class_name,
+            {class_name_expr},
             COALESCE(ay.name, '') as year_name,
             COALESCE(ap.name, '') as period_name
         FROM grades g
@@ -4879,7 +4900,7 @@ impl ReportDataProvider for AcademicCertificateDataProvider {
         LEFT JOIN academic_periods parent_ap ON ap.parent_id = parent_ap.id
         LEFT JOIN academic_calendars ay ON ap.calendar_id = ay.id
         WHERE g.org_id = $1"#
-            .to_string();
+        );
 
         let mut values: Vec<sea_orm::Value> = vec![org_id.into()];
 

@@ -355,7 +355,7 @@ async function handleArchive(year: AcademicCalendarDto) {
               <p class="truncate text-xs font-medium text-foreground">
                 {l(period.name_ar, period.name) || period.name}
               </p>
-              <p class="font-mono text-[10px] text-muted-foreground">
+              <p class="font-sans tabular-nums text-[10px] text-muted-foreground">
                 {formatDate(period.start_date)} — {formatDate(period.end_date)}
               </p>
             </div>
@@ -547,7 +547,7 @@ async function handleArchive(year: AcademicCalendarDto) {
 
                   <TableCell class="py-3">
                     <div class="flex flex-col gap-1.5 max-w-xs">
-                      <span class="font-mono text-xs text-muted-foreground">
+                      <span class="font-sans tabular-nums text-xs text-muted-foreground">
                         {formatDate(year.start_date)} — {formatDate(year.end_date)}
                       </span>
                       {#if progress !== null && year.status === "active"}
@@ -621,7 +621,7 @@ async function handleArchive(year: AcademicCalendarDto) {
                 </div>
 
                 <div class="flex flex-wrap items-center justify-between gap-2 ps-6 text-[11px] text-muted-foreground">
-                  <span class="font-mono">
+                  <span class="font-sans tabular-nums">
                     {formatDate(year.start_date)} — {formatDate(year.end_date)}
                   </span>
                   <span>{m.academic_calendars_count_tag({ count: yearPeriods.length })}</span>
