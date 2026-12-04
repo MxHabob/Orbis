@@ -54,7 +54,8 @@ pub fn run() {
         .setup(move |app| {
             // Add updater plugin conditionally for desktop
             #[cfg(desktop)]
-            app.handle().plugin(tauri_plugin_updater::Builder::new().build())?;
+            app.handle()
+                .plugin(tauri_plugin_updater::Builder::new().build())?;
             app.manage(commands::system_cmds::PendingUpdateState::default());
             app.manage(BackendState::default());
             // 1. Initialize local AppData directory
@@ -133,30 +134,30 @@ pub fn run() {
                     event.urls().iter().map(|url| url.to_string()).collect();
                 features::deep_link::handle_deep_link(&app_handle_for_deep_links, url_strings);
             });
-            let (width, height, min_width, min_height) = if let Ok(Some(monitor)) = app.primary_monitor() {
-                let area = monitor.work_area().size.to_logical::<f64>(monitor.scale_factor());
-                let min_width = area.width.min(760.0);
-                let min_height = area.height.min(520.0);
-                (
-                    (area.width * 0.8).max(min_width),
-                    (area.height * 0.8).max(min_height),
-                    min_width,
-                    min_height,
-                )
-            } else {
-                (1200.0, 750.0, 760.0, 520.0)
-            };
-            let win_builder = WebviewWindowBuilder::new(
-                app,
-                "main",
-                initial_url,
-            )
-            .title("Orbis")
-            .inner_size(width, height)
-            .min_inner_size(min_width, min_height)
-            .visible(false)
-            .center()
-            .shadow(true);
+            let (width, height, min_width, min_height) =
+                if let Ok(Some(monitor)) = app.primary_monitor() {
+                    let area = monitor
+                        .work_area()
+                        .size
+                        .to_logical::<f64>(monitor.scale_factor());
+                    let min_width = area.width.min(760.0);
+                    let min_height = area.height.min(520.0);
+                    (
+                        (area.width * 0.8).max(min_width),
+                        (area.height * 0.8).max(min_height),
+                        min_width,
+                        min_height,
+                    )
+                } else {
+                    (1200.0, 750.0, 760.0, 520.0)
+                };
+            let win_builder = WebviewWindowBuilder::new(app, "main", initial_url)
+                .title("Orbis")
+                .inner_size(width, height)
+                .min_inner_size(min_width, min_height)
+                .visible(false)
+                .center()
+                .shadow(true);
             #[cfg(debug_assertions)]
             let win_builder = win_builder.devtools(true);
             #[cfg(target_os = "macos")]
@@ -225,13 +226,13 @@ pub fn run() {
             // Setup simple system tray for search toggle only
             let tray_icon = {
                 let icon_bytes = include_bytes!("../icons/tray-icon.png");
-                let img = image::load_from_memory(icon_bytes).map_err(|e| format!("Failed to load tray icon: {}", e))?;
+                let img = image::load_from_memory(icon_bytes)
+                    .map_err(|e| format!("Failed to load tray icon: {}", e))?;
                 let rgba = img.to_rgba8();
                 let (width, height) = rgba.dimensions();
                 Image::new_owned(rgba.into_raw(), width, height)
             };
-            let staging_build =
-                commands::system_cmds::is_staging_build(&app.config().identifier);
+            let staging_build = commands::system_cmds::is_staging_build(&app.config().identifier);
             let check_updates_label = if staging_build {
                 "Updates unavailable for staging builds"
             } else {
@@ -246,15 +247,11 @@ pub fn run() {
                 true,
                 Some("CmdOrCtrl+K"),
             )?;
-            let ai_item = MenuItem::with_id(
-                app,
-                "tray_ai",
-                "Toggle Orbis AI",
-                true,
-                Some("CmdOrCtrl+/"),
-            )?;
+            let ai_item =
+                MenuItem::with_id(app, "tray_ai", "Toggle Orbis AI", true, Some("CmdOrCtrl+/"))?;
 
-            let reload_item = MenuItem::with_id(app, "tray_reload", "Reload Window", true, None::<&str>)?;
+            let reload_item =
+                MenuItem::with_id(app, "tray_reload", "Reload Window", true, None::<&str>)?;
             let check_updates_item = MenuItem::with_id(
                 app,
                 "check_updates",
@@ -332,25 +329,23 @@ pub fn run() {
                         _ => {}
                     }
                 })
-                .on_tray_icon_event(move |tray, event| {
-                    match event {
-                        TrayIconEvent::Click {
-                            button: MouseButton::Left,
-                            button_state: MouseButtonState::Up,
-                            ..
-                        } => {
-                            let app_handle = tray.app_handle();
-                            if let Some(main_window) = app_handle.get_webview_window("main") {
-                                if main_window.is_visible().unwrap_or(false) {
-                                    let _ = main_window.hide();
-                                } else {
-                                    let _ = main_window.show();
-                                    let _ = main_window.set_focus();
-                                }
+                .on_tray_icon_event(move |tray, event| match event {
+                    TrayIconEvent::Click {
+                        button: MouseButton::Left,
+                        button_state: MouseButtonState::Up,
+                        ..
+                    } => {
+                        let app_handle = tray.app_handle();
+                        if let Some(main_window) = app_handle.get_webview_window("main") {
+                            if main_window.is_visible().unwrap_or(false) {
+                                let _ = main_window.hide();
+                            } else {
+                                let _ = main_window.show();
+                                let _ = main_window.set_focus();
                             }
-                        },
-                        _ => {}
+                        }
                     }
+                    _ => {}
                 })
                 .build(app)?;
             Ok(())
