@@ -41,33 +41,43 @@ describe("offline translation engine", () => {
     ).toMatchObject({ status: "suggestion", text: "Class 2!" });
   });
 
-  test("phoneticizes unknown Arabic labels instead of returning no suggestion", () => {
+  test("does not phoneticize unknown Arabic labels into garbled Latin", () => {
     expect(
       engine.suggest({
         text: "قاعة الكواكب",
         sourceLanguage: "ar",
         kind: "label",
       }),
-    ).toMatchObject({
-      status: "suggestion",
-      text: "qaah alkwakb",
-      method: "transliteration",
-      approximate: true,
+    ).toEqual({
+      status: "unavailable",
+      reason: "unknown-term",
     });
   });
 
-  test("phoneticizes unknown English labels into Arabic", () => {
+  test("does not phoneticize unknown English labels into Arabic", () => {
     expect(
       engine.suggest({
         text: "Orbis Hall",
         sourceLanguage: "en",
         kind: "label",
       }),
+    ).toEqual({
+      status: "unavailable",
+      reason: "unknown-term",
+    });
+  });
+
+  test("combines dictionary terms with known names in Arabic labels", () => {
+    expect(
+      engine.suggest({
+        text: "مدرسة محمد",
+        sourceLanguage: "ar",
+        kind: "label",
+      }),
     ).toMatchObject({
       status: "suggestion",
-      text: "وربيس هالل",
-      method: "transliteration",
-      approximate: true,
+      text: "School Mohammed",
+      method: "dictionary",
     });
   });
 

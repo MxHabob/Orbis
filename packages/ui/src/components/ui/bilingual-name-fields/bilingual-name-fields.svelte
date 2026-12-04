@@ -73,7 +73,7 @@ let {
   disabled = false,
   arRequired = false,
   enRequired = false,
-  debounceMs = 280,
+  debounceMs = 420,
   replaceUneditedInitialValues = false,
   loadingMessage,
   failureMessage,
@@ -189,10 +189,20 @@ function scheduleSuggestion(text: string, sourceLanguage: TranslationLanguage) {
       });
       if (
         sequence !== requestSequence ||
-        result.status !== "suggestion" ||
         valueFor(sourceLanguage) !== text ||
         isElementFocused(targetElementId)
       ) {
+        return;
+      }
+
+      if (result.status !== "suggestion") {
+        if (
+          isGenerated(targetLanguage) &&
+          !hasBeenManuallyEdited(targetLanguage)
+        ) {
+          setValue(targetLanguage, "");
+          clearGeneratedLink();
+        }
         return;
       }
 
