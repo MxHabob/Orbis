@@ -236,7 +236,7 @@ function getNiceMaximum(value: number): number {
 }
 </script>
 
-<Card class="h-full w-full flex flex-col justify-between text-start relative overflow-hidden shadow-sm min-h-[315px] font-sans">
+<Card class="h-full w-full flex flex-col justify-between text-start relative overflow-hidden shadow-sm min-h-[380px] font-sans">
   {#if isLoading}
     <div class="flex-grow w-full p-6 relative flex items-center justify-center">
       <Skeleton class="h-full w-full rounded-lg animate-pulse" />
@@ -274,12 +274,21 @@ function getNiceMaximum(value: number): number {
         onmouseleave={handleMouseLeave}
         onmousemove={handleMouseMove}
       >
-        <svg
-          viewBox="0 0 1000 220"
-          preserveAspectRatio="none"
-          class="h-[220px] w-full cursor-crosshair overflow-visible"
-          aria-hidden="true"
-        >
+        <div class="relative h-[260px] sm:h-[300px] w-full">
+          {#each [0, 1, 2, 3, 4] as i (i)}
+            {@const tickVal = maxVal - (i / 4) * maxVal}
+            {@const y = 22 + i * 43.5}
+            <span
+              class="pointer-events-none absolute left-0 w-[6.4%] -translate-y-1/2 text-end font-mono text-[11px] text-muted-foreground"
+              style:top={`${(y / 220) * 100}%`}
+            >{formatVal(tickVal)}</span>
+          {/each}
+          <svg
+            viewBox="0 0 1000 220"
+            preserveAspectRatio="none"
+            class="h-full w-full cursor-crosshair overflow-visible"
+            aria-hidden="true"
+          >
           <defs>
             <linearGradient id="finance-collection-area" x1="0" x2="0" y1="0" y2="1">
               <stop offset="0%" stop-color="var(--primary)" stop-opacity="0.14" />
@@ -287,15 +296,7 @@ function getNiceMaximum(value: number): number {
             </linearGradient>
           </defs>
           {#each [0, 1, 2, 3, 4] as i (i)}
-            {@const tickVal = maxVal - (i / 4) * maxVal}
             {@const y = 22 + i * 43.5}
-            <text
-              x="62"
-              y={y + 3}
-              text-anchor="end"
-              fill="var(--muted-foreground)"
-              class="font-mono text-[10px]"
-            >{formatVal(tickVal)}</text>
             <line
               x1="74"
               x2="990"
@@ -305,6 +306,7 @@ function getNiceMaximum(value: number): number {
               opacity="0.6"
               stroke-dasharray="3 5"
               stroke-width="1"
+              vector-effect="non-scaling-stroke"
             />
           {/each}
           {#if chartPoints.length > 1}
@@ -331,6 +333,7 @@ function getNiceMaximum(value: number): number {
               stroke-width="1.75"
               stroke-linecap="round"
               stroke-linejoin="round"
+              vector-effect="non-scaling-stroke"
             />
             <polyline
               points={collectedLine}
@@ -339,29 +342,25 @@ function getNiceMaximum(value: number): number {
               stroke-width="2.5"
               stroke-linecap="round"
               stroke-linejoin="round"
-            />
-          {/if}
-          {#if highlightedPoint && hasRecords}
-            {@const point = highlightedPoint}
-            <circle
-              cx={point.x}
-              cy={point.invoicedY}
-              r="4"
-              fill="var(--background)"
-              stroke="var(--muted-foreground)"
-              stroke-width="2"
-            />
-            <circle
-              cx={point.x}
-              cy={point.collectedY}
-              r="4"
-              fill="var(--primary)"
-              stroke="var(--background)"
-              stroke-width="2"
+              vector-effect="non-scaling-stroke"
             />
           {/if}
         </svg>
-        <div class="relative h-5 text-[9px] font-medium text-muted-foreground">
+        {#if highlightedPoint && hasRecords}
+          {@const point = highlightedPoint}
+          <div
+            class="pointer-events-none absolute size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-muted-foreground bg-background"
+            style:left={`${point.x / 10}%`}
+            style:top={`${(point.invoicedY / 220) * 100}%`}
+          ></div>
+          <div
+            class="pointer-events-none absolute size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-background bg-primary"
+            style:left={`${point.x / 10}%`}
+            style:top={`${(point.collectedY / 220) * 100}%`}
+          ></div>
+        {/if}
+        </div>
+        <div class="relative mt-1 h-5 text-[11px] font-medium text-muted-foreground">
           {#each chartPoints as point (point.key)}
             <span
               dir="auto"
@@ -402,8 +401,8 @@ function getNiceMaximum(value: number): number {
           </div>
         {:else if !hasRecords}
           <div class="absolute inset-0 flex flex-col items-center justify-center text-center select-none p-4 gap-1.5 backdrop-blur-[3.5px] bg-background/35 z-10 transition-all duration-300 rounded-xl">
-            <span class="font-bold text-xs text-foreground/90">{m.finance_overview_empty_records()}</span>
-            <span class="text-[9px] text-muted-foreground max-w-[340px] leading-relaxed">
+            <span class="font-bold text-sm text-foreground/90">{m.finance_overview_empty_records()}</span>
+            <span class="text-xs text-muted-foreground max-w-[380px] leading-relaxed">
               {m.finance_overview_empty_records_desc()}
             </span>
           </div>
@@ -412,7 +411,7 @@ function getNiceMaximum(value: number): number {
     </CardContent>
 
     <!-- Footer Links -->
-    <CardFooter class="border-t border-border/40 py-2.5 px-4 flex items-center justify-between w-full select-none text-[9px] font-bold">
+    <CardFooter class="border-t border-border/40 py-2.5 px-4 flex items-center justify-between w-full select-none text-xs font-bold">
       <div class="flex items-center gap-4">
         <a href={resolve(localizeHref(`/${orgId}/finance/statement`) as Pathname)} class="text-primary hover:underline flex items-center gap-1 group/statement">
           <span>{m.finance_overview_btn_statement()}</span>

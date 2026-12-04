@@ -128,7 +128,7 @@ async function handleSubmit(e: SubmitEvent) {
   <div class="flex-1 overflow-y-auto p-6 scrollbar-hide">
     <Accordion type="multiple" value={["details", "options"]} class="flex flex-col gap-4">
       <AccordionItem value="details" class="rounded-lg">
-        <AccordionTrigger class="text-sm font-semibold hover:no-underline">{m.common_dt_form_name()}</AccordionTrigger>
+        <AccordionTrigger class="text-sm font-semibold hover:no-underline">{m.common_form_basic_info()}</AccordionTrigger>
         <AccordionContent>
           <!-- Name -->
           <FormField id="dt_form_name" label={m.common_dt_form_name()} error={form.errors.name?.[0]} required>
@@ -237,7 +237,7 @@ async function handleSubmit(e: SubmitEvent) {
       </AccordionItem>
 
       <AccordionItem value="options" class="rounded-lg">
-        <AccordionTrigger class="text-sm font-semibold hover:no-underline">{m.common_dt_form_auto_apply()}</AccordionTrigger>
+        <AccordionTrigger class="text-sm font-semibold hover:no-underline">{m.common_dt_form_options_title()}</AccordionTrigger>
         <AccordionContent>
           <!-- Options Checkboxes Grid -->
           <div class="grid grid-cols-2 gap-4 mt-2 bg-muted/20 p-4 rounded-lg border border-border/30">

@@ -5,9 +5,10 @@
   search, CSV export, slide-over EmployeeSheet, and unified account lifecycle actions.
 -->
 <script lang="ts">
+import { goto } from "$app/navigation";
+import { page } from "$app/state";
 import * as m from "$lib/paraglide/messages";
-import MainViewport from "$lib/shell/main-viewport.svelte";
-import SidebarNav from "$lib/shell/sidebar-nav.svelte";
+import { localizeHref } from "$lib/paraglide/runtime";
 import { Button } from "@orbis/ui/button";
 import { Card } from "@orbis/ui/card";
 import {
@@ -16,7 +17,6 @@ import {
   Eye,
   Plus,
   Users,
-  XMark,
 } from "@orbis/icons";
 import { toast } from "@orbis/ui";
 import { getLocale } from "$lib/paraglide/runtime";
@@ -51,8 +51,8 @@ let { orgId }: Props = $props();
 
 // Filter States
 let searchQuery = $state("");
-let statusFilter = $state<string>("all");
-let typeFilter = $state<string>("all");
+const statusFilter = $derived(page.url.searchParams.get("status") ?? "all");
+const typeFilter = $derived(page.url.searchParams.get("type") ?? "all");
 let selectedIds = $state<Set<string>>(new Set());
 
 // Multi-mode Employee Sheet State
@@ -123,18 +123,14 @@ function updateSearch(query: string) {
   searchQuery = query;
 }
 
-function setStatusFilter(status: string) {
-  statusFilter = status;
-}
-
-function setTypeFilter(type: string) {
-  typeFilter = type;
-}
-
 function clearFilters() {
   searchQuery = "";
-  statusFilter = "all";
-  typeFilter = "all";
+  if (statusFilter !== "all" || typeFilter !== "all") {
+    void goto(localizeHref(`/${orgId}/employees`), {
+      keepFocus: true,
+      noScroll: true,
+    });
+  }
 }
 
 const hasActiveFilters = $derived(
@@ -532,122 +528,7 @@ function handleGridAction(event: GridActionEvent) {
 }
 </script>
 
-<div class="h-full w-full flex flex-col overflow-hidden bg-background">
-  <MainViewport
-    name="employees-workspace"
-    leftWidth={{ default: 240, min: 200 }}
-  >
-    <!-- Left Panel: Filter Navigation -->
-    {#snippet left()}
-      <SidebarNav
-        title={m.employees_nav_title()}
-        groups={[
-          {
-            title: m.employees_filter_status(),
-            items: [
-              {
-                label: m.employees_filter_all(),
-                isActive: statusFilter === "all",
-                onclick: () => setStatusFilter("all"),
-              },
-              {
-                label: m.employees_status_active(),
-                isActive: statusFilter === "active",
-                onclick: () => setStatusFilter("active"),
-              },
-              {
-                label: m.employees_status_on_leave(),
-                isActive: statusFilter === "on_leave",
-                onclick: () => setStatusFilter("on_leave"),
-              },
-              {
-                label: m.employees_status_suspended(),
-                isActive: statusFilter === "suspended",
-                onclick: () => setStatusFilter("suspended"),
-              },
-              {
-                label: m.employees_status_terminated(),
-                isActive: statusFilter === "terminated",
-                onclick: () => setStatusFilter("terminated"),
-              },
-              {
-                label: m.employees_status_resigned(),
-                isActive: statusFilter === "resigned",
-                onclick: () => setStatusFilter("resigned"),
-              },
-            ],
-          },
-          {
-            title: m.employees_filter_type(),
-            items: [
-              {
-                label: m.ui_copy_all_types_f376a2ae(),
-                isActive: typeFilter === "all",
-                onclick: () => setTypeFilter("all"),
-              },
-              {
-                label: m.employees_type_teacher(),
-                isActive: typeFilter === "teacher",
-                onclick: () => setTypeFilter("teacher"),
-              },
-              {
-                label: m.employees_type_principal(),
-                isActive: typeFilter === "principal",
-                onclick: () => setTypeFilter("principal"),
-              },
-              {
-                label: m.employees_type_admin(),
-                isActive: typeFilter === "admin",
-                onclick: () => setTypeFilter("admin"),
-              },
-              {
-                label: m.employees_type_supervisor(),
-                isActive: typeFilter === "supervisor",
-                onclick: () => setTypeFilter("supervisor"),
-              },
-              {
-                label: m.employees_type_accountant(),
-                isActive: typeFilter === "accountant",
-                onclick: () => setTypeFilter("accountant"),
-              },
-              {
-                label: m.employees_type_staff_member(),
-                isActive: typeFilter === "staff",
-                onclick: () => setTypeFilter("staff"),
-              },
-              {
-                label: m.employees_type_driver(),
-                isActive: typeFilter === "driver",
-                onclick: () => setTypeFilter("driver"),
-              },
-              {
-                label: m.employees_type_worker(),
-                isActive: typeFilter === "worker",
-                onclick: () => setTypeFilter("worker"),
-              },
-            ],
-          },
-        ]}
-      >
-        {#snippet headerAction()}
-          {#if hasActiveFilters}
-            <Button
-              variant="ghost"
-              size="icon"
-              class="size-6 text-muted-foreground hover:text-foreground cursor-pointer"
-              onclick={clearFilters}
-              title={m.common_filter_clear()}
-            >
-              <XMark size={14} />
-            </Button>
-          {/if}
-        {/snippet}
-      </SidebarNav>
-    {/snippet}
-
-    <!-- Middle Panel: Main Datagrid -->
-    {#snippet middle()}
-      <div class="@container flex h-full min-w-0 flex-col gap-4 overflow-hidden p-3 lg:p-6">
+<div class="@container flex h-full min-w-0 flex-col gap-4 overflow-hidden p-3 lg:p-6">
         <!-- Top Stats Row using canonical Card primitive -->
         <div class="grid shrink-0 grid-cols-2 gap-3 @2xl:grid-cols-4">
           <Card class="flex items-center justify-between p-3.5 shadow-2xs">
@@ -742,8 +623,6 @@ function handleGridAction(event: GridActionEvent) {
           {/if}
         </div>
       </div>
-    {/snippet}
-  </MainViewport>
 
   <!-- Floating Bottom Action Bar for Selected Rows -->
   {#if selectedIds.size > 0}
@@ -792,4 +671,3 @@ function handleGridAction(event: GridActionEvent) {
       statsQuery.refetch();
     }}
   />
-</div>

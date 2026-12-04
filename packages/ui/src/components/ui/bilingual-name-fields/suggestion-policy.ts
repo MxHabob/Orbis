@@ -22,7 +22,7 @@ export function canApplyTranslationSuggestion(
   if (state.mayReplaceUneditedInitialValue) {
     return true;
   }
-  if (!state.targetValue.trim()) {
+  if (!(state.targetValue ?? "").trim()) {
     return !state.targetWasManuallyEdited;
   }
   return false;
@@ -34,11 +34,11 @@ export function canApplyTranslationSuggestion(
  * Returns the field whose value is a duplicate fallback and should be cleared, or `null`.
  */
 export function detectDuplicateFallbackField(
-  arValue: string,
-  enValue: string,
+  arValue?: string | null,
+  enValue?: string | null,
 ): "ar" | "en" | null {
-  const ar = arValue.trim();
-  const en = enValue.trim();
+  const ar = (arValue ?? "").trim();
+  const en = (enValue ?? "").trim();
   if (!ar || ar !== en) return null;
 
   const hasArabic = arabicScriptPattern.test(ar);

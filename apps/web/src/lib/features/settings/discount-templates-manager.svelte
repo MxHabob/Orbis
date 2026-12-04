@@ -10,7 +10,8 @@ import {
   createDiscountTemplatesQuery,
 } from "$lib/features/finance/queries";
 import { Button } from "@orbis/ui/button";
-import { Plus, ReceiptPercent, Refresh } from "@orbis/icons";
+import { Input } from "@orbis/ui/input";
+import { Plus, Refresh, Search } from "@orbis/icons";
 import { getLocale } from "$lib/paraglide/runtime";
 import { formatCurrency, l } from "$lib/core/i18n";
 import { toast } from "@orbis/ui";
@@ -34,6 +35,7 @@ const templates = $derived(templatesQuery.data ?? []);
 const isLoading = $derived(templatesQuery.isPending);
 let isSheetOpen = $state(false);
 let selectedTemplate = $state<any | null>(null);
+let searchQuery = $state("");
 let activeFilter = $state<UniversalFilter>({
   logic: "AND",
   conditions: [],
@@ -186,15 +188,18 @@ async function handleGridAction(event: GridActionEvent) {
 </script>
 
 <div class="h-full flex flex-col overflow-hidden p-6 gap-4">
-  <div class="flex items-center justify-between pb-2 flex-nowrap shrink-0">
-    <div class="flex flex-col gap-0.5 text-start">
-      <h1 class="text-lg font-bold tracking-tight text-foreground flex items-center gap-2">
-        <ReceiptPercent class="text-primary" size={18} />
-        <span>{m.common_dt_title()}</span>
-      </h1>
-      <p class="text-xs text-muted-foreground">
-        {m.common_dt_desc()}
-      </p>
+  <div class="flex items-center justify-between gap-4 flex-nowrap shrink-0">
+    <div class="relative flex-1 max-w-xs">
+      <Search
+        size={14}
+        class="absolute inset-s-2.5 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none"
+      />
+      <Input
+        type="text"
+        placeholder={m.common_header_search()}
+        bind:value={searchQuery}
+        class="h-8 ps-8 text-xs bg-card border-border/60"
+      />
     </div>
     <div class="flex items-center gap-2">
       <FilterTrigger
@@ -204,8 +209,8 @@ async function handleGridAction(event: GridActionEvent) {
       <Button variant="ghost" size="icon-sm" onclick={loadTemplates} class="text-muted-foreground">
         {#if isLoading}<LoadingIndicator  size={14} />{:else}<Refresh size={14}   />{/if}
       </Button>
-      <Button size="sm" onclick={handleCreate} class="text-xs font-bold shrink-0">
-        <Plus size={14} class="me-1" />
+      <Button variant="lime" onclick={handleCreate} class="text-xs h-8 px-4 font-semibold shrink-0">
+        <Plus size={14} class="me-1.5" />
         {m.common_dt_add()}
       </Button>
     </div>
@@ -217,7 +222,8 @@ async function handleGridAction(event: GridActionEvent) {
       source={gridSource}
       loading={isLoading}
       clientQuery
-      showFilterButton={false}
+      toolbar={false}
+      search={searchQuery}
       filter={activeFilter}
       emptyTitle={m.common_dt_empty()}
       emptyDescription={m.common_dt_empty_desc()}

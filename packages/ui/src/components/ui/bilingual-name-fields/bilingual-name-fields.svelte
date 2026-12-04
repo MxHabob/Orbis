@@ -105,11 +105,11 @@ function otherLanguage(language: TranslationLanguage): TranslationLanguage {
 }
 
 function valueFor(language: TranslationLanguage): string {
-  return language === "ar" ? arValue : enValue;
+  return (language === "ar" ? arValue : enValue) ?? "";
 }
 
 function initialValueFor(language: TranslationLanguage): string {
-  return language === "ar" ? initialArValue : initialEnValue;
+  return (language === "ar" ? initialArValue : initialEnValue) ?? "";
 }
 
 function hasBeenManuallyEdited(language: TranslationLanguage): boolean {
