@@ -658,17 +658,20 @@ const documentActions: ActionItem[] = [
     id: "toggle-mandatory",
     label: m.ui_copy_toggle_mandatory_5b28c7c2(),
     icon: "CheckCircle",
+    secondary: true,
   },
   {
     id: "toggle-blocks",
     label: m.ui_copy_toggle_blocks_9f3655f1(),
     icon: "Lock",
+    secondary: true,
   },
   {
     id: "delete",
     label: m.common_action_delete(),
     icon: "Trash2",
     variant: "destructive",
+    secondary: true,
   },
 ];
 
@@ -788,8 +791,8 @@ const docGridColumns = $derived<OrbisColumnDef[]>([
     prop: "actions",
     header: m.ui_copy_actions_c48127a5(),
     name: m.ui_copy_actions_c48127a5(),
-    width: 120,
-    minWidth: 110,
+    width: 72,
+    minWidth: 72,
     flex: 0,
     type: "action",
     align: "center",
@@ -825,16 +828,19 @@ const fieldActions: ActionItem[] = [
     id: "toggle-active",
     label: m.ui_copy_toggle_active_af75a006(),
     icon: "CheckCircle",
+    secondary: true,
   },
   {
     id: "toggle-required",
     label: m.ui_copy_toggle_required_a6afbcac(),
     icon: "ShieldCheck",
+    secondary: true,
   },
   {
     id: "toggle-duplicate",
     label: m.ui_copy_toggle_unique_aa5c4014(),
     icon: "LockClosed",
+    secondary: true,
   },
 ];
 
@@ -935,8 +941,8 @@ const fieldGridColumns = $derived<OrbisColumnDef[]>([
     prop: "actions",
     header: m.ui_copy_settings_actions_fc61aaf9(),
     name: m.ui_copy_settings_actions_fc61aaf9(),
-    width: 120,
-    minWidth: 110,
+    width: 72,
+    minWidth: 72,
     flex: 0,
     type: "action",
     align: "center",
@@ -1292,11 +1298,10 @@ async function handleFormSave() {
       </div>
 
       <!-- Requirements OrbisGrid Container -->
-      <div class="overflow-hidden">
+      <div class="h-[calc(100dvh-16rem)] min-h-[28rem] w-full overflow-hidden">
         <OrbisGrid
           columns={docGridColumns}
           source={docGridSource}
-          height="min(55vh, 480px)"
           clientQuery readonly rtl={getLocale() === "ar"}
           onaction={handleDocGridAction}
           emptyTitle={m.ui_copy_no_document_requirements_configured_07292a9d()}
@@ -1306,11 +1311,10 @@ async function handleFormSave() {
 
     <!-- TAB 3: Form Fields Matrix with OrbisGrid -->
     <TabsContent value="fields" class="space-y-4 pt-4">
-      <div class="overflow-hidden">
+      <div class="h-[calc(100dvh-13rem)] min-h-[30rem] w-full overflow-hidden">
         <OrbisGrid
           columns={fieldGridColumns}
           source={fieldGridSource}
-          height="min(60vh, 520px)"
           clientQuery readonly rtl={getLocale() === "ar"}
           onaction={handleFieldGridAction}
           emptyTitle={m.ui_copy_no_form_fields_79d7bef7()}

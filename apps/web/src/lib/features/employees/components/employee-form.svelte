@@ -461,6 +461,8 @@ function handleCancelClick() {
             enLabel={m.common_form_full_name_en()}
             bind:arValue={form.values.fullNameAr}
             bind:enValue={form.values.fullNameEn}
+            arError={form.errors.fullNameAr?.[0]}
+            enError={form.errors.fullNameEn?.[0]}
             arPlaceholder={m.common_form_full_name_ar_placeholder()}
             enPlaceholder={m.common_form_full_name_en_placeholder()}
             kind="person-name"

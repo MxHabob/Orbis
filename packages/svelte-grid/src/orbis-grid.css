@@ -208,21 +208,12 @@
   color: var(--accent-foreground);
 }
 
-/* ── Static Header Viewport (decoupled from vertical scroll) ──────────────── */
-.orbis-grid-head-shell {
-  flex: 0 0 auto;
-  overflow: hidden;
-  background: var(--muted);
-  border: 1px solid color-mix(in oklab, var(--border) 80%, transparent);
-  border-bottom: 1px solid var(--border);
-  border-start-start-radius: var(--radius-sm);
-  border-start-end-radius: var(--radius-sm);
-  position: relative;
+/* The header and rows share a scroll viewport, including its scrollbar gutter. */
+.orbis-grid-sticky-header {
+  position: sticky;
+  inset-block-start: 0;
   z-index: 3;
-}
-
-.orbis-grid-head-viewport {
-  overflow: hidden;
+  min-width: 100%;
   background: var(--muted);
 }
 
@@ -283,10 +274,21 @@
   background: var(--card);
 }
 
-.orbis-grid.is-scrolled-x .orbis-header-pane.pinned,
+.orbis-grid.is-scrolled-x .orbis-header-pane.pinned::after {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 0;
+  width: 1px;
+  background: color-mix(in oklab, var(--muted-foreground) 35%, var(--border));
+  pointer-events: none;
+}
 .orbis-grid.is-scrolled-x .orbis-cell.pinned-last {
-  border-inline-end: 1px solid
-    color-mix(in oklab, var(--muted-foreground) 35%, var(--border));
+  border-inline-end-color: color-mix(
+    in oklab,
+    var(--muted-foreground) 35%,
+    var(--border)
+  );
 }
 
 .orbis-row:hover
@@ -361,6 +363,32 @@
   white-space: nowrap;
 }
 
+.orbis-column-menu-trigger {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  min-width: 0;
+  width: 100%;
+  height: 100%;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  text-align: inherit;
+  outline-offset: -2px;
+}
+.orbis-hcell.align-end .orbis-column-menu-trigger {
+  justify-content: flex-end;
+}
+.orbis-hcell.align-center .orbis-column-menu-trigger {
+  justify-content: center;
+}
+.orbis-column-menu-icon {
+  flex: none;
+  opacity: 0.55;
+}
+
 .resize-handle {
   position: absolute;
   inset-inline-end: 0;
@@ -385,9 +413,7 @@
   position: relative;
   background: var(--card);
   border: 1px solid color-mix(in oklab, var(--border) 80%, transparent);
-  border-top: 0;
-  border-end-start-radius: var(--radius-sm);
-  border-end-end-radius: var(--radius-sm);
+  border-radius: var(--radius-sm);
   overscroll-behavior: contain;
   overflow-anchor: none;
   scrollbar-width: thin;
@@ -649,6 +675,7 @@
 
 .orbis-action-btn {
   display: inline-flex;
+  flex-shrink: 0;
   align-items: center;
   justify-content: center;
   width: 1.5rem;

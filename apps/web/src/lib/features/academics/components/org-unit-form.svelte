@@ -53,7 +53,8 @@ const suggestedChildTypes: Record<string, string> = {
   stage: "section",
   department: "program",
 };
-const suggestedType = suggestedChildTypes[initialParent?.unit_type ?? ""] ?? "stage";
+const suggestedType =
+  suggestedChildTypes[initialParent?.unit_type ?? ""] ?? "stage";
 const root = "__root__";
 let showDetails = $state(false);
 
@@ -109,7 +110,9 @@ const hasLocation = $derived(
 const parentLocked = $derived(
   rootBranch || (isEdit && Boolean(unit?.children_count)),
 );
-const selectedParent = $derived(unitsList.find((entry) => entry.id === form.values.parent_id));
+const selectedParent = $derived(
+  unitsList.find((entry) => entry.id === form.values.parent_id),
+);
 const parentPath = $derived.by(() => {
   const ancestors = [];
   const visited = new Set<string>();

@@ -25,6 +25,12 @@ let isSavingDetails = $derived(updateProfile.isPending);
 let isSavingAvatar = $state(false);
 
 let fullName = $state("");
+let fullNameAr = $state("");
+let phone = $state("");
+let nationalId = $state("");
+let gender = $state("");
+let birthDate = $state("");
+let address = $state("");
 let email = $derived(authStore.user?.email ?? "");
 let userId = $derived(authStore.user?.id ?? "");
 
@@ -64,6 +70,12 @@ async function loadUserAccount() {
   isLoading = true;
   if (authStore.user) {
     fullName = authStore.user.full_name || "";
+    fullNameAr = authStore.user.full_name_ar || "";
+    phone = authStore.user.phone || "";
+    nationalId = authStore.user.national_id || "";
+    gender = authStore.user.gender || "";
+    birthDate = authStore.user.birth_date || "";
+    address = authStore.user.address || "";
     selectedTheme = themeStore.current;
     selectedLanguage = getLocale();
     const avatar = authStore.user.avatar_url || null;
@@ -95,7 +107,15 @@ async function handleSaveDetails(e: Event) {
   try {
     const updatedUser = await updateProfile.mutateAsync({
       userId: authStore.userId,
-      data: { full_name: fullName },
+      data: {
+        full_name: fullName.trim(),
+        full_name_ar: fullNameAr.trim() || null,
+        phone: phone.trim() || null,
+        national_id: nationalId.trim() || null,
+        gender: gender || null,
+        birth_date: birthDate || null,
+        address: address.trim() || null,
+      },
     });
 
     authStore.user = updatedUser;
@@ -149,6 +169,13 @@ async function handleSaveAvatar(e: Event) {
     <form onsubmit={handleSaveDetails} class="flex flex-col gap-6">
       <AccountDetailsCard
         bind:fullName
+        bind:fullNameAr
+        {email}
+        bind:phone
+        bind:nationalId
+        bind:gender
+        bind:birthDate
+        bind:address
         {userId}
         {isSavingDetails}
       />

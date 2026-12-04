@@ -297,7 +297,11 @@ fs.writeFileSync(path.join(PARAGLIDE_DIR, "runtime.js"), runtimeJs, "utf8");
 fs.writeFileSync(path.join(PARAGLIDE_DIR, "runtime.d.ts"), runtimeDts, "utf8");
 fs.writeFileSync(path.join(PARAGLIDE_DIR, "server.js"), serverJs, "utf8");
 fs.writeFileSync(path.join(PARAGLIDE_DIR, "server.d.ts"), serverDts, "utf8");
-fs.writeFileSync(path.join(PARAGLIDE_DIR, "messages.js"), messagesEntryJs, "utf8");
+fs.writeFileSync(
+  path.join(PARAGLIDE_DIR, "messages.js"),
+  messagesEntryJs,
+  "utf8",
+);
 fs.writeFileSync(
   path.join(OUT_DIR, "_ar.js"),
   `export default ${JSON.stringify(ar)};\n`,

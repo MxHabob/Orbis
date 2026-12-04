@@ -159,6 +159,8 @@ export interface GridActionEvent {
 
 export interface ActionItem {
   id: string;
+  /** Place this action in the row menu even when few actions are available. */
+  secondary?: boolean;
   icon?: string;
   label?: string;
   variant?:
