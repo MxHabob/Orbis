@@ -42,7 +42,6 @@ const navGroups = $derived([
         path: "sections",
         label: m.common_search_group_classes(),
         icon: BookOpen,
-        badge: sectionsCount > 0 ? sectionsCount : null,
       },
       {
         path: "assignments",

@@ -547,31 +547,26 @@ function handleGridAction(event: GridActionEvent) {
             items: [
               {
                 label: m.employees_filter_all(),
-                badge: formatNumber(stats.total),
                 isActive: statusFilter === "all",
                 onclick: () => setStatusFilter("all"),
               },
               {
                 label: m.employees_status_active(),
-                badge: formatNumber(stats.active),
                 isActive: statusFilter === "active",
                 onclick: () => setStatusFilter("active"),
               },
               {
                 label: m.employees_status_on_leave(),
-                badge: formatNumber(stats.on_leave),
                 isActive: statusFilter === "on_leave",
                 onclick: () => setStatusFilter("on_leave"),
               },
               {
                 label: m.employees_status_suspended(),
-                badge: formatNumber(stats.suspended),
                 isActive: statusFilter === "suspended",
                 onclick: () => setStatusFilter("suspended"),
               },
               {
                 label: m.employees_status_terminated(),
-                badge: formatNumber(stats.terminated),
                 isActive: statusFilter === "terminated",
                 onclick: () => setStatusFilter("terminated"),
               },
@@ -587,7 +582,6 @@ function handleGridAction(event: GridActionEvent) {
             items: [
               {
                 label: m.ui_copy_all_types_f376a2ae(),
-                badge: formatNumber(stats.total),
                 isActive: typeFilter === "all",
                 onclick: () => setTypeFilter("all"),
               },

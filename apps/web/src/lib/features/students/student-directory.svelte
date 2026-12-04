@@ -158,7 +158,6 @@ async function deleteSelectedStudents() {
               },
               {
                 label: m.students_enrollment_pending_approval(),
-                badge: pendingStudentIds.size || null,
                 isActive: enrollmentStatusFilter === "pending_approval",
                 onclick: () => {
                   directory.setStatusFilter('all');

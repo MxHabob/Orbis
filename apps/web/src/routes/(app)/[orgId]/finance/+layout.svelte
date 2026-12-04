@@ -63,7 +63,6 @@ const navItems = $derived([
     path: "fees",
     label: m.finance_layout_nav_fees(),
     icon: DocumentChartBar,
-    badge: unpaidFeesCount > 0 ? unpaidFeesCount : null,
   },
   {
     path: "payments",
@@ -85,7 +84,6 @@ const navItems = $derived([
     path: "accounts",
     label: m.finance_layout_nav_cash_accounts(),
     icon: BuildingLibrary,
-    badge: treasuriesCount > 0 ? treasuriesCount : null,
   },
   {
     path: "journal-entries",
