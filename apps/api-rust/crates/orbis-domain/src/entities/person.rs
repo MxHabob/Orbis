@@ -38,12 +38,13 @@ impl Person {
                 return disp.clone();
             }
         }
-        match (&self.middle_name, &self.last_name) {
+        let full = match (&self.middle_name, &self.last_name) {
             (Some(mid), last) if !mid.trim().is_empty() => {
                 format!("{} {} {}", self.first_name, mid, last)
             }
             _ => format!("{} {}", self.first_name, self.last_name),
-        }
+        };
+        full.trim().to_string()
     }
 
     pub fn full_name_ar(&self) -> Option<String> {

@@ -16,11 +16,11 @@
     },
     "apps/api-rust": {
       "name": "@orbis/api-rust",
-      "version": "1.2.13",
+      "version": "1.2.14",
     },
     "apps/desktop": {
       "name": "@orbis/desktop",
-      "version": "1.2.13",
+      "version": "1.2.14",
       "devDependencies": {
         "@orbis/web": "workspace:*",
         "@tauri-apps/cli": "latest",
@@ -28,7 +28,7 @@
     },
     "apps/mobile": {
       "name": "@orbis/mobile",
-      "version": "1.2.13",
+      "version": "1.2.14",
       "dependencies": {
         "@docforge/core": "workspace:*",
         "@orbis/avatar-engine": "workspace:*",
@@ -94,7 +94,7 @@
     },
     "apps/web": {
       "name": "@orbis/web",
-      "version": "1.2.13",
+      "version": "1.2.14",
       "dependencies": {
         "@docforge/core": "workspace:*",
         "@internationalized/date": "^3.12.0",
@@ -295,6 +295,7 @@
       "version": "1.0.0",
       "dependencies": {
         "@fontsource-variable/rubik": "^5.2.8",
+        "@fontsource/ibm-plex-sans-arabic": "^5.3.0",
         "@internationalized/date": "^3.12.0",
         "@orbis/icons": "workspace:*",
         "@orbis/translation": "workspace:*",
@@ -644,6 +645,8 @@
     "@floating-ui/utils": ["@floating-ui/utils@0.2.11", "", {}, "sha512-RiB/yIh78pcIxl6lLMG0CgBXAZ2Y0eVHqMPYugu+9U0AeT6YBeiJpf7lbdJNIugFP5SIjwNRgo4DhR1Qxi26Gg=="],
 
     "@fontsource-variable/rubik": ["@fontsource-variable/rubik@5.2.8", "", {}, "sha512-vGDExLzB4a2Fj9mca5LqNoA2ZKcU9o+x5FEBLte/nxYkCB9hOQwZS6ZlItUv+Ssn7YMzKauGuI/Po+YueFuZbg=="],
+
+    "@fontsource/ibm-plex-sans-arabic": ["@fontsource/ibm-plex-sans-arabic@5.3.0", "", {}, "sha512-ZZ4g+JDgQY0NqSh4o0MNWU1sHQmtcee1g++aKAwyJvZxnT5y51JXsN1cIXnaQaMd40dcbK6QFYa+Z1LbaiNuqA=="],
 
     "@hapi/hoek": ["@hapi/hoek@9.3.0", "", {}, "sha512-/c6rf4UJlmHlC9b5BaNvzAcFv7HZ2QHaV0D4/HNlBdvFnvQq8RI4kYdhyPCl7Xj+oWvTWQ8ujhqS53LIgAe6KQ=="],
 

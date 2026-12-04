@@ -81,6 +81,7 @@ export interface AcademicPolicyProfileConfig {
   ranking_scope: "class" | "grade_level" | "org_unit" | "cohort";
   tie_policy: "standard_competition" | "dense" | "fractional";
   max_displayed_rank?: number | null;
+  show_tied_rank_label?: boolean;
   percentile_ranking_enabled: boolean;
   grade_bands: PolicyGradeBand[];
   subject_overrides: SubjectPolicyOverride[];
@@ -179,16 +180,30 @@ export interface TermAnnualContribution {
   } | null;
 }
 
+export interface SubjectPeriodScoreRow {
+  subject_id: string;
+  subject_code: string;
+  subject_name: string;
+  subject_name_ar?: string | null;
+  breakdown: import("./types").PeriodComponentScores;
+  percentage: string | number;
+  letter_grade?: string | null;
+  status: string;
+  counts_in_total: boolean;
+}
+
 export interface StudentPeriodReportCard {
   student_id: string;
   student_name: string;
   student_number?: string | null;
   section_id: string;
-  class_name: string;
+  section_name: string;
+  section_name_ar?: string | null;
   period_id: string;
   period_code: string;
   period_name: string;
   period_name_ar?: string | null;
+  subjects: SubjectPeriodScoreRow[];
   total_score: string | number;
   max_possible_score: string | number;
   overall_percentage: string | number;

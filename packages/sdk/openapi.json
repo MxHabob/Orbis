@@ -9355,6 +9355,11 @@
             "allOf": [{ "$ref": "#/components/schemas/RoundingMode" }],
             "default": "round_half_up"
           },
+          "show_tied_rank_label": {
+            "type": "boolean",
+            "description": "Whether tied ranks show \"مكرر\" (e.g. \"الأول مكرر\") on reports/certificates.",
+            "default": true
+          },
           "subject_overrides": {
             "type": "array",
             "items": { "$ref": "#/components/schemas/SubjectPolicyOverride" },
@@ -9505,6 +9510,7 @@
             "allOf": [{ "$ref": "#/components/schemas/RoundingMode" }],
             "default": "round_half_up"
           },
+          "show_tied_rank_label": { "type": "boolean", "default": true },
           "tie_policy": {
             "allOf": [{ "$ref": "#/components/schemas/TiePolicy" }],
             "default": "standard_competition"
@@ -12773,6 +12779,7 @@
               "ranking_scope": "class",
               "resit_enabled": true,
               "rounding_mode": "round_half_up",
+              "show_tied_rank_label": true,
               "subject_overrides": [],
               "tie_policy": "standard_competition"
             }
@@ -14346,6 +14353,12 @@
           "old_value": { "type": "string", "nullable": true },
           "org_id": { "type": "string", "format": "uuid" },
           "override_type": { "type": "string" },
+          "provisioning": {
+            "allOf": [
+              { "$ref": "#/components/schemas/AccountProvisioningResultDto" }
+            ],
+            "nullable": true
+          },
           "reason": { "type": "string" },
           "requested_by": { "type": "string", "format": "uuid" },
           "requested_by_name": { "type": "string", "nullable": true },

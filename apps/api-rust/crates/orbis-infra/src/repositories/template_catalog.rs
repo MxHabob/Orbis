@@ -409,7 +409,7 @@ pub fn get_master_template_definitions() -> Vec<(
                 "variables": {
                     "student.name": { "source": "student.name", "type": "string", "label": "Student Name", "labelAr": "اسم الطالب" },
                     "student.studentNumber": { "source": "student.student_number", "type": "string", "label": "Student Number", "labelAr": "الرقم الأكاديمي" },
-                    "student.className": { "source": "student.class_name", "type": "string", "label": "Class", "labelAr": "الصف والشعبة" },
+                    "student.sectionName": { "source": "student.section_name", "type": "string", "label": "Class", "labelAr": "الصف والشعبة" },
                     "student.nationalId": { "source": "student.national_id", "type": "string", "label": "National ID", "labelAr": "رقم الهوية / الإقامة" }
                 },
                 "assets": {},
@@ -474,7 +474,7 @@ pub fn get_master_template_definitions() -> Vec<(
                         {
                             "type": "Text",
                             "id": "student-class-lbl",
-                            "props": { "content": "الصف / الشعبة: {{student.className}}", "fontSize": 6.8, "fontFamily": "Rubik", "fontWeight": "normal", "color": "#334155", "textAlign": "start", "direction": "rtl" },
+                            "props": { "content": "الصف / الشعبة: {{student.sectionName}}", "fontSize": 6.8, "fontFamily": "Rubik", "fontWeight": "normal", "color": "#334155", "textAlign": "start", "direction": "rtl" },
                             "position": { "x": 29, "y": 27.5, "width": 40, "height": 4 }
                         },
                         {
@@ -645,7 +645,7 @@ pub fn get_master_template_definitions() -> Vec<(
                 "variables": {
                     "student.name": { "source": "student.name", "type": "string", "label": "Student Name", "labelAr": "اسم الطالب" },
                     "student.studentNumber": { "source": "student.student_number", "type": "string", "label": "Student Number", "labelAr": "الرقم الأكاديمي" },
-                    "student.className": { "source": "student.class_name", "type": "string", "label": "Class", "labelAr": "الصف والشعبة" },
+                    "student.sectionName": { "source": "student.section_name", "type": "string", "label": "Class", "labelAr": "الصف والشعبة" },
                     "student.nationalId": { "source": "student.national_id", "type": "string", "label": "National ID", "labelAr": "رقم الهوية / الإقامة" },
                     "AcademicCalendar.name": { "source": "academic_calendar.name", "type": "string", "label": "Academic Year", "labelAr": "العام الدراسي" }
                 },
@@ -698,7 +698,7 @@ pub fn get_master_template_definitions() -> Vec<(
                             "type": "Text",
                             "id": "body-text",
                             "props": {
-                                "content": "تشهد إدارة {{$org.name_ar}} بأن الطالب/ة:\n\nالاسم الكامل: {{student.name}}\nرقم الهوية الوطنية / الإقامة: {{student.nationalId}}\nالرقم الأكاديمي: {{student.studentNumber}}\n\nمقيد/ة رسمياً ومنتظم/ة بالدراسة لدينا للعام الدراسي {{AcademicCalendar.name}}، في المرحلة الدراسية بالصف: {{student.className}}.\n\nوقد مُنحت له هذه الإفادة بناءً على طلبه لتقديمها إلى من يهمه الأمر، دون أي مسؤولية على المنظمة تجاه حقوق الغير.",
+                                "content": "تشهد إدارة {{$org.name_ar}} بأن الطالب/ة:\n\nالاسم الكامل: {{student.name}}\nرقم الهوية الوطنية / الإقامة: {{student.nationalId}}\nالرقم الأكاديمي: {{student.studentNumber}}\n\nمقيد/ة رسمياً ومنتظم/ة بالدراسة لدينا للعام الدراسي {{AcademicCalendar.name}}، في المرحلة الدراسية بالصف: {{student.sectionName}}.\n\nوقد مُنحت له هذه الإفادة بناءً على طلبه لتقديمها إلى من يهمه الأمر، دون أي مسؤولية على المنظمة تجاه حقوق الغير.",
                                 "fontSize": 12,
                                 "fontFamily": "Rubik",
                                 "fontWeight": "normal",
@@ -773,7 +773,7 @@ pub fn get_master_template_definitions() -> Vec<(
                 "variables": {
                     "student.name": { "source": "student.name", "type": "string", "label": "Student Name", "labelAr": "اسم الطالب" },
                     "student.studentNumber": { "source": "student.student_number", "type": "string", "label": "Student Number", "labelAr": "الرقم الأكاديمي" },
-                    "student.className": { "source": "student.class_name", "type": "string", "label": "Class", "labelAr": "الصف والشعبة" },
+                    "student.sectionName": { "source": "student.section_name", "type": "string", "label": "Class", "labelAr": "الصف والشعبة" },
                     "period.name": { "source": "period.name", "type": "string", "label": "Academic Period", "labelAr": "الفصل الدراسي" },
                     "AcademicCalendar.name": { "source": "academic_calendar.name", "type": "string", "label": "Academic Year", "labelAr": "العام الدراسي" }
                 },
@@ -829,7 +829,7 @@ pub fn get_master_template_definitions() -> Vec<(
                         {
                             "type": "Text",
                             "id": "info-line-3",
-                            "props": { "content": "الصف والشعبة: {{student.className}}", "fontSize": 9, "fontFamily": "Rubik", "fontWeight": "normal", "color": "#334155", "textAlign": "start", "direction": "rtl" },
+                            "props": { "content": "الصف والشعبة: {{student.sectionName}}", "fontSize": 9, "fontFamily": "Rubik", "fontWeight": "normal", "color": "#334155", "textAlign": "start", "direction": "rtl" },
                             "position": { "x": 115, "y": 58, "width": 80, "height": 5 }
                         },
                         {
@@ -1891,7 +1891,7 @@ fn default_grade_certificate_templates() -> Vec<(
                 json!({
                     "type": "Text",
                     "id": "student-details-right",
-                    "props": { "content": "اسم الطالب: {{student.name}}\nالصف: {{student.className}}", "fontSize": 9, "fontFamily": "Rubik", "fontWeight": "bold", "color": "#111827", "textAlign": "start", "direction": "rtl", "lineHeight": 1.7 },
+                    "props": { "content": "اسم الطالب: {{student.name}}\nالصف: {{student.sectionName}}", "fontSize": 9, "fontFamily": "Rubik", "fontWeight": "bold", "color": "#111827", "textAlign": "start", "direction": "rtl", "lineHeight": 1.7 },
                     "position": { "x": 110, "y": 45, "width": 90, "height": 15 }
                 }),
                 json!({
@@ -1985,7 +1985,7 @@ fn default_grade_certificate_templates() -> Vec<(
                     },
                     "variables": {
                         "student.name": { "source": "student.name", "type": "string", "label": "Student Name", "labelAr": "اسم الطالب" },
-                        "student.className": { "source": "student.class_name", "type": "string", "label": "Class", "labelAr": "الصف" },
+                        "student.sectionName": { "source": "student.section_name", "type": "string", "label": "Class", "labelAr": "الصف" },
                         "AcademicCalendar.name": { "source": "academic_calendar.name", "type": "string", "label": "Academic Year", "labelAr": "العام الدراسي" },
                         "report.periodName": { "source": "report.period_name", "type": "string", "label": "Report Period", "labelAr": "فترة التقرير" },
                         "teacher.name": { "source": "teacher.name", "type": "string", "label": "Teacher Name", "labelAr": "اسم المعلم" }
@@ -2145,7 +2145,7 @@ fn default_yemeni_academic_certificate_template() -> (
             },
             "variables": {
                 "student.name": { "source": "student.name", "type": "string", "label": "Student Name", "labelAr": "اسم الطالب" },
-                "student.className": { "source": "student.class_name", "type": "string", "label": "Class & Section", "labelAr": "الصف والشعبة" },
+                "student.sectionName": { "source": "student.section_name", "type": "string", "label": "Class & Section", "labelAr": "الصف والشعبة" },
                 "student.studentNumber": { "source": "student.student_number", "type": "string", "label": "Academic ID", "labelAr": "الرقم الأكاديمي" },
                 "student.seatNumber": { "source": "student.seat_number", "type": "string", "label": "Seat Number", "labelAr": "رقم الجلوس" },
                 "student.nationalId": { "source": "student.national_id", "type": "string", "label": "National ID", "labelAr": "رقم الهوية" },
@@ -2275,7 +2275,7 @@ fn default_yemeni_academic_certificate_template() -> (
                         "type": "Text",
                         "id": "cert-student-info-col1",
                         "props": {
-                            "content": "اسم الطالب: {{student.name}}\nالصف والشعبة: {{student.className}}",
+                            "content": "اسم الطالب: {{student.name}}\nالصف والشعبة: {{student.sectionName}}",
                             "fontSize": 8.5,
                             "fontFamily": "Rubik",
                             "fontWeight": "bold",
@@ -3278,7 +3278,7 @@ fn build_school_period_certificates() -> Vec<MasterTemplateTuple> {
                 "variables": {
                     "student.name": { "source": "student.name", "type": "string", "label": "Student Name", "labelAr": "اسم الطالب" },
                     "student.studentNumber": { "source": "student.student_number", "type": "string", "label": "Academic Number", "labelAr": "الرقم الأكاديمي" },
-                    "student.className": { "source": "student.class_name", "type": "string", "label": "Class & Section", "labelAr": "الصف والشعبة" },
+                    "student.sectionName": { "source": "student.section_name", "type": "string", "label": "Class & Section", "labelAr": "الصف والشعبة" },
                     "AcademicCalendar.name": { "source": "academic_calendar.name", "type": "string", "label": "Academic Year", "labelAr": "العام الدراسي" },
                     "report.periodName": { "source": "report.period_name", "type": "string", "label": "Period", "labelAr": "الفترة الدراسية" },
                     "summary.totalScore": { "source": "summary.total_score", "type": "number", "label": "Total (Numbers)", "labelAr": "المجموع رقماً" },
@@ -3318,7 +3318,7 @@ fn build_school_period_certificates() -> Vec<MasterTemplateTuple> {
                         {
                             "type": "Text",
                             "id": "student-meta-right",
-                            "props": { "content": "اسم الطالب: {{student.name}}\nالصف والشعبة: {{student.className}}", "fontSize": 8.5, "fontFamily": "Rubik", "fontWeight": "bold", "color": "#1e293b", "textAlign": "start", "direction": "rtl", "lineHeight": 1.5 },
+                            "props": { "content": "اسم الطالب: {{student.name}}\nالصف والشعبة: {{student.sectionName}}", "fontSize": 8.5, "fontFamily": "Rubik", "fontWeight": "bold", "color": "#1e293b", "textAlign": "start", "direction": "rtl", "lineHeight": 1.5 },
                             "position": { "x": 106, "y": 29, "width": 96, "height": 11 }
                         },
                         {
@@ -3342,7 +3342,7 @@ fn build_school_period_certificates() -> Vec<MasterTemplateTuple> {
                                     { "header": "Grade", "headerAr": "التقدير", "field": "gradeLetter", "width": "16%", "alignment": "center" }
                                 ],
                                 "showHeader": true,
-                                "showTotals": true,
+                                "showTotals": false,
                                 "showGrid": true,
                                 "showBorder": true,
                                 "direction": "rtl",
@@ -3455,7 +3455,7 @@ fn build_gov_official_certificate() -> MasterTemplateTuple {
             "variables": {
                 "student.name": { "source": "student.name", "type": "string", "label": "Student Name", "labelAr": "اسم الطالب" },
                 "student.studentNumber": { "source": "student.student_number", "type": "string", "label": "Academic No.", "labelAr": "الرقم الأكاديمي" },
-                "student.className": { "source": "student.class_name", "type": "string", "label": "Class & Section", "labelAr": "الصف والشعبة" },
+                "student.sectionName": { "source": "student.section_name", "type": "string", "label": "Class & Section", "labelAr": "الصف والشعبة" },
                 "student.nationality": { "source": "student.nationality", "type": "string", "label": "Nationality", "labelAr": "الجنسية" },
                 "AcademicCalendar.name": { "source": "academic_calendar.name", "type": "string", "label": "Academic Year", "labelAr": "العام الدراسي" },
                 "summary.totalScore": { "source": "summary.total_score", "type": "number", "label": "Total (Numbers)", "labelAr": "المجموع رقماً" },
@@ -3513,13 +3513,13 @@ fn build_gov_official_certificate() -> MasterTemplateTuple {
                     {
                         "type": "Text",
                         "id": "gov-student-ar",
-                        "props": { "content": "الاسم: {{student.name}}   |   الرقم الأكاديمي: {{student.studentNumber}}\nالصف والشعبة: {{student.className}}   |   الجنسية: {{student.nationality}}", "fontSize": 8.0, "fontFamily": "Rubik", "fontWeight": "bold", "color": "#0f172a", "textAlign": "start", "direction": "rtl", "lineHeight": 1.55 },
+                        "props": { "content": "الاسم: {{student.name}}   |   الرقم الأكاديمي: {{student.studentNumber}}\nالصف والشعبة: {{student.sectionName}}   |   الجنسية: {{student.nationality}}", "fontSize": 8.0, "fontFamily": "Rubik", "fontWeight": "bold", "color": "#0f172a", "textAlign": "start", "direction": "rtl", "lineHeight": 1.55 },
                         "position": { "x": 148, "y": 49, "width": 131, "height": 14 }
                     },
                     {
                         "type": "Text",
                         "id": "gov-student-en",
-                        "props": { "content": "Name: {{student.name}}   |   Academic No.: {{student.studentNumber}}\nClass/Section: {{student.className}}   |   Nationality: {{student.nationality}}", "fontSize": 7.5, "fontFamily": "Rubik", "fontWeight": "normal", "color": "#334155", "textAlign": "start", "direction": "ltr", "lineHeight": 1.55 },
+                        "props": { "content": "Name: {{student.name}}   |   Academic No.: {{student.studentNumber}}\nClass/Section: {{student.sectionName}}   |   Nationality: {{student.nationality}}", "fontSize": 7.5, "fontFamily": "Rubik", "fontWeight": "normal", "color": "#334155", "textAlign": "start", "direction": "ltr", "lineHeight": 1.55 },
                         "position": { "x": 18, "y": 49, "width": 126, "height": 14 }
                     },
                     {

@@ -105,10 +105,7 @@ let {
       item.full_name || item.name || item.label || item.code || item.id || "",
     );
   },
-  getItemSubtitle = (item: any) =>
-    item?.employee_number
-      ? `#${item.employee_number}`
-      : item?.code || item?.subtitle || undefined,
+  getItemSubtitle = (item: any) => item?.subtitle || undefined,
   getItemBadge = (item: any) => item?.badge || item?.status || undefined,
   getItemColor = (item: any) =>
     typeof item?.color === "string" && item.color ? item.color : undefined,
@@ -479,7 +476,7 @@ function isOptionSelected(option: NavigableOption): boolean {
                         </span>
                         {#if option.subtitle}
                           <span
-                            class="text-[10px] font-mono text-muted-foreground/80 whitespace-normal break-words leading-tight mt-0.5"
+                            class="text-[10px] font-sans tabular-nums text-muted-foreground/80 whitespace-normal break-words leading-tight mt-0.5"
                             dir="auto"
                           >
                             {option.subtitle}

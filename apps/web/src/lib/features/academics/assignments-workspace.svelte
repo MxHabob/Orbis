@@ -890,7 +890,7 @@ async function handleCopyPeriod() {
             bind:value={selectedTeacherFilter}
             size="sm"
             placeholder={m.common_cs_form_all_teachers()}
-            searchPlaceholder={m.shared_ui_search_by_name_or_employee_number()}
+            searchPlaceholder={m.shared_ui_search()}
             emptyText={m.common_cs_form_no_teachers()}
             showAllOption
             allOptionLabel={m.common_cs_form_all_teachers()}
@@ -971,7 +971,7 @@ async function handleCopyPeriod() {
               size="sm"
               disabled={isBulkWorking}
               placeholder={m.common_cs_form_select_teacher()}
-              searchPlaceholder={m.shared_ui_search_by_name_or_employee_number()}
+              searchPlaceholder={m.shared_ui_search()}
               emptyText={m.common_cs_form_no_teachers()}
               getItemValue={(t) => String(t?.id ?? "")}
               getItemLabel={getTeacherDisplayName}

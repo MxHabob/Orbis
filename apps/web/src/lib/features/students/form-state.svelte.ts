@@ -456,7 +456,7 @@ export class StudentFormState {
     return this.selectedClass?.level || "";
   }
 
-  get selectedClassName() {
+  get selectedSectionName() {
     const cls = this.selectedClass;
     if (!cls) return m.common_form_select_class();
     return cls.name || String(cls.id);
@@ -1159,7 +1159,7 @@ export class StudentFormState {
               ? m.common_form_female({}, { locale: "ar" })
               : "",
         sex_en: this.personal.sex,
-        class_name: this.selectedClassName,
+        section_name: this.selectedSectionName,
         student_number: this.personal.studentNumber,
         email: this.personal.email,
         phone: this.personal.phone,

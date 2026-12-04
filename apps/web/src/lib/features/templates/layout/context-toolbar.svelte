@@ -74,6 +74,11 @@ let {
 } = $props();
 
 const FONT_FAMILIES = [
+  {
+    id: "ibm-plex-sans-arabic",
+    label: "IBM Plex Sans Arabic",
+    value: "IBM Plex Sans Arabic",
+  },
   { id: "rubik", label: "Rubik", value: "Rubik" },
   { id: "tahoma", label: "Tahoma", value: "Tahoma" },
   { id: "arial", label: "Arial", value: "Arial" },

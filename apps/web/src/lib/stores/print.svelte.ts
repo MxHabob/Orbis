@@ -21,6 +21,8 @@ export interface PrintDialogState {
 }
 
 const PRINT_PREFERENCES_KEY = "orbis_print_preferences";
+const PRINT_TEMPLATE_MAP_KEY = "orbis_print_selected_templates";
+const PRINT_ACTIVE_TAB_KEY = "orbis_print_active_tab";
 const SHEET_SIZES = ["A4", "A3", "A5", "Letter", "Legal", "Custom"] as const;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -84,6 +86,9 @@ function readPrintPreferences(value: unknown): Partial<PrintPreferences> {
   if (typeof value.centerOnSheet === "boolean") {
     preferences.centerOnSheet = value.centerOnSheet;
   }
+  if (typeof value.scaleToFit === "boolean") {
+    preferences.scaleToFit = value.scaleToFit;
+  }
   if (
     isRecord(value.forcedGrid) &&
     Number.isInteger(value.forcedGrid.columns) &&
@@ -146,6 +151,64 @@ export function savePrintPreferences(config: MultiUpConfig) {
     localStorage.setItem(PRINT_PREFERENCES_KEY, JSON.stringify(preferences));
   } catch (error) {
     console.error("Failed to save print preferences:", error);
+  }
+}
+
+function getTemplateScopeKey(entityType: string, documentType?: string) {
+  return `${entityType}::${documentType ?? ""}`;
+}
+
+export function getSavedPrintTemplateId(
+  entityType: string,
+  documentType?: string,
+): string | null {
+  if (typeof localStorage === "undefined") return null;
+  try {
+    const raw = localStorage.getItem(PRINT_TEMPLATE_MAP_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!isRecord(parsed)) return null;
+    const id = parsed[getTemplateScopeKey(entityType, documentType)];
+    return typeof id === "string" && id.trim() ? id : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveSelectedPrintTemplateId(
+  entityType: string,
+  documentType: string | undefined,
+  templateId: string,
+) {
+  if (typeof localStorage === "undefined" || !templateId) return;
+  try {
+    const raw = localStorage.getItem(PRINT_TEMPLATE_MAP_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    const next = isRecord(parsed) ? { ...parsed } : {};
+    next[getTemplateScopeKey(entityType, documentType)] = templateId;
+    localStorage.setItem(PRINT_TEMPLATE_MAP_KEY, JSON.stringify(next));
+  } catch (error) {
+    console.error("Failed to save selected print template:", error);
+  }
+}
+
+export function getSavedPrintActiveTab(): "layout" | "preview" {
+  if (typeof localStorage === "undefined") return "layout";
+  try {
+    const tab = localStorage.getItem(PRINT_ACTIVE_TAB_KEY);
+    return tab === "preview" ? "preview" : "layout";
+  } catch {
+    return "layout";
+  }
+}
+
+export function savePrintActiveTab(tab: string) {
+  if (typeof localStorage === "undefined") return;
+  if (tab !== "layout" && tab !== "preview") return;
+  try {
+    localStorage.setItem(PRINT_ACTIVE_TAB_KEY, tab);
+  } catch (error) {
+    console.error("Failed to save print active tab:", error);
   }
 }
 

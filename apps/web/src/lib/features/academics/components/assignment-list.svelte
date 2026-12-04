@@ -174,7 +174,7 @@ function getSchemeLabel(scheme: SchemeOption): string {
               value={item.instructor_id ?? null}
               size="sm"
               placeholder={m.academics_studio_unassigned()}
-              searchPlaceholder={m.shared_ui_search_by_name_or_employee_number()}
+              searchPlaceholder={m.shared_ui_search()}
               emptyText={m.common_cs_form_no_teachers()}
               allowClear
               quickClear
@@ -345,7 +345,7 @@ function getSchemeLabel(scheme: SchemeOption): string {
           value={item.instructor_id ?? null}
           size="sm"
           placeholder={m.academics_studio_unassigned()}
-          searchPlaceholder={m.shared_ui_search_by_name_or_employee_number()}
+          searchPlaceholder={m.shared_ui_search()}
           emptyText={m.common_cs_form_no_teachers()}
           allowClear
           quickClear

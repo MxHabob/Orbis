@@ -114,6 +114,39 @@ export function createApproveOverrideMutation(
   }));
 }
 
+/** Query for backend-computed smart bulk approval actions */
+export function createOverrideBulkActionsQuery(
+  getOrgId: () => string,
+  enabled: () => boolean = () => true,
+) {
+  return createQuery(() => {
+    const orgId = getOrgId();
+    return {
+      queryKey: [...queryKeys.workflow.all, "bulk-actions", orgId],
+      queryFn: () => api.getOverrideBulkActions(),
+      enabled: Boolean(orgId) && enabled(),
+      staleTime: 15_000,
+    };
+  });
+}
+
+/** Mutation for bulk approving pending overrides by type */
+export function createBulkApproveOverridesMutation() {
+  const queryClient = useQueryClient();
+  return createMutation(() => ({
+    retry: false,
+    mutationFn: (req: { override_type?: string; notes?: string }) =>
+      api.bulkApproveOverrides(req),
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: queryKeys.workflow.all }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.student.all }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.academic.all }),
+      ]);
+    },
+  }));
+}
+
 /** Mutation for rejecting an override */
 export function createRejectOverrideMutation() {
   const queryClient = useQueryClient();

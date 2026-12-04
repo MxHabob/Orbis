@@ -839,6 +839,7 @@ function applyYemeniCertificateColumnsPreset() {
                   value={nodeProps.fontFamily || "Amiri"}
                   class="h-7"
                   options={[
+                    { value: "IBM Plex Sans Arabic", label: "IBM Plex Sans Arabic" },
                     { value: "Amiri", label: m.template_inspector_amiri_arabic() },
                     { value: "Rubik", label: "Rubik" },
                     { value: "Tahoma", label: "Tahoma" },

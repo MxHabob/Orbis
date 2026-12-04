@@ -318,7 +318,7 @@ function openEditPeriod(period: AcademicPeriodDto) {
                   {m.academic_calendar_active_year_badge()}
                 </Badge>
               {/if}
-              <span class="font-mono text-xs text-muted-foreground">
+              <span class="font-sans tabular-nums text-xs text-muted-foreground">
                 {formatDate(currentYear.start_date)} — {formatDate(currentYear.end_date)}
               </span>
             </div>
@@ -341,7 +341,7 @@ function openEditPeriod(period: AcademicPeriodDto) {
                   {m.academic_calendar_progress_label()}
                   <strong class="ms-1 font-mono text-foreground">{yearProgress.percentage}%</strong>
                 </span>
-                <div class="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[11px]">
+                <div class="flex flex-wrap items-center gap-x-3 gap-y-1 font-sans tabular-nums text-[11px]">
                   <span>{m.academic_calendar_elapsed()} {m.academic_calendar_days({ count: yearProgress.elapsedDays })}</span>
                   <span>{m.academic_calendar_remaining()} {m.academic_calendar_days({ count: yearProgress.remainingDays })}</span>
                   <span>{m.academic_calendar_total()} {m.academic_calendar_days({ count: yearProgress.totalDays })}</span>
@@ -381,7 +381,7 @@ function openEditPeriod(period: AcademicPeriodDto) {
             </div>
 
             <!-- Timeline Ruler -->
-            <div class="flex items-center justify-between rounded-md border border-border/50 bg-muted/30 px-3 py-1.5 font-mono text-[11px] text-muted-foreground">
+            <div class="flex items-center justify-between rounded-md border border-border/50 bg-muted/30 px-3 py-1.5 font-sans tabular-nums text-[11px] text-muted-foreground">
               <span>{formatDate(currentYear.start_date)}</span>
               <span class="hidden font-sans font-medium text-foreground sm:inline">
                 {m.academic_calendar_full_year_timeline()}
@@ -417,7 +417,7 @@ function openEditPeriod(period: AcademicPeriodDto) {
                       {/if}
                     </div>
 
-                    <div class="flex items-center gap-1.5 font-mono text-[11px] text-muted-foreground">
+                    <div class="flex items-center gap-1.5 font-sans tabular-nums text-[11px] text-muted-foreground">
                       <span>{formatDate(root.start_date)} — {formatDate(root.end_date)}</span>
                       <Button
                         variant="ghost"
@@ -485,7 +485,7 @@ function openEditPeriod(period: AcademicPeriodDto) {
                       <h3 class="truncate text-xs font-semibold text-foreground">
                         {l(root.name_ar, root.name) || root.name}
                       </h3>
-                      <p class="mt-0.5 font-mono text-[11px] text-muted-foreground">
+                      <p class="mt-0.5 font-sans tabular-nums text-[11px] text-muted-foreground">
                         {formatDate(root.start_date)} — {formatDate(root.end_date)}
                       </p>
                     </div>
@@ -533,7 +533,7 @@ function openEditPeriod(period: AcademicPeriodDto) {
                             <span class="truncate font-medium text-foreground">
                               {l(child.name_ar, child.name) || child.name}
                             </span>
-                            <span class="shrink-0 font-mono text-[10px] text-muted-foreground">
+                            <span class="shrink-0 font-sans tabular-nums text-[10px] text-muted-foreground">
                               {formatDate(child.start_date)}
                             </span>
                           </button>

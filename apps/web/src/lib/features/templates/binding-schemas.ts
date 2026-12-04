@@ -72,19 +72,19 @@ export function templateBindingSchemas() {
           type: "string",
           label: m.template_schema_student_seat_number(),
         },
-        class_name: {
+        section_name: {
           type: "string",
           label: m.template_schema_student_class_section(),
         },
-        className: {
+        sectionName: {
           type: "string",
           label: m.template_schema_student_class_section(),
         },
-        classNameAr: {
+        sectionNameAr: {
           type: "string",
           label: m.template_schema_student_class_section(),
         },
-        class_name_ar: {
+        section_name_ar: {
           type: "string",
           label: m.template_schema_student_class_section(),
         },

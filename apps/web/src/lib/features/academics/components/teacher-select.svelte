@@ -32,9 +32,8 @@ export function getTeacherDisplayName(teacher: any): string {
   );
 }
 
-/** Extract compact secondary metadata (employee number, job title, or department). */
+/** Extract compact secondary metadata (job title or department). */
 export function getTeacherSubtitle(teacher: any): string | undefined {
-  if (teacher?.employee_number) return `#${teacher.employee_number}`;
   if (teacher?.job_title) return teacher.job_title;
   if (teacher?.department) return teacher.department;
   return undefined;
@@ -76,7 +75,7 @@ let {
   orgId,
   items = undefined,
   placeholder = m.common_cs_form_select_teacher(),
-  searchPlaceholder = m.shared_ui_search_by_name_or_employee_number(),
+  searchPlaceholder = m.shared_ui_search(),
   disabled = false,
   required = false,
   size = "default",

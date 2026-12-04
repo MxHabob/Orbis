@@ -52,7 +52,7 @@ const canEditFees = $derived(effectiveContext.hasPermission("finance:write"));
       <div class="flex flex-col gap-3 text-start">
         <div class="flex justify-between items-center text-xs">
           <span class="text-muted-foreground">
-            {m.ui_copy_selected_class_f9c503a7()} <strong class="text-foreground">{state.selectedClassName}</strong>
+            {m.ui_copy_selected_class_f9c503a7()} <strong class="text-foreground">{state.selectedSectionName}</strong>
           </span>
           <span class="text-[11px] text-muted-foreground">
             ({state.mandatoryFeesList.length} {m.ui_copy_fee_items_5a58e60b()})

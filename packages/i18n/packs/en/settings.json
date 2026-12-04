@@ -124,6 +124,8 @@
   "settings_academic_policy_honors_threshold": "Honors threshold (%)",
   "settings_academic_policy_max_failed": "Maximum failed subjects for conditional pass",
   "settings_academic_policy_max_rank": "Maximum displayed rank (optional)",
+  "settings_academic_policy_show_tied_rank": "Label tied ranks (مكرر)",
+  "settings_academic_policy_show_tied_rank_desc": "Append \"مكرر\" to equal ranks on certificates (e.g. الأول مكرر)",
   "settings_academic_policy_min_attendance": "Minimum attendance rate (%)",
   "settings_academic_policy_minimum_exam": "Minimum final exam score (optional)",
   "settings_academic_policy_passing_threshold": "Passing threshold (%)",

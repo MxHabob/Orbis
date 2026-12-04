@@ -95,6 +95,7 @@ impl OrganizationSettings {
         profile.policy.min_attendance_rate = self.academic.min_attendance_rate;
         profile.policy.ranking_enabled = self.academic.ranking_enabled;
         profile.policy.max_displayed_rank = self.academic.max_displayed_rank;
+        profile.policy.show_tied_rank_label = self.academic.show_tied_rank_label;
         profile.policy.ranking_scope = self.academic.ranking_scope;
         profile.policy.tie_policy = self.academic.tie_policy;
         profile.policy.rounding_mode = self.academic.rounding_mode;
@@ -127,6 +128,7 @@ impl OrganizationSettings {
         self.academic.min_attendance_rate = profile.policy.min_attendance_rate;
         self.academic.ranking_enabled = profile.policy.ranking_enabled;
         self.academic.max_displayed_rank = profile.policy.max_displayed_rank;
+        self.academic.show_tied_rank_label = profile.policy.show_tied_rank_label;
         self.academic.ranking_scope = profile.policy.ranking_scope;
         self.academic.tie_policy = profile.policy.tie_policy;
         self.academic.rounding_mode = profile.policy.rounding_mode;
@@ -483,6 +485,10 @@ impl SecuritySettings {
     }
 }
 
+fn default_show_tied_rank_label() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AcademicSettings {
@@ -502,6 +508,8 @@ pub struct AcademicSettings {
     pub min_attendance_rate: Decimal,
     pub ranking_enabled: bool,
     pub max_displayed_rank: Option<u32>,
+    #[serde(default = "default_show_tied_rank_label")]
+    pub show_tied_rank_label: bool,
     pub ranking_scope: RankingScope,
     pub tie_policy: TiePolicy,
     pub rounding_mode: RoundingMode,
@@ -538,6 +546,7 @@ impl Default for AcademicSettings {
             min_attendance_rate: Decimal::from(75),
             ranking_enabled: true,
             max_displayed_rank: None,
+            show_tied_rank_label: true,
             ranking_scope: RankingScope::Class,
             tie_policy: TiePolicy::StandardCompetition,
             rounding_mode: RoundingMode::RoundHalfUp,
@@ -586,6 +595,7 @@ impl AcademicSettings {
         policy.tie_policy = self.tie_policy;
         policy.ranking_enabled = self.ranking_enabled;
         policy.max_displayed_rank = self.max_displayed_rank;
+        policy.show_tied_rank_label = self.show_tied_rank_label;
         if !self.grade_bands.is_empty() {
             policy.grade_bands = self.grade_bands.clone();
         }

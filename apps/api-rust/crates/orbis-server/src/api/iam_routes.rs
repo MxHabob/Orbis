@@ -1069,11 +1069,21 @@ pub async fn update_user(
             changed = true;
         }
         if let Some(name_ar) = p.full_name_ar {
-            person.first_name_ar = if name_ar.is_empty() {
-                None
+            let trimmed = name_ar.trim();
+            if trimmed.is_empty() {
+                person.first_name_ar = None;
+                person.middle_name_ar = None;
+                person.last_name_ar = None;
             } else {
-                Some(name_ar)
-            };
+                let parts: Vec<&str> = trimmed.split_whitespace().collect();
+                person.first_name_ar = parts.first().map(|s| (*s).to_string());
+                person.middle_name_ar = None;
+                person.last_name_ar = if parts.len() > 1 {
+                    Some(parts[1..].join(" "))
+                } else {
+                    None
+                };
+            }
             changed = true;
         }
         if let Some(nid) = p.national_id {

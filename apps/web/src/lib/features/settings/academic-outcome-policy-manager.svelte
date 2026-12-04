@@ -33,6 +33,7 @@ interface PolicyForm {
   maxFailedSubjects: string;
   minimumAttendance: string;
   rankingEnabled: boolean;
+  showTiedRankLabel: boolean;
   rankingScope: RankingScope;
   tiePolicy: TiePolicy;
   roundingMode: RoundingMode;
@@ -80,6 +81,9 @@ function hydrate(value: OrganizationSettingsDto) {
     ),
     minimumAttendance: String(academic.min_attendance_rate ?? 75),
     rankingEnabled: academic.ranking_enabled ?? true,
+    showTiedRankLabel:
+      (academic as typeof academic & { show_tied_rank_label?: boolean })
+        .show_tied_rank_label ?? true,
     rankingScope: enumValue(
       typeof academic.ranking_scope === "string"
         ? academic.ranking_scope
@@ -260,6 +264,7 @@ async function savePolicy() {
           }),
         ),
         ranking_enabled: form.rankingEnabled,
+        show_tied_rank_label: form.showTiedRankLabel,
         ranking_scope: form.rankingScope,
         tie_policy: form.tiePolicy,
         rounding_mode: form.roundingMode,
@@ -274,7 +279,7 @@ async function savePolicy() {
           { integer: true, minimum: 1 },
         ),
         auto_graduate_final_level: form.autoGraduateFinalLevel,
-      },
+      } as import("$lib/api").AcademicSettingsDto,
       promotion: {
         financial_clearance_mode: form.financialClearanceMode,
         check_attendance: form.checkAttendanceInPromotion,
@@ -487,6 +492,24 @@ async function savePolicy() {
                     />
                   </div>
 
+                  <div class="flex items-center justify-between gap-3 sm:col-span-2 rounded-md border border-border/50 bg-muted/20 px-3 py-2.5">
+                    <div class="space-y-0.5 text-start">
+                      <Label for="policy-show-tied-rank" class="text-xs font-medium text-foreground">
+                        {m.settings_academic_policy_show_tied_rank()}
+                      </Label>
+                      <p class="text-[11px] text-muted-foreground">
+                        {m.settings_academic_policy_show_tied_rank_desc()}
+                      </p>
+                    </div>
+                    <Switch
+                      id="policy-show-tied-rank"
+                      checked={form.showTiedRankLabel}
+                      onCheckedChange={(checked) => {
+                        if (form) form.showTiedRankLabel = checked;
+                      }}
+                      disabled={isSaving}
+                    />
+                  </div>
                   <div class="flex flex-col gap-1.5 sm:col-span-2">
                     <Label for="policy-max-rank" class="text-xs font-medium text-foreground">
                       {m.settings_academic_policy_max_rank()}

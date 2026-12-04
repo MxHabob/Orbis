@@ -415,6 +415,9 @@ pub struct AcademicPolicyProfileConfig {
     pub tie_policy: TiePolicy,
     /// Maximum numeric rank displayed (e.g. Some(5), Some(10), Some(20), or None for all).
     pub max_displayed_rank: Option<u32>,
+    /// Whether tied ranks show "مكرر" (e.g. "الأول مكرر") on reports/certificates.
+    #[serde(default = "default_true")]
+    pub show_tied_rank_label: bool,
     /// Whether percentile ranking (الترتيب بالنسبة المئوية) is computed alongside numeric rank.
     pub percentile_ranking_enabled: bool,
     /// Configurable grade bands (Arabic & English labels + GPA points).
@@ -569,6 +572,7 @@ impl AcademicPolicyProfileConfig {
             ranking_scope: RankingScope::Class,
             tie_policy: TiePolicy::StandardCompetition,
             max_displayed_rank: Some(10),
+            show_tied_rank_label: true,
             percentile_ranking_enabled: false,
             grade_bands: standard_grade_bands(),
             subject_overrides: Vec::new(),
@@ -595,6 +599,7 @@ impl AcademicPolicyProfileConfig {
             ranking_scope: RankingScope::Cohort,
             tie_policy: TiePolicy::StandardCompetition,
             max_displayed_rank: None,
+            show_tied_rank_label: true,
             percentile_ranking_enabled: true,
             grade_bands: university_grade_bands(),
             subject_overrides: Vec::new(),
@@ -621,6 +626,7 @@ impl AcademicPolicyProfileConfig {
             ranking_scope: RankingScope::Class,
             tie_policy: TiePolicy::StandardCompetition,
             max_displayed_rank: None,
+            show_tied_rank_label: true,
             percentile_ranking_enabled: false,
             grade_bands: standard_grade_bands(),
             subject_overrides: Vec::new(),
@@ -954,6 +960,7 @@ impl EntityProfile {
             tie_policy: self.policy.tie_policy,
             ranking_enabled: self.policy.ranking_enabled,
             max_displayed_rank: self.policy.max_displayed_rank,
+            show_tied_rank_label: self.policy.show_tied_rank_label,
             coursework_max_score: self.grading.coursework_max_score,
             exam_max_score: self.grading.exam_max_score,
             term_max_score: self.grading.term_max_score,

@@ -898,17 +898,11 @@ pub async fn restore_student(
     Ok(ApiResponse::ok(detail.into()))
 }
 
-#[utoipa::path(post, path = "/api/v1/students/bulk-register", request_body = BulkRegisterStudentsRequest,
-    responses((status = 200, body = BulkRegisterStudentsResponse)),
-    security(("bearer" = [])), tag = "Student")]
-pub async fn bulk_register_students(
-    ctx: AuthContext,
-    State(state): State<AppState>,
-    Json(p): Json<BulkRegisterStudentsRequest>,
-) -> Result<Json<ApiResponse<BulkRegisterStudentsResponse>>, ApiError> {
-    let mut domain_items = Vec::with_capacity(p.items.len());
-
-    for item in p.items {
+fn map_bulk_register_student_items(
+    items: Vec<BulkRegisterStudentItem>,
+) -> Vec<orbis_app::services::student_service::BulkRegisterItemInput> {
+    let mut domain_items = Vec::with_capacity(items.len());
+    for item in items {
         let student_num = item.registration.student_number.and_then(|sn| {
             let trimmed = sn.trim();
             if trimmed.is_empty() {
@@ -975,20 +969,12 @@ pub async fn bulk_register_students(
             },
         );
     }
+    domain_items
+}
 
-    let res = state
-        .student_service
-        .bulk_register_students(
-            &ctx,
-            ctx.tenant_id,
-            orbis_app::services::student_service::BulkRegisterStudentsInput {
-                items: domain_items,
-                atomic: p.atomic,
-                dry_run: p.dry_run,
-            },
-        )
-        .await?;
-
+fn to_bulk_register_students_response(
+    res: orbis_app::services::student_service::BulkRegisterStudentResult,
+) -> BulkRegisterStudentsResponse {
     let items_dto = res
         .items
         .into_iter()
@@ -1002,7 +988,7 @@ pub async fn bulk_register_students(
         })
         .collect();
 
-    Ok(ApiResponse::ok(BulkRegisterStudentsResponse {
+    BulkRegisterStudentsResponse {
         total: res.total,
         succeeded: res.succeeded,
         failed: res.failed,
@@ -1019,7 +1005,127 @@ pub async fn bulk_register_students(
                 period_id: target.period_id,
             })
             .collect(),
-    }))
+    }
+}
+
+#[utoipa::path(post, path = "/api/v1/students/bulk-register", request_body = BulkRegisterStudentsRequest,
+    responses((status = 200, body = BulkRegisterStudentsResponse)),
+    security(("bearer" = [])), tag = "Student")]
+pub async fn bulk_register_students(
+    ctx: AuthContext,
+    State(state): State<AppState>,
+    Json(p): Json<BulkRegisterStudentsRequest>,
+) -> Result<Json<ApiResponse<BulkRegisterStudentsResponse>>, ApiError> {
+    let domain_items = map_bulk_register_student_items(p.items);
+
+    let res = state
+        .student_service
+        .bulk_register_students(
+            &ctx,
+            ctx.tenant_id,
+            orbis_app::services::student_service::BulkRegisterStudentsInput {
+                items: domain_items,
+                atomic: p.atomic,
+                dry_run: p.dry_run,
+            },
+        )
+        .await?;
+
+    Ok(ApiResponse::ok(to_bulk_register_students_response(res)))
+}
+
+pub async fn start_bulk_register_students_job(
+    ctx: AuthContext,
+    State(state): State<AppState>,
+    Json(p): Json<BulkRegisterStudentsRequest>,
+) -> Result<
+    Json<ApiResponse<orbis_infra::repositories::job_persistence::BulkJobStatusRecord>>,
+    ApiError,
+> {
+    let domain_items = map_bulk_register_student_items(p.items);
+    let total = domain_items.len();
+    let job = orbis_infra::repositories::job_persistence::create_running_job(
+        &state.db,
+        ctx.tenant_id,
+        ctx.user_id(),
+        "bulk_register_students",
+        total,
+    )
+    .await
+    .map_err(|err| ApiError::internal(format!("Failed to persist bulk job: {err}")))?;
+
+    let job_id = job.id;
+    let org_id = ctx.tenant_id;
+    let atomic = p.atomic;
+    let dry_run = p.dry_run;
+
+    tokio::spawn(async move {
+        let res = state
+            .student_service
+            .bulk_register_students(
+                &ctx,
+                org_id,
+                orbis_app::services::student_service::BulkRegisterStudentsInput {
+                    items: domain_items,
+                    atomic,
+                    dry_run,
+                },
+            )
+            .await;
+
+        match res {
+            Ok(result) => {
+                let dto = to_bulk_register_students_response(result);
+                let override_targets = serde_json::to_value(&dto.override_targets).ok();
+                let total = dto.total;
+                let succeeded = dto.succeeded;
+                let failed = dto.failed;
+                let result_json = serde_json::to_value(&dto).unwrap_or_default();
+                orbis_infra::repositories::job_persistence::complete_job(
+                    &state.db,
+                    job_id,
+                    total,
+                    succeeded,
+                    failed,
+                    result_json,
+                    override_targets,
+                )
+                .await;
+            }
+            Err(err) => {
+                orbis_infra::repositories::job_persistence::fail_job(
+                    &state.db,
+                    job_id,
+                    total,
+                    err.to_string(),
+                    None,
+                )
+                .await;
+            }
+        }
+    });
+
+    Ok(ApiResponse::ok(job))
+}
+
+pub async fn get_bulk_register_students_job(
+    ctx: AuthContext,
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+) -> Result<
+    Json<ApiResponse<orbis_infra::repositories::job_persistence::BulkJobStatusRecord>>,
+    ApiError,
+> {
+    let job = orbis_infra::repositories::job_persistence::get_job_status(
+        &state.db,
+        ctx.tenant_id,
+        id,
+        "bulk_register_students",
+    )
+    .await
+    .map_err(|err| ApiError::internal(format!("Failed to load bulk job: {err}")))?
+    .ok_or_else(|| ApiError::not_found("Bulk import job not found"))?;
+    Ok(ApiResponse::ok(job))
 }
 
 #[utoipa::path(post, path = "/api/v1/enrollments", request_body = EnrollStudentRequest,
@@ -1383,6 +1489,14 @@ pub fn routes() -> Router<AppState> {
         .route(
             "/api/v1/students/bulk-register",
             post(bulk_register_students),
+        )
+        .route(
+            "/api/v1/students/bulk-register/jobs",
+            post(start_bulk_register_students_job),
+        )
+        .route(
+            "/api/v1/students/bulk-register/jobs/:id",
+            get(get_bulk_register_students_job),
         )
         .route("/api/v1/students/me", get(get_my_student))
         .route("/api/v1/students/check-duplicate", post(check_duplicate))

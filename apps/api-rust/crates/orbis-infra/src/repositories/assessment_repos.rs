@@ -1076,12 +1076,37 @@ impl GradeRepository for AssessmentRepoImpl {
                     continue;
                 }
                 let inputs = rows.iter().map(|(_, input)| *input).collect::<Vec<_>>();
-                let returning =
-                    GradeEntity::insert_many(inputs.iter().map(|input| grade_active_model(input)))
-                        .on_conflict(grade_natural_key_conflict(inputs[0]))
-                        .exec_with_returning_many(&txn)
-                        .await
-                        .map_err(|error| DomainError::Internal(error.to_string()))?;
+                GradeEntity::insert_many(inputs.iter().map(|input| grade_active_model(input)))
+                    .on_conflict(grade_natural_key_conflict(inputs[0]))
+                    .exec(&txn)
+                    .await
+                    .map_err(|error| DomainError::Internal(error.to_string()))?;
+                let student_ids: Vec<Uuid> = inputs
+                    .iter()
+                    .map(|input| input.student_id)
+                    .collect::<std::collections::HashSet<_>>()
+                    .into_iter()
+                    .collect();
+                let period_ids: Vec<Uuid> = inputs
+                    .iter()
+                    .map(|input| input.period_id)
+                    .collect::<std::collections::HashSet<_>>()
+                    .into_iter()
+                    .collect();
+                let section_subject_ids: Vec<Uuid> = inputs
+                    .iter()
+                    .map(|input| input.section_subject_id)
+                    .collect::<std::collections::HashSet<_>>()
+                    .into_iter()
+                    .collect();
+                let returning = GradeEntity::find()
+                    .filter(grade::Column::OrgId.eq(ctx.tenant_id))
+                    .filter(grade::Column::StudentId.is_in(student_ids))
+                    .filter(grade::Column::PeriodId.is_in(period_ids))
+                    .filter(grade::Column::SectionSubjectId.is_in(section_subject_ids))
+                    .all(&txn)
+                    .await
+                    .map_err(|error| DomainError::Internal(error.to_string()))?;
                 let mut by_key = returning
                     .into_iter()
                     .map(|model| (grade_model_natural_key(&model), model))

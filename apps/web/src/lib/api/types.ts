@@ -574,6 +574,19 @@ export interface BulkRegisterStudentCommandResultDto {
   items: BulkRegisterItemCommandResultDto[];
 }
 
+export interface ActiveJobDto {
+  id: string;
+  job_type: string;
+  status: "running" | "completed" | "failed";
+  progress: number;
+  total: number;
+  processed: number;
+  succeeded: number;
+  failed: number;
+  error?: string | null;
+  updated_at: number;
+}
+
 export interface BulkRegisterJobDto {
   id: string;
   status: "running" | "completed" | "failed";
@@ -714,6 +727,19 @@ export interface AiCustomReportResponse {
   status: string;
   title: string;
   output_format: string;
+}
+
+export interface BulkApprovalActionDto {
+  override_type: string;
+  count: number;
+  label: string;
+  label_ar: string;
+}
+
+export interface BulkApproveResponse {
+  approved_count: number;
+  failed_count: number;
+  billing_warnings: string[];
 }
 
 export interface BatchPrintParams {
@@ -1840,8 +1866,9 @@ export interface StudentTermReportCard {
   student_id: string;
   student_name: string;
   student_number?: string | null;
-  class_id: string;
-  class_name: string;
+  section_id: string;
+  section_name: string;
+  section_name_ar?: string | null;
   period_id: string;
   period_name: string;
   subjects: SubjectTermResult[];
@@ -1861,8 +1888,9 @@ export interface StudentAnnualReportCard {
   student_id: string;
   student_name: string;
   student_number?: string | null;
-  class_id: string;
-  class_name: string;
+  section_id: string;
+  section_name: string;
+  section_name_ar?: string | null;
   calendar_id: string;
   academic_calendar_name: string;
   subjects: SubjectAnnualResult[];
@@ -1883,7 +1911,8 @@ export interface StudentCertificateReportCard {
   student_name: string;
   student_number?: string | null;
   section_id: string;
-  class_name: string;
+  section_name: string;
+  section_name_ar?: string | null;
   calendar_id: string;
   academic_calendar_name: string;
   /** "basic_grade9" or "secondary_thanawiya" */
@@ -1912,6 +1941,7 @@ export interface AcademicPolicy {
   tie_policy: TiePolicy;
   ranking_enabled: boolean;
   max_displayed_rank?: number | null;
+  show_tied_rank_label?: boolean;
 }
 
 export type DecimalValue = number | string;
@@ -2009,6 +2039,7 @@ export interface CalculationEngineSettings {
   ranking_scope: RankingScope;
   tie_policy: TiePolicy;
   max_displayed_rank: number | null;
+  show_tied_rank_label?: boolean;
 }
 
 export interface CalculationResult {
@@ -2309,6 +2340,7 @@ export interface OrbisApiClient {
     options?: { atomic?: boolean; dryRun?: boolean },
   ): Promise<BulkRegisterJobDto>;
   getBulkRegisterJob(jobId: string): Promise<BulkRegisterJobDto | null>;
+  listActiveJobs(): Promise<ActiveJobDto[]>;
   bulkTransferStudents(
     items: BulkTransferStudentCommandItem[],
     options?: { atomic?: boolean },
@@ -2504,6 +2536,11 @@ export interface OrbisApiClient {
     params?: OverrideRequestListParams,
   ): Promise<PaginatedList<OverrideRequestDto>>;
   getOverride(id: string): Promise<OverrideRequestDto>;
+  getOverrideBulkActions(): Promise<BulkApprovalActionDto[]>;
+  bulkApproveOverrides(req?: {
+    override_type?: string;
+    notes?: string;
+  }): Promise<BulkApproveResponse>;
 
   // ── Exam ────────────────────────────────────────────────────
   createExamSession(req: CreateExamSessionRequest): Promise<ExamSessionDto>;

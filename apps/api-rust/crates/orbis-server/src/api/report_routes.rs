@@ -1327,6 +1327,8 @@ pub async fn batch_print(
         .as_deref()
         .map(ReportLocale::from_str)
         .unwrap_or_default();
+    let req_locale = req.locale.clone();
+    let raw_parameters = req.parameters.clone();
     let mut title = req.title.clone();
     let mut contexts = req.contexts;
     let mut document_json = req.document_json;
@@ -1409,6 +1411,25 @@ pub async fn batch_print(
             title = Some(template.name.clone());
             document_json = Some(published_template_document(&state, &template).await?);
         }
+    }
+
+    if contexts.is_none()
+        && let Some(params_val) = raw_parameters.as_ref()
+        && let Some(class_id_str) = params_val.get("class_id").and_then(|v| v.as_str())
+        && let Ok(class_id) = Uuid::parse_str(class_id_str)
+    {
+        let mut cert_req: super::assessment_routes::ClassCertificateContextsRequest =
+            serde_json::from_value(params_val.clone()).map_err(|error| {
+                ApiError::bad_request(format!("Invalid certificate parameters: {error}"))
+            })?;
+        if cert_req.locale.is_none() {
+            cert_req.locale = req_locale.clone();
+        }
+        let resolved = super::assessment_routes::resolve_class_certificate_contexts(
+            &state, &ctx, class_id, cert_req,
+        )
+        .await?;
+        contexts = Some(resolved.contexts);
     }
 
     if let Some(template_id) = req.template_id {

@@ -263,6 +263,7 @@ pub fn start_or_recreate_api(
     container: &str,
     image: &str,
     network: &str,
+    bind_host: &str,
     port: u16,
     recreate: bool,
 ) -> Result<()> {
@@ -275,7 +276,7 @@ pub fn start_or_recreate_api(
     }
 
     if !container_exists(container) {
-        let port_map = format!("127.0.0.1:{port}:3000");
+        let port_map = format!("{bind_host}:{port}:3000");
         let cfg_vol = format!("{CONFIG_VOLUME}:/etc/orbis");
         let lic_vol = format!("{LICENSE_VOLUME}:/var/lib/orbis/license");
         run_docker(&[

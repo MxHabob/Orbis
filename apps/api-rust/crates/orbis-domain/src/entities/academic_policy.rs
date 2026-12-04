@@ -285,7 +285,10 @@ pub struct StudentPeriodReportCard {
     pub student_name: String,
     pub student_number: Option<String>,
     pub section_id: Uuid,
-    pub class_name: String,
+    #[serde(alias = "class_name")]
+    pub section_name: String,
+    #[serde(default, alias = "class_name_ar")]
+    pub section_name_ar: Option<String>,
     pub period_id: Uuid,
     pub period_code: String,
     pub period_name: String,
@@ -325,7 +328,10 @@ pub struct StudentTermReportCard {
     pub student_name: String,
     pub student_number: Option<String>,
     pub section_id: Uuid,
-    pub class_name: String,
+    #[serde(alias = "class_name")]
+    pub section_name: String,
+    #[serde(default, alias = "class_name_ar")]
+    pub section_name_ar: Option<String>,
     pub period_id: Uuid,
     pub period_name: String,
     pub subjects: Vec<SubjectTermResult>,
@@ -366,7 +372,10 @@ pub struct StudentAnnualReportCard {
     pub student_name: String,
     pub student_number: Option<String>,
     pub section_id: Uuid,
-    pub class_name: String,
+    #[serde(alias = "class_name")]
+    pub section_name: String,
+    #[serde(default, alias = "class_name_ar")]
+    pub section_name_ar: Option<String>,
     pub calendar_id: Uuid,
     pub academic_calendar_name: String,
     pub subjects: Vec<SubjectAnnualResult>,
@@ -403,7 +412,10 @@ pub struct StudentCertificateReportCard {
     pub student_name: String,
     pub student_number: Option<String>,
     pub section_id: Uuid,
-    pub class_name: String,
+    #[serde(alias = "class_name")]
+    pub section_name: String,
+    #[serde(default, alias = "class_name_ar")]
+    pub section_name_ar: Option<String>,
     pub calendar_id: Uuid,
     pub academic_calendar_name: String,
     /// Certificate type: "basic_grade9" or "secondary_thanawiya"
@@ -974,6 +986,9 @@ pub struct AcademicPolicy {
     /// Maximum rank to display on reports/certificates (None = show all).
     #[serde(default)]
     pub max_displayed_rank: Option<u32>,
+    /// Whether tied ranks show "مكرر" (e.g. "الأول مكرر") on reports/certificates.
+    #[serde(default = "default_true")]
+    pub show_tied_rank_label: bool,
     /// Configurable maximum coursework/continuous assessment score for a term (default 20 in Yemen schools, 40 in universities).
     #[serde(default = "default_twenty")]
     pub coursework_max_score: Decimal,
@@ -1111,6 +1126,7 @@ impl Default for AcademicPolicy {
             tie_policy: TiePolicy::StandardCompetition,
             ranking_enabled: true,
             max_displayed_rank: None,
+            show_tied_rank_label: true,
             coursework_max_score: Decimal::from(20),
             exam_max_score: Decimal::from(30),
             term_max_score: Decimal::from(50),

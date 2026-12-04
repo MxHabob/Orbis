@@ -9,8 +9,16 @@ export const createPeriodInputSchema = z
     code: optionalText,
     period_type: z.string().trim().min(1),
     parent_id: optionalText,
-    start_date: z.string().date(),
-    end_date: z.string().date(),
+    start_date: z
+      .string()
+      .trim()
+      .min(1, "Start date is required")
+      .date("Invalid date"),
+    end_date: z
+      .string()
+      .trim()
+      .min(1, "End date is required")
+      .date("Invalid date"),
   })
   .refine((value) => value.end_date >= value.start_date, {
     path: ["end_date"],

@@ -3607,20 +3607,20 @@ impl AssessmentService {
             Uuid::nil()
         };
 
-        let class_name = if let Some(cr) = &self.section_repo {
+        let (section_name, section_name_ar) = if let Some(cr) = &self.section_repo {
             if let Some(cls) = cr
                 .find_by_id(resolved_section_id)
                 .await?
                 .filter(|section| section.org_id == org_id)
             {
-                cls.name
+                (cls.name, cls.name_ar)
             } else if resolved_section_id != Uuid::nil() {
                 return Err(DomainError::Unauthorized("Organization mismatch".into()));
             } else {
-                "Class".to_string()
+                ("Section".to_string(), None)
             }
         } else {
-            "Class".to_string()
+            ("Section".to_string(), None)
         };
 
         // 4. Resolve class subjects in configured system order
@@ -3866,7 +3866,8 @@ impl AssessmentService {
             student_name,
             student_number,
             section_id: resolved_section_id,
-            class_name,
+            section_name,
+            section_name_ar,
             period_id,
             period_name,
             subjects: subject_results,
@@ -3976,10 +3977,13 @@ impl AssessmentService {
         let resolved_section_id = section_id
             .or_else(|| term_cards.first().map(|card| card.section_id))
             .unwrap_or_else(Uuid::nil);
-        let class_name = term_cards
+        let section_name = term_cards
             .first()
-            .map(|card| card.class_name.clone())
-            .unwrap_or_else(|| "Class".into());
+            .map(|card| card.section_name.clone())
+            .unwrap_or_else(|| "Section".into());
+        let section_name_ar = term_cards
+            .first()
+            .and_then(|card| card.section_name_ar.clone());
 
         // Match subjects while preserving the organization's configured subject order
         let subjects_by_id: HashMap<Uuid, orbis_domain::entities::subject::Subject> = self
@@ -4100,7 +4104,8 @@ impl AssessmentService {
             student_name,
             student_number,
             section_id: resolved_section_id,
-            class_name,
+            section_name,
+            section_name_ar,
             calendar_id,
             academic_calendar_name: year_name,
             subjects: annual_subjects,
@@ -4188,7 +4193,7 @@ impl AssessmentService {
             ("Term Period".to_string(), vec![])
         };
 
-        let class_name = if let Some(cr) = &self.section_repo {
+        let (section_name, section_name_ar) = if let Some(cr) = &self.section_repo {
             let section = cr
                 .find_by_id(section_id)
                 .await?
@@ -4196,9 +4201,9 @@ impl AssessmentService {
             if section.org_id != org_id {
                 return Err(DomainError::Unauthorized("Organization mismatch".into()));
             }
-            section.name
+            (section.name, section.name_ar)
         } else {
-            "Class".to_string()
+            ("Section".to_string(), None)
         };
 
         let subjects_by_id: HashMap<Uuid, orbis_domain::entities::subject::Subject> = self
@@ -4517,7 +4522,8 @@ impl AssessmentService {
                 student_name,
                 student_number,
                 section_id,
-                class_name: class_name.clone(),
+                section_name: section_name.clone(),
+                section_name_ar: section_name_ar.clone(),
                 period_id,
                 period_name: period_name.clone(),
                 subjects: subject_results,
@@ -4674,7 +4680,7 @@ impl AssessmentService {
             "Academic Year".to_string()
         };
 
-        let class_name = if let Some(cr) = &self.section_repo {
+        let (section_name, section_name_ar) = if let Some(cr) = &self.section_repo {
             let section = cr
                 .find_by_id(section_id)
                 .await?
@@ -4682,9 +4688,9 @@ impl AssessmentService {
             if section.org_id != org_id {
                 return Err(DomainError::Unauthorized("Organization mismatch".into()));
             }
-            section.name
+            (section.name, section.name_ar)
         } else {
-            "Class".to_string()
+            ("Section".to_string(), None)
         };
 
         // Pre-compute each term's class report cards ONCE per term (O(terms) instead of O(students * terms))
@@ -4873,7 +4879,8 @@ impl AssessmentService {
                 student_name,
                 student_number,
                 section_id,
-                class_name: class_name.clone(),
+                section_name: section_name.clone(),
+                section_name_ar: section_name_ar.clone(),
                 calendar_id,
                 academic_calendar_name: year_name.clone(),
                 subjects: annual_subjects,
@@ -5029,7 +5036,7 @@ impl AssessmentService {
             (String::new(), "Period".to_string(), None)
         };
 
-        let class_name = if let Some(cr) = &self.section_repo {
+        let (section_name, section_name_ar) = if let Some(cr) = &self.section_repo {
             let section = cr
                 .find_by_id(section_id)
                 .await?
@@ -5037,9 +5044,9 @@ impl AssessmentService {
             if section.org_id != org_id {
                 return Err(DomainError::Unauthorized("Organization mismatch".into()));
             }
-            section.name
+            (section.name, section.name_ar)
         } else {
-            "Class".to_string()
+            ("Section".to_string(), None)
         };
 
         let subjects_by_id: HashMap<Uuid, orbis_domain::entities::subject::Subject> = self
@@ -5257,7 +5264,8 @@ impl AssessmentService {
                 student_name,
                 student_number,
                 section_id,
-                class_name: class_name.clone(),
+                section_name: section_name.clone(),
+                section_name_ar: section_name_ar.clone(),
                 period_id,
                 period_code: period_code.clone(),
                 period_name: period_name.clone(),
@@ -5627,20 +5635,20 @@ impl AssessmentService {
             Uuid::nil()
         };
 
-        let class_name = if let Some(cr) = &self.section_repo {
+        let (section_name, section_name_ar) = if let Some(cr) = &self.section_repo {
             if let Some(cls) = cr
                 .find_by_id(resolved_section_id)
                 .await?
                 .filter(|section| section.org_id == org_id)
             {
-                cls.name
+                (cls.name, cls.name_ar)
             } else if resolved_section_id != Uuid::nil() {
                 return Err(DomainError::Unauthorized("Organization mismatch".into()));
             } else {
-                "Class".to_string()
+                ("Section".to_string(), None)
             }
         } else {
-            "Class".to_string()
+            ("Section".to_string(), None)
         };
 
         // 3. Resolve calendar name
@@ -5791,7 +5799,8 @@ impl AssessmentService {
             student_name,
             student_number,
             section_id: resolved_section_id,
-            class_name,
+            section_name,
+            section_name_ar,
             calendar_id,
             academic_calendar_name: calendar_name,
             certificate_type,

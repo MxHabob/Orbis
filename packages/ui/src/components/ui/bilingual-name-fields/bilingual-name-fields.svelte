@@ -240,6 +240,7 @@ onDestroy(() => {
 });
 </script>
 
+<div>
 <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
   <div class="flex flex-col gap-1.5">
     <label for={arId} class="text-xs font-semibold text-muted-foreground">
@@ -325,11 +326,17 @@ onDestroy(() => {
 </div>
 
 {#if isLoading || requestFailed}
-  <div class="mt-1" role="status" aria-live="polite" aria-atomic="true">
+  <div
+    class={requestFailed ? "mt-1" : "sr-only"}
+    role="status"
+    aria-live="polite"
+    aria-atomic="true"
+  >
     {#if isLoading}
-      <span class="sr-only">{loadingMessage}</span>
+      <span>{loadingMessage}</span>
     {:else if requestFailed}
       <p class="text-xs text-muted-foreground">{failureMessage}</p>
     {/if}
   </div>
 {/if}
+</div>

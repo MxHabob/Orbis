@@ -732,7 +732,7 @@
   "mulverse_intro_sync_defaults": "تحديث القوالب والتقارير",
   "mulverse_intro_sync_success": "تم تحديث القوالب والتقارير الافتراضية بأمان ({updated} محدثة، {inserted} جديدة، {reports} تقرير، مع حفظ تعديلاتك)",
   "mulverse_intro_syncing_defaults": "جارٍ التحديث...",
-  "mulverse_intro_title": "تنبيه ودي قبل أن تبدأ، {name}",
+  "mulverse_intro_title": "تنبيه قبل أن تبدأ، {name}",
   "mulverse_intro_visit_website": "زيارة موقع Mulverse",
   "nationality_ae": "الإمارات العربية المتحدة",
   "nationality_au": "أستراليا",

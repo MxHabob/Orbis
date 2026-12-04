@@ -24,6 +24,7 @@ pub async fn start_api_only(state: &CliState) -> Result<()> {
                 &state.container_name,
                 &state.api_image,
                 &state.docker_network,
+                &state.bind_host,
                 state.api_port,
                 false,
             )?;
@@ -54,7 +55,7 @@ pub async fn start_api_only(state: &CliState) -> Result<()> {
                 bin.display()
             ));
             let child = Command::new(bin)
-                .env("BIND_HOST", "127.0.0.1")
+                .env("BIND_HOST", &state.bind_host)
                 .env("PORT", state.api_port.to_string())
                 .env("ORBIS_SERVER_CONFIG_FILE", cfg_path)
                 .env("ORBIS_LICENSE_DATA_DIR", lic_dir)
@@ -157,6 +158,14 @@ fn is_native_service_installed() -> bool {
     }
     #[cfg(target_os = "linux")]
     {
+        let user_ok = Command::new("systemctl")
+            .args(["--user", "cat", "orbis-api.service"])
+            .output()
+            .map(|o| o.status.success())
+            .unwrap_or(false);
+        if user_ok {
+            return true;
+        }
         return Command::new("systemctl")
             .args(["cat", "orbis-api.service"])
             .output()
@@ -188,6 +197,22 @@ fn control_native_service(action: &str) -> Result<()> {
     }
     #[cfg(target_os = "linux")]
     {
+        let user_has = Command::new("systemctl")
+            .args(["--user", "cat", "orbis-api.service"])
+            .output()
+            .map(|o| o.status.success())
+            .unwrap_or(false);
+        if user_has {
+            let status = Command::new("systemctl")
+                .args(["--user", action, "orbis-api.service"])
+                .status()?;
+            if !status.success() {
+                return Err(anyhow!(
+                    "Failed to {action} user service orbis-api.service."
+                ));
+            }
+            return Ok(());
+        }
         let status = Command::new("systemctl")
             .args([action, "orbis-api.service"])
             .status()?;
@@ -230,6 +255,7 @@ pub async fn upgrade(new_image: Option<String>) -> Result<()> {
         &state.container_name,
         &state.api_image,
         &state.docker_network,
+        &state.bind_host,
         state.api_port,
         true,
     )?;
@@ -269,4 +295,115 @@ async fn wait_for_health(base_url: &str) -> Result<()> {
 
     output::print_warning("API did not respond to /api/v1/health within 10s — check `orbis logs`.");
     Ok(())
+}
+
+/// Installs an auto-start OS service for Native mode (Linux `systemd --user`).
+pub fn install_native_autostart(state: &CliState) -> Result<()> {
+    #[cfg(target_os = "linux")]
+    {
+        let bin = find_server_binary().ok_or_else(|| {
+            anyhow!("Could not locate `orbis-server` binary. Build or install it first.")
+        })?;
+        let cfg_path = orbis_infra::config::server_config_path().map_err(anyhow::Error::msg)?;
+        let lic_dir = native_license_dir();
+        std::fs::create_dir_all(&lic_dir)?;
+
+        let home =
+            std::env::var("HOME").map_err(|_| anyhow!("HOME environment variable not set"))?;
+        let unit_dir = std::path::PathBuf::from(&home)
+            .join(".config")
+            .join("systemd")
+            .join("user");
+        std::fs::create_dir_all(&unit_dir)?;
+        let unit_path = unit_dir.join("orbis-api.service");
+
+        let unit_content = format!(
+            "[Unit]\nDescription=Orbis Educational Platform API Server\nAfter=network-online.target\nWants=network-online.target\n\n[Service]\nType=simple\nExecStart={}\nEnvironment=BIND_HOST={}\nEnvironment=PORT={}\nEnvironment=ORBIS_SERVER_CONFIG_FILE={}\nEnvironment=ORBIS_LICENSE_DATA_DIR={}\nRestart=always\nRestartSec=3\n\n[Install]\nWantedBy=default.target\n",
+            bin.display(),
+            state.bind_host,
+            state.api_port,
+            cfg_path.display(),
+            lic_dir.display(),
+        );
+        std::fs::write(&unit_path, unit_content)?;
+
+        let reload_ok = Command::new("systemctl")
+            .args(["--user", "daemon-reload"])
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false);
+        let enable_ok = Command::new("systemctl")
+            .args(["--user", "enable", "--now", "orbis-api.service"])
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false);
+
+        if reload_ok && enable_ok {
+            output::print_progress_ok(&format!(
+                "Installed & enabled auto-start service: {}",
+                unit_path.display()
+            ));
+            output::print_info(
+                "Tip: To run even before user login on a headless Linux server, run: sudo loginctl enable-linger $USER",
+            );
+            return Ok(());
+        }
+        return Err(anyhow!(
+            "Wrote {} but `systemctl --user enable --now` failed. Enable it manually.",
+            unit_path.display()
+        ));
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = state;
+        output::print_info(
+            "Native auto-start installation via CLI is currently automated on Linux (systemd --user). On Docker, `--restart unless-stopped` already handles auto-start on boot.",
+        );
+        Ok(())
+    }
+}
+
+/// Prints API endpoints, LAN/Mobile URLs, and Internet exposure instructions.
+pub fn print_api_guide(state: &CliState) {
+    let local_url = state.api_base_url();
+    let lan_ip = crate::core::config::detect_lan_ip();
+    let lan_url = if state.bind_host == "0.0.0.0" {
+        lan_ip
+            .as_ref()
+            .map(|ip| format!("http://{ip}:{}", state.api_port))
+            .unwrap_or_else(|| format!("http://<YOUR-LAN-IP>:{}", state.api_port))
+    } else {
+        "Disabled (bound to 127.0.0.1 only)".to_string()
+    };
+
+    output::print_summary_box(
+        "ORBIS API & ENDPOINTS",
+        &[
+            ("Local URL (This PC)", &local_url),
+            ("LAN / Wi-Fi URL (Mobile & Desktop)", &lan_url),
+            ("Bind Host", &state.bind_host),
+            ("Health Check", &format!("{local_url}/api/v1/health")),
+            ("API Docs (Swagger UI)", &format!("{local_url}/swagger-ui")),
+            ("Auth Login", &format!("{local_url}/api/v1/auth/login")),
+            (
+                "Bootstrap Status",
+                &format!("{local_url}/api/v1/bootstrap/status"),
+            ),
+        ],
+    );
+
+    println!();
+    if state.bind_host == "0.0.0.0" {
+        output::print_info(&format!(
+            "Mobile (Same Wi-Fi/LAN): Enter `{lan_url}` in the Orbis Mobile app server settings."
+        ));
+        output::print_info(&format!(
+            "Internet Access (Mobile outside Wi-Fi): Expose port {} through an HTTPS reverse proxy (Caddy/Nginx with a domain) or a secure tunnel (Cloudflare Tunnel: `cloudflared tunnel --url http://127.0.0.1:{}` or Tailscale), then enter the `https://...` URL in Orbis Mobile.",
+            state.api_port, state.api_port
+        ));
+    } else {
+        output::print_info(
+            "API is bound to 127.0.0.1 (local-only). To connect Orbis Mobile or other PCs, re-run `orbis init` and choose `0.0.0.0 (LAN / Internet)`.",
+        );
+    }
 }

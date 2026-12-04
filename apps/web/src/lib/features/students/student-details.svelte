@@ -142,7 +142,7 @@ const birthDate = $derived(
     : "",
 );
 
-const selectedClassName = $derived(
+const selectedSectionName = $derived(
   (() => {
     const cls = classes.find((c: ClassDto) => String(c.id) === classId);
     return cls ? cls.name || String(cls.id) : m.common_form_select_class();
@@ -752,7 +752,7 @@ async function resetStudentDetails() {
               <!-- Metric 4: Enrollment & Class -->
               <StudentMetricCard
                 title={m.common_table_class()}
-                value={selectedClassName}
+                value={selectedSectionName}
                 icon={Tag}
               >
                 <div class="flex flex-wrap items-center gap-1.5">
@@ -980,7 +980,7 @@ async function resetStudentDetails() {
             <div class="w-full md:w-80 shrink-0">
               <Select bind:value={classId} type="single">
                 <SelectTrigger class="w-full h-9 text-xs text-start flex items-center justify-between border border-input">
-                  <span>{selectedClassName}</span>
+                  <span>{selectedSectionName}</span>
                 </SelectTrigger>
                 <SelectContent class="text-start max-h-48 overflow-y-auto" align="end">
                     {#each classes as cls (cls.id)}

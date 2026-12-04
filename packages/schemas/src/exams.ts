@@ -5,8 +5,16 @@ export const examSessionInputSchema = z
     name: z.string().trim().optional(),
     name_ar: z.string().trim().min(1),
     session_type: z.enum(["final", "midterm", "quiz", "practical"]),
-    start_date: z.string().date(),
-    end_date: z.string().date(),
+    start_date: z
+      .string()
+      .trim()
+      .min(1, "Start date is required")
+      .date("Invalid date"),
+    end_date: z
+      .string()
+      .trim()
+      .min(1, "End date is required")
+      .date("Invalid date"),
     period_id: z.string().trim().min(1),
   })
   .refine((value) => Boolean(value.name || value.name_ar), {

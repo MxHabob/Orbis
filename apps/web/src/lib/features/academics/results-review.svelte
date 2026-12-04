@@ -12,6 +12,10 @@ import {
   type StudentAnnualReportCard,
   type StudentTermReportCard,
 } from "$lib/api";
+
+type StudentPeriodReportCard = Awaited<
+  ReturnType<typeof api.getClassPeriodResults>
+>[number];
 import { toast } from "@orbis/ui";
 import { formatDecimal, formatNumber, formatPercent } from "$lib/core/i18n";
 import { academicContext, orgContext } from "$lib/stores";
@@ -64,6 +68,7 @@ let selectedClassId = $state("");
 
 let isLoadingResults = $state(false);
 let resultError = $state<string | null>(null);
+let periodResults = $state<StudentPeriodReportCard[]>([]);
 let termResults = $state<StudentTermReportCard[]>([]);
 let annualResults = $state<StudentAnnualReportCard[]>([]);
 let selectedStudentIds = $state<Set<string>>(new Set());
@@ -180,8 +185,41 @@ const sectionsQuery = createSectionsQuery(() => orgId);
 const sections = $derived(sectionsQuery.data ?? []);
 const isLoading = $derived(periodsQuery.isLoading || sectionsQuery.isLoading);
 
+const selectedPeriodObj = $derived(
+  viewMode === "period"
+    ? ((periodsQuery.data ?? []).find((p) => p.id === selectedPeriodId) ??
+        academicContext.allPeriods.find((p) => p.id === selectedPeriodId))
+    : undefined,
+);
+
+const isMonthlyPeriod = $derived.by(() => {
+  if (viewMode !== "period" || !selectedPeriodObj) return false;
+  const pType = String(selectedPeriodObj.period_type ?? "").toLowerCase();
+  const role = String(
+    (selectedPeriodObj as { assessment_role?: string }).assessment_role ?? "",
+  ).toLowerCase();
+  return (
+    pType === "month" ||
+    pType === "monthly" ||
+    role === "monthly_assessment" ||
+    role === "monthly_exam"
+  );
+});
+
+const printDocumentType = $derived(
+  viewMode === "annual"
+    ? "ANNUAL_CERTIFICATE"
+    : isMonthlyPeriod
+      ? "MONTHLY_CERTIFICATE"
+      : "MIDTERM_CERTIFICATE",
+);
+
 const activeResults = $derived(
-  viewMode === "period" ? termResults : annualResults,
+  viewMode === "period"
+    ? isMonthlyPeriod
+      ? periodResults
+      : termResults
+    : annualResults,
 );
 
 const yearNames = $derived(
@@ -207,13 +245,25 @@ async function loadResults() {
   selectedStudentIds = new Set();
   try {
     if (viewMode === "period") {
-      const data = await api.getClassTermResults(
-        selectedClassId,
-        selectedPeriodId,
-      );
-      if (requestId !== activeRequestId) return;
-      termResults = data;
-      annualResults = [];
+      if (isMonthlyPeriod) {
+        const data = await api.getClassPeriodResults(
+          selectedClassId,
+          selectedPeriodId,
+        );
+        if (requestId !== activeRequestId) return;
+        periodResults = data;
+        termResults = [];
+        annualResults = [];
+      } else {
+        const data = await api.getClassTermResults(
+          selectedClassId,
+          selectedPeriodId,
+        );
+        if (requestId !== activeRequestId) return;
+        termResults = data;
+        periodResults = [];
+        annualResults = [];
+      }
     } else {
       const data = await api.getClassAnnualResults(
         selectedClassId,
@@ -221,11 +271,13 @@ async function loadResults() {
       );
       if (requestId !== activeRequestId) return;
       annualResults = data;
+      periodResults = [];
       termResults = [];
     }
   } catch (err) {
     if (requestId !== activeRequestId) return;
     resultError = extractErrorMessage(err);
+    periodResults = [];
     termResults = [];
     annualResults = [];
   } finally {
@@ -243,6 +295,7 @@ $effect(() => {
   ) {
     void loadResults();
   } else {
+    periodResults = [];
     termResults = [];
     annualResults = [];
   }
@@ -424,248 +477,13 @@ const targetStudentLabels = $derived(
   ),
 );
 
-const targetStudentContexts = $derived.by<Record<string, unknown>[]>(() => {
-  const resultMap = new Map(activeResults.map((r) => [r.student_id, r]));
-  const yearName = yearNames.get(selectedYearId) ?? "";
-  const selectedPeriod = (periodsQuery.data ?? []).find(
-    (p) => p.id === selectedPeriodId,
-  );
-  const selectedSection = sections.find((s) => s.id === selectedClassId);
-  const localizedPeriodName = selectedPeriod
-    ? isRtl
-      ? selectedPeriod.name_ar || selectedPeriod.name
-      : selectedPeriod.name
-    : yearName;
-  const localizedSectionName = selectedSection
-    ? isRtl
-      ? selectedSection.name_ar || selectedSection.name
-      : selectedSection.name
-    : "";
-
-  return targetStudentIds.flatMap((id) => {
-    const card = resultMap.get(id);
-    if (!card) return [];
-
-    const periodName =
-      localizedPeriodName ||
-      ("period_name" in card && card.period_name ? card.period_name : yearName);
-    const className = localizedSectionName || card.class_name;
-    const calendarName =
-      yearName ||
-      ("academic_calendar_name" in card && card.academic_calendar_name
-        ? card.academic_calendar_name
-        : "");
-
-    const subjects = card.subjects.map((subj, idx) => {
-      const subjectName = isRtl
-        ? subj.subject_name_ar || subj.subject_name
-        : subj.subject_name;
-      if ("term_total" in subj) {
-        const componentScores: Record<string, number> = {};
-        for (const periodRes of subj.monthly_results ?? []) {
-          for (const comp of periodRes.breakdown?.components ?? []) {
-            componentScores[comp.code] =
-              (componentScores[comp.code] ?? 0) + Number(comp.score ?? 0);
-          }
-        }
-        return {
-          ...componentScores,
-          subjectName,
-          subjectCode: subj.subject_code,
-          creditHours: Number(subj.credit_hours ?? 0),
-          courseworkScore: Number(subj.monthly_contribution ?? 0),
-          examScore:
-            subj.term_final_exam != null ? Number(subj.term_final_exam) : 0,
-          totalScore: Number(subj.term_total ?? 0),
-          maxScore: Number(subj.term_max ?? 0),
-          percentage: Number(subj.percentage ?? 0),
-          gradeLetter: subj.letter_grade ?? "-",
-          status: subj.status,
-        };
-      }
-      const subjExt = subj as unknown as {
-        term_results?: Array<{
-          term_code: string;
-          weighted_contribution: string | number;
-          result?: {
-            monthly_contribution?: string | number;
-            term_final_exam?: string | number | null;
-            term_total?: string | number;
-            monthly_results?: Array<{
-              breakdown?: {
-                components?: Array<{ code: string; score: string | number }>;
-              };
-            }>;
-          } | null;
-        }>;
-      };
-      const dynamicTerms =
-        Array.isArray(subjExt.term_results) && subjExt.term_results.length > 0
-          ? subjExt.term_results
-          : [
-              subj.term_1_result
-                ? {
-                    term_code: "T1",
-                    weighted_contribution: subj.term_1_result.term_total ?? 0,
-                    result: subj.term_1_result,
-                  }
-                : null,
-              subj.term_2_result
-                ? {
-                    term_code: "T2",
-                    weighted_contribution: subj.term_2_result.term_total ?? 0,
-                    result: subj.term_2_result,
-                  }
-                : null,
-            ].filter((t): t is NonNullable<typeof t> => t !== null);
-
-      const termScoresByCode: Record<string, number> = {};
-      const componentScores: Record<string, number> = {};
-      let totalCoursework = 0;
-      let totalExam = 0;
-
-      for (const termEntry of dynamicTerms) {
-        const cw = Number(termEntry.result?.monthly_contribution ?? 0);
-        const ex = Number(termEntry.result?.term_final_exam ?? 0);
-        totalCoursework += cw;
-        totalExam += ex;
-        termScoresByCode[`term_${termEntry.term_code}`] = Number(
-          termEntry.weighted_contribution ?? termEntry.result?.term_total ?? 0,
-        );
-        for (const periodRes of termEntry.result?.monthly_results ?? []) {
-          for (const comp of periodRes.breakdown?.components ?? []) {
-            componentScores[comp.code] =
-              (componentScores[comp.code] ?? 0) + Number(comp.score ?? 0);
-          }
-        }
-      }
-
-      const term1Coursework = Number(
-        subj.term_1_result?.monthly_contribution ?? 0,
-      );
-      const term1Exam = Number(subj.term_1_result?.term_final_exam ?? 0);
-      const term2Coursework = Number(
-        subj.term_2_result?.monthly_contribution ?? 0,
-      );
-      const term2Exam = Number(subj.term_2_result?.term_final_exam ?? 0);
-
-      const annualTotal = Number(subj.annual_total ?? 0);
-      const annualMax = Number(subj.annual_max ?? 0);
-      const annualMin =
-        annualMax > 0 ? Math.round(annualMax * 0.5 * 100) / 100 : 50;
-
-      return {
-        ...componentScores,
-        ...termScoresByCode,
-        seq: idx + 1,
-        subjectName,
-        subject_name: subjectName,
-        subjectCode: subj.subject_code,
-        creditHours: Number(subj.credit_hours ?? 0),
-        max_score: annualMax,
-        min_score: annualMin,
-        courseworkScore: totalCoursework,
-        examScore: totalExam,
-        term1Coursework,
-        term1Exam,
-        term1Score: Number(subj.term_1_result?.term_total ?? 0),
-        term2Coursework,
-        term2Exam,
-        term2Score: Number(subj.term_2_result?.term_total ?? 0),
-        t1_coursework: term1Coursework,
-        t1_exam: term1Exam,
-        t2_coursework: term2Coursework,
-        t2_exam: term2Exam,
-        termResults: dynamicTerms,
-        totalScore: annualTotal,
-        annual_total: annualTotal,
-        maxScore: annualMax,
-        percentage: Number(subj.percentage ?? 0),
-        gradeLetter: subj.letter_grade ?? "-",
-        appreciation: subj.letter_grade ?? "-",
-        status: subj.status,
-      };
-    });
-
-    return [
-      {
-        student: {
-          id: card.student_id,
-          name: card.student_name,
-          full_name: card.student_name,
-          fullName: card.student_name,
-          student_number: card.student_number ?? "",
-          studentNumber: card.student_number ?? "",
-          className,
-          class_name: className,
-          sectionName: className,
-          section_name: className,
-          rankInClass: card.rank_in_class ?? "-",
-          rank_in_class: card.rank_in_class ?? "-",
-          totalStudentsInClass: card.total_students_in_class,
-          total_students_in_class: card.total_students_in_class,
-          status: card.status,
-        },
-        report: {
-          periodId: viewMode === "period" ? selectedPeriodId : undefined,
-          period_id: viewMode === "period" ? selectedPeriodId : undefined,
-          periodType:
-            viewMode === "period"
-              ? academicContext.allPeriods.find(
-                  (p) => p.id === selectedPeriodId,
-                )?.period_type
-              : "annual",
-          period_type:
-            viewMode === "period"
-              ? academicContext.allPeriods.find(
-                  (p) => p.id === selectedPeriodId,
-                )?.period_type
-              : "annual",
-          assessmentRole:
-            viewMode === "period"
-              ? (
-                  academicContext.allPeriods.find(
-                    (p) => p.id === selectedPeriodId,
-                  ) as { assessment_role?: string } | undefined
-                )?.assessment_role
-              : "annual_final_exam",
-          assessmentSchemeId:
-            viewMode === "period"
-              ? (
-                  academicContext.allPeriods.find(
-                    (p) => p.id === selectedPeriodId,
-                  ) as { assessment_scheme_id?: string } | undefined
-                )?.assessment_scheme_id
-              : undefined,
-          periodName,
-          period_name: periodName,
-          academicCalendarName: calendarName,
-          academic_calendar_name: calendarName,
-          totalScore: Number(card.total_score ?? 0),
-          total_score: Number(card.total_score ?? 0),
-          maxPossibleScore: Number(card.max_possible_score ?? 0),
-          max_possible_score: Number(card.max_possible_score ?? 0),
-          overallPercentage: Number(card.overall_percentage ?? 0),
-          overall_percentage: Number(card.overall_percentage ?? 0),
-          gpa:
-            "gpa" in card && card.gpa != null
-              ? Number(card.gpa)
-              : "cumulative_gpa" in card && card.cumulative_gpa != null
-                ? Number(card.cumulative_gpa)
-                : "-",
-          status: card.status,
-          subjects,
-        },
-        AcademicCalendar: {
-          id: selectedYearId,
-          name: calendarName,
-        },
-        subjects,
-        items: subjects,
-        grades: subjects,
-      },
-    ];
-  });
+const printParameters = $derived<Record<string, unknown>>({
+  class_id: selectedClassId,
+  mode: viewMode,
+  period_id: viewMode === "period" ? selectedPeriodId : undefined,
+  year_id: viewMode === "annual" ? selectedYearId : undefined,
+  student_ids: targetStudentIds,
+  locale: getLocale(),
 });
 
 function openClassPdfReport() {
@@ -681,141 +499,15 @@ function openClassPdfReport() {
 }
 </script>
 
-<div class="h-full min-h-0 w-full overflow-hidden p-6 font-sans text-start select-none">
-  <div class="mx-auto flex h-full min-h-0 max-w-7xl flex-col gap-5">
-    <!-- Header -->
-    <div class="flex flex-wrap items-center justify-between gap-3 border-b border-border/60 pb-4">
-      <div>
-        <h1 class="text-base font-bold text-foreground">
-          {m.academics_nav_results_review()}
-        </h1>
-        <p class="mt-0.5 text-xs text-muted-foreground">
-          {m.academics_results_review_subtitle()}
-        </p>
-      </div>
-
-      <div class="flex flex-wrap items-center gap-2">
-        {#if snapshotSummary}
-          <Badge
-            variant={snapshotSummary.state === "published"
-              ? "default"
-              : snapshotSummary.state === "approved"
-                ? "secondary"
-                : "outline"}
-            class="text-[11px] font-medium"
-          >
-            {snapshotSummary.state === "published"
-              ? m.academics_results_state_published()
-              : snapshotSummary.state === "approved"
-                ? m.academics_results_state_approved()
-                : m.academics_results_state_draft()}
-            · v{snapshotSummary.maxRevision}
-          </Badge>
-        {/if}
-
-        {#if selectedClassId && activeResults.length > 0}
-          {#if !snapshotSummary || snapshotSummary.state === "draft"}
-            <Button
-              variant="outline"
-              size="sm"
-              class="h-8 gap-1.5 text-xs font-medium"
-              disabled={isSnapshotWorking}
-              onclick={handleApproveSnapshots}
-            >
-              <CheckCircle size={13} />
-              <span>{m.academics_results_approve_freeze()}</span>
-            </Button>
-          {:else if snapshotSummary.state === "approved"}
-            <Button
-              variant="outline"
-              size="sm"
-              class="h-8 gap-1.5 text-xs font-medium"
-              disabled={isSnapshotWorking}
-              onclick={handlePublishSnapshots}
-            >
-              <DocumentCheck size={13} />
-              <span>{m.academics_results_publish()}</span>
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              class="h-8 gap-1.5 text-xs"
-              disabled={isSnapshotWorking}
-              onclick={handleReviseSnapshots}
-            >
-              <span>{m.academics_results_open_revision()}</span>
-            </Button>
-          {:else if snapshotSummary.state === "published"}
-            <Button
-              variant="ghost"
-              size="sm"
-              class="h-8 gap-1.5 text-xs"
-              disabled={isSnapshotWorking}
-              onclick={handleReviseSnapshots}
-            >
-              <span>{m.academics_results_open_revision()}</span>
-            </Button>
-          {/if}
-
-          <Button
-            variant="outline"
-            size="sm"
-            class="h-8 gap-1.5 text-xs font-medium"
-            onclick={openClassPdfReport}
-          >
-            <Printer size={13} />
-            <span>
-              {viewMode === "annual"
-                ? m.academics_results_annual_report_pdf()
-                : m.academics_results_period_report_pdf()}
-            </span>
-          </Button>
-
-          <Button
-            variant="default"
-            size="sm"
-            class="h-8 gap-1.5 text-xs font-semibold"
-            onclick={() => (printDialogOpen = true)}
-          >
-            <Printer size={13} />
-            <span>
-              {selectedStudentIds.size > 0
-                ? m.academics_results_print_selected({
-                    count: formatNumber(selectedStudentIds.size),
-                  })
-                : m.academics_results_print_class({
-                    count: formatNumber(activeResults.length),
-                  })}
-            </span>
-          </Button>
-        {/if}
-
-        <Button
-          variant="outline"
-          size="sm"
-          class="h-8 gap-1.5 text-xs font-semibold"
-          onclick={() => {
-            if (selectedClassId) void loadResults();
-            else void sectionsQuery.refetch();
-          }}
-        >
-          {#if isLoadingResults || isLoading}
-            <LoadingIndicator size={13} />
-          {:else}
-            <Refresh size={13} />
-          {/if}
-          <span>{m.common_retry()}</span>
-        </Button>
-      </div>
-    </div>
-
-    <!-- Filters: Mode (Period vs Annual) + Period/Year + Class -->
+<div class="@container flex h-full min-h-0 w-full flex-col gap-4 overflow-hidden p-4 lg:p-6 font-sans text-start select-none">
+  <!-- Filters & Lifecycle Actions Bar -->
+  <div class="flex shrink-0 flex-wrap items-center justify-between gap-2">
     <div class="flex flex-wrap items-center gap-2">
       <div class="inline-flex rounded-md border border-border bg-muted/30 p-0.5">
         <button
           type="button"
           onclick={() => (viewMode = "period")}
-          class={`rounded px-3 py-1.5 text-xs font-medium transition-colors ${
+          class={`rounded px-3 py-1 text-xs font-medium transition-colors ${
             viewMode === "period"
               ? "bg-background text-foreground shadow-xs font-semibold"
               : "text-muted-foreground hover:text-foreground"
@@ -826,7 +518,7 @@ function openClassPdfReport() {
         <button
           type="button"
           onclick={() => (viewMode = "annual")}
-          class={`rounded px-3 py-1.5 text-xs font-medium transition-colors ${
+          class={`rounded px-3 py-1 text-xs font-medium transition-colors ${
             viewMode === "annual"
               ? "bg-background text-foreground shadow-xs font-semibold"
               : "text-muted-foreground hover:text-foreground"
@@ -837,40 +529,129 @@ function openClassPdfReport() {
       </div>
 
       {#if viewMode === "period"}
-        <PeriodSelect
-          bind:value={selectedPeriodId}
-          placeholder={m.student_grades_select_period()}
-          class="h-9 w-full text-xs sm:w-60"
-        />
+        <div class="w-52 sm:w-56 shrink-0">
+          <PeriodSelect
+            bind:value={selectedPeriodId}
+            placeholder={m.student_grades_select_period()}
+            class="h-8 w-full text-xs"
+          />
+        </div>
       {:else}
-        <Select
-          type="single"
-          value={selectedYearId}
-          onValueChange={(val) => {
-            if (val) selectedYearId = val;
-          }}
-        >
-          <SelectTrigger class="h-9 w-full text-xs sm:w-60">
-            {yearNames.get(selectedYearId) ??
-              m.student_grades_select_academic_year()}
-          </SelectTrigger>
-          <SelectContent class="text-xs">
-            {#each academicContext.allYears as year (year.id)}
-              <SelectItem value={year.id}>
-                {isRtl ? year.name_ar || year.name : year.name}
-              </SelectItem>
-            {/each}
-          </SelectContent>
-        </Select>
+        <div class="w-52 sm:w-56 shrink-0">
+          <Select
+            type="single"
+            value={selectedYearId}
+            onValueChange={(val) => {
+              if (val) selectedYearId = val;
+            }}
+          >
+            <SelectTrigger class="h-8 w-full text-xs">
+              {yearNames.get(selectedYearId) ??
+                m.student_grades_select_academic_year()}
+            </SelectTrigger>
+            <SelectContent class="text-xs">
+              {#each academicContext.allYears as year (year.id)}
+                <SelectItem value={year.id}>
+                  {isRtl ? year.name_ar || year.name : year.name}
+                </SelectItem>
+              {/each}
+            </SelectContent>
+          </Select>
+        </div>
       {/if}
 
-      <ClassSelect
-        bind:value={selectedClassId}
-        disabled={viewMode === "period" ? !selectedPeriodId : !selectedYearId}
-        placeholder={m.common_control_select_class()}
-        class="h-9 w-full text-xs sm:w-60"
-      />
+      <div class="w-52 sm:w-56 shrink-0">
+        <ClassSelect
+          bind:value={selectedClassId}
+          disabled={viewMode === "period" ? !selectedPeriodId : !selectedYearId}
+          placeholder={m.common_control_select_class()}
+          class="h-8 w-full text-xs"
+        />
+      </div>
     </div>
+
+    <div class="flex flex-wrap items-center gap-2">
+      {#if snapshotSummary}
+        <Badge
+          variant={snapshotSummary.state === "published"
+            ? "default"
+            : snapshotSummary.state === "approved"
+              ? "secondary"
+              : "outline"}
+          class="text-[11px] font-medium"
+        >
+          {snapshotSummary.state === "published"
+            ? m.academics_results_state_published()
+            : snapshotSummary.state === "approved"
+              ? m.academics_results_state_approved()
+              : m.academics_results_state_draft()}
+          · v{snapshotSummary.maxRevision}
+        </Badge>
+      {/if}
+
+      {#if selectedClassId && activeResults.length > 0}
+        {#if !snapshotSummary || snapshotSummary.state === "draft"}
+          <Button
+            variant="outline"
+            size="sm"
+            class="h-8 gap-1.5 text-xs font-medium"
+            disabled={isSnapshotWorking}
+            onclick={handleApproveSnapshots}
+          >
+            <CheckCircle size={13} />
+            <span>{m.academics_results_approve_freeze()}</span>
+          </Button>
+        {:else if snapshotSummary.state === "approved"}
+          <Button
+            variant="outline"
+            size="sm"
+            class="h-8 gap-1.5 text-xs font-medium"
+            disabled={isSnapshotWorking}
+            onclick={handlePublishSnapshots}
+          >
+            <DocumentCheck size={13} />
+            <span>{m.academics_results_publish()}</span>
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            class="h-8 gap-1.5 text-xs"
+            disabled={isSnapshotWorking}
+            onclick={handleReviseSnapshots}
+          >
+            <span>{m.academics_results_open_revision()}</span>
+          </Button>
+        {:else if snapshotSummary.state === "published"}
+          <Button
+            variant="ghost"
+            size="sm"
+            class="h-8 gap-1.5 text-xs"
+            disabled={isSnapshotWorking}
+            onclick={handleReviseSnapshots}
+          >
+            <span>{m.academics_results_open_revision()}</span>
+          </Button>
+        {/if}
+      {/if}
+
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        class="text-muted-foreground"
+        title={m.common_control_refresh()}
+        onclick={() => {
+          if (selectedClassId) void loadResults();
+          else void sectionsQuery.refetch();
+        }}
+      >
+        {#if isLoadingResults || isLoading}
+          <LoadingIndicator size={14} />
+        {:else}
+          <Refresh size={14} />
+        {/if}
+      </Button>
+    </div>
+  </div>
 
     {#if (viewMode === "period" && !selectedPeriodId) || (viewMode === "annual" && !selectedYearId)}
       <Card class="flex flex-col items-center justify-center gap-3 rounded-md border-border/60 bg-card py-16">
@@ -907,7 +688,7 @@ function openClassPdfReport() {
               }}
             >
               <Card class="cursor-pointer rounded-md border-border p-4 transition-colors hover:border-primary/40">
-                <div class="mb-2 flex items-center justify-between gap-2">
+                <div class="flex items-center justify-between gap-2">
                   <span class="truncate text-xs font-semibold text-foreground">
                     {isRtl ? section.name_ar || section.name : section.name}
                   </span>
@@ -915,9 +696,6 @@ function openClassPdfReport() {
                     {m.academics_results_view_results()}
                   </Badge>
                 </div>
-                <p class="text-[11px] text-muted-foreground">
-                  {m.academics_results_click_to_load()}
-                </p>
               </Card>
             </button>
           {/each}
@@ -992,31 +770,64 @@ function openClassPdfReport() {
             </div>
           </div>
 
-          <!-- Results grid with multi-selection for group certificate printing -->
-          <div class="flex min-h-0 flex-1 flex-col overflow-hidden">
-            <div class="min-h-0 flex-1">
-              <OrbisGrid
-                source={gridSource}
-                {columns}
-                selectedRowIds={selectedStudentIds}
-                onaction={handleGridAction}
-                rtl={isRtl}
-                readonly
-              />
-            </div>
+          <!-- Results grid with multi-selection & built-in search/filter/export/column-toggle -->
+          <div class="min-h-0 flex-1 overflow-hidden">
+            <OrbisGrid
+              source={gridSource}
+              {columns}
+              clientQuery
+              selectedRowIds={selectedStudentIds}
+              onaction={handleGridAction}
+              rtl={isRtl}
+              readonly
+            >
+              {#snippet toolbarActions()}
+                <Button
+                  variant="outline"
+                  size="sm"
+                  class="h-8 gap-1.5 text-xs font-medium"
+                  onclick={openClassPdfReport}
+                >
+                  <Printer size={13} />
+                  <span>
+                    {viewMode === "annual"
+                      ? m.academics_results_annual_report_pdf()
+                      : m.academics_results_period_report_pdf()}
+                  </span>
+                </Button>
+
+                <Button
+                  variant="default"
+                  size="sm"
+                  class="h-8 gap-1.5 text-xs font-semibold"
+                  onclick={() => (printDialogOpen = true)}
+                >
+                  <Printer size={13} />
+                  <span>
+                    {selectedStudentIds.size > 0
+                      ? m.academics_results_print_selected({
+                          count: formatNumber(selectedStudentIds.size),
+                        })
+                      : m.academics_results_print_class({
+                          count: formatNumber(activeResults.length),
+                        })}
+                  </span>
+                </Button>
+              {/snippet}
+            </OrbisGrid>
           </div>
         {/if}
       </div>
     {/if}
-  </div>
 </div>
 
 <PrintDialog
   bind:open={printDialogOpen}
   entityType="student"
+  documentType={printDocumentType}
   entityIds={targetStudentIds}
   entityLabels={targetStudentLabels}
-  contexts={targetStudentContexts}
+  parameters={printParameters}
 />
 
 <PdfReportViewer

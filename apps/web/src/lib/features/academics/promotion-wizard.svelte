@@ -46,6 +46,8 @@ import {
 import { z } from "zod";
 import { FormController } from "$lib/shared/forms/form-controller.svelte";
 import { createPeriodsQuery, createSectionsQuery } from "./queries";
+import ClassSelect from "./components/class-select.svelte";
+import PeriodSelect from "./components/period-select.svelte";
 import { l } from "$lib/core/i18n";
 
 let { orgId }: { orgId: string } = $props();
@@ -166,18 +168,18 @@ function studentLabel(item: StudentProgressionItemDto): string {
   return name || item.student_number || item.student_id;
 }
 
-function setSourcePeriod(value: string | undefined) {
+function setSourcePeriod(value: string | null | undefined) {
   form.setField("source_period_id", value ?? "");
   form.markTouched("source_period_id");
   cohort = [];
   initialDecisions = {};
   sourceSectionTargets = {};
-  if (form.values.target_period_id === value) {
+  if (form.values.target_period_id === (value ?? "")) {
     form.setField("target_period_id", "");
   }
 }
 
-function setTargetPeriod(value: string | undefined) {
+function setTargetPeriod(value: string | null | undefined) {
   form.setField("target_period_id", value ?? "");
   form.markTouched("target_period_id");
   cohort = [];
@@ -365,22 +367,14 @@ function changeItemDecision(index: number, value: string | undefined) {
             required
           >
             {#snippet children()}
-              <Select
-                type="single"
-                value={form.values.source_period_id}
-                onValueChange={setSourcePeriod}
-              >
-                <SelectTrigger id="promotion-source-period" class="h-10 w-full">
-                  {periods.find((period) => period.id === form.values.source_period_id)
-                    ? periodLabel(periods.find((period) => period.id === form.values.source_period_id)!)
-                    : m.common_metrics_period()}
-                </SelectTrigger>
-                <SelectContent>
-                  {#each periods as period (period.id)}
-                    <SelectItem value={period.id}>{periodLabel(period)}</SelectItem>
-                  {/each}
-                </SelectContent>
-              </Select>
+              <PeriodSelect
+                id="promotion-source-period"
+                {orgId}
+                items={periods}
+                value={form.values.source_period_id || null}
+                placeholder={m.common_metrics_period()}
+                onchange={setSourcePeriod}
+              />
             {/snippet}
           </FormField>
 
@@ -391,22 +385,14 @@ function changeItemDecision(index: number, value: string | undefined) {
             required
           >
             {#snippet children()}
-              <Select
-                type="single"
-                value={form.values.target_period_id}
-                onValueChange={setTargetPeriod}
-              >
-                <SelectTrigger id="promotion-target-period" class="h-10 w-full">
-                  {targetPeriods.find((period) => period.id === form.values.target_period_id)
-                    ? periodLabel(targetPeriods.find((period) => period.id === form.values.target_period_id)!)
-                    : m.common_metrics_period()}
-                </SelectTrigger>
-                <SelectContent>
-                  {#each targetPeriods as period (period.id)}
-                    <SelectItem value={period.id}>{periodLabel(period)}</SelectItem>
-                  {/each}
-                </SelectContent>
-              </Select>
+              <PeriodSelect
+                id="promotion-target-period"
+                {orgId}
+                items={targetPeriods}
+                value={form.values.target_period_id || null}
+                placeholder={m.common_metrics_period()}
+                onchange={setTargetPeriod}
+              />
             {/snippet}
           </FormField>
 
@@ -507,24 +493,14 @@ function changeItemDecision(index: number, value: string | undefined) {
                     required
                   >
                     {#snippet children()}
-                      <Select
-                        type="single"
-                        value={sourceSectionTargets[sourceSectionId] ?? ""}
-                        onValueChange={(value) => setSectionTarget(sourceSectionId, value ?? "")}
-                      >
-                        <SelectTrigger id={`promotion-section-${sourceSectionId}`} class="h-10 w-full">
-                          {targetSections.find((section) => section.id === sourceSectionTargets[sourceSectionId])
-                            ? sectionLabel(sourceSectionTargets[sourceSectionId])
-                            : m.common_form_select_class()}
-                        </SelectTrigger>
-                        <SelectContent>
-                          {#each targetSections as section (section.id)}
-                            <SelectItem value={section.id}>
-                              {sectionLabel(section.id)}
-                            </SelectItem>
-                          {/each}
-                        </SelectContent>
-                      </Select>
+                      <ClassSelect
+                        id={`promotion-section-${sourceSectionId}`}
+                        {orgId}
+                        items={targetSections}
+                        value={sourceSectionTargets[sourceSectionId] || null}
+                        placeholder={m.common_form_select_class()}
+                        onchange={(value) => setSectionTarget(sourceSectionId, value ?? "")}
+                      />
                     {/snippet}
                   </FormField>
                 {/each}
@@ -638,24 +614,14 @@ function changeItemDecision(index: number, value: string | undefined) {
 
                   <div>
                     {#if item.decision === "promote" || item.decision === "retain"}
-                      <Select
-                        type="single"
-                        value={item.target_section_id ?? ""}
-                        onValueChange={(value) => setItemTargetSection(index, value ?? "")}
-                      >
-                        <SelectTrigger class="h-9 w-full">
-                          {item.target_section_id
-                            ? sectionLabel(item.target_section_id)
-                            : m.common_form_select_class()}
-                        </SelectTrigger>
-                        <SelectContent>
-                          {#each targetSections as section (section.id)}
-                            <SelectItem value={section.id}>
-                              {sectionLabel(section.id)}
-                            </SelectItem>
-                          {/each}
-                        </SelectContent>
-                      </Select>
+                      <ClassSelect
+                        {orgId}
+                        items={targetSections}
+                        value={item.target_section_id || null}
+                        placeholder={m.common_form_select_class()}
+                        size="sm"
+                        onchange={(value) => setItemTargetSection(index, value ?? "")}
+                      />
                     {:else}
                       <p class="text-xs text-muted-foreground md:text-end">—</p>
                     {/if}

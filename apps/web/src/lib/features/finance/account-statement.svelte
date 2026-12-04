@@ -13,17 +13,12 @@ import {
   type OrbisColumnDef,
 } from "@orbis/svelte-grid";
 import AccountSearchInput from "./components/account-search-input.svelte";
+import CurrencySelector from "$lib/shared/components/currency-selector.svelte";
 import DateRangeFilter from "$lib/shared/components/date-range-filter.svelte";
 import {
   getDateRangeForPreset,
   type DateRangeFilterValue,
 } from "$lib/shared/components/date-range";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-} from "@orbis/ui/select";
 import { openPrintDialog } from "$lib/stores/print.svelte";
 import { createAccountsQuery, createAccountStatementQuery } from "./queries";
 import type {
@@ -418,19 +413,18 @@ function printPeriod() {
         </div>
         <DateRangeFilter bind:value={dateRange} />
         {#if account}
-          <div class="min-w-32">
-            <Label for="statement-currency" class="mb-1 block text-xs">{m.finance_ui_currency()}</Label>
-            <Select type="single" value={currency} onValueChange={(value) => { currencyPreference = value || allCurrencies; }}>
-              <SelectTrigger id="statement-currency" class="h-8 w-full">
-                {currency === allCurrencies ? m.finance_statement_all_currencies() : currency}
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value={allCurrencies}>{m.finance_statement_all_currencies()}</SelectItem>
-                {#each breakdown as item (item.currency)}
-                  <SelectItem value={item.currency}>{item.currency}</SelectItem>
-                {/each}
-              </SelectContent>
-            </Select>
+          <div class="min-w-44">
+            <CurrencySelector
+              compact
+              title={m.finance_ui_currency()}
+              description=""
+              includeAll
+              allLabel={m.finance_statement_all_currencies()}
+              currentCurrency={currency}
+              onchange={(value) => {
+                currencyPreference = value || allCurrencies;
+              }}
+            />
           </div>
         {/if}
       </div>

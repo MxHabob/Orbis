@@ -168,7 +168,7 @@ function buildInitialDocument() {
     props: {
       content: isAr() ? "{{$org.name_ar}}" : "{{$org.name}}",
       fontSize: pageSetup.size === "ID_CARD" ? 7 : 12,
-      fontFamily: "Rubik",
+      fontFamily: "IBM Plex Sans Arabic",
       fontWeight: "bold",
       textAlign: "center",
       direction: "rtl",
@@ -179,7 +179,7 @@ function buildInitialDocument() {
     props: {
       content: newTemplateNameAr || newTemplateName,
       fontSize: pageSetup.size === "ID_CARD" ? 8 : 18,
-      fontFamily: "Rubik",
+      fontFamily: "IBM Plex Sans Arabic",
       fontWeight: "bold",
       textAlign: "center",
       direction: "rtl",

@@ -70,7 +70,14 @@ import {
   downloadBlob,
   revealDownloadedPath,
 } from "$lib/shared/utils/download";
-import { printState, savePrintPreferences } from "$lib/stores/print.svelte";
+import {
+  getSavedPrintActiveTab,
+  getSavedPrintTemplateId,
+  printState,
+  savePrintActiveTab,
+  savePrintPreferences,
+  saveSelectedPrintTemplateId,
+} from "$lib/stores/print.svelte";
 import SplitActionMenu, {
   type SplitActionItem,
 } from "$lib/shared/components/split-action-menu.svelte";
@@ -84,6 +91,7 @@ let {
   entityIds = [],
   entityLabels = [],
   contexts: suppliedContexts,
+  parameters: suppliedParameters,
 }: {
   open: boolean;
   entityType: string;
@@ -91,12 +99,13 @@ let {
   entityIds: string[];
   entityLabels?: string[];
   contexts?: Record<string, unknown>[];
+  parameters?: Record<string, unknown>;
 } = $props();
 
 // ── State ────────────────────────────────────────────────────
 
 let selectedTemplateId = $state<string>("");
-let activeTab = $state("layout");
+let activeTab = $state(getSavedPrintActiveTab());
 let pdfPreviewLoading = $state(false);
 let pdfUrl = $state<string | null>(null);
 let pdfBytes: Uint8Array | null = null;
@@ -245,6 +254,8 @@ function updateConfigFromTemplate(template: Record<string, any>) {
           printState.preferences.sheetOrientation ?? orientation,
         fillOrder:
           printState.preferences.fillOrder ?? (isRtl ? "rtl-ttb" : "ltr-ttb"),
+        scaleToFit:
+          printState.preferences.scaleToFit ?? defaults.scaleToFit ?? true,
       };
     }
   } catch {
@@ -368,15 +379,15 @@ async function resolveContexts(): Promise<Record<string, unknown>[]> {
               student.passport_number,
             avatar_url: avatarUrl,
             avatarUrl,
-            classId: enrollment?.section_id,
-            className: isRtl
+            sectionId: enrollment?.section_id,
+            sectionName: isRtl
               ? (classInfo?.name_ar ?? classInfo?.name)
               : classInfo?.name,
-            classNameAr: classInfo?.name_ar,
-            class_name: isRtl
+            sectionNameAr: classInfo?.name_ar,
+            section_name: isRtl
               ? (classInfo?.name_ar ?? classInfo?.name)
               : classInfo?.name,
-            class_name_ar: classInfo?.name_ar,
+            section_name_ar: classInfo?.name_ar,
             class_code: classInfo?.code,
             level: classInfo?.level,
           },
@@ -412,8 +423,9 @@ async function generatePdf(): Promise<boolean> {
     const docJson = template.document_json;
     const generatedBytes = await batchPrintMutation.mutateAsync({
       templateId: selectedTemplateKey,
-      documentJson: docJson,
-      contexts: await resolveContexts(),
+      documentJson: suppliedParameters ? undefined : docJson,
+      contexts: suppliedParameters ? undefined : await resolveContexts(),
+      parameters: suppliedParameters,
       title: template.name,
       batchConfig: JSON.parse(serializeMultiUpConfig(multiUpConfig)),
       locale: getLocale(),
@@ -457,6 +469,7 @@ async function generatePdf(): Promise<boolean> {
 function handleTemplateChange(templateId: string | undefined) {
   if (!templateId) return;
   selectedTemplateId = templateId;
+  saveSelectedPrintTemplateId(entityType, documentType, templateId);
   clearPdfPreview();
   previewError = null;
   const template = templates.find((item) => item.id === templateId);
@@ -482,8 +495,13 @@ async function reloadTemplates(force = false) {
       : templatesQuery.data;
   if (!open || requestId !== dialogOpenRequest || !data?.length) return;
 
+  const savedTemplateId = getSavedPrintTemplateId(entityType, documentType);
   const initialTemplate =
-    data.find((template) => template.is_default) ?? data[0];
+    (savedTemplateId
+      ? data.find((template) => template.id === savedTemplateId)
+      : undefined) ??
+    data.find((template) => template.is_default) ??
+    data[0];
   if (!initialTemplate) return;
 
   selectedTemplateId = initialTemplate.id;
@@ -498,28 +516,39 @@ function handleConfigChange() {
 }
 
 function handleTabChange(value: string) {
-  activeTab = value;
-  if (value === "preview" && !pdfUrl && !generatingPdf) {
+  const nextTab = value === "preview" ? "preview" : "layout";
+  activeTab = nextTab;
+  savePrintActiveTab(nextTab);
+  if (nextTab === "preview" && !pdfUrl && !generatingPdf) {
     handlePreviewRequest();
   }
 }
 
-function handleDialogOpenChange(nextOpen: boolean) {
-  dialogOpenRequest += 1;
-  open = nextOpen;
-  if (nextOpen) {
+let wasOpen = false;
+$effect(() => {
+  if (open && !wasOpen) {
+    wasOpen = true;
+    dialogOpenRequest += 1;
+    configuredTemplateId = "";
     previewError = null;
     batchProgress = 0;
     isBatchProcessing = false;
     batchJobId = null;
     previewPage = 1;
-    activeTab = "layout";
+    activeTab = getSavedPrintActiveTab();
     void reloadTemplates();
-    return;
+  } else if (!open && wasOpen) {
+    wasOpen = false;
+    dialogOpenRequest += 1;
+    configuredTemplateId = "";
+    printAfterPreviewLoad = false;
+    clearPdfPreview();
+    isBatchProcessing = false;
   }
-  printAfterPreviewLoad = false;
-  clearPdfPreview();
-  isBatchProcessing = false;
+});
+
+function handleDialogOpenChange(nextOpen: boolean) {
+  open = nextOpen;
 }
 
 // ── Print Action ─────────────────────────────────────────────
@@ -645,11 +674,15 @@ async function savePdf() {
 }
 
 function applySuggestion(suggestion: MultiUpLayout) {
-  // Update config to match the suggestion's orientation
   multiUpConfig.sheetOrientation =
     suggestion.sheetWidthMm < suggestion.sheetHeightMm
       ? "portrait"
       : "landscape";
+  multiUpConfig.forcedGrid =
+    suggestion.columns * suggestion.rows > 1
+      ? { columns: suggestion.columns, rows: suggestion.rows }
+      : undefined;
+  multiUpConfig.scaleToFit = multiUpConfig.scaleToFit ?? true;
   handleConfigChange();
 }
 </script>

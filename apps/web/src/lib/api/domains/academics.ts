@@ -1446,6 +1446,50 @@ export function createAcademicsApi(transport: ApiTransport) {
       );
     },
 
+    async getOverrideBulkActions(): Promise<
+      import("../types").BulkApprovalActionDto[]
+    > {
+      const url = `${transport.baseUrl}/api/v1/overrides/bulk-actions`;
+      const res = await transport.transportFetch(url, {
+        headers: transport.token
+          ? {
+              Authorization: `Bearer ${transport.token}`,
+              "Content-Type": "application/json",
+            }
+          : { "Content-Type": "application/json" },
+      });
+      if (!res.ok)
+        throw new ApiRequestError(
+          res.status,
+          await res.json().catch(() => ({ message: res.statusText })),
+        );
+      const json = await res.json();
+      return json.data ?? [];
+    },
+
+    async bulkApproveOverrides(
+      req: { override_type?: string; notes?: string } = {},
+    ): Promise<import("../types").BulkApproveResponse> {
+      const url = `${transport.baseUrl}/api/v1/overrides/bulk-approve`;
+      const res = await transport.transportFetch(url, {
+        method: "POST",
+        headers: transport.token
+          ? {
+              Authorization: `Bearer ${transport.token}`,
+              "Content-Type": "application/json",
+            }
+          : { "Content-Type": "application/json" },
+        body: JSON.stringify(req),
+      });
+      if (!res.ok)
+        throw new ApiRequestError(
+          res.status,
+          await res.json().catch(() => ({ message: res.statusText })),
+        );
+      const json = await res.json();
+      return json.data;
+    },
+
     // ── Exam ────────────────────────────────────────────────────
     async createExamSession(
       req: CreateExamSessionRequest,

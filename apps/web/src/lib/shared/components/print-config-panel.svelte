@@ -85,7 +85,6 @@ function onLayoutPresetChange(val: string) {
   }
   if (val === "auto") {
     config.forcedGrid = undefined;
-    config.scaleToFit = false;
   } else if (val === "2") {
     config.forcedGrid = isLandscape
       ? { columns: 2, rows: 1 }
@@ -203,26 +202,26 @@ function updateForcedGrid(field: "columns" | "rows", value: number) {
           />
         </div>
       </div>
-
-      <div class="flex items-center justify-between gap-2 pt-1">
-        <div class="flex flex-col gap-0.5">
-          <Label class="text-[11px] font-medium text-muted-foreground">
-            {m.common_print_multi_up_scale_to_fit()}
-          </Label>
-          <span class="text-[9px] text-muted-foreground/70">
-            {m.common_print_multi_up_scale_to_fit_desc()}
-          </span>
-        </div>
-        <Switch
-          checked={Boolean(config.scaleToFit)}
-          {disabled}
-          onCheckedChange={(checked) => {
-            config.scaleToFit = checked;
-            onConfigChange?.();
-          }}
-        />
-      </div>
     {/if}
+
+    <div class="flex items-center justify-between gap-2 pt-1">
+      <div class="flex flex-col gap-0.5">
+        <Label class="text-[11px] font-medium text-muted-foreground">
+          {m.common_print_multi_up_scale_to_fit()}
+        </Label>
+        <span class="text-[9px] text-muted-foreground/70">
+          {m.common_print_multi_up_scale_to_fit_desc()}
+        </span>
+      </div>
+      <Switch
+        checked={config.scaleToFit ?? true}
+        {disabled}
+        onCheckedChange={(checked) => {
+          config.scaleToFit = checked;
+          onConfigChange?.();
+        }}
+      />
+    </div>
   </div>
 
   <Separator />

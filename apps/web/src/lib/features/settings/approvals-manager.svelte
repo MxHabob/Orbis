@@ -3,10 +3,13 @@ import { onDestroy } from "svelte";
 import * as m from "$lib/paraglide/messages";
 import { extractErrorMessage } from "$lib/api";
 import { formatDate } from "$lib/core/i18n";
+import { getLocale } from "$lib/paraglide/runtime";
 import { authStore, effectiveContext, workflowInbox } from "$lib/stores";
 import { LoadingIndicator, toast } from "@orbis/ui";
 import {
   createApproveOverrideMutation,
+  createBulkApproveOverridesMutation,
+  createOverrideBulkActionsQuery,
   createOverrideRequestsQuery,
   createRejectOverrideMutation,
 } from "$lib/features/workflow/queries";
@@ -197,6 +200,37 @@ const approveMutation = createApproveOverrideMutation((credentials) => {
   recoveryProvisioning = credentials;
 });
 const rejectMutation = createRejectOverrideMutation();
+const bulkActionsQuery = createOverrideBulkActionsQuery(
+  () => orgId,
+  () => activeTab === "pending" && canApprove,
+);
+const bulkActions = $derived(bulkActionsQuery.data ?? []);
+const bulkApproveMutation = createBulkApproveOverridesMutation();
+let bulkProcessingType = $state<string | null>(null);
+const isRtl = $derived(getLocale() === "ar");
+
+async function handleBulkApprove(overrideType: string) {
+  if (bulkProcessingType || !canApprove) return;
+  bulkProcessingType = overrideType;
+  try {
+    const res = await bulkApproveMutation.mutateAsync({
+      override_type: overrideType,
+    });
+    if (res.approved_count > 0) {
+      toast.success(m.ui_copy_request_approved_successfully_0d97b0bc());
+    }
+    for (const warning of res.billing_warnings ?? []) {
+      toast.warning(warning);
+    }
+    for (let i = 0; i < res.approved_count; i++) {
+      workflowInbox.decrementApprovals();
+    }
+  } catch (error: unknown) {
+    toast.error(extractErrorMessage(error));
+  } finally {
+    bulkProcessingType = null;
+  }
+}
 
 function closeRecoveryDialog(open: boolean) {
   if (!open) recoveryProvisioning = null;
@@ -311,11 +345,6 @@ async function processDecision(
                 <TabsTrigger value="pending" class="h-7 gap-1.5 rounded-sm px-2.5 text-xs font-semibold">
                   <ClockRotateRight size={13} />
                   <span>{m.ui_copy_all_pending_a89e9229()}</span>
-                  {#if pendingRequests.length > 0 && activeTab === "pending"}
-                    <Badge variant="warning" class="ms-0.5 h-4 rounded-full px-1.5 text-[10px] font-bold">
-                      {pendingRequests.length}
-                    </Badge>
-                  {/if}
                 </TabsTrigger>
               {/if}
               <TabsTrigger value="mine" class="h-7 gap-1.5 rounded-sm px-2.5 text-xs font-semibold">
@@ -401,6 +430,29 @@ async function processDecision(
           {/each}
         </div>
       {/if}
+      {#if activeTab === "pending" && canApprove && bulkActions.length > 0}
+        <div class="mt-2 flex flex-wrap items-center gap-1.5 border-t border-border/40 pt-2">
+          {#each bulkActions as action (action.override_type)}
+            {@const meta = getTypeMeta(action.override_type)}
+            {@const ActionIcon = meta.icon}
+            {@const isBusy = bulkProcessingType === action.override_type}
+            <Button
+              variant="outline"
+              size="sm"
+              class="h-7 gap-1.5 rounded-md border-border/60 bg-background px-2.5 text-xs font-medium hover:bg-accent"
+              disabled={bulkProcessingType !== null}
+              onclick={() => void handleBulkApprove(action.override_type)}
+            >
+              {#if isBusy}
+                <LoadingIndicator size={12} />
+              {:else}
+                <ActionIcon size={12} />
+              {/if}
+              <span>{isRtl ? action.label_ar : action.label}</span>
+            </Button>
+          {/each}
+        </div>
+      {/if}
     </header>
 
     <!-- Full-Screen Master-Detail Split Workspace -->
@@ -459,7 +511,7 @@ async function processDecision(
                     <Icon size={11} />
                     {meta.label}
                   </Badge>
-                  <time datetime={request.created_at} class="font-mono text-[11px] text-muted-foreground shrink-0">
+                  <time datetime={request.created_at} class="font-sans tabular-nums text-[11px] text-muted-foreground shrink-0">
                     {formatDate(request.created_at)}
                   </time>
                 </div>
