@@ -2,7 +2,7 @@
   "expo": {
     "name": "Orbis",
     "slug": "Orbis",
-    "version": "1.2.13",
+    "version": "1.2.14",
     "orientation": "default",
     "icon": "./assets/images/icon.png",
     "scheme": "orbis",
