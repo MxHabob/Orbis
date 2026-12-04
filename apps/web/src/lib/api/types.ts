@@ -729,6 +729,19 @@ export interface AiCustomReportResponse {
   output_format: string;
 }
 
+export interface BulkApprovalActionDto {
+  override_type: string;
+  count: number;
+  label: string;
+  label_ar: string;
+}
+
+export interface BulkApproveResponse {
+  approved_count: number;
+  failed_count: number;
+  billing_warnings: string[];
+}
+
 export interface BatchPrintParams {
   templateId?: string;
   documentJson?: string;
@@ -1925,6 +1938,7 @@ export interface AcademicPolicy {
   tie_policy: TiePolicy;
   ranking_enabled: boolean;
   max_displayed_rank?: number | null;
+  show_tied_rank_label?: boolean;
 }
 
 export type DecimalValue = number | string;
@@ -2022,6 +2036,7 @@ export interface CalculationEngineSettings {
   ranking_scope: RankingScope;
   tie_policy: TiePolicy;
   max_displayed_rank: number | null;
+  show_tied_rank_label?: boolean;
 }
 
 export interface CalculationResult {
@@ -2518,6 +2533,11 @@ export interface OrbisApiClient {
     params?: OverrideRequestListParams,
   ): Promise<PaginatedList<OverrideRequestDto>>;
   getOverride(id: string): Promise<OverrideRequestDto>;
+  getOverrideBulkActions(): Promise<BulkApprovalActionDto[]>;
+  bulkApproveOverrides(req?: {
+    override_type?: string;
+    notes?: string;
+  }): Promise<BulkApproveResponse>;
 
   // ── Exam ────────────────────────────────────────────────────
   createExamSession(req: CreateExamSessionRequest): Promise<ExamSessionDto>;

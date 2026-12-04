@@ -12,6 +12,10 @@ import {
   type StudentAnnualReportCard,
   type StudentTermReportCard,
 } from "$lib/api";
+
+type StudentPeriodReportCard = Awaited<
+  ReturnType<typeof api.getClassPeriodResults>
+>[number];
 import { toast } from "@orbis/ui";
 import { formatDecimal, formatNumber, formatPercent } from "$lib/core/i18n";
 import { academicContext, orgContext } from "$lib/stores";
@@ -64,6 +68,7 @@ let selectedClassId = $state("");
 
 let isLoadingResults = $state(false);
 let resultError = $state<string | null>(null);
+let periodResults = $state<StudentPeriodReportCard[]>([]);
 let termResults = $state<StudentTermReportCard[]>([]);
 let annualResults = $state<StudentAnnualReportCard[]>([]);
 let selectedStudentIds = $state<Set<string>>(new Set());
@@ -180,8 +185,41 @@ const sectionsQuery = createSectionsQuery(() => orgId);
 const sections = $derived(sectionsQuery.data ?? []);
 const isLoading = $derived(periodsQuery.isLoading || sectionsQuery.isLoading);
 
+const selectedPeriodObj = $derived(
+  viewMode === "period"
+    ? ((periodsQuery.data ?? []).find((p) => p.id === selectedPeriodId) ??
+        academicContext.allPeriods.find((p) => p.id === selectedPeriodId))
+    : undefined,
+);
+
+const isMonthlyPeriod = $derived.by(() => {
+  if (viewMode !== "period" || !selectedPeriodObj) return false;
+  const pType = String(selectedPeriodObj.period_type ?? "").toLowerCase();
+  const role = String(
+    (selectedPeriodObj as { assessment_role?: string }).assessment_role ?? "",
+  ).toLowerCase();
+  return (
+    pType === "month" ||
+    pType === "monthly" ||
+    role === "monthly_assessment" ||
+    role === "monthly_exam"
+  );
+});
+
+const printDocumentType = $derived(
+  viewMode === "annual"
+    ? "ANNUAL_CERTIFICATE"
+    : isMonthlyPeriod
+      ? "MONTHLY_CERTIFICATE"
+      : "MIDTERM_CERTIFICATE",
+);
+
 const activeResults = $derived(
-  viewMode === "period" ? termResults : annualResults,
+  viewMode === "period"
+    ? isMonthlyPeriod
+      ? periodResults
+      : termResults
+    : annualResults,
 );
 
 const yearNames = $derived(
@@ -207,13 +245,25 @@ async function loadResults() {
   selectedStudentIds = new Set();
   try {
     if (viewMode === "period") {
-      const data = await api.getClassTermResults(
-        selectedClassId,
-        selectedPeriodId,
-      );
-      if (requestId !== activeRequestId) return;
-      termResults = data;
-      annualResults = [];
+      if (isMonthlyPeriod) {
+        const data = await api.getClassPeriodResults(
+          selectedClassId,
+          selectedPeriodId,
+        );
+        if (requestId !== activeRequestId) return;
+        periodResults = data;
+        termResults = [];
+        annualResults = [];
+      } else {
+        const data = await api.getClassTermResults(
+          selectedClassId,
+          selectedPeriodId,
+        );
+        if (requestId !== activeRequestId) return;
+        termResults = data;
+        periodResults = [];
+        annualResults = [];
+      }
     } else {
       const data = await api.getClassAnnualResults(
         selectedClassId,
@@ -221,11 +271,13 @@ async function loadResults() {
       );
       if (requestId !== activeRequestId) return;
       annualResults = data;
+      periodResults = [];
       termResults = [];
     }
   } catch (err) {
     if (requestId !== activeRequestId) return;
     resultError = extractErrorMessage(err);
+    periodResults = [];
     termResults = [];
     annualResults = [];
   } finally {
@@ -243,6 +295,7 @@ $effect(() => {
   ) {
     void loadResults();
   } else {
+    periodResults = [];
     termResults = [];
     annualResults = [];
   }
@@ -424,248 +477,13 @@ const targetStudentLabels = $derived(
   ),
 );
 
-const targetStudentContexts = $derived.by<Record<string, unknown>[]>(() => {
-  const resultMap = new Map(activeResults.map((r) => [r.student_id, r]));
-  const yearName = yearNames.get(selectedYearId) ?? "";
-  const selectedPeriod = (periodsQuery.data ?? []).find(
-    (p) => p.id === selectedPeriodId,
-  );
-  const selectedSection = sections.find((s) => s.id === selectedClassId);
-  const localizedPeriodName = selectedPeriod
-    ? isRtl
-      ? selectedPeriod.name_ar || selectedPeriod.name
-      : selectedPeriod.name
-    : yearName;
-  const localizedSectionName = selectedSection
-    ? isRtl
-      ? selectedSection.name_ar || selectedSection.name
-      : selectedSection.name
-    : "";
-
-  return targetStudentIds.flatMap((id) => {
-    const card = resultMap.get(id);
-    if (!card) return [];
-
-    const periodName =
-      localizedPeriodName ||
-      ("period_name" in card && card.period_name ? card.period_name : yearName);
-    const className = localizedSectionName || card.class_name;
-    const calendarName =
-      yearName ||
-      ("academic_calendar_name" in card && card.academic_calendar_name
-        ? card.academic_calendar_name
-        : "");
-
-    const subjects = card.subjects.map((subj, idx) => {
-      const subjectName = isRtl
-        ? subj.subject_name_ar || subj.subject_name
-        : subj.subject_name;
-      if ("term_total" in subj) {
-        const componentScores: Record<string, number> = {};
-        for (const periodRes of subj.monthly_results ?? []) {
-          for (const comp of periodRes.breakdown?.components ?? []) {
-            componentScores[comp.code] =
-              (componentScores[comp.code] ?? 0) + Number(comp.score ?? 0);
-          }
-        }
-        return {
-          ...componentScores,
-          subjectName,
-          subjectCode: subj.subject_code,
-          creditHours: Number(subj.credit_hours ?? 0),
-          courseworkScore: Number(subj.monthly_contribution ?? 0),
-          examScore:
-            subj.term_final_exam != null ? Number(subj.term_final_exam) : 0,
-          totalScore: Number(subj.term_total ?? 0),
-          maxScore: Number(subj.term_max ?? 0),
-          percentage: Number(subj.percentage ?? 0),
-          gradeLetter: subj.letter_grade ?? "-",
-          status: subj.status,
-        };
-      }
-      const subjExt = subj as unknown as {
-        term_results?: Array<{
-          term_code: string;
-          weighted_contribution: string | number;
-          result?: {
-            monthly_contribution?: string | number;
-            term_final_exam?: string | number | null;
-            term_total?: string | number;
-            monthly_results?: Array<{
-              breakdown?: {
-                components?: Array<{ code: string; score: string | number }>;
-              };
-            }>;
-          } | null;
-        }>;
-      };
-      const dynamicTerms =
-        Array.isArray(subjExt.term_results) && subjExt.term_results.length > 0
-          ? subjExt.term_results
-          : [
-              subj.term_1_result
-                ? {
-                    term_code: "T1",
-                    weighted_contribution: subj.term_1_result.term_total ?? 0,
-                    result: subj.term_1_result,
-                  }
-                : null,
-              subj.term_2_result
-                ? {
-                    term_code: "T2",
-                    weighted_contribution: subj.term_2_result.term_total ?? 0,
-                    result: subj.term_2_result,
-                  }
-                : null,
-            ].filter((t): t is NonNullable<typeof t> => t !== null);
-
-      const termScoresByCode: Record<string, number> = {};
-      const componentScores: Record<string, number> = {};
-      let totalCoursework = 0;
-      let totalExam = 0;
-
-      for (const termEntry of dynamicTerms) {
-        const cw = Number(termEntry.result?.monthly_contribution ?? 0);
-        const ex = Number(termEntry.result?.term_final_exam ?? 0);
-        totalCoursework += cw;
-        totalExam += ex;
-        termScoresByCode[`term_${termEntry.term_code}`] = Number(
-          termEntry.weighted_contribution ?? termEntry.result?.term_total ?? 0,
-        );
-        for (const periodRes of termEntry.result?.monthly_results ?? []) {
-          for (const comp of periodRes.breakdown?.components ?? []) {
-            componentScores[comp.code] =
-              (componentScores[comp.code] ?? 0) + Number(comp.score ?? 0);
-          }
-        }
-      }
-
-      const term1Coursework = Number(
-        subj.term_1_result?.monthly_contribution ?? 0,
-      );
-      const term1Exam = Number(subj.term_1_result?.term_final_exam ?? 0);
-      const term2Coursework = Number(
-        subj.term_2_result?.monthly_contribution ?? 0,
-      );
-      const term2Exam = Number(subj.term_2_result?.term_final_exam ?? 0);
-
-      const annualTotal = Number(subj.annual_total ?? 0);
-      const annualMax = Number(subj.annual_max ?? 0);
-      const annualMin =
-        annualMax > 0 ? Math.round(annualMax * 0.5 * 100) / 100 : 50;
-
-      return {
-        ...componentScores,
-        ...termScoresByCode,
-        seq: idx + 1,
-        subjectName,
-        subject_name: subjectName,
-        subjectCode: subj.subject_code,
-        creditHours: Number(subj.credit_hours ?? 0),
-        max_score: annualMax,
-        min_score: annualMin,
-        courseworkScore: totalCoursework,
-        examScore: totalExam,
-        term1Coursework,
-        term1Exam,
-        term1Score: Number(subj.term_1_result?.term_total ?? 0),
-        term2Coursework,
-        term2Exam,
-        term2Score: Number(subj.term_2_result?.term_total ?? 0),
-        t1_coursework: term1Coursework,
-        t1_exam: term1Exam,
-        t2_coursework: term2Coursework,
-        t2_exam: term2Exam,
-        termResults: dynamicTerms,
-        totalScore: annualTotal,
-        annual_total: annualTotal,
-        maxScore: annualMax,
-        percentage: Number(subj.percentage ?? 0),
-        gradeLetter: subj.letter_grade ?? "-",
-        appreciation: subj.letter_grade ?? "-",
-        status: subj.status,
-      };
-    });
-
-    return [
-      {
-        student: {
-          id: card.student_id,
-          name: card.student_name,
-          full_name: card.student_name,
-          fullName: card.student_name,
-          student_number: card.student_number ?? "",
-          studentNumber: card.student_number ?? "",
-          className,
-          class_name: className,
-          sectionName: className,
-          section_name: className,
-          rankInClass: card.rank_in_class ?? "-",
-          rank_in_class: card.rank_in_class ?? "-",
-          totalStudentsInClass: card.total_students_in_class,
-          total_students_in_class: card.total_students_in_class,
-          status: card.status,
-        },
-        report: {
-          periodId: viewMode === "period" ? selectedPeriodId : undefined,
-          period_id: viewMode === "period" ? selectedPeriodId : undefined,
-          periodType:
-            viewMode === "period"
-              ? academicContext.allPeriods.find(
-                  (p) => p.id === selectedPeriodId,
-                )?.period_type
-              : "annual",
-          period_type:
-            viewMode === "period"
-              ? academicContext.allPeriods.find(
-                  (p) => p.id === selectedPeriodId,
-                )?.period_type
-              : "annual",
-          assessmentRole:
-            viewMode === "period"
-              ? (
-                  academicContext.allPeriods.find(
-                    (p) => p.id === selectedPeriodId,
-                  ) as { assessment_role?: string } | undefined
-                )?.assessment_role
-              : "annual_final_exam",
-          assessmentSchemeId:
-            viewMode === "period"
-              ? (
-                  academicContext.allPeriods.find(
-                    (p) => p.id === selectedPeriodId,
-                  ) as { assessment_scheme_id?: string } | undefined
-                )?.assessment_scheme_id
-              : undefined,
-          periodName,
-          period_name: periodName,
-          academicCalendarName: calendarName,
-          academic_calendar_name: calendarName,
-          totalScore: Number(card.total_score ?? 0),
-          total_score: Number(card.total_score ?? 0),
-          maxPossibleScore: Number(card.max_possible_score ?? 0),
-          max_possible_score: Number(card.max_possible_score ?? 0),
-          overallPercentage: Number(card.overall_percentage ?? 0),
-          overall_percentage: Number(card.overall_percentage ?? 0),
-          gpa:
-            "gpa" in card && card.gpa != null
-              ? Number(card.gpa)
-              : "cumulative_gpa" in card && card.cumulative_gpa != null
-                ? Number(card.cumulative_gpa)
-                : "-",
-          status: card.status,
-          subjects,
-        },
-        AcademicCalendar: {
-          id: selectedYearId,
-          name: calendarName,
-        },
-        subjects,
-        items: subjects,
-        grades: subjects,
-      },
-    ];
-  });
+const printParameters = $derived<Record<string, unknown>>({
+  class_id: selectedClassId,
+  mode: viewMode,
+  period_id: viewMode === "period" ? selectedPeriodId : undefined,
+  year_id: viewMode === "annual" ? selectedYearId : undefined,
+  student_ids: targetStudentIds,
+  locale: getLocale(),
 });
 
 function openClassPdfReport() {
@@ -1006,9 +824,10 @@ function openClassPdfReport() {
 <PrintDialog
   bind:open={printDialogOpen}
   entityType="student"
+  documentType={printDocumentType}
   entityIds={targetStudentIds}
   entityLabels={targetStudentLabels}
-  contexts={targetStudentContexts}
+  parameters={printParameters}
 />
 
 <PdfReportViewer

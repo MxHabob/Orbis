@@ -108,9 +108,9 @@ async function handleLogout() {
             {userInitials}
           </AvatarFallback>
         </Avatar>
-        <div class="flex flex-col min-w-0 leading-tight gap-1">
+        <div class="flex flex-1 flex-col min-w-0 leading-tight gap-1">
           {#if displayName}
-            <span class="text-xs font-bold text-foreground truncate">{displayName}</span>
+            <span class="text-xs font-bold text-foreground break-words leading-snug">{displayName}</span>
           {/if}
           {#if displayEmail}
             <span class="text-[10px] text-muted-foreground truncate">{displayEmail}</span>

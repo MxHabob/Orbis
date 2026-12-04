@@ -138,6 +138,75 @@ pub struct PaginatedOverrideRequestsDto {
     pub total_pages: u64,
 }
 
+#[derive(Serialize, ToSchema)]
+pub struct BulkApprovalActionDto {
+    pub override_type: String,
+    pub count: usize,
+    pub label: String,
+    pub label_ar: String,
+}
+
+#[derive(Deserialize, ToSchema)]
+pub struct BulkApproveRequest {
+    pub override_type: Option<String>,
+    pub notes: Option<String>,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct BulkApproveResponse {
+    pub approved_count: usize,
+    pub failed_count: usize,
+    pub billing_warnings: Vec<String>,
+}
+
+fn override_type_bulk_labels(override_type: &str, count: usize) -> (String, String) {
+    match override_type {
+        "admission_approval" => (
+            format!("Approve all admission requests ({count})"),
+            format!("الموافقة على جميع طلبات القبول ({count})"),
+        ),
+        "capacity_override" => (
+            format!("Approve all capacity requests ({count})"),
+            format!("الموافقة على جميع طلبات السعة ({count})"),
+        ),
+        "grade_change" => (
+            format!("Approve all grade change requests ({count})"),
+            format!("الموافقة على جميع طلبات تعديل الدرجات ({count})"),
+        ),
+        "prerequisite_bypass" => (
+            format!("Approve all prerequisite bypasses ({count})"),
+            format!("الموافقة على جميع طلبات تجاوز المتطلبات ({count})"),
+        ),
+        "late_enrollment" => (
+            format!("Approve all late enrollment requests ({count})"),
+            format!("الموافقة على جميع طلبات التسجيل المتأخر ({count})"),
+        ),
+        "age_bypass" => (
+            format!("Approve all age bypass requests ({count})"),
+            format!("الموافقة على جميع طلبات تجاوز العمر ({count})"),
+        ),
+        "credit_overload" => (
+            format!("Approve all credit overload requests ({count})"),
+            format!("الموافقة على جميع طلبات تجاوز الساعات ({count})"),
+        ),
+        "discount_override" => (
+            format!("Approve all discount requests ({count})"),
+            format!("الموافقة على جميع طلبات الخصم ({count})"),
+        ),
+        "academic_standing_override" => (
+            format!("Approve all standing overrides ({count})"),
+            format!("الموافقة على جميع طلبات الوضع الأكاديمي ({count})"),
+        ),
+        other => {
+            let clean = other.replace('_', " ");
+            (
+                format!("Approve all {clean} ({count})"),
+                format!("الموافقة على جميع {clean} ({count})"),
+            )
+        }
+    }
+}
+
 // ── Handlers ────────────────────────────────────────────────────
 
 #[utoipa::path(post, path = "/api/v1/overrides", request_body = SubmitOverrideRequest,
@@ -301,11 +370,134 @@ pub async fn reject_override(
     Ok(ApiResponse::ok(req.into()))
 }
 
+#[utoipa::path(get, path = "/api/v1/overrides/bulk-actions",
+    responses((status = 200, body = Vec<BulkApprovalActionDto>)),
+    security(("bearer" = [])), tag = "Workflow")]
+pub async fn get_bulk_actions(
+    ctx: AuthContext,
+    State(state): State<AppState>,
+) -> Result<Json<ApiResponse<Vec<BulkApprovalActionDto>>>, ApiError> {
+    use orbis_domain::iam::permission::Permission;
+    if state
+        .permission_checker
+        .check(&ctx, Permission::WorkflowApprove)
+        .await
+        .is_err()
+    {
+        return Ok(ApiResponse::ok(Vec::new()));
+    }
+
+    let actor_id = ctx.actor.id();
+    let pending = state
+        .workflow_service
+        .list_overrides(&ctx, Some("pending"), None)
+        .await?;
+
+    let mut counts: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    for req in pending {
+        if actor_id.is_some_and(|id| id == req.requested_by) {
+            continue;
+        }
+        if req.override_type == OverrideType::PasswordRecovery {
+            continue;
+        }
+        *counts.entry(req.override_type.to_string()).or_insert(0) += 1;
+    }
+
+    let mut actions: Vec<BulkApprovalActionDto> = counts
+        .into_iter()
+        .map(|(override_type, count)| {
+            let (label, label_ar) = override_type_bulk_labels(&override_type, count);
+            BulkApprovalActionDto {
+                override_type,
+                count,
+                label,
+                label_ar,
+            }
+        })
+        .collect();
+    actions.sort_by(|a, b| {
+        b.count
+            .cmp(&a.count)
+            .then_with(|| a.override_type.cmp(&b.override_type))
+    });
+
+    Ok(ApiResponse::ok(actions))
+}
+
+#[utoipa::path(post, path = "/api/v1/overrides/bulk-approve", request_body = BulkApproveRequest,
+    responses((status = 200, body = BulkApproveResponse)),
+    security(("bearer" = [])), tag = "Workflow")]
+pub async fn bulk_approve_overrides(
+    ctx: AuthContext,
+    State(state): State<AppState>,
+    Json(p): Json<BulkApproveRequest>,
+) -> Result<Json<ApiResponse<BulkApproveResponse>>, ApiError> {
+    use orbis_domain::iam::permission::Permission;
+    state
+        .permission_checker
+        .check(&ctx, Permission::WorkflowApprove)
+        .await?;
+
+    let actor_id = ctx.actor.id();
+    let pending = state
+        .workflow_service
+        .list_overrides(&ctx, Some("pending"), None)
+        .await?;
+
+    let target_type = p
+        .override_type
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let mut approved_count = 0usize;
+    let mut failed_count = 0usize;
+    let billing_warnings = Vec::new();
+
+    for req in pending {
+        if actor_id.is_some_and(|id| id == req.requested_by) {
+            continue;
+        }
+        if req.override_type == OverrideType::PasswordRecovery {
+            continue;
+        }
+        if let Some(filter_type) = target_type
+            && req.override_type.to_string() != filter_type
+        {
+            continue;
+        }
+
+        match state
+            .workflow_service
+            .approve_override(&ctx, req.id, p.notes.clone())
+            .await
+        {
+            Ok(_) => {
+                approved_count += 1;
+            }
+            Err(_) => {
+                failed_count += 1;
+            }
+        }
+    }
+
+    Ok(ApiResponse::ok(BulkApproveResponse {
+        approved_count,
+        failed_count,
+        billing_warnings,
+    }))
+}
+
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route(
             "/api/v1/overrides",
             post(submit_override).get(list_overrides),
+        )
+        .route("/api/v1/overrides/bulk-actions", get(get_bulk_actions))
+        .route(
+            "/api/v1/overrides/bulk-approve",
+            post(bulk_approve_overrides),
         )
         .route("/api/v1/overrides/:id", get(get_override))
         .route("/api/v1/overrides/:id/approve", post(approve_override))

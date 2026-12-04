@@ -1283,14 +1283,24 @@ fn fill_missing_row_grade_labels(
     if academic.grade_bands.is_empty() {
         return;
     }
+    let prefer_band_words = !academic.default_grading_system.eq_ignore_ascii_case("gpa");
     for row in rows {
         let Some(map) = row.as_object_mut() else {
             continue;
         };
+        let is_placeholder_or_code = |s: &str| {
+            let trimmed = s.trim();
+            matches!(trimmed, "" | "-" | "—")
+                || (prefer_band_words
+                    && academic
+                        .grade_bands
+                        .iter()
+                        .any(|b| b.code.eq_ignore_ascii_case(trimmed)))
+        };
         let needs_label = ["gradeLetter", "appreciation"].iter().any(|k| {
             map.get(*k)
                 .and_then(|v| v.as_str())
-                .is_some_and(|s| matches!(s.trim(), "" | "-" | "—"))
+                .is_some_and(is_placeholder_or_code)
         });
         if !needs_label {
             continue;
@@ -1325,7 +1335,7 @@ fn fill_missing_row_grade_labels(
             if map
                 .get(key)
                 .and_then(|v| v.as_str())
-                .is_some_and(|s| matches!(s.trim(), "" | "-" | "—"))
+                .is_some_and(is_placeholder_or_code)
             {
                 map.insert(key.into(), serde_json::json!(label));
             }
@@ -1336,6 +1346,7 @@ fn fill_missing_row_grade_labels(
 fn enrich_summary_fields(
     obj: &mut serde_json::Map<String, serde_json::Value>,
     academic: &orbis_domain::entities::settings::AcademicSettings,
+    batch_rank_is_tied: bool,
 ) {
     use rust_decimal::prelude::FromPrimitive;
 
@@ -1366,6 +1377,11 @@ fn enrich_summary_fields(
         .get("student")
         .and_then(|s| s.get("rankInClass").or_else(|| s.get("rank_in_class")))
         .cloned();
+    let student_rank_tied = obj
+        .get("student")
+        .and_then(|s| s.get("rankIsTied").or_else(|| s.get("rank_is_tied")))
+        .and_then(|v| v.as_bool())
+        .unwrap_or(batch_rank_is_tied);
 
     let summary_val = obj
         .entry("summary")
@@ -1458,6 +1474,12 @@ fn enrich_summary_fields(
     };
 
     if let Some(r) = allowed_rank {
+        let ordinal = arabic_ordinal_rank(r);
+        let rank_text = if academic.show_tied_rank_label && student_rank_tied {
+            format!("{ordinal} مكرر")
+        } else {
+            ordinal
+        };
         summary
             .entry("rank")
             .or_insert_with(|| serde_json::json!(r));
@@ -1466,7 +1488,7 @@ fn enrich_summary_fields(
             .or_insert_with(|| serde_json::json!(r));
         summary
             .entry("rankText")
-            .or_insert_with(|| serde_json::json!(arabic_ordinal_rank(r)));
+            .or_insert_with(|| serde_json::json!(rank_text));
     } else {
         summary
             .entry("rankInClass")
@@ -2111,6 +2133,20 @@ pub async fn enrich_batch_print_contexts_from_db(
         (Default::default(), Vec::new())
     };
 
+    let mut batch_rank_counts: HashMap<u64, usize> = HashMap::new();
+    for context in contexts.iter() {
+        if let Some(r) = context
+            .get("student")
+            .and_then(|s| s.get("rankInClass").or_else(|| s.get("rank_in_class")))
+            .and_then(|v| {
+                v.as_u64()
+                    .or_else(|| v.as_str().and_then(|s| s.parse::<u64>().ok()))
+            })
+        {
+            *batch_rank_counts.entry(r).or_insert(0) += 1;
+        }
+    }
+
     let mut cached_columns: HashMap<
         (DynamicTableShape, bool, bool, Option<uuid::Uuid>),
         serde_json::Value,
@@ -2174,7 +2210,15 @@ pub async fn enrich_batch_print_contexts_from_db(
                 fill_missing_row_grade_labels(arr, &academic_settings);
             }
         }
-        enrich_summary_fields(obj, &academic_settings);
+        let batch_rank_is_tied = obj
+            .get("student")
+            .and_then(|s| s.get("rankInClass").or_else(|| s.get("rank_in_class")))
+            .and_then(|v| {
+                v.as_u64()
+                    .or_else(|| v.as_str().and_then(|s| s.parse::<u64>().ok()))
+            })
+            .is_some_and(|r| batch_rank_counts.get(&r).copied().unwrap_or(0) > 1);
+        enrich_summary_fields(obj, &academic_settings, batch_rank_is_tied);
         obj.insert("tableColumns".into(), cols);
     }
 

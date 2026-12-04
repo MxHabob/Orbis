@@ -58,6 +58,7 @@ interface EngineForm {
   honorsThreshold: string;
   gradeBands: GradeBandEditor[];
   rankingEnabled: boolean;
+  showTiedRankLabel: boolean;
   rankingScope: "class" | "grade_level" | "org_unit" | "cohort";
   tiePolicy: "standard_competition" | "dense" | "fractional";
   maxDisplayedRank: string;
@@ -121,6 +122,7 @@ const initialForm = (): EngineForm => ({
   honorsThreshold: "",
   gradeBands: [],
   rankingEnabled: true,
+  showTiedRankLabel: true,
   rankingScope: "class",
   tiePolicy: "standard_competition",
   maxDisplayedRank: "",
@@ -172,6 +174,7 @@ function hydrateFromSettings(settings: CalculationEngineSettings) {
         minimum: String(band.minimum_score),
       })) ?? [],
     rankingEnabled: settings.ranking_enabled,
+    showTiedRankLabel: settings.show_tied_rank_label ?? true,
     rankingScope: settings.ranking_scope,
     tiePolicy: settings.tie_policy,
     maxDisplayedRank:
@@ -314,6 +317,7 @@ async function handleSave() {
     const saved = await updateMutation.mutateAsync({
       outcome_policy: buildOutcomePolicy(),
       ranking_enabled: form.rankingEnabled,
+      show_tied_rank_label: form.showTiedRankLabel,
       ranking_scope: form.rankingScope,
       tie_policy: form.tiePolicy,
       max_displayed_rank:
@@ -415,6 +419,7 @@ function replaceCustomPlan() {
     ...form,
     ...initialForm(),
     rankingEnabled: form.rankingEnabled,
+    showTiedRankLabel: form.showTiedRankLabel,
     rankingScope: form.rankingScope,
     tiePolicy: form.tiePolicy,
     maxDisplayedRank: form.maxDisplayedRank,
@@ -775,6 +780,23 @@ function replaceCustomPlan() {
                         step="1"
                         class="h-9 text-xs"
                         bind:value={form.maxDisplayedRank}
+                        disabled={isSaving}
+                      />
+                    </div>
+
+                    <div class="flex items-center justify-between gap-3 sm:col-span-2 rounded-md border border-border/50 bg-muted/20 px-3 py-2.5">
+                      <div class="space-y-0.5 text-start">
+                        <Label for="calc-show-tied-rank" class="text-xs font-medium text-foreground">
+                          {m.settings_academic_policy_show_tied_rank()}
+                        </Label>
+                        <p class="text-[11px] text-muted-foreground">
+                          {m.settings_academic_policy_show_tied_rank_desc()}
+                        </p>
+                      </div>
+                      <Switch
+                        id="calc-show-tied-rank"
+                        checked={form.showTiedRankLabel}
+                        onCheckedChange={(checked) => (form.showTiedRankLabel = checked)}
                         disabled={isSaving}
                       />
                     </div>

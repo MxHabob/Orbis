@@ -974,6 +974,9 @@ pub struct AcademicPolicy {
     /// Maximum rank to display on reports/certificates (None = show all).
     #[serde(default)]
     pub max_displayed_rank: Option<u32>,
+    /// Whether tied ranks show "مكرر" (e.g. "الأول مكرر") on reports/certificates.
+    #[serde(default = "default_true")]
+    pub show_tied_rank_label: bool,
     /// Configurable maximum coursework/continuous assessment score for a term (default 20 in Yemen schools, 40 in universities).
     #[serde(default = "default_twenty")]
     pub coursework_max_score: Decimal,
@@ -1111,6 +1114,7 @@ impl Default for AcademicPolicy {
             tie_policy: TiePolicy::StandardCompetition,
             ranking_enabled: true,
             max_displayed_rank: None,
+            show_tied_rank_label: true,
             coursework_max_score: Decimal::from(20),
             exam_max_score: Decimal::from(30),
             term_max_score: Decimal::from(50),

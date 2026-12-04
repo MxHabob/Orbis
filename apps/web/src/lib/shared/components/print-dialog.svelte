@@ -84,6 +84,7 @@ let {
   entityIds = [],
   entityLabels = [],
   contexts: suppliedContexts,
+  parameters: suppliedParameters,
 }: {
   open: boolean;
   entityType: string;
@@ -91,6 +92,7 @@ let {
   entityIds: string[];
   entityLabels?: string[];
   contexts?: Record<string, unknown>[];
+  parameters?: Record<string, unknown>;
 } = $props();
 
 // ── State ────────────────────────────────────────────────────
@@ -412,8 +414,9 @@ async function generatePdf(): Promise<boolean> {
     const docJson = template.document_json;
     const generatedBytes = await batchPrintMutation.mutateAsync({
       templateId: selectedTemplateKey,
-      documentJson: docJson,
-      contexts: await resolveContexts(),
+      documentJson: suppliedParameters ? undefined : docJson,
+      contexts: suppliedParameters ? undefined : await resolveContexts(),
+      parameters: suppliedParameters,
       title: template.name,
       batchConfig: JSON.parse(serializeMultiUpConfig(multiUpConfig)),
       locale: getLocale(),

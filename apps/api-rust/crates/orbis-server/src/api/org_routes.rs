@@ -440,6 +440,10 @@ pub struct AiSettingsDto {
     pub mobile_chat_enabled: bool,
 }
 
+fn default_true_dto() -> bool {
+    true
+}
+
 #[derive(Serialize, Deserialize, ToSchema)]
 #[serde(default)]
 pub struct AcademicSettingsDto {
@@ -457,6 +461,8 @@ pub struct AcademicSettingsDto {
     pub min_attendance_rate: Decimal,
     pub ranking_enabled: bool,
     pub max_displayed_rank: Option<u32>,
+    #[serde(default = "default_true_dto")]
+    pub show_tied_rank_label: bool,
     pub ranking_scope: RankingScope,
     pub tie_policy: TiePolicy,
     pub rounding_mode: RoundingMode,
@@ -491,6 +497,7 @@ impl Default for AcademicSettingsDto {
             min_attendance_rate: Decimal::from(75),
             ranking_enabled: true,
             max_displayed_rank: None,
+            show_tied_rank_label: true,
             ranking_scope: RankingScope::Class,
             tie_policy: TiePolicy::StandardCompetition,
             rounding_mode: RoundingMode::RoundHalfUp,
@@ -652,6 +659,7 @@ impl From<OrganizationSettings> for OrganizationSettingsDto {
                 min_attendance_rate: s.academic.min_attendance_rate,
                 ranking_enabled: s.academic.ranking_enabled,
                 max_displayed_rank: s.academic.max_displayed_rank,
+                show_tied_rank_label: s.academic.show_tied_rank_label,
                 ranking_scope: s.academic.ranking_scope,
                 tie_policy: s.academic.tie_policy,
                 rounding_mode: s.academic.rounding_mode,
@@ -788,6 +796,7 @@ impl From<OrganizationSettingsDto> for OrganizationSettings {
                 min_attendance_rate: s.academic.min_attendance_rate,
                 ranking_enabled: s.academic.ranking_enabled,
                 max_displayed_rank: s.academic.max_displayed_rank,
+                show_tied_rank_label: s.academic.show_tied_rank_label,
                 ranking_scope: s.academic.ranking_scope,
                 tie_policy: s.academic.tie_policy,
                 rounding_mode: s.academic.rounding_mode,

@@ -21,7 +21,7 @@ use orbis_app::services::assessment_service::{
 };
 use orbis_domain::entities::academic_policy::{
     AcademicPolicy, AcademicResultView, PolicyGradeBand, ResultSnapshot, StudentAnnualReportCard,
-    StudentCertificateReportCard, StudentTermReportCard, TiePolicy,
+    StudentCertificateReportCard, StudentPeriodReportCard, StudentTermReportCard, TiePolicy,
 };
 use orbis_domain::entities::assessment_scheme::{
     AssessmentComponent, AssessmentComponentKind, AssessmentLevel, AssessmentScheme,
@@ -1814,6 +1814,624 @@ pub async fn get_class_annual_results(
     Ok(ApiResponse::ok(reports))
 }
 
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct ClassCertificateContextsRequest {
+    pub mode: Option<String>,
+    pub period_id: Option<Uuid>,
+    pub year_id: Option<Uuid>,
+    pub student_ids: Option<Vec<Uuid>>,
+    pub locale: Option<String>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ClassCertificateContextsResponse {
+    pub document_type: String,
+    pub contexts: Vec<serde_json::Value>,
+}
+
+fn dec_f64(value: Decimal) -> f64 {
+    use rust_decimal::prelude::ToPrimitive;
+    value.to_f64().unwrap_or(0.0)
+}
+
+fn localized_name(is_rtl: bool, name: &str, name_ar: Option<&str>) -> String {
+    if is_rtl {
+        name_ar
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or(name)
+            .to_string()
+    } else {
+        name.to_string()
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_certificate_context_envelope(
+    student_id: Uuid,
+    student_name: &str,
+    student_number: Option<&str>,
+    class_name: &str,
+    rank_in_class: Option<u32>,
+    rank_is_tied: bool,
+    total_students_in_class: usize,
+    status: &str,
+    period_id: Option<Uuid>,
+    period_type: &str,
+    assessment_role: &str,
+    assessment_scheme_id: Option<Uuid>,
+    period_name: &str,
+    year_id: Option<Uuid>,
+    calendar_name: &str,
+    total_score: Decimal,
+    max_possible_score: Decimal,
+    overall_percentage: Decimal,
+    gpa: Option<Decimal>,
+    subjects: Vec<serde_json::Value>,
+) -> serde_json::Value {
+    let rank_val = rank_in_class
+        .map(|r| serde_json::json!(r))
+        .unwrap_or_else(|| serde_json::json!("-"));
+    let gpa_val = gpa
+        .map(|g| serde_json::json!(dec_f64(g)))
+        .unwrap_or_else(|| serde_json::json!("-"));
+
+    serde_json::json!({
+        "student": {
+            "id": student_id,
+            "name": student_name,
+            "full_name": student_name,
+            "fullName": student_name,
+            "student_number": student_number.unwrap_or(""),
+            "studentNumber": student_number.unwrap_or(""),
+            "className": class_name,
+            "class_name": class_name,
+            "sectionName": class_name,
+            "section_name": class_name,
+            "rankInClass": rank_val,
+            "rank_in_class": rank_val,
+            "rankIsTied": rank_is_tied,
+            "rank_is_tied": rank_is_tied,
+            "totalStudentsInClass": total_students_in_class,
+            "total_students_in_class": total_students_in_class,
+            "status": status,
+        },
+        "report": {
+            "periodId": period_id,
+            "period_id": period_id,
+            "periodType": period_type,
+            "period_type": period_type,
+            "assessmentRole": assessment_role,
+            "assessment_role": assessment_role,
+            "assessmentSchemeId": assessment_scheme_id,
+            "assessment_scheme_id": assessment_scheme_id,
+            "periodName": period_name,
+            "period_name": period_name,
+            "academicCalendarName": calendar_name,
+            "academic_calendar_name": calendar_name,
+            "totalScore": dec_f64(total_score),
+            "total_score": dec_f64(total_score),
+            "maxPossibleScore": dec_f64(max_possible_score),
+            "max_possible_score": dec_f64(max_possible_score),
+            "overallPercentage": dec_f64(overall_percentage),
+            "overall_percentage": dec_f64(overall_percentage),
+            "gpa": gpa_val,
+            "status": status,
+            "subjects": subjects,
+        },
+        "AcademicCalendar": {
+            "id": year_id,
+            "name": calendar_name,
+        },
+        "subjects": subjects,
+        "items": subjects,
+        "grades": subjects,
+    })
+}
+
+fn period_card_to_context(
+    card: StudentPeriodReportCard,
+    is_rtl: bool,
+    rank_is_tied: bool,
+    period_type: &str,
+    assessment_role: &str,
+    assessment_scheme_id: Option<Uuid>,
+    period_name: &str,
+    year_id: Option<Uuid>,
+    calendar_name: &str,
+) -> serde_json::Value {
+    let subjects = card
+        .subjects
+        .into_iter()
+        .map(|subj| {
+            let mut map = serde_json::Map::new();
+            for comp in &subj.breakdown.components {
+                map.insert(comp.code.clone(), serde_json::json!(dec_f64(comp.score)));
+            }
+            let total = dec_f64(subj.breakdown.total);
+            map.insert(
+                "subjectName".into(),
+                serde_json::json!(localized_name(
+                    is_rtl,
+                    &subj.subject_name,
+                    subj.subject_name_ar.as_deref()
+                )),
+            );
+            map.insert("subjectCode".into(), serde_json::json!(subj.subject_code));
+            map.insert("creditHours".into(), serde_json::json!(0));
+            map.insert("courseworkScore".into(), serde_json::json!(total));
+            map.insert("examScore".into(), serde_json::json!(0));
+            map.insert("totalScore".into(), serde_json::json!(total));
+            map.insert(
+                "maxScore".into(),
+                serde_json::json!(dec_f64(subj.breakdown.total_max)),
+            );
+            map.insert(
+                "percentage".into(),
+                serde_json::json!(dec_f64(subj.percentage)),
+            );
+            map.insert(
+                "gradeLetter".into(),
+                serde_json::json!(subj.letter_grade.unwrap_or_else(|| "-".to_string())),
+            );
+            map.insert("status".into(), serde_json::json!(subj.status.to_string()));
+            serde_json::Value::Object(map)
+        })
+        .collect();
+
+    build_certificate_context_envelope(
+        card.student_id,
+        &card.student_name,
+        card.student_number.as_deref(),
+        &card.class_name,
+        card.rank_in_class,
+        rank_is_tied,
+        card.total_students_in_class,
+        &card.status.to_string(),
+        Some(card.period_id),
+        period_type,
+        assessment_role,
+        assessment_scheme_id,
+        period_name,
+        year_id,
+        calendar_name,
+        card.total_score,
+        card.max_possible_score,
+        card.overall_percentage,
+        None,
+        subjects,
+    )
+}
+
+fn term_card_to_context(
+    card: StudentTermReportCard,
+    is_rtl: bool,
+    rank_is_tied: bool,
+    period_type: &str,
+    assessment_role: &str,
+    assessment_scheme_id: Option<Uuid>,
+    period_name: &str,
+    year_id: Option<Uuid>,
+    calendar_name: &str,
+) -> serde_json::Value {
+    let subjects = card
+        .subjects
+        .into_iter()
+        .map(|subj| {
+            let mut map = serde_json::Map::new();
+            for period_res in &subj.monthly_results {
+                for comp in &period_res.breakdown.components {
+                    let prev = map.get(&comp.code).and_then(|v| v.as_f64()).unwrap_or(0.0);
+                    map.insert(
+                        comp.code.clone(),
+                        serde_json::json!(prev + dec_f64(comp.score)),
+                    );
+                }
+            }
+            map.insert(
+                "subjectName".into(),
+                serde_json::json!(localized_name(
+                    is_rtl,
+                    &subj.subject_name,
+                    subj.subject_name_ar.as_deref()
+                )),
+            );
+            map.insert("subjectCode".into(), serde_json::json!(subj.subject_code));
+            map.insert(
+                "creditHours".into(),
+                serde_json::json!(dec_f64(subj.credit_hours)),
+            );
+            map.insert(
+                "courseworkScore".into(),
+                serde_json::json!(dec_f64(subj.monthly_contribution)),
+            );
+            map.insert(
+                "examScore".into(),
+                serde_json::json!(subj.term_final_exam.map(dec_f64).unwrap_or(0.0)),
+            );
+            map.insert(
+                "totalScore".into(),
+                serde_json::json!(dec_f64(subj.term_total)),
+            );
+            map.insert("maxScore".into(), serde_json::json!(dec_f64(subj.term_max)));
+            map.insert(
+                "percentage".into(),
+                serde_json::json!(dec_f64(subj.percentage)),
+            );
+            map.insert(
+                "gradeLetter".into(),
+                serde_json::json!(subj.letter_grade.unwrap_or_else(|| "-".to_string())),
+            );
+            map.insert("status".into(), serde_json::json!(subj.status.to_string()));
+            serde_json::Value::Object(map)
+        })
+        .collect();
+
+    build_certificate_context_envelope(
+        card.student_id,
+        &card.student_name,
+        card.student_number.as_deref(),
+        &card.class_name,
+        card.rank_in_class,
+        rank_is_tied,
+        card.total_students_in_class,
+        &card.status.to_string(),
+        Some(card.period_id),
+        period_type,
+        assessment_role,
+        assessment_scheme_id,
+        period_name,
+        year_id,
+        calendar_name,
+        card.total_score,
+        card.max_possible_score,
+        card.overall_percentage,
+        card.gpa,
+        subjects,
+    )
+}
+
+fn annual_card_to_context(
+    card: StudentAnnualReportCard,
+    is_rtl: bool,
+    rank_is_tied: bool,
+    year_id: Uuid,
+    calendar_name: &str,
+) -> serde_json::Value {
+    let cal_name = if calendar_name.is_empty() {
+        card.academic_calendar_name.clone()
+    } else {
+        calendar_name.to_string()
+    };
+
+    let subjects = card
+        .subjects
+        .into_iter()
+        .enumerate()
+        .map(|(idx, subj)| {
+            let mut map = serde_json::Map::new();
+            let mut total_coursework = 0.0_f64;
+            let mut total_exam = 0.0_f64;
+
+            for term_entry in &subj.term_results {
+                if let Some(res) = &term_entry.result {
+                    total_coursework += dec_f64(res.monthly_contribution);
+                    total_exam += res.term_final_exam.map(dec_f64).unwrap_or(0.0);
+                    for period_res in &res.monthly_results {
+                        for comp in &period_res.breakdown.components {
+                            let prev = map.get(&comp.code).and_then(|v| v.as_f64()).unwrap_or(0.0);
+                            map.insert(
+                                comp.code.clone(),
+                                serde_json::json!(prev + dec_f64(comp.score)),
+                            );
+                        }
+                    }
+                }
+                let term_score = dec_f64(term_entry.weighted_contribution);
+                map.insert(
+                    format!("term_{}", term_entry.term_code),
+                    serde_json::json!(term_score),
+                );
+            }
+
+            let t1_cw = subj
+                .term_1_result
+                .as_ref()
+                .map(|r| dec_f64(r.monthly_contribution))
+                .unwrap_or(0.0);
+            let t1_ex = subj
+                .term_1_result
+                .as_ref()
+                .and_then(|r| r.term_final_exam)
+                .map(dec_f64)
+                .unwrap_or(0.0);
+            let t1_total = subj
+                .term_1_result
+                .as_ref()
+                .map(|r| dec_f64(r.term_total))
+                .unwrap_or(0.0);
+            let t2_cw = subj
+                .term_2_result
+                .as_ref()
+                .map(|r| dec_f64(r.monthly_contribution))
+                .unwrap_or(0.0);
+            let t2_ex = subj
+                .term_2_result
+                .as_ref()
+                .and_then(|r| r.term_final_exam)
+                .map(dec_f64)
+                .unwrap_or(0.0);
+            let t2_total = subj
+                .term_2_result
+                .as_ref()
+                .map(|r| dec_f64(r.term_total))
+                .unwrap_or(0.0);
+
+            if subj.term_results.is_empty() {
+                total_coursework = t1_cw + t2_cw;
+                total_exam = t1_ex + t2_ex;
+            }
+
+            let annual_total = dec_f64(subj.annual_total);
+            let annual_max = dec_f64(subj.annual_max);
+            let annual_min = if annual_max > 0.0 {
+                (annual_max * 0.5 * 100.0).round() / 100.0
+            } else {
+                50.0
+            };
+            let subject_name =
+                localized_name(is_rtl, &subj.subject_name, subj.subject_name_ar.as_deref());
+            let grade_letter = subj.letter_grade.unwrap_or_else(|| "-".to_string());
+
+            map.insert("seq".into(), serde_json::json!(idx + 1));
+            map.insert("subjectName".into(), serde_json::json!(subject_name));
+            map.insert("subject_name".into(), serde_json::json!(subject_name));
+            map.insert("subjectCode".into(), serde_json::json!(subj.subject_code));
+            map.insert(
+                "creditHours".into(),
+                serde_json::json!(dec_f64(subj.credit_hours)),
+            );
+            map.insert("max_score".into(), serde_json::json!(annual_max));
+            map.insert("min_score".into(), serde_json::json!(annual_min));
+            map.insert(
+                "courseworkScore".into(),
+                serde_json::json!(total_coursework),
+            );
+            map.insert("examScore".into(), serde_json::json!(total_exam));
+            map.insert("term1Coursework".into(), serde_json::json!(t1_cw));
+            map.insert("term1Exam".into(), serde_json::json!(t1_ex));
+            map.insert("term1Score".into(), serde_json::json!(t1_total));
+            map.insert("term2Coursework".into(), serde_json::json!(t2_cw));
+            map.insert("term2Exam".into(), serde_json::json!(t2_ex));
+            map.insert("term2Score".into(), serde_json::json!(t2_total));
+            map.insert("t1_coursework".into(), serde_json::json!(t1_cw));
+            map.insert("t1_exam".into(), serde_json::json!(t1_ex));
+            map.insert("t2_coursework".into(), serde_json::json!(t2_cw));
+            map.insert("t2_exam".into(), serde_json::json!(t2_ex));
+            map.insert("totalScore".into(), serde_json::json!(annual_total));
+            map.insert("annual_total".into(), serde_json::json!(annual_total));
+            map.insert("maxScore".into(), serde_json::json!(annual_max));
+            map.insert(
+                "percentage".into(),
+                serde_json::json!(dec_f64(subj.percentage)),
+            );
+            map.insert("gradeLetter".into(), serde_json::json!(grade_letter));
+            map.insert("appreciation".into(), serde_json::json!(grade_letter));
+            map.insert("status".into(), serde_json::json!(subj.status.to_string()));
+            serde_json::Value::Object(map)
+        })
+        .collect();
+
+    build_certificate_context_envelope(
+        card.student_id,
+        &card.student_name,
+        card.student_number.as_deref(),
+        &card.class_name,
+        card.rank_in_class,
+        rank_is_tied,
+        card.total_students_in_class,
+        &card.status.to_string(),
+        None,
+        "annual",
+        "annual_final_exam",
+        None,
+        &cal_name,
+        Some(year_id),
+        &cal_name,
+        card.total_score,
+        card.max_possible_score,
+        card.overall_percentage,
+        card.cumulative_gpa,
+        subjects,
+    )
+}
+
+#[utoipa::path(post, path = "/api/v1/classes/{id}/certificate-contexts",
+    request_body = ClassCertificateContextsRequest,
+    responses((status = 200, body = ClassCertificateContextsResponse)),
+    security(("bearer" = [])), tag = "Assessment")]
+pub async fn get_class_certificate_contexts(
+    ctx: AuthContext,
+    State(state): State<AppState>,
+    Path(section_id): Path<Uuid>,
+    Json(req): Json<ClassCertificateContextsRequest>,
+) -> Result<Json<ApiResponse<ClassCertificateContextsResponse>>, ApiError> {
+    let response = resolve_class_certificate_contexts(&state, &ctx, section_id, req).await?;
+    Ok(ApiResponse::ok(response))
+}
+
+pub(crate) async fn resolve_class_certificate_contexts(
+    state: &AppState,
+    ctx: &orbis_app::context::RequestContext,
+    section_id: Uuid,
+    req: ClassCertificateContextsRequest,
+) -> Result<ClassCertificateContextsResponse, ApiError> {
+    let is_rtl = req.locale.as_deref().unwrap_or("ar") == "ar";
+    let student_filter: Option<std::collections::HashSet<Uuid>> = req
+        .student_ids
+        .filter(|ids| !ids.is_empty())
+        .map(|ids| ids.into_iter().collect());
+
+    let mode = req.mode.as_deref().unwrap_or(if req.period_id.is_some() {
+        "period"
+    } else {
+        "annual"
+    });
+
+    if mode == "annual" {
+        let year_id = req.year_id.ok_or_else(|| {
+            ApiError::bad_request("year_id is required when mode is annual".to_string())
+        })?;
+        let years = state.calendar_service.list_years(ctx.tenant_id).await?;
+        let cal_name = years
+            .into_iter()
+            .find(|y| y.id == year_id)
+            .map(|y| localized_name(is_rtl, &y.name, y.name_ar.as_deref()))
+            .unwrap_or_default();
+
+        let cards = state
+            .assessment_service
+            .calculate_class_annual_report_cards(ctx, ctx.tenant_id, section_id, year_id, None)
+            .await?;
+
+        let mut rank_counts: HashMap<u32, usize> = HashMap::new();
+        for c in &cards {
+            if let Some(r) = c.rank_in_class {
+                *rank_counts.entry(r).or_insert(0) += 1;
+            }
+        }
+
+        let contexts = cards
+            .into_iter()
+            .filter(|c| {
+                student_filter
+                    .as_ref()
+                    .is_none_or(|set| set.contains(&c.student_id))
+            })
+            .map(|c| {
+                let is_tied = c
+                    .rank_in_class
+                    .is_some_and(|r| rank_counts.get(&r).copied().unwrap_or(0) > 1);
+                annual_card_to_context(c, is_rtl, is_tied, year_id, &cal_name)
+            })
+            .collect();
+
+        return Ok(ClassCertificateContextsResponse {
+            document_type: "ANNUAL_CERTIFICATE".to_string(),
+            contexts,
+        });
+    }
+
+    let period_id = req.period_id.ok_or_else(|| {
+        ApiError::bad_request("period_id is required when mode is period".to_string())
+    })?;
+    let period = state
+        .period_repo
+        .find_by_id(period_id)
+        .await?
+        .filter(|p| p.org_id == ctx.tenant_id)
+        .ok_or_else(|| ApiError::not_found(format!("Academic period {period_id} not found")))?;
+
+    let years = state.calendar_service.list_years(ctx.tenant_id).await?;
+    let cal_name = years
+        .into_iter()
+        .find(|y| y.id == period.year_id)
+        .map(|y| localized_name(is_rtl, &y.name, y.name_ar.as_deref()))
+        .unwrap_or_default();
+
+    let period_type_str = period.period_type.to_string();
+    let role_str = period.assessment_role().unwrap_or_default().to_string();
+    let scheme_id = period.assessment_scheme_id();
+    let period_name = localized_name(is_rtl, &period.name, period.name_ar.as_deref());
+    let is_monthly = period.period_type.is_sub_period()
+        || matches!(role_str.as_str(), "monthly_assessment" | "monthly_exam");
+
+    if is_monthly {
+        let cards = state
+            .assessment_service
+            .calculate_class_period_report_cards(ctx, ctx.tenant_id, section_id, period_id, None)
+            .await?;
+
+        let mut rank_counts: HashMap<u32, usize> = HashMap::new();
+        for c in &cards {
+            if let Some(r) = c.rank_in_class {
+                *rank_counts.entry(r).or_insert(0) += 1;
+            }
+        }
+
+        let contexts = cards
+            .into_iter()
+            .filter(|c| {
+                student_filter
+                    .as_ref()
+                    .is_none_or(|set| set.contains(&c.student_id))
+            })
+            .map(|c| {
+                let is_tied = c
+                    .rank_in_class
+                    .is_some_and(|r| rank_counts.get(&r).copied().unwrap_or(0) > 1);
+                period_card_to_context(
+                    c,
+                    is_rtl,
+                    is_tied,
+                    &period_type_str,
+                    &role_str,
+                    scheme_id,
+                    &period_name,
+                    Some(period.year_id),
+                    &cal_name,
+                )
+            })
+            .collect();
+
+        return Ok(ClassCertificateContextsResponse {
+            document_type: "MONTHLY_CERTIFICATE".to_string(),
+            contexts,
+        });
+    }
+
+    let cards = state
+        .assessment_service
+        .calculate_class_term_report_cards(ctx, ctx.tenant_id, section_id, period_id, None)
+        .await?;
+
+    let mut rank_counts: HashMap<u32, usize> = HashMap::new();
+    for c in &cards {
+        if let Some(r) = c.rank_in_class {
+            *rank_counts.entry(r).or_insert(0) += 1;
+        }
+    }
+
+    let contexts = cards
+        .into_iter()
+        .filter(|c| {
+            student_filter
+                .as_ref()
+                .is_none_or(|set| set.contains(&c.student_id))
+        })
+        .map(|c| {
+            let is_tied = c
+                .rank_in_class
+                .is_some_and(|r| rank_counts.get(&r).copied().unwrap_or(0) > 1);
+            term_card_to_context(
+                c,
+                is_rtl,
+                is_tied,
+                &period_type_str,
+                &role_str,
+                scheme_id,
+                &period_name,
+                Some(period.year_id),
+                &cal_name,
+            )
+        })
+        .collect();
+
+    Ok(ClassCertificateContextsResponse {
+        document_type: "MIDTERM_CERTIFICATE".to_string(),
+        contexts,
+    })
+}
+
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route(
@@ -1914,6 +2532,10 @@ pub fn routes() -> Router<AppState> {
         .route(
             "/api/v1/classes/:id/annual-results",
             get(get_class_annual_results),
+        )
+        .route(
+            "/api/v1/classes/:id/certificate-contexts",
+            post(get_class_certificate_contexts),
         )
         .route(
             "/api/v1/behavior",

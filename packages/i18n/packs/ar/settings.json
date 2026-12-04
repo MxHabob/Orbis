@@ -124,6 +124,8 @@
   "settings_academic_policy_honors_threshold": "حد التميّز (%)",
   "settings_academic_policy_max_failed": "أقصى عدد للمواد الراسبة للنجاح المشروط",
   "settings_academic_policy_max_rank": "أقصى ترتيب معروض (اختياري)",
+  "settings_academic_policy_show_tied_rank": "تمييز المراتب المتساوية بكلمة (مكرر)",
+  "settings_academic_policy_show_tied_rank_desc": "إضافة كلمة «مكرر» عند تساوي أكثر من طالب في نفس المرتبة بالشهادات (مثل: الأول مكرر)",
   "settings_academic_policy_min_attendance": "الحد الأدنى للحضور (%)",
   "settings_academic_policy_minimum_exam": "الحد الأدنى لدرجة الاختبار النهائي (اختياري)",
   "settings_academic_policy_passing_threshold": "حد النجاح (%)",

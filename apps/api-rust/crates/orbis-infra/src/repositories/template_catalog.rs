@@ -3342,7 +3342,7 @@ fn build_school_period_certificates() -> Vec<MasterTemplateTuple> {
                                     { "header": "Grade", "headerAr": "التقدير", "field": "gradeLetter", "width": "16%", "alignment": "center" }
                                 ],
                                 "showHeader": true,
-                                "showTotals": true,
+                                "showTotals": false,
                                 "showGrid": true,
                                 "showBorder": true,
                                 "direction": "rtl",
