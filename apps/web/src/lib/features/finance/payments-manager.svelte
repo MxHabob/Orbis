@@ -16,6 +16,7 @@ import { createCashierAssignmentQuery } from "./queries";
 import { eligibleTreasuries, resolveTreasury } from "./treasury-policy";
 import { LoadingIndicator } from "@orbis/ui";
 import * as m from "$lib/paraglide/messages";
+import { localizeHref } from "$lib/paraglide/runtime";
 import { onMount } from "svelte";
 import { createInfiniteQuery, createQuery } from "@tanstack/svelte-query";
 import {
@@ -44,6 +45,7 @@ import {
   XMark,
   Printer,
   CheckCircle,
+  CreditCard,
 } from "@orbis/icons";
 import {
   OrbisGrid,
@@ -72,7 +74,12 @@ import { formatCurrency, formatDate, isAr } from "$lib/core/i18n";
 import { orgContext } from "$lib/stores/org-context.svelte";
 import type { CurrencyDto } from "$lib/api/types";
 
-import { paymentRequestFingerprint } from "./payment-attempt-key";
+import {
+  gatewayAttemptMessage,
+  gatewayAttemptStorageKey,
+  paymentRequestFingerprint,
+  persistentGatewayAttempt,
+} from "./payment-attempt-key";
 import PaymentMethodField from "./components/payment-method-field.svelte";
 import {
   createAvailablePaymentMethodsQuery,
@@ -417,7 +424,7 @@ const enrollmentByStudentId = $derived.by(() => {
   return index;
 });
 
-async function handleSavePayment() {
+async function handleSavePayment(continueEntry: boolean) {
   if (isSubmitting) return;
   formError = "";
   if (receiptLines.some((line) => !line.accountId)) {
@@ -465,6 +472,7 @@ async function handleSavePayment() {
   }
 
   isSubmitting = true;
+  let gatewayAttemptId: string | undefined;
   try {
     const [first, ...additional] = receiptLines.map((line) => ({
       account_id: line.accountId,
@@ -492,17 +500,26 @@ async function handleSavePayment() {
         : undefined,
       notes: first.notes,
     };
+    const storageKey = request.source
+      ? await gatewayAttemptStorageKey(orgId, authStore.userId, request)
+      : undefined;
+    if (storageKey) gatewayAttemptId = persistentGatewayAttempt(storageKey);
     await api.processPayment({
       ...request,
-      idempotency_key: await getPaymentAttemptKey(request),
+      idempotency_key:
+        gatewayAttemptId ?? (await getPaymentAttemptKey(request)),
     });
+    if (storageKey) localStorage.removeItem(storageKey);
     toast.success(m.finance_ui_receipt_posted_success());
     void refreshPaymentData(queryClient, orgId);
     clearForm();
-    showAddForm = false;
+    if (!continueEntry) showAddForm = false;
   } catch (error) {
     formError =
-      extractErrorMessage(error) || m.finance_ui_receipt_save_failed();
+      (gatewayAttemptId
+        ? await gatewayAttemptMessage(gatewayAttemptId)
+        : undefined) ??
+      (extractErrorMessage(error) || m.finance_ui_receipt_save_failed());
   } finally {
     isSubmitting = false;
   }
@@ -747,14 +764,14 @@ async function exportCsv() {
         row.map((v) => `"${String(v ?? "").replaceAll('"', '""')}"`).join(","),
       )
       .join("\n");
-    const url = URL.createObjectURL(
-      new Blob(["\ufeff" + csv], { type: "text/csv;charset=utf-8" }),
-    );
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `payments-${orgId}.csv`;
-    link.click();
-    URL.revokeObjectURL(url);
+    const { saveExportedFile } = await import("$lib/shared/utils/download");
+    await saveExportedFile({
+      data: "\ufeff" + csv,
+      filename: `payments-${orgId}.csv`,
+      mimeType: "text/csv;charset=utf-8",
+      filterName: "CSV",
+      extensions: ["csv"],
+    });
   } catch (error) {
     toast.error(extractErrorMessage(error));
   }
@@ -765,8 +782,8 @@ async function exportCsv() {
   <div class="flex min-h-0 w-full flex-1 flex-col gap-4">
     
     <!-- Top Action Bar -->
-    <header class="flex shrink-0 items-center justify-between gap-4">
-      <div class="flex items-center gap-2">
+    <header class="flex shrink-0 flex-wrap items-center justify-between gap-3">
+      <div class="flex flex-wrap items-center gap-2">
         <Button
           variant={showAddForm ? "secondary" : "default"}
           size="sm"
@@ -780,6 +797,15 @@ async function exportCsv() {
             <Plus size={14} />
             <span>{m.finance_ui_new_receipt()}</span>
           {/if}
+        </Button>
+        <Button
+          href={localizeHref(`/${orgId}/finance/payments/pos`)}
+          variant="outline"
+          size="sm"
+          class="h-8 shrink-0 gap-1.5 px-3 text-xs"
+        >
+          <CreditCard size={14} />
+          {m.finance_pos_quick_pos_payment_register()}
         </Button>
         <Button
           variant="outline"
@@ -824,22 +850,20 @@ async function exportCsv() {
       </div>
     </header>
 
-    <!-- In-Page Creation Card (Matching FinanceOverview Card Style) -->
     {#if showAddForm}
       <div>
         <FinanceInlineFormCard
           title={m.finance_ui_receipt_create_heading()}
-          accent="emerald"
-          contentClass="gap-5"
           busy={isSubmitting}
           errorMessage={formError}
+          repeatable
+          saveDisabled={!selectedPaymentMethodObj || (selectedPaymentMethodObj.is_digital_gateway && receiptLines.length !== 1)}
           onsave={handleSavePayment}
           onclose={() => { formError = ""; showAddForm = false; }}
         >
           {#snippet metadata()}
             <VoucherMetadata bind:number={receiptNumber} bind:date={paymentDate} dateLabel={m.template_schema_receipt_date()} />
           {/snippet}
-            <h3 class="text-sm font-semibold">{m.finance_ui_payment_details()}</h3>
             <div class="grid min-w-0 grid-cols-1 gap-4 @min-[30rem]/workspace:grid-cols-2 @min-[50rem]/workspace:grid-cols-[minmax(9rem,0.7fr)_minmax(0,1.4fr)_minmax(0,1fr)]">
               <div class="min-w-0">
                 <CurrencySelector
@@ -983,7 +1007,7 @@ async function exportCsv() {
               {/each}
             </section>
 
-          {#snippet actions()}
+          {#snippet actions(continueButton)}
             <div class="flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div class="text-sm font-semibold text-foreground">
                 {m.finance_ui_total_received_amount()}:
@@ -1003,6 +1027,7 @@ async function exportCsv() {
                 >
                   {isSubmitting ? m.finance_ui_saving() : m.finance_ui_receipt_save()}
                 </Button>
+                {@render continueButton?.()}
               </div>
             </div>
           {/snippet}

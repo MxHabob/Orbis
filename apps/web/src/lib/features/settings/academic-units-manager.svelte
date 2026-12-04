@@ -4,7 +4,7 @@ Allows administrators to manage organizational units, hierarchy tree, faculties,
 -->
 <script lang="ts">
 import * as m from "$lib/paraglide/messages";
-import { extractErrorMessage } from "$lib/api";
+import { extractErrorMessage, type OrgUnitDto } from "$lib/api";
 import { createRoomsQuery } from "$lib/features/academics/queries";
 import { createDeleteOrgUnitMutation, createOrgUnitsQuery } from "./queries";
 import { Button } from "@orbis/ui/button";
@@ -67,7 +67,10 @@ let initializedExpanded = $state(false);
 
 // Sheet controls
 let isSheetOpen = $state(false);
-let editingUnit = $state<any>(null);
+let editingUnit = $state<OrgUnitDto | null>(null);
+let selectedUnitId = $state<string | null>(null);
+let rootBranch = $state(false);
+const selectedUnit = $derived(units.find((unit) => unit.id === selectedUnitId));
 let defaultParentId = $state("");
 
 $effect(() => {
@@ -293,19 +296,22 @@ function toggleExpandAll(expand: boolean) {
   }
 }
 
-function openCreateSheet() {
+function openCreateSheet(branch = false) {
+  rootBranch = branch;
   editingUnit = null;
   defaultParentId = "";
   isSheetOpen = true;
 }
 
-function openCreateSubSheet(parentUnit: any) {
+function openCreateSubSheet(parentUnit: OrgUnitDto) {
+  rootBranch = false;
   editingUnit = null;
   defaultParentId = String(parentUnit.id);
   isSheetOpen = true;
 }
 
-function openEditSheet(unit: any) {
+function openEditSheet(unit: OrgUnitDto) {
+  rootBranch = false;
   editingUnit = unit;
   defaultParentId = "";
   isSheetOpen = true;
@@ -493,10 +499,21 @@ function escapeHtml(text: string): string {
       </div>
     </div>
 
-    <Button variant="lime" class="text-xs h-9 px-4 font-semibold shrink-0" onclick={openCreateSheet}>
-      <Plus size={14} class="me-1.5" />
-      {m.settings_units_add()}
-    </Button>
+    <div class="flex flex-wrap items-center gap-2">
+      <Button
+        variant="default"
+        size="sm"
+        onclick={() => selectedUnit ? openCreateSubSheet(selectedUnit) : openCreateSheet(true)}
+      >
+        <Plus size={14} />
+        {selectedUnit ? m.settings_ui_add_subunit() : m.ui_copy_add_branch_bbb91ff4()}
+      </Button>
+      {#if selectedUnit}
+        <Button variant="ghost" size="sm" onclick={() => openCreateSheet(true)}>{m.ui_copy_add_branch_bbb91ff4()}</Button>
+      {:else}
+        <Button variant="ghost" size="sm" onclick={() => openCreateSheet()}>{m.settings_units_add()}</Button>
+      {/if}
+    </div>
   </div>
 
   {#if isLoading}
@@ -545,7 +562,7 @@ function escapeHtml(text: string): string {
             {#if viewMode === "tree"}
               {#each visibleTreeNodes as node (node.id)}
                 {@const Icon = getUnitTypeIcon(node.unit.unit_type)}
-                <TableRow class="hover:bg-accent/5">
+                <TableRow class={selectedUnitId === node.unit.id ? "bg-accent" : "hover:bg-accent/5"}>
                   <TableCell class="text-xs font-mono font-bold text-foreground">
                     {#if searchQuery.trim()}
                       {@html highlightText(node.unit.code || "—", searchQuery)}
@@ -580,13 +597,16 @@ function escapeHtml(text: string): string {
                       </div>
 
                       <div class="flex flex-col leading-tight min-w-0">
-                        <span class="text-xs font-bold text-foreground truncate">
+                        <Button type="button" variant="ghost" size="sm"
+                          aria-pressed={selectedUnitId === node.unit.id}
+                          onclick={() => { selectedUnitId = selectedUnitId === node.unit.id ? null : node.unit.id; }}
+                          class="h-7 min-w-0 justify-start truncate px-1.5 text-start text-xs font-semibold">
                           {#if searchQuery.trim()}
                             {@html highlightText(l(node.unit.name_ar, node.unit.name), searchQuery)}
                           {:else}
                             {l(node.unit.name_ar, node.unit.name)}
                           {/if}
-                        </span>
+                        </Button>
                         {#if isAr() && node.unit.name_ar && node.unit.name}
                           <span class="text-[9px] text-muted-foreground truncate">
                             {#if searchQuery.trim()}
@@ -647,7 +667,7 @@ function escapeHtml(text: string): string {
             {:else}
               {#each flatFilteredUnits as unit (unit.id)}
                 {@const Icon = getUnitTypeIcon(unit.unit_type)}
-                <TableRow class="hover:bg-accent/5">
+                <TableRow class={selectedUnitId === unit.id ? "bg-accent" : "hover:bg-accent/5"}>
                   <TableCell class="text-xs font-mono font-bold text-foreground">
                     {#if searchQuery.trim()}
                       {@html highlightText(unit.code || "—", searchQuery)}
@@ -662,13 +682,16 @@ function escapeHtml(text: string): string {
                         <Icon size={12} />
                       </div>
                       <div class="flex flex-col leading-tight min-w-0">
-                        <span class="text-xs font-bold text-foreground truncate">
+                        <Button type="button" variant="ghost" size="sm"
+                          aria-pressed={selectedUnitId === unit.id}
+                          onclick={() => { selectedUnitId = selectedUnitId === unit.id ? null : unit.id; }}
+                          class="h-7 min-w-0 justify-start truncate px-1.5 text-start text-xs font-semibold">
                           {#if searchQuery.trim()}
                             {@html highlightText(l(unit.name_ar, unit.name) || "", searchQuery)}
                           {:else}
                             {l(unit.name_ar, unit.name)}
                           {/if}
-                        </span>
+                        </Button>
                         {#if isAr() && unit.name_ar && unit.name}
                           <span class="text-[9px] text-muted-foreground truncate">
                             {#if searchQuery.trim()}
@@ -741,5 +764,10 @@ function escapeHtml(text: string): string {
   {orgId}
   unit={editingUnit}
   {defaultParentId}
-  onSuccess={loadUnits}
+  {rootBranch}
+  onSuccess={(saved) => {
+    selectedUnitId = saved.id;
+    if (saved.parent_id) expandedIds = new Set([...expandedIds, saved.parent_id]);
+    void loadUnits();
+  }}
 />

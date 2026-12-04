@@ -13,7 +13,7 @@ let {
 } = $props();
 </script>
 
-<div class="mx-auto w-full max-w-3xl space-y-6 py-2 text-start">
+<div class="w-full space-y-6 py-2 text-start">
   <Card>
     <CardContent class="space-y-6 p-5 sm:p-7">
       <div class="flex items-start gap-3">

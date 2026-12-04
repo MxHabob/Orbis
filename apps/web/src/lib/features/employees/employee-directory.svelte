@@ -60,13 +60,22 @@ let sheetOpen = $state(false);
 let sheetMode = $state<"preview" | "create" | "edit">("create");
 let selectedEmployee = $state<EmployeeDetailDto | null>(null);
 
-function openEmployeeSheet(
+let sheetLoad = 0;
+
+async function openEmployeeSheet(
   emp: EmployeeDetailDto | null,
   mode: "preview" | "create" | "edit",
 ) {
-  selectedEmployee = emp;
-  sheetMode = mode;
-  sheetOpen = true;
+  const request = ++sheetLoad;
+  try {
+    const detail = emp ? await api.getEmployee(emp.id) : null;
+    if (request !== sheetLoad) return;
+    selectedEmployee = detail;
+    sheetMode = mode;
+    sheetOpen = true;
+  } catch (error) {
+    if (request === sheetLoad) toast.error(extractErrorMessage(error));
+  }
 }
 
 // Query filter payload
@@ -538,33 +547,33 @@ function handleGridAction(event: GridActionEvent) {
             items: [
               {
                 label: m.employees_filter_all(),
-                badge: formatNumber(stats.total),
                 isActive: statusFilter === "all",
                 onclick: () => setStatusFilter("all"),
               },
               {
                 label: m.employees_status_active(),
-                badge: formatNumber(stats.active),
                 isActive: statusFilter === "active",
                 onclick: () => setStatusFilter("active"),
               },
               {
                 label: m.employees_status_on_leave(),
-                badge: formatNumber(stats.on_leave),
                 isActive: statusFilter === "on_leave",
                 onclick: () => setStatusFilter("on_leave"),
               },
               {
                 label: m.employees_status_suspended(),
-                badge: formatNumber(stats.suspended),
                 isActive: statusFilter === "suspended",
                 onclick: () => setStatusFilter("suspended"),
               },
               {
                 label: m.employees_status_terminated(),
-                badge: formatNumber(stats.terminated),
                 isActive: statusFilter === "terminated",
                 onclick: () => setStatusFilter("terminated"),
+              },
+              {
+                label: m.employees_status_resigned(),
+                isActive: statusFilter === "resigned",
+                onclick: () => setStatusFilter("resigned"),
               },
             ],
           },
@@ -573,7 +582,6 @@ function handleGridAction(event: GridActionEvent) {
             items: [
               {
                 label: m.ui_copy_all_types_f376a2ae(),
-                badge: formatNumber(stats.total),
                 isActive: typeFilter === "all",
                 onclick: () => setTypeFilter("all"),
               },
@@ -583,19 +591,39 @@ function handleGridAction(event: GridActionEvent) {
                 onclick: () => setTypeFilter("teacher"),
               },
               {
+                label: m.employees_type_principal(),
+                isActive: typeFilter === "principal",
+                onclick: () => setTypeFilter("principal"),
+              },
+              {
                 label: m.employees_type_admin(),
                 isActive: typeFilter === "admin",
                 onclick: () => setTypeFilter("admin"),
               },
               {
-                label: m.employees_type_specialist(),
-                isActive: typeFilter === "specialist",
-                onclick: () => setTypeFilter("specialist"),
+                label: m.employees_type_supervisor(),
+                isActive: typeFilter === "supervisor",
+                onclick: () => setTypeFilter("supervisor"),
               },
               {
-                label: m.employees_type_support(),
-                isActive: typeFilter === "support",
-                onclick: () => setTypeFilter("support"),
+                label: m.employees_type_accountant(),
+                isActive: typeFilter === "accountant",
+                onclick: () => setTypeFilter("accountant"),
+              },
+              {
+                label: m.employees_type_staff_member(),
+                isActive: typeFilter === "staff",
+                onclick: () => setTypeFilter("staff"),
+              },
+              {
+                label: m.employees_type_driver(),
+                isActive: typeFilter === "driver",
+                onclick: () => setTypeFilter("driver"),
+              },
+              {
+                label: m.employees_type_worker(),
+                isActive: typeFilter === "worker",
+                onclick: () => setTypeFilter("worker"),
               },
             ],
           },

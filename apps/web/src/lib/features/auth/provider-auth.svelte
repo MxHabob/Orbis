@@ -83,6 +83,7 @@ interface StoredPkceState {
   provider: string;
   mode: "link" | "login";
   redirectUri: string;
+  orgId?: string;
 }
 
 function toBase64Url(bytes: Uint8Array): string {
@@ -228,6 +229,7 @@ async function processAuth() {
         status = "authenticating";
         const res = await api.loginWithIdentity(providerParam, {
           id_token: idToken,
+          org_id: urlParams.get("org_id") || undefined,
           client_platform: isDesktopApp ? "desktop" : "web",
           stay_signed_in: true,
         });
@@ -244,17 +246,16 @@ async function processAuth() {
   if (code) {
     status = isLinking ? "linking" : "authenticating";
     try {
-      if (storedPkce && storedPkce.provider === providerParam) {
-        if (!returnedState || storedPkce.state !== returnedState) {
-          throw new Error(m.auth_ui_oauth_state_mismatch());
-        }
+      if (
+        !storedPkce ||
+        storedPkce.provider !== providerParam ||
+        !returnedState ||
+        storedPkce.state !== returnedState
+      ) {
+        throw new Error(m.auth_ui_oauth_state_mismatch());
       }
-      const redirectUri =
-        storedPkce?.redirectUri ||
-        (typeof window !== "undefined"
-          ? `${window.location.origin}/login/${providerParam}`
-          : `/login/${providerParam}`);
-      const codeVerifier = storedPkce?.verifier;
+      const redirectUri = storedPkce.redirectUri;
+      const codeVerifier = storedPkce.verifier;
       clearStoredPkce();
 
       if (isLinking) {
@@ -273,6 +274,7 @@ async function processAuth() {
           code,
           redirect_uri: redirectUri,
           code_verifier: codeVerifier,
+          org_id: storedPkce.orgId,
           client_platform: isDesktopApp ? "desktop" : "web",
           stay_signed_in: true,
         });
@@ -307,6 +309,9 @@ async function handleInitiateOAuth() {
     const verifier = generateRandomToken(48);
     const codeChallenge = await computePkceChallenge(verifier);
     const nonce = generateRandomToken(16);
+    const orgId = isLinking
+      ? authStore.orgId || undefined
+      : page.url.searchParams.get("org_id") || undefined;
 
     if (typeof sessionStorage !== "undefined") {
       const pkcePayload: StoredPkceState = {
@@ -315,12 +320,14 @@ async function handleInitiateOAuth() {
         provider: providerParam,
         mode: isLinking ? "link" : "login",
         redirectUri,
+        orgId,
       };
       sessionStorage.setItem(PKCE_STORAGE_KEY, JSON.stringify(pkcePayload));
     }
 
     const { authorization_url } = await api.authorizeIdentity(providerParam, {
       redirect_uri: redirectUri,
+      org_id: orgId,
       state,
       code_challenge: codeChallenge,
       nonce,

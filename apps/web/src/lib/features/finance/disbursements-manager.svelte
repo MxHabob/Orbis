@@ -294,7 +294,7 @@ function getAccountName(id?: string | null): string {
   return acc.name_ar || acc.name || acc.code || "—";
 }
 
-async function handleSaveDisbursement() {
+async function handleSaveDisbursement(continueEntry: boolean) {
   if (isSubmitting) return;
   formError = "";
   if (
@@ -355,7 +355,7 @@ async function handleSaveDisbursement() {
     });
     toast.success(m.finance_ui_disbursement_posted_success());
     clearForm();
-    showAddForm = false;
+    if (!continueEntry) showAddForm = false;
     await loadData(false);
     await queryClient.invalidateQueries({
       queryKey: queryKeys.finance.accounts(orgId),
@@ -572,7 +572,7 @@ const columns: OrbisColumnDef[] = [
   },
 ];
 
-function exportCsv() {
+async function exportCsv() {
   const rows = filteredSource.map((d) => [
     d.receipt_display,
     d.date_display,
@@ -600,14 +600,14 @@ function exportCsv() {
       row.map((v) => `"${String(v ?? "").replaceAll('"', '""')}"`).join(","),
     )
     .join("\n");
-  const url = URL.createObjectURL(
-    new Blob(["\ufeff" + csv], { type: "text/csv;charset=utf-8" }),
-  );
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = `disbursements-${orgId}.csv`;
-  link.click();
-  URL.revokeObjectURL(url);
+  const { saveExportedFile } = await import("$lib/shared/utils/download");
+  await saveExportedFile({
+    data: "\ufeff" + csv,
+    filename: `disbursements-${orgId}.csv`,
+    mimeType: "text/csv;charset=utf-8",
+    filterName: "CSV",
+    extensions: ["csv"],
+  });
 }
 </script>
 
@@ -666,15 +666,13 @@ function exportCsv() {
       </div>
     </header>
 
-    <!-- In-Page Creation Card (Matching FinanceOverview Card Style) -->
     {#if showAddForm}
       <div>
         <FinanceInlineFormCard
           title={m.finance_ui_disbursement_create_heading()}
-          accent="rose"
-          contentClass="gap-5"
           busy={isSubmitting}
           errorMessage={formError}
+          repeatable
           onsave={handleSaveDisbursement}
           onclose={() => { formError = ""; showAddForm = false; }}
         >
@@ -811,7 +809,7 @@ function exportCsv() {
               {/each}
             </section>
 
-          {#snippet actions()}
+          {#snippet actions(continueButton)}
             <div class="flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div class="text-sm font-semibold text-foreground">
                 {m.finance_ui_disbursed_amount()}:
@@ -829,6 +827,7 @@ function exportCsv() {
                 >
                   {isSubmitting ? m.finance_ui_saving() : `${m.finance_ui_disbursement_save()} (${disbursementLines.length})`}
                 </Button>
+                {@render continueButton?.()}
               </div>
             </div>
           {/snippet}

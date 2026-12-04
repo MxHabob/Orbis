@@ -15,14 +15,29 @@
 //! - Return strongly-typed bootstrap result
 
 use chrono::Utc;
-use orbis_domain::entities::academic_calculation::{CalculationUnit, GradeBand, OutcomePolicy};
+use orbis_domain::entities::academic_calculation::{
+    AstNode, CalculationInput, CalculationOutput, CalculationPlan, CalculationUnit, GradeBand,
+    OutcomePolicy, RoundingRule, WeightedItem,
+};
 use serde::{Deserialize, Serialize};
+use std::future::Future;
 use std::sync::Arc;
 use uuid::Uuid;
+
+fn bootstrap_org_context(org_id: Uuid) -> crate::context::RequestContext {
+    crate::context::RequestContext {
+        tenant_id: org_id,
+        actor: orbis_domain::iam::actor::Actor::System,
+        request_id: format!("bootstrap:{org_id}:organization"),
+        source: crate::context::ActionSource::System,
+        org_unit_path: None,
+    }
+}
 
 use orbis_domain::entities::academic_policy::{
     PolicyGradeBand, RankingScope, RoundingMode, TiePolicy,
 };
+use orbis_domain::entities::entity_profile::SubjectPolicyOverride;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct InstitutionBlueprintConfig {
@@ -31,6 +46,7 @@ pub struct InstitutionBlueprintConfig {
     pub passing_threshold_percentage: Decimal,
     pub honors_threshold_percentage: Decimal,
     pub minimum_final_exam_score: Option<Decimal>,
+    pub minimum_final_exam_percentage: Option<Decimal>,
     pub max_failed_subjects_for_conditional_pass: usize,
     pub min_attendance_rate: Decimal,
     pub ranking_scope: RankingScope,
@@ -41,6 +57,10 @@ pub struct InstitutionBlueprintConfig {
     pub allow_late_enrollment: bool,
     pub number_prefix: String,
     pub grade_bands: Vec<GradeBand>,
+    /// Country-mandated subject rules that can be represented independently
+    /// of the institution-wide pass threshold.
+    #[serde(default)]
+    pub subject_overrides: Vec<SubjectPolicyOverride>,
 }
 
 impl InstitutionBlueprintConfig {
@@ -61,6 +81,7 @@ impl InstitutionBlueprintConfig {
                     (policy.passing_percentage, policy.honors_percentage)
                 }
                 InstitutionType::University => (Decimal::from(60), Decimal::from(90)),
+                InstitutionType::General => (Decimal::ZERO, Decimal::ZERO),
             }
         } else {
             match institution_type {
@@ -68,10 +89,11 @@ impl InstitutionBlueprintConfig {
                     (Decimal::from(50), Decimal::from(85))
                 }
                 InstitutionType::University => (Decimal::from(60), Decimal::from(90)),
+                InstitutionType::General => (Decimal::ZERO, Decimal::ZERO),
             }
         };
 
-        let grade_bands: Vec<GradeBand> = if let Some(ref policy) = profile.grading_policy {
+        let mut grade_bands: Vec<GradeBand> = if let Some(ref policy) = profile.grading_policy {
             policy
                 .grade_bands
                 .iter()
@@ -114,6 +136,32 @@ impl InstitutionBlueprintConfig {
                 },
             ]
         };
+        if *institution_type == InstitutionType::General {
+            grade_bands.clear();
+        }
+
+        // Egypt Ministerial Decision 231/2025 (in force from 2025-10-21):
+        // Religious Education requires 70% to pass and is excluded from the
+        // aggregate. Failure still affects promotion. Scope to the canonical
+        // catalog code seeded by the Egyptian country profile.
+        let subject_overrides = if profile.country_code.eq_ignore_ascii_case("EG")
+            && matches!(
+                institution_type,
+                InstitutionType::School | InstitutionType::Institute
+            ) {
+            vec![SubjectPolicyOverride {
+                subject_id: None,
+                subject_code: Some("REL-01".into()),
+                org_unit_id: None,
+                passing_threshold_percentage: Some(Decimal::from(70)),
+                minimum_final_exam_percentage: None,
+                counts_in_total: false,
+                counts_in_gpa: false,
+                affects_promotion: true,
+            }]
+        } else {
+            Vec::new()
+        };
 
         match institution_type {
             InstitutionType::School => {
@@ -136,7 +184,15 @@ impl InstitutionBlueprintConfig {
                     calculation_inputs,
                     passing_threshold_percentage: passing_score,
                     honors_threshold_percentage: honors_score,
-                    minimum_final_exam_score: Some(Decimal::from(10)),
+                    // This absolute score is only a documented Yemeni default. Other
+                    // country packs need a stage/component-aware threshold before one
+                    // can be applied safely across exams with different maxima.
+                    minimum_final_exam_score: (profile.country_code == "YE")
+                        .then_some(Decimal::from(10)),
+                    minimum_final_exam_percentage: profile
+                        .grading_policy
+                        .as_ref()
+                        .and_then(|policy| policy.minimum_final_exam_percentage),
                     max_failed_subjects_for_conditional_pass: 2,
                     min_attendance_rate: Decimal::from(75),
                     ranking_scope: RankingScope::Class,
@@ -147,6 +203,7 @@ impl InstitutionBlueprintConfig {
                     allow_late_enrollment: false,
                     number_prefix: "STD".to_string(),
                     grade_bands,
+                    subject_overrides,
                 }
             }
             InstitutionType::University => {
@@ -166,7 +223,7 @@ impl InstitutionBlueprintConfig {
                             ("continuous_assessment".to_string(), Decimal::new(4, 1)),
                             ("final_assessment".to_string(), Decimal::new(6, 1)),
                         ],
-                        Some(Decimal::from(15)),
+                        None,
                     )
                 };
 
@@ -176,6 +233,7 @@ impl InstitutionBlueprintConfig {
                     passing_threshold_percentage: passing_score,
                     honors_threshold_percentage: honors_score,
                     minimum_final_exam_score,
+                    minimum_final_exam_percentage: None,
                     max_failed_subjects_for_conditional_pass: 1,
                     min_attendance_rate: Decimal::from(75),
                     ranking_scope: RankingScope::Cohort,
@@ -186,6 +244,7 @@ impl InstitutionBlueprintConfig {
                     allow_late_enrollment: true,
                     number_prefix: "UNI".to_string(),
                     grade_bands,
+                    subject_overrides,
                 }
             }
             InstitutionType::Institute => Self {
@@ -197,7 +256,9 @@ impl InstitutionBlueprintConfig {
                 ],
                 passing_threshold_percentage: passing_score.max(Decimal::from(60)),
                 honors_threshold_percentage: honors_score,
-                minimum_final_exam_score: Some(Decimal::from(10)),
+                minimum_final_exam_score: (profile.country_code == "YE")
+                    .then_some(Decimal::from(10)),
+                minimum_final_exam_percentage: None,
                 max_failed_subjects_for_conditional_pass: 2,
                 min_attendance_rate: Decimal::from(80),
                 ranking_scope: RankingScope::Class,
@@ -208,8 +269,90 @@ impl InstitutionBlueprintConfig {
                 allow_late_enrollment: false,
                 number_prefix: "INS".to_string(),
                 grade_bands,
+                subject_overrides,
+            },
+            InstitutionType::General => Self {
+                grading_system: "none".into(),
+                calculation_inputs: Vec::new(),
+                passing_threshold_percentage: Decimal::ZERO,
+                honors_threshold_percentage: Decimal::ZERO,
+                minimum_final_exam_score: None,
+                minimum_final_exam_percentage: None,
+                max_failed_subjects_for_conditional_pass: 0,
+                min_attendance_rate: Decimal::ZERO,
+                ranking_scope: RankingScope::Class,
+                tie_policy: TiePolicy::StandardCompetition,
+                rounding_mode: RoundingMode::RoundHalfUp,
+                decimal_places: 2,
+                max_class_size_default: 0,
+                allow_late_enrollment: true,
+                number_prefix: "GEN".into(),
+                grade_bands,
+                subject_overrides: Vec::new(),
             },
         }
+    }
+
+    fn calculation_plan(&self) -> Result<CalculationPlan, DomainError> {
+        if self.calculation_inputs.is_empty() {
+            return Err(DomainError::Validation(
+                "An institution calculation plan requires at least one input".into(),
+            ));
+        }
+        let total_weight: Decimal = self
+            .calculation_inputs
+            .iter()
+            .map(|(_, weight)| *weight)
+            .sum();
+        if self
+            .calculation_inputs
+            .iter()
+            .any(|(name, weight)| name.trim().is_empty() || *weight < Decimal::ZERO)
+            || (total_weight - Decimal::ONE).abs() > Decimal::new(1, 6)
+        {
+            return Err(DomainError::Validation(
+                "Calculation inputs require names, non-negative weights, and a total weight of 1"
+                    .into(),
+            ));
+        }
+
+        let unit = CalculationUnit::score("percentage");
+        let inputs = self
+            .calculation_inputs
+            .iter()
+            .map(|(name, _)| CalculationInput {
+                name: name.clone(),
+                unit: unit.clone(),
+                minimum: Some(Decimal::ZERO),
+                maximum: Some(Decimal::from(100)),
+                is_required: true,
+            })
+            .collect();
+        let expression = AstNode::WeightedSum {
+            items: self
+                .calculation_inputs
+                .iter()
+                .map(|(name, weight)| WeightedItem {
+                    node: AstNode::Variable { name: name.clone() },
+                    weight: *weight,
+                })
+                .collect(),
+            normalize: false,
+        };
+
+        Ok(CalculationPlan {
+            version: 1,
+            inputs,
+            outputs: vec![CalculationOutput {
+                name: "final_percentage".into(),
+                unit,
+                expression,
+                rounding: Some(RoundingRule {
+                    mode: self.rounding_mode,
+                    decimal_places: self.decimal_places,
+                }),
+            }],
+        })
     }
 
     pub fn apply_to_settings(&self, settings: &mut OrganizationSettings) {
@@ -219,6 +362,7 @@ impl InstitutionBlueprintConfig {
         settings.academic.passing_threshold_percentage = self.passing_threshold_percentage;
         settings.academic.honors_threshold_percentage = self.honors_threshold_percentage;
         settings.academic.minimum_final_exam_score = self.minimum_final_exam_score;
+        settings.academic.minimum_final_exam_percentage = self.minimum_final_exam_percentage;
         settings.academic.max_failed_subjects_for_conditional_pass =
             self.max_failed_subjects_for_conditional_pass;
         settings.academic.min_attendance_rate = self.min_attendance_rate;
@@ -291,6 +435,7 @@ use rust_decimal::Decimal;
 
 use super::coa_loader::CoaBlueprintLoader;
 use crate::ports::event_bus::EventBus;
+use crate::ports::reporting::{ReportDefinitionRepository, ReportTemplateRepository};
 use crate::ports::repositories::{
     AccountRepository, CurrencyRepository, GroupRepository, OrganizationRepository,
     PersonRepository, RoleRepository, SettingsRepository, SystemRepository, UserIdentityRepository,
@@ -318,7 +463,14 @@ fn all_admin_permission_pairs() -> Vec<(&'static str, &'static str)> {
         ("assessment", &["read", "write", "delete"][..]),
         (
             "grade",
-            &["read", "write", "entry_manage", "analytics", "report"][..],
+            &[
+                "read",
+                "write",
+                "approve",
+                "entry_manage",
+                "analytics",
+                "report",
+            ][..],
         ),
         (
             "student",
@@ -481,6 +633,12 @@ pub struct BootstrapStatusResponse {
     pub organization_name: Option<String>,
     pub institution_type: Option<String>,
     pub has_admin: bool,
+    pub manifest_status: Option<String>,
+    pub current_stage: Option<String>,
+    pub completed_stages: u32,
+    pub failed_stages: u32,
+    pub total_stages: u32,
+    pub country_profile_version: Option<u32>,
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -498,6 +656,8 @@ pub struct BootstrapService {
     pub system_repo: Arc<dyn SystemRepository>,
     pub currency_repo: Arc<dyn CurrencyRepository>,
     pub account_repo: Arc<dyn AccountRepository>,
+    pub report_definition_repo: Arc<dyn ReportDefinitionRepository>,
+    pub report_template_repo: Arc<dyn ReportTemplateRepository>,
     pub password_hasher: Arc<dyn PasswordHasher>,
     pub event_bus: Arc<dyn EventBus>,
     bootstrap_lock: Arc<tokio::sync::Mutex<()>>,
@@ -515,6 +675,8 @@ impl BootstrapService {
         system_repo: Arc<dyn SystemRepository>,
         currency_repo: Arc<dyn CurrencyRepository>,
         account_repo: Arc<dyn AccountRepository>,
+        report_definition_repo: Arc<dyn ReportDefinitionRepository>,
+        report_template_repo: Arc<dyn ReportTemplateRepository>,
         password_hasher: Arc<dyn PasswordHasher>,
         event_bus: Arc<dyn EventBus>,
     ) -> Self {
@@ -529,6 +691,8 @@ impl BootstrapService {
             system_repo,
             currency_repo,
             account_repo,
+            report_definition_repo,
+            report_template_repo,
             password_hasher,
             event_bus,
             bootstrap_lock: Arc::new(tokio::sync::Mutex::new(())),
@@ -550,31 +714,77 @@ impl BootstrapService {
                 organization_name: None,
                 institution_type: None,
                 has_admin: false,
+                manifest_status: None,
+                current_stage: None,
+                completed_stages: 0,
+                failed_stages: 0,
+                total_stages: 0,
+                country_profile_version: None,
             });
         }
 
         let org_id = self.system_repo.get_first_org_id().await?;
         let org_name = self.system_repo.get_org_name().await?;
         let has_admin = self.system_repo.has_admin().await?;
-
-        // Determine institution type from organization metadata
-        let institution_type = if let Some(oid) = org_id {
-            self.org_repo.find_by_id(oid).await?.and_then(|o| {
-                o.metadata
-                    .as_ref()
-                    .and_then(|m| m.get("institution_type"))
-                    .and_then(|v| v.as_str())
-                    .map(|s| s.to_string())
-            })
-        } else {
-            None
+        let org = match org_id {
+            Some(id) => self.org_repo.find_by_id(id).await?,
+            None => None,
         };
+        let institution_type = org.as_ref().map(|organization| {
+            organization
+                .metadata
+                .as_ref()
+                .and_then(|metadata| metadata.get("institution_type"))
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or(&organization.institution_type)
+                .to_owned()
+        });
+        let manifest = org
+            .as_ref()
+            .and_then(|organization| organization.metadata.as_ref())
+            .and_then(|metadata| metadata.get("bootstrap_manifest"));
+        let manifest_status = manifest
+            .and_then(|value| value.get("status"))
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_owned);
+        let country_profile_version = manifest
+            .and_then(|value| value.get("country_profile"))
+            .and_then(|value| value.get("version"))
+            .and_then(serde_json::Value::as_u64)
+            .and_then(|version| u32::try_from(version).ok());
+        let stages = manifest
+            .and_then(|value| value.get("stages"))
+            .and_then(serde_json::Value::as_object);
+        let total_stages = stages.map_or(0, |stages| stages.len() as u32);
+        let completed_stages = stages.map_or(0, |stages| {
+            stages
+                .values()
+                .filter(|value| value.as_str() == Some("completed"))
+                .count() as u32
+        });
+        let failed_stages = stages.map_or(0, |stages| {
+            stages
+                .values()
+                .filter(|value| value.as_str() == Some("failed"))
+                .count() as u32
+        });
+        let current_stage = stages.and_then(|stages| {
+            stages
+                .iter()
+                .find(|(_, value)| value.as_str() == Some("running"))
+                .or_else(|| {
+                    stages
+                        .iter()
+                        .find(|(_, value)| value.as_str() == Some("failed"))
+                })
+                .map(|(name, _)| name.clone())
+        });
 
-        let status = if has_org && has_admin {
-            BootstrapStatus::Completed
-        } else {
-            // Org exists but no admin — partial bootstrap (failure recovery scenario)
-            BootstrapStatus::Required
+        let status = match manifest_status.as_deref() {
+            Some("completed") if has_admin => BootstrapStatus::Completed,
+            Some(_) => BootstrapStatus::InProgress,
+            None if has_admin => BootstrapStatus::Completed,
+            None => BootstrapStatus::Required,
         };
 
         Ok(BootstrapStatusResponse {
@@ -583,6 +793,12 @@ impl BootstrapService {
             organization_name: org_name,
             institution_type,
             has_admin,
+            manifest_status,
+            current_stage,
+            completed_stages,
+            failed_stages,
+            total_stages,
+            country_profile_version,
         })
     }
 
@@ -607,23 +823,40 @@ impl BootstrapService {
         let has_org = self.system_repo.has_organization().await?;
         let has_admin = self.system_repo.has_admin().await?;
 
-        if has_org && has_admin {
+        let existing_org = if has_org {
+            let org_id = self.system_repo.get_first_org_id().await?.ok_or_else(|| {
+                DomainError::Internal("Organization flag set but no org found".into())
+            })?;
+            Some(self.org_repo.find_by_id(org_id).await?.ok_or_else(|| {
+                DomainError::Internal("Organization ID exists but record not found".into())
+            })?)
+        } else {
+            None
+        };
+        let manifest_status = existing_org
+            .as_ref()
+            .and_then(|org| org.metadata.as_ref())
+            .and_then(|metadata| metadata.get("bootstrap_manifest"))
+            .and_then(|manifest| manifest.get("status"))
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_owned);
+        if has_org
+            && has_admin
+            && manifest_status
+                .as_deref()
+                .is_none_or(|status| status == "completed")
+        {
             return Err(DomainError::AlreadyInitialized);
         }
 
         let mut warnings = Vec::new();
 
         // ── Step 3: Create or recover organization ────────────
-        let org = if has_org {
+        let org = if let Some(org) = existing_org {
             // Recovery: organization exists but admin doesn't.
-            // Reuse the existing organization.
+            // Reuse the existing organization and its completed manifest stages.
             warnings.push("Organization already existed — resuming bootstrap".to_string());
-            let org_id = self.system_repo.get_first_org_id().await?.ok_or_else(|| {
-                DomainError::Internal("Organization flag set but no org found".into())
-            })?;
-            self.org_repo.find_by_id(org_id).await?.ok_or_else(|| {
-                DomainError::Internal("Organization ID exists but record not found".into())
-            })?
+            org
         } else {
             self.create_organization(&req).await?
         };
@@ -640,40 +873,114 @@ impl BootstrapService {
                 .or(req.country_code);
             req.base_currency_code = org.base_currency_code.clone().or(req.base_currency_code);
         }
+        let manifest_has_admin = org
+            .metadata
+            .as_ref()
+            .and_then(|metadata| metadata.get("bootstrap_manifest"))
+            .and_then(|manifest| manifest.get("admin_user_id"))
+            .and_then(serde_json::Value::as_str)
+            .is_some();
+        if manifest_has_admin
+            || (has_admin
+                && manifest_status
+                    .as_deref()
+                    .is_some_and(|status| status != "completed"))
+        {
+            self.restore_bootstrap_admin(org_id, &org, &mut req).await?;
+        }
         let institution_type = InstitutionType::from_str_loose(&req.institution_type);
         let country_profile = orbis_domain::entities::country_profile::CountryProfile::resolve(
             req.country_code.as_deref(),
         );
 
-        // ── Step 4: Initialize organization settings ──────────
-        self.initialize_settings(org_id, &institution_type, &country_profile, &req)
+        // Persist bootstrap progress on the organization itself. This keeps
+        // initialization resumable without introducing a second job table and
+        // prevents completed policy stages from being re-applied on recovery.
+        self.ensure_bootstrap_manifest(org_id, &institution_type, &country_profile)
             .await?;
+
+        // ── Step 4: Initialize organization settings ──────────
+        self.run_bootstrap_stage(
+            org_id,
+            "settings",
+            self.initialize_settings(org_id, &institution_type, &country_profile, &req),
+        )
+        .await?;
 
         // ── Step 5: Seed system reference currencies ──────────
-        self.seed_system_currencies(org_id, &country_profile, &req)
-            .await?;
+        self.run_bootstrap_stage(
+            org_id,
+            "currencies",
+            self.seed_system_currencies(org_id, &country_profile, &req),
+        )
+        .await?;
 
         // ── Step 6: Initialize Chart of Accounts scaffold ─────
-        self.initialize_chart_of_accounts(org_id, &country_profile, &req)
-            .await?;
+        self.run_bootstrap_stage(
+            org_id,
+            "chart_of_accounts",
+            self.initialize_chart_of_accounts(org_id, &country_profile, &req),
+        )
+        .await?;
 
         // ── Step 7: Create system roles ───────────────────────
-        self.create_system_roles(org_id).await?;
+        self.run_bootstrap_stage(org_id, "roles", self.create_system_roles(org_id))
+            .await?;
 
         // ── Step 8: Create system user groups ─────────────────
-        self.create_default_user_groups(org_id).await?;
+        self.run_bootstrap_stage(org_id, "groups", self.create_default_user_groups(org_id))
+            .await?;
 
-        // ── Step 9: Create initial administrator ──────────────
-        let (admin_user, _admin_person) = self.create_administrator(org_id, &req).await?;
+        // ── Step 9: Provision reporting catalog and templates ─
+        self.run_bootstrap_stage(
+            org_id,
+            "report_catalog",
+            self.report_definition_repo.provision_catalog(org_id),
+        )
+        .await?;
+        self.run_bootstrap_stage(
+            org_id,
+            "templates",
+            self.report_template_repo
+                .provision_system_templates(org_id, org_id),
+        )
+        .await?;
 
-        // ── Step 10: Assign admin role ────────────────────────
-        self.assign_admin_role(org_id, admin_user.id).await?;
+        // ── Step 10: Create initial administrator ─────────────
+        self.set_bootstrap_stage(org_id, "administrator", "running")
+            .await?;
+        let (admin_user, _admin_person) = match self.create_administrator(org_id, &req).await {
+            Ok(admin) => admin,
+            Err(error) => {
+                self.set_bootstrap_stage(org_id, "administrator", "failed")
+                    .await?;
+                return Err(error);
+            }
+        };
+        self.record_bootstrap_admin(org_id, &admin_user).await?;
+        self.set_bootstrap_stage(org_id, "administrator", "completed")
+            .await?;
 
-        // ── Step 11: Verify ───────────────────────────────────
+        // ── Step 11: Assign admin role ────────────────────────
+        self.run_bootstrap_stage(
+            org_id,
+            "administrator_roles",
+            self.assign_admin_role(org_id, admin_user.id),
+        )
+        .await?;
+
+        // ── Step 12: Verify ───────────────────────────────────
         let verified = self.verify_bootstrap(org_id).await?;
         if !verified {
-            warnings.push("Bootstrap verification detected incomplete state".to_string());
+            self.set_bootstrap_stage(org_id, "verification", "failed")
+                .await?;
+            return Err(DomainError::Internal(
+                "Bootstrap verification detected incomplete state".into(),
+            ));
         }
+        self.set_bootstrap_stage(org_id, "verification", "completed")
+            .await?;
+        self.finish_bootstrap_manifest(org_id).await?;
 
         Ok(BootstrapResult {
             success: true,
@@ -736,6 +1043,217 @@ impl BootstrapService {
         }
 
         Ok(())
+    }
+
+    async fn ensure_bootstrap_manifest(
+        &self,
+        org_id: Uuid,
+        institution_type: &InstitutionType,
+        country_profile: &orbis_domain::entities::country_profile::CountryProfile,
+    ) -> Result<(), DomainError> {
+        let mut org = self
+            .org_repo
+            .find_by_id(org_id)
+            .await?
+            .ok_or_else(|| DomainError::NotFound("Organization not found".into()))?;
+        let metadata = org.metadata.get_or_insert_with(|| serde_json::json!({}));
+        let metadata_object = metadata.as_object_mut().ok_or_else(|| {
+            DomainError::Validation("Organization metadata must be a JSON object".into())
+        })?;
+        metadata_object
+            .entry("bootstrap_manifest")
+            .or_insert_with(|| {
+                serde_json::json!({
+                    "version": 1,
+                    "configuration_fingerprint": format!(
+                        "bootstrap-v2:{}:{}:{}",
+                        country_profile.country_code,
+                        country_profile.version,
+                        institution_type.as_str(),
+                    ),
+                    "country_profile": {
+                        "code": country_profile.country_code,
+                        "version": country_profile.version,
+                    },
+                    "institution_type": institution_type.as_str(),
+                    "status": "in_progress",
+                    "started_at": Utc::now().to_rfc3339(),
+                    "updated_at": Utc::now().to_rfc3339(),
+                    "stages": {},
+                })
+            });
+        org.updated_at = Utc::now();
+        self.org_repo
+            .save(&bootstrap_org_context(org.id), &org)
+            .await
+    }
+
+    async fn bootstrap_stage_completed(
+        &self,
+        org_id: Uuid,
+        stage: &str,
+    ) -> Result<bool, DomainError> {
+        let Some(org) = self.org_repo.find_by_id(org_id).await? else {
+            return Err(DomainError::NotFound("Organization not found".into()));
+        };
+        Ok(org
+            .metadata
+            .as_ref()
+            .and_then(|metadata| metadata.get("bootstrap_manifest"))
+            .and_then(|manifest| manifest.get("stages"))
+            .and_then(|stages| stages.get(stage))
+            .and_then(serde_json::Value::as_str)
+            == Some("completed"))
+    }
+
+    async fn run_bootstrap_stage<T, F>(
+        &self,
+        org_id: Uuid,
+        stage: &str,
+        operation: F,
+    ) -> Result<(), DomainError>
+    where
+        F: Future<Output = Result<T, DomainError>>,
+    {
+        if self.bootstrap_stage_completed(org_id, stage).await? {
+            return Ok(());
+        }
+        self.set_bootstrap_stage(org_id, stage, "running").await?;
+        match operation.await {
+            Ok(_) => self.set_bootstrap_stage(org_id, stage, "completed").await,
+            Err(error) => {
+                self.set_bootstrap_stage(org_id, stage, "failed").await?;
+                Err(error)
+            }
+        }
+    }
+
+    async fn set_bootstrap_stage(
+        &self,
+        org_id: Uuid,
+        stage: &str,
+        status: &str,
+    ) -> Result<(), DomainError> {
+        let mut org = self
+            .org_repo
+            .find_by_id(org_id)
+            .await?
+            .ok_or_else(|| DomainError::NotFound("Organization not found".into()))?;
+        let metadata = org.metadata.get_or_insert_with(|| serde_json::json!({}));
+        let metadata_object = metadata.as_object_mut().ok_or_else(|| {
+            DomainError::Validation("Organization metadata must be a JSON object".into())
+        })?;
+        let manifest = metadata_object
+            .entry("bootstrap_manifest")
+            .or_insert_with(|| serde_json::json!({"version": 1, "stages": {}}));
+        let manifest_object = manifest.as_object_mut().ok_or_else(|| {
+            DomainError::Validation("Bootstrap manifest must be a JSON object".into())
+        })?;
+        manifest_object
+            .entry("stages")
+            .or_insert_with(|| serde_json::json!({}))
+            .as_object_mut()
+            .ok_or_else(|| {
+                DomainError::Validation("Bootstrap manifest stages must be an object".into())
+            })?
+            .insert(stage.to_owned(), serde_json::json!(status));
+        manifest_object.insert(
+            "updated_at".into(),
+            serde_json::json!(Utc::now().to_rfc3339()),
+        );
+        manifest_object.insert("status".into(), serde_json::json!("in_progress"));
+        org.updated_at = Utc::now();
+        self.org_repo
+            .save(&bootstrap_org_context(org.id), &org)
+            .await
+    }
+
+    async fn finish_bootstrap_manifest(&self, org_id: Uuid) -> Result<(), DomainError> {
+        let mut org = self
+            .org_repo
+            .find_by_id(org_id)
+            .await?
+            .ok_or_else(|| DomainError::NotFound("Organization not found".into()))?;
+        let manifest = org
+            .metadata
+            .as_mut()
+            .and_then(|metadata| metadata.get_mut("bootstrap_manifest"))
+            .and_then(serde_json::Value::as_object_mut)
+            .ok_or_else(|| DomainError::Validation("Bootstrap manifest is missing".into()))?;
+        let now = Utc::now().to_rfc3339();
+        manifest.insert("status".into(), serde_json::json!("completed"));
+        manifest.insert("completed_at".into(), serde_json::json!(now.clone()));
+        manifest.insert("updated_at".into(), serde_json::json!(now));
+        org.updated_at = Utc::now();
+        self.org_repo
+            .save(&bootstrap_org_context(org.id), &org)
+            .await
+    }
+
+    async fn restore_bootstrap_admin(
+        &self,
+        org_id: Uuid,
+        org: &Organization,
+        req: &mut BootstrapRequest,
+    ) -> Result<(), DomainError> {
+        let manifest_admin_id = org
+            .metadata
+            .as_ref()
+            .and_then(|metadata| metadata.get("bootstrap_manifest"))
+            .and_then(|manifest| manifest.get("admin_user_id"))
+            .and_then(serde_json::Value::as_str)
+            .map(Uuid::parse_str)
+            .transpose()
+            .map_err(|_| {
+                DomainError::Validation("Bootstrap administrator reference is invalid".into())
+            })?;
+        let admin = if let Some(admin_id) = manifest_admin_id {
+            self.user_repo.find_by_id(admin_id).await?
+        } else {
+            self.user_repo.find_by_email(&req.admin_email).await?
+        }
+        .ok_or_else(|| {
+            DomainError::Conflict(
+                "Bootstrap is incomplete but its original administrator could not be restored"
+                    .into(),
+            )
+        })?;
+        if admin.org_id != org_id || admin.is_deleted {
+            return Err(DomainError::Conflict(
+                "Bootstrap administrator does not belong to this organization".into(),
+            ));
+        }
+        req.admin_email = admin.email.ok_or_else(|| {
+            DomainError::Conflict("Bootstrap administrator has no email address".into())
+        })?;
+        Ok(())
+    }
+
+    async fn record_bootstrap_admin(&self, org_id: Uuid, admin: &User) -> Result<(), DomainError> {
+        let mut org = self
+            .org_repo
+            .find_by_id(org_id)
+            .await?
+            .ok_or_else(|| DomainError::NotFound("Organization not found".into()))?;
+        let manifest = org
+            .metadata
+            .as_mut()
+            .and_then(|metadata| metadata.get_mut("bootstrap_manifest"))
+            .and_then(serde_json::Value::as_object_mut)
+            .ok_or_else(|| DomainError::Validation("Bootstrap manifest is missing".into()))?;
+        manifest.insert("admin_user_id".into(), serde_json::json!(admin.id));
+        manifest.insert(
+            "admin_email".into(),
+            serde_json::json!(admin.email.as_deref().unwrap_or_default()),
+        );
+        manifest.insert(
+            "updated_at".into(),
+            serde_json::json!(Utc::now().to_rfc3339()),
+        );
+        org.updated_at = Utc::now();
+        self.org_repo
+            .save(&bootstrap_org_context(org.id), &org)
+            .await
     }
 
     // ─────────────────────────────────────────────────────────
@@ -857,6 +1375,7 @@ impl BootstrapService {
             "country_name": resolved_country_name,
             "country_name_ar": country_profile.name_ar,
             "country_profile_version": country_profile.version,
+            "country_profile_metadata": country_profile.metadata,
             "ministry_name": resolved_ministry,
             "region_name": req.region_name,
             "city": req.city,
@@ -872,7 +1391,9 @@ impl BootstrapService {
         org.created_at = now;
         org.updated_at = now;
 
-        self.org_repo.save(&org).await?;
+        self.org_repo
+            .save(&bootstrap_org_context(org.id), &org)
+            .await?;
 
         Ok(org)
     }
@@ -894,6 +1415,36 @@ impl BootstrapService {
             country_profile,
         );
         blueprint.apply_to_settings(&mut settings);
+        let mut entity_profile =
+            orbis_domain::entities::entity_profile::EntityProfile::for_institution_type(
+                institution_type.as_str(),
+            );
+        entity_profile.country_code = Some(country_profile.country_code.clone());
+        entity_profile.country_profile_version = Some(country_profile.version.max(1) as u32);
+        entity_profile.calculation_plan = if *institution_type == InstitutionType::General {
+            None
+        } else {
+            Some(blueprint.calculation_plan()?)
+        };
+        entity_profile.grading.grading_system = blueprint.grading_system.clone();
+        entity_profile.grading.gpa_enabled = blueprint.grading_system == "gpa";
+        entity_profile.policy.passing_threshold_percentage = blueprint.passing_threshold_percentage;
+        entity_profile.policy.honors_threshold_percentage = blueprint.honors_threshold_percentage;
+        entity_profile.policy.minimum_final_exam_score = blueprint.minimum_final_exam_score;
+        entity_profile.policy.minimum_final_exam_percentage =
+            blueprint.minimum_final_exam_percentage;
+        entity_profile
+            .policy
+            .max_failed_subjects_for_conditional_pass =
+            blueprint.max_failed_subjects_for_conditional_pass;
+        entity_profile.policy.min_attendance_rate = blueprint.min_attendance_rate;
+        entity_profile.policy.ranking_scope = blueprint.ranking_scope;
+        entity_profile.policy.tie_policy = blueprint.tie_policy;
+        entity_profile.policy.rounding_mode = blueprint.rounding_mode;
+        entity_profile.policy.decimal_places = blueprint.decimal_places;
+        entity_profile.policy.grade_bands = settings.academic.grade_bands.clone();
+        entity_profile.policy.subject_overrides = blueprint.subject_overrides.clone();
+        settings.apply_entity_profile(entity_profile);
 
         // 1. Academic Policies & Evaluation Defaults
         settings.academic.enrollment_auto_close = true;
@@ -914,6 +1465,7 @@ impl BootstrapService {
         let prefix = match institution_type {
             InstitutionType::University => "UNI",
             InstitutionType::Institute => "INS",
+            InstitutionType::General => "GEN",
             _ => "STD",
         };
         settings.admission.numbering = NumberingSchema {
@@ -1048,9 +1600,11 @@ impl BootstrapService {
         settings.finance.currency = req
             .base_currency_code
             .as_deref()
-            .unwrap_or("SAR")
+            .unwrap_or(&country_profile.default_currency)
             .to_uppercase();
-        settings.finance.tax_rate = 0.15;
+        // Country packs do not yet carry a verified tax policy. Never enable a
+        // jurisdiction's tax by guessing a global rate during bootstrap.
+        settings.finance.tax_rate = 0.0;
         settings.finance.invoice_due_days = 14;
         settings.finance.late_fee_type = "fixed".to_string();
         settings.finance.late_fee_value = 0.0;
@@ -1068,7 +1622,9 @@ impl BootstrapService {
         settings.autopilot.notify_before_deadline_hours = 48;
         settings.autopilot.max_retries = 3;
 
-        self.settings_repo.save_settings(org_id, &settings).await?;
+        self.settings_repo
+            .save_settings(&bootstrap_org_context(org_id), org_id, &settings)
+            .await?;
         Ok(())
     }
 
@@ -1172,6 +1728,13 @@ impl BootstrapService {
         country_profile: &orbis_domain::entities::country_profile::CountryProfile,
         req: &BootstrapRequest,
     ) -> Result<(), DomainError> {
+        let ctx = crate::context::RequestContext {
+            tenant_id: org_id,
+            actor: orbis_domain::iam::actor::Actor::System,
+            request_id: format!("bootstrap:{org_id}:chart_of_accounts"),
+            source: crate::context::ActionSource::System,
+            org_unit_path: None,
+        };
         let currency_code = req
             .base_currency_code
             .clone()
@@ -1194,15 +1757,24 @@ impl BootstrapService {
                 }
             };
 
-        for account in accounts {
-            if self
+        let mut persisted_ids = std::collections::HashMap::new();
+        for mut account in accounts {
+            let blueprint_id = account.id;
+            if let Some(existing) = self
                 .account_repo
                 .find_by_code(org_id, &account.code)
                 .await?
-                .is_none()
             {
-                self.account_repo.save(&account).await?;
+                persisted_ids.insert(blueprint_id, existing.id);
+                continue;
             }
+            if let Some(parent_id) = account.parent_id {
+                account.parent_id = Some(*persisted_ids.get(&parent_id).ok_or_else(|| {
+                    DomainError::Internal("Chart of accounts parent is missing".into())
+                })?);
+            }
+            self.account_repo.save(&ctx, &account).await?;
+            persisted_ids.insert(blueprint_id, account.id);
         }
 
         Ok(())
@@ -1300,6 +1872,7 @@ impl BootstrapService {
                     "assessment:write",
                     "grade:read",
                     "grade:write",
+                    "grade:approve",
                     "grade:entry_manage",
                     "grade:analytics",
                     "grade:report",
@@ -1487,7 +2060,6 @@ impl BootstrapService {
             ));
             group.status = "active".to_string();
             group.updated_at = now;
-            self.group_repo.save(&group).await?;
             let permissions: Vec<String> = if role_id == "org_admin" {
                 default_org_admin_group_permissions()
             } else {
@@ -1497,7 +2069,7 @@ impl BootstrapService {
                     .collect()
             };
             self.group_repo
-                .set_group_permissions(org_id, group.id, &permissions)
+                .save_with_permissions(&bootstrap_org_context(org_id), &group, Some(&permissions))
                 .await?;
         }
 
@@ -1544,6 +2116,11 @@ impl BootstrapService {
     ) -> Result<(User, Person), DomainError> {
         // Check if admin email already exists (idempotency)
         if let Some(existing_user) = self.user_repo.find_by_email(&req.admin_email).await? {
+            if existing_user.org_id != org_id || existing_user.is_deleted {
+                return Err(DomainError::Conflict(
+                    "Administrator email is already associated with another organization or a deleted account".into(),
+                ));
+            }
             // Admin already exists — return existing (recovery scenario)
             let person = self
                 .person_repo
@@ -1835,11 +2412,8 @@ pub fn transliterate_arabic(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::{InstitutionBlueprintConfig, default_org_admin_group_permissions};
-    use crate::services::calculation_engine::AcademicCalculationEngine;
     use orbis_domain::entities::organization::InstitutionType;
     use orbis_domain::entities::settings::OrganizationSettings;
-    use rust_decimal::Decimal;
-    use std::collections::HashMap;
 
     #[test]
     fn default_admin_group_excludes_system_bypass() {

@@ -30,6 +30,8 @@ import { z } from "zod";
 import { FormController } from "$lib/shared/forms/form-controller.svelte";
 import { onMount } from "svelte";
 import { configureApiClient, isDesktopApp } from "$lib/api";
+import { queryClient } from "$lib/api/query-client";
+import { authStore } from "$lib/stores";
 
 const isRTL = $derived(getLocale().startsWith("ar"));
 
@@ -95,8 +97,11 @@ onMount(async () => {
 
     const config = await api.connectionGetConfig();
     if (isDesktopApp) {
+      form.values.mode = config.mode === "api" ? "api" : "local";
       form.values.dbFilename = config.local?.db_filename ?? "orbis.db";
       customDatabasePath = config.local?.custom_path ?? "";
+      form.values.serverUrl =
+        config.api?.server_url ?? import.meta.env?.VITE_API_URL ?? "";
     } else {
       form.values.serverUrl =
         config.api?.server_url ?? import.meta.env?.VITE_API_URL ?? "";
@@ -179,7 +184,11 @@ async function handleConnect(e: SubmitEvent | MouseEvent) {
       if (result.connected) {
         if (result.mode === "api") {
           configureApiClient("api", result.server_url);
+        } else {
+          configureApiClient("local");
         }
+        queryClient.clear();
+        await authStore.logout(false, true).catch(() => {});
         await continueToOrganization();
       } else {
         throw new Error(result.message || m.setup_connection_failed());

@@ -44,6 +44,7 @@ pub struct ProgressionDetailDto {
     pub job_id: Uuid,
     pub student_id: Uuid,
     pub enrollment_id: Uuid,
+    pub target_enrollment_id: Option<Uuid>,
     pub source_section_id: Option<Uuid>,
     pub target_section_id: Option<Uuid>,
     pub decision: String,
@@ -54,6 +55,13 @@ pub struct ProgressionDetailDto {
     pub final_gpa: Option<Decimal>,
     pub attendance_rate: Option<Decimal>,
     pub created_at: DateTime<Utc>,
+}
+
+#[derive(Serialize, Deserialize, ToSchema)]
+pub struct ProgressionFeeAssessmentSummaryDto {
+    pub promotion_job_id: Uuid,
+    pub enrollment_count: u32,
+    pub invoices_created: u32,
 }
 
 #[derive(Serialize, Deserialize, ToSchema)]
@@ -141,6 +149,7 @@ fn detail_to_dto(detail: ProgressionDetail) -> ProgressionDetailDto {
         job_id: detail.job_id,
         student_id: detail.student_id,
         enrollment_id: detail.enrollment_id,
+        target_enrollment_id: detail.target_enrollment_id,
         source_section_id: detail.source_section_id,
         target_section_id: detail.target_section_id,
         decision: detail.decision.to_string(),
@@ -277,6 +286,26 @@ pub async fn get_job_details(
     ))
 }
 
+#[utoipa::path(post, path = "/api/v1/progression/jobs/{id}/assess-fees",
+    params(("id" = Uuid, Path, description = "Completed promotion job ID")),
+    responses((status = 200, body = ProgressionFeeAssessmentSummaryDto)),
+    security(("bearer" = [])), tag = "Progression")]
+pub async fn retry_target_fee_assessment(
+    ctx: AuthContext,
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+) -> Result<Json<ApiResponse<ProgressionFeeAssessmentSummaryDto>>, ApiError> {
+    let result = state
+        .progression_service
+        .retry_target_fee_assessment(&ctx, id)
+        .await?;
+    Ok(ApiResponse::ok(ProgressionFeeAssessmentSummaryDto {
+        promotion_job_id: result.promotion_job_id,
+        enrollment_count: result.enrollment_count,
+        invoices_created: result.invoices_created,
+    }))
+}
+
 #[utoipa::path(post, path = "/api/v1/progression/jobs/{id}/rollback", params(("id" = Uuid, Path, description = "Promotion Job ID")),
     responses((status = 200, body = ProgressionJobDto)), security(("bearer" = [])), tag = "Progression")]
 pub async fn rollback_job(
@@ -295,5 +324,9 @@ pub fn routes() -> Router<AppState> {
         .route("/api/v1/progression/jobs", get(list_jobs))
         .route("/api/v1/progression/jobs/:id", get(get_job))
         .route("/api/v1/progression/jobs/:id/details", get(get_job_details))
+        .route(
+            "/api/v1/progression/jobs/:id/assess-fees",
+            post(retry_target_fee_assessment),
+        )
         .route("/api/v1/progression/jobs/:id/rollback", post(rollback_job))
 }

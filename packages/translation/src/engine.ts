@@ -53,6 +53,7 @@ function translateWithDictionary(
   value: string,
   sourceLanguage: TranslationLanguage,
   dictionary: Map<TranslationLanguage, Map<string, string>>,
+  names: ReadonlyMap<string, string>,
 ): SuggestionResult {
   const parts = value.match(/[\p{L}\p{M}\p{N}]+|[^\p{L}\p{M}\p{N}]+/gu) ?? [];
   const wordIndexes = parts
@@ -122,6 +123,17 @@ function translateWithDictionary(
         wordIndex += 1;
         continue;
       }
+      if (sourceLanguage === "ar") {
+        const knownName = names.get(normalizeTerm(current, "ar"));
+        if (knownName) {
+          replacements.set(wordPartIndex, {
+            text: knownName,
+            endPartIndex: wordPartIndex,
+          });
+          wordIndex += 1;
+          continue;
+        }
+      }
       return { status: "unavailable", reason: "unknown-term" };
     }
 
@@ -184,11 +196,7 @@ export function createTranslationEngine(
       if (kind === "person-name") {
         return suggestNameTransliteration(text, sourceLanguage, names);
       }
-      const result = translateWithDictionary(text, sourceLanguage, dictionary);
-      if (result.status === "unavailable" && result.reason === "unknown-term") {
-        return suggestPhoneticTransliteration(text, sourceLanguage);
-      }
-      return result;
+      return translateWithDictionary(text, sourceLanguage, dictionary, names);
     },
   };
 }

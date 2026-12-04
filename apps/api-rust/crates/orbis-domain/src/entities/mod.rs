@@ -29,6 +29,7 @@ pub mod fee_template;
 pub mod folder;
 pub mod gpa_record;
 pub mod grade;
+pub mod grade_import;
 pub mod group;
 pub mod identity;
 pub mod identity_provisioning;

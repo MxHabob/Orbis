@@ -1,5 +1,8 @@
+use crate::context::RequestContext;
 use async_trait::async_trait;
 use chrono::NaiveDate;
+use orbis_domain::entities::audit::{AuditEvent, AuditEventFilter};
+use orbis_domain::events::DomainEvent;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -51,7 +54,7 @@ use orbis_domain::{
         settings::OrganizationSettings,
         student::{Student, StudentDetail},
         student_fee::StudentFee,
-        student_fee::StudentFeeCurrencySummary,
+        student_fee::{FinanceOverviewSummary, StudentFeeCurrencySummary},
         student_guardian::StudentGuardian,
         subject::Subject,
         time_slot::TimeSlot,
@@ -73,7 +76,7 @@ pub trait OrganizationRepository: Send + Sync {
     async fn find_by_slug(&self, slug: &str) -> Result<Option<Organization>, DomainError>;
     async fn find_first(&self) -> Result<Option<Organization>, DomainError>;
     async fn list_all(&self) -> Result<Vec<Organization>, DomainError>;
-    async fn save(&self, org: &Organization) -> Result<(), DomainError>;
+    async fn save(&self, ctx: &RequestContext, org: &Organization) -> Result<(), DomainError>;
 }
 
 #[async_trait]
@@ -87,8 +90,8 @@ pub trait OrgUnitRepository: Send + Sync {
         path_prefix: &str,
     ) -> Result<Vec<OrgUnit>, DomainError>;
     async fn count_branches(&self, org_id: Uuid) -> Result<u32, DomainError>;
-    async fn save(&self, unit: &OrgUnit) -> Result<(), DomainError>;
-    async fn delete(&self, id: Uuid) -> Result<(), DomainError>;
+    async fn save(&self, ctx: &RequestContext, unit: &OrgUnit) -> Result<(), DomainError>;
+    async fn delete(&self, ctx: &RequestContext, id: Uuid) -> Result<(), DomainError>;
 }
 
 // =========================================================================
@@ -101,6 +104,12 @@ pub trait UserRepository: Send + Sync {
     async fn find_by_email(&self, email: &str) -> Result<Option<User>, DomainError>;
     async fn find_by_org(&self, org_id: Uuid) -> Result<Vec<User>, DomainError>;
     async fn save(&self, user: &User) -> Result<(), DomainError>;
+    async fn create_with_person(
+        &self,
+        ctx: &RequestContext,
+        person: &Person,
+        user: &User,
+    ) -> Result<(), DomainError>;
 }
 
 #[async_trait]
@@ -135,6 +144,13 @@ pub trait PersonRepository: Send + Sync {
         Ok(vec![])
     }
     async fn save(&self, person: &Person) -> Result<(), DomainError>;
+    async fn save_with_event(
+        &self,
+        person: &Person,
+        ctx: &RequestContext,
+        event: &DomainEvent,
+        org_unit_id: Option<Uuid>,
+    ) -> Result<(), DomainError>;
     async fn delete(&self, id: Uuid) -> Result<(), DomainError> {
         let _ = id;
         Ok(())
@@ -233,8 +249,8 @@ pub trait AcademicCalendarRepository: Send + Sync {
     async fn find_by_id(&self, id: Uuid) -> Result<Option<AcademicCalendar>, DomainError>;
     async fn find_by_org(&self, org_id: Uuid) -> Result<Vec<AcademicCalendar>, DomainError>;
     async fn find_current(&self, org_id: Uuid) -> Result<Option<AcademicCalendar>, DomainError>;
-    async fn save(&self, year: &AcademicCalendar) -> Result<(), DomainError>;
-    async fn delete(&self, id: Uuid) -> Result<(), DomainError>;
+    async fn save(&self, ctx: &RequestContext, year: &AcademicCalendar) -> Result<(), DomainError>;
+    async fn delete(&self, ctx: &RequestContext, id: Uuid) -> Result<(), DomainError>;
 }
 
 #[async_trait]
@@ -243,15 +259,14 @@ pub trait AcademicPeriodRepository: Send + Sync {
     async fn find_by_year(&self, year_id: Uuid) -> Result<Vec<AcademicPeriod>, DomainError>;
     async fn find_by_org(&self, org_id: Uuid) -> Result<Vec<AcademicPeriod>, DomainError>;
     async fn find_current(&self, year_id: Uuid) -> Result<Option<AcademicPeriod>, DomainError>;
-    async fn save(&self, period: &AcademicPeriod) -> Result<(), DomainError>;
-    async fn delete(&self, id: Uuid) -> Result<(), DomainError>;
+    async fn save(&self, ctx: &RequestContext, period: &AcademicPeriod) -> Result<(), DomainError>;
+    async fn delete(&self, ctx: &RequestContext, id: Uuid) -> Result<(), DomainError>;
 }
 
 #[async_trait]
 pub trait PeriodTypeRepository: Send + Sync {
     async fn find_by_id(&self, id: Uuid) -> Result<Option<PeriodType>, DomainError>;
     async fn find_by_org(&self, org_id: Uuid) -> Result<Vec<PeriodType>, DomainError>;
-    async fn save(&self, template: &PeriodType) -> Result<(), DomainError>;
 }
 
 #[async_trait]
@@ -363,6 +378,15 @@ pub trait AcademicFrameworkRepository: Send + Sync {
 #[async_trait]
 pub trait StudentRepository: Send + Sync {
     async fn find_by_id(&self, id: Uuid) -> Result<Option<Student>, DomainError>;
+    async fn find_by_ids(&self, ids: &[Uuid]) -> Result<Vec<Student>, DomainError> {
+        let mut students = Vec::with_capacity(ids.len());
+        for id in ids {
+            if let Some(student) = self.find_by_id(*id).await? {
+                students.push(student);
+            }
+        }
+        Ok(students)
+    }
     async fn find_by_user_id(
         &self,
         org_id: Uuid,
@@ -372,6 +396,15 @@ pub trait StudentRepository: Send + Sync {
         Ok(None)
     }
     async fn find_detail_by_id(&self, id: Uuid) -> Result<Option<StudentDetail>, DomainError>;
+    async fn find_details_by_ids(&self, ids: &[Uuid]) -> Result<Vec<StudentDetail>, DomainError> {
+        let mut details = Vec::with_capacity(ids.len());
+        for id in ids {
+            if let Some(detail) = self.find_detail_by_id(*id).await? {
+                details.push(detail);
+            }
+        }
+        Ok(details)
+    }
     async fn find_by_org(&self, org_id: Uuid) -> Result<Vec<Student>, DomainError>;
     async fn find_active_details_by_org(
         &self,
@@ -396,6 +429,19 @@ pub trait StudentRepository: Send + Sync {
         org_id: Uuid,
         number: &str,
     ) -> Result<Option<Student>, DomainError>;
+    async fn find_by_student_numbers(
+        &self,
+        org_id: Uuid,
+        numbers: &[String],
+    ) -> Result<Vec<Student>, DomainError> {
+        let mut students = Vec::new();
+        for number in numbers {
+            if let Some(student) = self.find_by_student_number(org_id, number).await? {
+                students.push(student);
+            }
+        }
+        Ok(students)
+    }
     async fn find_by_national_id(
         &self,
         org_id: Uuid,
@@ -406,6 +452,12 @@ pub trait StudentRepository: Send + Sync {
         Ok(None)
     }
     async fn save(&self, student: &Student) -> Result<(), DomainError>;
+    async fn save_with_event(
+        &self,
+        student: &Student,
+        ctx: &RequestContext,
+        event: &DomainEvent,
+    ) -> Result<(), DomainError>;
     async fn create_with_license_limit(
         &self,
         student: &Student,
@@ -427,8 +479,93 @@ pub trait StudentRepository: Send + Sync {
 }
 
 #[async_trait]
+pub trait GradeImportRepository: Send + Sync {
+    async fn create(
+        &self,
+        job: &orbis_domain::entities::grade_import::GradeImportJob,
+        rows: &[orbis_domain::entities::grade_import::GradeImportRow],
+    ) -> Result<(), DomainError>;
+    async fn find_job(
+        &self,
+        org_id: Uuid,
+        job_id: Uuid,
+    ) -> Result<Option<orbis_domain::entities::grade_import::GradeImportJob>, DomainError>;
+    async fn find_rows(
+        &self,
+        org_id: Uuid,
+        job_id: Uuid,
+    ) -> Result<Vec<orbis_domain::entities::grade_import::GradeImportRow>, DomainError>;
+    async fn update_status(
+        &self,
+        org_id: Uuid,
+        job_id: Uuid,
+        expected_status: orbis_domain::entities::grade_import::GradeImportStatus,
+        status: orbis_domain::entities::grade_import::GradeImportStatus,
+        commit_error: Option<String>,
+        committed_at: Option<chrono::DateTime<chrono::Utc>>,
+        grade_ids: &[Uuid],
+    ) -> Result<(), DomainError>;
+    async fn approve_secret_job(
+        &self,
+        org_id: Uuid,
+        job_id: Uuid,
+        approver_id: Uuid,
+    ) -> Result<(), DomainError>;
+}
+
+#[derive(serde::Serialize)]
+pub struct EnrollmentBillingStatus {
+    pub status: String,
+    pub error: Option<String>,
+}
+
+#[async_trait]
 pub trait EnrollmentRepository: Send + Sync {
+    async fn billing_job_status(
+        &self,
+        _org_id: Uuid,
+        _enrollment_id: Uuid,
+    ) -> Result<Option<EnrollmentBillingStatus>, DomainError> {
+        Ok(None)
+    }
+    async fn retry_billing_job(
+        &self,
+        _org_id: Uuid,
+        _enrollment_id: Uuid,
+    ) -> Result<(), DomainError> {
+        Ok(())
+    }
     async fn find_by_id(&self, id: Uuid) -> Result<Option<Enrollment>, DomainError>;
+    async fn find_by_ids(&self, ids: &[Uuid]) -> Result<Vec<Enrollment>, DomainError> {
+        let mut enrollments = Vec::with_capacity(ids.len());
+        for id in ids {
+            if let Some(enrollment) = self.find_by_id(*id).await? {
+                enrollments.push(enrollment);
+            }
+        }
+        Ok(enrollments)
+    }
+    async fn find_by_org_students_and_periods(
+        &self,
+        org_id: Uuid,
+        student_ids: &[Uuid],
+        period_ids: &[Uuid],
+    ) -> Result<Vec<Enrollment>, DomainError> {
+        if student_ids.is_empty() || period_ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let periods = period_ids
+            .iter()
+            .copied()
+            .collect::<std::collections::HashSet<_>>();
+        let mut enrollments = Vec::new();
+        for student_id in student_ids {
+            enrollments.extend(self.find_by_student(*student_id).await?.into_iter().filter(
+                |enrollment| enrollment.org_id == org_id && periods.contains(&enrollment.period_id),
+            ));
+        }
+        Ok(enrollments)
+    }
     async fn list(
         &self,
         org_id: Uuid,
@@ -438,6 +575,13 @@ pub trait EnrollmentRepository: Send + Sync {
     async fn find_by_section(&self, section_id: Uuid) -> Result<Vec<Enrollment>, DomainError>;
     async fn find_by_period(&self, period_id: Uuid) -> Result<Vec<Enrollment>, DomainError>;
     async fn save(&self, enrollment: &Enrollment) -> Result<(), DomainError>;
+    async fn save_with_event(
+        &self,
+        enrollment: &Enrollment,
+        ctx: &RequestContext,
+        event: &DomainEvent,
+        org_unit_id: Option<Uuid>,
+    ) -> Result<(), DomainError>;
 
     async fn save_with_capacity(
         &self,
@@ -446,6 +590,58 @@ pub trait EnrollmentRepository: Send + Sync {
         allow_waitlist: bool,
         capacity_override: Option<AcademicOverrideRequest>,
         admission_override: Option<AcademicOverrideRequest>,
+    ) -> Result<EnrollmentSaveResult, DomainError> {
+        self.save_with_capacity_impl(
+            enrollment,
+            default_capacity,
+            allow_waitlist,
+            capacity_override,
+            admission_override,
+            None,
+            None,
+            None,
+            None,
+        )
+        .await
+    }
+    async fn save_with_capacity_with_event(
+        &self,
+        enrollment: &mut Enrollment,
+        default_capacity: i32,
+        allow_waitlist: bool,
+        capacity_override: Option<AcademicOverrideRequest>,
+        admission_override: Option<AcademicOverrideRequest>,
+        ctx: &RequestContext,
+        event: &DomainEvent,
+        org_unit_id: Option<Uuid>,
+    ) -> Result<EnrollmentSaveResult, DomainError>;
+    async fn create_student_registration(
+        &self,
+        student: &Student,
+        new_person: Option<&Person>,
+        max_students: Option<u64>,
+        initial_enrollment: Option<(
+            &mut Enrollment,
+            i32,
+            bool,
+            Option<AcademicOverrideRequest>,
+            Option<AcademicOverrideRequest>,
+            &DomainEvent,
+        )>,
+        ctx: &RequestContext,
+    ) -> Result<Option<EnrollmentSaveResult>, DomainError>;
+    #[doc(hidden)]
+    async fn save_with_capacity_impl(
+        &self,
+        enrollment: &mut Enrollment,
+        default_capacity: i32,
+        allow_waitlist: bool,
+        capacity_override: Option<AcademicOverrideRequest>,
+        admission_override: Option<AcademicOverrideRequest>,
+        ctx: Option<&RequestContext>,
+        event: Option<&DomainEvent>,
+        org_unit_id: Option<Uuid>,
+        registration: Option<(&Student, Option<&Person>, Option<u64>)>,
     ) -> Result<EnrollmentSaveResult, DomainError>;
     async fn save_batch(&self, enrollments: &[Enrollment]) -> Result<(), DomainError>;
     async fn update_status_batch(
@@ -458,6 +654,17 @@ pub trait EnrollmentRepository: Send + Sync {
 pub struct EnrollmentSaveResult {
     pub capacity_breach: Option<(i32, i32)>,
     pub override_request: Option<AcademicOverrideRequest>,
+    pub override_requests: Vec<AcademicOverrideRequest>,
+}
+
+#[async_trait]
+pub trait AuditEventRepository: Send + Sync {
+    async fn save(&self, event: &AuditEvent) -> Result<(), DomainError>;
+    async fn list(
+        &self,
+        org_id: Uuid,
+        filter: AuditEventFilter,
+    ) -> Result<Vec<AuditEvent>, DomainError>;
 }
 
 #[async_trait]
@@ -589,9 +796,35 @@ pub trait PrerequisiteRepository: Send + Sync {
 #[async_trait]
 pub trait AssessmentSchemeRepository: Send + Sync {
     async fn find_by_id(&self, id: Uuid) -> Result<Option<AssessmentScheme>, DomainError>;
+    async fn find_by_ids(
+        &self,
+        org_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<Vec<AssessmentScheme>, DomainError> {
+        let mut schemes = Vec::with_capacity(ids.len());
+        for id in ids {
+            if let Some(scheme) = self.find_by_org_and_id(org_id, *id).await? {
+                schemes.push(scheme);
+            }
+        }
+        Ok(schemes)
+    }
+    async fn find_by_org_and_id(
+        &self,
+        org_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<AssessmentScheme>, DomainError>;
     async fn find_by_org(&self, org_id: Uuid) -> Result<Vec<AssessmentScheme>, DomainError>;
-    async fn save(&self, scheme: &AssessmentScheme) -> Result<(), DomainError>;
-    async fn delete(&self, id: Uuid) -> Result<(), DomainError>;
+    async fn save(
+        &self,
+        ctx: &RequestContext,
+        scheme: &AssessmentScheme,
+    ) -> Result<(), DomainError>;
+    async fn delete(
+        &self,
+        ctx: &RequestContext,
+        scheme: &AssessmentScheme,
+    ) -> Result<(), DomainError>;
 }
 
 #[async_trait]
@@ -609,6 +842,21 @@ pub trait GradeRepository: Send + Sync {
         student_id: Uuid,
         period_id: Uuid,
     ) -> Result<Vec<Grade>, DomainError>;
+    async fn find_by_org_student_and_periods(
+        &self,
+        org_id: Uuid,
+        student_id: Uuid,
+        period_ids: &[Uuid],
+    ) -> Result<Vec<Grade>, DomainError> {
+        let mut grades = Vec::new();
+        for period_id in period_ids {
+            grades.extend(
+                self.find_by_org_student_and_period(org_id, student_id, *period_id)
+                    .await?,
+            );
+        }
+        Ok(grades)
+    }
     async fn find_by_student_and_subject(
         &self,
         student_id: Uuid,
@@ -635,21 +883,87 @@ pub trait GradeRepository: Send + Sync {
         org_id: Uuid,
         section_subject_id: Uuid,
     ) -> Result<Vec<Grade>, DomainError>;
+    async fn find_by_org_section_subject_and_students(
+        &self,
+        org_id: Uuid,
+        section_subject_id: Uuid,
+        student_ids: &[Uuid],
+        period_ids: &[Uuid],
+    ) -> Result<Vec<Grade>, DomainError> {
+        if student_ids.is_empty() || period_ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let student_ids = student_ids
+            .iter()
+            .copied()
+            .collect::<std::collections::HashSet<_>>();
+        let period_ids = period_ids
+            .iter()
+            .copied()
+            .collect::<std::collections::HashSet<_>>();
+        Ok(self
+            .find_by_org_and_section_subject(org_id, section_subject_id)
+            .await?
+            .into_iter()
+            .filter(|grade| {
+                student_ids.contains(&grade.student_id) && period_ids.contains(&grade.period_id)
+            })
+            .collect())
+    }
+    async fn find_by_natural_key(
+        &self,
+        org_id: Uuid,
+        student_id: Uuid,
+        period_id: Uuid,
+        section_subject_id: Uuid,
+        component_code: Option<&str>,
+        component_id: Option<Uuid>,
+    ) -> Result<Option<Grade>, DomainError> {
+        let code = component_code
+            .map(str::trim)
+            .filter(|value| !value.is_empty());
+        Ok(self
+            .find_by_org_and_section_subject(org_id, section_subject_id)
+            .await?
+            .into_iter()
+            .find(|grade| {
+                if grade.student_id != student_id || grade.period_id != period_id {
+                    return false;
+                }
+                match code {
+                    Some(code) => {
+                        grade
+                            .component_code
+                            .as_deref()
+                            .is_some_and(|existing| existing.trim().eq_ignore_ascii_case(code))
+                            || (grade.component_code.is_none()
+                                && component_id.is_some()
+                                && grade.component_id == component_id)
+                    }
+                    None => grade.component_id == component_id && grade.component_code.is_none(),
+                }
+            }))
+    }
     async fn list(
         &self,
         org_id: Uuid,
         filter: orbis_domain::queries::filters::GradeFilter,
     ) -> Result<PaginatedList<Grade>, DomainError>;
-    async fn save(&self, grade: &Grade) -> Result<(), DomainError>;
-    async fn save_batch(&self, grades: &[Grade]) -> Result<(), DomainError>;
-    async fn delete(&self, id: Uuid) -> Result<(), DomainError>;
+    async fn save(&self, grade: &Grade, ctx: &RequestContext) -> Result<Grade, DomainError>;
+    async fn save_batch(
+        &self,
+        grades: &[Grade],
+        ctx: &RequestContext,
+    ) -> Result<Vec<Grade>, DomainError>;
+    async fn delete(&self, id: Uuid, actor_id: Option<Uuid>) -> Result<(), DomainError>;
 }
 
 #[async_trait]
 pub trait AttendanceRepository: Send + Sync {
-    async fn find_by_id(&self, id: Uuid) -> Result<Option<Attendance>, DomainError>;
+    async fn find_by_id(&self, org_id: Uuid, id: Uuid) -> Result<Option<Attendance>, DomainError>;
     async fn find_by_section_and_date(
         &self,
+        org_id: Uuid,
         section_id: Uuid,
         date: NaiveDate,
     ) -> Result<Vec<Attendance>, DomainError>;
@@ -659,18 +973,30 @@ pub trait AttendanceRepository: Send + Sync {
         org_id: Uuid,
         filter: orbis_domain::queries::filters::AttendanceFilter,
     ) -> Result<PaginatedList<Attendance>, DomainError>;
-    async fn save(&self, attendance: &Attendance) -> Result<(), DomainError>;
-    async fn save_batch(&self, attendances: &[Attendance]) -> Result<(), DomainError>;
-    async fn delete(&self, id: Uuid) -> Result<(), DomainError>;
+    async fn save(&self, attendance: &Attendance, ctx: &RequestContext) -> Result<(), DomainError>;
+    async fn save_batch(
+        &self,
+        attendances: &[Attendance],
+        ctx: &RequestContext,
+    ) -> Result<(), DomainError>;
+    async fn delete(&self, id: Uuid, ctx: &RequestContext) -> Result<(), DomainError>;
 }
 
 #[async_trait]
 pub trait BehaviorRecordRepository: Send + Sync {
-    async fn find_by_id(&self, id: Uuid) -> Result<Option<BehaviorRecord>, DomainError>;
-    async fn find_by_student(&self, student_id: Uuid) -> Result<Vec<BehaviorRecord>, DomainError>;
+    async fn find_by_id(
+        &self,
+        org_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<BehaviorRecord>, DomainError>;
+    async fn find_by_student(
+        &self,
+        org_id: Uuid,
+        student_id: Uuid,
+    ) -> Result<Vec<BehaviorRecord>, DomainError>;
     async fn find_by_org(&self, org_id: Uuid) -> Result<Vec<BehaviorRecord>, DomainError>;
-    async fn save(&self, record: &BehaviorRecord) -> Result<(), DomainError>;
-    async fn delete(&self, id: Uuid) -> Result<(), DomainError>;
+    async fn save(&self, record: &BehaviorRecord, ctx: &RequestContext) -> Result<(), DomainError>;
+    async fn delete(&self, id: Uuid, ctx: &RequestContext) -> Result<(), DomainError>;
 }
 
 // =========================================================================
@@ -681,18 +1007,17 @@ pub trait BehaviorRecordRepository: Send + Sync {
 pub trait RoomRepository: Send + Sync {
     async fn find_by_id(&self, id: Uuid) -> Result<Option<Room>, DomainError>;
     async fn find_by_org(&self, org_id: Uuid) -> Result<Vec<Room>, DomainError>;
-    async fn save(&self, room: &Room) -> Result<(), DomainError>;
-    async fn delete(&self, id: Uuid) -> Result<(), DomainError>;
+    async fn save(&self, ctx: &RequestContext, room: &Room) -> Result<(), DomainError>;
+    async fn delete(&self, ctx: &RequestContext, room: &Room) -> Result<(), DomainError>;
 }
 
 #[async_trait]
 pub trait TimeSlotRepository: Send + Sync {
     async fn find_by_id(&self, id: Uuid) -> Result<Option<TimeSlot>, DomainError>;
     async fn find_by_period(&self, period_id: Uuid) -> Result<Vec<TimeSlot>, DomainError>;
-    async fn save(&self, slot: &TimeSlot) -> Result<(), DomainError>;
-    async fn save_bulk(&self, slots: &[TimeSlot]) -> Result<(), DomainError>;
-    async fn delete(&self, id: Uuid) -> Result<(), DomainError>;
-    async fn delete_by_period(&self, period_id: Uuid) -> Result<(), DomainError>;
+    async fn save(&self, ctx: &RequestContext, slot: &TimeSlot) -> Result<(), DomainError>;
+    async fn save_bulk(&self, ctx: &RequestContext, slots: &[TimeSlot]) -> Result<(), DomainError>;
+    async fn delete(&self, ctx: &RequestContext, slot: &TimeSlot) -> Result<(), DomainError>;
 }
 
 #[async_trait]
@@ -705,15 +1030,14 @@ pub trait ScheduledLessonRepository: Send + Sync {
         section_subject_id: Uuid,
     ) -> Result<Vec<ScheduledLesson>, DomainError>;
     async fn find_by_period(&self, period_id: Uuid) -> Result<Vec<ScheduledLesson>, DomainError>;
-    async fn has_conflicts(
+    async fn save(&self, ctx: &RequestContext, lesson: &ScheduledLesson)
+    -> Result<(), DomainError>;
+    async fn save_bulk(
         &self,
+        ctx: &RequestContext,
         lessons: &[ScheduledLesson],
-        exclude_ids: &[Uuid],
-    ) -> Result<bool, DomainError>;
-    async fn save(&self, lesson: &ScheduledLesson) -> Result<(), DomainError>;
-    async fn save_bulk(&self, lessons: &[ScheduledLesson]) -> Result<(), DomainError>;
-    async fn delete(&self, id: Uuid) -> Result<(), DomainError>;
-    async fn delete_by_period(&self, period_id: Uuid) -> Result<(), DomainError>;
+    ) -> Result<(), DomainError>;
+    async fn delete(&self, ctx: &RequestContext, id: Uuid) -> Result<(), DomainError>;
 }
 
 #[async_trait]
@@ -724,16 +1048,25 @@ pub trait ExamSessionRepository: Send + Sync {
         org_id: Uuid,
         period_id: Uuid,
     ) -> Result<Vec<ExamSession>, DomainError>;
-    async fn save(&self, session: &ExamSession) -> Result<(), DomainError>;
-    async fn delete(&self, id: Uuid) -> Result<(), DomainError>;
+    async fn save(&self, ctx: &RequestContext, session: &ExamSession) -> Result<(), DomainError>;
+    async fn delete(&self, ctx: &RequestContext, session: &ExamSession) -> Result<(), DomainError>;
 }
 
 #[async_trait]
 pub trait ExamScheduleRepository: Send + Sync {
     async fn find_by_id(&self, id: Uuid) -> Result<Option<ExamSchedule>, DomainError>;
     async fn find_by_session(&self, session_id: Uuid) -> Result<Vec<ExamSchedule>, DomainError>;
-    async fn save(&self, schedule: &ExamSchedule) -> Result<(), DomainError>;
-    async fn delete(&self, id: Uuid) -> Result<(), DomainError>;
+    async fn save(&self, ctx: &RequestContext, schedule: &ExamSchedule) -> Result<(), DomainError>;
+    async fn save_bulk(
+        &self,
+        ctx: &RequestContext,
+        schedules: &[ExamSchedule],
+    ) -> Result<(), DomainError>;
+    async fn delete(
+        &self,
+        ctx: &RequestContext,
+        schedule: &ExamSchedule,
+    ) -> Result<(), DomainError>;
 }
 
 #[async_trait]
@@ -745,34 +1078,53 @@ pub trait SeatingNumberRepository: Send + Sync {
         session_id: Uuid,
         student_id: Uuid,
     ) -> Result<Option<SeatingNumber>, DomainError>;
-    async fn save(&self, seating: &SeatingNumber) -> Result<(), DomainError>;
-    async fn insert_bulk(&self, seatings: &[SeatingNumber]) -> Result<(), DomainError>;
-    async fn delete(&self, id: Uuid) -> Result<(), DomainError>;
-    async fn delete_by_session(&self, session_id: Uuid) -> Result<(), DomainError>;
+    async fn save(&self, ctx: &RequestContext, seating: &SeatingNumber) -> Result<(), DomainError>;
+    async fn insert_bulk(
+        &self,
+        ctx: &RequestContext,
+        seatings: &[SeatingNumber],
+    ) -> Result<(), DomainError>;
+    async fn delete(
+        &self,
+        ctx: &RequestContext,
+        seating: &SeatingNumber,
+    ) -> Result<(), DomainError>;
 }
 
 #[async_trait]
 pub trait SecretNumberRepository: Send + Sync {
     async fn find_by_id(&self, id: Uuid) -> Result<Option<SecretNumber>, DomainError>;
     async fn find_by_schedule(&self, schedule_id: Uuid) -> Result<Vec<SecretNumber>, DomainError>;
-    async fn find_by_schedule_and_seating(
+    async fn find_by_schedule_and_student(
         &self,
         schedule_id: Uuid,
         student_id: Uuid,
     ) -> Result<Option<SecretNumber>, DomainError>;
-    async fn save(&self, secret: &SecretNumber) -> Result<(), DomainError>;
-    async fn insert_bulk(&self, secrets: &[SecretNumber]) -> Result<(), DomainError>;
-    async fn delete(&self, id: Uuid) -> Result<(), DomainError>;
-    async fn delete_by_schedule(&self, schedule_id: Uuid) -> Result<(), DomainError>;
+    async fn find_by_schedule_and_secret_number(
+        &self,
+        schedule_id: Uuid,
+        secret_number: &str,
+    ) -> Result<Option<SecretNumber>, DomainError>;
+    async fn find_by_schedule_and_secret_numbers(
+        &self,
+        schedule_id: Uuid,
+        secret_numbers: &[String],
+    ) -> Result<Vec<SecretNumber>, DomainError>;
+    async fn save(&self, ctx: &RequestContext, secret: &SecretNumber) -> Result<(), DomainError>;
+    async fn insert_bulk(
+        &self,
+        ctx: &RequestContext,
+        secrets: &[SecretNumber],
+    ) -> Result<(), DomainError>;
+    async fn delete(&self, ctx: &RequestContext, secret: &SecretNumber) -> Result<(), DomainError>;
 }
 
 #[async_trait]
 pub trait ExamProctorRepository: Send + Sync {
     async fn find_by_id(&self, id: Uuid) -> Result<Option<ExamProctor>, DomainError>;
     async fn find_by_schedule(&self, schedule_id: Uuid) -> Result<Vec<ExamProctor>, DomainError>;
-    async fn save(&self, proctor: &ExamProctor) -> Result<(), DomainError>;
-    async fn delete(&self, id: Uuid) -> Result<(), DomainError>;
-    async fn delete_by_schedule(&self, schedule_id: Uuid) -> Result<(), DomainError>;
+    async fn save(&self, ctx: &RequestContext, proctor: &ExamProctor) -> Result<(), DomainError>;
+    async fn delete(&self, ctx: &RequestContext, proctor: &ExamProctor) -> Result<(), DomainError>;
 }
 
 // =========================================================================
@@ -784,8 +1136,8 @@ pub trait AccountRepository: Send + Sync {
     async fn find_by_id(&self, id: Uuid) -> Result<Option<Account>, DomainError>;
     async fn find_by_org(&self, org_id: Uuid) -> Result<Vec<Account>, DomainError>;
     async fn find_by_code(&self, org_id: Uuid, code: &str) -> Result<Option<Account>, DomainError>;
-    async fn save(&self, account: &Account) -> Result<(), DomainError>;
-    async fn delete(&self, id: Uuid) -> Result<(), DomainError>;
+    async fn save(&self, ctx: &RequestContext, account: &Account) -> Result<(), DomainError>;
+    async fn delete(&self, ctx: &RequestContext, account: &Account) -> Result<(), DomainError>;
 }
 
 pub type LedgerAccountBalances =
@@ -795,6 +1147,12 @@ pub type LedgerAccountBalances =
 pub trait JournalEntryRepository: Send + Sync {
     async fn find_by_id(&self, id: Uuid) -> Result<Option<JournalEntry>, DomainError>;
     async fn find_by_org(&self, org_id: Uuid) -> Result<Vec<JournalEntry>, DomainError>;
+    async fn find_for_account_statement(
+        &self,
+        org_id: Uuid,
+        account_id: Uuid,
+        end_date: Option<chrono::NaiveDate>,
+    ) -> Result<Vec<JournalEntry>, DomainError>;
     async fn find_by_source(
         &self,
         org_id: Uuid,
@@ -806,30 +1164,40 @@ pub trait JournalEntryRepository: Send + Sync {
         org_id: Uuid,
         date: chrono::NaiveDate,
     ) -> Result<LedgerAccountBalances, DomainError>;
-    async fn save(&self, entry: &JournalEntry) -> Result<(), DomainError>;
+    async fn save(&self, ctx: &RequestContext, entry: &JournalEntry) -> Result<(), DomainError>;
     async fn save_reversal(
         &self,
+        ctx: &RequestContext,
         entry: &JournalEntry,
         original_id: Uuid,
         reason: &str,
     ) -> Result<(), DomainError>;
-    async fn delete(&self, id: Uuid) -> Result<(), DomainError>;
+    async fn delete(&self, ctx: &RequestContext, entry: &JournalEntry) -> Result<(), DomainError>;
 }
 
 #[async_trait]
 pub trait FeeTemplateRepository: Send + Sync {
     async fn find_by_id(&self, id: Uuid) -> Result<Option<FeeTemplate>, DomainError>;
     async fn find_by_org(&self, org_id: Uuid) -> Result<Vec<FeeTemplate>, DomainError>;
-    async fn save(&self, template: &FeeTemplate) -> Result<(), DomainError>;
-    async fn delete(&self, id: Uuid) -> Result<(), DomainError>;
+    async fn save(&self, ctx: &RequestContext, template: &FeeTemplate) -> Result<(), DomainError>;
+    async fn delete(&self, ctx: &RequestContext, template: &FeeTemplate)
+    -> Result<(), DomainError>;
 }
 
 #[async_trait]
 pub trait DiscountTemplateRepository: Send + Sync {
     async fn find_by_id(&self, id: Uuid) -> Result<Option<DiscountTemplate>, DomainError>;
     async fn find_by_org(&self, org_id: Uuid) -> Result<Vec<DiscountTemplate>, DomainError>;
-    async fn save(&self, template: &DiscountTemplate) -> Result<(), DomainError>;
-    async fn delete(&self, id: Uuid) -> Result<(), DomainError>;
+    async fn save(
+        &self,
+        ctx: &RequestContext,
+        template: &DiscountTemplate,
+    ) -> Result<(), DomainError>;
+    async fn delete(
+        &self,
+        ctx: &RequestContext,
+        template: &DiscountTemplate,
+    ) -> Result<(), DomainError>;
 }
 
 #[async_trait]
@@ -847,37 +1215,74 @@ pub trait StudentFeeRepository: Send + Sync {
         org_id: Uuid,
         filter: orbis_domain::queries::filters::StudentFeeFilter,
     ) -> Result<Vec<StudentFeeCurrencySummary>, DomainError>;
-    async fn save(&self, fee: &StudentFee) -> Result<(), DomainError>;
-    async fn delete_fee_posting(&self, fee: &StudentFee) -> Result<(), DomainError>;
+    async fn finance_overview(
+        &self,
+        org_id: Uuid,
+        filter: orbis_domain::queries::filters::StudentFeeFilter,
+    ) -> Result<FinanceOverviewSummary, DomainError>;
+    async fn delete_fee_posting(
+        &self,
+        ctx: &RequestContext,
+        fee: &StudentFee,
+    ) -> Result<(), DomainError>;
     async fn save_fee_installments(
         &self,
+        ctx: &RequestContext,
         original: &StudentFee,
         installments: &[StudentFee],
     ) -> Result<(), DomainError>;
     async fn save_fee_refund(
         &self,
+        ctx: &RequestContext,
         previous: &StudentFee,
         updated: &StudentFee,
         entry: &JournalEntry,
     ) -> Result<(), DomainError>;
     async fn save_fee_invoice(
         &self,
+        ctx: &RequestContext,
         fee: &StudentFee,
         entry: &JournalEntry,
-    ) -> Result<(), DomainError>;
+    ) -> Result<StudentFee, DomainError>;
     async fn save_fee_cancellation(
         &self,
+        ctx: &RequestContext,
         previous: &StudentFee,
         updated: &StudentFee,
         reversal_entry: &JournalEntry,
         original_journal_id: Option<Uuid>,
         reason: &str,
     ) -> Result<(), DomainError>;
-    async fn delete(&self, id: Uuid) -> Result<(), DomainError>;
+}
+
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+pub struct GatewayPaymentPlan {
+    pub payment: Payment,
+    pub journal: JournalEntry,
+    pub request_fingerprint: String,
+    pub gateway_account_scope: String,
 }
 
 #[async_trait]
 pub trait PaymentRepository: Send + Sync {
+    async fn gateway_payment_status(
+        &self,
+        _org_id: Uuid,
+        _actor_id: Uuid,
+        _id: Uuid,
+    ) -> Result<Option<String>, DomainError> {
+        Ok(None)
+    }
+
+    async fn reserve_gateway_payment(
+        &self,
+        _plan: &GatewayPaymentPlan,
+    ) -> Result<GatewayPaymentPlan, DomainError> {
+        Err(DomainError::Internal(
+            "Gateway payment persistence is unavailable".into(),
+        ))
+    }
+
     async fn find_by_id(&self, id: Uuid) -> Result<Option<Payment>, DomainError>;
     async fn find_by_student(&self, student_id: Uuid) -> Result<Vec<Payment>, DomainError>;
     async fn find_by_org(&self, org_id: Uuid) -> Result<Vec<Payment>, DomainError>;
@@ -886,19 +1291,19 @@ pub trait PaymentRepository: Send + Sync {
         org_id: Uuid,
         filter: orbis_domain::queries::filters::PaymentFilter,
     ) -> Result<PaginatedList<Payment>, DomainError>;
-    async fn save(&self, payment: &Payment) -> Result<(), DomainError>;
     async fn delete_payment_posting(
         &self,
+        ctx: &RequestContext,
         payment: &Payment,
         fee_update: Option<(&StudentFee, &StudentFee)>,
     ) -> Result<(), DomainError>;
     async fn save_payment_posting(
         &self,
+        ctx: &RequestContext,
         payment: &Payment,
         journal_entry: &JournalEntry,
         fee_update: Option<(&StudentFee, &StudentFee)>,
     ) -> Result<(), DomainError>;
-    async fn delete(&self, id: Uuid) -> Result<(), DomainError>;
 }
 
 #[async_trait]
@@ -907,6 +1312,17 @@ pub trait CurrencyRepository: Send + Sync {
     -> Result<Option<Currency>, DomainError>;
     async fn find_by_org(&self, org_id: Uuid) -> Result<Vec<Currency>, DomainError>;
     async fn save(&self, currency: &Currency) -> Result<(), DomainError>;
+    async fn save_base_currency(
+        &self,
+        ctx: &RequestContext,
+        currency: &Currency,
+    ) -> Result<(), DomainError>;
+    async fn save_currency_with_rate(
+        &self,
+        ctx: &RequestContext,
+        currency: &Currency,
+        rate: &ExchangeRate,
+    ) -> Result<(), DomainError>;
     async fn get_rate(
         &self,
         from_id: Uuid,
@@ -918,7 +1334,13 @@ pub trait CurrencyRepository: Send + Sync {
         from: &str,
         to: &str,
     ) -> Result<Option<ExchangeRate>, DomainError>;
-    async fn save_rate(&self, rate: &ExchangeRate) -> Result<(), DomainError>;
+    async fn get_exchange_rate_on(
+        &self,
+        org_id: Uuid,
+        from: &str,
+        to: &str,
+        date: chrono::NaiveDate,
+    ) -> Result<Option<ExchangeRate>, DomainError>;
 }
 
 // =========================================================================
@@ -966,8 +1388,11 @@ pub trait OverrideRequestRepository: Send + Sync {
     /// Compare and set a pending decision so concurrent requests cannot advance it twice.
     async fn save_decision(
         &self,
+        ctx: &RequestContext,
         request: &AcademicOverrideRequest,
         expected_updated_at: chrono::DateTime<chrono::Utc>,
+        event: &DomainEvent,
+        recovery_password_hash: Option<String>,
     ) -> Result<(), DomainError>;
     async fn find_by_id(&self, id: Uuid) -> Result<Option<AcademicOverrideRequest>, DomainError>;
     async fn find_by_org(
@@ -987,7 +1412,12 @@ pub trait OverrideRequestRepository: Send + Sync {
         entity_type: &str,
         entity_id: Uuid,
     ) -> Result<Option<AcademicOverrideRequest>, DomainError>;
-    async fn save(&self, req: &AcademicOverrideRequest) -> Result<(), DomainError>;
+    async fn submit(
+        &self,
+        ctx: &RequestContext,
+        req: &AcademicOverrideRequest,
+        event: &DomainEvent,
+    ) -> Result<(), DomainError>;
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -1020,6 +1450,7 @@ pub trait DocumentRepository: Send + Sync {
     async fn find_by_org(&self, org_id: Uuid) -> Result<Vec<Document>, DomainError>;
     async fn find_by_entity(
         &self,
+        org_id: Uuid,
         entity_type: &str,
         entity_id: Uuid,
     ) -> Result<Vec<Document>, DomainError>;
@@ -1036,13 +1467,15 @@ pub trait DocumentRepository: Send + Sync {
     ) -> Result<Vec<Document>, DomainError>;
     async fn find_archived(&self, org_id: Uuid) -> Result<Vec<Document>, DomainError>;
     async fn find_trash(&self, org_id: Uuid) -> Result<Vec<Document>, DomainError>;
-    async fn save(&self, document: &Document) -> Result<(), DomainError>;
-    async fn soft_delete(&self, id: Uuid, deleted_by: Option<Uuid>) -> Result<(), DomainError>;
-    async fn restore(&self, id: Uuid) -> Result<(), DomainError>;
-    async fn purge(&self, id: Uuid) -> Result<(), DomainError>;
-    async fn delete(&self, id: Uuid) -> Result<(), DomainError>;
-    async fn delete_by_entity(&self, entity_type: &str, entity_id: Uuid)
-    -> Result<(), DomainError>;
+    async fn save(&self, ctx: &RequestContext, document: &Document) -> Result<(), DomainError>;
+    async fn soft_delete(
+        &self,
+        ctx: &RequestContext,
+        id: Uuid,
+        deleted_by: Option<Uuid>,
+    ) -> Result<(), DomainError>;
+    async fn restore(&self, ctx: &RequestContext, id: Uuid) -> Result<(), DomainError>;
+    async fn purge(&self, ctx: &RequestContext, id: Uuid) -> Result<(), DomainError>;
 }
 
 #[async_trait]
@@ -1109,6 +1542,7 @@ pub trait SettingsRepository: Send + Sync {
     async fn get_settings(&self, org_id: Uuid) -> Result<OrganizationSettings, DomainError>;
     async fn save_settings(
         &self,
+        ctx: &RequestContext,
         org_id: Uuid,
         settings: &OrganizationSettings,
     ) -> Result<(), DomainError>;
@@ -1321,16 +1755,31 @@ pub trait GroupRepository: Send + Sync {
     async fn find_by_name(&self, org_id: Uuid, name: &str) -> Result<Option<Group>, DomainError>;
     async fn find_detail_by_id(&self, id: Uuid) -> Result<Option<GroupDetail>, DomainError>;
     async fn list_by_org(&self, org_id: Uuid) -> Result<Vec<GroupDetail>, DomainError>;
-    async fn save(&self, group: &Group) -> Result<(), DomainError>;
-    async fn delete(&self, id: Uuid) -> Result<(), DomainError>;
+    async fn save_with_permissions(
+        &self,
+        ctx: &RequestContext,
+        group: &Group,
+        permissions: Option<&[String]>,
+    ) -> Result<(), DomainError>;
+    async fn delete(&self, ctx: &RequestContext, id: Uuid) -> Result<(), DomainError>;
 
     // Membership
     async fn get_members(&self, group_id: Uuid) -> Result<Vec<GroupMemberInfo>, DomainError>;
     async fn get_user_groups(&self, user_id: Uuid) -> Result<Vec<Group>, DomainError>;
-    async fn add_member(&self, membership: &UserGroupMembership) -> Result<(), DomainError>;
-    async fn remove_member(&self, user_id: Uuid, group_id: Uuid) -> Result<(), DomainError>;
+    async fn add_member(
+        &self,
+        ctx: &RequestContext,
+        membership: &UserGroupMembership,
+    ) -> Result<(), DomainError>;
+    async fn remove_member(
+        &self,
+        ctx: &RequestContext,
+        user_id: Uuid,
+        group_id: Uuid,
+    ) -> Result<(), DomainError>;
     async fn bulk_add_members(
         &self,
+        ctx: &RequestContext,
         memberships: &[UserGroupMembership],
     ) -> Result<u64, DomainError>;
     async fn is_member(&self, user_id: Uuid, group_id: Uuid) -> Result<bool, DomainError>;
@@ -1339,7 +1788,7 @@ pub trait GroupRepository: Send + Sync {
     async fn get_group_permissions(&self, group_id: Uuid) -> Result<Vec<String>, DomainError>;
     async fn set_group_permissions(
         &self,
-        org_id: Uuid,
+        ctx: &RequestContext,
         group_id: Uuid,
         permissions: &[String],
     ) -> Result<(), DomainError>;
@@ -1360,8 +1809,12 @@ pub trait DocumentRequirementRepository: Send + Sync {
         target_type: &str,
         target_id: Option<Uuid>,
     ) -> Result<Vec<DocumentRequirement>, DomainError>;
-    async fn save(&self, req: &DocumentRequirement) -> Result<(), DomainError>;
-    async fn delete(&self, id: Uuid) -> Result<(), DomainError>;
+    async fn save(
+        &self,
+        ctx: &RequestContext,
+        req: &DocumentRequirement,
+    ) -> Result<(), DomainError>;
+    async fn delete(&self, ctx: &RequestContext, id: Uuid) -> Result<(), DomainError>;
 }
 
 // =========================================================================

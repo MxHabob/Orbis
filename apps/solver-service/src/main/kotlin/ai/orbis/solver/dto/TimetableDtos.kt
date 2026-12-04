@@ -15,6 +15,49 @@ data class TimetableProblemDto(
     val assignments: List<LessonAssignmentDto>,
     val pinnedLessons: List<PinnedLessonDto> = emptyList(),
     val unavailableSlots: List<TeacherUnavailableDto> = emptyList(),
+    val teacherConstraints: List<TeacherConstraintDto> = emptyList(),
+    val employmentTypeRules: List<EmploymentTypeRuleDto> = emptyList(),
+    val solverPreferences: SolverPreferencesDto = SolverPreferencesDto(),
+)
+
+@JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
+data class TeacherConstraintDto(
+    val teacherId: String,
+    val employmentType: String? = null,
+    val allowedDays: List<Int>? = null,
+    val minSlotNumber: Int? = null,
+    val maxSlotNumber: Int? = null,
+    val maxWeeklyHours: Int? = null,
+    val minWeeklyHours: Int? = null,
+    val maxDailyHours: Int? = null,
+    val maxConsecutiveHours: Int? = null,
+    val preferredPeriod: String? = null,
+)
+
+@JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
+data class EmploymentTypeRuleDto(
+    val employmentType: String,
+    val allowedDays: List<Int>? = null,
+    val minSlotNumber: Int? = null,
+    val maxSlotNumber: Int? = null,
+    val preferLastSlots: Boolean = false,
+    val maxWeeklyHours: Int? = null,
+    val maxDailyHours: Int? = null,
+    val maxConsecutiveHours: Int? = null,
+    val preferredPeriod: String? = null,
+)
+
+@JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
+data class SolverPreferencesDto(
+    val minimizeTeacherGaps: Boolean = true,
+    val minimizeSectionGaps: Boolean = true,
+    val spreadSubjectAcrossDays: Boolean = true,
+    val maxSameSubjectPerDay: Int = 1,
+    val enforceRoomTypeMatch: Boolean = true,
+    val preferCoreInMorning: Boolean = false,
+    val enforceRoomCapacity: Boolean = true,
+    val defaultMaxDailyHours: Int? = null,
+    val defaultMaxConsecutiveHours: Int? = null,
 )
 
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
@@ -52,6 +95,9 @@ data class LessonAssignmentDto(
     val subjectId: String,
     val teacherId: String,
     val hourIndex: Int,
+    val requiresLab: Boolean? = null,
+    val isCore: Boolean? = null,
+    val studentCount: Int? = null,
     val timeSlotId: String? = null,
     val dayOfWeek: Int? = null,
     val roomId: String? = null,

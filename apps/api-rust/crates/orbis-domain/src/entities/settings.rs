@@ -85,7 +85,11 @@ impl OrganizationSettings {
         let mut profile = EntityProfile::for_institution_type(institution_type);
         profile.policy.passing_threshold_percentage = self.academic.passing_threshold_percentage;
         profile.policy.honors_threshold_percentage = self.academic.honors_threshold_percentage;
+        profile.policy.gpa_honors_threshold = self.academic.gpa_honors_threshold;
+        profile.policy.gpa_good_standing_threshold = self.academic.gpa_good_standing_threshold;
+        profile.policy.gpa_warning_threshold = self.academic.gpa_warning_threshold;
         profile.policy.minimum_final_exam_score = self.academic.minimum_final_exam_score;
+        profile.policy.minimum_final_exam_percentage = self.academic.minimum_final_exam_percentage;
         profile.policy.max_failed_subjects_for_conditional_pass =
             self.academic.max_failed_subjects_for_conditional_pass;
         profile.policy.min_attendance_rate = self.academic.min_attendance_rate;
@@ -113,7 +117,11 @@ impl OrganizationSettings {
         self.academic.default_grading_system = profile.grading.grading_system.clone();
         self.academic.passing_threshold_percentage = profile.policy.passing_threshold_percentage;
         self.academic.honors_threshold_percentage = profile.policy.honors_threshold_percentage;
+        self.academic.gpa_honors_threshold = profile.policy.gpa_honors_threshold;
+        self.academic.gpa_good_standing_threshold = profile.policy.gpa_good_standing_threshold;
+        self.academic.gpa_warning_threshold = profile.policy.gpa_warning_threshold;
         self.academic.minimum_final_exam_score = profile.policy.minimum_final_exam_score;
+        self.academic.minimum_final_exam_percentage = profile.policy.minimum_final_exam_percentage;
         self.academic.max_failed_subjects_for_conditional_pass =
             profile.policy.max_failed_subjects_for_conditional_pass;
         self.academic.min_attendance_rate = profile.policy.min_attendance_rate;
@@ -431,6 +439,13 @@ impl SecuritySettings {
     }
 
     pub fn validate(&self) -> Result<(), DomainError> {
+        self.validate_with_external_provider(false)
+    }
+
+    pub fn validate_with_external_provider(
+        &self,
+        has_external_provider: bool,
+    ) -> Result<(), DomainError> {
         if self.max_failed_login_attempts > 25 {
             return Err(DomainError::Validation(
                 "Max failed login attempts cannot exceed 25".into(),
@@ -441,9 +456,9 @@ impl SecuritySettings {
                 "Lockout duration cannot exceed 1440 minutes (24 hours)".into(),
             ));
         }
-        if !self.allow_password_login && !self.allow_google_sso {
+        if !self.allow_password_login && !self.allow_google_sso && !has_external_provider {
             return Err(DomainError::Validation(
-                "At least one sign-in method (password or Google SSO) must remain enabled".into(),
+                "At least one sign-in method must remain enabled".into(),
             ));
         }
         if self.max_concurrent_sessions_per_user > 50 {
@@ -476,7 +491,13 @@ pub struct AcademicSettings {
     pub default_max_score: Decimal,
     pub passing_threshold_percentage: Decimal,
     pub honors_threshold_percentage: Decimal,
+    pub gpa_honors_threshold: Decimal,
+    pub gpa_good_standing_threshold: Decimal,
+    pub gpa_warning_threshold: Decimal,
     pub minimum_final_exam_score: Option<Decimal>,
+    /// Minimum final-exam percentage relative to the actual exam maximum.
+    #[serde(default)]
+    pub minimum_final_exam_percentage: Option<Decimal>,
     pub max_failed_subjects_for_conditional_pass: usize,
     pub min_attendance_rate: Decimal,
     pub ranking_enabled: bool,
@@ -508,7 +529,11 @@ impl Default for AcademicSettings {
             default_max_score: Decimal::from(100),
             passing_threshold_percentage: Decimal::from(50),
             honors_threshold_percentage: Decimal::from(85),
-            minimum_final_exam_score: Some(Decimal::from(10)),
+            gpa_honors_threshold: Decimal::new(35, 1),
+            gpa_good_standing_threshold: Decimal::from(2),
+            gpa_warning_threshold: Decimal::new(175, 2),
+            minimum_final_exam_score: None,
+            minimum_final_exam_percentage: None,
             max_failed_subjects_for_conditional_pass: 2,
             min_attendance_rate: Decimal::from(75),
             ranking_enabled: true,
@@ -547,7 +572,11 @@ impl AcademicSettings {
             EntityProfile::for_institution_type(institution_type).to_academic_policy(org_id);
         policy.passing_threshold_percentage = self.passing_threshold_percentage;
         policy.honors_threshold_percentage = self.honors_threshold_percentage;
+        policy.gpa_honors_threshold = self.gpa_honors_threshold;
+        policy.gpa_good_standing_threshold = self.gpa_good_standing_threshold;
+        policy.gpa_warning_threshold = self.gpa_warning_threshold;
         policy.minimum_final_exam_score = self.minimum_final_exam_score;
+        policy.minimum_final_exam_percentage = self.minimum_final_exam_percentage;
         policy.max_failed_subjects_for_conditional_pass =
             self.max_failed_subjects_for_conditional_pass;
         policy.min_attendance_rate = self.min_attendance_rate;
@@ -610,7 +639,8 @@ impl Default for FinanceSettings {
     fn default() -> Self {
         Self {
             currency: "SAR".to_string(),
-            tax_rate: 0.15,
+            // Taxes are jurisdiction-specific and must be configured explicitly.
+            tax_rate: 0.0,
             invoice_due_days: 14,
             late_fee_type: "fixed".to_string(),
             late_fee_value: 0.0,

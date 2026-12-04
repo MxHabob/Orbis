@@ -435,7 +435,6 @@ mod tests {
 
         use crate::{
             adapters::iam::db_permission_checker::DbPermissionChecker,
-            event_bus::MemoryEventBus,
             repositories::{
                 org_repo::OrgRepoImpl, org_unit_repo::OrgUnitRepoImpl,
                 settings_repo::SettingsRepoImpl,
@@ -481,7 +480,6 @@ mod tests {
             Arc::new(OrgUnitRepoImpl { db: db.clone() }),
             Arc::new(SettingsRepoImpl { db: db.clone() }),
             Arc::new(repo),
-            Arc::new(MemoryEventBus::new()),
             Arc::new(DbPermissionChecker::new(db.clone())),
         );
         let ctx = RequestContext {

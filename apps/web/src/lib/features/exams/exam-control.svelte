@@ -100,15 +100,6 @@ const visibleRows = $derived(
     ? rows
     : rows.filter((row) => row.student_id === studentId),
 );
-const selectedComponents = $derived(
-  visibleSubjects.flatMap((subject) =>
-    subject.components.map((component) => ({
-      subject,
-      component,
-      key: visibleSubjects.length === 1 ? component.code : component.field,
-    })),
-  ),
-);
 const pendingChanges = $derived.by(() => {
   const upserts: RecordGradeItemRequest[] = [];
   const deleteIds: string[] = [];
@@ -188,7 +179,6 @@ $effect(() => {
   untrack(() => {
     academicContext.selectedClassId = selectedClass ?? "";
     if (hasPeriod && selectedPeriod) {
-      academicContext.selectedPeriodId = selectedPeriod;
       uiStore.setPreference(
         { userId: authStore.userId, organizationId: scope },
         "exams.selectedPeriodId",
@@ -460,74 +450,7 @@ async function importWorkbook(event: Event) {
       await stageClassWorkbook(workbook);
       return;
     }
-    const sheet =
-      workbook.Sheets.Grades ?? workbook.Sheets[workbook.SheetNames[0] ?? ""];
-    if (!sheet) throw new Error(m.common_control_no_data());
-    const context = workbook.Sheets.Context;
-    if (context) {
-      const metadata = new Map(
-        XLSX.utils
-          .sheet_to_json<{ key: string; value: string }>(context)
-          .map(({ key, value }) => [key, value]),
-      );
-      const offering = metadata.get("section_subject_id");
-      if (
-        (metadata.get("period_id") && metadata.get("period_id") !== periodId) ||
-        (metadata.get("class_id") && metadata.get("class_id") !== classId) ||
-        (offering &&
-          !visibleSubjects.some((subject) => subject.id === offering))
-      ) {
-        throw new Error(m.exams_grade_sheet_file_context());
-      }
-    }
-    const arabicStudentIdHeader = m.exams_grade_sheet_student_id_header(
-      {},
-      { locale: "ar" },
-    );
-    const imported = new Map(
-      XLSX.utils
-        .sheet_to_json<Record<string, unknown>>(sheet)
-        .map((row) => [
-          String(
-            row.student_id ??
-              row.studentId ??
-              row.StudentId ??
-              row[arabicStudentIdHeader] ??
-              "",
-          ).trim(),
-          row,
-        ]),
-    );
-    const visibleIds = new Set(visibleRows.map((row) => row.student_id));
-    let changed = 0;
-    let rejected = 0;
-    rows = rows.map((row) => {
-      const data = imported.get(row.student_id);
-      if (!data || !visibleIds.has(row.student_id)) return row;
-      const next = { ...row };
-      for (const { component, key } of selectedComponents) {
-        if (component.historical) continue;
-        const raw =
-          data[component.field] ??
-          data[key] ??
-          (visibleSubjects.length === 1
-            ? (data[`exam_${key}`] ?? data[`comp:${key}`])
-            : undefined);
-        if (raw == null || String(raw).trim() === "") continue;
-        const validation = validateScore(raw, row, component);
-        if (typeof validation === "string") {
-          rejected++;
-          continue;
-        }
-        if (validation.value === row[component.field]) continue;
-        next[component.field] = validation.value;
-        changed++;
-      }
-      return withSheetTotals(next, subjects, academicContext.gradeScaleItems);
-    });
-    const message = m.exams_grade_sheet_import_result({ changed, rejected });
-    if (changed) toast.success(message);
-    else toast.warning(message);
+    throw new Error(m.exams_workbook_invalid_template());
   } catch (error) {
     toast.error(extractErrorMessage(error));
   } finally {
@@ -567,11 +490,12 @@ async function importWorkbook(event: Event) {
   onRequestOverride={canRequestOverride ? requestGradeOverride : undefined}
 >
   {#snippet children()}
-    {#if bulk && period}
+    {#if (bulk || classId) && period}
       {#key orgId + ":" + period.id}
         <BulkGradeWorkbooks
           {orgId}
           {period}
+          currentClassId={classId}
           blocked={busy || isDirty || isExporting}
           canEdit={canWriteGrades}
           onBusyChange={(value) => (bulkBusy = value)}

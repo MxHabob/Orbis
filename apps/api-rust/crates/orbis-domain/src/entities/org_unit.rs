@@ -41,3 +41,17 @@ pub struct OrgUnit {
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
+
+impl OrgUnit {
+    pub fn root_path(id: Uuid) -> String {
+        id.to_string()
+    }
+
+    pub fn child_path(parent_path: &str, id: Uuid) -> String {
+        if parent_path.starts_with('/') {
+            format!("{}/{}/", parent_path.trim_end_matches('/'), id)
+        } else {
+            format!("{}.{}", parent_path, id)
+        }
+    }
+}

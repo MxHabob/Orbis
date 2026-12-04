@@ -32,7 +32,7 @@ function handleSuccess() {
 <Sheet.Root bind:open>
   <Sheet.Content
     side="end"
-    contentClass="data-[side=end]:sm:!max-w-md"
+    contentClass="data-[side=end]:sm:!max-w-xl"
     class="flex h-full w-full flex-col gap-0 overflow-hidden p-0"
   >
     {#key `${editData?.id ?? "new"}-${classId}-${periodId}`}

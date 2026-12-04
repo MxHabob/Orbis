@@ -960,6 +960,9 @@ pub struct AcademicPolicy {
     pub passing_threshold_percentage: Decimal,
     pub honors_threshold_percentage: Decimal,
     pub minimum_final_exam_score: Option<Decimal>,
+    /// Relative final-exam gate expressed as a percentage of the exam's own maximum.
+    #[serde(default)]
+    pub minimum_final_exam_percentage: Option<Decimal>,
     pub max_failed_subjects_for_conditional_pass: usize,
     pub rounding_mode: RoundingMode,
     pub decimal_places: u32,
@@ -1026,6 +1029,13 @@ pub struct AcademicPolicy {
     /// Maximum GPA scale (e.g. 4.0 or 5.0).
     #[serde(default = "default_four")]
     pub gpa_scale: Decimal,
+    /// Standing cutoffs on a canonical 4-point GPA scale; scaled to `gpa_scale`.
+    #[serde(default = "default_gpa_honors_threshold")]
+    pub gpa_honors_threshold: Decimal,
+    #[serde(default = "default_gpa_good_standing_threshold")]
+    pub gpa_good_standing_threshold: Decimal,
+    #[serde(default = "default_gpa_warning_threshold")]
+    pub gpa_warning_threshold: Decimal,
     /// Configurable N-term annual aggregation weights (empty falls back to equal 2-term split).
     #[serde(default)]
     pub term_weights: Vec<TermWeightConfig>,
@@ -1044,6 +1054,18 @@ fn default_one_u32() -> u32 {
 
 fn default_four() -> Decimal {
     Decimal::from(4)
+}
+
+fn default_gpa_honors_threshold() -> Decimal {
+    Decimal::new(35, 1)
+}
+
+fn default_gpa_good_standing_threshold() -> Decimal {
+    Decimal::from(2)
+}
+
+fn default_gpa_warning_threshold() -> Decimal {
+    Decimal::new(175, 2)
 }
 
 fn default_seventy_five() -> Decimal {
@@ -1080,7 +1102,8 @@ impl Default for AcademicPolicy {
             org_id: Uuid::nil(),
             passing_threshold_percentage: Decimal::from(50),
             honors_threshold_percentage: Decimal::from(85),
-            minimum_final_exam_score: Some(Decimal::from(10)),
+            minimum_final_exam_score: None,
+            minimum_final_exam_percentage: None,
             max_failed_subjects_for_conditional_pass: 2,
             rounding_mode: RoundingMode::RoundHalfUp,
             decimal_places: 2,
@@ -1105,6 +1128,9 @@ impl Default for AcademicPolicy {
             percentile_ranking_enabled: false,
             gpa_enabled: false,
             gpa_scale: Decimal::from(4),
+            gpa_honors_threshold: default_gpa_honors_threshold(),
+            gpa_good_standing_threshold: default_gpa_good_standing_threshold(),
+            gpa_warning_threshold: default_gpa_warning_threshold(),
             term_weights: Vec::new(),
             subject_overrides: Vec::new(),
         }
@@ -1112,6 +1138,15 @@ impl Default for AcademicPolicy {
 }
 
 impl AcademicPolicy {
+    /// GPA standing cutoffs use a four-point canonical scale and must be ordered.
+    pub fn has_valid_gpa_standing_thresholds(&self) -> bool {
+        let max = Decimal::from(4);
+        self.gpa_warning_threshold >= Decimal::ZERO
+            && self.gpa_warning_threshold <= self.gpa_good_standing_threshold
+            && self.gpa_good_standing_threshold <= self.gpa_honors_threshold
+            && self.gpa_honors_threshold <= max
+    }
+
     /// University default policy: 40 coursework + 60 exam = 100, cohort ranking.
     pub fn university_default(org_id: Uuid) -> Self {
         super::entity_profile::EntityProfile::university_default().to_academic_policy(org_id)
@@ -1134,7 +1169,34 @@ impl AcademicPolicy {
                     .subject_code
                     .as_deref()
                     .is_some_and(|c| c.eq_ignore_ascii_case(subject_code))
+                || (ov.subject_id.is_none() && ov.subject_code.is_none())
         })
+    }
+
+    /// Specialize the policy for a section's stage/grade organizational unit.
+    /// Scoped overrides are excluded when no matching unit is known, so a
+    /// stage policy can never leak into another stage through an unscoped lookup.
+    pub fn for_org_unit(&self, org_unit_id: Option<Uuid>) -> Self {
+        let mut scoped = self.clone();
+        scoped.subject_overrides.retain(|override_| {
+            override_.org_unit_id.is_none() || override_.org_unit_id == org_unit_id
+        });
+        scoped.subject_overrides.sort_by_key(|override_| {
+            std::cmp::Reverse((
+                override_.subject_id.is_some() || override_.subject_code.is_some(),
+                override_.org_unit_id.is_some(),
+            ))
+        });
+        for override_ in &mut scoped.subject_overrides {
+            override_.org_unit_id = None;
+        }
+        scoped
+    }
+
+    pub fn has_org_unit_overrides(&self) -> bool {
+        self.subject_overrides
+            .iter()
+            .any(|override_| override_.org_unit_id.is_some())
     }
 
     /// Effective passing threshold percentage for a specific subject (falls back to org threshold).
@@ -1142,6 +1204,44 @@ impl AcademicPolicy {
         self.subject_override_for(subject_id, subject_code)
             .and_then(|ov| ov.passing_threshold_percentage)
             .unwrap_or(self.passing_threshold_percentage)
+    }
+
+    pub fn effective_minimum_final_exam_percentage(
+        &self,
+        subject_id: Uuid,
+        subject_code: &str,
+    ) -> Option<Decimal> {
+        self.subject_override_for(subject_id, subject_code)
+            .and_then(|override_| override_.minimum_final_exam_percentage)
+            .or(self.minimum_final_exam_percentage)
+    }
+
+    pub fn has_final_exam_requirement(&self, subject_id: Uuid, subject_code: &str) -> bool {
+        self.minimum_final_exam_score.is_some()
+            || self
+                .effective_minimum_final_exam_percentage(subject_id, subject_code)
+                .is_some()
+    }
+
+    pub fn meets_final_exam_requirement(
+        &self,
+        subject_id: Uuid,
+        subject_code: &str,
+        score: Decimal,
+        maximum: Decimal,
+    ) -> bool {
+        if self
+            .minimum_final_exam_score
+            .is_some_and(|minimum| score < minimum)
+        {
+            return false;
+        }
+        let Some(minimum_percentage) =
+            self.effective_minimum_final_exam_percentage(subject_id, subject_code)
+        else {
+            return true;
+        };
+        maximum > Decimal::ZERO && (score / maximum) * Decimal::from(100) >= minimum_percentage
     }
 
     /// Whether a subject counts in overall total (default true unless overridden).

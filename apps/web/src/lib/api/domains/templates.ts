@@ -19,7 +19,7 @@ import {
   getReportJobStatus as sdk_getReportJobStatus,
   downloadReportFile as sdk_downloadReportFile,
   batchPrint as sdk_batchPrint,
-  listAuditLogs as sdk_listAuditLogs,
+  listAuditEvents as sdk_listAuditEvents,
 } from "@orbis/sdk";
 import type {
   AcademicResultSnapshotDto,
@@ -327,7 +327,7 @@ export function createTemplatesApi(transport: ApiTransport) {
     ): Promise<AuditLogDto[]> {
       return (
         (await transport.call(
-          sdk_listAuditLogs({
+          sdk_listAuditEvents({
             client: transport.client,
             query: { limit, offset },
           }),
@@ -343,7 +343,7 @@ export function createTemplatesApi(transport: ApiTransport) {
     ): Promise<AuditLogDto[]> {
       return (
         (await transport.call(
-          sdk_listAuditLogs({
+          sdk_listAuditEvents({
             client: transport.client,
             query: {
               entity_type: entityType,

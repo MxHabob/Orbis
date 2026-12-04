@@ -13,6 +13,7 @@ interface Props {
   code: string;
   name: string;
   nameAr: string;
+  nameError?: string;
   organizationId: string;
   isSaving?: boolean;
 }
@@ -22,6 +23,7 @@ let {
   code = $bindable(),
   name = $bindable(),
   nameAr = $bindable(),
+  nameError,
   organizationId,
   isSaving = false,
 }: Props = $props();
@@ -78,6 +80,7 @@ let {
             enLabel={m.settings_general_display_name()}
             bind:arValue={nameAr}
             bind:enValue={name}
+            enError={nameError}
             enPlaceholder={m.settings_general_name_placeholder()}
             kind="label"
             requestSuggestion={suggestLocalTranslation}

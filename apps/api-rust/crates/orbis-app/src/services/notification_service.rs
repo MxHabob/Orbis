@@ -339,30 +339,71 @@ impl NotificationService {
         };
 
         match event {
+            DomainEvent::PaymentReceived {
+                payment_id, amount, ..
+            } => {
+                self.create(CreateNotificationInput {
+                    org_id: ctx.tenant_id,
+                    recipient_user_id,
+                    category: "finance".into(),
+                    priority: "normal".into(),
+                    title: "Payment recorded".into(),
+                    title_ar: Some("تم تسجيل الدفعة".into()),
+                    body: format!("Payment {} was recorded.", amount),
+                    body_ar: Some(format!("تم تسجيل دفعة بقيمة {}.", amount)),
+                    entity_type: Some("payment".into()),
+                    entity_id: Some(*payment_id),
+                    action_route: None,
+                    source_event: "PaymentReceived".into(),
+                    correlation_id: format!("payment-received-{}-{}", ctx.tenant_id, payment_id),
+                    expires_at: None,
+                })
+                .await?;
+            }
+            DomainEvent::StudentFeeGenerated {
+                fee_id, net_amount, ..
+            } => {
+                self.create(CreateNotificationInput {
+                    org_id: ctx.tenant_id,
+                    recipient_user_id,
+                    category: "finance".into(),
+                    priority: "normal".into(),
+                    title: "Fee invoice created".into(),
+                    title_ar: Some("تم إنشاء فاتورة رسوم".into()),
+                    body: format!("A fee invoice for {} was created.", net_amount),
+                    body_ar: Some(format!("تم إنشاء فاتورة رسوم بقيمة {}.", net_amount)),
+                    entity_type: Some("student_fee".into()),
+                    entity_id: Some(*fee_id),
+                    action_route: None,
+                    source_event: "StudentFeeGenerated".into(),
+                    correlation_id: format!("fee-generated-{}-{}", ctx.tenant_id, fee_id),
+                    expires_at: None,
+                })
+                .await?;
+            }
             DomainEvent::GradeRecorded {
                 grade_id,
                 student_id,
                 score,
                 ..
             } => {
-                let _ = self
-                    .create(CreateNotificationInput {
-                        org_id: ctx.tenant_id,
-                        recipient_user_id,
-                        category: "grades".to_string(),
-                        priority: "normal".to_string(),
-                        title: "Grade Published".to_string(),
-                        title_ar: Some("تم نشر درجة جديدة".to_string()),
-                        body: format!("A grade of {} was recorded.", score),
-                        body_ar: Some(format!("تم تسجيل درجة جديدة: {}.", score)),
-                        entity_type: Some("student".to_string()),
-                        entity_id: Some(*student_id),
-                        action_route: Some(format!("/(app)/student/{}", student_id)),
-                        source_event: "GradeRecorded".to_string(),
-                        correlation_id: format!("grade-recorded-{}", grade_id),
-                        expires_at: None,
-                    })
-                    .await;
+                self.create(CreateNotificationInput {
+                    org_id: ctx.tenant_id,
+                    recipient_user_id,
+                    category: "grades".to_string(),
+                    priority: "normal".to_string(),
+                    title: "Grade Published".to_string(),
+                    title_ar: Some("تم نشر درجة جديدة".to_string()),
+                    body: format!("A grade of {} was recorded.", score),
+                    body_ar: Some(format!("تم تسجيل درجة جديدة: {}.", score)),
+                    entity_type: Some("student".to_string()),
+                    entity_id: Some(*student_id),
+                    action_route: Some(format!("/(app)/student/{}", student_id)),
+                    source_event: "GradeRecorded".to_string(),
+                    correlation_id: format!("grade-recorded-{}", grade_id),
+                    expires_at: None,
+                })
+                .await?;
             }
             DomainEvent::AttendanceMarked {
                 attendance_id,
@@ -371,24 +412,23 @@ impl NotificationService {
                 ..
             } => {
                 if status.eq_ignore_ascii_case("absent") || status.eq_ignore_ascii_case("late") {
-                    let _ = self
-                        .create(CreateNotificationInput {
-                            org_id: ctx.tenant_id,
-                            recipient_user_id,
-                            category: "attendance".to_string(),
-                            priority: "high".to_string(),
-                            title: format!("Attendance Alert: {}", status),
-                            title_ar: Some(format!("تنبيه حضور: {}", status)),
-                            body: format!("Attendance status was marked as {}.", status),
-                            body_ar: Some(format!("تم تسجيل حالة الحضور كـ {}.", status)),
-                            entity_type: Some("student".to_string()),
-                            entity_id: Some(*student_id),
-                            action_route: Some(format!("/(app)/student/{}", student_id)),
-                            source_event: "AttendanceMarked".to_string(),
-                            correlation_id: format!("attendance-marked-{}", attendance_id),
-                            expires_at: None,
-                        })
-                        .await;
+                    self.create(CreateNotificationInput {
+                        org_id: ctx.tenant_id,
+                        recipient_user_id,
+                        category: "attendance".to_string(),
+                        priority: "high".to_string(),
+                        title: format!("Attendance Alert: {}", status),
+                        title_ar: Some(format!("تنبيه حضور: {}", status)),
+                        body: format!("Attendance status was marked as {}.", status),
+                        body_ar: Some(format!("تم تسجيل حالة الحضور كـ {}.", status)),
+                        entity_type: Some("student".to_string()),
+                        entity_id: Some(*student_id),
+                        action_route: Some(format!("/(app)/student/{}", student_id)),
+                        source_event: "AttendanceMarked".to_string(),
+                        correlation_id: format!("attendance-marked-{}", attendance_id),
+                        expires_at: None,
+                    })
+                    .await?;
                 }
             }
             DomainEvent::BehaviorLogged {
@@ -398,30 +438,29 @@ impl NotificationService {
                 points,
                 ..
             } => {
-                let _ = self
-                    .create(CreateNotificationInput {
-                        org_id: ctx.tenant_id,
-                        recipient_user_id,
-                        category: "behavior".to_string(),
-                        priority: "normal".to_string(),
-                        title: "Behavior Incident Logged".to_string(),
-                        title_ar: Some("تسجيل ملاحظة سلوكية".to_string()),
-                        body: format!(
-                            "A {} note with {} points was recorded.",
-                            record_type, points
-                        ),
-                        body_ar: Some(format!(
-                            "تم تسجيل ملاحظة سلوكية: {} ({} نقطة).",
-                            record_type, points
-                        )),
-                        entity_type: Some("student".to_string()),
-                        entity_id: Some(*student_id),
-                        action_route: Some(format!("/(app)/student/{}", student_id)),
-                        source_event: "BehaviorLogged".to_string(),
-                        correlation_id: format!("behavior-logged-{}", record_id),
-                        expires_at: None,
-                    })
-                    .await;
+                self.create(CreateNotificationInput {
+                    org_id: ctx.tenant_id,
+                    recipient_user_id,
+                    category: "behavior".to_string(),
+                    priority: "normal".to_string(),
+                    title: "Behavior Incident Logged".to_string(),
+                    title_ar: Some("تسجيل ملاحظة سلوكية".to_string()),
+                    body: format!(
+                        "A {} note with {} points was recorded.",
+                        record_type, points
+                    ),
+                    body_ar: Some(format!(
+                        "تم تسجيل ملاحظة سلوكية: {} ({} نقطة).",
+                        record_type, points
+                    )),
+                    entity_type: Some("student".to_string()),
+                    entity_id: Some(*student_id),
+                    action_route: Some(format!("/(app)/student/{}", student_id)),
+                    source_event: "BehaviorLogged".to_string(),
+                    correlation_id: format!("behavior-logged-{}", record_id),
+                    expires_at: None,
+                })
+                .await?;
             }
             DomainEvent::StudentEnrolled {
                 enrollment_id,
@@ -429,24 +468,23 @@ impl NotificationService {
                 org_id,
                 ..
             } => {
-                let _ = self
-                    .create(CreateNotificationInput {
-                        org_id: *org_id,
-                        recipient_user_id,
-                        category: "enrollment".to_string(),
-                        priority: "normal".to_string(),
-                        title: "Student Enrolled".to_string(),
-                        title_ar: Some("تم تسجيل الطالب".to_string()),
-                        body: "Student enrollment was confirmed.".to_string(),
-                        body_ar: Some("تم تأكيد تسجيل الطالب بنجاح.".to_string()),
-                        entity_type: Some("student".to_string()),
-                        entity_id: Some(*student_id),
-                        action_route: Some(format!("/(app)/student/{}", student_id)),
-                        source_event: "StudentEnrolled".to_string(),
-                        correlation_id: format!("student-enrolled-{}", enrollment_id),
-                        expires_at: None,
-                    })
-                    .await;
+                self.create(CreateNotificationInput {
+                    org_id: *org_id,
+                    recipient_user_id,
+                    category: "enrollment".to_string(),
+                    priority: "normal".to_string(),
+                    title: "Student Enrolled".to_string(),
+                    title_ar: Some("تم تسجيل الطالب".to_string()),
+                    body: "Student enrollment was confirmed.".to_string(),
+                    body_ar: Some("تم تأكيد تسجيل الطالب بنجاح.".to_string()),
+                    entity_type: Some("student".to_string()),
+                    entity_id: Some(*student_id),
+                    action_route: Some(format!("/(app)/student/{}", student_id)),
+                    source_event: "StudentEnrolled".to_string(),
+                    correlation_id: format!("student-enrolled-{}", enrollment_id),
+                    expires_at: None,
+                })
+                .await?;
             }
             DomainEvent::CohortPromoted {
                 job_id,
@@ -454,24 +492,23 @@ impl NotificationService {
                 promoted_count,
                 ..
             } => {
-                let _ = self
-                    .create(CreateNotificationInput {
-                        org_id: *org_id,
-                        recipient_user_id,
-                        category: "approval".to_string(),
-                        priority: "high".to_string(),
-                        title: "Cohort Promoted".to_string(),
-                        title_ar: Some("ترقية الدفعة".to_string()),
-                        body: format!("{} students were successfully promoted.", promoted_count),
-                        body_ar: Some(format!("تمت ترقية {} طالباً بنجاح.", promoted_count)),
-                        entity_type: None,
-                        entity_id: None,
-                        action_route: None,
-                        source_event: "CohortPromoted".to_string(),
-                        correlation_id: format!("cohort-promoted-{}", job_id),
-                        expires_at: None,
-                    })
-                    .await;
+                self.create(CreateNotificationInput {
+                    org_id: *org_id,
+                    recipient_user_id,
+                    category: "approval".to_string(),
+                    priority: "high".to_string(),
+                    title: "Cohort Promoted".to_string(),
+                    title_ar: Some("ترقية الدفعة".to_string()),
+                    body: format!("{} students were successfully promoted.", promoted_count),
+                    body_ar: Some(format!("تمت ترقية {} طالباً بنجاح.", promoted_count)),
+                    entity_type: None,
+                    entity_id: None,
+                    action_route: None,
+                    source_event: "CohortPromoted".to_string(),
+                    correlation_id: format!("cohort-promoted-{}", job_id),
+                    expires_at: None,
+                })
+                .await?;
             }
             _ => {}
         }

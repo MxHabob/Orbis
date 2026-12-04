@@ -10,6 +10,7 @@ pub struct Model {
     pub job_id: Uuid,
     pub student_id: Uuid,
     pub enrollment_id: Uuid,
+    pub target_enrollment_id: Option<Uuid>,
     pub source_section_id: Option<Uuid>,
     pub target_section_id: Option<Uuid>,
     /// promoted, retained, graduated, excluded
@@ -26,23 +27,11 @@ pub struct Model {
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
 pub enum Relation {
     #[sea_orm(
-        belongs_to = "super::progression_job::Entity",
-        from = "Column::JobId",
-        to = "super::progression_job::Column::Id"
-    )]
-    Job,
-    #[sea_orm(
         belongs_to = "super::student::Entity",
         from = "Column::StudentId",
         to = "super::student::Column::Id"
     )]
     Student,
-}
-
-impl Related<super::progression_job::Entity> for Entity {
-    fn to() -> RelationDef {
-        Relation::Job.def()
-    }
 }
 
 impl Related<super::student::Entity> for Entity {

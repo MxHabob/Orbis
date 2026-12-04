@@ -350,7 +350,7 @@ async fn trash_document(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Permanently purge document and delete physical binary.
+/// Purge document metadata and queue physical deletion.
 #[utoipa::path(
     delete,
     path = "/api/v1/storage/{id}/purge",

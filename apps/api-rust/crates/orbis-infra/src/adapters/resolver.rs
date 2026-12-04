@@ -459,6 +459,10 @@ impl LlmGatewayPort for IntegrationResolver {
 
 #[async_trait]
 impl PaymentGatewayPort for IntegrationResolver {
+    async fn account_scope(&self, ctx: &RequestContext) -> Result<String, DomainError> {
+        self.moyasar_gateway(ctx).await?.account_scope(ctx).await
+    }
+
     async fn process_payment(
         &self,
         ctx: &RequestContext,
@@ -466,7 +470,38 @@ impl PaymentGatewayPort for IntegrationResolver {
         currency: &str,
         source: &str,
         idempotency_key: Uuid,
+        account_scope: &str,
     ) -> Result<String, DomainError> {
+        self.moyasar_gateway(ctx)
+            .await?
+            .process_payment(
+                ctx,
+                amount,
+                currency,
+                source,
+                idempotency_key,
+                account_scope,
+            )
+            .await
+    }
+
+    async fn lookup_paid_payment(
+        &self,
+        ctx: &RequestContext,
+        amount: f64,
+        currency: &str,
+        id: Uuid,
+        account_scope: &str,
+    ) -> Result<Option<String>, DomainError> {
+        self.moyasar_gateway(ctx)
+            .await?
+            .lookup_paid_payment(ctx, amount, currency, id, account_scope)
+            .await
+    }
+}
+
+impl IntegrationResolver {
+    async fn moyasar_gateway(&self, ctx: &RequestContext) -> Result<MoyasarAdapter, DomainError> {
         let configs = self
             .integration_repo
             .find_configs_by_org(ctx.tenant_id)
@@ -493,9 +528,7 @@ impl PaymentGatewayPort for IntegrationResolver {
                 DomainError::Validation("Moyasar secret key is not configured".into())
             })?;
 
-        MoyasarAdapter::new(secret_key)
-            .process_payment(ctx, amount, currency, source, idempotency_key)
-            .await
+        Ok(MoyasarAdapter::new(secret_key))
     }
 }
 

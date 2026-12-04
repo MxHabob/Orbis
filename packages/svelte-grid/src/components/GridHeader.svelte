@@ -1,5 +1,13 @@
 <script lang="ts">
-import { defaultAlign } from "../engine";
+import { defaultAlign, type ContextMenuItem } from "../engine";
+import { isUtilityColumn } from "../engine/cell-display";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@orbis/ui/dropdown-menu";
+import { ChevronDown } from "@orbis/icons";
 import type { HeaderCellModel } from "../engine/headers";
 import {
   columnId,
@@ -25,9 +33,8 @@ interface Props {
   sorts: SortSpec[];
   rtl: boolean;
   headerSelection: { all: boolean; mixed: boolean };
-  isGridControl: (target: EventTarget | null) => boolean;
-  onHeaderClick: (col: OrbisColumnDef, event: MouseEvent) => void;
-  onSortColumn: (col: OrbisColumnDef, shiftKey: boolean) => void;
+  columnMenuItems: (column: OrbisColumnDef) => ContextMenuItem[];
+  runColumnMenu: (id: string, column: OrbisColumnDef) => boolean;
   onSelectDisplayedRows: (
     event: GridActionEvent["originalEvent"],
     selected: boolean,
@@ -43,9 +50,8 @@ let {
   sorts,
   rtl,
   headerSelection,
-  isGridControl,
-  onHeaderClick,
-  onSortColumn,
+  columnMenuItems,
+  runColumnMenu,
   onSelectDisplayedRows,
   onResizeStart,
   onResizeDblClick,
@@ -76,7 +82,6 @@ let {
           class:orbis-hcell--sub={hc.kind === "sub"}
           class:orbis-hcell--span={hc.kind === "span"}
           role="columnheader"
-          tabindex={sortable ? 0 : undefined}
           aria-colindex={hc.colStart + 1}
           aria-colspan={hc.colSpan}
           aria-rowspan={hc.rowSpan}
@@ -84,19 +89,6 @@ let {
           title={hc.label}
           style:grid-column={`${hc.colStart - pane.start + 1} / span ${hc.colSpan}`}
           style:grid-row={`${hc.rowStart + 1} / span ${hc.rowSpan}`}
-          onclick={(event) => {
-            if (sortable) onHeaderClick(hc.col, event);
-          }}
-          onkeydown={(event) => {
-            if (
-              sortable &&
-              !isGridControl(event.target) &&
-              (event.key === "Enter" || event.key === " ")
-            ) {
-              event.preventDefault();
-              onSortColumn(hc.col, event.shiftKey);
-            }
-          }}
         >
           {#if isFieldHeader && Header}
             <Header row={{}} column={{ ...hc.col, id }} />
@@ -112,6 +104,22 @@ let {
                 onSelectDisplayedRows(event, !headerSelection.all);
               }}
             />
+          {:else if isFieldHeader && !isUtilityColumn(hc.col)}
+            <DropdownMenu dir={rtl ? "rtl" : "ltr"}>
+              <DropdownMenuTrigger class="orbis-column-menu-trigger"
+                aria-label={rtl ? `خيارات العمود ${hc.label}` : `Column options for ${hc.label}`}>
+                <span class="hlabel">{hc.label}</span>
+                {#if sortSpec}<span aria-hidden="true">{sortSpec.dir === "asc" ? "↑" : "↓"}</span>{/if}
+                <ChevronDown size={12} class="orbis-column-menu-icon" aria-hidden="true" />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent preventScroll={false} align="start" class="w-max min-w-44">
+                {#each columnMenuItems(hc.col) as item (item.id)}
+                  <DropdownMenuItem disabled={item.disabled} onSelect={() => runColumnMenu(item.id, hc.col)}>
+                    {item.label}
+                  </DropdownMenuItem>
+                {/each}
+              </DropdownMenuContent>
+            </DropdownMenu>
           {:else}
             <span class="hlabel" class:hlabel--static={!isFieldHeader}>
               {hc.label}
@@ -121,7 +129,7 @@ let {
             <button
               type="button"
               class="resize-handle"
-              aria-label="Resize column"
+              aria-label={rtl ? "تغيير عرض العمود" : "Resize column"}
               onpointerdown={(event) => onResizeStart(hc.col, event)}
               ondblclick={(event) => onResizeDblClick(hc.col, event)}
             ></button>

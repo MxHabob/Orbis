@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
+use super::academic_calculation::CalculationPlan;
 use super::academic_policy::{
     AcademicPolicy, PolicyGradeBand, RankingScope, RoundingMode, TiePolicy,
 };
@@ -371,6 +372,9 @@ pub struct SubjectPolicyOverride {
     /// Custom passing threshold percentage for this subject/level.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub passing_threshold_percentage: Option<Decimal>,
+    /// Custom minimum final-exam percentage for this subject/level.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub minimum_final_exam_percentage: Option<Decimal>,
     /// Whether this subject counts in the student's overall total score.
     #[serde(default = "default_true")]
     pub counts_in_total: bool,
@@ -388,7 +392,14 @@ pub struct SubjectPolicyOverride {
 pub struct AcademicPolicyProfileConfig {
     pub passing_threshold_percentage: Decimal,
     pub honors_threshold_percentage: Decimal,
+    /// GPA standing cutoffs are stored on a canonical 4-point scale.
+    pub gpa_honors_threshold: Decimal,
+    pub gpa_good_standing_threshold: Decimal,
+    pub gpa_warning_threshold: Decimal,
     pub minimum_final_exam_score: Option<Decimal>,
+    /// Minimum final-exam score as a percentage of that exam's own maximum.
+    #[serde(default)]
+    pub minimum_final_exam_percentage: Option<Decimal>,
     pub max_failed_subjects_for_conditional_pass: usize,
     /// Whether resit / second-round / compensatory exams are supported.
     pub resit_enabled: bool,
@@ -542,7 +553,11 @@ impl AcademicPolicyProfileConfig {
         Self {
             passing_threshold_percentage: Decimal::from(50),
             honors_threshold_percentage: Decimal::from(85),
-            minimum_final_exam_score: Some(Decimal::from(10)),
+            gpa_honors_threshold: Decimal::new(35, 1),
+            gpa_good_standing_threshold: Decimal::from(2),
+            gpa_warning_threshold: Decimal::new(175, 2),
+            minimum_final_exam_score: None,
+            minimum_final_exam_percentage: None,
             max_failed_subjects_for_conditional_pass: 2,
             resit_enabled: true,
             max_failed_subjects_for_resit: 3,
@@ -564,7 +579,11 @@ impl AcademicPolicyProfileConfig {
         Self {
             passing_threshold_percentage: Decimal::from(60),
             honors_threshold_percentage: Decimal::from(90),
-            minimum_final_exam_score: Some(Decimal::from(24)),
+            gpa_honors_threshold: Decimal::new(35, 1),
+            gpa_good_standing_threshold: Decimal::from(2),
+            gpa_warning_threshold: Decimal::new(175, 2),
+            minimum_final_exam_score: None,
+            minimum_final_exam_percentage: None,
             max_failed_subjects_for_conditional_pass: 0,
             resit_enabled: true,
             max_failed_subjects_for_resit: 2,
@@ -586,7 +605,11 @@ impl AcademicPolicyProfileConfig {
         Self {
             passing_threshold_percentage: Decimal::from(60),
             honors_threshold_percentage: Decimal::from(85),
-            minimum_final_exam_score: Some(Decimal::from(30)),
+            gpa_honors_threshold: Decimal::new(35, 1),
+            gpa_good_standing_threshold: Decimal::from(2),
+            gpa_warning_threshold: Decimal::new(175, 2),
+            minimum_final_exam_score: None,
+            minimum_final_exam_percentage: None,
             max_failed_subjects_for_conditional_pass: 1,
             resit_enabled: true,
             max_failed_subjects_for_resit: 2,
@@ -730,17 +753,26 @@ impl TerminologyConfig {
     }
 }
 
-/// Entity Profile — the single source of truth for an organization's educational system,
-/// calendar structure, grading rules, academic policies, exam controls, and DocForge defaults.
+/// Entity Profile — the single source of truth for organization defaults. Academic,
+/// grading, and exam settings are inactive for the sector-neutral `general` profile.
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(default)]
 pub struct EntityProfile {
     /// Monotonic profile version persisted into ResultSnapshots for historical immutability.
     pub version: u32,
-    /// Institution type ("school", "university", "institute", "training_center", "language_center").
+    /// Profile type ("school", "university", "institute", or "general").
     pub institution_type: String,
-    /// Optional profile preset key (e.g. "school_standard", "university_credit", "institute_vocational").
+    /// Optional profile preset key (e.g. "school_standard", "university_credit", "general_erp").
     pub preset_key: String,
+    /// Country pack that supplied the institution's regulatory defaults.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub country_code: Option<String>,
+    /// Version of the country pack selected when this profile was initialized.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub country_profile_version: Option<u32>,
+    /// Typed calculation contract selected by the organization.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub calculation_plan: Option<CalculationPlan>,
     pub calendar: CalendarProfileConfig,
     pub grading: GradingProfileConfig,
     pub policy: AcademicPolicyProfileConfig,
@@ -762,7 +794,65 @@ impl EntityProfile {
             InstitutionType::University => Self::university_default(),
             InstitutionType::Institute => Self::institute_default(),
             InstitutionType::School => Self::school_default(),
+            InstitutionType::General => Self::general_default(),
         }
+    }
+
+    pub fn general_default() -> Self {
+        let mut profile = Self::school_default();
+        profile.institution_type = "general".into();
+        profile.preset_key = "general_erp".into();
+        profile.calendar = CalendarProfileConfig {
+            term_structure: "custom".into(),
+            terms_per_year: 0,
+            sub_periods_per_term: 0,
+            allow_summer_term: false,
+            week_starts_on: default_week_starts_on(),
+            working_days: default_working_days(),
+            term_weights: Vec::new(),
+        };
+        profile.grading.grading_system = "none".into();
+        profile.grading.gpa_enabled = false;
+        profile.grading.coursework_max_score = Decimal::ZERO;
+        profile.grading.exam_max_score = Decimal::ZERO;
+        profile.grading.term_max_score = Decimal::ZERO;
+        profile.grading.annual_max_score = Decimal::ZERO;
+        profile.grading.certificate_exam_max_score = Decimal::ZERO;
+        profile.grading.certificate_cumulative_max_score = Decimal::ZERO;
+        profile.grading.certificate_cumulative_year_count = 0;
+        profile.grading.default_components.clear();
+        profile.policy.passing_threshold_percentage = Decimal::ZERO;
+        profile.policy.honors_threshold_percentage = Decimal::ZERO;
+        profile.policy.minimum_final_exam_score = None;
+        profile.policy.minimum_final_exam_percentage = None;
+        profile.policy.min_attendance_rate = Decimal::ZERO;
+        profile.policy.ranking_enabled = false;
+        profile.policy.max_displayed_rank = None;
+        profile.policy.percentile_ranking_enabled = false;
+        profile.policy.grade_bands.clear();
+        profile.policy.subject_overrides.clear();
+        profile.exams = ExamProfileConfig {
+            secret_numbers_enabled: false,
+            committees_enabled: false,
+            seating_auto_assign: false,
+            blind_grading_enabled: false,
+        };
+        profile.docforge.enabled_certificate_levels.clear();
+        profile.terminology = TerminologyConfig {
+            learner_en: "Person".into(),
+            learner_ar: "الشخص".into(),
+            subject_en: "Item".into(),
+            subject_ar: "العنصر".into(),
+            term_en: "Period".into(),
+            term_ar: "الفترة".into(),
+            section_en: "Group".into(),
+            section_ar: "المجموعة".into(),
+            coursework_en: "Activity".into(),
+            coursework_ar: "النشاط".into(),
+            exam_en: "Assessment".into(),
+            exam_ar: "التقييم".into(),
+        };
+        profile
     }
 
     pub fn school_default() -> Self {
@@ -770,6 +860,9 @@ impl EntityProfile {
             version: 1,
             institution_type: "school".into(),
             preset_key: "school_standard".into(),
+            country_code: None,
+            country_profile_version: None,
+            calculation_plan: None,
             calendar: CalendarProfileConfig::school_default(),
             grading: GradingProfileConfig::school_default(),
             policy: AcademicPolicyProfileConfig::school_default(),
@@ -784,6 +877,9 @@ impl EntityProfile {
             version: 1,
             institution_type: "university".into(),
             preset_key: "university_credit".into(),
+            country_code: None,
+            country_profile_version: None,
+            calculation_plan: None,
             calendar: CalendarProfileConfig::university_default(),
             grading: GradingProfileConfig::university_default(),
             policy: AcademicPolicyProfileConfig::university_default(),
@@ -807,6 +903,9 @@ impl EntityProfile {
             version: 1,
             institution_type: "institute".into(),
             preset_key: "institute_vocational".into(),
+            country_code: None,
+            country_profile_version: None,
+            calculation_plan: None,
             calendar: CalendarProfileConfig::institute_default(),
             grading: GradingProfileConfig::institute_default(),
             policy: AcademicPolicyProfileConfig::institute_default(),
@@ -841,7 +940,11 @@ impl EntityProfile {
             org_id,
             passing_threshold_percentage: self.policy.passing_threshold_percentage,
             honors_threshold_percentage: self.policy.honors_threshold_percentage,
+            gpa_honors_threshold: self.policy.gpa_honors_threshold,
+            gpa_good_standing_threshold: self.policy.gpa_good_standing_threshold,
+            gpa_warning_threshold: self.policy.gpa_warning_threshold,
             minimum_final_exam_score: self.policy.minimum_final_exam_score,
+            minimum_final_exam_percentage: self.policy.minimum_final_exam_percentage,
             max_failed_subjects_for_conditional_pass: self
                 .policy
                 .max_failed_subjects_for_conditional_pass,

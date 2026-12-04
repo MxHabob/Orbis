@@ -20,6 +20,7 @@ import { Label } from "@orbis/ui/label";
 import { toast } from "@orbis/ui";
 import { confirmStore, licenseStore } from "$lib/stores";
 import { Check } from "@orbis/icons";
+import { MULVERSE_URLS } from "@orbis/utils";
 import {
   formatLicensePlan,
   normalizeLicenseProductKey,
@@ -29,10 +30,18 @@ let { open = $bindable(false) }: { open: boolean } = $props();
 
 let productKey = $state("");
 let isActivating = $state(false);
+let isStartingTrial = $state(false);
 let isDeactivating = $state(false);
 let activationError = $state<string | null>(null);
 let activationSuccess = $state(false);
-const isSubmittingKey = $derived(isActivating);
+const isSubmittingKey = $derived(isActivating || isStartingTrial);
+const canStartTrialInDialog = $derived(
+  licenseStore.hasLoaded &&
+    (licenseStore.state === "unavailable" ||
+      (licenseStore.state === "pending" &&
+        licenseStore.plan?.toUpperCase() === "TRIAL" &&
+        !licenseStore.licenseState?.organization_id)),
+);
 const planDisplay = $derived(
   formatLicensePlan(licenseStore.planName) ??
     formatLicensePlan(licenseStore.plan) ??
@@ -69,6 +78,22 @@ async function handleActivate() {
     }
   } finally {
     isActivating = false;
+  }
+}
+
+async function handleStartTrial() {
+  isStartingTrial = true;
+  activationError = null;
+  try {
+    const result = await licenseStore.startTrial();
+    if (result) {
+      toast.success(m.license_trial_started());
+      open = false;
+    } else if (licenseStore.error) {
+      activationError = licenseStore.error;
+    }
+  } finally {
+    isStartingTrial = false;
   }
 }
 
@@ -184,48 +209,73 @@ function handleClose() {
       {/if}
 
       <!-- Actions -->
-      <div class="flex flex-wrap items-center justify-end gap-3 pt-1">
-        {#if licenseStore.isActive}
-          <Button
-            variant="destructive"
-            onclick={handleDeactivate}
-            disabled={isDeactivating || isSubmittingKey}
-            class="text-[11px]"
-          >
-            {#if isDeactivating}
-              <LoadingIndicator size="sm" class="me-1.5" />
-              {m.license_deactivating()}
-            {:else}
-              {m.license_deactivate_btn()}
+      <div class="flex flex-wrap items-center justify-between gap-3 pt-1">
+        <a
+          href={MULVERSE_URLS.orbisPricing}
+          target="_blank"
+          rel="noopener noreferrer"
+          class="text-[11px] font-medium text-primary hover:underline"
+        >
+          {m.license_billing_view_plans()}
+        </a>
+        <div class="flex flex-wrap items-center justify-end gap-2">
+          {#if licenseStore.isActive}
+            <Button
+              variant="destructive"
+              onclick={handleDeactivate}
+              disabled={isDeactivating || isSubmittingKey}
+              class="text-[11px]"
+            >
+              {#if isDeactivating}
+                <LoadingIndicator size="sm" class="me-1.5" />
+                {m.license_deactivating()}
+              {:else}
+                {m.license_deactivate_btn()}
+              {/if}
+            </Button>
+            <Button variant="outline" onclick={handleClose} disabled={isDeactivating || isSubmittingKey} class="text-[11px]">
+              {m.common_btn_cancel()}
+            </Button>
+          {:else}
+            {#if canStartTrialInDialog}
+              <Button
+                variant="outline"
+                onclick={handleStartTrial}
+                disabled={isSubmittingKey || activationSuccess}
+                class="text-[11px]"
+              >
+                {#if isStartingTrial}
+                  <LoadingIndicator size="sm" class="me-1.5" />
+                  {m.common_saving()}
+                {:else}
+                  {m.license_start_trial_btn()}
+                {/if}
+              </Button>
             {/if}
-          </Button>
-          <Button variant="outline" onclick={handleClose} disabled={isDeactivating || isSubmittingKey} class="text-[11px]">
-            {m.common_btn_cancel()}
-          </Button>
-        {:else}
-          <Button
-            variant="outline"
-            onclick={handleClose}
-            disabled={isSubmittingKey}
-            class="text-[11px]"
-          >
-            {m.common_btn_cancel()}
-          </Button>
-        {/if}
-        {#if !licenseStore.isActive}
-          <Button
-            onclick={handleActivate}
-            disabled={isSubmittingKey || !productKey.trim() || activationSuccess}
-            class="text-[11px] min-w-[7rem]"
-          >
-            {#if isActivating}
-              <LoadingIndicator size="sm" class="me-1.5" />
-              {m.license_activating()}
-            {:else}
-              {m.license_activate_btn()}
-            {/if}
-          </Button>
-        {/if}
+            <Button
+              variant="outline"
+              onclick={handleClose}
+              disabled={isSubmittingKey}
+              class="text-[11px]"
+            >
+              {m.common_btn_cancel()}
+            </Button>
+          {/if}
+          {#if !licenseStore.isActive}
+            <Button
+              onclick={handleActivate}
+              disabled={isSubmittingKey || !productKey.trim() || activationSuccess}
+              class="text-[11px] min-w-[7rem]"
+            >
+              {#if isActivating}
+                <LoadingIndicator size="sm" class="me-1.5" />
+                {m.license_activating()}
+              {:else}
+                {m.license_activate_btn()}
+              {/if}
+            </Button>
+          {/if}
+        </div>
       </div>
     </div>
   </DialogContent>

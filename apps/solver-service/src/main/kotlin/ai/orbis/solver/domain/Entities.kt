@@ -15,6 +15,9 @@ class LessonAssignment {
     var subjectId: String = ""
     var teacherId: String = ""
     var hourIndex: Int = 0
+    var requiresLab: Boolean = false
+    var isCore: Boolean = false
+    var studentCount: Int? = null
 
     @PlanningPin
     var pinned: Boolean = false

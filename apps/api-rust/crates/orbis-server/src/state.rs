@@ -1,9 +1,10 @@
 use orbis_app::ports::event_bus::EventBus;
 use orbis_app::ports::iam::PermissionCheckerPort;
 use orbis_app::ports::reporting::{
-    DataProviderRegistry, RendererRegistry, ReportAuditRepository, ReportDefinitionRepository,
-    ReportJobRepository, ReportTemplateRepository,
+    DataProviderRegistry, RendererRegistry, ReportDefinitionRepository, ReportJobRepository,
+    ReportTemplateRepository,
 };
+use orbis_app::ports::repositories::AuditEventRepository;
 use orbis_app::ports::repositories::{
     AcademicCalendarRepository, AcademicFrameworkRepository, AcademicPeriodRepository,
     AccountRepository, AssessmentSchemeRepository, AttendanceRepository, BehaviorRecordRepository,
@@ -120,7 +121,7 @@ pub struct AppState {
     pub report_definition_repo: Arc<dyn ReportDefinitionRepository>,
     pub report_template_repo: Arc<dyn ReportTemplateRepository>,
     pub report_job_repo: Arc<dyn ReportJobRepository>,
-    pub report_audit_repo: Arc<dyn ReportAuditRepository>,
+    pub audit_event_repo: Arc<dyn AuditEventRepository>,
     pub report_provider_registry: Arc<dyn DataProviderRegistry>,
     pub report_renderer_registry: Arc<dyn RendererRegistry>,
     pub report_org_context_resolver: Arc<dyn OrgContextResolver>,
@@ -262,7 +263,7 @@ impl AppState {
         let report_definition_repo = Arc::new(ReportDefinitionRepoImpl { db: db.clone() });
         let report_template_repo = Arc::new(ReportTemplateRepoImpl { db: db.clone() });
         let report_job_repo = Arc::new(ReportJobRepoImpl { db: db.clone() });
-        let report_audit_repo = Arc::new(ReportAuditRepoImpl { db: db.clone() });
+        let audit_event_repo = Arc::new(AuditEventRepoImpl { db: db.clone() });
 
         let mut provider_registry = InMemoryDataProviderRegistry::new();
         orbis_infra::adapters::report_adapter::register_default_providers(
@@ -300,12 +301,14 @@ impl AppState {
                 org_repo.clone(),
                 finance_repo.clone(),
                 policy_repo.clone(),
-                event_bus.clone(),
                 integration_resolver.clone(),
                 notification_adapter.clone(),
                 permission_checker.clone(),
             )
-            .with_student_repo(student_repo.clone()),
+            .with_student_repo(student_repo.clone())
+            .with_enrollment_repo(student_repo.clone())
+            .with_employee_repo(employee_repo.clone())
+            .with_period_repo(calendar_repo.clone()),
         );
 
         let student_service = Arc::new(
@@ -323,7 +326,6 @@ impl AppState {
                 finance_repo.clone(),
                 finance_repo.clone(),
                 override_repo.clone(),
-                event_bus.clone(),
                 permission_checker.clone(),
             )
             .with_license_runtime(license_runtime.clone())
@@ -370,7 +372,6 @@ impl AppState {
                 assessment_repo.clone(),
                 academic_repo.clone(),
                 academic_repo.clone(),
-                event_bus.clone(),
                 permission_checker.clone(),
             )
             .with_academic_repos(
@@ -381,9 +382,16 @@ impl AppState {
                 Some(student_repo.clone()),
                 Some(settings_repo.clone()),
             )
+            .with_org_repo(org_repo.clone())
             .with_attendance_scope_repos(employee_repo.clone(), scheduling_repo.clone())
             .with_override_repo(override_repo.clone())
-            .with_result_snapshot_repo(result_snapshot_repo.clone()),
+            .with_result_snapshot_repo(result_snapshot_repo.clone())
+            .with_grade_import_repo(assessment_repo.clone())
+            .with_secret_grade_repositories(
+                exam_repo.clone(),
+                exam_repo.clone(),
+                exam_repo.clone(),
+            ),
         );
 
         let auth_service = Arc::new(
@@ -400,7 +408,6 @@ impl AppState {
                 totp_service.clone(),
                 oidc_service.clone(),
                 Some(integration_repo.clone()),
-                event_bus.clone(),
                 permission_checker.clone(),
             )
             .with_settings_repo(settings_repo.clone())
@@ -423,7 +430,6 @@ impl AppState {
             org_unit_repo.clone(),
             settings_repo.clone(),
             dashboard_repo.clone(),
-            event_bus.clone(),
             permission_checker.clone(),
         ));
 
@@ -431,7 +437,6 @@ impl AppState {
             calendar_repo.clone(),
             calendar_repo.clone(),
             calendar_repo.clone(),
-            event_bus.clone(),
             permission_checker.clone(),
         ));
 
@@ -442,19 +447,18 @@ impl AppState {
             scheduling_repo.clone(),
             calendar_repo.clone(),
             academic_repo.clone(),
+            student_repo.clone(),
             exam_repo.clone(),
             exam_repo.clone(),
             exam_repo.clone(),
             exam_repo.clone(),
             exam_repo.clone(),
-            event_bus.clone(),
             permission_checker.clone(),
         ));
 
         let document_service = Arc::new(orbis_app::services::DocumentService::new(
             document_repo.clone(),
             doc_req_repo.clone(),
-            event_bus.clone(),
             permission_checker.clone(),
         ));
 
@@ -474,7 +478,6 @@ impl AppState {
         let file_storage_service = Arc::new(orbis_app::services::FileStorageService::new(
             storage_resolver.clone(),
             document_repo.clone(),
-            event_bus.clone(),
             permission_checker.clone(),
         ));
 
@@ -497,7 +500,6 @@ impl AppState {
         let workflow_service = Arc::new(orbis_app::services::WorkflowService::new(
             override_repo.clone(),
             org_unit_repo.clone(),
-            event_bus.clone(),
             permission_checker.clone(),
         ));
 
@@ -505,10 +507,11 @@ impl AppState {
             report_definition_repo.clone(),
             report_template_repo.clone(),
             report_job_repo.clone(),
-            report_audit_repo.clone(),
+            audit_event_repo.clone(),
             provider_registry.clone(),
             renderer_registry.clone(),
             org_context_resolver.clone(),
+            permission_checker.clone(),
         ));
 
         let autopilot_engine = Arc::new(
@@ -590,12 +593,12 @@ impl AppState {
                 event_bus.clone(),
                 permission_checker.clone(),
             )
-            .with_license_runtime(license_runtime.clone()),
+            .with_license_runtime(license_runtime.clone())
+            .with_finance_service(finance_service.clone()),
         );
 
         let group_service = Arc::new(orbis_app::services::GroupService::new(
             group_repo.clone(),
-            event_bus.clone(),
             permission_checker.clone(),
         ));
 
@@ -612,6 +615,8 @@ impl AppState {
             Arc::new(orbis_infra::repositories::system_repo::SystemRepoImpl { db: db.clone() }),
             finance_repo.clone(),
             finance_repo.clone(),
+            report_definition_repo.clone(),
+            report_template_repo.clone(),
             password_hasher.clone(),
             event_bus.clone(),
         ));
@@ -726,7 +731,7 @@ impl AppState {
             report_definition_repo,
             report_template_repo,
             report_job_repo,
-            report_audit_repo,
+            audit_event_repo,
             report_provider_registry: provider_registry,
             report_renderer_registry: renderer_registry,
             report_org_context_resolver: org_context_resolver,

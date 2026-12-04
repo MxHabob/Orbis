@@ -716,6 +716,32 @@ impl AcademicCalculationEngine {
         term_final_exam: Option<Decimal>,
         policy: &AcademicPolicy,
     ) -> Result<SubjectTermResult, DomainError> {
+        Self::calculate_subject_term_result_with_exam_max(
+            subject_id,
+            subject_code,
+            subject_name,
+            subject_name_ar,
+            credit_hours,
+            monthly_results,
+            term_final_exam,
+            term_final_exam.map(|_| policy.exam_max_score),
+            policy,
+        )
+    }
+
+    /// Calculate with the actual maximum recorded for this final exam. This
+    /// keeps relative country/institution conditions correct when exam scales vary.
+    pub fn calculate_subject_term_result_with_exam_max(
+        subject_id: uuid::Uuid,
+        subject_code: String,
+        subject_name: String,
+        subject_name_ar: Option<String>,
+        credit_hours: Decimal,
+        monthly_results: Vec<PeriodAssessmentResult>,
+        term_final_exam: Option<Decimal>,
+        recorded_exam_max: Option<Decimal>,
+        policy: &AcademicPolicy,
+    ) -> Result<SubjectTermResult, DomainError> {
         let mut monthly_totals_raw = Vec::with_capacity(monthly_results.len());
         let mut monthly_total_max = Decimal::from(100);
         let mut trace_steps = Vec::new();
@@ -749,6 +775,9 @@ impl AcademicCalculationEngine {
 
         let coursework_max = policy.coursework_max_score;
         let exam_max = policy.exam_max_score;
+        let term_final_exam_max = recorded_exam_max
+            .filter(|maximum| *maximum > Decimal::ZERO)
+            .unwrap_or(exam_max);
         let term_max = if policy.term_max_score > Decimal::ZERO {
             policy.term_max_score
         } else {
@@ -808,7 +837,14 @@ impl AcademicCalculationEngine {
         });
 
         // Step 3: Capped term exam + raw term total
-        let capped_exam = term_final_exam
+        let normalized_exam_score = term_final_exam.map(|score| {
+            if term_final_exam_max > Decimal::ZERO {
+                (score / term_final_exam_max) * exam_max
+            } else {
+                Decimal::ZERO
+            }
+        });
+        let capped_exam = normalized_exam_score
             .unwrap_or(Decimal::ZERO)
             .max(Decimal::ZERO)
             .min(exam_max);
@@ -823,7 +859,10 @@ impl AcademicCalculationEngine {
         trace_steps.push(CalculationTraceStep {
             label: "Term total".into(),
             label_ar: Some("مجموع الفصل الدراسي".into()),
-            formula: format!("coursework_contribution + min(term_exam, {})", exam_max),
+            formula: format!(
+                "coursework_contribution + min((term_exam / {}) * {}, {})",
+                term_final_exam_max, exam_max, exam_max
+            ),
             raw_value: raw_term_total,
             rounded_value: term_total,
             weight: None,
@@ -853,13 +892,23 @@ impl AcademicCalculationEngine {
         let counts_in_gpa = policy.subject_counts_in_gpa(subject_id, &subject_code);
 
         let is_incomplete = term_final_exam.is_none();
-        let failed_min_exam = if let (Some(min_exam), Some(exam_score)) =
-            (policy.minimum_final_exam_score, term_final_exam)
-        {
-            exam_score < min_exam
-        } else {
-            false
-        };
+        let exam_percentage = term_final_exam.map(|score| {
+            if term_final_exam_max > Decimal::ZERO {
+                (score / term_final_exam_max) * Decimal::from(100)
+            } else {
+                Decimal::ZERO
+            }
+        });
+        let relative_exam_gate =
+            policy.effective_minimum_final_exam_percentage(subject_id, &subject_code);
+        let failed_min_exam = term_final_exam.is_some_and(|score| {
+            !policy.meets_final_exam_requirement(
+                subject_id,
+                &subject_code,
+                score,
+                term_final_exam_max,
+            )
+        });
 
         let status = if is_incomplete {
             AcademicStatus::Incomplete
@@ -877,6 +926,26 @@ impl AcademicCalculationEngine {
         let mut trace_notes = Vec::new();
         if failed_min_exam {
             trace_notes.push("Failed minimum final examination score requirement".into());
+        }
+        if let (Some(minimum), Some(percentage)) = (relative_exam_gate, exam_percentage) {
+            trace_steps.push(CalculationTraceStep {
+                label: "Final exam minimum percentage".into(),
+                label_ar: Some("الحد الأدنى النسبي للاختبار النهائي".into()),
+                formula: format!(
+                    "({} / {}) * 100 >= {}",
+                    term_final_exam.unwrap_or_default(),
+                    term_final_exam_max,
+                    minimum
+                ),
+                raw_value: percentage,
+                rounded_value: apply_rounding(
+                    percentage,
+                    policy.rounding_mode,
+                    policy.decimal_places,
+                ),
+                weight: None,
+                max_value: Some(Decimal::from(100)),
+            });
         }
         if !counts_in_total {
             trace_notes.push("Excluded from overall total by policy".into());
@@ -902,11 +971,11 @@ impl AcademicCalculationEngine {
             monthly_contribution: display_monthly_contribution,
             monthly_contribution_max: coursework_max,
             term_final_exam,
-            term_final_exam_max: exam_max,
+            term_final_exam_max,
             term_total,
             term_max,
             percentage,
-            letter_grade: Some(letter_grade),
+            letter_grade: (status != AcademicStatus::Incomplete).then_some(letter_grade),
             status,
             counts_in_total,
             counts_in_gpa,
@@ -935,8 +1004,13 @@ impl AcademicCalculationEngine {
         let mut raw_annual_total = Decimal::ZERO;
         let mut configured_weight_sum = Decimal::ZERO;
         let mut any_term_present = false;
+        let mut incomplete_term = false;
 
         for (period_id, weight_cfg, term_res) in terms {
+            incomplete_term |= match term_res.as_ref() {
+                Some(result) => result.status == AcademicStatus::Incomplete,
+                None => !weight_cfg.is_optional,
+            };
             if !weight_cfg.is_optional {
                 configured_weight_sum += weight_cfg.weight;
             } else if term_res.is_some() && weight_cfg.weight > Decimal::ZERO {
@@ -1062,7 +1136,7 @@ impl AcademicCalculationEngine {
         let counts_in_total = policy.subject_counts_in_total(subject_id, &subject_code);
         let counts_in_gpa = policy.subject_counts_in_gpa(subject_id, &subject_code);
 
-        let status = if !any_term_present {
+        let status = if !any_term_present || incomplete_term {
             AcademicStatus::Incomplete
         } else if percentage >= policy.honors_threshold_percentage {
             AcademicStatus::PassedWithHonors
@@ -1097,7 +1171,7 @@ impl AcademicCalculationEngine {
             annual_total,
             annual_max,
             percentage,
-            letter_grade: Some(letter_grade),
+            letter_grade: (status != AcademicStatus::Incomplete).then_some(letter_grade),
             status,
             counts_in_total,
             counts_in_gpa,
@@ -1179,11 +1253,12 @@ impl AcademicCalculationEngine {
         };
 
         let is_incomplete = theory_score.is_none() || practical_score.is_none();
-        let min_practical_met = if let Some(min_p) = policy.minimum_final_exam_score {
-            practical >= min_p
-        } else {
-            true
-        };
+        let min_practical_met = policy.meets_final_exam_requirement(
+            subject_id,
+            &subject_code,
+            practical,
+            practical_max,
+        );
 
         let status = if is_incomplete {
             AcademicStatus::Incomplete
@@ -1216,7 +1291,7 @@ impl AcademicCalculationEngine {
             term_total: total_score,
             term_max: total_max,
             percentage,
-            letter_grade: Some(letter_grade),
+            letter_grade: (status != AcademicStatus::Incomplete).then_some(letter_grade),
             status,
             counts_in_total,
             counts_in_gpa,
@@ -1332,7 +1407,7 @@ impl AcademicCalculationEngine {
             term_total: total_score,
             term_max: total_max,
             percentage,
-            letter_grade: Some(letter_grade),
+            letter_grade: (status != AcademicStatus::Incomplete).then_some(letter_grade),
             status,
             counts_in_total,
             counts_in_gpa,
@@ -2003,7 +2078,7 @@ mod tests {
             None,
             d("3"),
             vec![],
-            None,
+            Some(d("25")),
             &policy,
         )
         .unwrap();
@@ -2028,6 +2103,35 @@ mod tests {
         assert_eq!(annual.percentage, d("86.33"));
         assert_eq!(annual.status, AcademicStatus::PassedWithHonors);
         assert_eq!(annual.letter_grade, Some("B".to_string()));
+    }
+
+    #[test]
+    fn annual_result_stays_incomplete_when_a_required_term_is_missing() {
+        let policy = AcademicPolicy::default();
+        let term = AcademicCalculationEngine::calculate_subject_term_result(
+            Uuid::new_v4(),
+            "MATH".into(),
+            "Mathematics".into(),
+            None,
+            Decimal::ONE,
+            vec![],
+            Some(d("25")),
+            &policy,
+        )
+        .unwrap();
+        let annual = AcademicCalculationEngine::calculate_subject_annual_result(
+            term.subject_id,
+            term.subject_code.clone(),
+            term.subject_name.clone(),
+            None,
+            Decimal::ONE,
+            Some(term),
+            None,
+            &policy,
+        )
+        .unwrap();
+        assert_eq!(annual.status, AcademicStatus::Incomplete);
+        assert!(annual.letter_grade.is_none());
     }
 
     #[test]
@@ -2319,6 +2423,25 @@ mod tests {
     }
 
     #[test]
+    fn term_without_final_exam_has_no_final_letter_grade() {
+        let result = AcademicCalculationEngine::calculate_subject_term_result_with_exam_max(
+            Uuid::new_v4(),
+            "MATH".into(),
+            "Mathematics".into(),
+            None,
+            Decimal::ONE,
+            vec![],
+            None,
+            None,
+            &AcademicPolicy::default(),
+        )
+        .unwrap();
+
+        assert_eq!(result.status, AcademicStatus::Incomplete);
+        assert!(result.letter_grade.is_none());
+    }
+
+    #[test]
     fn no_premature_intermediate_rounding_preserves_exact_term_and_annual_totals() {
         use orbis_domain::entities::entity_profile::EntityProfile;
         // 3 months: 83, 83, 84 -> exact avg = 250/3 = 83.333333...
@@ -2519,6 +2642,7 @@ mod tests {
                 subject_code: Some("PE".into()),
                 org_unit_id: None,
                 passing_threshold_percentage: None,
+                minimum_final_exam_percentage: None,
                 counts_in_total: false,
                 counts_in_gpa: false,
                 affects_promotion: false,

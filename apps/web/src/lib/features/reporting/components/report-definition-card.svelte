@@ -9,10 +9,12 @@ import { getReportDomainIcon } from "../report-catalog";
 
 let {
   definition,
+  href,
   onGenerate,
   onManageTemplate,
 }: {
   definition: ReportDefinitionDto;
+  href?: string;
   onGenerate: (def: ReportDefinitionDto) => void;
   onManageTemplate: (def: ReportDefinitionDto) => void;
 } = $props();
@@ -49,7 +51,11 @@ const formatsLabel = $derived(
 
       <div class="flex flex-col gap-1">
         <h3 class="text-sm font-semibold leading-snug text-foreground line-clamp-1">
-          {title}
+          {#if href}
+            <a {href} class="hover:text-primary hover:underline focus-visible:underline">{title}</a>
+          {:else}
+            {title}
+          {/if}
         </h3>
         <p class="text-xs leading-relaxed text-muted-foreground line-clamp-2">
           {description}

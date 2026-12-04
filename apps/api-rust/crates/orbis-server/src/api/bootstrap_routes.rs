@@ -115,6 +115,12 @@ pub struct BootstrapStatusDto {
     pub organization_name: Option<String>,
     pub institution_type: Option<String>,
     pub has_admin: bool,
+    pub manifest_status: Option<String>,
+    pub current_stage: Option<String>,
+    pub completed_stages: u32,
+    pub failed_stages: u32,
+    pub total_stages: u32,
+    pub country_profile_version: Option<u32>,
 }
 
 // ── Handlers ────────────────────────────────────────────────────
@@ -147,6 +153,12 @@ pub async fn get_bootstrap_status(
         organization_name: status.organization_name,
         institution_type: status.institution_type,
         has_admin: status.has_admin,
+        manifest_status: status.manifest_status,
+        current_stage: status.current_stage,
+        completed_stages: status.completed_stages,
+        failed_stages: status.failed_stages,
+        total_stages: status.total_stages,
+        country_profile_version: status.country_profile_version,
     }))
 }
 
@@ -209,6 +221,22 @@ pub async fn execute_bootstrap(
         .execute(service_req)
         .await
         .map_err(ApiError::from)?;
+
+    let current_license = state.license_runtime.current_state_dto();
+    let new_org_id = result.organization_id.to_string();
+    if current_license
+        .organization_id
+        .as_deref()
+        .is_some_and(|licensed_org| !licensed_org.eq_ignore_ascii_case(&new_org_id))
+        && let Err(err) = state.license_runtime.deactivate().await
+    {
+        tracing::warn!(
+            error = %err,
+            previous_org_id = ?current_license.organization_id,
+            new_org_id = %result.organization_id,
+            "Failed to clear stale license from previous organization during bootstrap"
+        );
+    }
 
     Ok(ApiResponse::ok(BootstrapResultDto {
         success: result.success,

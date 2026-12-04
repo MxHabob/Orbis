@@ -1,4 +1,5 @@
-import { setLocale, locales } from "$lib/paraglide/runtime";
+import { locales } from "$lib/paraglide/runtime";
+import { languagePackStore } from "./packs.svelte";
 
 export type AppLocale = (typeof locales)[number];
 
@@ -7,6 +8,6 @@ export const localeState = $state({
 });
 
 export async function changeAppLocale(locale: AppLocale): Promise<void> {
-  await setLocale(locale, { reload: false });
+  await languagePackStore.activatePack(locale);
   localeState.revision += 1;
 }

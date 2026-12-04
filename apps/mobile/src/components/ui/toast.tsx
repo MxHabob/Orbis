@@ -13,7 +13,7 @@ import React, {
   useRef,
   useState,
 } from "react";
-import { View } from "react-native";
+import { Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { CheckCircle, InfoCircle, Sparkles } from "@orbis/icons/native";
 import { useTheme } from "@/hooks/use-theme";
@@ -30,6 +30,7 @@ export interface ToastPayload {
   message: string;
   variant?: ToastVariant;
   duration?: number;
+  action?: { label: string; onPress: () => void };
 }
 
 export interface ToastContextValue {
@@ -60,6 +61,7 @@ interface ToastItem {
   id: string;
   message: string;
   variant: ToastVariant;
+  action?: ToastPayload["action"];
 }
 
 export function ToastProvider({ children }: { children: React.ReactNode }) {
@@ -93,6 +95,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
       id: Date.now().toString(),
       message,
       variant,
+      action: typeof payload === "string" ? undefined : payload.action,
     });
 
     timeoutRef.current = setTimeout(() => {
@@ -152,7 +155,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
       {children}
       {current && (
         <View
-          pointerEvents="none"
+          pointerEvents={current.action ? "box-none" : "none"}
           className="absolute left-0 right-0 z-[99999] items-center justify-center px-four"
           style={{
             bottom:
@@ -186,6 +189,23 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
             >
               {current.message}
             </Text>
+            {current.action && (
+              <Pressable
+                accessibilityRole="button"
+                className="shrink-0 justify-center min-h-11"
+                onPress={() => {
+                  const action = current.action;
+                  if (timeoutRef.current) clearTimeout(timeoutRef.current);
+                  timeoutRef.current = null;
+                  setCurrent(null);
+                  action?.onPress();
+                }}
+              >
+                <Text className="text-sm font-semibold text-primary">
+                  {current.action.label}
+                </Text>
+              </Pressable>
+            )}
           </View>
         </View>
       )}

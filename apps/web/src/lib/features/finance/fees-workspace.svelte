@@ -110,7 +110,13 @@ let refundNotes = $state("");
 let searchQuery = $state("");
 let dateRange = $state(createDefaultDateRange());
 let statusFilter = $state<
-  "all" | "pending" | "partially_paid" | "paid" | "overdue"
+  | "all"
+  | "pending"
+  | "partially_paid"
+  | "paid"
+  | "overdue"
+  | "cancelled"
+  | "refunded"
 >("all");
 let gridSort = $state<SortSpec[]>([]);
 const feePageSort = $derived.by(() => {
@@ -321,7 +327,7 @@ const feeTotalsWithRate = $derived(
 );
 
 // ── Form Actions ───────────────────────────────────────────────────────
-async function handleCreateFee() {
+async function handleCreateFee(continueEntry: boolean) {
   if (isSubmitting) return;
   formError = "";
   if (!formStudentId) {
@@ -365,7 +371,7 @@ async function handleCreateFee() {
       due_date: formDueDate,
     });
     toast.success(m.finance_ui_fee_assigned_success());
-    activeForm = "none";
+    if (!continueEntry) activeForm = "none";
     formStudentId = "";
     formTemplateId = "";
     formDiscountAmount = null;
@@ -648,14 +654,14 @@ async function exportCsv() {
         row.map((v) => `"${String(v ?? "").replaceAll('"', '""')}"`).join(","),
       )
       .join("\n");
-    const url = URL.createObjectURL(
-      new Blob(["\ufeff" + csv], { type: "text/csv;charset=utf-8" }),
-    );
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `student-fees-${orgId}.csv`;
-    link.click();
-    URL.revokeObjectURL(url);
+    const { saveExportedFile } = await import("$lib/shared/utils/download");
+    await saveExportedFile({
+      data: "\ufeff" + csv,
+      filename: `student-fees-${orgId}.csv`,
+      mimeType: "text/csv;charset=utf-8",
+      filterName: "CSV",
+      extensions: ["csv"],
+    });
   } catch (error) {
     toast.error(extractErrorMessage(error));
   }
@@ -777,7 +783,7 @@ async function exportCsv() {
           type="single"
           value={statusFilter}
           onValueChange={(value) => {
-            if (value === "all" || value === "pending" || value === "partially_paid" || value === "paid" || value === "overdue") {
+            if (value === "all" || value === "pending" || value === "partially_paid" || value === "paid" || value === "overdue" || value === "cancelled" || value === "refunded") {
               statusFilter = value;
             }
           }}
@@ -789,7 +795,7 @@ async function exportCsv() {
               {m.finance_ui_fee_status_unpaid()}
             {:else if statusFilter === "partially_paid"}
               {m.finance_ui_fee_status_partially_paid()}
-            {:else if statusFilter === "paid"}
+            {:else if statusFilter === "cancelled"}{m.finance_ui_fee_status_cancelled()}{:else if statusFilter === "refunded"}{m.finance_ui_fee_status_refunded()}{:else if statusFilter === "paid"}
               {m.finance_ui_fee_status_paid_full()}
             {:else}
               {m.finance_ui_fee_status_overdue()}
@@ -801,6 +807,8 @@ async function exportCsv() {
             <SelectItem value="partially_paid">{m.finance_ui_fee_status_partially_paid()}</SelectItem>
             <SelectItem value="paid">{m.finance_ui_fee_status_paid_full()}</SelectItem>
             <SelectItem value="overdue">{m.finance_ui_fee_status_overdue()}</SelectItem>
+            <SelectItem value="cancelled">{m.finance_ui_fee_status_cancelled()}</SelectItem>
+            <SelectItem value="refunded">{m.finance_ui_fee_status_refunded()}</SelectItem>
           </SelectContent>
         </Select>
 
@@ -823,6 +831,7 @@ async function exportCsv() {
           title={m.finance_ui_assign_fee_heading()}
           busy={isSubmitting}
           errorMessage={formError}
+          repeatable
           onsave={handleCreateFee}
           onclose={() => { formError = ""; activeForm = "none"; }}
         >
@@ -890,8 +899,8 @@ async function exportCsv() {
               </div>
             </div>
 
-          {#snippet actions()}
-            <div class="flex items-center justify-end gap-2 pt-2 border-t border-border/40">
+          {#snippet actions(continueButton)}
+            <div class="flex flex-wrap items-center justify-end gap-2">
               <Button type="button" variant="ghost" size="sm" class="h-8 text-xs" onclick={() => activeForm = "none"} disabled={isSubmitting}>
                 {m.finance_ui_cancel()}
               </Button>
@@ -903,6 +912,7 @@ async function exportCsv() {
               >
                 {isSubmitting ? m.finance_ui_saving() : m.finance_ui_assign_fee_save()}
               </Button>
+              {@render continueButton?.()}
             </div>
           {/snippet}
         </FinanceInlineFormCard>
@@ -914,7 +924,6 @@ async function exportCsv() {
       <div>
         <FinanceInlineFormCard
           title={m.finance_ui_installment_heading()}
-          accent="indigo"
           busy={isSubmitting}
           errorMessage={formError}
           onsave={handleSplitInstallments}
@@ -985,7 +994,7 @@ async function exportCsv() {
             {/each}
           </div>
           {#snippet actions()}
-            <div class="flex items-center justify-end gap-2 pt-2 border-t border-border/40">
+            <div class="flex flex-wrap items-center justify-end gap-2">
               <Button type="button" variant="ghost" size="sm" class="h-8 text-xs" onclick={() => activeForm = "none"} disabled={isSubmitting}>
                 {m.finance_ui_cancel()}
               </Button>
@@ -1008,7 +1017,6 @@ async function exportCsv() {
       <div>
         <FinanceInlineFormCard
           title={m.finance_ui_refund_heading()}
-          accent="rose"
           busy={isSubmitting}
           errorMessage={formError}
           onsave={handleRefundFee}
@@ -1079,7 +1087,7 @@ async function exportCsv() {
             </div>
 
           {#snippet actions()}
-            <div class="flex items-center justify-end gap-2 pt-2 border-t border-border/40">
+            <div class="flex flex-wrap items-center justify-end gap-2">
               <Button type="button" variant="ghost" size="sm" class="h-8 text-xs" onclick={() => activeForm = "none"} disabled={isSubmitting}>
                 {m.finance_ui_cancel()}
               </Button>

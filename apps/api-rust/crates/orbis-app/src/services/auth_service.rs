@@ -15,12 +15,10 @@ use orbis_domain::entities::settings::{
 };
 use orbis_domain::entities::user::User;
 use orbis_domain::errors::DomainError;
-use orbis_domain::events::DomainEvent;
 use orbis_domain::iam::permission::Permission;
 use serde::{Deserialize, Serialize};
 
 use crate::context::RequestContext;
-use crate::ports::event_bus::EventBus;
 use crate::ports::iam::PermissionCheckerPort;
 use crate::ports::repositories::{
     AcademicPeriodRepository, EmployeeRepository, EnrollmentRepository, IntegrationRepository,
@@ -194,7 +192,6 @@ pub struct AuthService {
     pub employee_repo: Option<Arc<dyn EmployeeRepository>>,
     pub section_subject_repo: Option<Arc<dyn SectionSubjectRepository>>,
     pub section_repo: Option<Arc<dyn SectionRepository>>,
-    pub event_bus: Arc<dyn EventBus>,
     pub permission_checker: Arc<dyn PermissionCheckerPort>,
     security_cache: RwLock<HashMap<Uuid, (DateTime<Utc>, SecuritySettings)>>,
     touch_throttle: RwLock<HashMap<Uuid, DateTime<Utc>>>,
@@ -258,7 +255,6 @@ impl AuthService {
         totp_service: Arc<dyn TotpService>,
         oidc_service: Arc<dyn OidcService>,
         integration_repo: Option<Arc<dyn IntegrationRepository>>,
-        event_bus: Arc<dyn EventBus>,
         permission_checker: Arc<dyn PermissionCheckerPort>,
     ) -> Self {
         Self {
@@ -283,7 +279,6 @@ impl AuthService {
             employee_repo: None,
             section_subject_repo: None,
             section_repo: None,
-            event_bus,
             permission_checker,
             security_cache: RwLock::new(HashMap::new()),
             touch_throttle: RwLock::new(HashMap::new()),
@@ -726,16 +721,7 @@ impl AuthService {
             .await
     }
 
-    /// Authenticate user via email/username and password, creating a platform-scoped session.
-    pub async fn login_with_meta_opts(
-        &self,
-        ctx: &RequestContext,
-        identifier: &str,
-        password: &str,
-        client_meta: &SessionClientMetadata,
-        stay_signed_in: bool,
-    ) -> Result<LoginResponse, DomainError> {
-        let now = Utc::now();
+    async fn find_login_user(&self, identifier: &str) -> Result<Option<User>, DomainError> {
         let normalized = identifier.trim().to_lowercase();
         let user = if normalized.contains('@') {
             self.user_repo.find_by_email(&normalized).await?
@@ -743,7 +729,7 @@ impl AuthService {
             None
         };
 
-        let mut user = match user {
+        Ok(match user {
             Some(u) => Some(u),
             None => {
                 if let Some(identity) = self
@@ -756,8 +742,45 @@ impl AuthService {
                     self.user_repo.find_by_email(&normalized).await?
                 }
             }
+        })
+    }
+
+    pub async fn find_password_recovery_user(
+        &self,
+        identifier: &str,
+        org_id: Option<Uuid>,
+    ) -> Result<Option<User>, DomainError> {
+        let Some(user) = self.find_login_user(identifier).await? else {
+            return Ok(None);
+        };
+        if org_id.is_some_and(|id| id != user.org_id)
+            || !user.status.eq_ignore_ascii_case("active")
+            || user.is_deleted
+            || user.password_hash.is_none()
+            || !self
+                .resolve_security_settings(user.org_id)
+                .await
+                .allow_password_login
+        {
+            return Ok(None);
         }
-        .ok_or_else(|| DomainError::Unauthorized("Invalid credentials".into()))?;
+        Ok(Some(user))
+    }
+
+    /// Authenticate user via email/username and password, creating a platform-scoped session.
+    pub async fn login_with_meta_opts(
+        &self,
+        _ctx: &RequestContext,
+        identifier: &str,
+        password: &str,
+        client_meta: &SessionClientMetadata,
+        stay_signed_in: bool,
+    ) -> Result<LoginResponse, DomainError> {
+        let now = Utc::now();
+        let mut user = self
+            .find_login_user(identifier)
+            .await?
+            .ok_or_else(|| DomainError::Unauthorized("Invalid credentials".into()))?;
 
         let security = self.resolve_security_settings(user.org_id).await;
         if !security.allow_password_login {
@@ -877,7 +900,7 @@ impl AuthService {
         }
 
         let mfa_verified = has_verified_mfa && is_trusted_device;
-        let (access_token, refresh_token, session, session_meta) = self
+        let (access_token, refresh_token, _session, session_meta) = self
             .issue_session(
                 &user,
                 &role_str,
@@ -888,14 +911,6 @@ impl AuthService {
                 stay_signed_in,
             )
             .await?;
-
-        let event = DomainEvent::UserLoggedIn {
-            user_id: user.id,
-            org_id: user.org_id,
-            session_id: session.id,
-            timestamp: now,
-        };
-        self.event_bus.publish(ctx, &event).await?;
 
         Ok(LoginResponse {
             token: Some(access_token),
@@ -929,6 +944,9 @@ impl AuthService {
                 .await?;
         }
         let actual_org_id = org_id.unwrap_or(ctx.tenant_id);
+        if actual_org_id != ctx.tenant_id {
+            return Err(DomainError::NotFound("Organization not found".into()));
+        }
 
         if let Some(ref e) = email {
             if self.user_repo.find_by_email(e).await?.is_some() {
@@ -977,8 +995,6 @@ impl AuthService {
             created_at: now,
             updated_at: now,
         };
-        self.person_repo.save(&person).await?;
-
         let password_hash = match password_plain {
             Some(p) => Some(self.password_hasher.hash(&p).await?),
             None => None,
@@ -1006,15 +1022,9 @@ impl AuthService {
             updated_at: now,
         };
 
-        self.user_repo.save(&user).await?;
-
-        let event = DomainEvent::UserCreated {
-            user_id,
-            person_id,
-            org_id: actual_org_id,
-            timestamp: now,
-        };
-        self.event_bus.publish(ctx, &event).await?;
+        self.user_repo
+            .create_with_person(ctx, &person, &user)
+            .await?;
 
         Ok(user)
     }
@@ -2709,6 +2719,14 @@ mod tests {
             self.0.lock().await.insert(user.id, user.clone());
             Ok(())
         }
+        async fn create_with_person(
+            &self,
+            _ctx: &RequestContext,
+            _person: &Person,
+            user: &User,
+        ) -> Result<(), DomainError> {
+            self.save(user).await
+        }
     }
 
     struct MemPersonRepo;
@@ -2718,6 +2736,15 @@ mod tests {
             Ok(None)
         }
         async fn save(&self, _person: &Person) -> Result<(), DomainError> {
+            Ok(())
+        }
+        async fn save_with_event(
+            &self,
+            _person: &Person,
+            _ctx: &crate::context::RequestContext,
+            _event: &orbis_domain::events::DomainEvent,
+            _org_unit_id: Option<Uuid>,
+        ) -> Result<(), DomainError> {
             Ok(())
         }
     }
@@ -3200,18 +3227,11 @@ mod tests {
         }
         async fn save_settings(
             &self,
+            _ctx: &RequestContext,
             _org_id: Uuid,
             settings: &OrganizationSettings,
         ) -> Result<(), DomainError> {
             *self.0.lock().await = settings.clone();
-            Ok(())
-        }
-    }
-
-    struct MemEventBus;
-    #[async_trait]
-    impl EventBus for MemEventBus {
-        async fn publish(&self, _: &RequestContext, _: &DomainEvent) -> Result<(), DomainError> {
             Ok(())
         }
     }
@@ -3286,12 +3306,28 @@ mod tests {
             Arc::new(FakeTotp),
             Arc::new(FakeOidc),
             None,
-            Arc::new(MemEventBus),
             Arc::new(AllowPerms),
         )
         .with_settings_repo(settings_repo);
 
         (service, session_repo, user_repo, user)
+    }
+
+    #[tokio::test]
+    async fn user_registration_rejects_foreign_organization() {
+        let (service, _, users, existing_user) = build_harness(OrganizationSettings::default());
+        let result = service
+            .register_user(
+                &test_ctx(existing_user.org_id),
+                "Another User".into(),
+                Some("another@orbis.edu".into()),
+                Some("secret123".into()),
+                None,
+                Some(Uuid::new_v4()),
+            )
+            .await;
+        assert!(matches!(result, Err(DomainError::NotFound(_))));
+        assert_eq!(users.0.lock().await.len(), 1);
     }
 
     #[tokio::test]
@@ -3581,7 +3617,6 @@ mod tests {
             Arc::new(FakeTotp),
             Arc::new(FakeOidc),
             Some(integration_repo),
-            Arc::new(MemEventBus),
             Arc::new(AllowPerms),
         )
         .with_settings_repo(settings_repo.clone());

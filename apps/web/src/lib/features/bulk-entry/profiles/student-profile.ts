@@ -14,10 +14,7 @@ import {
   type BulkValidationContext,
 } from "../engine/duplicate-index";
 import { normalizeIsoDate } from "../engine/date-utils";
-import {
-  ensureStudentRegistrationArtifacts,
-  provisionStudentLoginAccount,
-} from "$lib/features/students/registration-effects";
+import { provisionStudentLoginAccount } from "$lib/features/students/registration-effects";
 import * as m from "$lib/paraglide/messages";
 import { operationStore } from "$lib/stores";
 import { periodOverrides } from "$lib/shared/utils/period-override.svelte";
@@ -908,6 +905,12 @@ export const studentImportProfile: BulkImportProfile<
       const warnings: Array<{ rowNumber: number; reason: string }> = [];
 
       for (const item of bulkRes.items) {
+        if (item.billing_warning) {
+          warnings.push({
+            rowNumber: item.row_index,
+            reason: item.billing_warning,
+          });
+        }
         if (!item.success && item.error) {
           rowErrors.push({
             rowNumber: item.row_index,
@@ -937,16 +940,6 @@ export const studentImportProfile: BulkImportProfile<
       const rowsByNumber = new Map(
         rows.map((row, index) => [row.rowNumber ?? index + 1, row]),
       );
-      let accounts: Awaited<ReturnType<typeof api.listAccounts>> | undefined;
-      let accountListError: string | undefined;
-      if (succeededItems.length > 0) {
-        try {
-          accounts = await api.listAccounts();
-        } catch (error) {
-          accountListError =
-            error instanceof Error ? error.message : String(error);
-        }
-      }
       for (let offset = 0; offset < succeededItems.length; offset += 10) {
         const batch = succeededItems.slice(offset, offset + 10);
         const artifactResults = await Promise.all(
@@ -959,22 +952,7 @@ export const studentImportProfile: BulkImportProfile<
               row?.full_name_en?.trim() ||
               item.student_number ||
               "";
-            const artifacts = await ensureStudentRegistrationArtifacts(
-              studentId,
-              name,
-              {
-                accounts,
-                accountListError,
-              },
-            );
-            const errors = [...artifacts.warnings];
-            if (artifacts.folderError) {
-              errors.push(
-                m.students_archive_folder_failed({
-                  error: artifacts.folderError,
-                }),
-              );
-            }
+            const errors: string[] = [];
             if (
               row?.create_login_account === true ||
               ["true", "1", "نعم", "yes"].includes(

@@ -17,6 +17,8 @@ import { LanguageToggle } from "@/components/ui/language-toggle";
 import { useColorScheme } from "@/hooks/use-color-scheme";
 import { useFormValidation } from "@/hooks/use-form-validation";
 import { useAuth } from "@/lib/api";
+import { requestPasswordRecovery } from "@/lib/api/client";
+import { useToast } from "@/components/ui/toast";
 import { useI18n } from "@/lib/i18n";
 import { Text } from "@/components/ui/text";
 
@@ -46,8 +48,8 @@ export default function SignInScreen() {
   const colorScheme = useColorScheme();
   const isDark = colorScheme === "dark";
   const { t, locale, setLocale, isArabic } = useI18n();
-  const { login, loginWithGoogle, selectedInstitution, institutions } =
-    useAuth();
+  const { login, selectedInstitution, institutions } = useAuth();
+  const toast = useToast();
 
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -85,7 +87,10 @@ export default function SignInScreen() {
       if (mfaUserId) {
         router.push({
           pathname: "/(auth)/mfa-challenge",
-          params: { userId: mfaUserId },
+          params: {
+            userId: mfaUserId,
+            mfaToken: response.mfa_token ?? undefined,
+          },
         });
         return;
       }
@@ -100,19 +105,27 @@ export default function SignInScreen() {
     }
   };
 
-  const handleGoogleSignIn = async () => {
-    setIsSubmitting(true);
-    setFormError(null);
-    try {
-      await loginWithGoogle("google-token");
-    } catch (err: unknown) {
-      const message =
-        err instanceof Error ? err.message : t("auth_error_google");
-      setFormError(message);
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
+  function showRecoveryToast() {
+    const identifier = values.email.trim();
+    const orgId = selectedInstitution?.organization_id;
+    toast({
+      message: t("auth_recovery_toast"),
+      variant: "info",
+      duration: 10000,
+      action: {
+        label: t("auth_recovery_send"),
+        onPress: () => {
+          if (!identifier || !orgId) {
+            router.push("/(auth)/forgot-password");
+            return;
+          }
+          void requestPasswordRecovery({ identifier, org_id: orgId })
+            .then(() => toast.success(t("auth_recovery_requested")))
+            .catch(() => toast.error(t("auth_error_failed")));
+        },
+      },
+    });
+  }
 
   const toggleLanguage = () => {
     void setLocale(locale === "ar" ? "en" : "ar");
@@ -195,7 +208,7 @@ export default function SignInScreen() {
                   </Text>
                   <Pressable
                     accessibilityRole="button"
-                    onPress={() => router.push("/(auth)/forgot-password")}
+                    onPress={showRecoveryToast}
                     hitSlop={8}
                     className="min-h-11 justify-center"
                   >
@@ -232,24 +245,6 @@ export default function SignInScreen() {
                 onPress={() => void handleSignIn()}
                 disabled={isSubmitting}
                 loading={isSubmitting}
-                fullWidth
-                size="lg"
-              />
-
-              <View className="flex-row items-center gap-three">
-                <View className="h-px flex-1 bg-border" />
-                <Text className="text-sm text-muted-foreground">
-                  {t("auth_or_divider")}
-                </Text>
-                <View className="h-px flex-1 bg-border" />
-              </View>
-
-              <Button
-                title={t("auth_continue_google")}
-                onPress={() => void handleGoogleSignIn()}
-                disabled={isSubmitting}
-                loading={isSubmitting}
-                variant="outline"
                 fullWidth
                 size="lg"
               />

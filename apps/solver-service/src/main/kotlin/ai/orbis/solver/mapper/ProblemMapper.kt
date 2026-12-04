@@ -2,6 +2,8 @@ package ai.orbis.solver.mapper
 
 import ai.orbis.solver.domain.LessonAssignment
 import ai.orbis.solver.domain.Room
+import ai.orbis.solver.domain.SolverConfigFact
+import ai.orbis.solver.domain.TeacherRule
 import ai.orbis.solver.domain.TeacherUnavailability
 import ai.orbis.solver.domain.TimeSlot
 import ai.orbis.solver.domain.Timetable
@@ -134,7 +136,79 @@ object ProblemMapper {
             }
         }
 
-        val teachingSlots = slotById.values.filter { !it.isBreak }
+        val teachingSlots = slotById.values
+            .filter { !it.isBreak }
+            .sortedBy { it.slotNumber }
+        teachingSlots.forEachIndexed { index, slot ->
+            slot.slotOrderIndex = index
+        }
+
+        val minTeachingSlot = teachingSlots.minOfOrNull { it.slotNumber } ?: 1
+        val maxTeachingSlot = teachingSlots.maxOfOrNull { it.slotNumber } ?: 1
+        val prefs = problem.solverPreferences
+        val configFact = SolverConfigFact().apply {
+            minimizeTeacherGaps = prefs.minimizeTeacherGaps
+            minimizeSectionGaps = prefs.minimizeSectionGaps
+            spreadSubjectAcrossDays = prefs.spreadSubjectAcrossDays
+            maxSameSubjectPerDay = prefs.maxSameSubjectPerDay.coerceAtLeast(1)
+            enforceRoomTypeMatch = prefs.enforceRoomTypeMatch
+            preferCoreInMorning = prefs.preferCoreInMorning
+            enforceRoomCapacity = prefs.enforceRoomCapacity
+            hasLabRoom = roomById.values.any { it.roomType.equals("laboratory", ignoreCase = true) }
+            minTeachingSlotNumber = minTeachingSlot
+            maxTeachingSlotNumber = maxTeachingSlot
+        }
+
+        val empRulesByType = problem.employmentTypeRules.associateBy {
+            it.employmentType.trim().lowercase()
+        }
+        val teacherConstraintsById = problem.teacherConstraints.associateBy { it.teacherId }
+        val allTeacherIds = (
+            problem.assignments.map { it.teacherId } +
+                problem.pinnedLessons.map { it.teacherId } +
+                problem.teacherConstraints.map { it.teacherId }
+            ).filter { it.isNotBlank() }.distinct()
+
+        val normalizedTeacherRules = allTeacherIds.mapNotNull { tId ->
+            val tc = teacherConstraintsById[tId]
+            val empRule = tc?.employmentType?.trim()?.lowercase()?.let { empRulesByType[it] }
+            val allowedDays = (tc?.allowedDays ?: empRule?.allowedDays)?.filter { it in 1..7 }?.toSet() ?: emptySet()
+            val minSlot = tc?.minSlotNumber ?: empRule?.minSlotNumber
+            val maxSlot = tc?.maxSlotNumber ?: empRule?.maxSlotNumber
+            val preferLast = empRule?.preferLastSlots ?: false
+            val preferredPeriod = tc?.preferredPeriod ?: empRule?.preferredPeriod
+            val maxWeekly = tc?.maxWeeklyHours ?: empRule?.maxWeeklyHours
+            val minWeekly = tc?.minWeeklyHours
+            val maxDaily = tc?.maxDailyHours ?: empRule?.maxDailyHours ?: prefs.defaultMaxDailyHours
+            val maxConsecutive = tc?.maxConsecutiveHours ?: empRule?.maxConsecutiveHours ?: prefs.defaultMaxConsecutiveHours
+
+            val hasAnyRule = allowedDays.isNotEmpty() ||
+                minSlot != null ||
+                maxSlot != null ||
+                preferLast ||
+                !preferredPeriod.isNullOrBlank() ||
+                maxWeekly != null ||
+                minWeekly != null ||
+                maxDaily != null ||
+                maxConsecutive != null
+
+            if (!hasAnyRule) {
+                null
+            } else {
+                TeacherRule().apply {
+                    teacherId = tId
+                    this.allowedDays = allowedDays
+                    this.minSlotNumber = minSlot
+                    this.maxSlotNumber = maxSlot
+                    this.preferLastSlots = preferLast
+                    this.preferredPeriod = preferredPeriod
+                    this.maxWeeklyHours = maxWeekly
+                    this.minWeeklyHours = minWeekly
+                    this.maxDailyHours = maxDaily
+                    this.maxConsecutiveHours = maxConsecutive
+                }
+            }
+        }
 
         val pinned = problem.pinnedLessons.map { toPinnedAssignment(it, slotById, roomById) }
         val open = problem.assignments.map { toOpenAssignment(it) }
@@ -153,6 +227,8 @@ object ProblemMapper {
                     timeSlot = slotById[dto.timeSlotId]
                 }
             }
+            teacherRules = normalizedTeacherRules
+            solverConfig = configFact
         }
     }
 
@@ -180,6 +256,9 @@ object ProblemMapper {
         subjectId = dto.subjectId
         teacherId = dto.teacherId
         hourIndex = dto.hourIndex
+        requiresLab = dto.requiresLab ?: false
+        isCore = dto.isCore ?: false
+        studentCount = dto.studentCount
         pinned = false
     }
 

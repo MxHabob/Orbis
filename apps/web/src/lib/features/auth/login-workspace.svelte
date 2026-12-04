@@ -1,17 +1,20 @@
 <!--
   @component LoginWorkspace
-  Login screen with credentials form and environment selector.
+  Login screen with credentials and configured sign-in providers.
 -->
 <script lang="ts">
 import * as m from "$lib/paraglide/messages";
+import { goto } from "$app/navigation";
+import { localizeHref } from "$lib/paraglide/runtime";
+import { isDesktopApp } from "$lib/api";
+import { Button } from "@orbis/ui/button";
 import { Card } from "@orbis/ui/card";
-import { Logo } from "@orbis/icons";
+import { Database, Logo } from "@orbis/icons";
 import { MULVERSE_URLS } from "@orbis/utils";
 
 import AnnouncementBanner from "./components/announcement-banner.svelte";
 import BackgroundPattern from "./components/background-pattern.svelte";
 import LoginForm from "./components/login-form.svelte";
-import EnvironmentSelect from "./components/environment-select.svelte";
 </script>
 
 <div class="login-page h-full min-h-0 w-full bg-background flex flex-col items-center relative overflow-hidden">
@@ -21,7 +24,7 @@ import EnvironmentSelect from "./components/environment-select.svelte";
 
 	<!-- Centered Login Box -->
 	<div class="login-stage flex-1 min-h-0 w-full flex flex-col items-center justify-center p-3 sm:p-6 lg:p-10 relative z-10">
-		<Card class="login-card w-full max-w-4xl max-h-full bg-card border border-border shadow-2xl rounded-2xl overflow-hidden flex flex-col lg:flex-row">
+		<Card class="login-card w-full max-w-xl max-h-full bg-card border border-border shadow-2xl rounded-2xl overflow-hidden flex flex-col lg:flex-row">
 			<!-- Accent Left Sidebar -->
 			<div class="w-full lg:w-20 bg-brand-purple-dark flex lg:flex-col items-center justify-between lg:justify-start p-4 lg:py-8 gap-4 text-primary-foreground shrink-0 select-none">
 				<div class="flex items-center justify-center text-primary-foreground">
@@ -47,23 +50,21 @@ import EnvironmentSelect from "./components/environment-select.svelte";
 								{m.auth_login_submit()}
 							</span>
 						</div>
+						{#if isDesktopApp}
+							<Button
+								type="button"
+								variant="ghost"
+								size="sm"
+								class="h-7 px-2 gap-1.5 text-xs text-muted-foreground hover:text-foreground"
+								onclick={() => goto(localizeHref("/connection"))}
+							>
+								<Database class="size-3.5" />
+								<span>{m.setup_connection_page_title()}</span>
+							</Button>
+						{/if}
 					</div>
 
-					<!-- Split Grid for Credentials Form & Environment Inputs -->
-					<div class="flex flex-col lg:flex-row gap-6 sm:gap-8 lg:gap-10">
-						<!-- Left Side: Credentials Form -->
-						<div class="flex-1 flex flex-col gap-4">
-							<LoginForm />
-						</div>
-
-						<!-- Vertical Divider Line -->
-						<div class="hidden lg:block w-px bg-border/60 self-stretch"></div>
-
-						<!-- Right Side: Environment Selection -->
-						<div class="flex-1 flex flex-col gap-4 border-t lg:border-t-0 border-border/60 pt-6 lg:pt-0 min-w-0">
-							<EnvironmentSelect />
-						</div>
-					</div>
+					<LoginForm />
 				</div>
 
 				<!-- Footer Policy Terms -->

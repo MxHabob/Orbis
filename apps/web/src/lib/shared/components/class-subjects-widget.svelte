@@ -100,7 +100,7 @@ function subjectName(subject: any): string {
           class="flex items-center justify-between p-3 rounded-md bg-muted/10 hover:bg-muted/40 transition-colors group"
         >
           <div class="flex items-center gap-3 min-w-0">
-            <div class="flex items-center justify-center w-8 h-8 rounded-lg bg-primary/10 text-primary font-bold text-xs shrink-0 group-hover:bg-primary group-hover:text-primary-foreground transition-colors">
+            <div class="flex items-center justify-center w-8 h-8 rounded-lg font-bold text-xs shrink-0 transition-colors {subject.catalog?.color ? '' : 'bg-primary/10 text-primary group-hover:bg-primary group-hover:text-primary-foreground'}" style={subject.catalog?.color ? `background-color: ${subject.catalog.color}1a; color: ${subject.catalog.color};` : undefined}>
               <BookOpen size={15} />
             </div>
             <div class="flex flex-col min-w-0">

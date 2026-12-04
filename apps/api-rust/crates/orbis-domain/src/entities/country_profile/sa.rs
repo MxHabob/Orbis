@@ -76,6 +76,7 @@ pub fn build() -> CountryProfile {
         passing_percentage: Decimal::from(50),
         honors_percentage: Decimal::from(90),
         default_scale: "percentage".to_string(),
+        minimum_final_exam_percentage: Some(Decimal::from(20)),
         grade_bands: standard_arab_grade_bands(50),
     };
 
@@ -90,7 +91,7 @@ pub fn build() -> CountryProfile {
         default_currency: "SAR".to_string(),
         default_calendar: "gregorian".to_string(),
         is_active: true,
-        version: 1,
+        version: 3,
         stages,
         grading_policy: Some(grading_policy),
         authorities,
@@ -120,7 +121,16 @@ pub fn build() -> CountryProfile {
         metadata: serde_json::json!({
             "currency_symbol": "ر.س",
             "phone_prefix": "+966",
-            "default_academic_term_model": "two_semesters"
+            "default_academic_term_model": "two_semesters",
+            "grading_policy_provenance": {
+                "status": "incomplete",
+                "source_title": "Student Assessment Regulations for General Education, 2025",
+                "source_url": "https://www.moe.gov.sa/media/uploads/df/df9e53a2ecf9ddf227960ce87781df61617e1a70af1b31b68fbc9dfe9869d207.pdf",
+                "issuer": "Ministry of Education, Saudi Arabia",
+                "reviewed_on": "2026-12-02",
+                "implemented_rule": "minimum_final_exam_percentage=20 when a final-exam score is recorded for school organizations; the comparison uses the recorded exam maximum",
+                "coverage_note": "Grade records currently mark final assessments but do not persist written-versus-practical modality, so the 20% rule is applied to every recorded final mark for Saudi schools until that semantic is represented. Stage pass marks, formative-only paths, and exceptions remain incomplete; percentage bands are provisional. Institution administrators must review before issuing official results."
+            }
         }),
         created_at: now,
         updated_at: now,

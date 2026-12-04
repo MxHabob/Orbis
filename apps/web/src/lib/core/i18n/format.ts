@@ -61,10 +61,14 @@ function getDateFormatter(
   locale: string,
   options: Intl.DateTimeFormatOptions,
 ): Intl.DateTimeFormat {
-  const key = `${locale}:${JSON.stringify(options)}`;
+  const normalizedOptions: Intl.DateTimeFormatOptions = {
+    numberingSystem: "latn",
+    ...options,
+  };
+  const key = `${locale}:${JSON.stringify(normalizedOptions)}`;
   let formatter = dateFormatterCache.get(key);
   if (!formatter) {
-    formatter = new Intl.DateTimeFormat(locale, options);
+    formatter = new Intl.DateTimeFormat(locale, normalizedOptions);
     dateFormatterCache.set(key, formatter);
   }
   return formatter;
@@ -95,6 +99,7 @@ export function formatCurrency(
     return new Intl.NumberFormat(locale, {
       style: "currency",
       currency: currencyCode,
+      numberingSystem: "latn",
       minimumFractionDigits: options?.minimumFractionDigits ?? 0,
       maximumFractionDigits: options?.maximumFractionDigits ?? 2,
     }).format(amount);
@@ -103,6 +108,7 @@ export function formatCurrency(
     return (
       new Intl.NumberFormat(locale, {
         style: "decimal",
+        numberingSystem: "latn",
         minimumFractionDigits: 0,
         maximumFractionDigits: 2,
       }).format(amount) + ` ${currencyCode}`
@@ -349,6 +355,7 @@ export function formatPercent(value: number | null | undefined): string {
   const locale = getFormattingLocale();
   return new Intl.NumberFormat(locale, {
     style: "percent",
+    numberingSystem: "latn",
     minimumFractionDigits: 0,
     maximumFractionDigits: 1,
   }).format(value / 100);
@@ -366,7 +373,10 @@ export function formatNumber(
 ): string {
   if (value === null || value === undefined) return "";
   const locale = getFormattingLocale();
-  return new Intl.NumberFormat(locale, options).format(value);
+  return new Intl.NumberFormat(locale, {
+    numberingSystem: "latn",
+    ...options,
+  }).format(value);
 }
 
 /**
@@ -383,6 +393,7 @@ export function formatDecimal(
   if (value === null || value === undefined) return "";
   const locale = getFormattingLocale();
   return new Intl.NumberFormat(locale, {
+    numberingSystem: "latn",
     minimumFractionDigits: decimals,
     maximumFractionDigits: decimals,
   }).format(value);
@@ -399,7 +410,8 @@ function formatRelativeTime(date: Date, locale: string): string {
   const diffDay = Math.floor(diffHour / 24);
 
   try {
-    const rtf = new Intl.RelativeTimeFormat(locale, { numeric: "auto" });
+    const rtfLocale = locale.includes("-u-") ? locale : `${locale}-u-nu-latn`;
+    const rtf = new Intl.RelativeTimeFormat(rtfLocale, { numeric: "auto" });
     if (diffDay > 30) return formatDate(date, "date");
     if (diffDay > 0) return rtf.format(-diffDay, "day");
     if (diffHour > 0) return rtf.format(-diffHour, "hour");

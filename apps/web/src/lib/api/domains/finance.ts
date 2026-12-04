@@ -148,7 +148,7 @@ export function createFinanceApi(transport: ApiTransport) {
     async getStudentFeeSummary(
       filter?: Pick<
         StudentFeeFilterParams,
-        "org_unit_id" | "from_date" | "to_date" | "currency_code"
+        "student_id" | "org_unit_id" | "from_date" | "to_date" | "currency_code"
       >,
     ): Promise<StudentFeeSummaryDto[]> {
       const query = new URLSearchParams();
@@ -158,6 +158,22 @@ export function createFinanceApi(transport: ApiTransport) {
       const queryString = query.toString();
       return transport.fetchApi(
         `/api/v1/student-fees/summary${queryString ? `?${queryString}` : ""}`,
+      );
+    },
+
+    async getFinanceOverview(
+      filter?: Pick<
+        StudentFeeFilterParams,
+        "org_unit_id" | "from_date" | "to_date" | "currency_code"
+      >,
+    ): Promise<import("../types").FinanceOverviewDto> {
+      const query = new URLSearchParams();
+      for (const [key, value] of Object.entries(filter ?? {})) {
+        if (value) query.set(key, value);
+      }
+      const queryString = query.toString();
+      return transport.fetchApi(
+        `/api/v1/finance/overview${queryString ? `?${queryString}` : ""}`,
       );
     },
 
@@ -203,6 +219,12 @@ export function createFinanceApi(transport: ApiTransport) {
         sdk_deleteStudentFee({ client: transport.client, path: { id } }),
       );
       return true;
+    },
+
+    gatewayPaymentStatus(id: string) {
+      return transport.fetchApi<{ status: string | null }>(
+        `/api/v1/payments/attempts/${encodeURIComponent(id)}`,
+      );
     },
 
     async processPayment(req: ProcessPaymentRequest): Promise<PaymentDto> {
@@ -370,6 +392,8 @@ export function createFinanceApi(transport: ApiTransport) {
       if (filter.currency_code || filter.currency)
         query.set("currency_code", (filter.currency_code || filter.currency)!);
 
+      if (filter.all_currencies) query.set("all_currencies", "true");
+
       const qs = query.toString();
       return transport.fetchApi<StatementResponseDto>(
         `/api/v1/finance/statement${qs ? `?${qs}` : ""}`,
@@ -404,6 +428,12 @@ export function createFinanceApi(transport: ApiTransport) {
           method: "POST",
           body: JSON.stringify(req),
         },
+      );
+    },
+
+    previewPayroll(period: string) {
+      return transport.fetchApi<import("../types").PayrollItemInputDto[]>(
+        `/api/v1/finance/payroll/preview?${new URLSearchParams({ period })}`,
       );
     },
 

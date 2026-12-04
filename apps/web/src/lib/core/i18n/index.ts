@@ -15,3 +15,7 @@ export {
   localeState,
   type AppLocale,
 } from "./locale-state.svelte";
+export {
+  languagePackStore,
+  BUILTIN_PACK_MANIFESTS,
+} from "./packs.svelte";

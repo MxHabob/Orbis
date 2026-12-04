@@ -18,8 +18,9 @@ import { confirmStore, tabsStore } from "$lib/stores";
 import { getRouteTitle } from "$lib/shell/route-titles";
 import { extractErrorMessage } from "$lib/api";
 import { goto } from "$app/navigation";
+import { page } from "$app/state";
 import SplitActionMenu from "$lib/shared/components/split-action-menu.svelte";
-import { localizeHref } from "$lib/paraglide/runtime";
+import { getLocale, localizeHref } from "$lib/paraglide/runtime";
 import { formatNumber, l } from "$lib/core/i18n";
 import {
   createDeleteStudentsMutation,
@@ -29,10 +30,34 @@ import {
 let { orgId }: { orgId: string } = $props();
 const directory = createStudentDirectoryQuery(() => orgId);
 const deleteStudentsMutation = createDeleteStudentsMutation();
-const students = $derived(
+const allStudents = $derived(
   directory.studentsQuery.data?.pages.flatMap((page) => page.items) ?? [],
 );
+const enrollments = $derived(directory.enrollmentsQuery.data ?? []);
 const classes = $derived(directory.classesQuery.data ?? []);
+
+const initialEnrollmentStatus = page.url.searchParams.get("enrollmentStatus");
+let enrollmentStatusFilter = $state<"all" | "pending_approval">(
+  initialEnrollmentStatus === "pending_approval" ? "pending_approval" : "all",
+);
+
+const pendingStudentIds = $derived(
+  new Set(
+    enrollments
+      .filter((e) => e.status === "pending_approval")
+      .map((e) => e.student_id),
+  ),
+);
+
+const students = $derived.by(() => {
+  if (enrollmentStatusFilter === "pending_approval") {
+    return allStudents.filter((row) =>
+      pendingStudentIds.has(row.student?.id ?? ""),
+    );
+  }
+  return allStudents;
+});
+const isArabic = $derived(getLocale() === "ar");
 
 let printDialogOpen = $state(false);
 let isDeletingStudents = $state(false);
@@ -117,23 +142,43 @@ async function deleteSelectedStudents() {
             items: [
               {
                 label: m.common_filter_all(),
-                isActive: directory.statusFilter === 'all',
-                onclick: () => directory.setStatusFilter('all')
+                isActive: directory.statusFilter === 'all' && enrollmentStatusFilter === 'all',
+                onclick: () => {
+                  enrollmentStatusFilter = 'all';
+                  directory.setStatusFilter('all');
+                }
               },
               {
                 label: m.common_filter_active(),
-                isActive: directory.statusFilter === 'active',
-                onclick: () => directory.setStatusFilter('active')
+                isActive: directory.statusFilter === 'active' && enrollmentStatusFilter === 'all',
+                onclick: () => {
+                  enrollmentStatusFilter = 'all';
+                  directory.setStatusFilter('active');
+                }
+              },
+              {
+                label: m.students_enrollment_pending_approval(),
+                isActive: enrollmentStatusFilter === "pending_approval",
+                onclick: () => {
+                  directory.setStatusFilter('all');
+                  enrollmentStatusFilter = "pending_approval";
+                }
               },
               {
                 label: m.operations_ui_inactive(),
-                isActive: directory.statusFilter === 'inactive',
-                onclick: () => directory.setStatusFilter('inactive')
+                isActive: directory.statusFilter === 'inactive' && enrollmentStatusFilter === 'all',
+                onclick: () => {
+                  enrollmentStatusFilter = 'all';
+                  directory.setStatusFilter('inactive');
+                }
               },
               {
                 label: m.common_filter_withdrawn(),
-                isActive: directory.statusFilter === 'withdrawn',
-                onclick: () => directory.setStatusFilter('withdrawn')
+                isActive: directory.statusFilter === 'withdrawn' && enrollmentStatusFilter === 'all',
+                onclick: () => {
+                  enrollmentStatusFilter = 'all';
+                  directory.setStatusFilter('withdrawn');
+                }
               }
             ]
           },
@@ -161,8 +206,11 @@ async function deleteSelectedStudents() {
             size="icon"
             aria-label={m.common_filter_clear()}
             title={m.common_filter_clear()}
-            onclick={() => directory.clearFilters()}
-            disabled={!directory.hasActiveFilters}
+            onclick={() => {
+              enrollmentStatusFilter = "all";
+              directory.clearFilters();
+            }}
+            disabled={!directory.hasActiveFilters && enrollmentStatusFilter === "all"}
           >
             <XMark size={14} />
           </Button>
@@ -192,13 +240,25 @@ async function deleteSelectedStudents() {
               bind:selectedIds={selectedStudentIds}
               search={directory.search}
               onsearchchange={directory.updateSearch}
-              hasDirectoryFilters={directory.hasActiveFilters}
-              onClearDirectoryFilters={directory.clearFilters}
+              hasDirectoryFilters={directory.hasActiveFilters || enrollmentStatusFilter !== "all"}
+              onClearDirectoryFilters={() => {
+                enrollmentStatusFilter = "all";
+                directory.clearFilters();
+              }}
               hasMore={directory.hasMore}
               onloadmore={directory.loadMoreStudents}
               {orgId}
             >
               {#snippet extraToolbarActions()}
+                {#if enrollmentStatusFilter === "pending_approval" && pendingStudentIds.size > 0}
+                  <Button
+                    href={localizeHref(`/${orgId}/approvals`)}
+                    variant="outline"
+                    size="sm"
+                  >
+                    {m.students_review_approvals()}
+                  </Button>
+                {/if}
                 <SplitActionMenu
                   label={m.common_new()}
                   menuLabel={m.operations_ui_actions()}

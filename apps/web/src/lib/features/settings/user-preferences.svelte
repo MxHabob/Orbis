@@ -7,7 +7,8 @@ import {
   type NotificationPreferenceResponseDto,
 } from "$lib/api";
 import { authStore, themeStore } from "$lib/stores";
-import { getLocale, setLocale } from "$lib/paraglide/runtime";
+import { getLocale } from "$lib/paraglide/runtime";
+import { changeAppLocale } from "$lib/core/i18n";
 import { Card } from "@orbis/ui/card";
 import { Switch } from "@orbis/ui/switch";
 import {
@@ -21,6 +22,7 @@ import { toast } from "@orbis/ui";
 import { createQuery, useQueryClient } from "@tanstack/svelte-query";
 import SettingsBottomBar from "$lib/shared/components/settings-bottom-bar.svelte";
 import SettingsRow from "$lib/shared/components/settings-row.svelte";
+import LanguageSelect from "$lib/shared/components/language-select.svelte";
 import EmptyState from "$lib/shared/components/empty-state.svelte";
 import { GlobeAlt } from "@orbis/icons";
 
@@ -101,7 +103,7 @@ async function handleSave() {
     toast.success(m.settings_user_detail_settings_saved());
 
     if (prefLanguage !== initialLocale) {
-      setLocale(prefLanguage);
+      await changeAppLocale(prefLanguage);
     }
   } catch (e: unknown) {
     toast.error(extractErrorMessage(e) || m.ui_copy_save_failed_38ef99fb());
@@ -159,29 +161,9 @@ async function handleSave() {
       </SettingsRow>
 
       <SettingsRow title={m.settings_general_locale()} last>
-        <Select
-          type="single"
-          value={prefLanguage}
-          onValueChange={(v) => {
-            if (v === "ar" || v === "en") {
-              prefLanguage = v;
-            }
-          }}
-        >
-          <SelectTrigger class="h-10 w-full">
-            {prefLanguage === "ar"
-              ? m.settings_user_detail_lang_ar()
-              : m.settings_user_detail_lang_en()}
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="ar"
-              >{m.settings_user_detail_lang_ar()}</SelectItem
-            >
-            <SelectItem value="en"
-              >{m.settings_user_detail_lang_en()}</SelectItem
-            >
-          </SelectContent>
-        </Select>
+        <LanguageSelect
+          bind:value={prefLanguage}
+        />
       </SettingsRow>
     </Card>
 

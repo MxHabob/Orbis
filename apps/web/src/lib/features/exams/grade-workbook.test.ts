@@ -50,6 +50,7 @@ function scope(id: string, score?: number): GradeWorkbookSheet {
     rows: [
       {
         student_id: "student-" + id,
+        student_number: "SN-" + id,
         student_name: "Student",
         student_name_ar: "Student",
         enrollment_id: "enrollment-" + id,
@@ -72,10 +73,10 @@ test("each section round-trips with its own enrollment, and blank cells leave gr
   const second = scope("B");
   const workbook = buildGradeWorkbook(context, [first, second]);
   XLSX.utils.sheet_add_aoa(workbook.Sheets[workbook.SheetNames[0]!]!, [[""]], {
-    origin: "E6",
+    origin: "F6",
   });
   XLSX.utils.sheet_add_aoa(workbook.Sheets[workbook.SheetNames[1]!]!, [[0]], {
-    origin: "E6",
+    origin: "F6",
   });
   const decoded = XLSX.read(
     XLSX.write(workbook, { bookType: "xlsx", type: "array" }),
@@ -106,11 +107,70 @@ test("each section round-trips with its own enrollment, and blank cells leave gr
   ).toEqual([["student-B", "enrollment-B", "month-1", "0"]]);
 });
 
+test("one workbook imports every subject and assessment component using student number", async () => {
+  const current = scope("A", 12);
+  current.subjects[0]!.components.push({
+    field: "exam_math:oral",
+    code: "oral",
+    name: "Oral",
+    max_score: 10,
+    sort_order: 2,
+  });
+  current.subjects.push({
+    id: "science",
+    name: "Science",
+    schemeId: "scheme",
+    schemeRevision: "1",
+    components: [
+      {
+        field: "exam_science:lab",
+        code: "lab",
+        name: "Lab",
+        max_score: 10,
+        sort_order: 1,
+      },
+    ],
+  });
+  const workbook = buildGradeWorkbook(context, [current]);
+  const sheet = workbook.Sheets[workbook.SheetNames[0]!]!;
+  XLSX.utils.sheet_add_aoa(sheet, [[15, 7]], { origin: "F6" });
+  XLSX.utils.sheet_add_aoa(sheet, [[9]], { origin: "I6" });
+  const reviewed = await reviewGradeWorkbook(
+    workbook,
+    context,
+    async () => current,
+    false,
+  );
+  expect(reviewed.errors).toEqual([]);
+  expect(
+    reviewed.changes.map(({ item }) => [
+      item.student_id,
+      item.section_subject_id,
+      item.component_code,
+      item.score,
+    ]),
+  ).toEqual([
+    ["student-A", "math", "oral", "7"],
+    ["student-A", "math", "written", "15"],
+    ["student-A", "science", "lab", "9"],
+  ]);
+
+  XLSX.utils.sheet_add_aoa(sheet, [["SN-OTHER"]], { origin: "B6" });
+  const wrongStudent = await reviewGradeWorkbook(
+    workbook,
+    context,
+    async () => current,
+    false,
+  );
+  expect(wrongStudent.changes).toEqual([]);
+  expect(wrongStudent.errors).toHaveLength(1);
+});
+
 test("review keeps closed-period edits available for a request and rejects stale data", async () => {
   const original = scope("A", 12);
   const workbook = buildGradeWorkbook(context, [original]);
   XLSX.utils.sheet_add_aoa(workbook.Sheets[workbook.SheetNames[0]!]!, [[15]], {
-    origin: "E6",
+    origin: "F6",
   });
 
   const closed = await reviewGradeWorkbook(

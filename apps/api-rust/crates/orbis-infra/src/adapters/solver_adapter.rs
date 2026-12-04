@@ -250,12 +250,18 @@ mod tests {
                 subject_id: "sub-math".to_string(),
                 teacher_id: "teacher-1".to_string(),
                 hour_index: 0,
+                requires_lab: None,
+                is_core: None,
+                student_count: None,
                 time_slot_id: None,
                 day_of_week: None,
                 room_id: None,
             }],
             pinned_lessons: vec![],
             unavailable_slots: vec![],
+            teacher_constraints: vec![],
+            employment_type_rules: vec![],
+            solver_preferences: Default::default(),
         };
 
         let json = serde_json::to_string(&problem).expect("Must serialize to JSON");

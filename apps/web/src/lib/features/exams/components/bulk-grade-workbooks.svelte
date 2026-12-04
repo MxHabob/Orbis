@@ -36,6 +36,7 @@ import type { GradeWorkbookPlan } from "../grade-workbook";
 let {
   orgId,
   period,
+  currentClassId,
   blocked,
   canEdit,
   onBusyChange,
@@ -44,6 +45,7 @@ let {
 }: {
   orgId: string;
   period: AcademicPeriodDto;
+  currentClassId?: string | null;
   blocked: boolean;
   canEdit: boolean;
   onBusyChange: (busy: boolean) => void;
@@ -58,6 +60,13 @@ const label = (item: SectionDto | AcademicPeriodDto) =>
 const sectionLabel = (section: SectionDto) =>
   [label(section), section.code].filter(Boolean).join(" / ");
 let selectedIds = $state<string[]>([]);
+let lastAutoClassId = "";
+$effect(() => {
+  if (currentClassId && currentClassId !== lastAutoClassId) {
+    selectedIds = Array.from(new Set([...selectedIds, currentClassId]));
+    lastAutoClassId = currentClassId;
+  }
+});
 let filter = $state("");
 const filtered = $derived(
   (classes.data ?? []).filter(
@@ -246,7 +255,11 @@ async function importFile(event: Event) {
   try {
     const XLSX = await import("xlsx");
     const workbook = XLSX.read(await file.arrayBuffer(), { type: "array" });
-    plan = await createPlan(workbook);
+    const review = await createPlan(workbook);
+    if (review.changes.length > 50_000) {
+      review.errors.push(m.exams_workbook_too_many_changes());
+    }
+    plan = review;
     stagedFile = { workbook, name: file.name };
     onReviewChange(true);
   } catch (error) {
@@ -283,7 +296,7 @@ async function saveReview() {
       toast.warning(m.exams_workbook_review_again());
       return;
     }
-    const result = await api.batchRecordGrades({
+    const result = await api.bulkRecordGrades({
       items: refreshed.changes.map((change) => change.item),
     });
     clearReview();
@@ -369,7 +382,9 @@ function requestOverride() {
     <input bind:this={fileInput} type="file" accept=".xlsx" class="hidden" onchange={importFile} />
   </div>
   {#if !plan && !busy}
-    <p class="text-xs text-muted-foreground">{m.exams_workbook_prefilled()}</p>
+    <p class="text-xs text-muted-foreground">
+      {m.exams_workbook_bulk_hint()}
+    </p>
   {/if}
   {#if busy}
     <p role="status" class="text-xs text-muted-foreground">{m.common_loading()}</p>

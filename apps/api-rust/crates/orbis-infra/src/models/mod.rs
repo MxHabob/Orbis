@@ -43,6 +43,8 @@ pub mod attendance;
 pub mod behavior_record;
 pub mod gpa_record;
 pub mod grade;
+pub mod grade_import_row;
+pub mod jobs;
 pub mod result_snapshot;
 
 // === Exams ===
@@ -87,4 +89,5 @@ pub mod scheduled_lesson;
 pub mod time_slot;
 
 // === Infrastructure ===
+pub mod audit_event;
 pub mod sequence_counter;

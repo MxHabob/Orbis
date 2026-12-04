@@ -39,6 +39,8 @@ export type AcademicContextResponse = {
 };
 
 export type AcademicPeriodDto = {
+  assessment_role?: string | null;
+  assessment_scheme_id?: string | null;
   can_enter_grades: boolean;
   code?: string | null;
   created_at: string;
@@ -73,10 +75,11 @@ export type AcademicPeriodState =
 
 export type AcademicPolicyDto = {
   decimal_places: number;
-  grade_bands: Array<unknown>;
+  grade_bands: Array<PolicyGradeBand>;
   honors_threshold_percentage: string;
   max_displayed_rank?: number | null;
   max_failed_subjects_for_conditional_pass: number;
+  minimum_final_exam_percentage?: string | null;
   minimum_final_exam_score?: string | null;
   org_id: string;
   passing_threshold_percentage: string;
@@ -84,6 +87,60 @@ export type AcademicPolicyDto = {
   ranking_scope: string;
   rounding_mode: string;
   tie_policy: string;
+};
+
+/**
+ * Academic outcome, promotion, resit, ranking, and rounding policy inside an Entity Profile.
+ */
+export type AcademicPolicyProfileConfig = {
+  decimal_places?: number;
+  /**
+   * Whether falling below min_attendance_rate marks a student as Deprived (محروم).
+   */
+  deprivation_on_absence_enabled?: boolean;
+  gpa_good_standing_threshold?: string;
+  /**
+   * GPA standing cutoffs are stored on a canonical 4-point scale.
+   */
+  gpa_honors_threshold?: string;
+  gpa_warning_threshold?: string;
+  /**
+   * Configurable grade bands (Arabic & English labels + GPA points).
+   */
+  grade_bands?: Array<PolicyGradeBand>;
+  honors_threshold_percentage?: string;
+  /**
+   * Maximum numeric rank displayed (e.g. Some(5), Some(10), Some(20), or None for all).
+   */
+  max_displayed_rank?: number | null;
+  max_failed_subjects_for_conditional_pass?: number;
+  /**
+   * Maximum failed subjects allowed to qualify for resit (الدور الثاني) instead of repeating.
+   */
+  max_failed_subjects_for_resit?: number;
+  min_attendance_rate?: string;
+  /**
+   * Minimum final-exam score as a percentage of that exam's own maximum.
+   */
+  minimum_final_exam_percentage?: string | null;
+  minimum_final_exam_score?: string | null;
+  passing_threshold_percentage?: string;
+  /**
+   * Whether percentile ranking (الترتيب بالنسبة المئوية) is computed alongside numeric rank.
+   */
+  percentile_ranking_enabled?: boolean;
+  ranking_enabled?: boolean;
+  ranking_scope?: RankingScope;
+  /**
+   * Whether resit / second-round / compensatory exams are supported.
+   */
+  resit_enabled?: boolean;
+  rounding_mode?: RoundingMode;
+  /**
+   * Per-subject or per-stage/grade-level policy overrides.
+   */
+  subject_overrides?: Array<SubjectPolicyOverride>;
+  tie_policy?: TiePolicy;
 };
 
 export type AcademicResultPreviewRequest = {
@@ -118,14 +175,16 @@ export type AcademicSettingsDto = {
   allow_grade_edit_after_close?: boolean;
   allow_late_enrollment?: boolean;
   auto_graduate_final_level?: boolean;
-  calculation_plan?: unknown | null;
   decimal_places?: number;
   default_grading_system?: string;
   default_max_score?: string;
   default_passing_score?: string;
   enrollment_auto_close?: boolean;
   exclude_withdrawn?: boolean;
-  grade_bands?: Array<unknown>;
+  gpa_good_standing_threshold?: string;
+  gpa_honors_threshold?: string;
+  gpa_warning_threshold?: string;
+  grade_bands?: Array<PolicyGradeBand>;
   grade_edit_approval?: boolean;
   grade_entry_auto_close?: boolean;
   honors_threshold_percentage?: string;
@@ -133,13 +192,14 @@ export type AcademicSettingsDto = {
   max_displayed_rank?: number | null;
   max_failed_subjects_for_conditional_pass?: number;
   min_attendance_rate?: string;
+  minimum_final_exam_percentage?: string | null;
   minimum_final_exam_score?: string | null;
-  outcome_policy?: unknown | null;
+  outcome_policy?: OutcomePolicy | null;
   passing_threshold_percentage?: string;
   ranking_enabled?: boolean;
-  ranking_scope?: unknown;
-  rounding_mode?: unknown;
-  tie_policy?: unknown;
+  ranking_scope?: RankingScope;
+  rounding_mode?: RoundingMode;
+  tie_policy?: TiePolicy;
 };
 
 export type AccountDto = {
@@ -149,6 +209,8 @@ export type AccountDto = {
   created_at: string;
   created_by?: string | null;
   currency: string;
+  entity_id?: string | null;
+  entity_type?: string | null;
   id: string;
   is_active: boolean;
   is_control_account: boolean;
@@ -338,7 +400,7 @@ export type AssessmentComponent = {
    * Stable identifier for this component within the scheme.
    */
   code: string;
-  componentType?: unknown | null;
+  componentType?: AssessmentComponentKind | null;
   /**
    * Whether this component is required (vs. optional/bonus).
    */
@@ -370,6 +432,25 @@ export type AssessmentComponent = {
    */
   weight: string;
 };
+
+/**
+ * The semantic kind of an assessment component.
+ */
+export type AssessmentComponentKind =
+  | "coursework"
+  | "assignment"
+  | "quiz"
+  | "oral"
+  | "attendance"
+  | "participation"
+  | "midterm"
+  | "final_exam"
+  | "practical"
+  | "lab"
+  | "project"
+  | "competency"
+  | "fieldwork"
+  | "other";
 
 /**
  * The academic level at which this assessment scheme operates.
@@ -459,6 +540,68 @@ export type AssignSectionSubjectRequest = {
   weekly_hours?: number | null;
 };
 
+export type AstNode =
+  | {
+      type: "literal";
+      value: string;
+    }
+  | {
+      type: "measure_literal";
+      unit: CalculationUnit;
+      value: string;
+    }
+  | {
+      name: string;
+      type: "variable";
+    }
+  | {
+      left?: AstNode | null;
+      operands?: Array<AstNode>;
+      right?: AstNode | null;
+      type: "add";
+    }
+  | {
+      left: AstNode;
+      right: AstNode;
+      type: "subtract";
+    }
+  | {
+      left?: AstNode | null;
+      operands?: Array<AstNode>;
+      right?: AstNode | null;
+      type: "multiply";
+    }
+  | {
+      left: AstNode;
+      right: AstNode;
+      type: "divide";
+    }
+  | {
+      operands: Array<AstNode>;
+      type: "max";
+    }
+  | {
+      operands: Array<AstNode>;
+      type: "min";
+    }
+  | {
+      operands: Array<AstNode>;
+      type: "average";
+    }
+  | {
+      items: Array<WeightedItem>;
+      normalize?: boolean;
+      type: "weighted_sum";
+    }
+  | {
+      factor: string;
+      from: CalculationUnit;
+      offset?: string;
+      to: CalculationUnit;
+      type: "convert";
+      value: AstNode;
+    };
+
 export type AttendanceDto = {
   created_at: string;
   date: string;
@@ -473,8 +616,10 @@ export type AttendanceDto = {
   updated_at: string;
 };
 
-export type AuditLogDto = {
+export type AuditEventDto = {
   action: string;
+  actor_type: string;
+  changes?: unknown;
   created_at: string;
   details?: unknown;
   entity_id?: string | null;
@@ -483,6 +628,9 @@ export type AuditLogDto = {
   ip_address?: string | null;
   metadata?: string | null;
   org_id: string;
+  org_unit_id?: string | null;
+  request_id?: string | null;
+  source: string;
   user_id?: string | null;
 };
 
@@ -755,16 +903,34 @@ export type BootstrapResultDto = {
 };
 
 export type BootstrapStatusDto = {
+  completed_stages: number;
+  country_profile_version?: number | null;
+  current_stage?: string | null;
+  failed_stages: number;
   has_admin: boolean;
   institution_type?: string | null;
+  manifest_status?: string | null;
   organization_id?: string | null;
   organization_name?: string | null;
   status: string;
+  total_stages: number;
+};
+
+export type BranchReceivableOverviewDto = {
+  balance: string;
+  currency: string;
+  id: string;
+  name: string;
+  name_ar?: string | null;
 };
 
 export type BulkAssignGroupRequest = {
   group_id: string;
   user_ids: Array<string>;
+};
+
+export type BulkGradeCountDto = {
+  count: number;
 };
 
 export type BulkRegisterEmployeeItemRequest = {
@@ -797,6 +963,7 @@ export type BulkRegisterEmployeesResponseDto = {
 };
 
 export type BulkRegisterItemResultDto = {
+  billing_warning?: string | null;
   error?: string | null;
   row_index: number;
   student_id?: string | null;
@@ -869,12 +1036,86 @@ export type CalculateGradesRequest = {
 
 export type CalculateRankingsRequest = {
   items: Array<ScoreItemRequest>;
-  tie_policy?: unknown | null;
+  tie_policy?: TiePolicy | null;
+};
+
+export type CalculationInput = {
+  is_required?: boolean;
+  maximum?: string | null;
+  minimum?: string | null;
+  name: string;
+  unit: CalculationUnit;
+};
+
+export type CalculationOutput = {
+  expression: AstNode;
+  name: string;
+  rounding?: RoundingRule | null;
+  unit: CalculationUnit;
+};
+
+export type CalculationPlan = {
+  inputs: Array<CalculationInput>;
+  outputs: Array<CalculationOutput>;
+  version: number;
 };
 
 export type CalculationResultDto = {
   final_score: string;
   message: string;
+};
+
+export type CalculationUnit =
+  | {
+      type: "dimensionless";
+    }
+  | {
+      scale: string;
+      type: "score";
+    }
+  | {
+      type: "credit";
+    }
+  | {
+      type: "count";
+    }
+  | {
+      scale: string;
+      type: "custom";
+    };
+
+/**
+ * Academic calendar structure configuration inside an Entity Profile.
+ */
+export type CalendarProfileConfig = {
+  /**
+   * Whether an optional summer / intensive term is supported.
+   */
+  allow_summer_term?: boolean;
+  /**
+   * Default number of sub-periods (e.g. months) per term. 0 means no sub-periods.
+   */
+  sub_periods_per_term?: number;
+  /**
+   * Structural preset: "two_terms", "trimester", "quarter", "semesters_with_summer", "modular", "custom".
+   */
+  term_structure?: string;
+  /**
+   * Configurable term weights for annual aggregation (supports any N terms).
+   */
+  term_weights?: Array<TermWeightConfig>;
+  /**
+   * Default number of main terms per academic year.
+   */
+  terms_per_year?: number;
+  /**
+   * First day of the academic work week (1 = Sunday, 2 = Monday, ..., 7 = Saturday).
+   */
+  week_starts_on?: number;
+  /**
+   * Active working days of the week in display order (1 = Sunday .. 7 = Saturday).
+   */
+  working_days?: Blob | File;
 };
 
 export type CancelReportResponse = {
@@ -925,40 +1166,6 @@ export type CopyPeriodSectionSubjectsResponse = {
   skipped_count: number;
 };
 
-export type CourseDto = {
-  code: string;
-  created_at: string;
-  credit_units?: string | null;
-  description?: string | null;
-  id: string;
-  is_active: boolean;
-  name: string;
-  name_ar?: string | null;
-  org_id: string;
-  unit_id?: string | null;
-  updated_at: string;
-  workload_units?: string | null;
-};
-
-export type CreateAcademicCalendarRequest = {
-  code?: string | null;
-  ends_at?: string | null;
-  name: string;
-  name_ar?: string | null;
-  starts_at?: string | null;
-};
-
-export type CreateAcademicPeriodRequest = {
-  code?: string | null;
-  ends_at?: string | null;
-  name: string;
-  name_ar?: string | null;
-  parent_id?: string | null;
-  period_type_id: string;
-  sort_order?: number | null;
-  starts_at?: string | null;
-};
-
 export type CreateAccountRequest = {
   account_type: string;
   code: string;
@@ -967,16 +1174,6 @@ export type CreateAccountRequest = {
   name_ar?: string | null;
   parent_id?: string | null;
   sub_type?: string | null;
-};
-
-export type CreateCourseRequest = {
-  code: string;
-  credit_units?: string | null;
-  description?: string | null;
-  name: string;
-  name_ar?: string | null;
-  unit_id?: string | null;
-  workload_units?: string | null;
 };
 
 export type CreateCurriculumFolderRequest = {
@@ -1018,11 +1215,6 @@ export type CreateDocumentRequirementRequest = {
 export type CreateEndpointRequest = {
   network_scope: string;
   url: string;
-};
-
-export type CreateEnrollmentRequest = {
-  attempt_number: number;
-  student_id: string;
 };
 
 export type CreateExamSessionRequest = {
@@ -1090,13 +1282,6 @@ export type CreateJournalEntryRequest = {
   reference_number?: string | null;
 };
 
-export type CreateOrgRequest = {
-  locale: string;
-  name: string;
-  slug: string;
-  timezone: string;
-};
-
 export type CreateOrgUnitRequest = {
   building?: string | null;
   capacity?: number | null;
@@ -1125,13 +1310,6 @@ export type CreatePeriodRequest = {
   period_type: string;
   start_date: string;
   year_id: string;
-};
-
-export type CreatePeriodTypeRequest = {
-  code: string;
-  name: string;
-  name_ar?: string | null;
-  sort_order?: number | null;
 };
 
 export type CreateRoomRequest = {
@@ -1166,16 +1344,6 @@ export type CreateSectionRequest = {
   section_type?: string | null;
   track?: string | null;
   unit_id?: string | null;
-};
-
-export type CreateSectionSubjectRequest = {
-  capacity?: number | null;
-  course_id: string;
-  ends_at?: string | null;
-  name?: string | null;
-  period_id?: string | null;
-  section_code?: string | null;
-  starts_at?: string | null;
 };
 
 export type CreateSubjectRequest = {
@@ -1330,6 +1498,13 @@ export type DeploymentDto = {
   verification_status: string;
 };
 
+export type DisbursePayrollRequest = {
+  amount?: string | null;
+  bank_account_id: string;
+  notes?: string | null;
+  payroll_period: string;
+};
+
 export type DiscountTemplateDto = {
   code: string;
   created_at: string;
@@ -1346,6 +1521,81 @@ export type DiscountTemplateDto = {
   priority: number;
   updated_at: string;
   value: string;
+};
+
+/**
+ * Document domain category in DocForge.
+ */
+export type DocForgeCategory =
+  | "academic"
+  | "exam"
+  | "organizational"
+  | "finance";
+
+/**
+ * Typed scalar or nested field exposed by a DocForge data source.
+ */
+export type DocForgeFieldDef = {
+  /**
+   * Primitive or semantic type: "text", "number", "decimal", "percentage", "currency", "date", "hijri_date", "status", "boolean", "image", "qr".
+   */
+  data_type: string;
+  default_format?: string | null;
+  description?: string | null;
+  description_ar?: string | null;
+  key: string;
+  label: string;
+  label_ar: string;
+};
+
+/**
+ * DocForge template and certificate configuration inside an Entity Profile.
+ */
+export type DocForgeProfileConfig = {
+  /**
+   * Default template code or UUID per document type (e.g. "TERM_CERTIFICATE" -> "...").
+   */
+  default_templates?: {
+    [key: string]: string;
+  };
+  /**
+   * Enabled certificate extraction levels: "monthly", "period", "term", "annual".
+   */
+  enabled_certificate_levels?: Array<string>;
+  /**
+   * Whether calculation explanation/breakdown is shown on certificates/reports.
+   */
+  show_calculation_breakdown?: boolean;
+};
+
+/**
+ * Typed dynamic table (array) variable exposed by a DocForge data source (e.g. `جدول الدرجات`).
+ */
+export type DocForgeTableDef = {
+  /**
+   * Suggested numeric keys supporting sum/avg/min/max totals.
+   */
+  aggregatable_fields?: Array<string>;
+  /**
+   * Typed columns available for visual selection, ordering, grouping, filtering, and totals.
+   */
+  columns: Array<DocForgeFieldDef>;
+  description: string;
+  description_ar: string;
+  /**
+   * Suggested group-by keys for this table.
+   */
+  groupable_fields?: Array<string>;
+  /**
+   * Context key holding the array of rows (e.g. "subjects", "students", "seats", "transactions").
+   */
+  key: string;
+  label: string;
+  label_ar: string;
+  /**
+   * Suggested sortable keys for this table.
+   */
+  sortable_fields?: Array<string>;
 };
 
 export type DocumentDto = {
@@ -1438,7 +1688,19 @@ export type EffectiveContextDto = {
   permissions: Array<string>;
   roles: Array<string>;
   student_id?: string | null;
-  teaching_classes: Array<unknown>;
+  teaching_classes: Array<TeachingClassDto>;
+};
+
+export type EmployeeCompensation = {
+  bank_iban?: string | null;
+  bank_name?: string | null;
+  basic_salary?: string;
+  gosi_deduction?: string;
+  housing_allowance?: string;
+  other_allowances?: string;
+  other_deductions?: string;
+  payment_method?: string | null;
+  transport_allowance?: string;
 };
 
 export type EmployeeDetailDto = {
@@ -1446,6 +1708,7 @@ export type EmployeeDetailDto = {
   avatar_url?: string | null;
   birth_date?: string | null;
   blood_type?: string | null;
+  compensation?: EmployeeCompensation | null;
   created_at: string;
   created_by?: string | null;
   department?: string | null;
@@ -1502,6 +1765,11 @@ export type EndpointDto = {
 };
 
 export type EnrollStudentRequest = {
+  discount_amount?: string | null;
+  discount_template_id?: string | null;
+  optional_fees?: {
+    [key: string]: string;
+  };
   period_id: string;
   section_id?: string | null;
   student_id: string;
@@ -1510,6 +1778,7 @@ export type EnrollStudentRequest = {
 };
 
 export type EnrollmentDto = {
+  billing_warning?: string | null;
   created_at: string;
   created_by?: string | null;
   enrollment_date: string;
@@ -1539,9 +1808,53 @@ export type EnrollmentSettingsDto = {
   sibling_priority_enabled: boolean;
 };
 
+/**
+ * Entity Profile — the single source of truth for organization defaults. Academic,
+ * grading, and exam settings are inactive for the sector-neutral `general` profile.
+ */
+export type EntityProfile = {
+  calculation_plan?: CalculationPlan | null;
+  calendar?: CalendarProfileConfig;
+  /**
+   * Country pack that supplied the institution's regulatory defaults.
+   */
+  country_code?: string | null;
+  /**
+   * Version of the country pack selected when this profile was initialized.
+   */
+  country_profile_version?: number | null;
+  docforge?: DocForgeProfileConfig;
+  exams?: ExamProfileConfig;
+  grading?: GradingProfileConfig;
+  /**
+   * Profile type ("school", "university", "institute", or "general").
+   */
+  institution_type?: string;
+  policy?: AcademicPolicyProfileConfig;
+  /**
+   * Optional profile preset key (e.g. "school_standard", "university_credit", "general_erp").
+   */
+  preset_key?: string;
+  terminology?: TerminologyConfig;
+  /**
+   * Monotonic profile version persisted into ResultSnapshots for historical immutability.
+   */
+  version?: number;
+};
+
 export type EvaluateCohortRequest = {
   source_period_id: string;
   target_period_id?: string | null;
+};
+
+/**
+ * Exam and control room configuration inside an Entity Profile.
+ */
+export type ExamProfileConfig = {
+  blind_grading_enabled?: boolean;
+  committees_enabled?: boolean;
+  seating_auto_assign?: boolean;
+  secret_numbers_enabled?: boolean;
 };
 
 export type ExamScheduleDto = {
@@ -1601,6 +1914,21 @@ export type FeeTemplateDto = {
   updated_at: string;
 };
 
+export type FinanceCurrencyOverviewDto = {
+  balance: string;
+  collection_rate: number;
+  currency: string;
+  due: string;
+  paid: string;
+  receipts_total: string;
+};
+
+export type FinanceOverviewDto = {
+  branch_receivables: Array<BranchReceivableOverviewDto>;
+  overdue_debtors: Array<OverdueDebtorOverviewDto>;
+  summaries_by_currency: Array<FinanceCurrencyOverviewDto>;
+};
+
 export type FinanceSettingsDto = {
   allow_partial_payments: boolean;
   cashier_cash_accounts?: {
@@ -1614,6 +1942,8 @@ export type FinanceSettingsDto = {
   primary_payment_gateway_id?: string | null;
   tax_rate: number;
 };
+
+export type FinancialClearanceMode = "ignore" | "warn" | "block";
 
 export type FolderContentsDto = {
   documents: Array<DocumentDto>;
@@ -1650,64 +1980,9 @@ export type FormFieldConfigDto = {
   supports_duplicate: boolean;
 };
 
-export type FrameworkAcademicCalendarDto = {
-  code?: string | null;
-  created_at: string;
-  ends_at?: string | null;
-  id: string;
-  name: string;
-  name_ar?: string | null;
-  org_id: string;
-  starts_at?: string | null;
-  status: string;
-  updated_at: string;
-};
-
-export type FrameworkAcademicPeriodDto = {
-  calendar_id: string;
-  code?: string | null;
-  created_at: string;
-  ends_at?: string | null;
-  id: string;
-  name: string;
-  name_ar?: string | null;
-  org_id: string;
-  parent_id?: string | null;
-  period_type_id: string;
-  sort_order: number;
-  starts_at?: string | null;
-  updated_at: string;
-};
-
-export type FrameworkPeriodTypeDto = {
-  code: string;
-  created_at: string;
-  id: string;
-  name: string;
-  name_ar?: string | null;
-  org_id: string;
-  sort_order: number;
-  updated_at: string;
-};
-
-export type FrameworkSectionSubjectDto = {
-  capacity?: number | null;
-  course_id: string;
-  created_at: string;
-  ends_at?: string | null;
-  id: string;
-  name?: string | null;
-  org_id: string;
-  period_id?: string | null;
-  section_code?: string | null;
-  starts_at?: string | null;
-  status: string;
-  updated_at: string;
-};
-
 export type GenerateFeeRequest = {
   discount_amount?: string | null;
-  due_date: string;
+  due_date?: string | null;
   enrollment_id?: string | null;
   fee_template_id: string;
   period_id: string;
@@ -1746,14 +2021,22 @@ export type GoogleAuthRequest = {
   id_token: string;
 };
 
+export type GradeBand = {
+  code: string;
+  label: string;
+  minimum_score: string;
+};
+
 export type GradeDto = {
   change_reason?: string | null;
   component_code?: string | null;
   component_id?: string | null;
+  component_type?: AssessmentComponentKind | null;
   created_at: string;
   enrollment_id?: string | null;
   id: string;
   is_absent: boolean;
+  is_deprived: boolean;
   is_excused: boolean;
   is_exempt: boolean;
   is_final: boolean;
@@ -1769,6 +2052,124 @@ export type GradeDto = {
   updated_at: string;
   updated_by?: string | null;
   weight?: string | null;
+};
+
+export type GradeImportCommitDto = {
+  committed_count: number;
+  job: GradeImportJobDto;
+};
+
+export type GradeImportDto = {
+  job: GradeImportJobDto;
+  rows: Array<GradeImportRowDto>;
+};
+
+export type GradeImportJobDto = {
+  approved_at?: string | null;
+  approved_by?: string | null;
+  commit_error?: string | null;
+  committed_at?: string | null;
+  component_code?: string | null;
+  component_id?: string | null;
+  created_at: string;
+  id: string;
+  is_final: boolean;
+  is_secret_marking: boolean;
+  period_id: string;
+  rejected_count: number;
+  row_count: number;
+  secret_schedule_id?: string | null;
+  section_subject_id: string;
+  source_file_name?: string | null;
+  source_file_sha256?: string | null;
+  status: string;
+  valid_count: number;
+};
+
+export type GradeImportPreviewRequest = {
+  component_code?: string | null;
+  component_id?: string | null;
+  is_final?: boolean;
+  period_id: string;
+  rows: Array<GradeImportRowRequest>;
+  section_subject_id: string;
+};
+
+export type GradeImportRowDto = {
+  enrollment_id?: string | null;
+  errors: Array<string>;
+  grade_id?: string | null;
+  max_score?: string | null;
+  row_number: number;
+  score: string;
+  student_id?: string | null;
+  student_number: string;
+};
+
+export type GradeImportRowRequest = {
+  is_absent?: boolean;
+  is_deprived?: boolean;
+  is_excused?: boolean;
+  is_exempt?: boolean;
+  max_score?: string | null;
+  notes?: string | null;
+  score: string;
+  student_number: string;
+};
+
+/**
+ * Grading scale, component distribution, and score boundary defaults in an Entity Profile.
+ */
+export type GradingProfileConfig = {
+  /**
+   * Maximum annual total score across all terms.
+   */
+  annual_max_score?: string;
+  /**
+   * Maximum cumulative prior-year score for certificates (if applicable).
+   */
+  certificate_cumulative_max_score?: string;
+  /**
+   * Number of prior years included in cumulative certificate score.
+   */
+  certificate_cumulative_year_count?: number;
+  /**
+   * Maximum score for public/certificate exams (if applicable).
+   */
+  certificate_exam_max_score?: string;
+  /**
+   * Maximum coursework / continuous assessment score per term.
+   */
+  coursework_max_score?: string;
+  /**
+   * Default assessment component distribution for a grading period.
+   */
+  default_components?: Array<AssessmentComponent>;
+  /**
+   * Maximum term / final examination score per term.
+   */
+  exam_max_score?: string;
+  /**
+   * Whether GPA / CGPA calculation and display are enabled.
+   */
+  gpa_enabled?: boolean;
+  /**
+   * Maximum GPA scale (e.g. 4.0 or 5.0).
+   */
+  gpa_scale?: string;
+  /**
+   * Primary grading system: "percentage", "gpa", "letter", "competency".
+   */
+  grading_system?: string;
+  /**
+   * When false (recommended), intermediate calculation steps retain full decimal precision
+   * and rounding is applied only at final output boundaries.
+   */
+  round_intermediate_results?: boolean;
+  /**
+   * Maximum total score per term (normally coursework_max + exam_max).
+   */
+  term_max_score?: string;
 };
 
 export type GroupDetailDto = {
@@ -1930,6 +2331,11 @@ export type MarkAllReadDto = {
   updated: number;
 };
 
+export type MarkAllReadResponse = {
+  data: MarkAllReadDto;
+  request_id?: string | null;
+};
+
 export type MarkAttendanceItemRequest = {
   notes?: string | null;
   scheduled_lesson_id?: string | null;
@@ -2009,6 +2415,11 @@ export type NotificationIntegrationQuery = {
   channel: string;
 };
 
+export type NotificationListResponse = {
+  data: Array<NotificationDto>;
+  request_id?: string | null;
+};
+
 export type NotificationPreferenceDto = {
   category: string;
   email_enabled: boolean;
@@ -2022,6 +2433,11 @@ export type NotificationPreferenceResponseDto = {
   id: string;
   in_app_enabled: boolean;
   push_enabled: boolean;
+};
+
+export type NotificationPreferencesResponse = {
+  data: Array<NotificationPreferenceResponseDto>;
+  request_id?: string | null;
 };
 
 export type NotificationSettingsDto = {
@@ -2137,15 +2553,37 @@ export type OrganizationSettingsDto = {
   ai?: AiSettingsDto;
   autopilot?: AutopilotSettingsDto;
   enrollment?: EnrollmentSettingsDto;
+  entity_profile?: EntityProfile | null;
   finance?: FinanceSettingsDto;
   notifications?: NotificationSettingsDto;
-  promotion?: unknown;
+  promotion?: PromotionSettings;
   security?: SecuritySettings;
   student_sort?: StudentSortSettingsDto;
 };
 
+export type OutcomePolicy = {
+  grade_bands: Array<GradeBand>;
+  honors_at_or_above?: string | null;
+  pass_at_or_above?: string | null;
+  unit: CalculationUnit;
+};
+
+export type OverdueDebtorOverviewDto = {
+  class_name?: string | null;
+  class_name_ar?: string | null;
+  currency: string;
+  days_late: number;
+  due_date: string;
+  remaining: string;
+  student_id: string;
+  student_name: string;
+  student_name_ar?: string | null;
+  student_number?: string | null;
+};
+
 export type OverrideRequestDto = {
   approval_chain: Array<ApprovalStepDto>;
+  billing_warning?: string | null;
   created_at: string;
   current_approver_role?: string | null;
   entity_id: string;
@@ -2203,6 +2641,31 @@ export type PaymentDto = {
   reference?: string | null;
   student_id?: string | null;
   updated_at: string;
+};
+
+export type PaymentPage = {
+  items: Array<PaymentDto>;
+  page: number;
+  page_size: number;
+  total_count: number;
+  total_pages: number;
+};
+
+export type PaymentPageResponse = {
+  data: PaymentPage;
+  request_id?: string | null;
+};
+
+export type PayrollItemDto = {
+  allowances: string;
+  base_salary: string;
+  deductions: string;
+  employee_id: string;
+  employee_name: string;
+  gosi_deduction: string;
+  is_academic: boolean;
+  net_salary: string;
+  other_withholdings?: string;
 };
 
 /**
@@ -2294,6 +2757,39 @@ export type PlatformSessionPolicy = {
   warning_before_expiry_seconds?: number;
 };
 
+/**
+ * A configurable grade band for letter-grade evaluation within an AcademicPolicy.
+ * Richer than `GradeBand` (in `academic_calculation`) — adds Arabic label and grade points.
+ */
+export type PolicyGradeBand = {
+  /**
+   * Letter code, e.g. "A", "B+", "D".
+   */
+  code: string;
+  /**
+   * GPA-scale points awarded for this band.
+   */
+  grade_points?: string;
+  /**
+   * English label, e.g. "Excellent".
+   */
+  label: string;
+  /**
+   * Arabic label, e.g. "ممتاز".
+   */
+  label_ar?: string;
+  /**
+   * Minimum percentage for this band (inclusive).
+   */
+  minimum_score: string;
+};
+
+export type PostPayrollRequest = {
+  accounting_date: string;
+  items: Array<PayrollItemDto>;
+  payroll_period: string;
+};
+
 export type PresignRequest = {
   expires_in_seconds?: number | null;
 };
@@ -2355,7 +2851,14 @@ export type ProgressionDetailDto = {
   reason: string;
   source_section_id?: string | null;
   student_id: string;
+  target_enrollment_id?: string | null;
   target_section_id?: string | null;
+};
+
+export type ProgressionFeeAssessmentSummaryDto = {
+  enrollment_count: number;
+  invoices_created: number;
+  promotion_job_id: string;
 };
 
 export type ProgressionJobDto = {
@@ -2384,6 +2887,13 @@ export type PromoteCohortRequest = {
   target_period_id: string;
 };
 
+export type PromotionSettings = {
+  auto_assess_target_fees?: boolean;
+  check_attendance?: boolean;
+  financial_clearance_mode?: FinancialClearanceMode;
+  level_progression_order?: Array<string>;
+};
+
 export type ProviderSchemaField = {
   data_type: string;
   key: string;
@@ -2392,10 +2902,16 @@ export type ProviderSchemaField = {
 };
 
 export type ProviderSchemaResponse = {
+  allowed_relations: Array<string>;
+  category: DocForgeCategory;
+  description: string;
+  description_ar: string;
+  document_type: string;
   fields: Array<ProviderSchemaField>;
   name: string;
   name_ar: string;
   provider_key: string;
+  tables: Array<DocForgeTableDef>;
 };
 
 export type ProvisionDefaultsReqDto = {
@@ -2408,6 +2924,7 @@ export type ProvisionDefaultsReqDto = {
   hijri_start_day?: number | null;
   hijri_start_month?: number | null;
   hijri_start_year?: number | null;
+  level_codes?: Array<string> | null;
   provision_academic_calendar?: boolean | null;
   provision_assessment_scheme?: boolean | null;
   provision_default_academic_periods?: boolean | null;
@@ -2417,6 +2934,7 @@ export type ProvisionDefaultsReqDto = {
   provision_subjects?: boolean | null;
   provision_time_slots?: boolean | null;
   provision_tuition_fee_template?: boolean | null;
+  stage_codes?: Array<string> | null;
   start_date?: string | null;
 };
 
@@ -2465,6 +2983,11 @@ export type RankingItemDto = {
   rank: string;
 };
 
+/**
+ * Scope used for ranking students.
+ */
+export type RankingScope = "class" | "grade_level" | "org_unit" | "cohort";
+
 export type ReceiptAllocationRequest = {
   account_id: string;
   amount: string;
@@ -2479,12 +3002,15 @@ export type RecordBehaviorRequest = {
 };
 
 export type RecordGradeItemRequest = {
+  change_reason?: string | null;
   component_code?: string | null;
   component_id?: string | null;
   enrollment_id?: string | null;
   is_absent?: boolean;
+  is_deprived?: boolean;
   is_excused?: boolean | null;
   is_exempt?: boolean | null;
+  is_final?: boolean;
   max_score?: string | null;
   notes?: string | null;
   period_id: string;
@@ -2494,10 +3020,12 @@ export type RecordGradeItemRequest = {
 };
 
 export type RecordGradeRequest = {
+  change_reason?: string | null;
   component_code?: string | null;
   component_id?: string | null;
   enrollment_id?: string | null;
   is_absent?: boolean;
+  is_deprived?: boolean;
   is_excused?: boolean | null;
   is_exempt?: boolean | null;
   max_score?: string | null;
@@ -2530,6 +3058,7 @@ export type RegisterEmployeeRequest = {
   avatar_url?: string | null;
   birth_date?: string | null;
   blood_type?: string | null;
+  compensation?: EmployeeCompensation | null;
   department?: string | null;
   display_name?: string | null;
   email?: string | null;
@@ -2571,6 +3100,8 @@ export type RegisterStudentRequest = {
   birth_date?: string | null;
   blood_type?: string | null;
   date_of_birth?: string | null;
+  discount_amount?: string | null;
+  discount_template_id?: string | null;
   display_name?: string | null;
   email?: string | null;
   first_name: string;
@@ -2587,6 +3118,9 @@ export type RegisterStudentRequest = {
   name_ar?: string | null;
   national_id?: string | null;
   nationality?: string | null;
+  optional_fees?: {
+    [key: string]: string;
+  };
   passport_number?: string | null;
   person_id?: string | null;
   phone?: string | null;
@@ -2615,6 +3149,8 @@ export type ReportDefinitionDto = {
   is_system: boolean;
   name: string;
   name_ar: string;
+  parameters: Array<ReportParameterDto>;
+  required_permissions: Array<string>;
   supported_formats: Array<string>;
 };
 
@@ -2623,6 +3159,15 @@ export type ReportJobStatusResponse = {
   job_id: string;
   output_size_bytes?: number | null;
   status: string;
+};
+
+export type ReportParameterDto = {
+  entity_type?: string | null;
+  key: string;
+  label: string;
+  label_ar: string;
+  param_type: string;
+  required: boolean;
 };
 
 export type ResolveOverrideRequest = {
@@ -2665,6 +3210,20 @@ export type RoomDto = {
   updated_at: string;
 };
 
+/**
+ * Rounding mode used by the academic calculation engine.
+ */
+export type RoundingMode =
+  | "round_half_up"
+  | "round_up"
+  | "round_down"
+  | "truncate";
+
+export type RoundingRule = {
+  decimal_places: number;
+  mode: RoundingMode;
+};
+
 export type RunTickRequest = {
   dry_run?: boolean | null;
 };
@@ -2678,12 +3237,24 @@ export type SaveRoleRequest = {
   } | null;
 };
 
+export type ScheduleExamBulkItem = {
+  end_time: string;
+  exam_date: string;
+  section_subject_id: string;
+  start_time: string;
+};
+
 export type ScheduleExamRequest = {
   end_time: string;
   exam_date: string;
   exam_session_id: string;
   section_subject_id: string;
   start_time: string;
+};
+
+export type ScheduleExamsBulkRequest = {
+  exam_session_id: string;
+  items: Array<ScheduleExamBulkItem>;
 };
 
 export type ScheduleLessonRequest = {
@@ -2725,6 +3296,56 @@ export type SecretDto = {
   secret_number: string;
   student_id: string;
   updated_at: string;
+};
+
+export type SecretGradeBatchItemRequest = {
+  change_reason?: string | null;
+  is_absent?: boolean;
+  is_deprived?: boolean;
+  is_excused?: boolean;
+  is_exempt?: boolean;
+  max_score?: string | null;
+  score: string;
+  secret_number: string;
+};
+
+export type SecretGradeBatchReceiptDto = {
+  accepted: number;
+  secret_numbers: Array<string>;
+};
+
+export type SecretGradeBatchRequest = {
+  component_code: string;
+  component_id?: string | null;
+  entries: Array<SecretGradeBatchItemRequest>;
+};
+
+export type SecretGradeImportFileRequest = {
+  component_code?: string | null;
+  component_id?: string | null;
+  file: Blob | File;
+};
+
+export type SecretGradeReceiptDto = {
+  accepted: boolean;
+  component_code: string;
+  max_score: string;
+  recorded_at: string;
+  score: string;
+  secret_number: string;
+};
+
+export type SecretGradeRequest = {
+  change_reason?: string | null;
+  component_code: string;
+  component_id?: string | null;
+  is_absent?: boolean;
+  is_deprived?: boolean;
+  is_excused?: boolean;
+  is_exempt?: boolean;
+  max_score?: string | null;
+  score: string;
+  secret_number: string;
 };
 
 export type SectionDto = {
@@ -2891,6 +3512,7 @@ export type StudentDto = {
   address?: string | null;
   admitted_at: string;
   avatar_url?: string | null;
+  billing_warning?: string | null;
   blood_type?: string | null;
   created_at: string;
   created_by?: string | null;
@@ -2945,11 +3567,37 @@ export type StudentFeeDto = {
   updated_at: string;
 };
 
+export type StudentFeePage = {
+  items: Array<StudentFeeDto>;
+  page: number;
+  page_size: number;
+  total_count: number;
+  total_pages: number;
+};
+
+export type StudentFeePageResponse = {
+  data: StudentFeePage;
+  request_id?: string | null;
+};
+
 export type StudentFeeSummaryDto = {
   balance: string;
   currency: string;
   due: string;
   paid: string;
+};
+
+export type StudentPage = {
+  items: Array<StudentDto>;
+  page: number;
+  page_size: number;
+  total_count: number;
+  total_pages: number;
+};
+
+export type StudentPageResponse = {
+  data: StudentPage;
+  request_id?: string | null;
 };
 
 export type StudentProgressionItemInput = {
@@ -3020,6 +3668,44 @@ export type SubjectDto = {
   workload_units?: string | null;
 };
 
+/**
+ * Optional per-subject or per-stage/grade-level policy override.
+ */
+export type SubjectPolicyOverride = {
+  /**
+   * Whether failing this subject triggers overall failure or resit.
+   */
+  affects_promotion?: boolean;
+  /**
+   * Whether this subject counts in GPA calculation.
+   */
+  counts_in_gpa?: boolean;
+  /**
+   * Whether this subject counts in the student's overall total score.
+   */
+  counts_in_total?: boolean;
+  /**
+   * Custom minimum final-exam percentage for this subject/level.
+   */
+  minimum_final_exam_percentage?: string | null;
+  /**
+   * Optional stage/grade-level org_unit UUID.
+   */
+  org_unit_id?: string | null;
+  /**
+   * Custom passing threshold percentage for this subject/level.
+   */
+  passing_threshold_percentage?: string | null;
+  /**
+   * Optional subject code (e.g. "REL", "PE") if applied by catalog code.
+   */
+  subject_code?: string | null;
+  /**
+   * Optional subject UUID this override applies to.
+   */
+  subject_id?: string | null;
+};
+
 export type SubmitOverrideRequest = {
   entity_id: string;
   entity_type: string;
@@ -3038,6 +3724,13 @@ export type TeachingAssignmentInfo = {
   section_subject_id: string;
   subject_id: string;
   subject_name: string;
+};
+
+export type TeachingClassDto = {
+  level?: string | null;
+  name: string;
+  name_ar?: string | null;
+  section_id: string;
 };
 
 export type TemplateBindingDto = {
@@ -3086,6 +3779,49 @@ export type TemplateVersionDto = {
   version: number;
 };
 
+/**
+ * Weight configuration for a single term in annual aggregation.
+ */
+export type TermWeightConfig = {
+  /**
+   * Stable term code (e.g. "T1", "T2", "T3", "SUMMER").
+   */
+  code: string;
+  /**
+   * Whether this term is optional (e.g. Summer semester).
+   */
+  is_optional?: boolean;
+  name: string;
+  name_ar: string;
+  /**
+   * Weight or maximum score contribution of this term toward the annual total.
+   */
+  weight: string;
+};
+
+/**
+ * Institution-specific bilingual terminology overrides.
+ */
+export type TerminologyConfig = {
+  coursework_ar?: string;
+  coursework_en?: string;
+  exam_ar?: string;
+  exam_en?: string;
+  learner_ar?: string;
+  learner_en?: string;
+  section_ar?: string;
+  section_en?: string;
+  subject_ar?: string;
+  subject_en?: string;
+  term_ar?: string;
+  term_en?: string;
+};
+
+/**
+ * Tie handling policy for ranking calculations.
+ */
+export type TiePolicy = "standard_competition" | "dense" | "fractional";
+
 export type TimeSlotDto = {
   break_type?: string | null;
   created_at: string;
@@ -3112,6 +3848,10 @@ export type TransferClassRequest = {
   target_section_id: string;
 };
 
+export type TransitionPeriodStateRequest = {
+  state: string;
+};
+
 export type UiContext = {
   active_filters?: unknown;
   domain?: string | null;
@@ -3129,6 +3869,11 @@ export type UiContext = {
 
 export type UnreadCountDto = {
   count: number;
+};
+
+export type UnreadCountResponse = {
+  data: UnreadCountDto;
+  request_id?: string | null;
 };
 
 export type UpdateAccountRequest = {
@@ -3175,6 +3920,7 @@ export type UpdateEmployeeRequest = {
   avatar_url?: string | null;
   birth_date?: string | null;
   blood_type?: string | null;
+  compensation?: EmployeeCompensation | null;
   department?: string | null;
   display_name?: string | null;
   email?: string | null;
@@ -3555,176 +4301,16 @@ export type ValidationResultDto = {
   warnings: Array<ValidationIssueDto>;
 };
 
-export type ListCalendarsData = {
-  body?: never;
-  path?: never;
-  query?: never;
-  url: "/api/v1/academic-framework/calendars";
+export type WeightedItem = {
+  node: AstNode;
+  weight: string;
 };
-
-export type ListCalendarsResponses = {
-  200: Array<AcademicCalendarDto>;
-};
-
-export type ListCalendarsResponse =
-  ListCalendarsResponses[keyof ListCalendarsResponses];
-
-export type CreateCalendarData = {
-  body: CreateAcademicCalendarRequest;
-  path?: never;
-  query?: never;
-  url: "/api/v1/academic-framework/calendars";
-};
-
-export type CreateCalendarResponses = {
-  200: AcademicCalendarDto;
-};
-
-export type CreateCalendarResponse =
-  CreateCalendarResponses[keyof CreateCalendarResponses];
-
-export type ListCalendarPeriodsData = {
-  body?: never;
-  path: {
-    /**
-     * Academic calendar ID
-     */
-    calendar_id: string;
-  };
-  query?: never;
-  url: "/api/v1/academic-framework/calendars/{calendar_id}/periods";
-};
-
-export type ListCalendarPeriodsResponses = {
-  200: Array<AcademicPeriodDto>;
-};
-
-export type ListCalendarPeriodsResponse =
-  ListCalendarPeriodsResponses[keyof ListCalendarPeriodsResponses];
-
-export type CreateCalendarPeriodData = {
-  body: CreateAcademicPeriodRequest;
-  path: {
-    /**
-     * Academic calendar ID
-     */
-    calendar_id: string;
-  };
-  query?: never;
-  url: "/api/v1/academic-framework/calendars/{calendar_id}/periods";
-};
-
-export type CreateCalendarPeriodResponses = {
-  200: AcademicPeriodDto;
-};
-
-export type CreateCalendarPeriodResponse =
-  CreateCalendarPeriodResponses[keyof CreateCalendarPeriodResponses];
-
-export type ListSectionSubjectsData = {
-  body?: never;
-  path?: never;
-  query?: {
-    /**
-     * Optional course ID
-     */
-    course_id?: string | null;
-  };
-  url: "/api/v1/academic-framework/course-offerings";
-};
-
-export type ListSectionSubjectsResponses = {
-  200: Array<SectionSubjectDto>;
-};
-
-export type ListSectionSubjectsResponse =
-  ListSectionSubjectsResponses[keyof ListSectionSubjectsResponses];
-
-export type CreateSectionSubjectData = {
-  body: CreateSectionSubjectRequest;
-  path?: never;
-  query?: never;
-  url: "/api/v1/academic-framework/course-offerings";
-};
-
-export type CreateSectionSubjectResponses = {
-  200: SectionSubjectDto;
-};
-
-export type CreateSectionSubjectResponse =
-  CreateSectionSubjectResponses[keyof CreateSectionSubjectResponses];
-
-export type ListEnrollmentsData = {
-  body?: never;
-  path: {
-    /**
-     * Course offering ID
-     */
-    offering_id: string;
-  };
-  query?: never;
-  url: "/api/v1/academic-framework/course-offerings/{offering_id}/enrollments";
-};
-
-export type ListEnrollmentsResponses = {
-  200: Array<EnrollmentDto>;
-};
-
-export type ListEnrollmentsResponse =
-  ListEnrollmentsResponses[keyof ListEnrollmentsResponses];
-
-export type EnrollStudentData = {
-  body: CreateEnrollmentRequest;
-  path: {
-    /**
-     * Course offering ID
-     */
-    offering_id: string;
-  };
-  query?: never;
-  url: "/api/v1/academic-framework/course-offerings/{offering_id}/enrollments";
-};
-
-export type EnrollStudentResponses = {
-  200: EnrollmentDto;
-};
-
-export type EnrollStudentResponse =
-  EnrollStudentResponses[keyof EnrollStudentResponses];
-
-export type ListCoursesData = {
-  body?: never;
-  path?: never;
-  query?: never;
-  url: "/api/v1/academic-framework/courses";
-};
-
-export type ListCoursesResponses = {
-  200: Array<CourseDto>;
-};
-
-export type ListCoursesResponse =
-  ListCoursesResponses[keyof ListCoursesResponses];
-
-export type CreateCourseData = {
-  body: CreateCourseRequest;
-  path?: never;
-  query?: never;
-  url: "/api/v1/academic-framework/courses";
-};
-
-export type CreateCourseResponses = {
-  200: CourseDto;
-};
-
-export type CreateCourseResponse =
-  CreateCourseResponses[keyof CreateCourseResponses];
 
 export type ListPeriodTypesData = {
   body?: never;
   path?: never;
   query?: never;
-  url: "/api/v1/academic-framework/period-types";
+  url: "/api/v1/academic-period-types";
 };
 
 export type ListPeriodTypesResponses = {
@@ -3733,20 +4319,6 @@ export type ListPeriodTypesResponses = {
 
 export type ListPeriodTypesResponse =
   ListPeriodTypesResponses[keyof ListPeriodTypesResponses];
-
-export type CreatePeriodTypeData = {
-  body: CreatePeriodTypeRequest;
-  path?: never;
-  query?: never;
-  url: "/api/v1/academic-framework/period-types";
-};
-
-export type CreatePeriodTypeResponses = {
-  200: PeriodTypeDto;
-};
-
-export type CreatePeriodTypeResponse =
-  CreatePeriodTypeResponses[keyof CreatePeriodTypeResponses];
 
 export type ListPeriodsData = {
   body?: never;
@@ -3946,7 +4518,7 @@ export type LockPeriodResponses = {
 export type LockPeriodResponse = LockPeriodResponses[keyof LockPeriodResponses];
 
 export type TransitionPeriodStateData = {
-  body: unknown;
+  body: TransitionPeriodStateRequest;
   path: {
     /**
      * Academic Period ID
@@ -4416,6 +4988,33 @@ export type DeleteAttendanceData = {
 export type DeleteAttendanceResponses = {
   200: unknown;
 };
+
+export type ListAuditEventsData = {
+  body?: never;
+  path?: never;
+  query?: {
+    limit?: number | null;
+    offset?: number | null;
+    entity_type?: string | null;
+    entity_id?: string | null;
+    actor_id?: string | null;
+    action?: string | null;
+    org_unit_id?: string | null;
+    from_date?: string | null;
+    to_date?: string | null;
+  };
+  url: "/api/v1/audit-events";
+};
+
+export type ListAuditEventsResponses = {
+  /**
+   * List organization audit events
+   */
+  200: Array<AuditEventDto>;
+};
+
+export type ListAuditEventsResponse =
+  ListAuditEventsResponses[keyof ListAuditEventsResponses];
 
 export type ListDevicesData = {
   body?: never;
@@ -5604,7 +6203,7 @@ export type UpdateEmployeeStatusResponses = {
 export type UpdateEmployeeStatusResponse =
   UpdateEmployeeStatusResponses[keyof UpdateEmployeeStatusResponses];
 
-export type ListEnrollments2Data = {
+export type ListEnrollmentsData = {
   body?: never;
   path?: never;
   query?: {
@@ -5617,26 +6216,26 @@ export type ListEnrollments2Data = {
   url: "/api/v1/enrollments";
 };
 
-export type ListEnrollments2Responses = {
+export type ListEnrollmentsResponses = {
   200: Array<EnrollmentDto>;
 };
 
-export type ListEnrollments2Response =
-  ListEnrollments2Responses[keyof ListEnrollments2Responses];
+export type ListEnrollmentsResponse =
+  ListEnrollmentsResponses[keyof ListEnrollmentsResponses];
 
-export type EnrollStudent2Data = {
+export type EnrollStudentData = {
   body: EnrollStudentRequest;
   path?: never;
   query?: never;
   url: "/api/v1/enrollments";
 };
 
-export type EnrollStudent2Responses = {
+export type EnrollStudentResponses = {
   201: EnrollmentDto;
 };
 
-export type EnrollStudent2Response =
-  EnrollStudent2Responses[keyof EnrollStudent2Responses];
+export type EnrollStudentResponse =
+  EnrollStudentResponses[keyof EnrollStudentResponses];
 
 export type BulkTransferClassesData = {
   body: BulkTransferClassesRequest;
@@ -5670,6 +6269,44 @@ export type GetEnrollmentResponses = {
 
 export type GetEnrollmentResponse =
   GetEnrollmentResponses[keyof GetEnrollmentResponses];
+
+export type EnrollmentBillingStatusData = {
+  body?: never;
+  path: {
+    /**
+     * Enrollment ID
+     */
+    id: string;
+  };
+  query?: never;
+  url: "/api/v1/enrollments/{id}/assess-fees";
+};
+
+export type EnrollmentBillingStatusResponses = {
+  /**
+   * Durable billing job status
+   */
+  200: unknown;
+};
+
+export type AssessEnrollmentFeesData = {
+  body?: never;
+  path: {
+    /**
+     * Enrollment ID
+     */
+    id: string;
+  };
+  query?: never;
+  url: "/api/v1/enrollments/{id}/assess-fees";
+};
+
+export type AssessEnrollmentFeesResponses = {
+  /**
+   * Idempotent mandatory-fee assessment
+   */
+  200: unknown;
+};
 
 export type ChangeStudyModeData = {
   body: ChangeStudyModeRequest;
@@ -5790,6 +6427,20 @@ export type ScheduleExamResponses = {
 
 export type ScheduleExamResponse =
   ScheduleExamResponses[keyof ScheduleExamResponses];
+
+export type ScheduleExamsBulkData = {
+  body: ScheduleExamsBulkRequest;
+  path?: never;
+  query?: never;
+  url: "/api/v1/exam-schedules/actions/bulk";
+};
+
+export type ScheduleExamsBulkResponses = {
+  201: Array<ExamScheduleDto>;
+};
+
+export type ScheduleExamsBulkResponse =
+  ScheduleExamsBulkResponses[keyof ScheduleExamsBulkResponses];
 
 export type DeleteScheduleData = {
   body?: never;
@@ -6015,6 +6666,63 @@ export type UpdateSessionResponses = {
 export type UpdateSessionResponse =
   UpdateSessionResponses[keyof UpdateSessionResponses];
 
+export type RecordSecretGradeData = {
+  body: SecretGradeRequest;
+  path: {
+    /**
+     * Exam schedule
+     */
+    schedule_id: string;
+  };
+  query?: never;
+  url: "/api/v1/exams/schedules/{schedule_id}/secret-grades";
+};
+
+export type RecordSecretGradeResponses = {
+  200: SecretGradeReceiptDto;
+};
+
+export type RecordSecretGradeResponse =
+  RecordSecretGradeResponses[keyof RecordSecretGradeResponses];
+
+export type BatchRecordSecretGradesData = {
+  body: SecretGradeBatchRequest;
+  path: {
+    /**
+     * Exam schedule
+     */
+    schedule_id: string;
+  };
+  query?: never;
+  url: "/api/v1/exams/schedules/{schedule_id}/secret-grades/batch";
+};
+
+export type BatchRecordSecretGradesResponses = {
+  200: SecretGradeBatchReceiptDto;
+};
+
+export type BatchRecordSecretGradesResponse =
+  BatchRecordSecretGradesResponses[keyof BatchRecordSecretGradesResponses];
+
+export type PreviewSecretGradeImportFileData = {
+  body: SecretGradeImportFileRequest;
+  path: {
+    /**
+     * Exam schedule
+     */
+    schedule_id: string;
+  };
+  query?: never;
+  url: "/api/v1/exams/schedules/{schedule_id}/secret-grades/imports/preview-file";
+};
+
+export type PreviewSecretGradeImportFileResponses = {
+  200: GradeImportDto;
+};
+
+export type PreviewSecretGradeImportFileResponse =
+  PreviewSecretGradeImportFileResponses[keyof PreviewSecretGradeImportFileResponses];
+
 export type ListFeeTemplatesData = {
   body?: never;
   path?: never;
@@ -6099,6 +6807,79 @@ export type UpdateFeeTemplateResponses = {
 
 export type UpdateFeeTemplateResponse =
   UpdateFeeTemplateResponses[keyof UpdateFeeTemplateResponses];
+
+export type GetFinanceOverviewData = {
+  body?: never;
+  path?: never;
+  query?: {
+    enrollment_id?: string | null;
+    student_id?: string | null;
+    period_id?: string | null;
+    org_unit_id?: string | null;
+    currency_code?: string | null;
+    from_date?: string | null;
+    to_date?: string | null;
+    status?: string | null;
+    is_overdue?: boolean | null;
+    search?: string | null;
+    sort_by?: string | null;
+    sort_dir?: string | null;
+    page?: number | null;
+    page_size?: number | null;
+  };
+  url: "/api/v1/finance/overview";
+};
+
+export type GetFinanceOverviewResponses = {
+  200: FinanceOverviewDto;
+};
+
+export type GetFinanceOverviewResponse =
+  GetFinanceOverviewResponses[keyof GetFinanceOverviewResponses];
+
+export type PostPayrollAccrualData = {
+  body: PostPayrollRequest;
+  path?: never;
+  query?: never;
+  url: "/api/v1/finance/payroll/accrual";
+};
+
+export type PostPayrollAccrualResponses = {
+  201: JournalEntryDto;
+};
+
+export type PostPayrollAccrualResponse =
+  PostPayrollAccrualResponses[keyof PostPayrollAccrualResponses];
+
+export type DisbursePayrollHandlerData = {
+  body: DisbursePayrollRequest;
+  path?: never;
+  query?: never;
+  url: "/api/v1/finance/payroll/disbursement";
+};
+
+export type DisbursePayrollHandlerResponses = {
+  201: JournalEntryDto;
+};
+
+export type DisbursePayrollHandlerResponse =
+  DisbursePayrollHandlerResponses[keyof DisbursePayrollHandlerResponses];
+
+export type PreviewPayrollData = {
+  body?: never;
+  path?: never;
+  query: {
+    period: string;
+  };
+  url: "/api/v1/finance/payroll/preview";
+};
+
+export type PreviewPayrollResponses = {
+  200: Array<PayrollItemDto>;
+};
+
+export type PreviewPayrollResponse =
+  PreviewPayrollResponses[keyof PreviewPayrollResponses];
 
 export type ListFoldersData = {
   body?: never;
@@ -6339,6 +7120,91 @@ export type BatchRecordGradesResponses = {
 
 export type BatchRecordGradesResponse =
   BatchRecordGradesResponses[keyof BatchRecordGradesResponses];
+
+export type BulkRecordGradesData = {
+  body: BatchRecordGradesRequest;
+  path?: never;
+  query?: never;
+  url: "/api/v1/grades/bulk";
+};
+
+export type BulkRecordGradesResponses = {
+  200: BulkGradeCountDto;
+};
+
+export type BulkRecordGradesResponse =
+  BulkRecordGradesResponses[keyof BulkRecordGradesResponses];
+
+export type PreviewGradeImportData = {
+  body: GradeImportPreviewRequest;
+  path?: never;
+  query?: never;
+  url: "/api/v1/grades/imports/preview";
+};
+
+export type PreviewGradeImportResponses = {
+  200: GradeImportDto;
+};
+
+export type PreviewGradeImportResponse =
+  PreviewGradeImportResponses[keyof PreviewGradeImportResponses];
+
+export type GetGradeImportData = {
+  body?: never;
+  path: {
+    /**
+     * Grade import job id
+     */
+    id: string;
+  };
+  query?: never;
+  url: "/api/v1/grades/imports/{id}";
+};
+
+export type GetGradeImportResponses = {
+  200: GradeImportDto;
+};
+
+export type GetGradeImportResponse =
+  GetGradeImportResponses[keyof GetGradeImportResponses];
+
+export type ApproveSecretGradeImportData = {
+  body?: never;
+  path: {
+    /**
+     * Secret grade import job id
+     */
+    id: string;
+  };
+  query?: never;
+  url: "/api/v1/grades/imports/{id}/approve";
+};
+
+export type ApproveSecretGradeImportResponses = {
+  200: GradeImportDto;
+};
+
+export type ApproveSecretGradeImportResponse =
+  ApproveSecretGradeImportResponses[keyof ApproveSecretGradeImportResponses];
+
+export type CommitGradeImportData = {
+  body?: never;
+  path: {
+    /**
+     * Grade import job id
+     */
+    id: string;
+  };
+  query?: never;
+  url: "/api/v1/grades/imports/{id}/commit";
+};
+
+export type CommitGradeImportResponses = {
+  200: GradeImportCommitDto;
+};
+
+export type CommitGradeImportResponse =
+  CommitGradeImportResponses[keyof CommitGradeImportResponses];
 
 export type DeleteGradeData = {
   body?: never;
@@ -7064,8 +7930,11 @@ export type ListNotificationsResponses = {
   /**
    * List of user notifications
    */
-  200: unknown;
+  200: NotificationListResponse;
 };
+
+export type ListNotificationsResponse =
+  ListNotificationsResponses[keyof ListNotificationsResponses];
 
 export type DismissAllNotificationsData = {
   body?: never;
@@ -7085,8 +7954,11 @@ export type DismissAllNotificationsResponses = {
   /**
    * All notifications dismissed
    */
-  200: unknown;
+  200: MarkAllReadResponse;
 };
+
+export type DismissAllNotificationsResponse =
+  DismissAllNotificationsResponses[keyof DismissAllNotificationsResponses];
 
 export type GetPreferencesData = {
   body?: never;
@@ -7106,8 +7978,11 @@ export type GetPreferencesResponses = {
   /**
    * User notification preferences
    */
-  200: unknown;
+  200: NotificationPreferencesResponse;
 };
+
+export type GetPreferencesResponse =
+  GetPreferencesResponses[keyof GetPreferencesResponses];
 
 export type UpdatePreferencesData = {
   body: UpdatePreferencesRequest;
@@ -7131,8 +8006,11 @@ export type UpdatePreferencesResponses = {
   /**
    * Updated notification preferences
    */
-  200: unknown;
+  200: NotificationPreferencesResponse;
 };
+
+export type UpdatePreferencesResponse =
+  UpdatePreferencesResponses[keyof UpdatePreferencesResponses];
 
 export type MarkAllReadData = {
   body?: never;
@@ -7152,8 +8030,11 @@ export type MarkAllReadResponses = {
   /**
    * All notifications marked as read
    */
-  200: unknown;
+  200: MarkAllReadResponse;
 };
+
+export type MarkAllReadResponse2 =
+  MarkAllReadResponses[keyof MarkAllReadResponses];
 
 export type NotificationStreamData = {
   body?: never;
@@ -7194,8 +8075,11 @@ export type GetUnreadCountResponses = {
   /**
    * Unread notification count
    */
-  200: unknown;
+  200: UnreadCountResponse;
 };
+
+export type GetUnreadCountResponse =
+  GetUnreadCountResponses[keyof GetUnreadCountResponses];
 
 export type DismissNotificationData = {
   body?: never;
@@ -7555,22 +8439,6 @@ export type UpdateOrgUnitResponses = {
 export type UpdateOrgUnitResponse =
   UpdateOrgUnitResponses[keyof UpdateOrgUnitResponses];
 
-export type CreateOrgData = {
-  body: CreateOrgRequest;
-  path?: never;
-  query?: never;
-  url: "/api/v1/organizations";
-};
-
-export type CreateOrgResponses = {
-  /**
-   * Organization created
-   */
-  201: OrgDto;
-};
-
-export type CreateOrgResponse = CreateOrgResponses[keyof CreateOrgResponses];
-
 export type GetCurrentOrgData = {
   body?: never;
   path?: never;
@@ -7772,8 +8640,11 @@ export type ListPaymentsData = {
 };
 
 export type ListPaymentsResponses = {
-  200: unknown;
+  200: PaymentPageResponse;
 };
+
+export type ListPaymentsResponse =
+  ListPaymentsResponses[keyof ListPaymentsResponses];
 
 export type ProcessPaymentData = {
   body: ProcessPaymentRequest;
@@ -7788,6 +8659,25 @@ export type ProcessPaymentResponses = {
 
 export type ProcessPaymentResponse =
   ProcessPaymentResponses[keyof ProcessPaymentResponses];
+
+export type GatewayPaymentStatusData = {
+  body?: never;
+  path: {
+    /**
+     * Payment attempt ID
+     */
+    id: string;
+  };
+  query?: never;
+  url: "/api/v1/payments/attempts/{id}";
+};
+
+export type GatewayPaymentStatusResponses = {
+  /**
+   * Gateway payment reconciliation status
+   */
+  200: unknown;
+};
 
 export type DeletePaymentData = {
   body?: never;
@@ -7807,20 +8697,6 @@ export type DeletePaymentResponses = {
 
 export type DeletePaymentResponse =
   DeletePaymentResponses[keyof DeletePaymentResponses];
-
-export type ListPeriodTypes2Data = {
-  body?: never;
-  path?: never;
-  query?: never;
-  url: "/api/v1/period-templates";
-};
-
-export type ListPeriodTypes2Responses = {
-  200: Array<PeriodTypeDto>;
-};
-
-export type ListPeriodTypes2Response =
-  ListPeriodTypes2Responses[keyof ListPeriodTypes2Responses];
 
 export type EvaluateCohortData = {
   body: EvaluateCohortRequest;
@@ -7866,6 +8742,25 @@ export type GetJobResponses = {
 };
 
 export type GetJobResponse = GetJobResponses[keyof GetJobResponses];
+
+export type RetryTargetFeeAssessmentData = {
+  body?: never;
+  path: {
+    /**
+     * Completed promotion job ID
+     */
+    id: string;
+  };
+  query?: never;
+  url: "/api/v1/progression/jobs/{id}/assess-fees";
+};
+
+export type RetryTargetFeeAssessmentResponses = {
+  200: ProgressionFeeAssessmentSummaryDto;
+};
+
+export type RetryTargetFeeAssessmentResponse =
+  RetryTargetFeeAssessmentResponses[keyof RetryTargetFeeAssessmentResponses];
 
 export type GetJobDetailsData = {
   body?: never;
@@ -7996,28 +8891,6 @@ export type CreateTemplateBindingResponses = {
 export type CreateTemplateBindingResponse =
   CreateTemplateBindingResponses[keyof CreateTemplateBindingResponses];
 
-export type ListAuditLogsData = {
-  body?: never;
-  path?: never;
-  query?: {
-    limit?: number | null;
-    offset?: number | null;
-    entity_type?: string | null;
-    entity_id?: string | null;
-  };
-  url: "/api/v1/reports/audit-logs";
-};
-
-export type ListAuditLogsResponses = {
-  /**
-   * List report and system audit logs
-   */
-  200: Array<AuditLogDto>;
-};
-
-export type ListAuditLogsResponse =
-  ListAuditLogsResponses[keyof ListAuditLogsResponses];
-
 export type BatchPrintData = {
   body: BatchPrintRequest;
   path?: never;
@@ -8129,7 +9002,7 @@ export type GetProviderSchemaData = {
   body?: never;
   path: {
     /**
-     * Data provider key (e.g. academic.term_result, exam.seating_plan)
+     * Data provider key (e.g. academic.term_result, exam.seating_plan, finance.fee_collection)
      */
     key: string;
   };
@@ -8139,7 +9012,7 @@ export type GetProviderSchemaData = {
 
 export type GetProviderSchemaResponses = {
   /**
-   * Get data provider schema for template discovery
+   * Get typed DocForge data source schema
    */
   200: ProviderSchemaResponse;
 };
@@ -8307,7 +9180,7 @@ export type UpdateLessonResponses = {
 export type UpdateLessonResponse =
   UpdateLessonResponses[keyof UpdateLessonResponses];
 
-export type ListSectionSubjects2Data = {
+export type ListSectionSubjectsData = {
   body?: never;
   path?: never;
   query?: {
@@ -8323,12 +9196,12 @@ export type ListSectionSubjects2Data = {
   url: "/api/v1/section-subjects";
 };
 
-export type ListSectionSubjects2Responses = {
+export type ListSectionSubjectsResponses = {
   200: Array<SectionSubjectDto>;
 };
 
-export type ListSectionSubjects2Response =
-  ListSectionSubjects2Responses[keyof ListSectionSubjects2Responses];
+export type ListSectionSubjectsResponse =
+  ListSectionSubjectsResponses[keyof ListSectionSubjectsResponses];
 
 export type AssignSectionSubjectData = {
   body: AssignSectionSubjectRequest;
@@ -8769,8 +9642,10 @@ export type ListFeesData = {
 };
 
 export type ListFeesResponses = {
-  200: unknown;
+  200: StudentFeePageResponse;
 };
+
+export type ListFeesResponse = ListFeesResponses[keyof ListFeesResponses];
 
 export type GenerateFeeData = {
   body: GenerateFeeRequest;
@@ -8918,7 +9793,7 @@ export type ListStudentsData = {
 };
 
 export type ListStudentsResponses = {
-  200: Array<StudentDto>;
+  200: StudentPageResponse;
 };
 
 export type ListStudentsResponse =

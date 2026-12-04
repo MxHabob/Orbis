@@ -98,8 +98,9 @@ function getSchemeLabel(scheme: SchemeOption): string {
 }
 </script>
 
+<div class="@container w-full min-w-0">
 <!-- Desktop Table -->
-<div class="hidden shrink-0 overflow-hidden rounded-md border border-border/60 bg-card md:block">
+<div class="hidden shrink-0 overflow-x-auto rounded-md border border-border/60 bg-card @min-[48rem]:block">
   <Table>
     <TableHeader class="bg-muted/40">
       <TableRow>
@@ -112,11 +113,11 @@ function getSchemeLabel(scheme: SchemeOption): string {
             })}
           />
         </TableHead>
-        <TableHead>{m.academics_studio_class()}</TableHead>
-        <TableHead>{m.academics_studio_subject()}</TableHead>
-        <TableHead class="min-w-[230px]">{m.academics_studio_assigned_teacher()}</TableHead>
-        <TableHead class="min-w-[180px]">{m.academics_studio_scheme()}</TableHead>
-        <TableHead>{m.academics_studio_weekly_hours()}</TableHead>
+        <TableHead class="text-start">{m.academics_studio_class()}</TableHead>
+        <TableHead class="text-start">{m.academics_studio_subject()}</TableHead>
+        <TableHead class="min-w-[230px] text-start">{m.academics_studio_assigned_teacher()}</TableHead>
+        <TableHead class="min-w-[180px] text-start">{m.academics_studio_scheme()}</TableHead>
+        <TableHead class="text-center">{m.academics_studio_weekly_hours()}</TableHead>
         <TableHead class="text-end">{m.academics_studio_actions()}</TableHead>
       </TableRow>
     </TableHeader>
@@ -290,7 +291,7 @@ function getSchemeLabel(scheme: SchemeOption): string {
 </div>
 
 <!-- Mobile Cards -->
-<div class="space-y-3 md:hidden">
+<div class="space-y-3 @min-[48rem]:hidden">
   {#each assignments as item (item.id)}
     {@const subjectMeta = getSubjectMeta(item.subject_id)}
     {@const scheduled = scheduledCountByAssignment.get(item.id) ?? 0}
@@ -420,4 +421,5 @@ function getSchemeLabel(scheme: SchemeOption): string {
       </div>
     </div>
   {/each}
+</div>
 </div>

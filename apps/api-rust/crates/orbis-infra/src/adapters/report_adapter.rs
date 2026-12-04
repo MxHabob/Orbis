@@ -16,6 +16,20 @@ use uuid::Uuid;
 use zip::write::FileOptions;
 use zip::{CompressionMethod, ZipWriter};
 
+const MAX_REPORT_ROWS: usize = 5_000;
+
+fn report_row_limit_summary(returned_rows: usize) -> Vec<ParameterSummaryItem> {
+    if returned_rows < MAX_REPORT_ROWS {
+        return Vec::new();
+    }
+    vec![ParameterSummaryItem {
+        label: "Row limit".into(),
+        label_ar: "حد الصفوف".into(),
+        value: "This report is capped at 5,000 rows; narrow the filters to confirm the result is complete".into(),
+        value_ar: "هذا التقرير محدود بـ5000 صف؛ ضيّق عوامل التصفية للتحقق من اكتمال النتيجة".into(),
+    }]
+}
+
 fn student_sort_clause(
     settings: &orbis_domain::entities::settings::StudentSortSettings,
     student_alias: &str,
@@ -192,6 +206,26 @@ impl DocumentRenderer for DataOnlyRenderer {
 
 pub struct CsvRenderer;
 
+fn csv_text_field(value: &str) -> String {
+    // Spreadsheet applications may evaluate untrusted text as a formula when
+    // it starts with a formula marker (possibly after whitespace/control chars).
+    let formula_like = value
+        .trim_start_matches(|character: char| character.is_whitespace() || character.is_control())
+        .chars()
+        .next()
+        .is_some_and(|character| matches!(character, '=' | '+' | '-' | '@'));
+    let safe_value = if formula_like {
+        format!("'{value}")
+    } else {
+        value.to_owned()
+    };
+    if safe_value.contains([',', '"', '\n', '\r']) {
+        format!("\"{}\"", safe_value.replace('"', "\"\""))
+    } else {
+        safe_value
+    }
+}
+
 #[async_trait]
 impl DocumentRenderer for CsvRenderer {
     fn supported_format(&self) -> OutputFormat {
@@ -214,7 +248,13 @@ impl DocumentRenderer for CsvRenderer {
             .filter(|c| c.visible)
             .map(|c| c.header.as_str())
             .collect();
-        csv_data.push_str(&headers.join(","));
+        csv_data.push_str(
+            &headers
+                .iter()
+                .map(|header| csv_text_field(header))
+                .collect::<Vec<_>>()
+                .join(","),
+        );
         csv_data.push('\n');
 
         // Data rows
@@ -231,14 +271,7 @@ impl DocumentRenderer for CsvRenderer {
                 .map(|key| {
                     let val = row.get(*key).cloned().unwrap_or(serde_json::Value::Null);
                     match val {
-                        serde_json::Value::String(s) => {
-                            // Escape CSV values
-                            if s.contains(',') || s.contains('"') || s.contains('\n') {
-                                format!("\"{}\"", s.replace('"', "\"\""))
-                            } else {
-                                s
-                            }
-                        }
+                        serde_json::Value::String(s) => csv_text_field(&s),
                         serde_json::Value::Number(n) => n.to_string(),
                         serde_json::Value::Bool(b) => b.to_string(),
                         serde_json::Value::Null => String::new(),
@@ -954,6 +987,7 @@ impl OrgContextResolver for DbOrgContextResolver {
             id: org.id,
             name: org.name.clone(),
             name_ar: org.name_ar.clone().unwrap_or_default(),
+            timezone: Some(org.timezone.clone()),
             currency_code: org.base_currency_code.clone(),
             code: org.code.clone(),
             logo_url: org.logo.clone(),
@@ -2021,7 +2055,7 @@ pub async fn enrich_batch_print_contexts_from_db(
     let inst_type = org_context
         .institution_type
         .as_deref()
-        .unwrap_or("school")
+        .unwrap_or("general")
         .to_lowercase();
 
     let needs_columns = contexts.iter().any(|c| {
@@ -2053,8 +2087,8 @@ pub async fn enrich_batch_print_contexts_from_db(
             let settings = PgPolicyRepo::new(db.clone())
                 .get_settings(org_context.id)
                 .await
-                .map(|s| s.academic)
-                .unwrap_or_default();
+                .map_err(|error| format!("Failed to load report policy: {error}"))?
+                .academic;
             let schemes = assessment_scheme::Entity::find()
                 .filter(assessment_scheme::Column::OrgId.eq(org_context.id))
                 .all(db)
@@ -2225,8 +2259,484 @@ fn col_def(
 }
 
 // ═══════════════════════════════════════════════════════════════
-// SAMPLE DATA PROVIDER (finance.fee_collection)
+// FINANCE REPORT PROVIDER
 // ═══════════════════════════════════════════════════════════════
+
+/// Finance reports use the fee subledger for receivables and the posted
+/// journal ledger for accounting statements. A key selects a distinct query
+/// contract; none of the accounting reports are backed by tuition-fee rows.
+pub struct FinanceReportDataProvider {
+    pub db: DatabaseConnection,
+    pub key: &'static str,
+}
+
+#[async_trait]
+impl ReportDataProvider for FinanceReportDataProvider {
+    fn provider_key(&self) -> &str {
+        self.key
+    }
+
+    fn supports_report_code(&self, report_code: &str) -> bool {
+        matches!(
+            (self.key, report_code),
+            ("finance.student_ar", "rep.finance.unpaid-students-roster")
+                | ("finance.aged_receivables", "rep.finance.aged-receivables")
+                | (
+                    "finance.installments",
+                    "rep.finance.fee-installment-schedules"
+                )
+                | ("finance.cash_collection", "rep.finance.daily-collection")
+                | ("finance.trial_balance", "rep.finance.trial-balance")
+                | ("finance.income_statement", "rep.finance.income-statement")
+                | ("finance.balance_sheet", "rep.finance.balance-sheet")
+                | ("finance.general_ledger", "rep.finance.general-ledger")
+                | ("finance.journal_entries", "rep.finance.journal-entries")
+                | ("finance.expenses", "rep.finance.expenses")
+        )
+    }
+
+    async fn fetch_data(
+        &self,
+        org_id: Uuid,
+        org_context: &OrgReportContext,
+        parameters: &HashMap<String, ParamValue>,
+        _locale: &ReportLocale,
+    ) -> Result<ReportDataset, DomainError> {
+        use rust_decimal::prelude::ToPrimitive;
+        use sea_orm::{ConnectionTrait, Statement};
+
+        let is_sqlite = self.db.get_database_backend() == sea_orm::DbBackend::Sqlite;
+        let sql = match (self.key, is_sqlite) {
+            ("finance.student_ar", true) => {
+                r#"SELECT CAST(sf.id AS text) AS record_id,
+                COALESCE(NULLIF(TRIM(COALESCE(p.first_name_ar, '') || ' ' || COALESCE(p.last_name_ar, '')), ''), NULLIF(TRIM(COALESCE(p.first_name, '') || ' ' || COALESCE(p.last_name, '')), ''), s.student_number, '') AS label,
+                CAST(sf.due_date AS text) AS entry_date, COALESCE(ft.name, '') AS category,
+                CAST(NULL AS DECIMAL) AS debit, CAST(NULL AS DECIMAL) AS credit,
+                CASE WHEN sf.net_amount - COALESCE(sf.paid_amount, 0) > 0 THEN sf.net_amount - COALESCE(sf.paid_amount, 0) ELSE 0 END AS balance,
+                COALESCE(NULLIF(ft.currency_code, ''), 'UNKNOWN') AS currency,
+                sf.status AS status, COALESCE(s.student_number, '') AS reference
+                FROM student_fees sf JOIN students s ON s.id = sf.student_id AND s.org_id = sf.org_id
+                LEFT JOIN persons p ON p.id = s.person_id
+                LEFT JOIN fee_templates ft ON ft.id = sf.fee_template_id AND ft.org_id = sf.org_id
+                WHERE sf.org_id = $1 AND sf.status NOT IN ('cancelled', 'refunded')
+                    AND sf.net_amount > COALESCE(sf.paid_amount, 0)
+                    AND sf.due_date < DATE('now')
+                    AND ($2 IS NULL OR sf.due_date >= $2) AND ($3 IS NULL OR sf.due_date <= $3)
+                ORDER BY sf.due_date ASC, s.student_number ASC LIMIT 5000"#
+            }
+            ("finance.student_ar", false) => {
+                r#"SELECT CAST(sf.id AS text) AS record_id,
+                COALESCE(NULLIF(TRIM(COALESCE(p.first_name_ar, '') || ' ' || COALESCE(p.last_name_ar, '')), ''), NULLIF(TRIM(COALESCE(p.first_name, '') || ' ' || COALESCE(p.last_name, '')), ''), s.student_number, '') AS label,
+                CAST(sf.due_date AS text) AS entry_date, COALESCE(ft.name, '') AS category,
+                CAST(NULL AS DECIMAL) AS debit, CAST(NULL AS DECIMAL) AS credit,
+                CASE WHEN sf.net_amount - COALESCE(sf.paid_amount, 0) > 0 THEN sf.net_amount - COALESCE(sf.paid_amount, 0) ELSE 0 END AS balance,
+                COALESCE(NULLIF(ft.currency_code, ''), 'UNKNOWN') AS currency,
+                sf.status AS status, COALESCE(s.student_number, '') AS reference
+                FROM student_fees sf JOIN students s ON s.id = sf.student_id AND s.org_id = sf.org_id
+                LEFT JOIN persons p ON p.id = s.person_id
+                LEFT JOIN fee_templates ft ON ft.id = sf.fee_template_id AND ft.org_id = sf.org_id
+                WHERE sf.org_id = $1 AND sf.status NOT IN ('cancelled', 'refunded')
+                    AND sf.net_amount > COALESCE(sf.paid_amount, 0)
+                    AND sf.due_date < CAST(CURRENT_TIMESTAMP AT TIME ZONE $4 AS DATE)
+                    AND ($2 IS NULL OR sf.due_date >= $2) AND ($3 IS NULL OR sf.due_date <= $3)
+                ORDER BY sf.due_date ASC, s.student_number ASC LIMIT 5000"#
+            }
+            ("finance.aged_receivables", true) => {
+                r#"WITH organization_clock AS (
+                    SELECT DATE('now') AS as_of_date
+                ), open_fees AS (
+                    SELECT sf.student_id, s.student_number,
+                        COALESCE(NULLIF(TRIM(COALESCE(p.first_name_ar, '') || ' ' || COALESCE(p.last_name_ar, '')), ''), NULLIF(TRIM(COALESCE(p.first_name, '') || ' ' || COALESCE(p.last_name, '')), ''), s.student_number, '') AS label,
+                        sf.due_date,
+                        sf.net_amount - COALESCE(sf.paid_amount, 0) AS balance,
+                        COALESCE(NULLIF(ft.currency_code, ''), 'UNKNOWN') AS currency,
+                        CASE
+                            WHEN sf.due_date >= organization_clock.as_of_date THEN 'current'
+                            WHEN sf.due_date >= DATE(organization_clock.as_of_date, '-30 days') THEN '1-30 days'
+                            WHEN sf.due_date >= DATE(organization_clock.as_of_date, '-60 days') THEN '31-60 days'
+                            WHEN sf.due_date >= DATE(organization_clock.as_of_date, '-90 days') THEN '61-90 days'
+                            ELSE '90+ days'
+                        END AS bucket
+                    FROM student_fees sf
+                    CROSS JOIN organization_clock
+                    JOIN students s ON s.id = sf.student_id AND s.org_id = sf.org_id
+                    LEFT JOIN persons p ON p.id = s.person_id
+                    LEFT JOIN fee_templates ft ON ft.id = sf.fee_template_id AND ft.org_id = sf.org_id
+                    WHERE sf.org_id = $1
+                        AND sf.status NOT IN ('cancelled', 'refunded')
+                        AND sf.net_amount > COALESCE(sf.paid_amount, 0)
+                        AND ($2 IS NULL OR sf.due_date >= $2)
+                        AND ($3 IS NULL OR sf.due_date <= $3)
+                )
+                SELECT CAST(student_id AS text) || ':' || currency || ':' || bucket AS record_id,
+                    label, CAST(MIN(due_date) AS text) AS entry_date, bucket AS category,
+                    CAST(NULL AS DECIMAL) AS debit, CAST(NULL AS DECIMAL) AS credit,
+                    SUM(balance) AS balance, currency, 'open' AS status,
+                    student_number AS reference
+                FROM open_fees
+                GROUP BY student_id, student_number, label, currency, bucket
+                ORDER BY student_number, currency, bucket LIMIT 5000"#
+            }
+            ("finance.aged_receivables", false) => {
+                r#"WITH organization_clock AS (
+                    SELECT CAST(CURRENT_TIMESTAMP AT TIME ZONE $4 AS DATE) AS as_of_date
+                ), open_fees AS (
+                    SELECT sf.student_id, s.student_number,
+                        COALESCE(NULLIF(TRIM(COALESCE(p.first_name_ar, '') || ' ' || COALESCE(p.last_name_ar, '')), ''), NULLIF(TRIM(COALESCE(p.first_name, '') || ' ' || COALESCE(p.last_name, '')), ''), s.student_number, '') AS label,
+                        sf.due_date,
+                        sf.net_amount - COALESCE(sf.paid_amount, 0) AS balance,
+                        COALESCE(NULLIF(ft.currency_code, ''), 'UNKNOWN') AS currency,
+                        CASE
+                            WHEN sf.due_date >= organization_clock.as_of_date THEN 'current'
+                            WHEN sf.due_date >= organization_clock.as_of_date - 30 THEN '1-30 days'
+                            WHEN sf.due_date >= organization_clock.as_of_date - 60 THEN '31-60 days'
+                            WHEN sf.due_date >= organization_clock.as_of_date - 90 THEN '61-90 days'
+                            ELSE '90+ days'
+                        END AS bucket
+                    FROM student_fees sf
+                    CROSS JOIN organization_clock
+                    JOIN students s ON s.id = sf.student_id AND s.org_id = sf.org_id
+                    LEFT JOIN persons p ON p.id = s.person_id
+                    LEFT JOIN fee_templates ft ON ft.id = sf.fee_template_id AND ft.org_id = sf.org_id
+                    WHERE sf.org_id = $1
+                        AND sf.status NOT IN ('cancelled', 'refunded')
+                        AND sf.net_amount > COALESCE(sf.paid_amount, 0)
+                        AND ($2 IS NULL OR sf.due_date >= $2)
+                        AND ($3 IS NULL OR sf.due_date <= $3)
+                )
+                SELECT CAST(student_id AS text) || ':' || currency || ':' || bucket AS record_id,
+                    label, CAST(MIN(due_date) AS text) AS entry_date, bucket AS category,
+                    CAST(NULL AS DECIMAL) AS debit, CAST(NULL AS DECIMAL) AS credit,
+                    SUM(balance) AS balance, currency, 'open' AS status,
+                    student_number AS reference
+                FROM open_fees
+                GROUP BY student_id, student_number, label, currency, bucket
+                ORDER BY student_number, currency, bucket LIMIT 5000"#
+            }
+            ("finance.installments", true) => {
+                r#"SELECT CAST(sf.id AS text) AS record_id,
+                COALESCE(NULLIF(TRIM(COALESCE(p.first_name_ar, '') || ' ' || COALESCE(p.last_name_ar, '')), ''), NULLIF(TRIM(COALESCE(p.first_name, '') || ' ' || COALESCE(p.last_name, '')), ''), s.student_number, '') AS label,
+                CAST(sf.due_date AS text) AS entry_date, COALESCE(ft.name, '') AS category,
+                CAST(NULL AS DECIMAL) AS debit, CAST(NULL AS DECIMAL) AS credit,
+                CASE WHEN sf.net_amount - COALESCE(sf.paid_amount, 0) > 0 THEN sf.net_amount - COALESCE(sf.paid_amount, 0) ELSE 0 END AS balance,
+                COALESCE(NULLIF(ft.currency_code, ''), 'UNKNOWN') AS currency,
+                sf.status AS status, COALESCE(s.student_number, '') AS reference
+                FROM student_fees sf JOIN students s ON s.id = sf.student_id AND s.org_id = sf.org_id
+                LEFT JOIN persons p ON p.id = s.person_id
+                LEFT JOIN fee_templates ft ON ft.id = sf.fee_template_id AND ft.org_id = sf.org_id
+                WHERE sf.org_id = $1 AND sf.installment_number IS NOT NULL
+                    AND sf.status NOT IN ('cancelled', 'refunded')
+                    AND sf.net_amount > COALESCE(sf.paid_amount, 0)
+                    AND sf.due_date >= DATE('now')
+                    AND ($2 IS NULL OR sf.due_date >= $2) AND ($3 IS NULL OR sf.due_date <= $3)
+                ORDER BY sf.due_date ASC, s.student_number ASC LIMIT 5000"#
+            }
+            ("finance.installments", false) => {
+                r#"SELECT CAST(sf.id AS text) AS record_id,
+                COALESCE(NULLIF(TRIM(COALESCE(p.first_name_ar, '') || ' ' || COALESCE(p.last_name_ar, '')), ''), NULLIF(TRIM(COALESCE(p.first_name, '') || ' ' || COALESCE(p.last_name, '')), ''), s.student_number, '') AS label,
+                CAST(sf.due_date AS text) AS entry_date, COALESCE(ft.name, '') AS category,
+                CAST(NULL AS DECIMAL) AS debit, CAST(NULL AS DECIMAL) AS credit,
+                CASE WHEN sf.net_amount - COALESCE(sf.paid_amount, 0) > 0 THEN sf.net_amount - COALESCE(sf.paid_amount, 0) ELSE 0 END AS balance,
+                COALESCE(NULLIF(ft.currency_code, ''), 'UNKNOWN') AS currency,
+                sf.status AS status, COALESCE(s.student_number, '') AS reference
+                FROM student_fees sf JOIN students s ON s.id = sf.student_id AND s.org_id = sf.org_id
+                LEFT JOIN persons p ON p.id = s.person_id
+                LEFT JOIN fee_templates ft ON ft.id = sf.fee_template_id AND ft.org_id = sf.org_id
+                WHERE sf.org_id = $1 AND sf.installment_number IS NOT NULL
+                    AND sf.status NOT IN ('cancelled', 'refunded')
+                    AND sf.net_amount > COALESCE(sf.paid_amount, 0)
+                    AND sf.due_date >= CAST(CURRENT_TIMESTAMP AT TIME ZONE $4 AS DATE)
+                    AND ($2 IS NULL OR sf.due_date >= $2) AND ($3 IS NULL OR sf.due_date <= $3)
+                ORDER BY sf.due_date ASC, s.student_number ASC LIMIT 5000"#
+            }
+            ("finance.cash_collection", true) => {
+                r#"WITH cash_movements AS (
+                    SELECT DATE(p.paid_at) AS movement_date,
+                        p.method AS movement_type,
+                        COALESCE(NULLIF(p.currency_code, ''), 'UNKNOWN') AS currency,
+                        COUNT(*) AS transaction_count,
+                        SUM(p.amount) AS amount
+                    FROM payments p
+                    WHERE p.org_id = $1
+                        AND ($2 IS NULL OR DATE(p.paid_at) >= $2)
+                        AND ($3 IS NULL OR DATE(p.paid_at) <= $3)
+                    GROUP BY DATE(p.paid_at), p.method, COALESCE(NULLIF(p.currency_code, ''), 'UNKNOWN')
+                    UNION ALL
+                    SELECT j.accounting_date AS movement_date,
+                        'refund/' || p.method AS movement_type,
+                        COALESCE(NULLIF(p.currency_code, ''), 'UNKNOWN') AS currency,
+                        COUNT(*) AS transaction_count,
+                        -SUM(j.amount) AS amount
+                    FROM journal_entries j
+                    JOIN payments p ON p.id = j.source_id AND p.org_id = j.org_id
+                    WHERE j.org_id = $1 AND j.source_type = 'student_fee_refund'
+                        AND COALESCE(j.status, 'posted') = 'posted'
+                        AND COALESCE(j.is_reversed, FALSE) = FALSE
+                        AND ($2 IS NULL OR j.accounting_date >= $2)
+                        AND ($3 IS NULL OR j.accounting_date <= $3)
+                    GROUP BY j.accounting_date, p.method, COALESCE(NULLIF(p.currency_code, ''), 'UNKNOWN')
+                )
+                SELECT CAST(movement_date AS text) || ':' || movement_type || ':' || currency AS record_id,
+                    CAST(movement_date AS text) AS label, CAST(movement_date AS text) AS entry_date,
+                    movement_type AS category, SUM(amount) AS debit, CAST(NULL AS DECIMAL) AS credit,
+                    CAST(NULL AS DECIMAL) AS balance, currency, 'received' AS status,
+                    CAST(SUM(transaction_count) AS text) || ' transactions' AS reference
+                FROM cash_movements
+                GROUP BY movement_date, movement_type, currency
+                ORDER BY movement_date DESC, movement_type, currency LIMIT 5000"#
+            }
+            ("finance.cash_collection", false) => {
+                r#"WITH cash_movements AS (
+                    SELECT CAST(p.paid_at AT TIME ZONE $4 AS DATE) AS movement_date,
+                        p.method AS movement_type,
+                        COALESCE(NULLIF(p.currency_code, ''), 'UNKNOWN') AS currency,
+                        COUNT(*) AS transaction_count,
+                        SUM(p.amount) AS amount
+                    FROM payments p
+                    WHERE p.org_id = $1
+                        AND ($2 IS NULL OR CAST(p.paid_at AT TIME ZONE $4 AS DATE) >= $2)
+                        AND ($3 IS NULL OR CAST(p.paid_at AT TIME ZONE $4 AS DATE) <= $3)
+                    GROUP BY CAST(p.paid_at AT TIME ZONE $4 AS DATE), p.method, COALESCE(NULLIF(p.currency_code, ''), 'UNKNOWN')
+                    UNION ALL
+                    SELECT j.accounting_date AS movement_date,
+                        'refund/' || p.method AS movement_type,
+                        COALESCE(NULLIF(p.currency_code, ''), 'UNKNOWN') AS currency,
+                        COUNT(*) AS transaction_count,
+                        -SUM(j.amount) AS amount
+                    FROM journal_entries j
+                    JOIN payments p ON p.id = j.source_id AND p.org_id = j.org_id
+                    WHERE j.org_id = $1 AND j.source_type = 'student_fee_refund'
+                        AND COALESCE(j.status, 'posted') = 'posted'
+                        AND COALESCE(j.is_reversed, FALSE) = FALSE
+                        AND ($2 IS NULL OR j.accounting_date >= $2)
+                        AND ($3 IS NULL OR j.accounting_date <= $3)
+                    GROUP BY j.accounting_date, p.method, COALESCE(NULLIF(p.currency_code, ''), 'UNKNOWN')
+                )
+                SELECT CAST(movement_date AS text) || ':' || movement_type || ':' || currency AS record_id,
+                    CAST(movement_date AS text) AS label, CAST(movement_date AS text) AS entry_date,
+                    movement_type AS category, SUM(amount) AS debit, CAST(NULL AS DECIMAL) AS credit,
+                    CAST(NULL AS DECIMAL) AS balance, currency, 'received' AS status,
+                    CAST(SUM(transaction_count) AS text) || ' transactions' AS reference
+                FROM cash_movements
+                GROUP BY movement_date, movement_type, currency
+                ORDER BY movement_date DESC, movement_type, currency LIMIT 5000"#
+            }
+            ("finance.trial_balance", _) => {
+                r#"SELECT CAST(a.id AS text) AS record_id,
+                a.code || ' — ' || COALESCE(a.name_ar, a.name) AS label, '' AS entry_date,
+                a.account_type AS category, COALESCE(SUM(CASE WHEN j.id IS NOT NULL THEN l.debit_amount ELSE 0 END), 0) AS debit,
+                COALESCE(SUM(CASE WHEN j.id IS NOT NULL THEN l.credit_amount ELSE 0 END), 0) AS credit, CAST(NULL AS DECIMAL) AS balance, a.currency_code AS currency,
+                'posted' AS status, a.code AS reference
+                FROM accounts a LEFT JOIN journal_entry_lines l ON l.account_id = a.id
+                LEFT JOIN journal_entries j ON j.id = l.journal_entry_id AND j.org_id = a.org_id
+                    AND COALESCE(j.status, 'posted') = 'posted' AND COALESCE(j.is_reversed, FALSE) = FALSE
+                    AND ($2 IS NULL OR j.accounting_date >= $2) AND ($3 IS NULL OR j.accounting_date <= $3)
+                WHERE a.org_id = $1 AND a.is_active = TRUE
+                GROUP BY a.id, a.code, a.name, a.name_ar, a.account_type, a.currency_code
+                ORDER BY a.code LIMIT 5000"#
+            }
+            ("finance.income_statement" | "finance.balance_sheet" | "finance.expenses", _) => {
+                r#"SELECT CAST(a.id AS text) AS record_id,
+                a.code || ' — ' || COALESCE(a.name_ar, a.name) AS label, '' AS entry_date,
+                a.account_type AS category, COALESCE(SUM(l.debit_amount), 0) AS debit,
+                COALESCE(SUM(l.credit_amount), 0) AS credit,
+                CASE WHEN a.account_type IN ('expense', 'asset')
+                    THEN COALESCE(SUM(l.debit_amount - l.credit_amount), 0)
+                    ELSE COALESCE(SUM(l.credit_amount - l.debit_amount), 0) END AS balance,
+                a.currency_code AS currency, 'posted' AS status, a.code AS reference
+                FROM accounts a JOIN journal_entry_lines l ON l.account_id = a.id
+                JOIN journal_entries j ON j.id = l.journal_entry_id AND j.org_id = a.org_id
+                    AND COALESCE(j.status, 'posted') = 'posted' AND COALESCE(j.is_reversed, FALSE) = FALSE
+                WHERE a.org_id = $1 AND a.is_active = TRUE
+                    AND (( $2 = 'balance' AND ($4 IS NULL OR j.accounting_date <= $4)) OR
+                         ($2 <> 'balance' AND ($3 IS NULL OR j.accounting_date >= $3) AND ($4 IS NULL OR j.accounting_date <= $4))) AND (
+                    ($2 = 'income' AND LOWER(a.account_type) IN ('income', 'revenue', 'expense')) OR
+                    ($2 = 'expense' AND LOWER(a.account_type) = 'expense') OR
+                    ($2 = 'balance' AND LOWER(a.account_type) IN ('asset', 'liability', 'equity')))
+                GROUP BY a.id, a.code, a.name, a.name_ar, a.account_type, a.currency_code
+                ORDER BY a.account_type, a.code LIMIT 5000"#
+            }
+            ("finance.general_ledger" | "finance.journal_entries", _) => {
+                r#"SELECT CAST(j.id AS text) AS record_id,
+                a.code || ' — ' || COALESCE(a.name_ar, a.name) AS label,
+                CAST(j.accounting_date AS text) AS entry_date, j.description AS category,
+                l.debit_amount AS debit, l.credit_amount AS credit, CAST(NULL AS DECIMAL) AS balance,
+                j.currency_code AS currency,
+                CASE WHEN COALESCE(j.is_reversed, FALSE) THEN 'reversed' ELSE COALESCE(j.status, 'posted') END AS status,
+                j.reference_number AS reference
+                FROM journal_entries j JOIN journal_entry_lines l ON l.journal_entry_id = j.id
+                JOIN accounts a ON a.id = l.account_id AND a.org_id = j.org_id
+                WHERE j.org_id = $1 AND ($4 = 'journal' OR
+                    (COALESCE(j.is_reversed, FALSE) = FALSE AND COALESCE(j.status, 'posted') = 'posted'))
+                    AND ($2 IS NULL OR j.accounting_date >= $2) AND ($3 IS NULL OR j.accounting_date <= $3)
+                ORDER BY j.accounting_date DESC, j.reference_number, l.id LIMIT 5000"#
+            }
+            _ => {
+                return Err(DomainError::Validation(format!(
+                    "Unsupported finance report provider: {}",
+                    self.key
+                )));
+            }
+        };
+
+        let date_range = parameters
+            .get("date_range")
+            .and_then(ParamValue::as_date_range);
+        let date_from = date_range.map(|(from, _)| from.to_owned());
+        let date_to = date_range.map(|(_, to)| to.to_owned());
+        for value in date_from.iter().chain(date_to.iter()) {
+            chrono::NaiveDate::parse_from_str(value, "%Y-%m-%d").map_err(|_| {
+                DomainError::Validation("Finance report date_range must use YYYY-MM-DD".into())
+            })?;
+        }
+        if date_from
+            .as_ref()
+            .zip(date_to.as_ref())
+            .is_some_and(|(from, to)| from > to)
+        {
+            return Err(DomainError::Validation(
+                "Finance report date_range start must not be after its end".into(),
+            ));
+        }
+        let mut values = if matches!(
+            self.key,
+            "finance.income_statement" | "finance.balance_sheet" | "finance.expenses"
+        ) {
+            let category = match self.key {
+                "finance.income_statement" => "income",
+                "finance.expenses" => "expense",
+                _ => "balance",
+            };
+            vec![org_id.into(), category.to_owned().into()]
+        } else {
+            vec![org_id.into()]
+        };
+        values.push(date_from.into());
+        values.push(date_to.into());
+        if !is_sqlite
+            && matches!(
+                self.key,
+                "finance.cash_collection"
+                    | "finance.aged_receivables"
+                    | "finance.student_ar"
+                    | "finance.installments"
+            )
+        {
+            values.push(
+                org_context
+                    .timezone
+                    .as_deref()
+                    .filter(|timezone| !timezone.trim().is_empty())
+                    .unwrap_or("UTC")
+                    .to_owned()
+                    .into(),
+            );
+        }
+        if matches!(
+            self.key,
+            "finance.general_ledger" | "finance.journal_entries"
+        ) {
+            values.push(
+                if self.key == "finance.journal_entries" {
+                    "journal"
+                } else {
+                    "ledger"
+                }
+                .to_owned()
+                .into(),
+            );
+        }
+        let rows = self
+            .db
+            .query_all(Statement::from_sql_and_values(
+                self.db.get_database_backend(),
+                sql,
+                values,
+            ))
+            .await
+            .map_err(|error| {
+                DomainError::Internal(format!("Finance report query failed: {error}"))
+            })?;
+        let mut data = Vec::with_capacity(rows.len());
+        for row in &rows {
+            let decimal = |column: &str| -> Result<Option<f64>, DomainError> {
+                let value: Option<rust_decimal::Decimal> =
+                    row.try_get("", column).map_err(|error| {
+                        DomainError::Internal(format!("Invalid finance field {column}: {error}"))
+                    })?;
+                value
+                    .map(|number| {
+                        number.to_f64().ok_or_else(|| {
+                            DomainError::Internal(format!("Finance field {column} is out of range"))
+                        })
+                    })
+                    .transpose()
+            };
+            let text = |column: &str| -> Result<String, DomainError> {
+                row.try_get::<Option<String>>("", column)
+                    .map(|value| value.unwrap_or_default())
+                    .map_err(|error| {
+                        DomainError::Internal(format!("Invalid finance field {column}: {error}"))
+                    })
+            };
+            data.push(serde_json::json!({
+                "id": text("record_id")?, "label": text("label")?,
+                "date": text("entry_date")?, "category": text("category")?,
+                "debit": decimal("debit")?, "credit": decimal("credit")?,
+                "balance": decimal("balance")?, "currency": text("currency")?,
+                "status": text("status")?, "reference": text("reference")?,
+            }));
+        }
+        let headers = [
+            ("id", "ID", "المعرف", ColumnDataType::Text),
+            (
+                "label",
+                "Account / Party",
+                "الحساب / الطرف",
+                ColumnDataType::Text,
+            ),
+            ("date", "Date", "التاريخ", ColumnDataType::Text),
+            ("category", "Type", "النوع", ColumnDataType::Text),
+            ("debit", "Debit", "مدين", ColumnDataType::Currency),
+            ("credit", "Credit", "دائن", ColumnDataType::Currency),
+            ("balance", "Balance", "الرصيد", ColumnDataType::Currency),
+            ("currency", "Currency", "العملة", ColumnDataType::Text),
+            ("status", "Status", "الحالة", ColumnDataType::Text),
+            ("reference", "Reference", "المرجع", ColumnDataType::Text),
+        ];
+        let columns = headers
+            .iter()
+            .map(|(key, header, header_ar, data_type)| ColumnDef {
+                key: (*key).into(),
+                header: (*header).into(),
+                header_ar: (*header_ar).into(),
+                data_type: data_type.clone(),
+                width: None,
+                align: None,
+                format: None,
+                visible: true,
+                total_type: None,
+            })
+            .collect();
+        let parameter_summary = report_row_limit_summary(data.len());
+        Ok(ReportDataset {
+            report_code: self.key.into(),
+            report_name: self.key.replace('.', " "),
+            report_name_ar: "تقرير مالي".into(),
+            org: org_context.clone(),
+            parameter_summary,
+            columns,
+            total_count: data.len() as u64,
+            rows: data,
+            groups: None,
+            aggregations: None,
+            generated_at: chrono::Utc::now(),
+            generated_by: None,
+        })
+    }
+}
+
+// FEE SUBLEDGER REPORT PROVIDER (finance.fee_collection)
 
 /// Real data provider that queries the Orbis database for fee collection data.
 pub struct FeeCollectionDataProvider {
@@ -2237,6 +2747,10 @@ pub struct FeeCollectionDataProvider {
 impl ReportDataProvider for FeeCollectionDataProvider {
     fn provider_key(&self) -> &str {
         "finance.fee_collection"
+    }
+
+    fn supports_report_code(&self, report_code: &str) -> bool {
+        report_code == "rep.finance.fee-collection-ledger"
     }
 
     async fn fetch_data(
@@ -2259,13 +2773,14 @@ impl ReportDataProvider for FeeCollectionDataProvider {
                     COALESCE(sf.paid_amount, 0) as paid_amount,
                     sf.status,
                     COALESCE(NULLIF(TRIM(COALESCE(p.first_name_ar, '') || ' ' || COALESCE(p.last_name_ar, '')), ''), NULLIF(TRIM(COALESCE(p.first_name, '') || ' ' || COALESCE(p.last_name, '')), ''), p.display_name, s.student_number, '') as student_name,
-                    COALESCE(ft.name, '') as fee_name
+                    COALESCE(ft.name, '') as fee_name,
+                    COALESCE(NULLIF(ft.currency_code, ''), 'UNKNOWN') as currency
                 FROM student_fees sf
                 INNER JOIN students s ON sf.student_id = s.id AND s.org_id = sf.org_id
                 LEFT JOIN persons p ON s.person_id = p.id
-                LEFT JOIN fee_templates ft ON sf.fee_template_id = ft.id
-                WHERE sf.org_id = $1
-                ORDER BY {order_by}"#),
+                LEFT JOIN fee_templates ft ON sf.fee_template_id = ft.id AND ft.org_id = sf.org_id
+                WHERE sf.org_id = $1 AND sf.status NOT IN ('cancelled', 'refunded')
+                ORDER BY {order_by} LIMIT 5000"#),
                 vec![org_id.into()],
             ))
             .await
@@ -2274,16 +2789,18 @@ impl ReportDataProvider for FeeCollectionDataProvider {
             })?;
 
         let mut data_rows = Vec::new();
-        let mut total_amount = 0.0f64;
-        let mut total_paid = 0.0f64;
+        let mut totals_by_currency = std::collections::BTreeMap::<
+            String,
+            (rust_decimal::Decimal, rust_decimal::Decimal),
+        >::new();
         let mut seq = 0u64;
 
         for row in &rows {
             seq += 1;
-            let amount: rust_decimal::Decimal = row
+            let amount_decimal: rust_decimal::Decimal = row
                 .try_get("", "amount")
                 .map_err(|error| DomainError::Internal(format!("Invalid fee amount: {error}")))?;
-            let paid: rust_decimal::Decimal = row
+            let paid_decimal: rust_decimal::Decimal = row
                 .try_get("", "paid_amount")
                 .map_err(|error| DomainError::Internal(format!("Invalid paid amount: {error}")))?;
             let student_name: String = row
@@ -2295,15 +2812,21 @@ impl ReportDataProvider for FeeCollectionDataProvider {
             let status: String = row
                 .try_get("", "status")
                 .map_err(|error| DomainError::Internal(format!("Invalid fee status: {error}")))?;
-            let amount = amount.to_f64().ok_or_else(|| {
+            let currency: String = row
+                .try_get("", "currency")
+                .map_err(|error| DomainError::Internal(format!("Invalid fee currency: {error}")))?;
+            let amount = amount_decimal.to_f64().ok_or_else(|| {
                 DomainError::Internal("Fee amount could not be represented".into())
             })?;
-            let paid = paid.to_f64().ok_or_else(|| {
+            let paid = paid_decimal.to_f64().ok_or_else(|| {
                 DomainError::Internal("Paid amount could not be represented".into())
             })?;
             let balance = amount - paid;
-            total_amount += amount;
-            total_paid += paid;
+            let (currency_amount, currency_paid) = totals_by_currency
+                .entry(currency.clone())
+                .or_insert((rust_decimal::Decimal::ZERO, rust_decimal::Decimal::ZERO));
+            *currency_amount += amount_decimal;
+            *currency_paid += paid_decimal;
 
             data_rows.push(serde_json::json!({
                 "seq": seq,
@@ -2312,18 +2835,34 @@ impl ReportDataProvider for FeeCollectionDataProvider {
                 "amount": amount,
                 "paid_amount": paid,
                 "balance": balance,
+                "currency": currency,
                 "status": status,
             }));
         }
 
         let total_count = data_rows.len() as u64;
+        let currency_subtotals = totals_by_currency
+            .into_iter()
+            .map(|(currency, (amount, paid))| {
+                let to_number = |value: rust_decimal::Decimal| value.to_f64().unwrap_or_default();
+                SubtotalRow {
+                    group_value: currency.clone(),
+                    values: serde_json::json!({
+                        "currency": currency,
+                        "amount": to_number(amount),
+                        "paid_amount": to_number(paid),
+                        "balance": to_number(amount - paid),
+                    }),
+                }
+            })
+            .collect::<Vec<_>>();
 
         Ok(ReportDataset {
             report_code: "finance.fee_collection".into(),
             report_name: "Fee Collection Report".into(),
             report_name_ar: "تقرير تحصيل الرسوم".into(),
             org: org_context.clone(),
-            parameter_summary: vec![],
+            parameter_summary: report_row_limit_summary(rows.len()),
             columns: vec![
                 ColumnDef {
                     key: "seq".into(),
@@ -2341,7 +2880,7 @@ impl ReportDataProvider for FeeCollectionDataProvider {
                     header: "Student".into(),
                     header_ar: "الطالب".into(),
                     data_type: ColumnDataType::Text,
-                    width: Some("25%".into()),
+                    width: Some("21%".into()),
                     align: None,
                     format: None,
                     visible: true,
@@ -2352,7 +2891,7 @@ impl ReportDataProvider for FeeCollectionDataProvider {
                     header: "Fee".into(),
                     header_ar: "الرسم".into(),
                     data_type: ColumnDataType::Text,
-                    width: Some("20%".into()),
+                    width: Some("18%".into()),
                     align: None,
                     format: None,
                     visible: true,
@@ -2363,40 +2902,51 @@ impl ReportDataProvider for FeeCollectionDataProvider {
                     header: "Amount".into(),
                     header_ar: "المبلغ".into(),
                     data_type: ColumnDataType::Currency,
-                    width: Some("15%".into()),
+                    width: Some("13%".into()),
                     align: Some(ColumnAlign::End),
                     format: Some("number:2".into()),
                     visible: true,
-                    total_type: Some(AggregationType::Sum),
+                    total_type: None,
                 },
                 ColumnDef {
                     key: "paid_amount".into(),
                     header: "Paid".into(),
                     header_ar: "المدفوع".into(),
                     data_type: ColumnDataType::Currency,
-                    width: Some("15%".into()),
+                    width: Some("13%".into()),
                     align: Some(ColumnAlign::End),
                     format: Some("number:2".into()),
                     visible: true,
-                    total_type: Some(AggregationType::Sum),
+                    total_type: None,
                 },
                 ColumnDef {
                     key: "balance".into(),
                     header: "Balance".into(),
                     header_ar: "الرصيد".into(),
                     data_type: ColumnDataType::Currency,
-                    width: Some("15%".into()),
+                    width: Some("13%".into()),
                     align: Some(ColumnAlign::End),
                     format: Some("number:2".into()),
                     visible: true,
-                    total_type: Some(AggregationType::Sum),
+                    total_type: None,
                 },
                 ColumnDef {
                     key: "status".into(),
                     header: "Status".into(),
                     header_ar: "الحالة".into(),
                     data_type: ColumnDataType::Status,
-                    width: Some("10%".into()),
+                    width: Some("8%".into()),
+                    align: Some(ColumnAlign::Center),
+                    format: None,
+                    visible: true,
+                    total_type: None,
+                },
+                ColumnDef {
+                    key: "currency".into(),
+                    header: "Currency".into(),
+                    header_ar: "العملة".into(),
+                    data_type: ColumnDataType::Text,
+                    width: Some("9%".into()),
                     align: Some(ColumnAlign::Center),
                     format: None,
                     visible: true,
@@ -2404,19 +2954,26 @@ impl ReportDataProvider for FeeCollectionDataProvider {
                 },
             ],
             rows: data_rows,
-            groups: None,
+            groups: Some(vec![GroupDef {
+                field: "currency".into(),
+                label: "Currency".into(),
+                label_ar: "العملة".into(),
+                show_subtotals: true,
+                page_break: false,
+            }]),
             aggregations: if total_count > 0 {
                 Some(Aggregations {
                     totals: serde_json::json!({
                         "seq": "",
-                        "student_name": "Total",
+                        "student_name": "Totals are separated by currency",
                         "fee_name": "",
-                        "amount": total_amount,
-                        "paid_amount": total_paid,
-                        "balance": total_amount - total_paid,
+                        "amount": "",
+                        "paid_amount": "",
+                        "balance": "",
+                        "currency": "",
                         "status": "",
                     }),
-                    subtotals: None,
+                    subtotals: Some(currency_subtotals),
                 })
             } else {
                 None
@@ -2436,10 +2993,174 @@ pub struct StudentListDataProvider {
     pub db: DatabaseConnection,
 }
 
+/// Reports only the admission states that the current data model actually
+/// records: inactive draft student profiles and pending enrollment approvals.
+pub struct AdmissionPipelineReportDataProvider {
+    pub db: DatabaseConnection,
+}
+
+#[async_trait]
+impl ReportDataProvider for AdmissionPipelineReportDataProvider {
+    fn provider_key(&self) -> &str {
+        "students.admission_pipeline"
+    }
+
+    fn supports_report_code(&self, report_code: &str) -> bool {
+        report_code == "rep.admission.new-applicants-pipeline"
+    }
+
+    async fn fetch_data(
+        &self,
+        org_id: Uuid,
+        org_context: &OrgReportContext,
+        parameters: &HashMap<String, ParamValue>,
+        _locale: &ReportLocale,
+    ) -> Result<ReportDataset, DomainError> {
+        use sea_orm::{ConnectionTrait, Statement};
+
+        let period_id = parse_uuid_param(parameters, "period_id")?;
+        let section_id = parse_uuid_param(parameters, "class_id")?;
+        let rows = self
+            .db
+            .query_all(Statement::from_sql_and_values(
+                self.db.get_database_backend(),
+                r#"WITH latest_enrollments AS (
+                       SELECT e.org_id, e.student_id, e.status, e.period_id, e.section_id,
+                              ROW_NUMBER() OVER (
+                                  PARTITION BY e.org_id, e.student_id
+                                  ORDER BY CASE WHEN e.status = 'pending_approval' THEN 0 ELSE 1 END,
+                                           e.enrolled_at DESC, e.id DESC
+                              ) AS rn
+                       FROM enrollments e
+                       WHERE e.org_id = $1
+                         AND e.status = 'pending_approval'
+                         AND ($2 IS NULL OR e.period_id = $2)
+                         AND ($3 IS NULL OR e.section_id = $3)
+                   )
+                   SELECT s.student_number,
+                          COALESCE(NULLIF(TRIM(COALESCE(p.first_name_ar, '') || ' ' || COALESCE(p.last_name_ar, '')), ''), NULLIF(TRIM(COALESCE(p.first_name, '') || ' ' || COALESCE(p.last_name, '')), ''), p.display_name, s.student_number, '') AS student_name,
+                          SUBSTR(CAST(s.created_at AS TEXT), 1, 10) AS submitted_at,
+                          COALESCE(e.status, 'draft') AS admission_status,
+                          COALESCE(ap.name_ar, ap.name, '') AS period_name,
+                          COALESCE(sec.name_ar, sec.name, '') AS section_name
+                   FROM students s
+                   LEFT JOIN persons p ON p.id = s.person_id
+                   LEFT JOIN latest_enrollments e ON e.org_id = s.org_id AND e.student_id = s.id AND e.rn = 1
+                   LEFT JOIN academic_periods ap ON ap.id = e.period_id AND ap.org_id = s.org_id
+                   LEFT JOIN sections sec ON sec.id = e.section_id AND sec.org_id = s.org_id
+                   WHERE s.org_id = $1 AND s.is_deleted = FALSE AND s.status = 'inactive'
+                     AND (($2 IS NULL AND $3 IS NULL) OR e.period_id IS NOT NULL)
+                   ORDER BY s.admitted_at DESC, s.student_number
+                   LIMIT 5000"#,
+                vec![org_id.into(), period_id.into(), section_id.into()],
+            ))
+            .await
+            .map_err(|error| {
+                DomainError::Internal(format!("Admission pipeline report query failed: {error}"))
+            })?;
+
+        let data_rows = rows
+            .iter()
+            .enumerate()
+            .map(|(index, row)| {
+                serde_json::json!({
+                    "seq": index + 1,
+                    "student_number": row.try_get::<String>("", "student_number").unwrap_or_default(),
+                    "student_name": row.try_get::<String>("", "student_name").unwrap_or_default(),
+                    "submitted_at": row.try_get::<String>("", "submitted_at").unwrap_or_default(),
+                    "status": row.try_get::<String>("", "admission_status").unwrap_or_default(),
+                    "period_name": row.try_get::<String>("", "period_name").unwrap_or_default(),
+                    "section_name": row.try_get::<String>("", "section_name").unwrap_or_default(),
+                })
+            })
+            .collect::<Vec<_>>();
+        let total_count = data_rows.len() as u64;
+
+        Ok(ReportDataset {
+            report_code: "rep.admission.new-applicants-pipeline".into(),
+            report_name: "Draft Registrations & Pending Enrollment Approvals".into(),
+            report_name_ar: "مسودات الطلاب والتسجيلات بانتظار الاعتماد".into(),
+            org: org_context.clone(),
+            parameter_summary: report_row_limit_summary(rows.len()),
+            columns: vec![
+                col_def(
+                    "seq",
+                    "#",
+                    "#",
+                    ColumnDataType::Sequence,
+                    "5%",
+                    Some(ColumnAlign::Center),
+                ),
+                col_def(
+                    "student_number",
+                    "Student #",
+                    "رقم الطالب",
+                    ColumnDataType::Text,
+                    "14%",
+                    Some(ColumnAlign::Center),
+                ),
+                col_def(
+                    "student_name",
+                    "Student",
+                    "الطالب",
+                    ColumnDataType::Text,
+                    "24%",
+                    None,
+                ),
+                col_def(
+                    "submitted_at",
+                    "Registered at",
+                    "تاريخ التسجيل",
+                    ColumnDataType::Date,
+                    "17%",
+                    Some(ColumnAlign::Center),
+                ),
+                col_def(
+                    "status",
+                    "Status",
+                    "الحالة",
+                    ColumnDataType::Status,
+                    "14%",
+                    Some(ColumnAlign::Center),
+                ),
+                col_def(
+                    "period_name",
+                    "Academic period",
+                    "الفترة الدراسية",
+                    ColumnDataType::Text,
+                    "13%",
+                    None,
+                ),
+                col_def(
+                    "section_name",
+                    "Section",
+                    "الشعبة",
+                    ColumnDataType::Text,
+                    "13%",
+                    None,
+                ),
+            ],
+            total_count,
+            rows: data_rows,
+            groups: None,
+            aggregations: None,
+            generated_at: chrono::Utc::now(),
+            generated_by: None,
+        })
+    }
+}
+
 #[async_trait]
 impl ReportDataProvider for StudentListDataProvider {
     fn provider_key(&self) -> &str {
         "students.student_list"
+    }
+
+    fn supports_report_code(&self, report_code: &str) -> bool {
+        matches!(
+            report_code,
+            "rep.admission.enrolled-students" | "rep.academic.class-roster"
+        )
     }
 
     async fn fetch_data(
@@ -2470,7 +3191,7 @@ impl ReportDataProvider for StudentListDataProvider {
             sql.push_str(" AND e.section_id = $2");
             values.push(cid.into());
         }
-        sql.push_str(&format!(" ORDER BY sec.name, {order_by}"));
+        sql.push_str(&format!(" ORDER BY sec.name, {order_by} LIMIT 5000"));
 
         let rows = self
             .db
@@ -2503,7 +3224,7 @@ impl ReportDataProvider for StudentListDataProvider {
             report_name: "Student List".into(),
             report_name_ar: "قائمة الطلاب".into(),
             org: org_context.clone(),
-            parameter_summary: vec![],
+            parameter_summary: report_row_limit_summary(rows.len()),
             columns: vec![
                 col_def(
                     "seq",
@@ -2556,6 +3277,345 @@ impl ReportDataProvider for StudentListDataProvider {
     }
 }
 
+/// Reports only lifecycle facts that are explicitly persisted on enrollments.
+/// Historical section changes and clearance approvals are not inferred here.
+pub struct StudentLifecycleReportDataProvider {
+    pub db: DatabaseConnection,
+    pub key: &'static str,
+}
+
+#[async_trait]
+impl ReportDataProvider for StudentLifecycleReportDataProvider {
+    fn provider_key(&self) -> &str {
+        self.key
+    }
+
+    fn supports_report_code(&self, report_code: &str) -> bool {
+        match self.key {
+            "students.transfer_log" => report_code == "rep.admission.transfers-log",
+            "students.withdrawal_log" => report_code == "rep.admission.withdrawal-clearance-log",
+            _ => false,
+        }
+    }
+
+    async fn fetch_data(
+        &self,
+        org_id: Uuid,
+        org_context: &OrgReportContext,
+        parameters: &HashMap<String, ParamValue>,
+        _locale: &ReportLocale,
+    ) -> Result<ReportDataset, DomainError> {
+        use sea_orm::{ConnectionTrait, Statement};
+
+        let period_id = parse_uuid_param(parameters, "period_id")?;
+        let class_id = parse_uuid_param(parameters, "class_id")?;
+        let is_transfer = self.key == "students.transfer_log";
+        let (report_code, title, title_ar, date_expr, filter) = if is_transfer {
+            (
+                "rep.admission.transfers-log",
+                "Recorded Student Transfer Enrollments",
+                "سجل تسجيلات النقل المحفوظة",
+                "e.enrolled_at",
+                "e.enrollment_type = 'transfer'",
+            )
+        } else {
+            (
+                "rep.admission.withdrawal-clearance-log",
+                "Student Withdrawal Register",
+                "سجل انسحاب الطلاب",
+                "COALESCE(e.withdrawn_at, e.updated_at)",
+                "(e.status = 'withdrawn' OR e.withdrawn_at IS NOT NULL)",
+            )
+        };
+        let mut sql = format!(
+            r#"SELECT
+                {date_expr} AS action_at,
+                e.student_number,
+                COALESCE(NULLIF(TRIM(COALESCE(p.first_name_ar, '') || ' ' || COALESCE(p.last_name_ar, '')), ''), NULLIF(TRIM(COALESCE(p.first_name, '') || ' ' || COALESCE(p.last_name, '')), ''), p.display_name, e.student_number, '') AS student_name,
+                COALESCE(sec.name, '') AS class_name,
+                e.status,
+                COALESCE(e.withdrawal_reason, '') AS reason
+            FROM enrollments e
+            INNER JOIN students s ON s.id = e.student_id AND s.org_id = e.org_id
+            LEFT JOIN persons p ON p.id = s.person_id
+            LEFT JOIN sections sec ON sec.id = e.section_id
+            WHERE e.org_id = $1 AND {filter}"#
+        );
+        let mut values: Vec<sea_orm::Value> = vec![org_id.into()];
+        if let Some(period_id) = period_id {
+            values.push(period_id.into());
+            sql.push_str(&format!(" AND e.period_id = ${}", values.len()));
+        }
+        if let Some(class_id) = class_id {
+            values.push(class_id.into());
+            sql.push_str(&format!(" AND e.section_id = ${}", values.len()));
+        }
+        sql.push_str(&format!(
+            " ORDER BY {date_expr} DESC, e.student_number LIMIT 5000"
+        ));
+
+        let rows = self
+            .db
+            .query_all(Statement::from_sql_and_values(
+                self.db.get_database_backend(),
+                &sql,
+                values,
+            ))
+            .await
+            .map_err(|e| DomainError::Internal(format!("Student lifecycle report failed: {e}")))?;
+
+        let data_rows = rows
+            .iter()
+            .enumerate()
+            .map(|(index, row)| {
+                let mut data = serde_json::json!({
+                    "seq": index + 1,
+                    "date": date_str(row, "action_at"),
+                    "student_number": row.try_get::<String>("", "student_number").unwrap_or_default(),
+                    "student_name": row.try_get::<String>("", "student_name").unwrap_or_default(),
+                    "class_name": row.try_get::<String>("", "class_name").unwrap_or_default(),
+                    "status": row.try_get::<String>("", "status").unwrap_or_default(),
+                });
+                if !is_transfer {
+                    data["reason"] = serde_json::json!(row.try_get::<String>("", "reason").unwrap_or_default());
+                }
+                data
+            })
+            .collect::<Vec<_>>();
+
+        let mut columns = vec![
+            col_def(
+                "seq",
+                "#",
+                "#",
+                ColumnDataType::Sequence,
+                "6%",
+                Some(ColumnAlign::Center),
+            ),
+            col_def(
+                "date",
+                "Date",
+                "التاريخ",
+                ColumnDataType::Date,
+                "16%",
+                Some(ColumnAlign::Center),
+            ),
+            col_def(
+                "student_number",
+                "Student #",
+                "الرقم الأكاديمي",
+                ColumnDataType::Text,
+                "16%",
+                Some(ColumnAlign::Center),
+            ),
+            col_def(
+                "student_name",
+                "Student",
+                "اسم الطالب",
+                ColumnDataType::Text,
+                "30%",
+                None,
+            ),
+            col_def(
+                "class_name",
+                "Section",
+                "الشعبة",
+                ColumnDataType::Text,
+                "18%",
+                None,
+            ),
+            col_def(
+                "status",
+                "Status",
+                "الحالة",
+                ColumnDataType::Status,
+                "14%",
+                Some(ColumnAlign::Center),
+            ),
+        ];
+        if !is_transfer {
+            columns.push(col_def(
+                "reason",
+                "Withdrawal reason",
+                "سبب الانسحاب",
+                ColumnDataType::Text,
+                "24%",
+                None,
+            ));
+        }
+
+        Ok(ReportDataset {
+            report_code: report_code.into(),
+            report_name: title.into(),
+            report_name_ar: title_ar.into(),
+            org: org_context.clone(),
+            parameter_summary: report_row_limit_summary(rows.len()),
+            columns,
+            total_count: data_rows.len() as u64,
+            rows: data_rows,
+            groups: None,
+            aggregations: None,
+            generated_at: chrono::Utc::now(),
+            generated_by: None,
+        })
+    }
+}
+
+pub struct ArchivedDocumentsReportDataProvider {
+    pub db: DatabaseConnection,
+}
+
+#[async_trait]
+impl ReportDataProvider for ArchivedDocumentsReportDataProvider {
+    fn provider_key(&self) -> &str {
+        "documents.archive"
+    }
+
+    fn supports_report_code(&self, report_code: &str) -> bool {
+        report_code == "rep.archive.documents-register"
+    }
+
+    async fn fetch_data(
+        &self,
+        org_id: Uuid,
+        org_context: &OrgReportContext,
+        parameters: &HashMap<String, ParamValue>,
+        _locale: &ReportLocale,
+    ) -> Result<ReportDataset, DomainError> {
+        use sea_orm::{ConnectionTrait, Statement};
+
+        let period_id = parse_uuid_param(parameters, "period_id")?;
+        let mut sql = String::from(
+            r#"SELECT id, name, category, asset_type, entity_type,
+                      archived_at, archive_reason, is_legal_hold, created_at
+               FROM documents
+               WHERE org_id = $1 AND is_archived = TRUE AND deleted_at IS NULL"#,
+        );
+        let mut values: Vec<sea_orm::Value> = vec![org_id.into()];
+        if let Some(period_id) = period_id {
+            values.push(period_id.into());
+            sql.push_str(&format!(" AND period_id = ${}", values.len()));
+        }
+        sql.push_str(" ORDER BY archived_at DESC NULLS LAST, name ASC LIMIT 5000");
+
+        let rows = self
+            .db
+            .query_all(Statement::from_sql_and_values(
+                self.db.get_database_backend(),
+                &sql,
+                values,
+            ))
+            .await
+            .map_err(|e| DomainError::Internal(format!("Archived documents report failed: {e}")))?;
+
+        let data_rows = rows
+            .iter()
+            .enumerate()
+            .map(|(index, row)| {
+                serde_json::json!({
+                    "seq": index + 1,
+                    "name": row.try_get::<String>("", "name").unwrap_or_default(),
+                    "category": row.try_get::<String>("", "category").unwrap_or_default(),
+                    "asset_type": row.try_get::<String>("", "asset_type").unwrap_or_default(),
+                    "entity_type": row.try_get::<Option<String>>("", "entity_type").ok().flatten().unwrap_or_default(),
+                    "archived_at": date_str(row, "archived_at"),
+                    "archive_reason": row.try_get::<Option<String>>("", "archive_reason").ok().flatten().unwrap_or_default(),
+                    "is_legal_hold": row.try_get::<bool>("", "is_legal_hold").unwrap_or(false),
+                    "created_at": date_str(row, "created_at"),
+                })
+            })
+            .collect::<Vec<_>>();
+
+        Ok(ReportDataset {
+            report_code: "rep.archive.documents-register".into(),
+            report_name: "Archived Documents Register".into(),
+            report_name_ar: "سجل الوثائق المؤرشفة".into(),
+            org: org_context.clone(),
+            parameter_summary: report_row_limit_summary(rows.len()),
+            columns: vec![
+                col_def(
+                    "seq",
+                    "#",
+                    "#",
+                    ColumnDataType::Sequence,
+                    "5%",
+                    Some(ColumnAlign::Center),
+                ),
+                col_def(
+                    "name",
+                    "Document",
+                    "الوثيقة",
+                    ColumnDataType::Text,
+                    "25%",
+                    None,
+                ),
+                col_def(
+                    "category",
+                    "Category",
+                    "التصنيف",
+                    ColumnDataType::Text,
+                    "12%",
+                    None,
+                ),
+                col_def(
+                    "asset_type",
+                    "Type",
+                    "النوع",
+                    ColumnDataType::Text,
+                    "12%",
+                    None,
+                ),
+                col_def(
+                    "entity_type",
+                    "Record type",
+                    "نوع السجل",
+                    ColumnDataType::Text,
+                    "12%",
+                    None,
+                ),
+                col_def(
+                    "archived_at",
+                    "Archived at",
+                    "تاريخ الأرشفة",
+                    ColumnDataType::Date,
+                    "14%",
+                    Some(ColumnAlign::Center),
+                ),
+                col_def(
+                    "archive_reason",
+                    "Reason",
+                    "السبب",
+                    ColumnDataType::Text,
+                    "16%",
+                    None,
+                ),
+                col_def(
+                    "is_legal_hold",
+                    "Legal hold",
+                    "حجز قانوني",
+                    ColumnDataType::Boolean,
+                    "5%",
+                    Some(ColumnAlign::Center),
+                ),
+                col_def(
+                    "created_at",
+                    "Created",
+                    "تاريخ الإنشاء",
+                    ColumnDataType::Date,
+                    "14%",
+                    Some(ColumnAlign::Center),
+                ),
+            ],
+            total_count: data_rows.len() as u64,
+            rows: data_rows,
+            groups: None,
+            aggregations: None,
+            generated_at: chrono::Utc::now(),
+            generated_by: None,
+        })
+    }
+}
+
 // ═══════════════════════════════════════════════════════════════
 // TERM RESULT / STUDENT CERTIFICATE DATA PROVIDER
 // ═══════════════════════════════════════════════════════════════
@@ -2590,6 +3650,13 @@ async fn resolve_passing_ratio(db: &sea_orm::DatabaseConnection, org_id: Uuid) -
 impl ReportDataProvider for TermResultDataProvider {
     fn provider_key(&self) -> &str {
         "academic.term_result"
+    }
+
+    fn supports_report_code(&self, report_code: &str) -> bool {
+        matches!(
+            report_code,
+            "rep.academic.student-grades-summary" | "rep.academic.student-term-report-card"
+        )
     }
 
     async fn fetch_data(
@@ -2645,7 +3712,7 @@ impl ReportDataProvider for TermResultDataProvider {
         }
 
         sql.push_str(&format!(
-            " ORDER BY c.name, {student_order}, COALESCE(s.sort_order, 2147483647) ASC, s.name ASC, s.code ASC"
+            " ORDER BY c.name, {student_order}, COALESCE(s.sort_order, 2147483647) ASC, s.name ASC, s.code ASC LIMIT 5000"
         ));
 
         let rows = self
@@ -2756,7 +3823,7 @@ impl ReportDataProvider for TermResultDataProvider {
             report_name: "Term Student Certificate".into(),
             report_name_ar: "شهادة نتائج الفصل الدراسي".into(),
             org: org_context.clone(),
-            parameter_summary: vec![],
+            parameter_summary: report_row_limit_summary(rows.len()),
             columns,
             rows: data_rows,
             groups: None,
@@ -2782,8 +3849,428 @@ impl ReportDataProvider for TermResultDataProvider {
 }
 
 // ═══════════════════════════════════════════════════════════════
-// EXAM SEATING PLAN DATA PROVIDER
+// EXAM OPERATIONS REPORT DATA PROVIDER
 // ═══════════════════════════════════════════════════════════════
+
+pub struct ExamOperationsReportDataProvider {
+    pub db: DatabaseConnection,
+    pub key: &'static str,
+}
+
+pub struct ExamEnvelopeFormDataProvider {
+    pub db: DatabaseConnection,
+    pub key: &'static str,
+    pub report_code: &'static str,
+    pub report_name: &'static str,
+    pub report_name_ar: &'static str,
+    pub opening_form: bool,
+}
+
+#[async_trait]
+impl ReportDataProvider for ExamEnvelopeFormDataProvider {
+    fn provider_key(&self) -> &str {
+        self.key
+    }
+
+    fn supports_report_code(&self, report_code: &str) -> bool {
+        report_code == self.report_code
+    }
+
+    async fn fetch_data(
+        &self,
+        org_id: Uuid,
+        org_context: &OrgReportContext,
+        parameters: &HashMap<String, ParamValue>,
+        _locale: &ReportLocale,
+    ) -> Result<ReportDataset, DomainError> {
+        use sea_orm::{ConnectionTrait, Statement};
+
+        let schedule_id = parse_uuid_param(parameters, "exam_schedule_id")?
+            .ok_or_else(|| DomainError::Validation("exam_schedule_id is required".into()))?;
+        let row = self
+            .db
+            .query_one(Statement::from_sql_and_values(
+                self.db.get_database_backend(),
+                r#"SELECT xs.name AS session_name, CAST(sch.exam_date AS TEXT) AS exam_date,
+                          CAST(sch.start_time AS TEXT) AS start_time, CAST(sch.end_time AS TEXT) AS end_time,
+                          COALESCE(sec.name_ar, sec.name, '') AS section_name,
+                          COALESCE(sub.name_ar, sub.name, '') AS subject_name
+                   FROM exam_schedules sch
+                   INNER JOIN exam_sessions xs ON xs.id = sch.exam_session_id
+                   LEFT JOIN section_subjects ss ON ss.id = sch.section_subject_id
+                   LEFT JOIN sections sec ON sec.id = ss.section_id
+                   LEFT JOIN subjects sub ON sub.id = ss.subject_id
+                   WHERE xs.org_id = $1 AND sch.id = $2"#,
+                vec![org_id.into(), schedule_id.into()],
+            ))
+            .await
+            .map_err(|error| {
+                DomainError::Internal(format!("Envelope form schedule query failed: {error}"))
+            })?
+            .ok_or_else(|| DomainError::NotFound("Exam schedule not found".into()))?;
+
+        let mut data = serde_json::json!({
+            "seq": 1,
+            "session_name": row.try_get::<String>("", "session_name").unwrap_or_default(),
+            "exam_date": row.try_get::<String>("", "exam_date").unwrap_or_default(),
+            "exam_time": format!("{} - {}", row.try_get::<String>("", "start_time").unwrap_or_default(), row.try_get::<String>("", "end_time").unwrap_or_default()),
+            "section_name": row.try_get::<String>("", "section_name").unwrap_or_default(),
+            "subject_name": row.try_get::<String>("", "subject_name").unwrap_or_default(),
+        });
+        let extra_fields: &[(&str, &str, &str)] = if self.opening_form {
+            &[
+                ("envelope_code", "Envelope number", "رقم المظروف"),
+                ("seal_number", "Incoming seal", "رقم الختم الوارد"),
+                ("paper_count", "Paper count", "عدد الأوراق"),
+                ("opened_at", "Opening time", "وقت الفتح"),
+                ("opening_condition", "Envelope condition", "حالة المظروف"),
+                ("responsible_person", "Responsible person", "المسؤول"),
+                ("witness", "Witness", "الشاهد"),
+                ("signatures", "Signatures", "التوقيعات"),
+            ]
+        } else {
+            &[
+                ("envelope_code", "Envelope number", "رقم المظروف"),
+                (
+                    "answer_book_count",
+                    "Returned answer books",
+                    "دفاتر الإجابة المسلمة",
+                ),
+                (
+                    "missing_book_count",
+                    "Missing / damaged",
+                    "المفقود أو التالف",
+                ),
+                ("closing_seal_number", "Closing seal", "رقم ختم الإغلاق"),
+                ("closed_at", "Closing time", "وقت الإغلاق"),
+                ("chief", "Committee chief", "رئيس اللجنة"),
+                ("witness", "Witness", "الشاهد"),
+                ("signatures", "Signatures", "التوقيعات"),
+            ]
+        };
+        let mut columns = vec![
+            col_def(
+                "seq",
+                "#",
+                "#",
+                ColumnDataType::Sequence,
+                "5%",
+                Some(ColumnAlign::Center),
+            ),
+            col_def(
+                "session_name",
+                "Session",
+                "الجلسة",
+                ColumnDataType::Text,
+                "18%",
+                None,
+            ),
+            col_def(
+                "exam_date",
+                "Date",
+                "التاريخ",
+                ColumnDataType::Date,
+                "12%",
+                Some(ColumnAlign::Center),
+            ),
+            col_def(
+                "exam_time",
+                "Time",
+                "الوقت",
+                ColumnDataType::Text,
+                "12%",
+                Some(ColumnAlign::Center),
+            ),
+            col_def(
+                "section_name",
+                "Section",
+                "الشعبة",
+                ColumnDataType::Text,
+                "15%",
+                None,
+            ),
+            col_def(
+                "subject_name",
+                "Subject",
+                "المادة",
+                ColumnDataType::Text,
+                "18%",
+                None,
+            ),
+        ];
+        for (key, label, label_ar) in extra_fields {
+            data[*key] = serde_json::Value::String(String::new());
+            columns.push(col_def(
+                key,
+                label,
+                label_ar,
+                ColumnDataType::Text,
+                "15%",
+                None,
+            ));
+        }
+        Ok(ReportDataset {
+            report_code: self.report_code.into(),
+            report_name: self.report_name.into(),
+            report_name_ar: self.report_name_ar.into(),
+            org: org_context.clone(),
+            parameter_summary: vec![],
+            columns,
+            rows: vec![data],
+            groups: None,
+            aggregations: None,
+            total_count: 1,
+            generated_at: chrono::Utc::now(),
+            generated_by: None,
+        })
+    }
+}
+
+#[async_trait]
+impl ReportDataProvider for ExamOperationsReportDataProvider {
+    fn provider_key(&self) -> &str {
+        self.key
+    }
+
+    fn supports_report_code(&self, report_code: &str) -> bool {
+        match self.key {
+            "exam.proctor_roster" => report_code == "rep.exam.proctor-roster",
+            "exam.unattended_log" => report_code == "rep.exam.unattended-log",
+            _ => false,
+        }
+    }
+
+    async fn fetch_data(
+        &self,
+        org_id: Uuid,
+        org_context: &OrgReportContext,
+        parameters: &HashMap<String, ParamValue>,
+        _locale: &ReportLocale,
+    ) -> Result<ReportDataset, DomainError> {
+        use sea_orm::{ConnectionTrait, Statement};
+
+        let exam_session_id =
+            parse_uuid_param(parameters, "exam_session_id")?.ok_or_else(|| {
+                DomainError::Validation("exam_session_id is required for this report".into())
+            })?;
+        let is_proctor_roster = self.key == "exam.proctor_roster";
+        let (report_code, name, name_ar, sql) = if is_proctor_roster {
+            (
+                "rep.exam.proctor-roster",
+                "Exam Proctors & Invigilators Duty Roster",
+                "جدول توزيع المراقبين والمشرفين",
+                r#"SELECT CAST(sch.exam_date AS TEXT) AS action_date,
+                          CAST(sch.start_time AS TEXT) AS start_time,
+                          CAST(sch.end_time AS TEXT) AS end_time,
+                          COALESCE(r.name_ar, r.name, '') AS room_name,
+                          COALESCE(sec.name_ar, sec.name, '') AS section_name,
+                          COALESCE(sub.name_ar, sub.name, '') AS subject_name,
+                          COALESCE(NULLIF(TRIM(COALESCE(p.first_name_ar, '') || ' ' || COALESCE(p.last_name_ar, '')), ''), NULLIF(TRIM(COALESCE(p.first_name, '') || ' ' || COALESCE(p.last_name, '')), ''), p.display_name, e.employee_number, '') AS person_name,
+                          e.employee_number AS person_number,
+                          ep.is_chief
+                   FROM exam_proctors ep
+                   INNER JOIN exam_schedules sch ON sch.id = ep.exam_schedule_id
+                   INNER JOIN exam_sessions xs ON xs.id = sch.exam_session_id
+                   INNER JOIN rooms r ON r.id = ep.room_id AND r.org_id = xs.org_id
+                   INNER JOIN employees e ON e.id = ep.teacher_id AND e.org_id = xs.org_id
+                   LEFT JOIN persons p ON p.id = e.person_id
+                   LEFT JOIN section_subjects ss ON ss.id = sch.section_subject_id
+                   LEFT JOIN sections sec ON sec.id = ss.section_id
+                   LEFT JOIN subjects sub ON sub.id = ss.subject_id
+                   WHERE xs.org_id = $1 AND xs.id = $2
+                   ORDER BY sch.exam_date, sch.start_time, r.name, ep.is_chief DESC, person_name
+                   LIMIT 5000"#,
+            )
+        } else {
+            (
+                "rep.exam.unattended-log",
+                "Recorded Grade Absences for Scheduled Subjects",
+                "سجل الغياب المرصود في درجات المواد المجدولة",
+                r#"WITH ranked_absences AS (
+                       SELECT SUBSTR(CAST(g.updated_at AS TEXT), 1, 10) AS action_date,
+                              COALESCE(sec.name_ar, sec.name, '') AS section_name,
+                              COALESCE(sub.name_ar, sub.name, '') AS subject_name,
+                              COALESCE(s.student_number, '') AS person_number,
+                              COALESCE(NULLIF(TRIM(COALESCE(p.first_name_ar, '') || ' ' || COALESCE(p.last_name_ar, '')), ''), NULLIF(TRIM(COALESCE(p.first_name, '') || ' ' || COALESCE(p.last_name, '')), ''), p.display_name, s.student_number, '') AS person_name,
+                              COALESCE(g.notes, '') AS notes,
+                              ROW_NUMBER() OVER (
+                                  PARTITION BY g.student_id, g.section_subject_id
+                                  ORDER BY g.updated_at DESC
+                              ) AS rn
+                       FROM grades g
+                       INNER JOIN students s ON s.id = g.student_id AND s.org_id = g.org_id
+                       INNER JOIN exam_schedules sch ON sch.section_subject_id = g.section_subject_id
+                       INNER JOIN exam_sessions xs ON xs.id = sch.exam_session_id
+                       LEFT JOIN persons p ON p.id = s.person_id
+                       LEFT JOIN section_subjects ss ON ss.id = sch.section_subject_id
+                       LEFT JOIN sections sec ON sec.id = ss.section_id
+                       LEFT JOIN subjects sub ON sub.id = ss.subject_id
+                       WHERE g.org_id = $1 AND xs.org_id = $1 AND xs.id = $2
+                         AND g.period_id = xs.period_id AND g.is_absent = TRUE
+                   )
+                   SELECT action_date, section_name, subject_name, person_number, person_name, notes
+                   FROM ranked_absences
+                   WHERE rn = 1
+                   LIMIT 5000"#,
+            )
+        };
+        let rows = self
+            .db
+            .query_all(Statement::from_sql_and_values(
+                self.db.get_database_backend(),
+                sql,
+                vec![org_id.into(), exam_session_id.into()],
+            ))
+            .await
+            .map_err(|e| DomainError::Internal(format!("Exam operations report failed: {e}")))?;
+
+        let data_rows = rows
+            .iter()
+            .enumerate()
+            .map(|(index, row)| {
+                let mut data = serde_json::json!({
+                    "seq": index + 1,
+                    "date": row.try_get::<String>("", "action_date").unwrap_or_default(),
+                    "person_name": row.try_get::<String>("", "person_name").unwrap_or_default(),
+                    "person_number": row.try_get::<String>("", "person_number").unwrap_or_default(),
+                    "section": row.try_get::<String>("", "section_name").unwrap_or_default(),
+                    "subject": row.try_get::<String>("", "subject_name").unwrap_or_default(),
+                });
+                if is_proctor_roster {
+                    data["room"] = serde_json::json!(
+                        row.try_get::<String>("", "room_name").unwrap_or_default()
+                    );
+                    data["start_time"] = serde_json::json!(
+                        row.try_get::<String>("", "start_time").unwrap_or_default()
+                    );
+                    data["end_time"] = serde_json::json!(
+                        row.try_get::<String>("", "end_time").unwrap_or_default()
+                    );
+                    data["is_chief"] =
+                        serde_json::json!(row.try_get::<bool>("", "is_chief").unwrap_or(false));
+                } else {
+                    data["notes"] =
+                        serde_json::json!(row.try_get::<String>("", "notes").unwrap_or_default());
+                }
+                data
+            })
+            .collect::<Vec<_>>();
+
+        let mut columns = vec![
+            col_def(
+                "seq",
+                "#",
+                "#",
+                ColumnDataType::Sequence,
+                "5%",
+                Some(ColumnAlign::Center),
+            ),
+            col_def(
+                "date",
+                "Date",
+                "التاريخ",
+                ColumnDataType::Date,
+                "12%",
+                Some(ColumnAlign::Center),
+            ),
+            col_def(
+                "person_number",
+                if is_proctor_roster {
+                    "Staff #"
+                } else {
+                    "Student #"
+                },
+                "الرقم",
+                ColumnDataType::Text,
+                "13%",
+                Some(ColumnAlign::Center),
+            ),
+            col_def(
+                "person_name",
+                if is_proctor_roster {
+                    "Proctor"
+                } else {
+                    "Student"
+                },
+                "الاسم",
+                ColumnDataType::Text,
+                "24%",
+                None,
+            ),
+            col_def(
+                "section",
+                "Section",
+                "الشعبة",
+                ColumnDataType::Text,
+                "14%",
+                None,
+            ),
+            col_def(
+                "subject",
+                "Subject",
+                "المادة",
+                ColumnDataType::Text,
+                "14%",
+                None,
+            ),
+        ];
+        if is_proctor_roster {
+            columns.extend([
+                col_def("room", "Room", "القاعة", ColumnDataType::Text, "12%", None),
+                col_def(
+                    "start_time",
+                    "From",
+                    "من",
+                    ColumnDataType::Text,
+                    "8%",
+                    Some(ColumnAlign::Center),
+                ),
+                col_def(
+                    "end_time",
+                    "To",
+                    "إلى",
+                    ColumnDataType::Text,
+                    "8%",
+                    Some(ColumnAlign::Center),
+                ),
+                col_def(
+                    "is_chief",
+                    "Chief",
+                    "رئيس",
+                    ColumnDataType::Boolean,
+                    "8%",
+                    Some(ColumnAlign::Center),
+                ),
+            ]);
+        } else {
+            columns.push(col_def(
+                "notes",
+                "Notes",
+                "ملاحظات",
+                ColumnDataType::Text,
+                "20%",
+                None,
+            ));
+        }
+
+        Ok(ReportDataset {
+            report_code: report_code.into(),
+            report_name: name.into(),
+            report_name_ar: name_ar.into(),
+            org: org_context.clone(),
+            parameter_summary: report_row_limit_summary(rows.len()),
+            columns,
+            total_count: data_rows.len() as u64,
+            rows: data_rows,
+            groups: None,
+            aggregations: None,
+            generated_at: chrono::Utc::now(),
+            generated_by: None,
+        })
+    }
+}
+
+// EXAM SEATING PLAN DATA PROVIDER
 
 pub struct ExamSeatingPlanDataProvider {
     pub db: DatabaseConnection,
@@ -2795,14 +4282,28 @@ impl ReportDataProvider for ExamSeatingPlanDataProvider {
         "exam.seating_plan"
     }
 
+    fn supports_report_code(&self, report_code: &str) -> bool {
+        matches!(
+            report_code,
+            "rep.exam.seating-distribution" | "rep.exam.hall-door-roster"
+        )
+    }
+
     async fn fetch_data(
         &self,
         org_id: Uuid,
         org_context: &OrgReportContext,
-        _parameters: &HashMap<String, ParamValue>,
+        parameters: &HashMap<String, ParamValue>,
         _locale: &ReportLocale,
     ) -> Result<ReportDataset, DomainError> {
         use sea_orm::{ConnectionTrait, Statement};
+
+        let exam_session_id =
+            parse_uuid_param(parameters, "exam_session_id")?.ok_or_else(|| {
+                DomainError::Validation(
+                    "exam_session_id is required for exam seating reports".into(),
+                )
+            })?;
 
         let rows = self
             .db
@@ -2818,9 +4319,9 @@ impl ReportDataProvider for ExamSeatingPlanDataProvider {
                 LEFT JOIN persons p ON st.person_id = p.id
                 LEFT JOIN rooms r ON sn.room_id = r.id
                 LEFT JOIN exam_sessions es ON sn.exam_session_id = es.id
-                WHERE es.org_id = $1
-                ORDER BY r.name, sn.seating_number"#,
-                vec![org_id.into()],
+                WHERE es.org_id = $1 AND es.id = $2
+                ORDER BY r.name, sn.seating_number LIMIT 5000"#,
+                vec![org_id.into(), exam_session_id.into()],
             ))
             .await
             .map_err(|e| DomainError::Internal(format!("Exam seating plan query failed: {e}")))?;
@@ -2846,7 +4347,7 @@ impl ReportDataProvider for ExamSeatingPlanDataProvider {
             report_name: "Exam Seating Plan".into(),
             report_name_ar: "مخطط جلوس الطلاب في الاختبارات".into(),
             org: org_context.clone(),
-            parameter_summary: vec![],
+            parameter_summary: report_row_limit_summary(rows.len()),
             columns: vec![
                 ColumnDef {
                     key: "seq".into(),
@@ -2917,6 +4418,10 @@ impl ReportDataProvider for PaymentReceiptDataProvider {
         "finance.payment_receipt"
     }
 
+    fn supports_report_code(&self, report_code: &str) -> bool {
+        report_code == "rep.finance.payment-receipt-slip"
+    }
+
     async fn fetch_data(
         &self,
         org_id: Uuid,
@@ -2954,7 +4459,7 @@ impl ReportDataProvider for PaymentReceiptDataProvider {
             values.push(sid.into());
         }
 
-        sql.push_str(" ORDER BY py.payment_date DESC");
+        sql.push_str(" ORDER BY py.payment_date DESC LIMIT 5000");
 
         let rows = self
             .db
@@ -2992,7 +4497,7 @@ impl ReportDataProvider for PaymentReceiptDataProvider {
             report_name: "Payment Receipt Voucher".into(),
             report_name_ar: "سند قبض مالي".into(),
             org: org_context.clone(),
-            parameter_summary: vec![],
+            parameter_summary: report_row_limit_summary(rows.len()),
             columns: vec![
                 ColumnDef {
                     key: "receipt_number".into(),
@@ -3074,6 +4579,10 @@ impl ReportDataProvider for AnnualResultDataProvider {
         "academic.annual_result"
     }
 
+    fn supports_report_code(&self, report_code: &str) -> bool {
+        report_code == "rep.academic.official-transcript"
+    }
+
     async fn fetch_data(
         &self,
         org_id: Uuid,
@@ -3122,7 +4631,7 @@ impl ReportDataProvider for AnnualResultDataProvider {
         }
 
         sql.push_str(&format!(
-            " ORDER BY c.name, {student_order}, COALESCE(s.sort_order, 2147483647) ASC, s.name ASC, s.code ASC"
+            " ORDER BY c.name, {student_order}, COALESCE(s.sort_order, 2147483647) ASC, s.name ASC, s.code ASC LIMIT 5000"
         ));
 
         let rows = self
@@ -3233,7 +4742,7 @@ impl ReportDataProvider for AnnualResultDataProvider {
             report_name: "Annual Student Report Card".into(),
             report_name_ar: "الشهادة السنوية العامة للنتائج".into(),
             org: org_context.clone(),
-            parameter_summary: vec![],
+            parameter_summary: report_row_limit_summary(rows.len()),
             columns,
             rows: data_rows,
             groups: None,
@@ -3270,6 +4779,13 @@ pub struct AcademicCertificateDataProvider {
 impl ReportDataProvider for AcademicCertificateDataProvider {
     fn provider_key(&self) -> &str {
         "academic.certificate"
+    }
+
+    fn supports_report_code(&self, report_code: &str) -> bool {
+        matches!(
+            report_code,
+            "rep.administration.enrollment-certificate" | "rep.academic.student-certificate"
+        )
     }
 
     async fn fetch_data(
@@ -3345,7 +4861,7 @@ impl ReportDataProvider for AcademicCertificateDataProvider {
         }
 
         sql.push_str(&format!(
-            " ORDER BY c.name, {student_order}, COALESCE(s.sort_order, 2147483647) ASC, s.name ASC, s.code ASC"
+            " ORDER BY c.name, {student_order}, COALESCE(s.sort_order, 2147483647) ASC, s.name ASC, s.code ASC LIMIT 5000"
         ));
 
         let rows = self
@@ -3563,7 +5079,7 @@ impl ReportDataProvider for AcademicCertificateDataProvider {
             report_name: "Official Academic Student Certificate".into(),
             report_name_ar: "شهادة درجات الطالب المعتمدة".into(),
             org: org_context.clone(),
-            parameter_summary: vec![],
+            parameter_summary: report_row_limit_summary(rows.len()),
             columns: {
                 let mut cols = vec![col_def(
                     "seq",
@@ -3682,6 +5198,168 @@ impl ReportDataProvider for AcademicCertificateDataProvider {
 }
 
 // ═══════════════════════════════════════════════════════════════
+// EXAM SECRET NUMBER REPORTS
+// ═══════════════════════════════════════════════════════════════
+
+pub struct SecretNumberReportDataProvider {
+    pub db: DatabaseConnection,
+    pub key: &'static str,
+    pub reveal_identity: bool,
+}
+
+#[async_trait]
+impl ReportDataProvider for SecretNumberReportDataProvider {
+    fn provider_key(&self) -> &str {
+        self.key
+    }
+
+    fn supports_report_code(&self, report_code: &str) -> bool {
+        match self.key {
+            "exam.secret_mapping" => report_code == "rep.exam.secret-mapping",
+            "exam.secret_marking_roster" => report_code == "rep.exam.secret-marking-roster",
+            _ => false,
+        }
+    }
+
+    async fn fetch_data(
+        &self,
+        org_id: Uuid,
+        org_context: &OrgReportContext,
+        parameters: &HashMap<String, ParamValue>,
+        _locale: &ReportLocale,
+    ) -> Result<ReportDataset, DomainError> {
+        use sea_orm::{ConnectionTrait, Statement};
+
+        let schedule_id = parse_uuid_param(parameters, "exam_schedule_id")?.ok_or_else(|| {
+            DomainError::Validation("exam_schedule_id is required for secret-number reports".into())
+        })?;
+        let identity_expr = if self.reveal_identity {
+            "COALESCE(NULLIF(TRIM(COALESCE(p.first_name_ar, '') || ' ' || COALESCE(p.last_name_ar, '')), ''), NULLIF(TRIM(COALESCE(p.first_name, '') || ' ' || COALESCE(p.last_name, '')), ''), p.display_name, st.student_number, '')"
+        } else {
+            "''"
+        };
+        let sql = format!(
+            "SELECT sec.secret_number, sn.seating_number, COALESCE(r.name, '') AS room_name, \
+             COALESCE(sub.name_ar, sub.name, '') AS subject_name, {identity_expr} AS student_name \
+             FROM secret_numbers sec \
+             JOIN exam_schedules sch ON sch.id = sec.exam_schedule_id \
+             JOIN exam_sessions es ON es.id = sch.exam_session_id AND es.org_id = $1 \
+             LEFT JOIN students st ON st.id = sec.student_id AND st.org_id = es.org_id \
+             LEFT JOIN persons p ON p.id = st.person_id \
+             LEFT JOIN seating_numbers sn ON sn.exam_session_id = es.id AND sn.student_id = sec.student_id \
+             LEFT JOIN rooms r ON r.id = sn.room_id \
+             LEFT JOIN section_subjects ss ON ss.id = sch.section_subject_id \
+             LEFT JOIN subjects sub ON sub.id = ss.subject_id \
+             WHERE sch.id = $2 ORDER BY r.name, sn.seating_number, sec.secret_number LIMIT 5000"
+        );
+        let rows = self
+            .db
+            .query_all(Statement::from_sql_and_values(
+                self.db.get_database_backend(),
+                &sql,
+                vec![org_id.into(), schedule_id.into()],
+            ))
+            .await
+            .map_err(|error| {
+                DomainError::Internal(format!("Secret-number report query failed: {error}"))
+            })?;
+        let mut data_rows = Vec::with_capacity(rows.len());
+        for (index, row) in rows.iter().enumerate() {
+            let mut data = serde_json::json!({
+                "sequence": index + 1,
+                "secret_number": row.try_get::<String>("", "secret_number").unwrap_or_default(),
+                "seating_number": row.try_get::<Option<String>>("", "seating_number").ok().flatten().unwrap_or_default(),
+                "room_name": row.try_get::<String>("", "room_name").unwrap_or_default(),
+                "subject_name": row.try_get::<String>("", "subject_name").unwrap_or_default(),
+            });
+            if self.reveal_identity {
+                data["student_name"] = serde_json::Value::String(
+                    row.try_get::<String>("", "student_name")
+                        .unwrap_or_default(),
+                );
+            }
+            data_rows.push(data);
+        }
+        let mut columns = vec![
+            col_def(
+                "sequence",
+                "#",
+                "#",
+                ColumnDataType::Sequence,
+                "6%",
+                Some(ColumnAlign::Center),
+            ),
+            col_def(
+                "secret_number",
+                "Secret number",
+                "الرقم السري",
+                ColumnDataType::Text,
+                "18%",
+                Some(ColumnAlign::Center),
+            ),
+            col_def(
+                "seating_number",
+                "Seat number",
+                "رقم الجلوس",
+                ColumnDataType::Text,
+                "18%",
+                Some(ColumnAlign::Center),
+            ),
+            col_def(
+                "room_name",
+                "Room / committee",
+                "القاعة / اللجنة",
+                ColumnDataType::Text,
+                "20%",
+                None,
+            ),
+            col_def(
+                "subject_name",
+                "Subject",
+                "المادة",
+                ColumnDataType::Text,
+                "18%",
+                None,
+            ),
+        ];
+        if self.reveal_identity {
+            columns.push(col_def(
+                "student_name",
+                "Student name",
+                "اسم الطالب",
+                ColumnDataType::Text,
+                "30%",
+                None,
+            ));
+        }
+        Ok(ReportDataset {
+            report_code: self.key.into(),
+            report_name: if self.reveal_identity {
+                "Confidential Secret Number Mapping"
+            } else {
+                "Secret Marking Roster"
+            }
+            .into(),
+            report_name_ar: if self.reveal_identity {
+                "مطابقة سرية للأرقام مع الهوية"
+            } else {
+                "كشف الرصد بالأرقام السرية"
+            }
+            .into(),
+            org: org_context.clone(),
+            parameter_summary: report_row_limit_summary(rows.len()),
+            columns,
+            total_count: data_rows.len() as u64,
+            rows: data_rows,
+            groups: None,
+            aggregations: None,
+            generated_at: chrono::Utc::now(),
+            generated_by: None,
+        })
+    }
+}
+
+// ═══════════════════════════════════════════════════════════════
 // EXAM ATTENDANCE SHEET DATA PROVIDER
 // ═══════════════════════════════════════════════════════════════
 
@@ -3695,14 +5373,25 @@ impl ReportDataProvider for ExamAttendanceSheetDataProvider {
         "exam.attendance_sheet"
     }
 
+    fn supports_report_code(&self, report_code: &str) -> bool {
+        report_code == "rep.exam.hall-attendance"
+    }
+
     async fn fetch_data(
         &self,
         org_id: Uuid,
         org_context: &OrgReportContext,
-        _parameters: &HashMap<String, ParamValue>,
+        parameters: &HashMap<String, ParamValue>,
         _locale: &ReportLocale,
     ) -> Result<ReportDataset, DomainError> {
         use sea_orm::{ConnectionTrait, Statement};
+
+        let exam_session_id =
+            parse_uuid_param(parameters, "exam_session_id")?.ok_or_else(|| {
+                DomainError::Validation(
+                    "exam_session_id is required for exam attendance reports".into(),
+                )
+            })?;
 
         let rows = self
             .db
@@ -3710,7 +5399,6 @@ impl ReportDataProvider for ExamAttendanceSheetDataProvider {
                 self.db.get_database_backend(),
                 r#"SELECT
                     sn.id, sn.seating_number,
-                    COALESCE(sec.secret_number, '-') as secret_number,
                     COALESCE(NULLIF(TRIM(COALESCE(p.first_name_ar, '') || ' ' || COALESCE(p.last_name_ar, '')), ''), NULLIF(TRIM(COALESCE(p.first_name, '') || ' ' || COALESCE(p.last_name, '')), ''), p.display_name, st.student_number, '') as student_name,
                     COALESCE(r.name, '') as room_name,
                     COALESCE(es.name, '') as session_name
@@ -3719,15 +5407,9 @@ impl ReportDataProvider for ExamAttendanceSheetDataProvider {
                 LEFT JOIN persons p ON st.person_id = p.id
                 LEFT JOIN rooms r ON sn.room_id = r.id
                 LEFT JOIN exam_sessions es ON sn.exam_session_id = es.id
-                LEFT JOIN (
-                    SELECT sch.exam_session_id, sec_num.student_id, MAX(sec_num.secret_number) as secret_number
-                    FROM secret_numbers sec_num
-                    INNER JOIN exam_schedules sch ON sec_num.exam_schedule_id = sch.id
-                    GROUP BY sch.exam_session_id, sec_num.student_id
-                ) sec ON sec.exam_session_id = sn.exam_session_id AND sec.student_id = sn.student_id
-                WHERE es.org_id = $1
-                ORDER BY r.name, sn.seating_number"#,
-                vec![org_id.into()],
+                WHERE es.org_id = $1 AND es.id = $2
+                ORDER BY r.name, sn.seating_number LIMIT 5000"#,
+                vec![org_id.into(), exam_session_id.into()],
             ))
             .await
             .map_err(|e| DomainError::Internal(format!("Exam attendance sheet query failed: {e}")))?;
@@ -3740,7 +5422,6 @@ impl ReportDataProvider for ExamAttendanceSheetDataProvider {
             data_rows.push(serde_json::json!({
                 "seq": seq,
                 "seating_number": row.try_get::<String>("", "seating_number").unwrap_or_default(),
-                "secret_number": row.try_get::<String>("", "secret_number").unwrap_or_default(),
                 "student_name": row.try_get::<String>("", "student_name").unwrap_or_default(),
                 "room_name": row.try_get::<String>("", "room_name").unwrap_or_default(),
                 "session_name": row.try_get::<String>("", "session_name").unwrap_or_default(),
@@ -3755,7 +5436,7 @@ impl ReportDataProvider for ExamAttendanceSheetDataProvider {
             report_name: "Exam Attendance & Signature Roster".into(),
             report_name_ar: "كشف حضور وتوقيع الطلاب في الاختبارات".into(),
             org: org_context.clone(),
-            parameter_summary: vec![],
+            parameter_summary: report_row_limit_summary(rows.len()),
             columns: vec![
                 ColumnDef {
                     key: "seq".into(),
@@ -3772,17 +5453,6 @@ impl ReportDataProvider for ExamAttendanceSheetDataProvider {
                     key: "seating_number".into(),
                     header: "Seat #".into(),
                     header_ar: "رقم الجلوس".into(),
-                    data_type: ColumnDataType::Text,
-                    width: Some("14%".into()),
-                    align: Some(ColumnAlign::Center),
-                    format: None,
-                    visible: true,
-                    total_type: None,
-                },
-                ColumnDef {
-                    key: "secret_number".into(),
-                    header: "Secret #".into(),
-                    header_ar: "الرقم السري".into(),
                     data_type: ColumnDataType::Text,
                     width: Some("14%".into()),
                     align: Some(ColumnAlign::Center),
@@ -3837,6 +5507,10 @@ impl ReportDataProvider for StudentStatementDataProvider {
         "finance.student_statement"
     }
 
+    fn supports_report_code(&self, report_code: &str) -> bool {
+        report_code == "rep.finance.student-statement"
+    }
+
     async fn fetch_data(
         &self,
         org_id: Uuid,
@@ -3844,21 +5518,22 @@ impl ReportDataProvider for StudentStatementDataProvider {
         parameters: &HashMap<String, ParamValue>,
         _locale: &ReportLocale,
     ) -> Result<ReportDataset, DomainError> {
+        use rust_decimal::prelude::ToPrimitive;
         use sea_orm::{ConnectionTrait, Statement};
 
         let student_filter = parse_uuid_param(parameters, "student_id")?;
         let is_general_mode = student_filter.is_none();
 
         let mut sql = r#"SELECT
-            sf.id, sf.net_amount as fee_amount, sf.status, sf.due_date,
+            sf.id, sf.net_amount as fee_amount, COALESCE(sf.paid_amount, 0) as paid_amount,
+            sf.status, sf.due_date, COALESCE(NULLIF(ft.currency_code, ''), 'UNKNOWN') as currency,
             COALESCE(ft.name, '') as fee_name,
-            COALESCE(NULLIF(TRIM(COALESCE(p.first_name_ar, '') || ' ' || COALESCE(p.last_name_ar, '')), ''), NULLIF(TRIM(COALESCE(p.first_name, '') || ' ' || COALESCE(p.last_name, '')), ''), p.display_name, st.student_number, '') as student_name,
-            COALESCE((SELECT SUM(amount) FROM payments py WHERE py.fee_id = sf.id), 0) as paid_amount
+            COALESCE(NULLIF(TRIM(COALESCE(p.first_name_ar, '') || ' ' || COALESCE(p.last_name_ar, '')), ''), NULLIF(TRIM(COALESCE(p.first_name, '') || ' ' || COALESCE(p.last_name, '')), ''), p.display_name, st.student_number, '') as student_name
         FROM student_fees sf
-        LEFT JOIN fee_templates ft ON sf.fee_template_id = ft.id
-        LEFT JOIN students st ON sf.student_id = st.id
+        LEFT JOIN fee_templates ft ON sf.fee_template_id = ft.id AND ft.org_id = sf.org_id
+        LEFT JOIN students st ON sf.student_id = st.id AND st.org_id = sf.org_id
         LEFT JOIN persons p ON st.person_id = p.id
-        WHERE sf.org_id = $1"#.to_string();
+        WHERE sf.org_id = $1 AND sf.status NOT IN ('cancelled', 'refunded')"#.to_string();
 
         let mut values: Vec<sea_orm::Value> = vec![org_id.into()];
 
@@ -3867,7 +5542,7 @@ impl ReportDataProvider for StudentStatementDataProvider {
             values.push(sid.into());
         }
 
-        sql.push_str(" ORDER BY sf.due_date");
+        sql.push_str(" ORDER BY sf.due_date LIMIT 5000");
 
         let rows = self
             .db
@@ -3881,30 +5556,66 @@ impl ReportDataProvider for StudentStatementDataProvider {
 
         let mut data_rows = Vec::new();
         let mut seq = 0u64;
-        let mut total_due = 0.0f64;
-        let mut total_paid = 0.0f64;
+        let mut totals_by_currency = std::collections::BTreeMap::<
+            String,
+            (rust_decimal::Decimal, rust_decimal::Decimal),
+        >::new();
 
         for row in &rows {
             seq += 1;
-            let due = decimal_to_f64(row, "fee_amount");
-            let paid = decimal_to_f64(row, "paid_amount");
+            let due_decimal = row
+                .try_get::<rust_decimal::Decimal>("", "fee_amount")
+                .map_err(|error| DomainError::Internal(format!("Invalid fee amount: {error}")))?;
+            let paid_decimal = row
+                .try_get::<rust_decimal::Decimal>("", "paid_amount")
+                .map_err(|error| DomainError::Internal(format!("Invalid paid amount: {error}")))?;
+            let due = due_decimal
+                .to_f64()
+                .ok_or_else(|| DomainError::Internal("Fee amount is out of range".into()))?;
+            let paid = paid_decimal
+                .to_f64()
+                .ok_or_else(|| DomainError::Internal("Paid amount is out of range".into()))?;
             let balance = due - paid;
-            total_due += due;
-            total_paid += paid;
+            let currency = row
+                .try_get::<String>("", "currency")
+                .map_err(|error| DomainError::Internal(format!("Invalid fee currency: {error}")))?;
+            let totals = totals_by_currency.entry(currency.clone()).or_default();
+            totals.0 += due_decimal;
+            totals.1 += paid_decimal;
 
             data_rows.push(serde_json::json!({
                 "seq": seq,
-                "student_name": row.try_get::<String>("", "student_name").unwrap_or_default(),
-                "fee_name": row.try_get::<String>("", "fee_name").unwrap_or_default(),
+                "student_name": row.try_get::<String>("", "student_name").map_err(|error| DomainError::Internal(format!("Invalid statement student name: {error}")))?,
+                "fee_name": row.try_get::<String>("", "fee_name").map_err(|error| DomainError::Internal(format!("Invalid statement fee name: {error}")))?,
                 "due_date": date_str(row, "due_date"),
                 "fee_amount": due,
                 "paid_amount": paid,
                 "balance": balance,
-                "status": row.try_get::<String>("", "status").unwrap_or_default(),
+                "currency": currency,
+                "status": row.try_get::<String>("", "status").map_err(|error| DomainError::Internal(format!("Invalid statement fee status: {error}")))?,
             }));
         }
 
         let total_count = data_rows.len() as u64;
+        let currency_subtotals = totals_by_currency
+            .into_iter()
+            .map(|(currency, (due, paid))| {
+                let number = |amount: rust_decimal::Decimal| {
+                    amount.to_f64().ok_or_else(|| {
+                        DomainError::Internal("Statement total is out of range".into())
+                    })
+                };
+                Ok(SubtotalRow {
+                    group_value: currency.clone(),
+                    values: serde_json::json!({
+                        "currency": currency,
+                        "fee_amount": number(due)?,
+                        "paid_amount": number(paid)?,
+                        "balance": number(due - paid)?,
+                    }),
+                })
+            })
+            .collect::<Result<Vec<_>, DomainError>>()?;
         let mut columns = vec![col_def(
             "seq",
             "#",
@@ -3919,7 +5630,7 @@ impl ReportDataProvider for StudentStatementDataProvider {
                 "Student",
                 "الطالب",
                 ColumnDataType::Text,
-                "22%",
+                "18%",
                 None,
             ));
         }
@@ -3928,7 +5639,7 @@ impl ReportDataProvider for StudentStatementDataProvider {
             "Fee / Description",
             "البيان / الرسم",
             ColumnDataType::Text,
-            if is_general_mode { "23%" } else { "35%" },
+            if is_general_mode { "20%" } else { "35%" },
             None,
         ));
         columns.extend([
@@ -3937,64 +5648,79 @@ impl ReportDataProvider for StudentStatementDataProvider {
                 header: "Due Amount".into(),
                 header_ar: "المطلوب".into(),
                 data_type: ColumnDataType::Currency,
-                width: Some("13%".into()),
+                width: Some(if is_general_mode { "12%" } else { "13%" }.into()),
                 align: Some(ColumnAlign::End),
                 format: Some("number:2".into()),
                 visible: true,
-                total_type: Some(AggregationType::Sum),
+                total_type: None,
             },
             ColumnDef {
                 key: "paid_amount".into(),
                 header: "Paid Amount".into(),
                 header_ar: "المدفوع".into(),
                 data_type: ColumnDataType::Currency,
-                width: Some("13%".into()),
+                width: Some(if is_general_mode { "12%" } else { "13%" }.into()),
                 align: Some(ColumnAlign::End),
                 format: Some("number:2".into()),
                 visible: true,
-                total_type: Some(AggregationType::Sum),
+                total_type: None,
             },
             ColumnDef {
                 key: "balance".into(),
                 header: "Remaining Balance".into(),
                 header_ar: "المتبقي".into(),
                 data_type: ColumnDataType::Currency,
-                width: Some("12%".into()),
+                width: Some(if is_general_mode { "11%" } else { "12%" }.into()),
                 align: Some(ColumnAlign::End),
                 format: Some("number:2".into()),
                 visible: true,
-                total_type: Some(AggregationType::Sum),
+                total_type: None,
             },
             col_def(
                 "status",
                 "Status",
                 "الحالة",
                 ColumnDataType::Status,
-                "12%",
+                "11%",
                 Some(ColumnAlign::Center),
             ),
         ]);
+        columns.push(col_def(
+            "currency",
+            "Currency",
+            "العملة",
+            ColumnDataType::Text,
+            "11%",
+            Some(ColumnAlign::Center),
+        ));
 
         Ok(ReportDataset {
             report_code: "finance.student_statement".into(),
             report_name: "Student Account Statement".into(),
             report_name_ar: "كشف حساب الطالب المالي".into(),
             org: org_context.clone(),
-            parameter_summary: vec![],
+            parameter_summary: report_row_limit_summary(rows.len()),
             columns,
             rows: data_rows,
-            groups: None,
+            groups: Some(vec![GroupDef {
+                field: "currency".into(),
+                label: "Currency".into(),
+                label_ar: "العملة".into(),
+                show_subtotals: true,
+                page_break: false,
+            }]),
             aggregations: if total_count > 0 {
                 Some(Aggregations {
                     totals: serde_json::json!({
                         "seq": "",
-                        "fee_name": "Total / الإجمالي",
-                        "fee_amount": total_due,
-                        "paid_amount": total_paid,
-                        "balance": total_due - total_paid,
+                        "fee_name": "Totals are separated by currency",
+                        "fee_amount": "",
+                        "paid_amount": "",
+                        "balance": "",
+                        "currency": "",
                         "status": "",
                     }),
-                    subtotals: None,
+                    subtotals: Some(currency_subtotals),
                 })
             } else {
                 None
@@ -4019,6 +5745,22 @@ pub struct AttendanceReportDataProvider {
 impl ReportDataProvider for AttendanceReportDataProvider {
     fn provider_key(&self) -> &str {
         self.key
+    }
+
+    fn supports_report_code(&self, report_code: &str) -> bool {
+        matches!(
+            (self.key, report_code),
+            ("attendance.daily_absence", "rep.attendance.daily-absence")
+                | (
+                    "attendance.monthly_summary",
+                    "rep.attendance.monthly-summary"
+                )
+                | (
+                    "attendance.chronic_truancy",
+                    "rep.attendance.chronic-truancy"
+                )
+                | ("attendance.teacher_log", "rep.attendance.teacher-log")
+        )
     }
 
     async fn fetch_data(
@@ -4083,7 +5825,7 @@ impl ReportDataProvider for AttendanceReportDataProvider {
             values.push(sid.into());
         }
         sql.push_str(&format!(
-            " ORDER BY a.attendance_date DESC, sec.name, {order_by} LIMIT 500"
+            " ORDER BY a.attendance_date DESC, sec.name, {order_by} LIMIT 5000"
         ));
 
         let rows = self
@@ -4115,7 +5857,7 @@ impl ReportDataProvider for AttendanceReportDataProvider {
             report_name: title_en.into(),
             report_name_ar: title_ar.into(),
             org: org_context.clone(),
-            parameter_summary: vec![],
+            parameter_summary: report_row_limit_summary(rows.len()),
             columns: vec![
                 col_def(
                     "seq",
@@ -4191,6 +5933,14 @@ impl ReportDataProvider for BehaviorReportDataProvider {
         self.key
     }
 
+    fn supports_report_code(&self, report_code: &str) -> bool {
+        matches!(
+            (self.key, report_code),
+            ("behavior.incident_log", "rep.behavior.incident-log")
+                | ("behavior.positive_merits", "rep.behavior.positive-merits")
+        )
+    }
+
     async fn fetch_data(
         &self,
         org_id: Uuid,
@@ -4233,7 +5983,7 @@ impl ReportDataProvider for BehaviorReportDataProvider {
             sql.push_str(" AND b.student_id = $2");
             values.push(sid.into());
         }
-        sql.push_str(" ORDER BY b.created_at DESC LIMIT 500");
+        sql.push_str(" ORDER BY b.created_at DESC LIMIT 5000");
 
         let rows = self
             .db
@@ -4263,7 +6013,7 @@ impl ReportDataProvider for BehaviorReportDataProvider {
             report_name: title_en.into(),
             report_name_ar: title_ar.into(),
             org: org_context.clone(),
-            parameter_summary: vec![],
+            parameter_summary: report_row_limit_summary(rows.len()),
             columns: vec![
                 col_def(
                     "seq",
@@ -4338,6 +6088,10 @@ impl ReportDataProvider for AdminFacilitiesDataProvider {
         "admin.facilities"
     }
 
+    fn supports_report_code(&self, report_code: &str) -> bool {
+        report_code == "rep.admin.facility-rooms-inventory"
+    }
+
     async fn fetch_data(
         &self,
         org_id: Uuid,
@@ -4351,7 +6105,7 @@ impl ReportDataProvider for AdminFacilitiesDataProvider {
             .db
             .query_all(Statement::from_sql_and_values(
                 self.db.get_database_backend(),
-                "SELECT name, COALESCE(name_ar, name) as name_ar, room_type, capacity, is_exam_hall, floor FROM rooms WHERE org_id = $1 ORDER BY floor, name",
+                "SELECT name, COALESCE(name_ar, name) as name_ar, room_type, capacity, is_exam_hall, floor FROM rooms WHERE org_id = $1 ORDER BY floor, name LIMIT 5000",
                 vec![org_id.into()],
             ))
             .await
@@ -4376,7 +6130,7 @@ impl ReportDataProvider for AdminFacilitiesDataProvider {
             report_name: "Facilities & Rooms Inventory".into(),
             report_name_ar: "بيان القاعات والمرافق التعليمية".into(),
             org: org_context.clone(),
-            parameter_summary: vec![],
+            parameter_summary: report_row_limit_summary(rows.len()),
             columns: vec![
                 col_def(
                     "seq",
@@ -4448,6 +6202,16 @@ impl ReportDataProvider for HrEmployeesDataProvider {
         self.key
     }
 
+    fn supports_report_code(&self, report_code: &str) -> bool {
+        matches!(
+            (self.key, report_code),
+            ("hr.faculty_list", "rep.hr.faculty-directory")
+                | ("hr.contracts", "rep.hr.contracts-expiration")
+                | ("hr.leave_balance", "rep.hr.leaves-balance-ledger")
+                | ("hr.payroll", "rep.hr.payroll-summary")
+        )
+    }
+
     async fn fetch_data(
         &self,
         org_id: Uuid,
@@ -4485,7 +6249,7 @@ impl ReportDataProvider for HrEmployeesDataProvider {
                 FROM employees e
                 LEFT JOIN persons p ON e.person_id = p.id
                 WHERE e.org_id = $1 AND e.is_deleted = FALSE
-                ORDER BY e.department, full_name"#,
+                ORDER BY e.department, full_name LIMIT 5000"#,
                 vec![org_id.into()],
             ))
             .await
@@ -4511,7 +6275,7 @@ impl ReportDataProvider for HrEmployeesDataProvider {
             report_name: title_en.into(),
             report_name_ar: title_ar.into(),
             org: org_context.clone(),
-            parameter_summary: vec![],
+            parameter_summary: report_row_limit_summary(rows.len()),
             columns: vec![
                 col_def(
                     "seq",
@@ -4590,6 +6354,10 @@ impl ReportDataProvider for SystemAuditTrailDataProvider {
         "system.audit_trail"
     }
 
+    fn supports_report_code(&self, report_code: &str) -> bool {
+        report_code == "rep.admin.audit-trail-log"
+    }
+
     async fn fetch_data(
         &self,
         org_id: Uuid,
@@ -4603,7 +6371,7 @@ impl ReportDataProvider for SystemAuditTrailDataProvider {
             .db
             .query_all(Statement::from_sql_and_values(
                 self.db.get_database_backend(),
-                "SELECT action, entity_type, created_at FROM report_audit_log WHERE org_id = $1 ORDER BY created_at DESC LIMIT 300",
+                "SELECT action, entity_type, entity_id, actor_id, source, created_at FROM audit_events WHERE org_id = $1 ORDER BY created_at DESC LIMIT 300",
                 vec![org_id.into()],
             ))
             .await
@@ -4616,6 +6384,9 @@ impl ReportDataProvider for SystemAuditTrailDataProvider {
                 "created_at": date_str(row, "created_at"),
                 "action": row.try_get::<String>("", "action").unwrap_or_default(),
                 "entity_type": row.try_get::<String>("", "entity_type").unwrap_or_default(),
+                "entity_id": row.try_get::<Uuid>("", "entity_id").map(|id| id.to_string()).unwrap_or_default(),
+                "actor_id": row.try_get::<Option<Uuid>>("", "actor_id").ok().flatten().map(|id| id.to_string()).unwrap_or_default(),
+                "source": row.try_get::<String>("", "source").unwrap_or_default(),
             }));
         }
         let total_count = data_rows.len() as u64;
@@ -4640,7 +6411,7 @@ impl ReportDataProvider for SystemAuditTrailDataProvider {
                     "Date",
                     "التاريخ",
                     ColumnDataType::Date,
-                    "22%",
+                    "15%",
                     Some(ColumnAlign::Center),
                 ),
                 col_def(
@@ -4648,7 +6419,7 @@ impl ReportDataProvider for SystemAuditTrailDataProvider {
                     "Action",
                     "الإجراء",
                     ColumnDataType::Text,
-                    "40%",
+                    "25%",
                     None,
                 ),
                 col_def(
@@ -4656,7 +6427,31 @@ impl ReportDataProvider for SystemAuditTrailDataProvider {
                     "Entity",
                     "الكيان",
                     ColumnDataType::Text,
-                    "30%",
+                    "10%",
+                    None,
+                ),
+                col_def(
+                    "entity_id",
+                    "Record ID",
+                    "معرف السجل",
+                    ColumnDataType::Text,
+                    "20%",
+                    None,
+                ),
+                col_def(
+                    "actor_id",
+                    "Actor ID",
+                    "معرف المنفذ",
+                    ColumnDataType::Text,
+                    "15%",
+                    None,
+                ),
+                col_def(
+                    "source",
+                    "Source",
+                    "المصدر",
+                    ColumnDataType::Text,
+                    "10%",
                     None,
                 ),
             ],
@@ -4680,6 +6475,10 @@ impl ReportDataProvider for SystemAutopilotLogDataProvider {
         "system.autopilot_log"
     }
 
+    fn supports_report_code(&self, report_code: &str) -> bool {
+        report_code == "rep.admin.autopilot-execution-log"
+    }
+
     async fn fetch_data(
         &self,
         org_id: Uuid,
@@ -4693,7 +6492,7 @@ impl ReportDataProvider for SystemAutopilotLogDataProvider {
             .db
             .query_all(Statement::from_sql_and_values(
                 self.db.get_database_backend(),
-                "SELECT task_type, status, risk_level, triggered_by, scheduled_at FROM autopilot_tasks WHERE org_id = $1 ORDER BY scheduled_at DESC LIMIT 300",
+                "SELECT payload->>'task_type' AS task_type, status, payload->>'risk_level' AS risk_level, payload->>'triggered_by' AS triggered_by, scheduled_at FROM jobs WHERE org_id = $1 AND job_type LIKE 'autopilot.%' ORDER BY COALESCE(scheduled_at, created_at) DESC LIMIT 300",
                 vec![org_id.into()],
             ))
             .await
@@ -4788,6 +6587,10 @@ impl ReportDataProvider for SystemPermissionsDataProvider {
         "system.permissions"
     }
 
+    fn supports_report_code(&self, report_code: &str) -> bool {
+        report_code == "rep.admin.user-permission-matrix"
+    }
+
     async fn fetch_data(
         &self,
         org_id: Uuid,
@@ -4808,7 +6611,7 @@ impl ReportDataProvider for SystemPermissionsDataProvider {
                 FROM role_permissions rp
                 INNER JOIN roles r ON rp.role_id = r.id
                 WHERE rp.org_id = $1
-                ORDER BY r.name, rp.resource, rp.action"#,
+                ORDER BY r.name, rp.resource, rp.action LIMIT 5000"#,
                 vec![org_id.into()],
             ))
             .await
@@ -4830,7 +6633,7 @@ impl ReportDataProvider for SystemPermissionsDataProvider {
             report_name: "Roles & Permissions Matrix".into(),
             report_name_ar: "مصفوفة الأدوار والصلاحيات".into(),
             org: org_context.clone(),
-            parameter_summary: vec![],
+            parameter_summary: report_row_limit_summary(rows.len()),
             columns: vec![
                 col_def(
                     "seq",
@@ -4879,11 +6682,81 @@ pub fn register_default_providers(
     registry: &mut InMemoryDataProviderRegistry,
     db: DatabaseConnection,
 ) {
+    registry.register_provider(Box::new(SecretNumberReportDataProvider {
+        db: db.clone(),
+        key: "exam.secret_marking_roster",
+        reveal_identity: false,
+    }));
+    registry.register_provider(Box::new(SecretNumberReportDataProvider {
+        db: db.clone(),
+        key: "exam.secret_mapping",
+        reveal_identity: true,
+    }));
+    for key in [
+        "finance.student_ar",
+        "finance.aged_receivables",
+        "finance.installments",
+        "finance.cash_collection",
+        "finance.trial_balance",
+        "finance.income_statement",
+        "finance.balance_sheet",
+        "finance.general_ledger",
+        "finance.journal_entries",
+        "finance.expenses",
+    ] {
+        registry.register_provider(Box::new(FinanceReportDataProvider {
+            db: db.clone(),
+            key,
+        }));
+    }
     registry.register_provider(Box::new(FeeCollectionDataProvider { db: db.clone() }));
     registry.register_provider(Box::new(StudentListDataProvider { db: db.clone() }));
+    registry.register_provider(Box::new(AdmissionPipelineReportDataProvider {
+        db: db.clone(),
+    }));
+    registry.register_provider(Box::new(ArchivedDocumentsReportDataProvider {
+        db: db.clone(),
+    }));
+    for key in ["students.transfer_log", "students.withdrawal_log"] {
+        registry.register_provider(Box::new(StudentLifecycleReportDataProvider {
+            db: db.clone(),
+            key,
+        }));
+    }
     registry.register_provider(Box::new(TermResultDataProvider { db: db.clone() }));
     registry.register_provider(Box::new(AnnualResultDataProvider { db: db.clone() }));
     registry.register_provider(Box::new(ExamSeatingPlanDataProvider { db: db.clone() }));
+    for key in ["exam.proctor_roster", "exam.unattended_log"] {
+        registry.register_provider(Box::new(ExamOperationsReportDataProvider {
+            db: db.clone(),
+            key,
+        }));
+    }
+    for (key, report_code, report_name, report_name_ar, opening_form) in [
+        (
+            "exam.envelope_opening_form",
+            "rep.exam.envelope-opening-form",
+            "Exam Paper Envelope Opening Form",
+            "استمارة فتح مظروف أوراق الاختبار",
+            true,
+        ),
+        (
+            "exam.envelope_closing_form",
+            "rep.exam.envelope-closing-form",
+            "Exam Answer Envelope Closing Form",
+            "استمارة إغلاق مظروف إجابات الاختبار",
+            false,
+        ),
+    ] {
+        registry.register_provider(Box::new(ExamEnvelopeFormDataProvider {
+            db: db.clone(),
+            key,
+            report_code,
+            report_name,
+            report_name_ar,
+            opening_form,
+        }));
+    }
     registry.register_provider(Box::new(ExamAttendanceSheetDataProvider { db: db.clone() }));
     registry.register_provider(Box::new(PaymentReceiptDataProvider { db: db.clone() }));
     registry.register_provider(Box::new(StudentStatementDataProvider { db: db.clone() }));

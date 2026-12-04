@@ -1,4 +1,5 @@
 use async_trait::async_trait;
+use chrono::{DateTime, Utc};
 use orbis_app::ports::repositories::PromotionRepository;
 use orbis_domain::entities::enrollment::Enrollment;
 use orbis_domain::entities::progression::{
@@ -6,8 +7,8 @@ use orbis_domain::entities::progression::{
 };
 use orbis_domain::errors::DomainError;
 use sea_orm::{
-    ActiveModelTrait, ColumnTrait, DatabaseConnection, EntityTrait, QueryFilter, QueryOrder, Set,
-    TransactionTrait,
+    ActiveModelTrait, ColumnTrait, Condition, ConnectionTrait, DatabaseConnection, EntityTrait,
+    QueryFilter, QueryOrder, Set, Statement, TransactionTrait,
 };
 use std::collections::HashMap;
 use uuid::Uuid;
@@ -15,8 +16,8 @@ use uuid::Uuid;
 use super::student_repos::enrollment_to_active_model;
 use crate::models::{
     academic_period, enrollment, grade,
+    jobs::{self, Entity as JobEntity},
     progression_detail::{self, Entity as ProgressionDetailEntity},
-    progression_job::{self, Entity as ProgressionJobEntity},
     section, student, student_fee,
 };
 
@@ -27,44 +28,23 @@ pub struct ProgressionRepoImpl {
 #[async_trait]
 impl PromotionRepository for ProgressionRepoImpl {
     async fn find_job_by_id(&self, job_id: Uuid) -> Result<Option<ProgressionJob>, DomainError> {
-        let model = ProgressionJobEntity::find_by_id(job_id)
+        let model = JobEntity::find_by_id(job_id)
+            .filter(jobs::Column::JobType.eq(jobs::STUDENT_PROGRESSION_JOB_TYPE))
             .one(&self.db)
             .await
             .map_err(|e| DomainError::Internal(e.to_string()))?;
-        Ok(model.map(|m| ProgressionJob {
-            id: m.id,
-            org_id: m.org_id,
-            source_period_id: m.source_period_id,
-            target_period_id: m.target_period_id,
-            name: m.name,
-            status: match m.status.as_str() {
-                "preview_ready" => ProgressionJobStatus::PreviewReady,
-                "executing" => ProgressionJobStatus::Executing,
-                "completed" => ProgressionJobStatus::Completed,
-                "failed" => ProgressionJobStatus::Failed,
-                "rolled_back" => ProgressionJobStatus::RolledBack,
-                _ => ProgressionJobStatus::Draft,
-            },
-            total_students: m.total_students as u32,
-            promoted_count: m.promoted_count as u32,
-            retained_count: m.retained_count as u32,
-            graduated_count: m.graduated_count as u32,
-            excluded_count: m.excluded_count as u32,
-            executed_by: m.executed_by,
-            executed_at: m.executed_at.map(Into::into),
-            created_at: m.created_at.into(),
-            updated_at: m.updated_at.into(),
-        }))
+        model.map(map_job_model).transpose()
     }
 
     async fn find_jobs_by_org(&self, org_id: Uuid) -> Result<Vec<ProgressionJob>, DomainError> {
-        let models = ProgressionJobEntity::find()
-            .filter(progression_job::Column::OrgId.eq(org_id))
-            .order_by_desc(progression_job::Column::CreatedAt)
+        let models = JobEntity::find()
+            .filter(jobs::Column::OrgId.eq(org_id))
+            .filter(jobs::Column::JobType.eq(jobs::STUDENT_PROGRESSION_JOB_TYPE))
+            .order_by_desc(jobs::Column::CreatedAt)
             .all(&self.db)
             .await
             .map_err(|e| DomainError::Internal(e.to_string()))?;
-        Ok(models.into_iter().map(map_job_model).collect())
+        models.into_iter().map(map_job_model).collect()
     }
 
     async fn find_details_by_job(
@@ -83,6 +63,7 @@ impl PromotionRepository for ProgressionRepoImpl {
                 job_id: m.job_id,
                 student_id: m.student_id,
                 enrollment_id: m.enrollment_id,
+                target_enrollment_id: m.target_enrollment_id,
                 source_section_id: m.source_section_id,
                 target_section_id: m.target_section_id,
                 decision: match m.decision.as_str() {
@@ -305,31 +286,47 @@ impl PromotionRepository for ProgressionRepoImpl {
         updated_at: chrono::DateTime<chrono::Utc>,
     ) -> Result<ProgressionJob, DomainError> {
         let txn = self.db.begin().await.map_err(db_error)?;
-        let Some(job_row) = ProgressionJobEntity::find_by_id(job_id)
-            .filter(progression_job::Column::OrgId.eq(org_id))
+        let Some(job_row) = JobEntity::find_by_id(job_id)
+            .filter(jobs::Column::OrgId.eq(org_id))
+            .filter(jobs::Column::JobType.eq(jobs::STUDENT_PROGRESSION_JOB_TYPE))
             .one(&txn)
             .await
             .map_err(db_error)?
         else {
             return Err(DomainError::NotFound("Promotion job not found".into()));
         };
-        if job_row.status != "completed" {
+        let progression_job = map_job_model(job_row.clone())?;
+        if progression_job.status != ProgressionJobStatus::Completed {
             return Err(DomainError::Conflict(format!(
-                "Only completed promotion jobs can be rolled back (current status: {})",
-                job_row.status
+                "Only completed promotion jobs can be rolled back (current status: {:?})",
+                progression_job.status
             )));
         }
 
-        let updated = ProgressionJobEntity::update_many()
-            .col_expr(progression_job::Column::Status, "rolled_back".into())
-            .col_expr(progression_job::Column::UpdatedAt, updated_at.into())
-            .filter(progression_job::Column::Id.eq(job_id))
-            .filter(progression_job::Column::OrgId.eq(org_id))
-            .filter(progression_job::Column::Status.eq("completed"))
-            .exec(&txn)
+        let mut rolled_back_result = job_row.result.clone();
+        if let Some(obj) = rolled_back_result.as_object_mut() {
+            obj.insert(
+                "progression_status".to_string(),
+                serde_json::Value::String("rolled_back".to_string()),
+            );
+        }
+        let updated = txn
+            .execute(Statement::from_sql_and_values(
+                txn.get_database_backend(),
+                "UPDATE jobs SET result = $3, updated_at = $4 \
+                 WHERE id = $1 AND org_id = $2 AND job_type = $5 \
+                   AND result->>'progression_status' = 'completed'",
+                vec![
+                    job_id.into(),
+                    org_id.into(),
+                    rolled_back_result.into(),
+                    updated_at.into(),
+                    jobs::STUDENT_PROGRESSION_JOB_TYPE.into(),
+                ],
+            ))
             .await
             .map_err(db_error)?;
-        if updated.rows_affected != 1 {
+        if updated.rows_affected() != 1 {
             return Err(DomainError::ConcurrencyConflict(
                 "Promotion job was already rolled back".into(),
             ));
@@ -342,13 +339,18 @@ impl PromotionRepository for ProgressionRepoImpl {
             .map_err(db_error)?;
 
         let mut restore_enrollment_ids = Vec::new();
-        let mut target_student_ids = Vec::new();
+        let mut target_enrollment_ids = Vec::new();
+        let mut legacy_target_student_ids = Vec::new();
         let mut revert_graduated_student_ids = Vec::new();
         for detail in &details {
             match detail.decision.as_str() {
                 "promote" | "retain" => {
                     restore_enrollment_ids.push(detail.enrollment_id);
-                    target_student_ids.push(detail.student_id);
+                    if let Some(target_enrollment_id) = detail.target_enrollment_id {
+                        target_enrollment_ids.push(target_enrollment_id);
+                    } else {
+                        legacy_target_student_ids.push(detail.student_id);
+                    }
                 }
                 "graduate" => {
                     restore_enrollment_ids.push(detail.enrollment_id);
@@ -358,12 +360,23 @@ impl PromotionRepository for ProgressionRepoImpl {
             }
         }
 
-        if let Some(target_period_id) = job_row.target_period_id {
-            if !target_student_ids.is_empty() {
+        if let Some(target_period_id) = progression_job.target_period_id {
+            if !target_enrollment_ids.is_empty() || !legacy_target_student_ids.is_empty() {
+                let mut target_scope = Condition::any();
+                if !target_enrollment_ids.is_empty() {
+                    target_scope = target_scope
+                        .add(enrollment::Column::Id.is_in(target_enrollment_ids.iter().copied()));
+                }
+                if !legacy_target_student_ids.is_empty() {
+                    target_scope = target_scope.add(
+                        enrollment::Column::StudentId
+                            .is_in(legacy_target_student_ids.iter().copied()),
+                    );
+                }
                 let target_enrollments = enrollment::Entity::find()
                     .filter(enrollment::Column::OrgId.eq(org_id))
                     .filter(enrollment::Column::PeriodId.eq(target_period_id))
-                    .filter(enrollment::Column::StudentId.is_in(target_student_ids.iter().copied()))
+                    .filter(target_scope)
                     .filter(enrollment::Column::EnrollmentType.is_in(["promotion", "repeat"]))
                     .all(&txn)
                     .await
@@ -427,7 +440,7 @@ impl PromotionRepository for ProgressionRepoImpl {
                     })
                     .filter(enrollment::Column::Id.is_in(batch.iter().copied()))
                     .filter(enrollment::Column::OrgId.eq(org_id))
-                    .filter(enrollment::Column::PeriodId.eq(job_row.source_period_id))
+                    .filter(enrollment::Column::PeriodId.eq(progression_job.source_period_id))
                     .exec(&txn)
                     .await
                     .map_err(db_error)?;
@@ -454,7 +467,7 @@ impl PromotionRepository for ProgressionRepoImpl {
 
         txn.commit().await.map_err(db_error)?;
 
-        let mut job = map_job_model(job_row);
+        let mut job = progression_job;
         job.status = ProgressionJobStatus::RolledBack;
         job.updated_at = updated_at;
         Ok(job)
@@ -463,21 +476,26 @@ impl PromotionRepository for ProgressionRepoImpl {
     async fn save_job(&self, job: &ProgressionJob) -> Result<(), DomainError> {
         let active = job_model(job);
 
-        if ProgressionJobEntity::find_by_id(job.id)
+        if JobEntity::find_by_id(job.id)
+            .filter(jobs::Column::JobType.eq(jobs::STUDENT_PROGRESSION_JOB_TYPE))
             .one(&self.db)
             .await
             .map_err(|e| DomainError::Internal(e.to_string()))?
             .is_some()
         {
-            active
-                .update(&self.db)
-                .await
-                .map_err(|e| DomainError::Internal(e.to_string()))?;
+            active.update(&self.db).await.map_err(db_error)?;
         } else {
-            active
-                .insert(&self.db)
+            if JobEntity::find_by_id(job.id)
+                .one(&self.db)
                 .await
-                .map_err(|e| DomainError::Internal(e.to_string()))?;
+                .map_err(db_error)?
+                .is_some()
+            {
+                return Err(DomainError::Conflict(
+                    "Job identifier belongs to a different job type".into(),
+                ));
+            }
+            active.insert(&self.db).await.map_err(db_error)?;
         }
         Ok(())
     }
@@ -512,55 +530,142 @@ impl PromotionRepository for ProgressionRepoImpl {
     }
 }
 
-fn map_job_model(m: progression_job::Model) -> ProgressionJob {
-    ProgressionJob {
-        id: m.id,
-        org_id: m.org_id,
-        source_period_id: m.source_period_id,
-        target_period_id: m.target_period_id,
-        name: m.name,
-        status: match m.status.as_str() {
-            "preview_ready" => ProgressionJobStatus::PreviewReady,
-            "executing" => ProgressionJobStatus::Executing,
-            "completed" => ProgressionJobStatus::Completed,
-            "failed" => ProgressionJobStatus::Failed,
-            "rolled_back" => ProgressionJobStatus::RolledBack,
-            _ => ProgressionJobStatus::Draft,
-        },
-        total_students: m.total_students as u32,
-        promoted_count: m.promoted_count as u32,
-        retained_count: m.retained_count as u32,
-        graduated_count: m.graduated_count as u32,
-        excluded_count: m.excluded_count as u32,
-        executed_by: m.executed_by,
-        executed_at: m.executed_at.map(Into::into),
-        created_at: m.created_at.into(),
-        updated_at: m.updated_at.into(),
-    }
+fn map_job_model(model: jobs::Model) -> Result<ProgressionJob, DomainError> {
+    let parse_uuid = |key: &str| {
+        model
+            .payload
+            .get(key)
+            .and_then(serde_json::Value::as_str)
+            .ok_or_else(|| DomainError::Internal(format!("Progression job is missing {key}")))
+            .and_then(|value| {
+                Uuid::parse_str(value).map_err(|error| {
+                    DomainError::Internal(format!("Invalid progression job {key}: {error}"))
+                })
+            })
+    };
+    let parse_optional_uuid = |key: &str| -> Result<Option<Uuid>, DomainError> {
+        model
+            .payload
+            .get(key)
+            .filter(|value| !value.is_null())
+            .and_then(serde_json::Value::as_str)
+            .map(|value| {
+                Uuid::parse_str(value).map_err(|error| {
+                    DomainError::Internal(format!("Invalid progression job {key}: {error}"))
+                })
+            })
+            .transpose()
+    };
+    let count = |key: &str| -> u32 {
+        model
+            .result
+            .get(key)
+            .and_then(serde_json::Value::as_u64)
+            .and_then(|value| u32::try_from(value).ok())
+            .unwrap_or_default()
+    };
+    let status = match model
+        .result
+        .get("progression_status")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or(model.status.as_str())
+    {
+        "preview_ready" => ProgressionJobStatus::PreviewReady,
+        "processing" | "executing" => ProgressionJobStatus::Executing,
+        "completed" => ProgressionJobStatus::Completed,
+        "failed" => ProgressionJobStatus::Failed,
+        "rolled_back" => ProgressionJobStatus::RolledBack,
+        _ => ProgressionJobStatus::Draft,
+    };
+    Ok(ProgressionJob {
+        id: model.id,
+        org_id: model.org_id,
+        source_period_id: parse_uuid("source_period_id")?,
+        target_period_id: parse_optional_uuid("target_period_id")?,
+        name: model
+            .payload
+            .get("name")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("Student progression")
+            .to_owned(),
+        status,
+        total_students: count("total_students"),
+        promoted_count: count("promoted_count"),
+        retained_count: count("retained_count"),
+        graduated_count: count("graduated_count"),
+        excluded_count: count("excluded_count"),
+        executed_by: model
+            .payload
+            .get("executed_by")
+            .and_then(serde_json::Value::as_str)
+            .and_then(|value| Uuid::parse_str(value).ok())
+            .or(model.requested_by),
+        executed_at: model
+            .payload
+            .get("executed_at")
+            .and_then(serde_json::Value::as_str)
+            .and_then(|value| DateTime::parse_from_rfc3339(value).ok())
+            .map(|value| value.with_timezone(&Utc)),
+        created_at: model.created_at.into(),
+        updated_at: model.updated_at.into(),
+    })
 }
 
-fn job_model(job: &ProgressionJob) -> progression_job::ActiveModel {
-    progression_job::ActiveModel {
+fn job_model(job: &ProgressionJob) -> jobs::ActiveModel {
+    let now = job.updated_at;
+    jobs::ActiveModel {
         id: Set(job.id),
         org_id: Set(job.org_id),
-        source_period_id: Set(job.source_period_id),
-        target_period_id: Set(job.target_period_id),
-        name: Set(job.name.clone()),
+        job_type: Set(jobs::STUDENT_PROGRESSION_JOB_TYPE.to_owned()),
         status: Set(match job.status {
-            ProgressionJobStatus::PreviewReady => "preview_ready".into(),
-            ProgressionJobStatus::Executing => "executing".into(),
-            ProgressionJobStatus::Completed => "completed".into(),
             ProgressionJobStatus::Failed => "failed".into(),
-            ProgressionJobStatus::RolledBack => "rolled_back".into(),
-            ProgressionJobStatus::Draft => "draft".into(),
+            ProgressionJobStatus::Draft | ProgressionJobStatus::PreviewReady => "pending".into(),
+            ProgressionJobStatus::Executing => "processing".into(),
+            ProgressionJobStatus::Completed | ProgressionJobStatus::RolledBack => {
+                "completed".into()
+            }
         }),
-        total_students: Set(job.total_students as i32),
-        promoted_count: Set(job.promoted_count as i32),
-        retained_count: Set(job.retained_count as i32),
-        graduated_count: Set(job.graduated_count as i32),
-        excluded_count: Set(job.excluded_count as i32),
-        executed_by: Set(job.executed_by),
-        executed_at: Set(job.executed_at.map(Into::into)),
+        payload: Set(serde_json::json!({
+            "source_period_id": job.source_period_id,
+            "target_period_id": job.target_period_id,
+            "name": job.name,
+            "executed_by": job.executed_by,
+            "executed_at": job.executed_at,
+        })),
+        result: Set(serde_json::json!({
+            "progression_status": match job.status {
+                ProgressionJobStatus::Draft => "draft",
+                ProgressionJobStatus::PreviewReady => "preview_ready",
+                ProgressionJobStatus::Executing => "executing",
+                ProgressionJobStatus::Completed => "completed",
+                ProgressionJobStatus::Failed => "failed",
+                ProgressionJobStatus::RolledBack => "rolled_back",
+            },
+            "total_students": job.total_students,
+            "promoted_count": job.promoted_count,
+            "retained_count": job.retained_count,
+            "graduated_count": job.graduated_count,
+            "excluded_count": job.excluded_count,
+        })),
+        progress: Set(
+            if matches!(
+                job.status,
+                ProgressionJobStatus::Completed | ProgressionJobStatus::RolledBack
+            ) {
+                100
+            } else {
+                0
+            },
+        ),
+        attempts: Set(1),
+        max_attempts: Set(1),
+        requested_by: Set(job.executed_by),
+        idempotency_key: Set(None),
+        scheduled_at: Set(None),
+        started_at: Set(Some(job.created_at.into())),
+        heartbeat_at: Set(None),
+        completed_at: Set(Some(job.executed_at.unwrap_or(now).into())),
+        error_message: Set(None),
         created_at: Set(job.created_at.into()),
         updated_at: Set(job.updated_at.into()),
     }
@@ -572,6 +677,7 @@ fn detail_model(detail: &ProgressionDetail) -> progression_detail::ActiveModel {
         job_id: Set(detail.job_id),
         student_id: Set(detail.student_id),
         enrollment_id: Set(detail.enrollment_id),
+        target_enrollment_id: Set(detail.target_enrollment_id),
         source_section_id: Set(detail.source_section_id),
         target_section_id: Set(detail.target_section_id),
         decision: Set(detail.decision.to_string()),

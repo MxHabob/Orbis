@@ -5,11 +5,198 @@ use serde_json::json;
 use tracing::info;
 use uuid::Uuid;
 
+fn parse_json_column(row: &sea_orm::QueryResult, column: &str) -> Option<serde_json::Value> {
+    row.try_get::<Option<serde_json::Value>>("", column)
+        .ok()
+        .flatten()
+        .or_else(|| {
+            row.try_get::<Option<String>>("", column)
+                .ok()
+                .flatten()
+                .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
+        })
+}
+
+async fn resolve_country_pack<C: ConnectionTrait>(
+    db: &C,
+    org_id: Uuid,
+) -> Result<(Option<(String, Option<i32>)>, String), DomainError> {
+    let row = db
+        .query_one(Statement::from_sql_and_values(
+            db.get_database_backend(),
+            "SELECT institution_type, settings, metadata FROM organizations WHERE id = $1",
+            vec![org_id.into()],
+        ))
+        .await
+        .map_err(|error| {
+            DomainError::Internal(format!(
+                "Failed to resolve organization country pack: {error}"
+            ))
+        })?;
+    let Some(row) = row else {
+        return Ok((None, "general".to_owned()));
+    };
+    let settings = parse_json_column(&row, "settings");
+    let entity_profile = settings
+        .as_ref()
+        .and_then(|value| value.get("entity_profile"));
+    let metadata = parse_json_column(&row, "metadata");
+
+    let read_str = |obj: Option<&serde_json::Value>, key: &str| -> Option<String> {
+        obj.and_then(|value| value.get(key))
+            .and_then(|value| value.as_str())
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(ToOwned::to_owned)
+    };
+    let read_i32 = |obj: Option<&serde_json::Value>, key: &str| -> Option<i32> {
+        obj.and_then(|value| value.get(key)).and_then(|value| {
+            value
+                .as_i64()
+                .and_then(|n| i32::try_from(n).ok())
+                .or_else(|| value.as_str().and_then(|s| s.trim().parse::<i32>().ok()))
+        })
+    };
+
+    let institution_type = row
+        .try_get::<Option<String>>("", "institution_type")
+        .ok()
+        .flatten()
+        .map(|value| value.trim().to_owned())
+        .filter(|value| !value.is_empty())
+        .or_else(|| read_str(entity_profile, "institution_type"))
+        .or_else(|| read_str(metadata.as_ref(), "institution_type"))
+        .unwrap_or_else(|| "general".to_owned());
+
+    let country_pack = read_str(entity_profile, "country_code")
+        .or_else(|| read_str(metadata.as_ref(), "country_code"))
+        .map(|code| {
+            let version = read_i32(entity_profile, "country_profile_version")
+                .or_else(|| read_i32(metadata.as_ref(), "country_profile_version"));
+            (code.to_ascii_uppercase(), version)
+        });
+    Ok((country_pack, institution_type))
+}
+
+fn template_is_enabled_for_org(entity_type: &str, institution_type: &str) -> bool {
+    if orbis_domain::entities::organization::InstitutionType::from_str_loose(institution_type)
+        != orbis_domain::entities::organization::InstitutionType::General
+    {
+        return true;
+    }
+    matches!(
+        entity_type.trim().to_ascii_lowercase().as_str(),
+        "finance"
+            | "organization"
+            | "employee"
+            | "hr"
+            | "document"
+            | "user"
+            | "department"
+            | "general"
+    )
+}
+
+fn template_is_enabled_for_country(
+    template_code: &str,
+    country_pack: &Option<(String, Option<i32>)>,
+) -> bool {
+    if template_code != "academic.student-certificate-yemeni" {
+        return true;
+    }
+    country_pack
+        .as_ref()
+        .is_some_and(|(country_code, _)| country_code.eq_ignore_ascii_case("YE"))
+}
+
+async fn archive_ineligible_country_templates<C: ConnectionTrait>(
+    db: &C,
+    org_id: Uuid,
+    country_pack: &Option<(String, Option<i32>)>,
+) -> Result<u64, DomainError> {
+    if country_pack
+        .as_ref()
+        .is_some_and(|(country_code, _)| country_code.eq_ignore_ascii_case("YE"))
+    {
+        return Ok(0);
+    }
+    let now = chrono::Utc::now();
+    let result = db
+        .execute(Statement::from_sql_and_values(
+            db.get_database_backend(),
+            "UPDATE report_templates SET deleted_at = $2, updated_at = $2 \
+             WHERE org_id = $1 AND code = 'academic.student-certificate-yemeni' \
+               AND is_system = TRUE AND deleted_at IS NULL \
+               AND version = 1 AND published_version = 1 AND updated_at = created_at",
+            vec![org_id.into(), now.into()],
+        ))
+        .await
+        .map_err(|error| {
+            DomainError::Internal(format!(
+                "Failed to archive country-ineligible certificate template: {error}"
+            ))
+        })?;
+    Ok(result.rows_affected())
+}
+
+async fn archive_ineligible_general_templates<C: ConnectionTrait>(
+    db: &C,
+    org_id: Uuid,
+    institution_type: &str,
+) -> Result<u64, DomainError> {
+    if orbis_domain::entities::organization::InstitutionType::from_str_loose(institution_type)
+        != orbis_domain::entities::organization::InstitutionType::General
+    {
+        return Ok(0);
+    }
+    let now = chrono::Utc::now();
+    let result = db
+        .execute(Statement::from_sql_and_values(
+            db.get_database_backend(),
+            "UPDATE report_templates SET deleted_at = $2, updated_at = $2 \
+             WHERE org_id = $1 AND is_system = TRUE AND deleted_at IS NULL \
+               AND entity_type NOT IN ('finance', 'organization', 'employee', 'hr', 'document', 'user', 'department', 'general') \
+               AND version = 1 AND published_version = 1 AND updated_at = created_at",
+            vec![org_id.into(), now.into()],
+        ))
+        .await
+        .map_err(|error| DomainError::Internal(format!("Failed to archive education templates for general ERP organization: {error}")))?;
+    Ok(result.rows_affected())
+}
+
+fn link_template_to_country_pack(
+    document: &serde_json::Value,
+    country_pack: &Option<(String, Option<i32>)>,
+) -> (String, String) {
+    let mut document = document.clone();
+    let mut tags = vec!["templates".to_owned()];
+    if let Some((code, version)) = country_pack {
+        if let Some(meta) = document
+            .get_mut("meta")
+            .and_then(serde_json::Value::as_object_mut)
+        {
+            meta.insert(
+                "countryPack".into(),
+                json!({ "code": code, "version": version }),
+            );
+        }
+        tags.push(format!("country:{code}"));
+        if let Some(version) = version {
+            tags.push(format!("country-profile:{version}"));
+        }
+    }
+    (
+        document.to_string(),
+        serde_json::to_string(&tags).unwrap_or_else(|_| "[\"templates\"]".into()),
+    )
+}
+
 #[derive(Debug, Clone, Default, serde::Serialize)]
 pub struct SyncDefaultsSummary {
     pub templates_inserted: u64,
     pub templates_updated: u64,
     pub templates_skipped_customized: u64,
+    pub templates_archived: u64,
 }
 
 /// Safely synchronizes stock templates for an organization:
@@ -34,10 +221,20 @@ pub async fn sync_master_templates_for_org_with_options<C: ConnectionTrait>(
     force_reset: bool,
 ) -> Result<SyncDefaultsSummary, DomainError> {
     let templates = get_master_template_definitions();
+    let (country_pack, institution_type) = resolve_country_pack(db, org_id).await?;
     let mut summary = SyncDefaultsSummary::default();
+    summary.templates_archived =
+        archive_ineligible_general_templates(db, org_id, &institution_type).await?;
+    summary.templates_archived +=
+        archive_ineligible_country_templates(db, org_id, &country_pack).await?;
 
     for (code, name_en, name_ar, entity, r_type, page_sz, page_or, doc_json) in &templates {
-        let doc_str = doc_json.to_string();
+        if !template_is_enabled_for_org(entity, &institution_type)
+            || !template_is_enabled_for_country(code, &country_pack)
+        {
+            continue;
+        }
+        let (doc_str, tags) = link_template_to_country_pack(doc_json, &country_pack);
         let margins = doc_json["meta"]["pageSetup"]["margins"].to_string();
 
         let existing = db
@@ -56,7 +253,7 @@ pub async fn sync_master_templates_for_org_with_options<C: ConnectionTrait>(
                 db.execute(Statement::from_sql_and_values(
                     db.get_database_backend(),
                     "INSERT INTO report_templates (id, org_id, code, name, name_ar, description, description_ar, document_type, entity_type, master_template_id, status, version, published_version, published_at, published_by, page_size, orientation, margins_json, document_json, locale, tags, is_system, is_default, created_by, deleted_at, created_at, updated_at) \
-                     SELECT $1, $2, $3, $4, $5, $4, $5, $6, $7, NULL, 'published', 1, 1, $8, $9, $10, $11, $12, $13, 'ar', '[\"templates\"]', TRUE, \
+                     SELECT $1, $2, $3, $4, $5, $4, $5, $6, $7, NULL, 'published', 1, 1, $8, $9, $10, $11, $12, $13, 'ar', $14, TRUE, \
                      NOT EXISTS (SELECT 1 FROM report_templates WHERE org_id = $2 AND document_type = $6 AND entity_type = $7 AND is_default = TRUE AND deleted_at IS NULL), \
                      $9, NULL, $8, $8",
                     vec![
@@ -65,7 +262,7 @@ pub async fn sync_master_templates_for_org_with_options<C: ConnectionTrait>(
                         (*r_type).into(), (*entity).into(),
                         now.to_string().into(), admin_id.into(),
                         (*page_sz).into(), (*page_or).into(),
-                        margins.into(), doc_str.into(),
+                        margins.into(), doc_str.into(), tags.into(),
                     ],
                 ))
                 .await
@@ -85,14 +282,14 @@ pub async fn sync_master_templates_for_org_with_options<C: ConnectionTrait>(
                     db.execute(Statement::from_sql_and_values(
                         db.get_database_backend(),
                         "UPDATE report_templates \
-                         SET name = $3, name_ar = $4, page_size = $5, orientation = $6, margins_json = $7, document_json = $8, \
+                         SET name = $3, name_ar = $4, page_size = $5, orientation = $6, margins_json = $7, document_json = $8, tags = $9, \
                              status = 'published', version = 1, published_version = 1, deleted_at = NULL, updated_at = created_at \
                          WHERE org_id = $1 AND code = $2 AND is_system = TRUE",
                         vec![
                             org_id.into(), (*code).into(),
                             (*name_en).into(), (*name_ar).into(),
                             (*page_sz).into(), (*page_or).into(),
-                            margins.into(), doc_str.into(),
+                            margins.into(), doc_str.into(), tags.into(),
                         ],
                     ))
                     .await
@@ -108,13 +305,13 @@ pub async fn sync_master_templates_for_org_with_options<C: ConnectionTrait>(
                     db.execute(Statement::from_sql_and_values(
                         db.get_database_backend(),
                         "UPDATE report_templates \
-                         SET name = $3, name_ar = $4, page_size = $5, orientation = $6, margins_json = $7, document_json = $8 \
+                         SET name = $3, name_ar = $4, page_size = $5, orientation = $6, margins_json = $7, document_json = $8, tags = $9 \
                          WHERE org_id = $1 AND code = $2 AND is_system = TRUE AND status = 'published' AND version = 1 AND published_version = 1 AND updated_at = created_at AND deleted_at IS NULL",
                         vec![
                             org_id.into(), (*code).into(),
                             (*name_en).into(), (*name_ar).into(),
                             (*page_sz).into(), (*page_or).into(),
-                            margins.into(), doc_str.into(),
+                            margins.into(), doc_str.into(), tags.into(),
                         ],
                     ))
                     .await
@@ -142,16 +339,24 @@ pub async fn provision_master_templates<C: ConnectionTrait>(
     );
 
     let templates = get_master_template_definitions();
+    let (country_pack, institution_type) = resolve_country_pack(db, org_id).await?;
+    archive_ineligible_general_templates(db, org_id, &institution_type).await?;
+    archive_ineligible_country_templates(db, org_id, &country_pack).await?;
 
     for (code, name_en, name_ar, entity, r_type, page_sz, page_or, doc_json) in &templates {
+        if !template_is_enabled_for_org(entity, &institution_type)
+            || !template_is_enabled_for_country(code, &country_pack)
+        {
+            continue;
+        }
         let tid = Uuid::new_v4();
-        let doc_str = doc_json.to_string();
+        let (doc_str, tags) = link_template_to_country_pack(doc_json, &country_pack);
         let margins = doc_json["meta"]["pageSetup"]["margins"].to_string();
 
         db.execute(Statement::from_sql_and_values(
             db.get_database_backend(),
             "INSERT INTO report_templates (id, org_id, code, name, name_ar, description, description_ar, document_type, entity_type, master_template_id, status, version, published_version, published_at, published_by, page_size, orientation, margins_json, document_json, locale, tags, is_system, is_default, created_by, deleted_at, created_at, updated_at) \
-             SELECT $1, $2, $3, $4, $5, $4, $5, $6, $7, NULL, 'published', 1, 1, $8, $9, $10, $11, $12, $13, 'ar', '[\"templates\"]', TRUE, \
+             SELECT $1, $2, $3, $4, $5, $4, $5, $6, $7, NULL, 'published', 1, 1, $8, $9, $10, $11, $12, $13, 'ar', $14, TRUE, \
              NOT EXISTS (SELECT 1 FROM report_templates WHERE org_id = $2 AND document_type = $6 AND entity_type = $7 AND is_default = TRUE AND deleted_at IS NULL), \
              $9, NULL, $8, $8 \
              WHERE NOT EXISTS (SELECT 1 FROM report_templates WHERE org_id = $2 AND code = $3)",
@@ -161,7 +366,7 @@ pub async fn provision_master_templates<C: ConnectionTrait>(
                 (*r_type).into(), (*entity).into(),
                 now.to_string().into(), admin_id.into(),
                 (*page_sz).into(), (*page_or).into(),
-                margins.into(), doc_str.into(),
+                margins.into(), doc_str.into(), tags.into(),
             ]
         )).await.map_err(|error| {
             DomainError::Internal(format!("Failed to provision template {code}: {error}"))
@@ -983,6 +1188,8 @@ pub fn get_master_template_definitions() -> Vec<(
     templates.push(default_account_statement_template());
     templates.extend(build_school_period_certificates());
     templates.push(build_gov_official_certificate());
+    templates.extend(default_exam_envelope_form_templates());
+    templates.extend(default_student_lifecycle_form_templates());
     for (_, _, _, _, _, _, _, document) in &mut templates {
         if let Some(pages) = document
             .get_mut("pages")
@@ -994,6 +1201,162 @@ pub fn get_master_template_definitions() -> Vec<(
     templates
 }
 
+fn default_exam_envelope_form_templates() -> Vec<(
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+    serde_json::Value,
+)> {
+    let make_form = |opening: bool| {
+        let (code, name, name_ar, heading, heading_ar, detail_ar) = if opening {
+            (
+                "exam.envelope-opening-form",
+                "Exam Paper Envelope Opening Form",
+                "استمارة فتح مظروف أوراق الاختبار",
+                "EXAM PAPER ENVELOPE OPENING RECORD",
+                "محضر فتح مظروف أوراق الاختبار",
+                "رقم المظروف: ....................   رقم الختم: ....................\nعدد الأوراق المستلمة: ............   وقت الفتح: ............\nحالة الختم والمظروف: ........................................................................",
+            )
+        } else {
+            (
+                "exam.envelope-closing-form",
+                "Exam Answer Envelope Closing Form",
+                "استمارة إغلاق مظروف إجابات الاختبار",
+                "EXAM ANSWER ENVELOPE CLOSING RECORD",
+                "محضر إغلاق مظروف إجابات الاختبار",
+                "رقم المظروف: ....................   رقم الختم الجديد: ....................\nعدد دفاتر الإجابة المسلمة: ............   وقت الإغلاق: ............\nملاحظات النواقص أو التلف: ................................................................",
+            )
+        };
+        (
+            code,
+            name,
+            name_ar,
+            "exam_schedule",
+            "REPORT",
+            "A4",
+            "portrait",
+            json!({
+                "version": "2.0",
+                "meta": {
+                    "name": name,
+                    "nameAr": name_ar,
+                    "documentType": "REPORT",
+                    "entityType": "exam_schedule",
+                    "locale": "ar",
+                    "pageSetup": { "size": "A4", "orientation": "portrait", "margins": { "top": 14, "bottom": 14, "left": 14, "right": 14 }, "unit": "mm" }
+                },
+                "variables": {
+                    "schedule.name": { "source": "schedule.name", "type": "string", "label": "Exam session", "labelAr": "جلسة الاختبار" },
+                    "schedule.date": { "source": "schedule.date", "type": "string", "label": "Exam date", "labelAr": "تاريخ الاختبار" },
+                    "schedule.subject": { "source": "schedule.subject", "type": "string", "label": "Subject", "labelAr": "المادة" },
+                    "schedule.section": { "source": "schedule.section", "type": "string", "label": "Section", "labelAr": "الشعبة" },
+                    "schedule.time": { "source": "schedule.time", "type": "string", "label": "Time", "labelAr": "الوقت" }
+                },
+                "assets": {},
+                "pages": [{
+                    "id": "p1",
+                    "width": 210,
+                    "height": 297,
+                    "children": [
+                        { "type": "Text", "id": "org-name-ar", "props": { "content": "{{org.name_ar}}", "fontSize": 11, "fontWeight": "bold", "textAlign": "center", "direction": "rtl" }, "position": { "x": 10, "y": 10, "width": 190, "height": 8 } },
+                        { "type": "Text", "id": "org-name", "props": { "content": "{{org.name}}", "fontSize": 9, "textAlign": "center" }, "position": { "x": 10, "y": 19, "width": 190, "height": 6 } },
+                        { "type": "Text", "id": "form-title", "props": { "content": heading, "fontSize": 15, "fontWeight": "bold", "textAlign": "center" }, "position": { "x": 10, "y": 38, "width": 190, "height": 12 } },
+                        { "type": "Text", "id": "form-title-ar", "props": { "content": heading_ar, "fontSize": 14, "fontWeight": "bold", "textAlign": "center", "direction": "rtl" }, "position": { "x": 10, "y": 52, "width": 190, "height": 12 } },
+                        { "type": "Text", "id": "schedule-context", "props": { "content": "الجلسة: {{schedule.name}}\nالتاريخ: {{schedule.date}}   الوقت: {{schedule.time}}\nالمادة: {{schedule.subject}}   الشعبة: {{schedule.section}}", "fontSize": 11, "direction": "rtl", "lineHeight": 1.8 }, "position": { "x": 15, "y": 78, "width": 180, "height": 32 } },
+                        { "type": "Shape", "id": "form-box", "props": { "shapeType": "rectangle", "fillColor": "#ffffff", "strokeColor": "#334155", "strokeWidth": 0.6 }, "position": { "x": 15, "y": 118, "width": 180, "height": 74 } },
+                        { "type": "Text", "id": "form-details", "props": { "content": detail_ar, "fontSize": 11, "direction": "rtl", "lineHeight": 2.2 }, "position": { "x": 20, "y": 126, "width": 170, "height": 58 } },
+                        { "type": "Text", "id": "signatures", "props": { "content": "مسؤول اللجنة: ............................   التوقيع: ............................\nالشاهد: ..................................   التوقيع: ............................\nرئيس الكنترول: ..........................   التوقيع: ............................", "fontSize": 10, "direction": "rtl", "lineHeight": 2.4 }, "position": { "x": 15, "y": 212, "width": 180, "height": 40 } }
+                    ]
+                }]
+            }),
+        )
+    };
+    vec![make_form(true), make_form(false)]
+}
+
+fn default_student_lifecycle_form_templates() -> Vec<(
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+    serde_json::Value,
+)> {
+    let definitions = [
+        (
+            "students.registration-form",
+            "Student Registration Form",
+            "استمارة تسجيل طالب",
+            "student",
+            "استمارة طلب تسجيل وقيد طالب",
+            "بيانات الطالب: الاسم الرباعي: ......................................................\nتاريخ ومكان الميلاد: ..................................   الجنس: ....................\nالرقم الوطني/الوثيقة: ................................   الجنسية: ..................\nالصف المطلوب: ............................   العام الدراسي: ........................\nولي الأمر: ....................................   الهاتف: ..............................\nالعنوان: ................................................................................\nالوثائق المرفقة: .......................................................................",
+        ),
+        (
+            "students.transfer-form",
+            "Student Transfer Form",
+            "استمارة نقل طالب",
+            "enrollment",
+            "استمارة طلب نقل طالب",
+            "بيانات الطالب والرقم الأكاديمي: ................................................\nمن المؤسسة/الصف: ................................   إلى: ............................\nسبب النقل: ..............................................................................\nالمستحقات المالية حتى تاريخ النقل: ....................................................\nالكتب/العهد/الوثائق المسلمة: ............................................................\nتاريخ طلب النقل: ............................   تاريخ النفاذ: ..........................",
+        ),
+        (
+            "students.withdrawal-form",
+            "Student Withdrawal & Clearance Form",
+            "استمارة انسحاب وإخلاء طرف طالب",
+            "enrollment",
+            "استمارة طلب انسحاب وإخلاء طرف",
+            "بيانات الطالب والرقم الأكاديمي: ................................................\nالصف/الشعبة: ....................................   تاريخ الطلب: ....................\nسبب الانسحاب: ...........................................................................\nالمالية — بيان المستحقات: .................................   التوقيع: ................\nالمكتبة/العهد — حالة التسليم: ............................   التوقيع: ................\nشؤون الطلاب — استلام الملف: ..............................   التوقيع: ................\nقرار الإدارة: .............................................   التاريخ: ....................",
+        ),
+    ];
+
+    definitions
+        .into_iter()
+        .map(|(code, name, name_ar, entity_type, heading, fields)| {
+            (
+                code,
+                name,
+                name_ar,
+                entity_type,
+                "FORM",
+                "A4",
+                "portrait",
+                json!({
+                    "version": "2.0",
+                    "meta": {
+                        "name": name,
+                        "nameAr": name_ar,
+                        "documentType": "FORM",
+                        "entityType": entity_type,
+                        "locale": "ar",
+                        "pageSetup": { "size": "A4", "orientation": "portrait", "margins": { "top": 15, "bottom": 15, "left": 15, "right": 15 }, "unit": "mm" }
+                    },
+                    "variables": {},
+                    "assets": {},
+                    "pages": [{
+                        "id": "p1",
+                        "width": 210,
+                        "height": 297,
+                        "children": [
+                            { "type": "Text", "id": "org-name-ar", "props": { "content": "{{org.name_ar}}", "fontSize": 11, "fontWeight": "bold", "textAlign": "center", "direction": "rtl" }, "position": { "x": 15, "y": 14, "width": 180, "height": 9 } },
+                            { "type": "Text", "id": "org-name", "props": { "content": "{{org.name}}", "fontSize": 9, "textAlign": "center" }, "position": { "x": 15, "y": 24, "width": 180, "height": 7 } },
+                            { "type": "Text", "id": "form-heading", "props": { "content": heading, "fontSize": 15, "fontWeight": "bold", "textAlign": "center", "direction": "rtl" }, "position": { "x": 15, "y": 42, "width": 180, "height": 14 } },
+                            { "type": "Shape", "id": "form-frame", "props": { "shapeType": "rectangle", "fillColor": "#ffffff", "strokeColor": "#334155", "strokeWidth": 0.7 }, "position": { "x": 15, "y": 66, "width": 180, "height": 157 } },
+                            { "type": "Text", "id": "form-fields", "props": { "content": fields, "fontSize": 11, "direction": "rtl", "lineHeight": 2.1 }, "position": { "x": 21, "y": 74, "width": 168, "height": 141 } },
+                            { "type": "Text", "id": "applicant-signature", "props": { "content": "مقدم الطلب: ....................................   التوقيع: ............................\nاسم ولي الأمر: ................................   صلة القرابة: ......................\nملاحظات: ................................................................................", "fontSize": 10, "direction": "rtl", "lineHeight": 2.1 }, "position": { "x": 18, "y": 233, "width": 174, "height": 34 } }
+                        ]
+                    }]
+                }),
+            )
+        })
+        .collect()
+}
+
 fn apply_stock_template_style(node: &mut serde_json::Value) {
     let node_type = node["type"].as_str().unwrap_or_default().to_owned();
     let id = node["id"].as_str().unwrap_or_default().to_owned();
@@ -1001,6 +1364,11 @@ fn apply_stock_template_style(node: &mut serde_json::Value) {
         .get_mut("props")
         .and_then(serde_json::Value::as_object_mut)
     {
+        if node_type == "Text" {
+            props
+                .entry("fontFamily")
+                .or_insert_with(|| json!("Noto Sans Arabic"));
+        }
         if props.get("fontFamily").and_then(serde_json::Value::as_str) == Some("Rubik") {
             props.insert("fontFamily".into(), json!("Noto Sans Arabic"));
         }

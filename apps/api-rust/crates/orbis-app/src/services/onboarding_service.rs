@@ -326,6 +326,7 @@ impl OnboardingService {
 
     async fn provision_hijri_school_calendar(
         &self,
+        ctx: &RequestContext,
         org_id: Uuid,
         year_id: Uuid,
         hijri_start_year: i32,
@@ -418,7 +419,7 @@ impl OnboardingService {
             + Duration::days(lengths.iter().map(|days| i64::from(*days)).sum::<i64>() - 1);
         if year.end_date.date_naive() < calendar_end_date {
             year.end_date = at_day_end(calendar_end_date);
-            self.year_repo.save(&year).await?;
+            self.year_repo.save(ctx, &year).await?;
         }
         let mut periods = existing_periods;
         let mut next_month_start = start_date;
@@ -474,7 +475,7 @@ impl OnboardingService {
                 created_at: now,
                 updated_at: now,
             };
-            self.period_repo.save(&annual).await?;
+            self.period_repo.save(ctx, &annual).await?;
             periods.push(annual);
             id
         };
@@ -560,7 +561,7 @@ impl OnboardingService {
                     created_at: now,
                     updated_at: now,
                 };
-                self.period_repo.save(&term).await?;
+                self.period_repo.save(ctx, &term).await?;
                 periods.push(term);
                 id
             } else {
@@ -634,7 +635,7 @@ impl OnboardingService {
                 }
                 .with_assessment_binding("monthly_assessment", None);
                 if !periods.iter().any(|period| period.code == teaching.code) {
-                    self.period_repo.save(&teaching).await?;
+                    self.period_repo.save(ctx, &teaching).await?;
                     periods.push(teaching);
                 }
             }
@@ -686,7 +687,7 @@ impl OnboardingService {
                 }
                 .with_assessment_binding("term_final_exam", None);
                 if !periods.iter().any(|period| period.code == exam.code) {
-                    self.period_repo.save(&exam).await?;
+                    self.period_repo.save(ctx, &exam).await?;
                     periods.push(exam);
                 }
             }
@@ -711,13 +712,14 @@ impl OnboardingService {
             lengths[7], month_names_en[end_month_index], end_year
         ));
         year.updated_at = now;
-        self.year_repo.save(&year).await?;
+        self.year_repo.save(ctx, &year).await?;
 
         Ok(periods)
     }
 
     async fn provision_default_school_time_slots(
         &self,
+        ctx: &RequestContext,
         periods: &[AcademicPeriod],
         is_yemen: bool,
         now: DateTime<Utc>,
@@ -796,7 +798,7 @@ impl OnboardingService {
             }
             if !slots.is_empty() {
                 created += slots.len();
-                self.time_slot_repo.save_bulk(&slots).await?;
+                self.time_slot_repo.save_bulk(ctx, &slots).await?;
             }
         }
 
@@ -819,7 +821,7 @@ impl OnboardingService {
             .as_ref()
             .and_then(|m| m.get("institution_type"))
             .and_then(|v| v.as_str())
-            .unwrap_or("school");
+            .unwrap_or(&org.institution_type);
         let _inst_type = InstitutionType::from_str_loose(institution_type_str);
 
         // ── 1. Gather Real Backend Metrics ─────────────────────
@@ -1581,6 +1583,7 @@ impl OnboardingService {
             InstitutionType::School => "school",
             InstitutionType::University => "university",
             InstitutionType::Institute => "institute",
+            InstitutionType::General => "general",
         };
         country_profile
             .subjects_for(inst_key)
@@ -1616,6 +1619,7 @@ impl OnboardingService {
             InstitutionType::School => "school",
             InstitutionType::University => "university",
             InstitutionType::Institute => "institute",
+            InstitutionType::General => "general",
         };
         let stages = country_profile.stages_for(inst_key);
         let mut sections = Vec::new();
@@ -1691,6 +1695,7 @@ impl OnboardingService {
                     "G2".into(),
                 ),
             ],
+            InstitutionType::General => Vec::new(),
         }
     }
 
@@ -1715,7 +1720,7 @@ impl OnboardingService {
             .as_ref()
             .and_then(|m| m.get("institution_type"))
             .and_then(|v| v.as_str())
-            .unwrap_or("school");
+            .unwrap_or(&org.institution_type);
         let inst_type = InstitutionType::from_str_loose(institution_type_str);
         let country_code = org
             .metadata
@@ -1738,14 +1743,26 @@ impl OnboardingService {
                 id: unit_id,
                 org_id,
                 parent_id: None,
-                path: "/MAIN/".to_string(),
-                depth: 1,
-                name: "Main Campus".to_string(),
-                name_ar: Some("المقر الرئيسي".to_string()),
+                path: OrgUnit::root_path(unit_id),
+                depth: 0,
+                name: if inst_type == InstitutionType::General {
+                    "Head Office".to_string()
+                } else {
+                    "Main Campus".to_string()
+                },
+                name_ar: Some(if inst_type == InstitutionType::General {
+                    "المقر الرئيسي".to_string()
+                } else {
+                    "الحرم الرئيسي".to_string()
+                }),
                 code: Some("MAIN".to_string()),
-                unit_type: "campus".to_string(),
+                unit_type: if inst_type == InstitutionType::General {
+                    "headquarters".to_string()
+                } else {
+                    "campus".to_string()
+                },
                 head_id: None,
-                capacity: Some(500),
+                capacity: (inst_type != InstitutionType::General).then_some(500),
                 room_number: None,
                 floor: None,
                 building: None,
@@ -1761,7 +1778,7 @@ impl OnboardingService {
                 created_at: now,
                 updated_at: now,
             };
-            self.org_unit_repo.save(&unit).await?;
+            self.org_unit_repo.save(ctx, &unit).await?;
             created_items.push("Main Campus (OrgUnit)".to_string());
             Some(unit_id)
         } else {
@@ -1842,7 +1859,7 @@ impl OnboardingService {
                 created_at: now,
                 updated_at: now,
             };
-            self.year_repo.save(&year).await?;
+            self.year_repo.save(ctx, &year).await?;
             created_items.push("Active Academic Year".to_string());
 
             // Starter period templates remain available only when explicitly requested.
@@ -1890,7 +1907,7 @@ impl OnboardingService {
                                 created_at: now,
                                 updated_at: now,
                             };
-                            self.period_repo.save(&t1).await?;
+                            self.period_repo.save(ctx, &t1).await?;
 
                             // ── Term 1 Monthly Periods (3 months) + Exam ──
                             let t1_months: Vec<(u32, u32, &str, &str, &str)> = vec![
@@ -1956,7 +1973,7 @@ impl OnboardingService {
                                     created_at: now,
                                     updated_at: now,
                                 };
-                                self.period_repo.save(&mp).await?;
+                                self.period_repo.save(ctx, &mp).await?;
                             }
                             // Term 1 Exam Period
                             let t1_exam_start =
@@ -2003,7 +2020,7 @@ impl OnboardingService {
                                 updated_at: now,
                             }
                             .with_assessment_binding("term_final_exam", None);
-                            self.period_repo.save(&t1_exam).await?;
+                            self.period_repo.save(ctx, &t1_exam).await?;
 
                             // ── Term 2 (Feb - Jun) ────────────────────
                             let t2_id = Uuid::new_v4();
@@ -2045,7 +2062,7 @@ impl OnboardingService {
                                 created_at: now,
                                 updated_at: now,
                             };
-                            self.period_repo.save(&t2).await?;
+                            self.period_repo.save(ctx, &t2).await?;
 
                             // ── Term 2 Monthly Periods (3 months) + Exam ──
                             let t2_months: Vec<(u32, u32, &str, &str, &str)> = vec![
@@ -2122,7 +2139,7 @@ impl OnboardingService {
                                     created_at: now,
                                     updated_at: now,
                                 };
-                                self.period_repo.save(&mp).await?;
+                                self.period_repo.save(ctx, &mp).await?;
                             }
                             // Term 2 Exam Period
                             let t2_exam_start =
@@ -2169,7 +2186,7 @@ impl OnboardingService {
                                 updated_at: now,
                             }
                             .with_assessment_binding("term_final_exam", None);
-                            self.period_repo.save(&t2_exam).await?;
+                            self.period_repo.save(ctx, &t2_exam).await?;
 
                             created_items.push("Terms with Monthly Periods & Exam Sessions (T1: 3 months + exam, T2: 3 months + exam)".to_string());
                         }
@@ -2212,7 +2229,7 @@ impl OnboardingService {
                             created_at: now,
                             updated_at: now,
                         };
-                        self.period_repo.save(&sem1).await?;
+                        self.period_repo.save(ctx, &sem1).await?;
 
                         // Semester 2 (Spring)
                         let sem2_id = Uuid::new_v4();
@@ -2251,7 +2268,7 @@ impl OnboardingService {
                             created_at: now,
                             updated_at: now,
                         };
-                        self.period_repo.save(&sem2).await?;
+                        self.period_repo.save(ctx, &sem2).await?;
                         created_items.push("Semesters (Fall & Spring)".to_string());
                     }
                     InstitutionType::Institute => {
@@ -2287,9 +2304,10 @@ impl OnboardingService {
                             created_at: now,
                             updated_at: now,
                         };
-                        self.period_repo.save(&cohort).await?;
+                        self.period_repo.save(ctx, &cohort).await?;
                         created_items.push("Training Cohort Cycle".to_string());
                     }
+                    InstitutionType::General => {}
                 }
             }
             Some(year_id)
@@ -2350,6 +2368,7 @@ impl OnboardingService {
             })?;
             school_periods = self
                 .provision_hijri_school_calendar(
+                    ctx,
                     org_id,
                     active_year_id,
                     hijri_start_year,
@@ -2387,7 +2406,7 @@ impl OnboardingService {
                             now,
                         );
                     for p in supp {
-                        let _ = self.period_repo.save(&p).await;
+                        self.period_repo.save(ctx, &p).await?;
                         school_periods.push(p);
                     }
                 }
@@ -2411,7 +2430,7 @@ impl OnboardingService {
             let is_yemen = country_profile.country_code == "YE"
                 || req.provision_hijri_school_calendar.unwrap_or(false);
             let created_slots = self
-                .provision_default_school_time_slots(&school_periods, is_yemen, now)
+                .provision_default_school_time_slots(ctx, &school_periods, is_yemen, now)
                 .await?;
             if created_slots == 0
                 && !school_periods.iter().any(|period| {
@@ -2436,7 +2455,9 @@ impl OnboardingService {
             let mut settings = self.settings_repo.get_settings(org_id).await?;
             settings.autopilot.auto_advance_periods = true;
             settings.autopilot.auto_period_lock = true;
-            self.settings_repo.save_settings(org_id, &settings).await?;
+            self.settings_repo
+                .save_settings(ctx, org_id, &settings)
+                .await?;
             created_items.push("Automatic academic period opening and closing".to_string());
         }
 
@@ -2486,7 +2507,9 @@ impl OnboardingService {
                     practical_hours: None,
                     is_lab_required: false,
                     max_students_per_section: Some(30),
-                    color: None,
+                    color: Some(crate::services::academic_service::default_academic_color(
+                        &code,
+                    )),
                     icon: None,
                     sort_order: Some((idx + 1) as i32),
                     is_active: true,
@@ -2518,7 +2541,10 @@ impl OnboardingService {
                 },
             )
             .await?;
-        if existing_classes.total_count == 0 && req.provision_stages_and_grades.unwrap_or(false) {
+        if inst_type != InstitutionType::General
+            && existing_classes.total_count == 0
+            && req.provision_stages_and_grades.unwrap_or(false)
+        {
             let active_year_id = active_year_id.ok_or_else(|| {
                 DomainError::Validation(
                     "Create or select an academic year before provisioning learning groups.".into(),
@@ -2566,7 +2592,9 @@ impl OnboardingService {
                     level: Some(level.to_string()),
                     track: Some(div.to_string()),
                     capacity: Some(30),
-                    color: None,
+                    color: Some(crate::services::academic_service::default_academic_color(
+                        &format!("{}-{}", level, div),
+                    )),
                     is_active: true,
                     is_deleted: false,
                     deleted_at: None,
@@ -2585,26 +2613,34 @@ impl OnboardingService {
                 InstitutionType::School => {
                     // 1. Monthly 100-point periodic scheme
                     let monthly_scheme = AssessmentScheme::default_school_monthly(org_id);
-                    self.assessment_scheme_repo.save(&monthly_scheme).await?;
+                    self.assessment_scheme_repo
+                        .save(ctx, &monthly_scheme)
+                        .await?;
 
                     // 2. Term Exam 30-point scheme
                     let term_exam_scheme = AssessmentScheme::default_periodic_term_exam(org_id);
-                    self.assessment_scheme_repo.save(&term_exam_scheme).await?;
+                    self.assessment_scheme_repo
+                        .save(ctx, &term_exam_scheme)
+                        .await?;
 
                     if country_profile.country_code == "YE" {
                         // 3. Yemeni Term Aggregation (50 pts = 20 coursework + 30 exam)
                         let term_agg_scheme =
                             AssessmentScheme::default_yemen_school_term_aggregation(org_id);
-                        self.assessment_scheme_repo.save(&term_agg_scheme).await?;
+                        self.assessment_scheme_repo
+                            .save(ctx, &term_agg_scheme)
+                            .await?;
 
                         // 4. Yemeni Thanawiya Certificate (80% ministerial + 20% cumulative prior years)
                         let thanawiya_scheme =
                             AssessmentScheme::yemen_secondary_certificate(org_id);
-                        self.assessment_scheme_repo.save(&thanawiya_scheme).await?;
+                        self.assessment_scheme_repo
+                            .save(ctx, &thanawiya_scheme)
+                            .await?;
 
                         // 5. Yemeni Basic Certificate (Grade 9)
                         let basic_scheme = AssessmentScheme::yemen_basic_certificate(org_id);
-                        self.assessment_scheme_repo.save(&basic_scheme).await?;
+                        self.assessment_scheme_repo.save(ctx, &basic_scheme).await?;
 
                         created_items.push("Official Yemeni Assessment Framework (Monthly 100-pt, Term Exam 30-pt, Term Aggregation 50-pt, Thanawiya Certificate 80/20, Basic Certificate)".to_string());
                     } else {
@@ -2616,18 +2652,23 @@ impl OnboardingService {
                 }
                 InstitutionType::University => {
                     let uni_scheme = AssessmentScheme::default_university_credit(org_id);
-                    self.assessment_scheme_repo.save(&uni_scheme).await?;
+                    self.assessment_scheme_repo.save(ctx, &uni_scheme).await?;
                     created_items
                         .push("University Credit-Hour Assessment Scheme (100-pt)".to_string());
                 }
                 InstitutionType::Institute => {
                     let module_scheme = AssessmentScheme::default_institute_module(org_id);
-                    self.assessment_scheme_repo.save(&module_scheme).await?;
+                    self.assessment_scheme_repo
+                        .save(ctx, &module_scheme)
+                        .await?;
                     let competency_scheme = AssessmentScheme::default_competency_vocational(org_id);
-                    self.assessment_scheme_repo.save(&competency_scheme).await?;
+                    self.assessment_scheme_repo
+                        .save(ctx, &competency_scheme)
+                        .await?;
                     created_items
                         .push("Technical & Vocational Competency Assessment Schemes".to_string());
                 }
+                InstitutionType::General => {}
             }
         }
 
@@ -2679,7 +2720,7 @@ impl OnboardingService {
                 created_at: now,
                 updated_at: now,
             };
-            self.fee_template_repo.save(&fee_tmpl).await?;
+            self.fee_template_repo.save(ctx, &fee_tmpl).await?;
             created_items.push("Tuition Fee Template".to_string());
         }
 
@@ -2705,7 +2746,7 @@ impl OnboardingService {
                 created_at: now,
                 updated_at: now,
             };
-            self.discount_template_repo.save(&sibling_disc).await?;
+            self.discount_template_repo.save(ctx, &sibling_disc).await?;
 
             let merit_disc = DiscountTemplate {
                 id: Uuid::new_v4(),
@@ -2726,7 +2767,7 @@ impl OnboardingService {
                 created_at: now,
                 updated_at: now,
             };
-            self.discount_template_repo.save(&merit_disc).await?;
+            self.discount_template_repo.save(ctx, &merit_disc).await?;
             created_items.push("Standard Discount Templates (Sibling, Merit)".to_string());
         }
 

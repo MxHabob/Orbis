@@ -1,17 +1,18 @@
 use crate::context::RequestContext;
-use crate::ports::event_bus::EventBus;
 use crate::ports::iam::PermissionCheckerPort;
 use crate::ports::repositories::{
     AcademicCalendarRepository, AcademicPeriodRepository, AssessmentSchemeRepository,
     AttendanceRepository, BehaviorRecordRepository, EmployeeRepository, EnrollmentRepository,
-    GpaRecordRepository, GradeRepository, OverrideRequestRepository, ResultSnapshotRepository,
-    ScheduledLessonRepository, SectionRepository, SectionSubjectRepository, SettingsRepository,
-    StudentRepository, SubjectRepository,
+    ExamScheduleRepository, ExamSessionRepository, GpaRecordRepository, GradeImportRepository,
+    GradeRepository, OrganizationRepository, OverrideRequestRepository, ResultSnapshotRepository,
+    ScheduledLessonRepository, SecretNumberRepository, SectionRepository, SectionSubjectRepository,
+    SettingsRepository, StudentRepository, SubjectRepository,
 };
 use crate::services::calculation_engine::{
     AcademicCalculationEngine, AstNode, CalcEngine, apply_rounding,
 };
 use chrono::{NaiveDate, Utc};
+use orbis_domain::entities::academic_calculation::{CalculationPlan, CalculationUnit};
 use orbis_domain::entities::academic_period::{AcademicPeriod, AcademicPeriodState};
 use orbis_domain::entities::academic_policy::{
     AcademicPolicy, AcademicStatus, ComponentScore, PeriodAssessmentResult, PeriodComponentScores,
@@ -19,26 +20,77 @@ use orbis_domain::entities::academic_policy::{
     StudentPeriodReportCard, StudentTermReportCard, SubjectPeriodScoreRow, SubjectTermResult,
 };
 use orbis_domain::entities::assessment_scheme::{
-    AssessmentComponent, AssessmentLevel, AssessmentScheme, InstitutionScope,
+    AssessmentComponent, AssessmentComponentKind, AssessmentLevel, AssessmentScheme,
+    InstitutionScope,
 };
 use orbis_domain::entities::attendance::Attendance;
 use orbis_domain::entities::behavior_record::BehaviorRecord;
 use orbis_domain::entities::enrollment::{Enrollment, EnrollmentStatus};
+use orbis_domain::entities::exam_schedule::ExamSchedule;
+use orbis_domain::entities::exam_session::ExamSession;
 use orbis_domain::entities::gpa_record::CumulativeGpaRecord;
 use orbis_domain::entities::grade::Grade;
+use orbis_domain::entities::grade_import::{GradeImportJob, GradeImportRow, GradeImportStatus};
 use orbis_domain::entities::section_subject::SectionSubject;
 use orbis_domain::entities::settings::{
     StudentSortDirection, StudentSortField, StudentSortSettings,
 };
 use orbis_domain::entities::student::{AcademicStanding, Student, StudentDetail};
 use orbis_domain::errors::{DomainError, PeriodOverrideTarget};
-use orbis_domain::events::DomainEvent;
 use orbis_domain::iam::permission::Permission;
 use orbis_domain::queries::filters::{AttendanceFilter, GradeFilter, PaginatedList};
 use rust_decimal::Decimal;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 use uuid::Uuid;
+
+fn missing_required_component<'s, 'g, I>(
+    scheme: &'s AssessmentScheme,
+    grades: I,
+) -> Option<&'s AssessmentComponent>
+where
+    I: Iterator<Item = &'g Grade> + Clone,
+{
+    scheme
+        .components
+        .iter()
+        .filter(|component| component.is_required)
+        .find(|component| {
+            !grades.clone().any(|grade| {
+                grade
+                    .component_code
+                    .as_deref()
+                    .is_some_and(|code| code.eq_ignore_ascii_case(&component.code))
+                    || grade
+                        .component_id
+                        .is_some_and(|id| id.to_string().eq_ignore_ascii_case(&component.code))
+            })
+        })
+}
+
+fn weighted_gpa<I>(results: I, policy: &AcademicPolicy, fallback: Decimal) -> Decimal
+where
+    I: IntoIterator<Item = (Decimal, Decimal)>,
+{
+    let (weighted_points, credits) = results.into_iter().fold(
+        (Decimal::ZERO, Decimal::ZERO),
+        |(points, credits), (percentage, credit_hours)| {
+            (
+                points + policy.evaluate_percentage(percentage).grade_points * credit_hours,
+                credits + credit_hours,
+            )
+        },
+    );
+    if credits > Decimal::ZERO {
+        apply_rounding(
+            weighted_points / credits,
+            policy.rounding_mode,
+            policy.decimal_places,
+        )
+    } else {
+        fallback
+    }
+}
 
 fn validate_grade_period(
     periods: &HashMap<Uuid, AcademicPeriod>,
@@ -94,18 +146,49 @@ fn validate_grade_period(
     Ok(())
 }
 
+fn resolve_enrollment_for_offering<'a>(
+    enrollments: impl IntoIterator<Item = &'a Enrollment>,
+    offering: &SectionSubject,
+) -> Result<&'a Enrollment, DomainError> {
+    let mut matches = enrollments.into_iter().filter(|enrollment| {
+        enrollment.period_id == offering.period_id
+            && enrollment.section_id == Some(offering.section_id)
+    });
+    let Some(enrollment) = matches.next() else {
+        return Err(DomainError::NotFound(
+            "Enrollment not found for this period and section".into(),
+        ));
+    };
+    if matches.next().is_some() {
+        return Err(DomainError::Validation(
+            "Enrollment is ambiguous; specify enrollment_id".into(),
+        ));
+    }
+    Ok(enrollment)
+}
+
 fn resolve_grade_component(
     org_id: Uuid,
     scheme: Option<&AssessmentScheme>,
     assigned_scheme: bool,
     component_code: Option<&str>,
     component_id: Option<Uuid>,
-) -> Result<(Option<String>, Option<Decimal>), DomainError> {
+) -> Result<
+    (
+        Option<String>,
+        Option<Decimal>,
+        Option<AssessmentComponentKind>,
+    ),
+    DomainError,
+> {
     let code = component_code
         .map(str::trim)
         .filter(|code| !code.is_empty());
     let Some(scheme) = scheme else {
-        return Ok((code.map(str::to_owned), None));
+        let canonical_code = code
+            .map(str::to_owned)
+            .or_else(|| component_id.map(|id| id.to_string()));
+        return Ok((canonical_code, None, None));
     };
     if scheme.org_id != org_id {
         return Err(DomainError::Unauthorized(
@@ -113,7 +196,7 @@ fn resolve_grade_component(
         ));
     }
     if component_code.is_none() && component_id.is_none() {
-        return Ok((None, None));
+        return Ok((None, None, None));
     }
     let legacy_id = component_id.map(|id| id.to_string());
     let component = scheme.components.iter().find(|component| {
@@ -125,7 +208,7 @@ fn resolve_grade_component(
     });
     let Some(component) = component else {
         if !assigned_scheme {
-            return Ok((code.map(str::to_owned), None));
+            return Ok((code.map(str::to_owned), None, None));
         }
         return Err(DomainError::Validation(
             "The assessment component is not defined by the section subject's assessment scheme"
@@ -142,7 +225,11 @@ fn resolve_grade_component(
             "Assessment component code and legacy ID do not match".into(),
         ));
     }
-    Ok((Some(component.code.clone()), Some(component.max_score)))
+    Ok((
+        Some(component.code.clone()),
+        Some(component.max_score),
+        component.component_type,
+    ))
 }
 
 fn compare_natural_student_number(a: &str, b: &str) -> std::cmp::Ordering {
@@ -264,7 +351,7 @@ fn validate_assessment_components(
                 "Assessment component name is required".into(),
             ));
         }
-        if !codes.insert(component.code.trim().to_string()) {
+        if !codes.insert(component.code.trim().to_lowercase()) {
             return Err(DomainError::Validation(
                 "Assessment component codes must be unique".into(),
             ));
@@ -326,13 +413,71 @@ pub struct BatchGradeItem {
     pub is_exempt: bool,
     pub is_absent: bool,
     pub is_deprived: bool,
+    pub is_final: bool,
+    pub change_reason: Option<String>,
     pub notes: Option<String>,
+}
+
+pub struct GradeImportInputRow {
+    pub student_number: String,
+    pub score: Decimal,
+    pub max_score: Option<Decimal>,
+    pub is_absent: bool,
+    pub is_excused: bool,
+    pub is_exempt: bool,
+    pub is_deprived: bool,
+    pub notes: Option<String>,
+    pub input_errors: Vec<String>,
 }
 
 struct ValidatedGradeContext {
     enrollment_id: Uuid,
     component_code: Option<String>,
     component_max_score: Option<Decimal>,
+    component_type: Option<AssessmentComponentKind>,
+}
+
+fn is_final_exam_grade(grade: &Grade) -> bool {
+    grade
+        .component_type
+        .map(|kind| kind == AssessmentComponentKind::FinalExam)
+        .unwrap_or(grade.is_final)
+}
+
+fn select_final_exam_grade<'a>(grades: &[&'a Grade]) -> Result<Option<&'a Grade>, DomainError> {
+    let final_grades = grades
+        .iter()
+        .copied()
+        .filter(|grade| is_final_exam_grade(grade))
+        .collect::<Vec<_>>();
+    match final_grades.as_slice() {
+        [grade] => Ok(Some(*grade)),
+        [] if grades.is_empty() => Ok(None),
+        [] if grades.len() == 1 => Ok(Some(grades[0])),
+        _ => Err(DomainError::BusinessRule(
+            "Multiple examination grades require an explicit aggregation rule".into(),
+        )),
+    }
+}
+
+fn grade_entry_flag_error(
+    score: Decimal,
+    is_absent: bool,
+    is_excused: bool,
+    is_exempt: bool,
+    is_deprived: bool,
+) -> Option<&'static str> {
+    let status_count = [is_absent, is_excused, is_exempt, is_deprived]
+        .into_iter()
+        .filter(|flag| *flag)
+        .count();
+    if status_count > 1 {
+        Some("A grade cannot have more than one exceptional entry status")
+    } else if (is_absent || is_deprived) && score != Decimal::ZERO {
+        Some("Absent or deprived grades must have a score of zero")
+    } else {
+        None
+    }
 }
 
 fn normalize_grade_component_key(
@@ -411,6 +556,28 @@ fn sort_section_subjects_by_catalog(
     });
 }
 
+fn select_period_offerings(
+    mut offerings: Vec<SectionSubject>,
+    org_id: Uuid,
+    period_lineage: &[Uuid],
+) -> Vec<SectionSubject> {
+    offerings.retain(|offering| {
+        offering.org_id == org_id && period_lineage.contains(&offering.period_id)
+    });
+    offerings.sort_by_key(|offering| {
+        (
+            period_lineage
+                .iter()
+                .position(|period_id| *period_id == offering.period_id)
+                .unwrap_or(usize::MAX),
+            offering.subject_id,
+        )
+    });
+    let mut seen_subjects = HashSet::new();
+    offerings.retain(|offering| seen_subjects.insert(offering.subject_id));
+    offerings
+}
+
 async fn authorize_grade_access(
     permission_checker: &dyn PermissionCheckerPort,
     ctx: &RequestContext,
@@ -440,9 +607,13 @@ pub struct AssessmentService {
     pub year_repo: Option<Arc<dyn AcademicCalendarRepository>>,
     pub enrollment_repo: Option<Arc<dyn EnrollmentRepository>>,
     pub settings_repo: Option<Arc<dyn SettingsRepository>>,
+    pub org_repo: Option<Arc<dyn OrganizationRepository>>,
     pub override_repo: Option<Arc<dyn OverrideRequestRepository>>,
     pub result_snapshot_repo: Option<Arc<dyn ResultSnapshotRepository>>,
-    pub event_bus: Arc<dyn EventBus>,
+    pub grade_import_repo: Option<Arc<dyn GradeImportRepository>>,
+    pub exam_schedule_repo: Option<Arc<dyn ExamScheduleRepository>>,
+    pub exam_session_repo: Option<Arc<dyn ExamSessionRepository>>,
+    pub secret_number_repo: Option<Arc<dyn SecretNumberRepository>>,
     pub permission_checker: Arc<dyn PermissionCheckerPort>,
 }
 
@@ -568,7 +739,6 @@ impl AssessmentService {
         gpa_repo: Arc<dyn GpaRecordRepository>,
         section_subject_repo: Arc<dyn SectionSubjectRepository>,
         subject_repo: Arc<dyn SubjectRepository>,
-        event_bus: Arc<dyn EventBus>,
         permission_checker: Arc<dyn PermissionCheckerPort>,
     ) -> Self {
         Self {
@@ -587,9 +757,13 @@ impl AssessmentService {
             year_repo: None,
             enrollment_repo: None,
             settings_repo: None,
+            org_repo: None,
             override_repo: None,
             result_snapshot_repo: None,
-            event_bus,
+            grade_import_repo: None,
+            exam_schedule_repo: None,
+            exam_session_repo: None,
+            secret_number_repo: None,
             permission_checker,
         }
     }
@@ -599,12 +773,110 @@ impl AssessmentService {
         self
     }
 
+    pub fn with_org_repo(mut self, org_repo: Arc<dyn OrganizationRepository>) -> Self {
+        self.org_repo = Some(org_repo);
+        self
+    }
+
     pub fn with_result_snapshot_repo(
         mut self,
         result_snapshot_repo: Arc<dyn ResultSnapshotRepository>,
     ) -> Self {
         self.result_snapshot_repo = Some(result_snapshot_repo);
         self
+    }
+
+    pub fn with_grade_import_repo(
+        mut self,
+        grade_import_repo: Arc<dyn GradeImportRepository>,
+    ) -> Self {
+        self.grade_import_repo = Some(grade_import_repo);
+        self
+    }
+
+    pub fn with_secret_grade_repositories(
+        mut self,
+        exam_schedule_repo: Arc<dyn ExamScheduleRepository>,
+        exam_session_repo: Arc<dyn ExamSessionRepository>,
+        secret_number_repo: Arc<dyn SecretNumberRepository>,
+    ) -> Self {
+        self.exam_schedule_repo = Some(exam_schedule_repo);
+        self.exam_session_repo = Some(exam_session_repo);
+        self.secret_number_repo = Some(secret_number_repo);
+        self
+    }
+
+    async fn validate_secret_import_targets(
+        &self,
+        org_id: Uuid,
+        job: &GradeImportJob,
+        rows: &[GradeImportRow],
+    ) -> Result<(), DomainError> {
+        let schedule_id = job.secret_schedule_id.ok_or_else(|| {
+            DomainError::Validation("Secret-grade import has no exam schedule".into())
+        })?;
+        let schedule_repo = self.exam_schedule_repo.as_ref().ok_or_else(|| {
+            DomainError::Internal("Exam schedule validation is not configured".into())
+        })?;
+        let session_repo = self.exam_session_repo.as_ref().ok_or_else(|| {
+            DomainError::Internal("Exam session validation is not configured".into())
+        })?;
+        let secret_repo = self.secret_number_repo.as_ref().ok_or_else(|| {
+            DomainError::Internal("Secret-number validation is not configured".into())
+        })?;
+        let schedule: ExamSchedule =
+            schedule_repo
+                .find_by_id(schedule_id)
+                .await?
+                .ok_or_else(|| {
+                    DomainError::Conflict("Exam schedule was removed after preview".into())
+                })?;
+        let session: ExamSession = session_repo
+            .find_by_id(schedule.exam_session_id)
+            .await?
+            .filter(|session| session.org_id == org_id)
+            .ok_or_else(|| {
+                DomainError::Conflict("Exam session changed or is outside this organization".into())
+            })?;
+        if schedule.section_subject_id != job.section_subject_id
+            || session.period_id != job.period_id
+        {
+            return Err(DomainError::Conflict(
+                "Exam schedule context changed after secret grades were staged".into(),
+            ));
+        }
+
+        let secret_numbers = rows
+            .iter()
+            .map(|row| row.student_number.clone())
+            .collect::<Vec<_>>();
+        let current_assignments = secret_repo
+            .find_by_schedule_and_secret_numbers(schedule_id, &secret_numbers)
+            .await?;
+        let mut current_students = HashMap::with_capacity(current_assignments.len());
+        for assignment in current_assignments {
+            if current_students
+                .insert(
+                    assignment.secret_number.trim().to_owned(),
+                    assignment.student_id,
+                )
+                .is_some()
+            {
+                return Err(DomainError::Conflict(
+                    "Secret-number assignments are ambiguous; resolve them before committing"
+                        .into(),
+                ));
+            }
+        }
+        for row in rows {
+            if current_students.get(row.student_number.trim()).copied() != row.student_id {
+                return Err(DomainError::Conflict(format!(
+                    "Secret-number assignment changed after preview (row {})",
+                    row.row_number
+                )));
+            }
+        }
+        Ok(())
     }
 
     /// Builder method to supply additional repositories needed for calculated results & report cards
@@ -637,24 +909,87 @@ impl AssessmentService {
     }
 
     /// Helper to resolve the authoritative AcademicPolicy from the organization's Entity Profile.
-    async fn resolve_policy(&self, org_id: Uuid, policy: Option<AcademicPolicy>) -> AcademicPolicy {
-        if let Some(p) = policy {
-            p
-        } else if let Some(sr) = &self.settings_repo {
-            sr.get_settings(org_id)
-                .await
-                .map(|s| {
-                    let inst_type = s
-                        .entity_profile
-                        .as_ref()
-                        .map(|ep| ep.institution_type.as_str())
-                        .unwrap_or("school");
-                    s.resolved_academic_policy(org_id, inst_type)
-                })
-                .unwrap_or_default()
-        } else {
-            AcademicPolicy::default()
+    async fn resolve_institution_type(
+        &self,
+        org_id: Uuid,
+        configured_profile: Option<&orbis_domain::entities::entity_profile::EntityProfile>,
+    ) -> Result<String, DomainError> {
+        if let Some(profile) = configured_profile {
+            return Ok(profile.institution_type.clone());
         }
+        let Some(org_repo) = &self.org_repo else {
+            return Ok("general".to_owned());
+        };
+        let organization = org_repo
+            .find_by_id(org_id)
+            .await?
+            .ok_or_else(|| DomainError::NotFound("Organization not found".into()))?;
+        Ok(organization
+            .metadata
+            .as_ref()
+            .and_then(|metadata| metadata.get("institution_type"))
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or(&organization.institution_type)
+            .to_owned())
+    }
+
+    async fn resolve_policy(
+        &self,
+        org_id: Uuid,
+        policy: Option<AcademicPolicy>,
+    ) -> Result<AcademicPolicy, DomainError> {
+        if let Some(p) = policy {
+            Ok(p)
+        } else if let Some(sr) = &self.settings_repo {
+            let settings = sr.get_settings(org_id).await?;
+            let institution_type = self
+                .resolve_institution_type(org_id, settings.entity_profile.as_ref())
+                .await?;
+            Ok(settings.resolved_academic_policy(org_id, &institution_type))
+        } else {
+            Err(DomainError::Validation(
+                "Organization academic policy settings are unavailable".into(),
+            ))
+        }
+    }
+
+    async fn resolve_policy_for_section(
+        &self,
+        org_id: Uuid,
+        policy: Option<AcademicPolicy>,
+        section_id: Option<Uuid>,
+    ) -> Result<AcademicPolicy, DomainError> {
+        let policy = self.resolve_policy(org_id, policy).await?;
+        self.scope_policy_to_section(org_id, policy, section_id)
+            .await
+    }
+
+    async fn scope_policy_to_section(
+        &self,
+        org_id: Uuid,
+        policy: AcademicPolicy,
+        section_id: Option<Uuid>,
+    ) -> Result<AcademicPolicy, DomainError> {
+        if !policy.has_org_unit_overrides() {
+            return Ok(policy);
+        }
+        let section_id = section_id.ok_or_else(|| {
+            DomainError::Validation(
+                "A section is required to resolve stage-scoped academic policy overrides".into(),
+            )
+        })?;
+        let section_repo = self.section_repo.as_ref().ok_or_else(|| {
+            DomainError::Internal(
+                "Section repository is required to resolve stage-scoped academic policy".into(),
+            )
+        })?;
+        let section = section_repo
+            .find_by_id(section_id)
+            .await?
+            .filter(|section| section.org_id == org_id)
+            .ok_or_else(|| DomainError::NotFound("Section not found".into()))?;
+
+        Ok(policy.for_org_unit(section.org_unit_id))
     }
 
     async fn load_grade_period_chain(
@@ -745,13 +1080,14 @@ impl AssessmentService {
         } else {
             None
         };
-        let (resolved_component_code, component_max_score) = resolve_grade_component(
-            org_id,
-            scheme.as_ref(),
-            section_subject.scheme_id.is_some(),
-            component_code,
-            component_id,
-        )?;
+        let (resolved_component_code, component_max_score, component_type) =
+            resolve_grade_component(
+                org_id,
+                scheme.as_ref(),
+                section_subject.scheme_id.is_some(),
+                component_code,
+                component_id,
+            )?;
 
         if let Some(enrollment_repo) = &self.enrollment_repo {
             let enrollment = if let Some(enrollment_id) = enrollment_id {
@@ -760,17 +1096,16 @@ impl AssessmentService {
                     .await?
                     .ok_or_else(|| DomainError::NotFound("Enrollment not found".into()))?
             } else {
-                enrollment_repo
-                    .find_by_student(student_id)
+                let candidates = enrollment_repo
+                    .find_by_org_students_and_periods(
+                        org_id,
+                        &[student_id],
+                        &[section_subject.period_id],
+                    )
                     .await?
                     .into_iter()
-                    .find(|item| {
-                        item.period_id == section_subject.period_id
-                            && item.section_id == Some(section_subject.section_id)
-                    })
-                    .ok_or_else(|| {
-                        DomainError::NotFound("Active enrollment not found for this period".into())
-                    })?
+                    .collect::<Vec<_>>();
+                resolve_enrollment_for_offering(candidates.iter(), &section_subject)?.clone()
             };
 
             if enrollment.org_id != org_id
@@ -786,6 +1121,7 @@ impl AssessmentService {
                 enrollment_id: enrollment.id,
                 component_code: resolved_component_code,
                 component_max_score,
+                component_type,
             });
         }
 
@@ -793,6 +1129,7 @@ impl AssessmentService {
             enrollment_id: Uuid::nil(),
             component_code: resolved_component_code,
             component_max_score,
+            component_type,
         })
     }
 
@@ -802,16 +1139,27 @@ impl AssessmentService {
         org_id: Uuid,
         period_id: Uuid,
         student_id: Uuid,
+        enrollment_id: Option<Uuid>,
         section_subject_id: Uuid,
         component_code: Option<String>,
         component_id: Option<Uuid>,
         score: Decimal,
         max_score: Option<Decimal>,
+        is_excused: bool,
+        is_exempt: bool,
+        is_absent: bool,
+        is_deprived: bool,
+        change_reason: Option<String>,
+        notes: Option<String>,
         is_final: bool,
     ) -> Result<Grade, DomainError> {
-        self.permission_checker
-            .check(ctx, Permission::GradeWrite)
-            .await?;
+        authorize_grade_access(
+            self.permission_checker.as_ref(),
+            ctx,
+            org_id,
+            Permission::GradeWrite,
+        )
+        .await?;
 
         let context = match self
             .validate_grade_context(
@@ -821,7 +1169,7 @@ impl AssessmentService {
                 section_subject_id,
                 component_code.as_deref(),
                 component_id,
-                None,
+                enrollment_id,
             )
             .await
         {
@@ -835,65 +1183,616 @@ impl AssessmentService {
                 score, max_score
             )));
         }
+        if let Some(error) =
+            grade_entry_flag_error(score, is_absent, is_excused, is_exempt, is_deprived)
+        {
+            return Err(DomainError::Validation(error.into()));
+        }
 
         let now = Utc::now();
-        let grade_id = Uuid::new_v4();
+        let existing = self
+            .grade_repo
+            .find_by_natural_key(
+                org_id,
+                student_id,
+                period_id,
+                section_subject_id,
+                context.component_code.as_deref(),
+                component_id,
+            )
+            .await?;
+        let grade_id = existing
+            .as_ref()
+            .map(|grade| grade.id)
+            .unwrap_or_else(Uuid::new_v4);
 
         let grade = Grade {
             id: grade_id,
             org_id,
             period_id,
             student_id,
-            enrollment_id: Some(context.enrollment_id).filter(|id| *id != Uuid::nil()),
+            enrollment_id: Some(enrollment_id.unwrap_or(context.enrollment_id))
+                .filter(|id| *id != Uuid::nil()),
             section_subject_id,
             component_code: context.component_code,
+            component_type: context.component_type,
             component_id,
             score,
             max_score,
             weight: None,
             letter_grade: None,
             is_final,
-            is_excused: false,
-            is_exempt: false,
-            is_absent: false,
-            is_deprived: false,
-            change_reason: None,
-            recorded_by: ctx.user_id(),
-            updated_by: None,
-            notes: None,
-            created_at: now,
+            is_excused,
+            is_exempt,
+            is_absent,
+            is_deprived,
+            change_reason,
+            recorded_by: existing
+                .as_ref()
+                .and_then(|grade| grade.recorded_by)
+                .or_else(|| ctx.user_id()),
+            updated_by: existing.as_ref().and_then(|_| ctx.user_id()),
+            notes,
+            created_at: existing
+                .as_ref()
+                .map(|grade| grade.created_at)
+                .unwrap_or(now),
             updated_at: now,
         };
 
-        self.grade_repo.save(&grade).await?;
-
-        let _ = self
-            .event_bus
-            .publish(
-                ctx,
-                &DomainEvent::GradeRecorded {
-                    grade_id,
-                    student_id,
-                    section_subject_id,
-                    score,
-                    timestamp: now,
-                },
-            )
-            .await;
+        let grade = self.grade_repo.save(&grade, ctx).await?;
 
         Ok(grade)
     }
 
     /// Batch record or update student grades
+    pub async fn stage_grade_import(
+        &self,
+        ctx: &RequestContext,
+        org_id: Uuid,
+        period_id: Uuid,
+        section_subject_id: Uuid,
+        component_code: Option<String>,
+        component_id: Option<Uuid>,
+        is_final: bool,
+        input_rows: Vec<GradeImportInputRow>,
+        source_file_name: Option<String>,
+        source_file_sha256: Option<String>,
+    ) -> Result<(GradeImportJob, Vec<GradeImportRow>), DomainError> {
+        authorize_grade_access(
+            self.permission_checker.as_ref(),
+            ctx,
+            org_id,
+            Permission::GradeWrite,
+        )
+        .await?;
+        if input_rows.is_empty() || input_rows.len() > 5000 {
+            return Err(DomainError::Validation(
+                "Grade import must contain between 1 and 5000 data rows".into(),
+            ));
+        }
+        let component_code = component_code
+            .map(|code| code.trim().to_owned())
+            .filter(|code| !code.is_empty());
+        if component_code.is_none() && component_id.is_none() {
+            return Err(DomainError::Validation(
+                "A component code or component id is required".into(),
+            ));
+        }
+        let student_repo = self.student_repo.as_ref().ok_or_else(|| {
+            DomainError::Internal("Student repository is required for grade imports".into())
+        })?;
+        let import_repo = self.grade_import_repo.as_ref().ok_or_else(|| {
+            DomainError::Internal("Grade import storage is not configured".into())
+        })?;
+        let offering = self
+            .section_subject_repo
+            .find_by_id(section_subject_id)
+            .await?
+            .filter(|offering| offering.org_id == org_id)
+            .ok_or_else(|| DomainError::NotFound("Section subject not found".into()))?;
+
+        let numbers: Vec<String> = input_rows
+            .iter()
+            .map(|row| row.student_number.trim().to_owned())
+            .filter(|number| !number.is_empty())
+            .collect();
+        let students = student_repo
+            .find_by_student_numbers(org_id, &numbers)
+            .await?;
+        let mut students_by_number: HashMap<String, Vec<Uuid>> = HashMap::new();
+        for student in students {
+            students_by_number
+                .entry(student.student_number.trim().to_lowercase())
+                .or_default()
+                .push(student.id);
+        }
+
+        let mut counts: HashMap<String, usize> = HashMap::new();
+        for row in &input_rows {
+            let number = row.student_number.trim();
+            if !number.is_empty() {
+                *counts.entry(number.to_lowercase()).or_default() += 1;
+            }
+        }
+        let mut rows = Vec::with_capacity(input_rows.len());
+        for (index, input) in input_rows.into_iter().enumerate() {
+            let student_number = input.student_number.trim().to_owned();
+            let number_key = student_number.to_lowercase();
+            let matches = students_by_number
+                .get(&number_key)
+                .cloned()
+                .unwrap_or_default();
+            let mut errors = input.input_errors.clone();
+            if student_number.is_empty() {
+                errors.push(
+                    "Student number is required; names are not accepted as identifiers".into(),
+                );
+            } else if counts.get(&number_key).copied().unwrap_or_default() > 1 {
+                errors.push("Student number occurs more than once in this import".into());
+            }
+            let student_id = match matches.as_slice() {
+                [id] => Some(*id),
+                [] if !student_number.is_empty() => {
+                    errors.push("Student number was not found in this organization".into());
+                    None
+                }
+                [] => None,
+                _ => {
+                    errors.push("Student number is ambiguous in this organization".into());
+                    None
+                }
+            };
+            if input.score < Decimal::ZERO {
+                errors.push("Score cannot be negative".into());
+            }
+            if input.max_score.is_some_and(|max| max <= Decimal::ZERO) {
+                errors.push("Maximum score must be greater than zero".into());
+            }
+            if input.max_score.is_some_and(|max| input.score > max) {
+                errors.push("Score exceeds the supplied maximum score".into());
+            }
+            if let Some(error) = grade_entry_flag_error(
+                input.score,
+                input.is_absent,
+                input.is_excused,
+                input.is_exempt,
+                input.is_deprived,
+            ) {
+                errors.push(error.into());
+            }
+            rows.push(GradeImportRow {
+                id: Uuid::new_v4(),
+                job_id: Uuid::nil(),
+                row_number: (index + 1) as u32,
+                student_number,
+                student_id,
+                enrollment_id: None,
+                score: input.score,
+                max_score: input.max_score,
+                is_absent: input.is_absent,
+                is_excused: input.is_excused,
+                is_exempt: input.is_exempt,
+                is_deprived: input.is_deprived,
+                notes: input.notes,
+                errors,
+                grade_id: None,
+            });
+        }
+        if let Some(enrollment_repo) = &self.enrollment_repo {
+            let student_ids = rows
+                .iter()
+                .filter(|row| row.errors.is_empty())
+                .filter_map(|row| row.student_id)
+                .collect::<HashSet<_>>()
+                .into_iter()
+                .collect::<Vec<_>>();
+            let enrollments = enrollment_repo
+                .find_by_org_students_and_periods(org_id, &student_ids, &[offering.period_id])
+                .await?;
+            let mut by_student = HashMap::<Uuid, Vec<Enrollment>>::new();
+            for enrollment in enrollments {
+                by_student
+                    .entry(enrollment.student_id)
+                    .or_default()
+                    .push(enrollment);
+            }
+            for row in rows.iter_mut().filter(|row| row.errors.is_empty()) {
+                let candidates = by_student
+                    .get(&row.student_id.unwrap_or_default())
+                    .map(Vec::as_slice)
+                    .unwrap_or_default();
+                match resolve_enrollment_for_offering(candidates.iter(), &offering) {
+                    Ok(enrollment) => row.enrollment_id = Some(enrollment.id),
+                    Err(error) => row.errors.push(error.to_string()),
+                }
+            }
+        }
+        let valid_count = rows.iter().filter(|row| row.errors.is_empty()).count();
+        let now = Utc::now();
+        let job_id = Uuid::new_v4();
+        for row in &mut rows {
+            row.job_id = job_id;
+        }
+        let job = GradeImportJob {
+            id: job_id,
+            org_id,
+            period_id,
+            section_subject_id,
+            component_code,
+            component_id,
+            is_final,
+            is_secret_marking: false,
+            secret_schedule_id: None,
+            status: GradeImportStatus::Staged,
+            row_count: rows.len(),
+            valid_count,
+            rejected_count: rows.len() - valid_count,
+            commit_error: None,
+            source_file_name,
+            source_file_sha256,
+            approved_by: None,
+            approved_at: None,
+            created_by: ctx.user_id(),
+            created_at: now,
+            committed_at: None,
+        };
+        import_repo.create(&job, &rows).await?;
+        Ok((job, rows))
+    }
+
+    pub async fn stage_secret_grade_import(
+        &self,
+        ctx: &RequestContext,
+        org_id: Uuid,
+        schedule_id: Uuid,
+        period_id: Uuid,
+        section_subject_id: Uuid,
+        resolved_students: Vec<Result<Uuid, String>>,
+        component_code: Option<String>,
+        component_id: Option<Uuid>,
+        input_rows: Vec<GradeImportInputRow>,
+        source_file_name: Option<String>,
+        source_file_sha256: Option<String>,
+    ) -> Result<(GradeImportJob, Vec<GradeImportRow>), DomainError> {
+        authorize_grade_access(
+            self.permission_checker.as_ref(),
+            ctx,
+            org_id,
+            Permission::GradeWrite,
+        )
+        .await?;
+        if input_rows.is_empty()
+            || input_rows.len() > 5000
+            || input_rows.len() != resolved_students.len()
+        {
+            return Err(DomainError::Validation(
+                "Secret grade import must contain 1–5000 rows matched to the exam schedule".into(),
+            ));
+        }
+        let component_code = component_code
+            .map(|code| code.trim().to_owned())
+            .filter(|code| !code.is_empty());
+        if component_code.is_none() && component_id.is_none() {
+            return Err(DomainError::Validation(
+                "A component code or component id is required".into(),
+            ));
+        }
+        let import_repo = self.grade_import_repo.as_ref().ok_or_else(|| {
+            DomainError::Internal("Grade import storage is not configured".into())
+        })?;
+        let mut counts = HashMap::<String, usize>::new();
+        let mut candidate_counts = HashMap::<Uuid, usize>::new();
+        for student_id in resolved_students
+            .iter()
+            .filter_map(|target| target.as_ref().ok())
+        {
+            *candidate_counts.entry(*student_id).or_default() += 1;
+        }
+        for row in &input_rows {
+            let identifier = row.student_number.trim().to_lowercase();
+            if !identifier.is_empty() {
+                *counts.entry(identifier).or_default() += 1;
+            }
+        }
+        let mut rows = Vec::with_capacity(input_rows.len());
+        for (index, (input, resolved_student)) in
+            input_rows.into_iter().zip(resolved_students).enumerate()
+        {
+            let secret_number = input.student_number.trim().to_owned();
+            let mut errors = input.input_errors.clone();
+            let student_id = match resolved_student {
+                Ok(student_id) => Some(student_id),
+                Err(error) => {
+                    errors.push(error);
+                    None
+                }
+            };
+            if student_id
+                .is_some_and(|id| candidate_counts.get(&id).copied().unwrap_or_default() > 1)
+            {
+                errors.push("More than one secret number resolves to the same candidate".into());
+            }
+            if secret_number.is_empty() {
+                errors.push("Secret number is required".into());
+            } else if counts
+                .get(&secret_number.to_lowercase())
+                .copied()
+                .unwrap_or_default()
+                > 1
+            {
+                errors.push("Secret number occurs more than once in this import".into());
+            }
+            if input.score < Decimal::ZERO {
+                errors.push("Score cannot be negative".into());
+            }
+            if input.max_score.is_some_and(|max| max <= Decimal::ZERO) {
+                errors.push("Maximum score must be greater than zero".into());
+            }
+            if input.max_score.is_some_and(|max| input.score > max) {
+                errors.push("Score exceeds the supplied maximum score".into());
+            }
+            if let Some(error) = grade_entry_flag_error(
+                input.score,
+                input.is_absent,
+                input.is_excused,
+                input.is_exempt,
+                input.is_deprived,
+            ) {
+                errors.push(error.into());
+            }
+            rows.push(GradeImportRow {
+                id: Uuid::new_v4(),
+                job_id: Uuid::nil(),
+                row_number: (index + 1) as u32,
+                student_number: secret_number,
+                student_id,
+                enrollment_id: None,
+                score: input.score,
+                max_score: input.max_score,
+                is_absent: input.is_absent,
+                is_excused: input.is_excused,
+                is_exempt: input.is_exempt,
+                is_deprived: input.is_deprived,
+                notes: input.notes,
+                errors,
+                grade_id: None,
+            });
+        }
+        let valid_count = rows.iter().filter(|row| row.errors.is_empty()).count();
+        let now = Utc::now();
+        let job_id = Uuid::new_v4();
+        for row in &mut rows {
+            row.job_id = job_id;
+        }
+        let job = GradeImportJob {
+            id: job_id,
+            org_id,
+            period_id,
+            section_subject_id,
+            component_code,
+            component_id,
+            is_final: true,
+            is_secret_marking: true,
+            secret_schedule_id: Some(schedule_id),
+            status: GradeImportStatus::Staged,
+            row_count: rows.len(),
+            valid_count,
+            rejected_count: rows.len() - valid_count,
+            commit_error: None,
+            source_file_name,
+            source_file_sha256,
+            approved_by: None,
+            approved_at: None,
+            created_by: ctx.user_id(),
+            created_at: now,
+            committed_at: None,
+        };
+        import_repo.create(&job, &rows).await?;
+        Ok((job, rows))
+    }
+
+    pub async fn approve_secret_grade_import(
+        &self,
+        ctx: &RequestContext,
+        org_id: Uuid,
+        job_id: Uuid,
+    ) -> Result<(GradeImportJob, Vec<GradeImportRow>), DomainError> {
+        authorize_grade_access(
+            self.permission_checker.as_ref(),
+            ctx,
+            org_id,
+            Permission::GradeApprove,
+        )
+        .await?;
+        let approver_id = ctx
+            .user_id()
+            .ok_or_else(|| DomainError::Unauthorized("Approval requires a user actor".into()))?;
+        let repo = self.grade_import_repo.as_ref().ok_or_else(|| {
+            DomainError::Internal("Grade import storage is not configured".into())
+        })?;
+        let job = repo
+            .find_job(org_id, job_id)
+            .await?
+            .ok_or_else(|| DomainError::NotFound("Grade import job not found".into()))?;
+        if !job.is_secret_marking {
+            return Err(DomainError::Validation(
+                "Only secret-marking imports require this approval step".into(),
+            ));
+        }
+        if job.status != GradeImportStatus::Staged {
+            return Err(DomainError::Conflict(
+                "Secret-grade job is not awaiting approval".into(),
+            ));
+        }
+        if job.created_by == Some(approver_id) {
+            return Err(DomainError::Unauthorized(
+                "The user who staged secret grades cannot approve the same job".into(),
+            ));
+        }
+        let rows = repo.find_rows(org_id, job_id).await?;
+        if job.rejected_count > 0
+            || rows
+                .iter()
+                .any(|row| !row.errors.is_empty() || row.student_id.is_none())
+        {
+            return Err(DomainError::Validation(
+                "Resolve every invalid secret-grade row before approval".into(),
+            ));
+        }
+        repo.approve_secret_job(org_id, job_id, approver_id).await?;
+        let approved_job = repo
+            .find_job(org_id, job_id)
+            .await?
+            .ok_or_else(|| DomainError::NotFound("Grade import job not found".into()))?;
+        Ok((approved_job, rows))
+    }
+
+    pub async fn get_grade_import(
+        &self,
+        ctx: &RequestContext,
+        org_id: Uuid,
+        job_id: Uuid,
+    ) -> Result<(GradeImportJob, Vec<GradeImportRow>), DomainError> {
+        authorize_grade_access(
+            self.permission_checker.as_ref(),
+            ctx,
+            org_id,
+            Permission::GradeWrite,
+        )
+        .await?;
+        let repo = self.grade_import_repo.as_ref().ok_or_else(|| {
+            DomainError::Internal("Grade import storage is not configured".into())
+        })?;
+        let job = repo
+            .find_job(org_id, job_id)
+            .await?
+            .ok_or_else(|| DomainError::NotFound("Grade import job not found".into()))?;
+        let rows = repo.find_rows(org_id, job_id).await?;
+        Ok((job, rows))
+    }
+
+    pub async fn commit_grade_import(
+        &self,
+        ctx: &RequestContext,
+        org_id: Uuid,
+        job_id: Uuid,
+    ) -> Result<(GradeImportJob, Vec<GradeImportRow>), DomainError> {
+        let (job, rows) = self.get_grade_import(ctx, org_id, job_id).await?;
+        if job.status == GradeImportStatus::Committed {
+            return Ok((job, rows));
+        }
+        let required_status = if job.is_secret_marking {
+            GradeImportStatus::Approved
+        } else {
+            GradeImportStatus::Staged
+        };
+        if job.status != required_status {
+            return Err(DomainError::Conflict(if job.is_secret_marking {
+                "Secret-grade job must be approved by a different user before commit".into()
+            } else {
+                "Grade import job cannot be committed in its current state".into()
+            }));
+        }
+        if job.rejected_count > 0
+            || rows
+                .iter()
+                .any(|row| !row.errors.is_empty() || row.student_id.is_none())
+        {
+            return Err(DomainError::Validation(
+                "Resolve every rejected import row before committing grades".into(),
+            ));
+        }
+        if job.is_secret_marking {
+            self.validate_secret_import_targets(org_id, &job, &rows)
+                .await?;
+        }
+        let items = rows
+            .iter()
+            .map(|row| BatchGradeItem {
+                period_id: job.period_id,
+                student_id: row.student_id.unwrap_or_default(),
+                enrollment_id: row.enrollment_id,
+                section_subject_id: job.section_subject_id,
+                component_code: job.component_code.clone(),
+                component_id: job.component_id,
+                score: row.score,
+                max_score: row.max_score,
+                is_excused: row.is_excused,
+                is_exempt: row.is_exempt,
+                is_absent: row.is_absent,
+                is_deprived: row.is_deprived,
+                is_final: job.is_final,
+                change_reason: Some(if job.is_secret_marking {
+                    format!("Secret grade import {} row {}", job.id, row.row_number)
+                } else {
+                    format!("Grade import {} row {}", job.id, row.row_number)
+                }),
+                notes: row.notes.clone(),
+            })
+            .collect();
+        let grades = match self.batch_record_grades(ctx, org_id, items).await {
+            Ok(grades) => grades,
+            Err(error) => {
+                if let Some(repo) = &self.grade_import_repo {
+                    let _ = repo
+                        .update_status(
+                            org_id,
+                            job_id,
+                            job.status,
+                            job.status,
+                            Some(error.to_string()),
+                            None,
+                            &[],
+                        )
+                        .await;
+                }
+                return Err(error);
+            }
+        };
+        let grade_ids: Vec<Uuid> = grades.iter().map(|grade| grade.id).collect();
+        let repo = self.grade_import_repo.as_ref().ok_or_else(|| {
+            DomainError::Internal("Grade import storage is not configured".into())
+        })?;
+        if let Err(error) = repo
+            .update_status(
+                org_id,
+                job_id,
+                job.status,
+                GradeImportStatus::Committed,
+                None,
+                Some(Utc::now()),
+                &grade_ids,
+            )
+            .await
+        {
+            let (current_job, current_rows) = self.get_grade_import(ctx, org_id, job_id).await?;
+            if current_job.status == GradeImportStatus::Committed {
+                return Ok((current_job, current_rows));
+            }
+            return Err(error);
+        }
+        self.get_grade_import(ctx, org_id, job_id).await
+    }
+
     pub async fn batch_record_grades(
         &self,
         ctx: &RequestContext,
         org_id: Uuid,
         items: Vec<BatchGradeItem>,
     ) -> Result<Vec<Grade>, DomainError> {
-        self.permission_checker
-            .check(ctx, Permission::GradeWrite)
-            .await?;
+        authorize_grade_access(
+            self.permission_checker.as_ref(),
+            ctx,
+            org_id,
+            Permission::GradeWrite,
+        )
+        .await?;
+        if items.is_empty() || items.len() > 50_000 {
+            return Err(DomainError::Validation(
+                "Grade batch must contain between 1 and 50000 rows".into(),
+            ));
+        }
         let now = Utc::now();
 
         // Preload all unique context entities once to avoid N+1 validation queries.
@@ -918,12 +1817,15 @@ impl AssessmentService {
 
         let mut students: HashMap<Uuid, Student> = HashMap::new();
         if let Some(student_repo) = &self.student_repo {
-            for student_id in &student_ids {
-                let student = student_repo
-                    .find_by_id(*student_id)
-                    .await?
-                    .ok_or_else(|| DomainError::NotFound("Student not found".into()))?;
-                students.insert(*student_id, student);
+            let requested_ids = student_ids.iter().copied().collect::<Vec<_>>();
+            for student in student_repo.find_by_ids(&requested_ids).await? {
+                students.insert(student.id, student);
+            }
+            if requested_ids
+                .iter()
+                .any(|student_id| !students.contains_key(student_id))
+            {
+                return Err(DomainError::NotFound("Student not found".into()));
             }
         }
 
@@ -969,25 +1871,62 @@ impl AssessmentService {
         let mut enrollments_by_id: HashMap<Uuid, Enrollment> = HashMap::new();
         let mut enrollments_by_student: HashMap<Uuid, Vec<Enrollment>> = HashMap::new();
         if let Some(enrollment_repo) = &self.enrollment_repo {
-            for enrollment_id in &enrollment_ids {
-                let enrollment = enrollment_repo
-                    .find_by_id(*enrollment_id)
-                    .await?
-                    .ok_or_else(|| DomainError::NotFound("Enrollment not found".into()))?;
-                enrollments_by_id.insert(*enrollment_id, enrollment);
+            let requested_enrollment_ids = enrollment_ids.iter().copied().collect::<Vec<_>>();
+            for enrollment in enrollment_repo
+                .find_by_ids(&requested_enrollment_ids)
+                .await?
+            {
+                enrollments_by_id.insert(enrollment.id, enrollment);
             }
-            for student_id in &student_ids {
-                let list = enrollment_repo.find_by_student(*student_id).await?;
-                enrollments_by_student.insert(*student_id, list);
+            if requested_enrollment_ids
+                .iter()
+                .any(|id| !enrollments_by_id.contains_key(id))
+            {
+                return Err(DomainError::NotFound("Enrollment not found".into()));
+            }
+            let requested_students = student_ids.iter().copied().collect::<Vec<_>>();
+            let requested_periods = section_subjects
+                .iter()
+                .map(|(_, section_subject)| section_subject.period_id)
+                .collect::<HashSet<_>>()
+                .into_iter()
+                .collect::<Vec<_>>();
+            for enrollment in enrollment_repo
+                .find_by_org_students_and_periods(org_id, &requested_students, &requested_periods)
+                .await?
+            {
+                enrollments_by_student
+                    .entry(enrollment.student_id)
+                    .or_default()
+                    .push(enrollment);
             }
         }
 
         let mut grades = Vec::with_capacity(items.len());
         let mut existing_by_key = HashMap::<(Uuid, Uuid, Uuid, Option<String>), Grade>::new();
+        let mut students_by_section_subject = HashMap::<Uuid, HashSet<Uuid>>::new();
+        let mut requested_period_ids = HashSet::new();
+        for item in &items {
+            students_by_section_subject
+                .entry(item.section_subject_id)
+                .or_default()
+                .insert(item.student_id);
+            requested_period_ids.insert(item.period_id);
+        }
         for section_subject_id in &section_subject_ids {
+            let requested_students = students_by_section_subject
+                .get(section_subject_id)
+                .map(|ids| ids.iter().copied().collect::<Vec<_>>())
+                .unwrap_or_default();
+            let requested_periods = requested_period_ids.iter().copied().collect::<Vec<_>>();
             for existing in self
                 .grade_repo
-                .find_by_org_and_section_subject(org_id, *section_subject_id)
+                .find_by_org_section_subject_and_students(
+                    org_id,
+                    *section_subject_id,
+                    &requested_students,
+                    &requested_periods,
+                )
                 .await?
             {
                 existing_by_key.insert(
@@ -1058,13 +1997,14 @@ impl AssessmentService {
                     None => default_scheme.as_ref(),
                 };
             let resolved_component_id = item.component_id;
-            let (resolved_component_code, component_max_score) = resolve_grade_component(
-                org_id,
-                scheme,
-                section_subject.scheme_id.is_some(),
-                item.component_code.as_deref(),
-                item.component_id,
-            )?;
+            let (resolved_component_code, component_max_score, component_type) =
+                resolve_grade_component(
+                    org_id,
+                    scheme,
+                    section_subject.scheme_id.is_some(),
+                    item.component_code.as_deref(),
+                    item.component_id,
+                )?;
 
             let resolved_enrollment_id = if self.enrollment_repo.is_some() {
                 let enrollment = if let Some(enrollment_id) = item.enrollment_id {
@@ -1072,19 +2012,11 @@ impl AssessmentService {
                         .get(&enrollment_id)
                         .ok_or_else(|| DomainError::NotFound("Enrollment not found".into()))?
                 } else {
-                    enrollments_by_student
+                    let candidates = enrollments_by_student
                         .get(&item.student_id)
-                        .and_then(|list| {
-                            list.iter().find(|en| {
-                                en.period_id == section_subject.period_id
-                                    && en.section_id == Some(section_subject.section_id)
-                            })
-                        })
-                        .ok_or_else(|| {
-                            DomainError::NotFound(
-                                "Active enrollment not found for this period".into(),
-                            )
-                        })?
+                        .map(Vec::as_slice)
+                        .unwrap_or_default();
+                    resolve_enrollment_for_offering(candidates.iter(), section_subject)?
                 };
 
                 if enrollment.org_id != org_id
@@ -1107,6 +2039,15 @@ impl AssessmentService {
                     "Score {} is outside allowable range [0, {}] for student {}",
                     item.score, max_score, item.student_id
                 )));
+            }
+            if let Some(error) = grade_entry_flag_error(
+                item.score,
+                item.is_absent,
+                item.is_excused,
+                item.is_exempt,
+                item.is_deprived,
+            ) {
+                return Err(DomainError::Validation(error.into()));
             }
 
             let component_key = normalize_grade_component_key(
@@ -1141,17 +2082,18 @@ impl AssessmentService {
                 enrollment_id: resolved_enrollment_id.filter(|id| *id != Uuid::nil()),
                 section_subject_id: item.section_subject_id,
                 component_code: resolved_component_code,
+                component_type,
                 component_id: resolved_component_id,
                 score: item.score,
                 max_score,
                 weight: None,
                 letter_grade: None,
-                is_final: false,
+                is_final: item.is_final,
                 is_excused: item.is_excused,
                 is_exempt: item.is_exempt,
                 is_absent: item.is_absent,
                 is_deprived: item.is_deprived,
-                change_reason: None,
+                change_reason: item.change_reason,
                 recorded_by: existing
                     .as_ref()
                     .and_then(|grade| grade.recorded_by)
@@ -1169,23 +2111,7 @@ impl AssessmentService {
             let error = DomainError::PeriodOverrideRequired(override_targets.into_iter().collect());
             return Err(self.grade_period_error(ctx, error).await?);
         }
-        self.grade_repo.save_batch(&grades).await?;
-
-        for g in &grades {
-            let _ = self
-                .event_bus
-                .publish(
-                    ctx,
-                    &DomainEvent::GradeRecorded {
-                        grade_id: g.id,
-                        student_id: g.student_id,
-                        section_subject_id: g.section_subject_id,
-                        score: g.score,
-                        timestamp: now,
-                    },
-                )
-                .await;
-        }
+        let grades = self.grade_repo.save_batch(&grades, ctx).await?;
 
         Ok(grades)
     }
@@ -1197,9 +2123,13 @@ impl AssessmentService {
         org_id: Uuid,
         grade_id: Uuid,
     ) -> Result<(), DomainError> {
-        self.permission_checker
-            .check(ctx, Permission::GradeWrite)
-            .await?;
+        authorize_grade_access(
+            self.permission_checker.as_ref(),
+            ctx,
+            org_id,
+            Permission::GradeWrite,
+        )
+        .await?;
 
         let grade = self
             .grade_repo
@@ -1232,18 +2162,7 @@ impl AssessmentService {
         {
             return Err(self.grade_period_error(ctx, error).await?);
         }
-        self.grade_repo.delete(grade_id).await?;
-
-        let _ = self
-            .event_bus
-            .publish(
-                ctx,
-                &DomainEvent::GradeDeleted {
-                    grade_id,
-                    timestamp: Utc::now(),
-                },
-            )
-            .await;
+        self.grade_repo.delete(grade_id, ctx.user_id()).await?;
 
         Ok(())
     }
@@ -1269,7 +2188,7 @@ impl AssessmentService {
             return Err(DomainError::Unauthorized("Organization mismatch".into()));
         }
 
-        if !section_subject_id.is_nil() {
+        let section_subject = if !section_subject_id.is_nil() {
             let section_subject = self
                 .section_subject_repo
                 .find_by_id(section_subject_id)
@@ -1278,7 +2197,10 @@ impl AssessmentService {
             if section_subject.org_id != org_id {
                 return Err(DomainError::Unauthorized("Organization mismatch".into()));
             }
-        }
+            Some(section_subject)
+        } else {
+            None
+        };
 
         let scheme = self
             .scheme_repo
@@ -1287,38 +2209,127 @@ impl AssessmentService {
             .into_iter()
             .find(|scheme| scheme.id == scheme_id)
             .ok_or_else(|| DomainError::NotFound("Assessment Scheme not found".into()))?;
-
-        let formula_val = scheme
-            .formula
-            .ok_or_else(|| DomainError::Validation("Scheme has no calculation formula".into()))?;
-
-        let formula: AstNode = serde_json::from_value(formula_val)
-            .map_err(|e| DomainError::Validation(format!("Invalid formula format: {}", e)))?;
+        if section_subject
+            .as_ref()
+            .is_some_and(|subject| subject.scheme_id != Some(scheme_id))
+        {
+            return Err(DomainError::Validation(
+                "Assessment scheme is not assigned to this section subject".into(),
+            ));
+        }
+        let policy = self.resolve_policy(org_id, None).await?;
+        let policy = self
+            .scope_policy_to_section(
+                org_id,
+                policy,
+                section_subject.as_ref().map(|subject| subject.section_id),
+            )
+            .await?;
 
         let grades = self
             .grade_repo
             .find_by_org_student_and_subject(org_id, student_id, section_subject_id)
-            .await?;
+            .await?
+            .into_iter()
+            .filter(|grade| {
+                section_subject
+                    .as_ref()
+                    .is_none_or(|section_subject| grade.period_id == section_subject.period_id)
+            })
+            .collect::<Vec<_>>();
 
-        let mut engine = CalcEngine::new();
-        for grade in grades {
-            let var_name = grade
-                .component_code
-                .clone()
-                .or_else(|| grade.component_id.map(|cid| cid.to_string()))
-                .unwrap_or_else(|| grade.section_subject_id.to_string());
-            engine.set_variable(&var_name, grade.score);
+        if let Some(component) = missing_required_component(&scheme, grades.iter()) {
+            return Err(DomainError::BusinessRule(format!(
+                "Calculation is incomplete: required assessment component '{}' is not recorded",
+                component.code
+            )));
         }
 
-        let max_score_decimal = scheme.max_score;
-        let final_score = engine.evaluate(&formula)?;
-        let final_score = if final_score > max_score_decimal {
-            max_score_decimal
-        } else {
-            final_score
-        };
+        if let Some(formula_val) = scheme.formula {
+            let formula: AstNode = serde_json::from_value(formula_val)
+                .map_err(|e| DomainError::Validation(format!("Invalid formula format: {}", e)))?;
 
-        Ok(final_score)
+            let mut engine = CalcEngine::new();
+            for grade in grades {
+                let var_name = grade
+                    .component_code
+                    .clone()
+                    .or_else(|| grade.component_id.map(|cid| cid.to_string()))
+                    .unwrap_or_else(|| grade.section_subject_id.to_string());
+                engine.set_variable(&var_name, grade.score);
+            }
+
+            let max_score_decimal = scheme.max_score;
+            let final_score = engine.evaluate(&formula)?;
+            return Ok(apply_rounding(
+                final_score.max(Decimal::ZERO).min(max_score_decimal),
+                policy.rounding_mode,
+                policy.decimal_places,
+            ));
+        }
+
+        let settings_repo = self.settings_repo.as_ref().ok_or_else(|| {
+            DomainError::Validation(
+                "Scheme has no formula and no organization calculation plan is available".into(),
+            )
+        })?;
+        let settings = settings_repo.get_settings(org_id).await?;
+        let institution_type = self
+            .resolve_institution_type(org_id, settings.entity_profile.as_ref())
+            .await?;
+        let profile = settings.resolved_entity_profile(&institution_type);
+        let plan: CalculationPlan = profile.calculation_plan.ok_or_else(|| {
+            DomainError::Validation(
+                "Scheme has no formula and the institution has no calculation plan".into(),
+            )
+        })?;
+        let mut values = HashMap::new();
+        for grade in grades {
+            let Some(code) = grade.component_code.as_deref() else {
+                continue;
+            };
+            if grade.max_score <= Decimal::ZERO {
+                return Err(DomainError::Validation(format!(
+                    "Grade component '{}' has an invalid maximum score",
+                    code
+                )));
+            }
+            values.insert(
+                code.to_owned(),
+                (grade.score / grade.max_score * Decimal::from(100)).round_dp(4),
+            );
+        }
+        let result = AcademicCalculationEngine::calculate_plan(&plan, &values)?;
+        let final_output = result
+            .outputs
+            .iter()
+            .find(|output| output.name.eq_ignore_ascii_case("final_percentage"))
+            .or_else(|| (result.outputs.len() == 1).then(|| &result.outputs[0]))
+            .ok_or_else(|| {
+                DomainError::Validation(
+                    "Calculation plan must expose one unambiguous final percentage output".into(),
+                )
+            })?;
+        let is_percentage = matches!(
+            &final_output.unit,
+            CalculationUnit::Score { scale }
+                if ["percent", "percentage", "%"]
+                    .iter()
+                    .any(|expected| scale.trim().eq_ignore_ascii_case(expected))
+        );
+        if !is_percentage {
+            return Err(DomainError::Validation(format!(
+                "Calculation plan output '{}' must use a percentage score unit",
+                final_output.name
+            )));
+        }
+        let final_percentage = final_output.value;
+        let final_score = final_percentage * scheme.max_score / Decimal::from(100);
+        Ok(apply_rounding(
+            final_score.max(Decimal::ZERO).min(scheme.max_score),
+            policy.rounding_mode,
+            policy.decimal_places,
+        ))
     }
 
     /// Calculate and record GPA for a student in a specific academic period
@@ -1361,77 +2372,367 @@ impl AssessmentService {
             return Err(DomainError::Unauthorized("Organization mismatch".into()));
         }
 
+        let year_periods = period_repo.find_by_year(period.year_id).await?;
+        let mut child_periods: Vec<_> = year_periods
+            .iter()
+            .filter(|candidate| {
+                candidate.org_id == org_id && candidate.parent_id == Some(period_id)
+            })
+            .collect();
+        child_periods.sort_by_key(|child| child.sort_order.unwrap_or(i32::MAX));
+        let period_ids: Vec<Uuid> = if child_periods.is_empty() {
+            vec![period_id]
+        } else {
+            child_periods.iter().map(|child| child.id).collect()
+        };
         let term_grades = self
             .grade_repo
-            .find_by_org_student_and_period(org_id, student_id, period_id)
+            .find_by_org_student_and_periods(org_id, student_id, &period_ids)
             .await?;
-        let past_records = self
+        if term_grades.is_empty() {
+            return Err(DomainError::BusinessRule(
+                "GPA cannot be calculated before grades are recorded for the period".into(),
+            ));
+        }
+        let historical_records = self
             .gpa_repo
             .find_by_student_in_org(org_id, student_id)
             .await?;
+        let periods_by_id: HashMap<Uuid, _> = period_repo
+            .find_by_org(org_id)
+            .await?
+            .into_iter()
+            .map(|period| (period.id, period))
+            .collect();
 
         let mut term_attempted = Decimal::ZERO;
         let mut term_earned = Decimal::ZERO;
         let mut term_points = Decimal::ZERO;
 
-        let policy = self.resolve_policy(org_id, None).await;
-        let pass_threshold = policy.passing_threshold_percentage;
+        let policy = self.resolve_policy(org_id, None).await?;
+        if !policy.has_valid_gpa_standing_thresholds() {
+            return Err(DomainError::Validation(
+                "GPA standing thresholds must be ordered within the canonical 0–4 scale".into(),
+            ));
+        }
+        let sections_by_id: HashMap<Uuid, _> = if policy.has_org_unit_overrides() {
+            self.section_repo
+                .as_ref()
+                .ok_or_else(|| {
+                    DomainError::Internal(
+                        "Section repository is required to resolve stage-scoped GPA policy".into(),
+                    )
+                })?
+                .find_by_org(org_id)
+                .await?
+                .into_iter()
+                .map(|section| (section.id, section))
+                .collect()
+        } else {
+            HashMap::new()
+        };
+        let schemes_by_id: HashMap<Uuid, AssessmentScheme> = self
+            .scheme_repo
+            .find_by_org(org_id)
+            .await?
+            .into_iter()
+            .map(|scheme| (scheme.id, scheme))
+            .collect();
 
-        for g in &term_grades {
-            if g.is_exempt || g.is_excused {
+        let mut grades_by_subject: HashMap<Uuid, Vec<&Grade>> = HashMap::new();
+        for grade in &term_grades {
+            grades_by_subject
+                .entry(grade.section_subject_id)
+                .or_default()
+                .push(grade);
+        }
+
+        for (section_subject_id, subject_grades) in &grades_by_subject {
+            // A course's credits are counted once after its assessment components
+            // have been combined into one course result.
+            let section_subject = self
+                .section_subject_repo
+                .find_by_id(*section_subject_id)
+                .await?
+                .ok_or_else(|| DomainError::NotFound("Section subject not found".into()))?;
+            if section_subject.org_id != org_id {
+                return Err(DomainError::Unauthorized("Organization mismatch".into()));
+            }
+            let scoped_policy = if policy.has_org_unit_overrides() {
+                let section = sections_by_id
+                    .get(&section_subject.section_id)
+                    .ok_or_else(|| {
+                        DomainError::NotFound("Section not found for GPA policy resolution".into())
+                    })?;
+                policy.for_org_unit(section.org_unit_id)
+            } else {
+                policy.clone()
+            };
+            let scheme = match section_subject.scheme_id {
+                Some(scheme_id) => Some(schemes_by_id.get(&scheme_id).ok_or_else(|| {
+                    DomainError::BusinessRule(
+                        "Section subject references an unavailable assessment scheme".into(),
+                    )
+                })?),
+                None => None,
+            };
+            if let Some(scheme) = scheme.filter(|scheme| !scheme.components.is_empty()) {
+                if let Some(required) =
+                    missing_required_component(scheme, subject_grades.iter().copied())
+                {
+                    return Err(DomainError::BusinessRule(format!(
+                        "GPA is incomplete: required assessment component '{}' is not recorded",
+                        required.code
+                    )));
+                }
+            }
+
+            let eligible_grades: Vec<&Grade> = subject_grades
+                .iter()
+                .copied()
+                .filter(|grade| {
+                    !grade.is_exempt
+                        && !grade.is_excused
+                        && scheme.is_none_or(|scheme| {
+                            scheme.components.is_empty()
+                                || scheme.components.iter().any(|component| {
+                                    grade.component_code.as_deref().is_some_and(|code| {
+                                        code.eq_ignore_ascii_case(&component.code)
+                                    }) || grade.component_id.is_some_and(|id| {
+                                        id.to_string().eq_ignore_ascii_case(&component.code)
+                                    })
+                                })
+                        })
+                })
+                .collect();
+            if eligible_grades.is_empty() {
                 continue;
             }
 
-            // Resolve actual subject credit hours
-            let credit = if let Some(cs) = self
-                .section_subject_repo
-                .find_by_id(g.section_subject_id)
+            let subject = self
+                .subject_repo
+                .find_by_id(section_subject.subject_id)
                 .await?
-            {
-                if cs.org_id != org_id {
-                    return Err(DomainError::Unauthorized("Organization mismatch".into()));
-                }
-                if let Some(subj) = self.subject_repo.find_by_id(cs.subject_id).await? {
-                    if subj.org_id != org_id {
-                        return Err(DomainError::Unauthorized("Organization mismatch".into()));
+                .filter(|subject| subject.org_id == org_id)
+                .ok_or_else(|| DomainError::NotFound("Subject not found".into()))?;
+            if !scoped_policy.subject_counts_in_gpa(subject.id, &subject.code) {
+                continue;
+            }
+            // Unconfigured subjects use a neutral equal-course weight. A
+            // guessed university default of three credits skews a mixed
+            // curriculum where only some subjects declare credit units.
+            let credit = subject.credit_units.unwrap_or(Decimal::ONE);
+
+            let scheme_max = scheme.map(|assessment_scheme| assessment_scheme.max_score);
+            let mut monthly_results = Vec::new();
+            let mut term_final_exam = None;
+            let mut term_final_exam_max = None;
+            if !child_periods.is_empty() {
+                for child_period in &child_periods {
+                    let period_grades: Vec<&Grade> = eligible_grades
+                        .iter()
+                        .copied()
+                        .filter(|grade| grade.period_id == child_period.id)
+                        .collect();
+                    if child_period.is_term_final_exam() {
+                        if let Some(grade) = select_final_exam_grade(&period_grades)? {
+                            if term_final_exam.is_some() {
+                                return Err(DomainError::BusinessRule(
+                                    "Multiple final examination periods require an explicit aggregation rule".into(),
+                                ));
+                            }
+                            term_final_exam = Some(grade.score);
+                            term_final_exam_max = Some(grade.max_score);
+                        }
+                        continue;
                     }
-                    subj.credit_units.unwrap_or(Decimal::from(3))
-                } else {
-                    Decimal::from(3)
+
+                    let components: Vec<ComponentScore> = period_grades
+                        .iter()
+                        .map(|grade| ComponentScore {
+                            code: grade
+                                .component_code
+                                .clone()
+                                .or_else(|| grade.component_id.map(|id| id.to_string()))
+                                .unwrap_or_else(|| "TOTAL".into()),
+                            name: grade.notes.clone().unwrap_or_else(|| "Score".into()),
+                            name_ar: None,
+                            score: if grade.is_absent || grade.is_deprived {
+                                Decimal::ZERO
+                            } else {
+                                grade.score
+                            },
+                            max_score: grade.max_score,
+                        })
+                        .collect();
+                    let computed_max: Decimal = components.iter().map(|item| item.max_score).sum();
+                    let mut breakdown = PeriodComponentScores {
+                        components,
+                        total: Decimal::ZERO,
+                        total_max: scheme_max.unwrap_or_else(|| {
+                            if computed_max > Decimal::ZERO {
+                                computed_max
+                            } else {
+                                Decimal::from(100)
+                            }
+                        }),
+                    };
+                    breakdown.compute_total();
+                    monthly_results.push(PeriodAssessmentResult {
+                        period_id: child_period.id,
+                        period_code: child_period.code.clone().unwrap_or_default(),
+                        period_name: child_period.name.clone(),
+                        period_name_ar: child_period.name_ar.clone(),
+                        breakdown,
+                    });
                 }
             } else {
-                Decimal::from(3)
-            };
+                let direct_components: Vec<ComponentScore> = eligible_grades
+                    .iter()
+                    .copied()
+                    .filter(|grade| grade.period_id == period_id && !is_final_exam_grade(grade))
+                    .map(|grade| ComponentScore {
+                        code: grade
+                            .component_code
+                            .clone()
+                            .or_else(|| grade.component_id.map(|id| id.to_string()))
+                            .unwrap_or_else(|| "TOTAL".into()),
+                        name: grade.notes.clone().unwrap_or_else(|| "Score".into()),
+                        name_ar: None,
+                        score: if grade.is_absent || grade.is_deprived {
+                            Decimal::ZERO
+                        } else {
+                            grade.score
+                        },
+                        max_score: grade.max_score,
+                    })
+                    .collect();
+                let final_grades = eligible_grades
+                    .iter()
+                    .copied()
+                    .filter(|grade| grade.period_id == period_id && is_final_exam_grade(grade))
+                    .collect::<Vec<_>>();
+                if let Some(final_grade) = select_final_exam_grade(&final_grades)? {
+                    term_final_exam = Some(final_grade.score);
+                    term_final_exam_max = Some(final_grade.max_score);
+                }
+                if !direct_components.is_empty() {
+                    let computed_max: Decimal =
+                        direct_components.iter().map(|item| item.max_score).sum();
+                    let mut breakdown = PeriodComponentScores {
+                        components: direct_components,
+                        total: Decimal::ZERO,
+                        total_max: scheme_max.unwrap_or_else(|| {
+                            if computed_max > Decimal::ZERO {
+                                computed_max
+                            } else {
+                                Decimal::from(100)
+                            }
+                        }),
+                    };
+                    breakdown.compute_total();
+                    monthly_results.push(PeriodAssessmentResult {
+                        period_id,
+                        period_code: "TERM".into(),
+                        period_name: period.name.clone(),
+                        period_name_ar: period.name_ar.clone(),
+                        breakdown,
+                    });
+                }
+            }
 
-            let pct = if g.max_score > Decimal::ZERO {
-                (g.score / g.max_score) * Decimal::from(100)
-            } else {
-                g.score
-            };
+            if scoped_policy.has_final_exam_requirement(section_subject.subject_id, &subject.code)
+                && term_final_exam.is_none()
+            {
+                return Err(DomainError::BusinessRule(format!(
+                    "GPA is incomplete: final examination is required for subject '{}'",
+                    subject.code
+                )));
+            }
 
+            let result = AcademicCalculationEngine::calculate_subject_term_result_with_exam_max(
+                section_subject.subject_id,
+                subject.code.clone(),
+                subject.name.clone(),
+                subject.name_ar.clone(),
+                credit,
+                monthly_results,
+                term_final_exam,
+                term_final_exam_max,
+                &scoped_policy,
+            )?;
             term_attempted += credit;
-            if pct >= pass_threshold {
+            if matches!(
+                result.status,
+                AcademicStatus::Passed | AcademicStatus::PassedWithHonors
+            ) {
                 term_earned += credit;
             }
-            let eval = policy.evaluate_percentage(pct);
-            term_points += eval.grade_points * credit;
+            let failed_exam_gate = result.trace.as_ref().is_some_and(|trace| {
+                trace
+                    .notes
+                    .iter()
+                    .any(|note| note.contains("Failed minimum final"))
+            });
+            if !failed_exam_gate {
+                term_points += scoped_policy
+                    .evaluate_percentage(result.percentage)
+                    .grade_points
+                    * credit;
+            }
         }
 
         let term_gpa = if term_attempted > Decimal::ZERO {
             (term_points / term_attempted).round_dp(2)
         } else {
-            Decimal::ZERO
+            return Err(DomainError::BusinessRule(
+                "GPA cannot be calculated because the period has no credit-bearing grades".into(),
+            ));
         };
 
         let mut cum_attempted = term_attempted;
         let mut cum_earned = term_earned;
         let mut cum_points = term_points;
 
-        for rec in &past_records {
-            if rec.period_id != period_id {
-                cum_attempted += rec.term_attempted_credits;
-                cum_earned += rec.term_earned_credits;
-                cum_points += rec.term_points;
+        // Old versions may contain repeated recalculations for one period. Use
+        // only the latest value for each period so historical duplicates cannot
+        // inflate cumulative credits or points.
+        let mut latest_by_period = HashMap::new();
+        for record in historical_records {
+            if record.period_id != period_id {
+                let Some(historical_period) = periods_by_id.get(&record.period_id) else {
+                    continue;
+                };
+                let historical_order = (
+                    historical_period.end_date,
+                    historical_period.start_date,
+                    historical_period.sort_order.unwrap_or_default(),
+                );
+                let current_order = (
+                    period.end_date,
+                    period.start_date,
+                    period.sort_order.unwrap_or_default(),
+                );
+                if historical_period.period_type != period.period_type
+                    || historical_order >= current_order
+                {
+                    continue;
+                }
+            }
+            latest_by_period
+                .entry(record.period_id)
+                .and_modify(|current: &mut CumulativeGpaRecord| {
+                    if record.calculated_at > current.calculated_at {
+                        *current = record.clone();
+                    }
+                })
+                .or_insert(record);
+        }
+        for record in latest_by_period.values() {
+            if record.period_id != period_id {
+                cum_attempted += record.term_attempted_credits;
+                cum_earned += record.term_earned_credits;
+                cum_points += record.term_points;
             }
         }
 
@@ -1441,13 +2742,16 @@ impl AssessmentService {
             Decimal::ZERO
         };
 
-        let standing = if cumulative_gpa
-            >= Decimal::from_str_exact("3.5").unwrap_or(Decimal::from(3))
-        {
+        let gpa_scale = policy.gpa_scale.max(Decimal::ONE);
+        let scale_factor = gpa_scale / Decimal::from(4);
+        let honor_threshold = policy.gpa_honors_threshold * scale_factor;
+        let good_standing_threshold = policy.gpa_good_standing_threshold * scale_factor;
+        let warning_threshold = policy.gpa_warning_threshold * scale_factor;
+        let standing = if cumulative_gpa >= honor_threshold {
             AcademicStanding::HonorList
-        } else if cumulative_gpa >= Decimal::from(2) {
+        } else if cumulative_gpa >= good_standing_threshold {
             AcademicStanding::GoodStanding
-        } else if cumulative_gpa >= Decimal::from_str_exact("1.75").unwrap_or(Decimal::from(1)) {
+        } else if cumulative_gpa >= warning_threshold {
             AcademicStanding::AcademicWarning1
         } else {
             AcademicStanding::Probation
@@ -1455,7 +2759,10 @@ impl AssessmentService {
 
         let now = Utc::now();
         let record = CumulativeGpaRecord {
-            id: Uuid::new_v4(),
+            id: latest_by_period
+                .get(&period_id)
+                .map(|existing: &CumulativeGpaRecord| existing.id)
+                .unwrap_or_else(Uuid::new_v4),
             org_id,
             student_id,
             period_id,
@@ -1472,20 +2779,14 @@ impl AssessmentService {
         };
 
         self.gpa_repo.save(&record).await?;
-
-        let _ = self
-            .event_bus
-            .publish(
-                ctx,
-                &DomainEvent::GpaCalculated {
-                    student_id,
-                    period_id,
-                    gpa: term_gpa,
-                    cgpa: cumulative_gpa,
-                    timestamp: now,
-                },
-            )
-            .await;
+        let record = self
+            .gpa_repo
+            .find_by_student_in_org(org_id, student_id)
+            .await?
+            .into_iter()
+            .filter(|saved| saved.period_id == period_id)
+            .max_by_key(|saved| saved.calculated_at)
+            .unwrap_or(record);
 
         Ok(record)
     }
@@ -1506,6 +2807,11 @@ impl AssessmentService {
         self.permission_checker
             .check(ctx, Permission::AttendanceWrite)
             .await?;
+        if org_id != ctx.tenant_id {
+            return Err(DomainError::Forbidden(
+                "Attendance organization does not match the request".into(),
+            ));
+        }
         self.ensure_legacy_attendance_allowed(ctx, org_id).await?;
 
         let now = Utc::now();
@@ -1518,30 +2824,14 @@ impl AssessmentService {
             section_subject_id,
             scheduled_lesson_id: None,
             attendance_date: date,
-            status: status.clone(),
+            status,
             notes,
             marked_by: ctx.user_id(),
             created_at: now,
             updated_at: now,
         };
 
-        self.attendance_repo.save(&attendance).await?;
-
-        let _ = self
-            .event_bus
-            .publish(
-                ctx,
-                &DomainEvent::AttendanceMarked {
-                    attendance_id: att_id,
-                    student_id,
-                    section_id,
-                    section_subject_id,
-                    scheduled_lesson_id: None,
-                    status,
-                    timestamp: now,
-                },
-            )
-            .await;
+        self.attendance_repo.save(&attendance, ctx).await?;
 
         Ok(attendance)
     }
@@ -1558,6 +2848,11 @@ impl AssessmentService {
         self.permission_checker
             .check(ctx, Permission::AttendanceWrite)
             .await?;
+        if org_id != ctx.tenant_id {
+            return Err(DomainError::Forbidden(
+                "Attendance organization does not match the request".into(),
+            ));
+        }
 
         if items.iter().any(|item| item.scheduled_lesson_id.is_some()) {
             self.validate_lesson_attendance_scope(ctx, org_id, section_id, &items)
@@ -1569,7 +2864,7 @@ impl AssessmentService {
         let now = Utc::now();
         let existing_attendances = self
             .attendance_repo
-            .find_by_section_and_date(section_id, date)
+            .find_by_section_and_date(org_id, section_id, date)
             .await?;
         let mut attendances = Vec::with_capacity(items.len());
 
@@ -1594,25 +2889,7 @@ impl AssessmentService {
             });
         }
 
-        self.attendance_repo.save_batch(&attendances).await?;
-
-        for a in &attendances {
-            let _ = self
-                .event_bus
-                .publish(
-                    ctx,
-                    &DomainEvent::AttendanceMarked {
-                        attendance_id: a.id,
-                        student_id: a.student_id,
-                        section_id: a.section_id,
-                        section_subject_id: a.section_subject_id,
-                        scheduled_lesson_id: a.scheduled_lesson_id,
-                        status: a.status.clone(),
-                        timestamp: now,
-                    },
-                )
-                .await;
-        }
+        self.attendance_repo.save_batch(&attendances, ctx).await?;
 
         Ok(attendances)
     }
@@ -1679,7 +2956,7 @@ impl AssessmentService {
         }
 
         let valid_period_ids = self
-            .resolve_period_and_ancestors(section_subject.period_id)
+            .resolve_period_lineage(org_id, section_subject.period_id)
             .await?;
         let enrollment_repo = self.enrollment_repo.as_ref().ok_or_else(|| {
             DomainError::Internal("Enrollment repository is not configured".into())
@@ -1713,28 +2990,39 @@ impl AssessmentService {
         Ok(())
     }
 
-    async fn resolve_period_and_ancestors(
+    async fn resolve_period_lineage(
         &self,
+        org_id: Uuid,
         period_id: Uuid,
-    ) -> Result<std::collections::HashSet<Uuid>, DomainError> {
-        let mut ids = std::collections::HashSet::from([period_id]);
+    ) -> Result<Vec<Uuid>, DomainError> {
         let Some(pr) = &self.period_repo else {
-            return Ok(ids);
+            return Ok(vec![period_id]);
         };
-        let Some(period) = pr.find_by_id(period_id).await? else {
-            return Ok(ids);
-        };
+        let period = pr.find_by_id(period_id).await?.ok_or_else(|| {
+            DomainError::NotFound(format!("Academic period {} not found", period_id))
+        })?;
+        if period.org_id != org_id {
+            return Err(DomainError::Unauthorized("Organization mismatch".into()));
+        }
         let year_periods = pr.find_by_year(period.year_id).await?;
         let parent_map: HashMap<Uuid, Option<Uuid>> = year_periods
             .into_iter()
+            .filter(|p| p.org_id == org_id)
             .map(|p| (p.id, p.parent_id))
             .collect();
+        let mut ids = vec![period_id];
+        let mut seen = HashSet::from([period_id]);
         let mut current = period.parent_id;
         while let Some(pid) = current {
-            if !ids.insert(pid) {
-                break;
+            if !seen.insert(pid) {
+                return Err(DomainError::BusinessRule(
+                    "Academic period hierarchy contains a cycle".into(),
+                ));
             }
-            current = parent_map.get(&pid).copied().flatten();
+            current = *parent_map.get(&pid).ok_or_else(|| {
+                DomainError::BusinessRule("Academic period parent is unavailable".into())
+            })?;
+            ids.push(pid);
         }
         Ok(ids)
     }
@@ -1799,11 +3087,16 @@ impl AssessmentService {
         self.permission_checker
             .check(ctx, Permission::AttendanceWrite)
             .await?;
+        if org_id != ctx.tenant_id {
+            return Err(DomainError::Forbidden(
+                "Attendance organization does not match the request".into(),
+            ));
+        }
 
         if let Some(employee) = self.teacher_employee(ctx, org_id).await? {
             let attendance = self
                 .attendance_repo
-                .find_by_id(attendance_id)
+                .find_by_id(org_id, attendance_id)
                 .await?
                 .ok_or_else(|| DomainError::NotFound("Attendance record not found".into()))?;
             let scheduled_lesson_id = attendance.scheduled_lesson_id.ok_or_else(|| {
@@ -1840,18 +3133,7 @@ impl AssessmentService {
             }
         }
 
-        self.attendance_repo.delete(attendance_id).await?;
-
-        let _ = self
-            .event_bus
-            .publish(
-                ctx,
-                &DomainEvent::AttendanceDeleted {
-                    attendance_id,
-                    timestamp: Utc::now(),
-                },
-            )
-            .await;
+        self.attendance_repo.delete(attendance_id, ctx).await?;
 
         Ok(())
     }
@@ -1865,7 +3147,37 @@ impl AssessmentService {
         self.permission_checker
             .check(ctx, Permission::AttendanceRead)
             .await?;
+        let student_repo = self.student_repo.as_ref().ok_or_else(|| {
+            DomainError::Internal("Student repository is required for attendance reads".into())
+        })?;
+        student_repo
+            .find_by_id(student_id)
+            .await?
+            .filter(|student| student.org_id == ctx.tenant_id)
+            .ok_or_else(|| DomainError::NotFound("Student not found".into()))?;
         self.attendance_repo.find_by_student(student_id).await
+    }
+
+    pub async fn list_section_attendance(
+        &self,
+        ctx: &RequestContext,
+        section_id: Uuid,
+        date: chrono::NaiveDate,
+    ) -> Result<Vec<Attendance>, DomainError> {
+        self.permission_checker
+            .check(ctx, Permission::AttendanceRead)
+            .await?;
+        let section_repo = self.section_repo.as_ref().ok_or_else(|| {
+            DomainError::Internal("Section repository is required for attendance reads".into())
+        })?;
+        section_repo
+            .find_by_id(section_id)
+            .await?
+            .filter(|section| section.org_id == ctx.tenant_id)
+            .ok_or_else(|| DomainError::NotFound("Section not found".into()))?;
+        self.attendance_repo
+            .find_by_section_and_date(ctx.tenant_id, section_id, date)
+            .await
     }
 
     /// Create assessment scheme
@@ -1915,20 +3227,7 @@ impl AssessmentService {
             updated_at: now,
         };
 
-        self.scheme_repo.save(&scheme).await?;
-
-        let _ = self
-            .event_bus
-            .publish(
-                ctx,
-                &DomainEvent::AssessmentSchemeCreated {
-                    scheme_id,
-                    org_id,
-                    name,
-                    timestamp: now,
-                },
-            )
-            .await;
+        self.scheme_repo.save(ctx, &scheme).await?;
 
         Ok(scheme)
     }
@@ -1998,19 +3297,7 @@ impl AssessmentService {
         }
         scheme.updated_at = Utc::now();
 
-        self.scheme_repo.save(&scheme).await?;
-
-        let _ = self
-            .event_bus
-            .publish(
-                ctx,
-                &DomainEvent::AssessmentSchemeUpdated {
-                    scheme_id,
-                    org_id,
-                    timestamp: scheme.updated_at,
-                },
-            )
-            .await;
+        self.scheme_repo.save(ctx, &scheme).await?;
 
         Ok(scheme)
     }
@@ -2038,19 +3325,7 @@ impl AssessmentService {
             return Err(DomainError::Unauthorized("Organization mismatch".into()));
         }
 
-        self.scheme_repo.delete(scheme_id).await?;
-
-        let _ = self
-            .event_bus
-            .publish(
-                ctx,
-                &DomainEvent::AssessmentSchemeDeleted {
-                    scheme_id,
-                    org_id,
-                    timestamp: Utc::now(),
-                },
-            )
-            .await;
+        self.scheme_repo.delete(ctx, &scheme).await?;
 
         Ok(())
     }
@@ -2058,9 +3333,28 @@ impl AssessmentService {
     /// List assessment schemes
     pub async fn list_assessment_schemes(
         &self,
+        ctx: &RequestContext,
         org_id: Uuid,
     ) -> Result<Vec<AssessmentScheme>, DomainError> {
+        self.permission_checker
+            .check(ctx, Permission::AssessmentRead)
+            .await?;
         self.scheme_repo.find_by_org(org_id).await
+    }
+
+    pub async fn get_assessment_scheme(
+        &self,
+        ctx: &RequestContext,
+        org_id: Uuid,
+        scheme_id: Uuid,
+    ) -> Result<AssessmentScheme, DomainError> {
+        self.permission_checker
+            .check(ctx, Permission::AssessmentRead)
+            .await?;
+        self.scheme_repo
+            .find_by_org_and_id(org_id, scheme_id)
+            .await?
+            .ok_or_else(|| DomainError::NotFound("Assessment scheme not found".into()))
     }
 
     /// List grades
@@ -2131,6 +3425,11 @@ impl AssessmentService {
         self.permission_checker
             .check(ctx, Permission::BehaviorWrite)
             .await?;
+        if org_id != ctx.tenant_id {
+            return Err(DomainError::Forbidden(
+                "Behavior organization does not match the request".into(),
+            ));
+        }
         let now = Utc::now();
         let record_id = Uuid::new_v4();
         let record = BehaviorRecord {
@@ -2144,21 +3443,7 @@ impl AssessmentService {
             created_at: now,
             updated_at: now,
         };
-        self.behavior_repo.save(&record).await?;
-
-        let _ = self
-            .event_bus
-            .publish(
-                ctx,
-                &DomainEvent::BehaviorLogged {
-                    record_id,
-                    student_id,
-                    record_type,
-                    points,
-                    timestamp: now,
-                },
-            )
-            .await;
+        self.behavior_repo.save(&record, ctx).await?;
 
         Ok(record)
     }
@@ -2173,10 +3458,15 @@ impl AssessmentService {
         self.permission_checker
             .check(ctx, Permission::BehaviorDelete)
             .await?;
+        if org_id != ctx.tenant_id {
+            return Err(DomainError::Forbidden(
+                "Behavior organization does not match the request".into(),
+            ));
+        }
 
         let rec = self
             .behavior_repo
-            .find_by_id(behavior_id)
+            .find_by_id(org_id, behavior_id)
             .await?
             .ok_or_else(|| {
                 DomainError::NotFound(format!("Behavior record {} not found", behavior_id))
@@ -2186,18 +3476,7 @@ impl AssessmentService {
             return Err(DomainError::Unauthorized("Organization mismatch".into()));
         }
 
-        self.behavior_repo.delete(behavior_id).await?;
-
-        let _ = self
-            .event_bus
-            .publish(
-                ctx,
-                &DomainEvent::BehaviorDeleted {
-                    record_id: behavior_id,
-                    timestamp: Utc::now(),
-                },
-            )
-            .await;
+        self.behavior_repo.delete(behavior_id, ctx).await?;
 
         Ok(())
     }
@@ -2211,7 +3490,9 @@ impl AssessmentService {
         self.permission_checker
             .check(ctx, Permission::BehaviorRead)
             .await?;
-        self.behavior_repo.find_by_student(student_id).await
+        self.behavior_repo
+            .find_by_student(ctx.tenant_id, student_id)
+            .await
     }
 
     /// List all behavior records for an organization
@@ -2223,6 +3504,11 @@ impl AssessmentService {
         self.permission_checker
             .check(ctx, Permission::BehaviorRead)
             .await?;
+        if org_id != ctx.tenant_id {
+            return Err(DomainError::Forbidden(
+                "Behavior organization does not match the request".into(),
+            ));
+        }
         self.behavior_repo.find_by_org(org_id).await
     }
 
@@ -2236,13 +3522,28 @@ impl AssessmentService {
         section_id: Option<Uuid>,
         policy: Option<AcademicPolicy>,
     ) -> Result<StudentTermReportCard, DomainError> {
-        self.permission_checker
-            .check(ctx, Permission::GradeRead)
+        authorize_grade_access(
+            self.permission_checker.as_ref(),
+            ctx,
+            org_id,
+            Permission::GradeRead,
+        )
+        .await?;
+
+        let policy = self
+            .resolve_policy_for_section(org_id, policy, section_id)
             .await?;
 
-        let policy = self.resolve_policy(org_id, policy).await;
-
         // 1. Resolve student details
+        if let Some(student_repo) = &self.student_repo {
+            let student = student_repo
+                .find_by_id(student_id)
+                .await?
+                .ok_or_else(|| DomainError::NotFound("Student not found".into()))?;
+            if student.org_id != org_id {
+                return Err(DomainError::Unauthorized("Organization mismatch".into()));
+            }
+        }
         let (student_name, student_number) = if let Some(sr) = &self.student_repo {
             if let Some(detail) = sr.find_detail_by_id(student_id).await? {
                 (
@@ -2266,10 +3567,13 @@ impl AssessmentService {
             let p = pr.find_by_id(period_id).await?.ok_or_else(|| {
                 DomainError::NotFound(format!("Academic period {} not found", period_id))
             })?;
+            if p.org_id != org_id {
+                return Err(DomainError::Unauthorized("Organization mismatch".into()));
+            }
             let all_year_periods = pr.find_by_year(p.year_id).await?;
             let mut children: Vec<_> = all_year_periods
                 .into_iter()
-                .filter(|cp| cp.parent_id == Some(period_id))
+                .filter(|cp| cp.org_id == org_id && cp.parent_id == Some(period_id))
                 .collect();
             children.sort_by_key(|cp| cp.sort_order);
             (p.name, children)
@@ -2282,9 +3586,21 @@ impl AssessmentService {
             cid
         } else if let Some(er) = &self.enrollment_repo {
             let enrollments = er.find_by_student(student_id).await?;
+            let valid_period_ids: HashSet<Uuid> = child_periods
+                .iter()
+                .map(|child_period| child_period.id)
+                .chain(std::iter::once(period_id))
+                .collect();
             enrollments
                 .into_iter()
-                .find(|e| e.period_id == period_id || e.status == EnrollmentStatus::Active)
+                .find(|enrollment| {
+                    enrollment.org_id == org_id
+                        && valid_period_ids.contains(&enrollment.period_id)
+                        && matches!(
+                            enrollment.status,
+                            EnrollmentStatus::Active | EnrollmentStatus::PendingApproval
+                        )
+                })
                 .and_then(|e| e.section_id)
                 .unwrap_or_else(Uuid::nil)
         } else {
@@ -2292,8 +3608,14 @@ impl AssessmentService {
         };
 
         let class_name = if let Some(cr) = &self.section_repo {
-            if let Some(cls) = cr.find_by_id(resolved_section_id).await? {
+            if let Some(cls) = cr
+                .find_by_id(resolved_section_id)
+                .await?
+                .filter(|section| section.org_id == org_id)
+            {
                 cls.name
+            } else if resolved_section_id != Uuid::nil() {
+                return Err(DomainError::Unauthorized("Organization mismatch".into()));
             } else {
                 "Class".to_string()
             }
@@ -2311,17 +3633,14 @@ impl AssessmentService {
             .collect();
 
         let mut section_subjects = if resolved_section_id != Uuid::nil() {
-            let cs_list = self
-                .section_subject_repo
-                .find_by_section_and_period(resolved_section_id, period_id)
-                .await?;
-            if cs_list.is_empty() {
+            let period_lineage = self.resolve_period_lineage(org_id, period_id).await?;
+            select_period_offerings(
                 self.section_subject_repo
                     .find_by_section(resolved_section_id)
-                    .await?
-            } else {
-                cs_list
-            }
+                    .await?,
+                org_id,
+                &period_lineage,
+            )
         } else {
             vec![]
         };
@@ -2333,7 +3652,11 @@ impl AssessmentService {
         for cs in &section_subjects {
             let subject = match subjects_by_id.get(&cs.subject_id) {
                 Some(s) => Some(s.clone()),
-                None => self.subject_repo.find_by_id(cs.subject_id).await?,
+                None => self
+                    .subject_repo
+                    .find_by_id(cs.subject_id)
+                    .await?
+                    .filter(|subject| subject.org_id == org_id),
             };
             let (subject_code, subject_name, subject_name_ar, credit_units) = match &subject {
                 Some(s) => (
@@ -2351,22 +3674,29 @@ impl AssessmentService {
             };
 
             let scheme_max = if let Some(sid) = cs.scheme_id {
-                self.scheme_repo
+                let scheme = self
+                    .scheme_repo
                     .find_by_id(sid)
                     .await?
-                    .map(|sc| sc.max_score)
-                    .filter(|m| *m > Decimal::ZERO)
+                    .filter(|scheme| scheme.org_id == org_id)
+                    .ok_or_else(|| {
+                        DomainError::BusinessRule(
+                            "Section subject references an unavailable assessment scheme".into(),
+                        )
+                    })?;
+                (scheme.max_score > Decimal::ZERO).then_some(scheme.max_score)
             } else {
                 None
             };
 
             let all_grades = self
                 .grade_repo
-                .find_by_student_and_subject(student_id, cs.id)
+                .find_by_org_student_and_subject(org_id, student_id, cs.id)
                 .await?;
 
             let mut monthly_results = Vec::new();
             let mut term_final_exam = None;
+            let mut term_final_exam_max = None;
 
             if !child_periods.is_empty() {
                 for cp in &child_periods {
@@ -2376,8 +3706,14 @@ impl AssessmentService {
                         all_grades.iter().filter(|g| g.period_id == cp.id).collect();
 
                     if is_term_final_exam {
-                        if let Some(first_grade) = period_grades.first() {
-                            term_final_exam = Some(first_grade.score);
+                        if let Some(exam_grade) = select_final_exam_grade(&period_grades)? {
+                            if term_final_exam.is_some() {
+                                return Err(DomainError::BusinessRule(
+                                    "Multiple final examination periods require an explicit aggregation rule".into(),
+                                ));
+                            }
+                            term_final_exam = Some(exam_grade.score);
+                            term_final_exam_max = Some(exam_grade.max_score);
                         }
                     } else {
                         // Monthly / continuous period
@@ -2426,9 +3762,10 @@ impl AssessmentService {
             } else {
                 // Flat/direct period: filter strictly to the requested period_id
                 let mut direct_components = Vec::new();
+                let mut final_grades = Vec::new();
                 for g in all_grades.iter().filter(|g| g.period_id == period_id) {
-                    if g.is_final {
-                        term_final_exam = Some(g.score);
+                    if is_final_exam_grade(g) {
+                        final_grades.push(g);
                     } else {
                         direct_components.push(ComponentScore {
                             code: g
@@ -2442,6 +3779,10 @@ impl AssessmentService {
                             max_score: g.max_score,
                         });
                     }
+                }
+                if let Some(exam_grade) = select_final_exam_grade(&final_grades)? {
+                    term_final_exam = Some(exam_grade.score);
+                    term_final_exam_max = Some(exam_grade.max_score);
                 }
                 if !direct_components.is_empty() {
                     let computed_max: Decimal = direct_components.iter().map(|c| c.max_score).sum();
@@ -2467,7 +3808,7 @@ impl AssessmentService {
                 }
             }
 
-            let res = AcademicCalculationEngine::calculate_subject_term_result(
+            let res = AcademicCalculationEngine::calculate_subject_term_result_with_exam_max(
                 cs.subject_id,
                 subject_code,
                 subject_name,
@@ -2475,14 +3816,19 @@ impl AssessmentService {
                 credit_units,
                 monthly_results,
                 term_final_exam,
+                term_final_exam_max,
                 &policy,
             )?;
             subject_results.push(res);
         }
 
         // 6. Aggregate student term report card
-        let total_score: Decimal = subject_results.iter().map(|s| s.term_total).sum();
-        let max_possible_score = Decimal::from(subject_results.len()) * policy.term_max_score;
+        let counted_subjects: Vec<&SubjectTermResult> = subject_results
+            .iter()
+            .filter(|subject| subject.counts_in_total)
+            .collect();
+        let total_score: Decimal = counted_subjects.iter().map(|s| s.term_total).sum();
+        let max_possible_score: Decimal = counted_subjects.iter().map(|s| s.term_max).sum();
         let raw_pct = if max_possible_score > Decimal::ZERO {
             (total_score / max_possible_score) * Decimal::from(100)
         } else {
@@ -2502,6 +3848,18 @@ impl AssessmentService {
                 &policy,
             );
         let eval = policy.evaluate_percentage(overall_percentage);
+        let gpa = if policy.gpa_enabled {
+            Some(weighted_gpa(
+                subject_results
+                    .iter()
+                    .filter(|subject| subject.counts_in_gpa)
+                    .map(|subject| (subject.percentage, subject.credit_hours)),
+                &policy,
+                eval.grade_points,
+            ))
+        } else {
+            None
+        };
 
         Ok(StudentTermReportCard {
             student_id,
@@ -2515,13 +3873,13 @@ impl AssessmentService {
             total_score,
             max_possible_score,
             overall_percentage,
-            overall_letter_grade: Some(eval.letter_grade),
-            overall_letter_grade_ar: Some(eval.letter_grade_ar),
-            gpa: if policy.gpa_enabled {
-                Some(eval.grade_points)
-            } else {
-                None
-            },
+            overall_letter_grade: (status != AcademicStatus::Incomplete)
+                .then_some(eval.letter_grade),
+            overall_letter_grade_ar: (status != AcademicStatus::Incomplete)
+                .then_some(eval.letter_grade_ar),
+            gpa: (status != AcademicStatus::Incomplete)
+                .then_some(gpa)
+                .flatten(),
             rank_in_class: None,
             rank_in_grade: None,
             percentile_in_class: None,
@@ -2546,25 +3904,45 @@ impl AssessmentService {
         section_id: Option<Uuid>,
         policy: Option<AcademicPolicy>,
     ) -> Result<StudentAnnualReportCard, DomainError> {
-        self.permission_checker
-            .check(ctx, Permission::GradeRead)
+        authorize_grade_access(
+            self.permission_checker.as_ref(),
+            ctx,
+            org_id,
+            Permission::GradeRead,
+        )
+        .await?;
+
+        let policy = self
+            .resolve_policy_for_section(org_id, policy, section_id)
             .await?;
 
-        let policy = self.resolve_policy(org_id, policy).await;
+        if let Some(student_repo) = &self.student_repo {
+            let student = student_repo
+                .find_by_id(student_id)
+                .await?
+                .ok_or_else(|| DomainError::NotFound("Student not found".into()))?;
+            if student.org_id != org_id {
+                return Err(DomainError::Unauthorized("Organization mismatch".into()));
+            }
+        }
 
         let (year_name, term_periods) = if let Some(pr) = &self.period_repo {
             let all_periods = pr.find_by_year(calendar_id).await?;
             let mut terms: Vec<_> = all_periods
                 .into_iter()
-                .filter(|p| p.parent_id.is_none())
+                .filter(|p| p.org_id == org_id && p.is_term())
                 .collect();
-            terms.sort_by_key(|p| p.sort_order);
+            terms.sort_by_key(|p| p.sort_order.unwrap_or(i32::MAX));
 
             let yr_name = if let Some(yr) = &self.year_repo {
-                yr.find_by_id(calendar_id)
+                let year = yr
+                    .find_by_id(calendar_id)
                     .await?
-                    .map(|y| y.name)
-                    .unwrap_or_else(|| "Academic Year".into())
+                    .ok_or_else(|| DomainError::NotFound("Academic calendar not found".into()))?;
+                if year.org_id != org_id {
+                    return Err(DomainError::Unauthorized("Organization mismatch".into()));
+                }
+                year.name
             } else {
                 "Academic Year".into()
             };
@@ -2573,62 +3951,34 @@ impl AssessmentService {
             ("Academic Year".into(), vec![])
         };
 
-        let term_1_card = if let Some(t1) = term_periods.first() {
-            Some(
+        let mut term_cards = Vec::with_capacity(term_periods.len());
+        for term in &term_periods {
+            term_cards.push(
                 self.calculate_student_term_report_card(
                     ctx,
                     org_id,
                     student_id,
-                    t1.id,
+                    term.id,
                     section_id,
                     Some(policy.clone()),
                 )
                 .await?,
-            )
-        } else {
-            None
-        };
+            );
+        }
 
-        let term_2_card = if term_periods.len() > 1 {
-            let t2 = &term_periods[1];
-            Some(
-                self.calculate_student_term_report_card(
-                    ctx,
-                    org_id,
-                    student_id,
-                    t2.id,
-                    section_id,
-                    Some(policy.clone()),
-                )
-                .await?,
-            )
-        } else {
-            None
-        };
-
-        let student_name = term_1_card
-            .as_ref()
-            .map(|c| c.student_name.clone())
-            .or_else(|| term_2_card.as_ref().map(|c| c.student_name.clone()))
+        let student_name = term_cards
+            .first()
+            .map(|card| card.student_name.clone())
             .unwrap_or_else(|| "Student".into());
-
-        let student_number = term_1_card
-            .as_ref()
-            .and_then(|c| c.student_number.clone())
-            .or_else(|| term_2_card.as_ref().and_then(|c| c.student_number.clone()));
-
-        let resolved_section_id = section_id.unwrap_or_else(|| {
-            term_1_card
-                .as_ref()
-                .map(|c| c.section_id)
-                .or_else(|| term_2_card.as_ref().map(|c| c.section_id))
-                .unwrap_or_else(Uuid::nil)
-        });
-
-        let class_name = term_1_card
-            .as_ref()
-            .map(|c| c.class_name.clone())
-            .or_else(|| term_2_card.as_ref().map(|c| c.class_name.clone()))
+        let student_number = term_cards
+            .iter()
+            .find_map(|card| card.student_number.clone());
+        let resolved_section_id = section_id
+            .or_else(|| term_cards.first().map(|card| card.section_id))
+            .unwrap_or_else(Uuid::nil);
+        let class_name = term_cards
+            .first()
+            .map(|card| card.class_name.clone())
             .unwrap_or_else(|| "Class".into());
 
         // Match subjects while preserving the organization's configured subject order
@@ -2640,24 +3990,24 @@ impl AssessmentService {
             .map(|s| (s.id, s))
             .collect();
 
-        let mut subject_map: HashMap<Uuid, (Option<SubjectTermResult>, Option<SubjectTermResult>)> =
-            HashMap::new();
-
-        if let Some(t1) = &term_1_card {
-            for s in &t1.subjects {
-                subject_map.entry(s.subject_id).or_insert((None, None)).0 = Some(s.clone());
-            }
-        }
-        if let Some(t2) = &term_2_card {
-            for s in &t2.subjects {
-                subject_map.entry(s.subject_id).or_insert((None, None)).1 = Some(s.clone());
+        let mut subject_map: HashMap<Uuid, Vec<Option<SubjectTermResult>>> = HashMap::new();
+        for (term_index, card) in term_cards.iter().enumerate() {
+            for subject in &card.subjects {
+                let results = subject_map
+                    .entry(subject.subject_id)
+                    .or_insert_with(|| vec![None; term_periods.len()]);
+                results[term_index] = Some(subject.clone());
             }
         }
 
+        let default_term_weight = if term_periods.is_empty() {
+            Decimal::ZERO
+        } else {
+            policy.annual_max_score / Decimal::from(term_periods.len())
+        };
         let mut annual_subjects = Vec::with_capacity(subject_map.len());
-        for (subject_id, (t1_res, t2_res)) in subject_map {
-            let (code, name, name_ar, credit) = if let Some(r) = t1_res.as_ref().or(t2_res.as_ref())
-            {
+        for (subject_id, results) in subject_map {
+            let (code, name, name_ar, credit) = if let Some(r) = results.iter().flatten().next() {
                 (
                     r.subject_code.clone(),
                     r.subject_name.clone(),
@@ -2668,8 +4018,36 @@ impl AssessmentService {
                 ("SUBJ".into(), "Subject".into(), None, Decimal::ONE)
             };
 
-            let annual_res = AcademicCalculationEngine::calculate_subject_annual_result(
-                subject_id, code, name, name_ar, credit, t1_res, t2_res, &policy,
+            let term_inputs = term_periods
+                .iter()
+                .enumerate()
+                .map(|(idx, period)| {
+                    let weight = policy.term_weights.get(idx).cloned().unwrap_or_else(|| {
+                        orbis_domain::entities::entity_profile::TermWeightConfig {
+                            code: period
+                                .code
+                                .clone()
+                                .unwrap_or_else(|| format!("T{}", idx + 1)),
+                            name: period.name.clone(),
+                            name_ar: period
+                                .name_ar
+                                .clone()
+                                .unwrap_or_else(|| period.name.clone()),
+                            weight: default_term_weight,
+                            is_optional: false,
+                        }
+                    });
+                    (Some(period.id), weight, results.get(idx).cloned().flatten())
+                })
+                .collect();
+            let annual_res = AcademicCalculationEngine::calculate_subject_annual_result_multi_term(
+                subject_id,
+                code,
+                name,
+                name_ar,
+                credit,
+                term_inputs,
+                &policy,
             )?;
             annual_subjects.push(annual_res);
         }
@@ -2679,8 +4057,12 @@ impl AssessmentService {
                 .then_with(|| left.subject_name.cmp(&right.subject_name))
         });
 
-        let total_score: Decimal = annual_subjects.iter().map(|s| s.annual_total).sum();
-        let max_possible_score = Decimal::from(annual_subjects.len()) * policy.annual_max_score;
+        let counted_subjects: Vec<_> = annual_subjects
+            .iter()
+            .filter(|subject| subject.counts_in_total)
+            .collect();
+        let total_score: Decimal = counted_subjects.iter().map(|s| s.annual_total).sum();
+        let max_possible_score: Decimal = counted_subjects.iter().map(|s| s.annual_max).sum();
         let raw_pct = if max_possible_score > Decimal::ZERO {
             (total_score / max_possible_score) * Decimal::from(100)
         } else {
@@ -2700,6 +4082,18 @@ impl AssessmentService {
                 &policy,
             );
         let eval = policy.evaluate_percentage(overall_percentage);
+        let cumulative_gpa = if policy.gpa_enabled {
+            Some(weighted_gpa(
+                annual_subjects
+                    .iter()
+                    .filter(|subject| subject.counts_in_gpa)
+                    .map(|subject| (subject.percentage, subject.credit_hours)),
+                &policy,
+                eval.grade_points,
+            ))
+        } else {
+            None
+        };
 
         Ok(StudentAnnualReportCard {
             student_id,
@@ -2713,13 +4107,13 @@ impl AssessmentService {
             total_score,
             max_possible_score,
             overall_percentage,
-            overall_letter_grade: Some(eval.letter_grade),
-            overall_letter_grade_ar: Some(eval.letter_grade_ar),
-            cumulative_gpa: if policy.gpa_enabled {
-                Some(eval.grade_points)
-            } else {
-                None
-            },
+            overall_letter_grade: (status != AcademicStatus::Incomplete)
+                .then_some(eval.letter_grade),
+            overall_letter_grade_ar: (status != AcademicStatus::Incomplete)
+                .then_some(eval.letter_grade_ar),
+            cumulative_gpa: (status != AcademicStatus::Incomplete)
+                .then_some(cumulative_gpa)
+                .flatten(),
             rank_in_class: None,
             rank_in_grade: None,
             percentile_in_class: None,
@@ -2743,13 +4137,19 @@ impl AssessmentService {
         period_id: Uuid,
         policy: Option<AcademicPolicy>,
     ) -> Result<Vec<StudentTermReportCard>, DomainError> {
-        self.permission_checker
-            .check(ctx, Permission::GradeRead)
+        authorize_grade_access(
+            self.permission_checker.as_ref(),
+            ctx,
+            org_id,
+            Permission::GradeRead,
+        )
+        .await?;
+
+        let policy = self
+            .resolve_policy_for_section(org_id, policy, Some(section_id))
             .await?;
 
-        let policy = self.resolve_policy(org_id, policy).await;
-
-        let valid_period_ids = self.resolve_period_and_ancestors(period_id).await?;
+        let valid_period_ids = self.resolve_period_lineage(org_id, period_id).await?;
         let enrollments = if let Some(er) = &self.enrollment_repo {
             let mut seen_students = std::collections::HashSet::new();
             er.find_by_section(section_id)
@@ -2774,10 +4174,13 @@ impl AssessmentService {
             let p = pr.find_by_id(period_id).await?.ok_or_else(|| {
                 DomainError::NotFound(format!("Academic period {} not found", period_id))
             })?;
+            if p.org_id != org_id {
+                return Err(DomainError::Unauthorized("Organization mismatch".into()));
+            }
             let all_year_periods = pr.find_by_year(p.year_id).await?;
             let mut children: Vec<_> = all_year_periods
                 .into_iter()
-                .filter(|cp| cp.parent_id == Some(period_id))
+                .filter(|cp| cp.org_id == org_id && cp.parent_id == Some(period_id))
                 .collect();
             children.sort_by_key(|cp| cp.sort_order);
             (p.name, children)
@@ -2786,10 +4189,14 @@ impl AssessmentService {
         };
 
         let class_name = if let Some(cr) = &self.section_repo {
-            cr.find_by_id(section_id)
+            let section = cr
+                .find_by_id(section_id)
                 .await?
-                .map(|c| c.name)
-                .unwrap_or_else(|| "Class".to_string())
+                .ok_or_else(|| DomainError::NotFound("Section not found".into()))?;
+            if section.org_id != org_id {
+                return Err(DomainError::Unauthorized("Organization mismatch".into()));
+            }
+            section.name
         } else {
             "Class".to_string()
         };
@@ -2802,20 +4209,32 @@ impl AssessmentService {
             .map(|s| (s.id, s))
             .collect();
 
-        let mut section_subjects = {
-            let cs_list = self
-                .section_subject_repo
-                .find_by_section_and_period(section_id, period_id)
-                .await?;
-            if cs_list.is_empty() {
-                self.section_subject_repo
-                    .find_by_section(section_id)
-                    .await?
-            } else {
-                cs_list
-            }
-        };
+        let mut section_subjects = select_period_offerings(
+            self.section_subject_repo
+                .find_by_section(section_id)
+                .await?,
+            org_id,
+            &valid_period_ids,
+        );
         sort_section_subjects_by_catalog(&mut section_subjects, &subjects_by_id);
+        let student_ids = enrollments
+            .iter()
+            .map(|enrollment| enrollment.student_id)
+            .collect::<Vec<_>>();
+        let grade_period_ids = std::iter::once(period_id)
+            .chain(child_periods.iter().map(|period| period.id))
+            .collect::<Vec<_>>();
+        let scheme_ids = section_subjects
+            .iter()
+            .filter_map(|offering| offering.scheme_id)
+            .collect::<Vec<_>>();
+        let schemes_by_id = self
+            .scheme_repo
+            .find_by_ids(org_id, &scheme_ids)
+            .await?
+            .into_iter()
+            .map(|scheme| (scheme.id, scheme))
+            .collect::<HashMap<_, _>>();
 
         struct CachedSubjectData {
             subject_id: Uuid,
@@ -2831,7 +4250,11 @@ impl AssessmentService {
         for cs in &section_subjects {
             let subject = match subjects_by_id.get(&cs.subject_id) {
                 Some(s) => Some(s.clone()),
-                None => self.subject_repo.find_by_id(cs.subject_id).await?,
+                None => self
+                    .subject_repo
+                    .find_by_id(cs.subject_id)
+                    .await?
+                    .filter(|subject| subject.org_id == org_id),
             };
             let (subject_code, subject_name, subject_name_ar, credit_units) = match &subject {
                 Some(s) => (
@@ -2847,18 +4270,29 @@ impl AssessmentService {
                     Decimal::ONE,
                 ),
             };
-            let scheme_max = if let Some(sid) = cs.scheme_id {
-                self.scheme_repo
-                    .find_by_id(sid)
-                    .await?
-                    .map(|sc| sc.max_score)
-                    .filter(|m| *m > Decimal::ZERO)
-            } else {
-                None
-            };
+            let scheme_max = cs
+                .scheme_id
+                .map(|id| {
+                    schemes_by_id
+                        .get(&id)
+                        .map(|scheme| scheme.max_score)
+                        .ok_or_else(|| {
+                            DomainError::BusinessRule(
+                                "Section subject references an unavailable assessment scheme"
+                                    .into(),
+                            )
+                        })
+                })
+                .transpose()?
+                .filter(|max| *max > Decimal::ZERO);
             let all_subj_grades = self
                 .grade_repo
-                .find_by_org_and_section_subject(org_id, cs.id)
+                .find_by_org_section_subject_and_students(
+                    org_id,
+                    cs.id,
+                    &student_ids,
+                    &grade_period_ids,
+                )
                 .await?;
             let mut grades_by_student: HashMap<Uuid, Vec<Grade>> = HashMap::new();
             for g in all_subj_grades {
@@ -2875,19 +4309,23 @@ impl AssessmentService {
             });
         }
 
-        let mut student_details: HashMap<Uuid, StudentDetail> = HashMap::new();
+        let student_details: HashMap<Uuid, StudentDetail> = if let Some(repo) = &self.student_repo {
+            repo.find_details_by_ids(&student_ids)
+                .await?
+                .into_iter()
+                .map(|detail| (detail.student.id, detail))
+                .collect()
+        } else {
+            HashMap::new()
+        };
         let mut cards = Vec::with_capacity(enrollments.len());
         for en in &enrollments {
-            let (student_name, student_number) = if let Some(sr) = &self.student_repo {
-                match sr.find_detail_by_id(en.student_id).await? {
-                    Some(detail) if !detail.student.is_deleted => {
-                        let res = (
-                            detail.person.full_name(),
-                            Some(detail.student.student_number.clone()),
-                        );
-                        student_details.insert(en.student_id, detail);
-                        res
-                    }
+            let (student_name, student_number) = if self.student_repo.is_some() {
+                match student_details.get(&en.student_id) {
+                    Some(detail) if !detail.student.is_deleted => (
+                        detail.person.full_name(),
+                        Some(detail.student.student_number.clone()),
+                    ),
                     _ => continue,
                 }
             } else {
@@ -2904,6 +4342,7 @@ impl AssessmentService {
 
                 let mut monthly_results = Vec::new();
                 let mut term_final_exam = None;
+                let mut term_final_exam_max = None;
 
                 if !child_periods.is_empty() {
                     for cp in &child_periods {
@@ -2915,8 +4354,14 @@ impl AssessmentService {
                             .collect();
 
                         if is_term_final_exam {
-                            if let Some(first_grade) = period_grades.first() {
-                                term_final_exam = Some(first_grade.score);
+                            if let Some(exam_grade) = select_final_exam_grade(&period_grades)? {
+                                if term_final_exam.is_some() {
+                                    return Err(DomainError::BusinessRule(
+                                        "Multiple final examination periods require an explicit aggregation rule".into(),
+                                    ));
+                                }
+                                term_final_exam = Some(exam_grade.score);
+                                term_final_exam_max = Some(exam_grade.max_score);
                             }
                         } else {
                             let components: Vec<ComponentScore> = period_grades
@@ -2958,9 +4403,10 @@ impl AssessmentService {
                     }
                 } else {
                     let mut direct_components = Vec::new();
+                    let mut final_grades = Vec::new();
                     for g in student_grades.iter().filter(|g| g.period_id == period_id) {
-                        if g.is_final {
-                            term_final_exam = Some(g.score);
+                        if is_final_exam_grade(g) {
+                            final_grades.push(g);
                         } else {
                             direct_components.push(ComponentScore {
                                 code: g
@@ -2974,6 +4420,10 @@ impl AssessmentService {
                                 max_score: g.max_score,
                             });
                         }
+                    }
+                    if let Some(exam_grade) = select_final_exam_grade(&final_grades)? {
+                        term_final_exam = Some(exam_grade.score);
+                        term_final_exam_max = Some(exam_grade.max_score);
                     }
                     if !direct_components.is_empty() {
                         let computed_max: Decimal =
@@ -3000,7 +4450,7 @@ impl AssessmentService {
                     }
                 }
 
-                let res = AcademicCalculationEngine::calculate_subject_term_result(
+                let res = AcademicCalculationEngine::calculate_subject_term_result_with_exam_max(
                     subj.subject_id,
                     subj.subject_code.clone(),
                     subj.subject_name.clone(),
@@ -3008,6 +4458,7 @@ impl AssessmentService {
                     subj.credit_units,
                     monthly_results,
                     term_final_exam,
+                    term_final_exam_max,
                     &policy,
                 )?;
                 subject_results.push(res);
@@ -3073,9 +4524,13 @@ impl AssessmentService {
                 total_score,
                 max_possible_score,
                 overall_percentage,
-                overall_letter_grade: Some(overall_eval.letter_grade),
-                overall_letter_grade_ar: Some(overall_eval.letter_grade_ar),
-                gpa,
+                overall_letter_grade: (overall_status != AcademicStatus::Incomplete)
+                    .then_some(overall_eval.letter_grade),
+                overall_letter_grade_ar: (overall_status != AcademicStatus::Incomplete)
+                    .then_some(overall_eval.letter_grade_ar),
+                gpa: (overall_status != AcademicStatus::Incomplete)
+                    .then_some(gpa)
+                    .flatten(),
                 rank_in_class: None,
                 rank_in_grade: None,
                 percentile_in_class: None,
@@ -3094,6 +4549,7 @@ impl AssessmentService {
         if !cards.is_empty() {
             let scores: Vec<(Uuid, Decimal)> = cards
                 .iter()
+                .filter(|card| card.status != AcademicStatus::Incomplete)
                 .map(|c| (c.student_id, c.overall_percentage))
                 .collect();
             let rank_map: HashMap<Uuid, u32> = if policy.ranking_enabled {
@@ -3174,14 +4630,24 @@ impl AssessmentService {
         calendar_id: Uuid,
         policy: Option<AcademicPolicy>,
     ) -> Result<Vec<StudentAnnualReportCard>, DomainError> {
-        self.permission_checker
-            .check(ctx, Permission::GradeRead)
+        authorize_grade_access(
+            self.permission_checker.as_ref(),
+            ctx,
+            org_id,
+            Permission::GradeRead,
+        )
+        .await?;
+
+        let policy = self
+            .resolve_policy_for_section(org_id, policy, Some(section_id))
             .await?;
 
-        let policy = self.resolve_policy(org_id, policy).await;
-
         let all_year_periods = if let Some(pr) = &self.period_repo {
-            pr.find_by_year(calendar_id).await?
+            pr.find_by_year(calendar_id)
+                .await?
+                .into_iter()
+                .filter(|period| period.org_id == org_id)
+                .collect()
         } else {
             vec![]
         };
@@ -3196,19 +4662,27 @@ impl AssessmentService {
         term_periods.sort_by_key(|p| p.sort_order.unwrap_or(i32::MAX));
 
         let year_name = if let Some(yr) = &self.year_repo {
-            yr.find_by_id(calendar_id)
+            let year = yr
+                .find_by_id(calendar_id)
                 .await?
-                .map(|y| y.name)
-                .unwrap_or_else(|| "Academic Year".to_string())
+                .ok_or_else(|| DomainError::NotFound("Academic calendar not found".into()))?;
+            if year.org_id != org_id {
+                return Err(DomainError::Unauthorized("Organization mismatch".into()));
+            }
+            year.name
         } else {
             "Academic Year".to_string()
         };
 
         let class_name = if let Some(cr) = &self.section_repo {
-            cr.find_by_id(section_id)
+            let section = cr
+                .find_by_id(section_id)
                 .await?
-                .map(|c| c.name)
-                .unwrap_or_else(|| "Class".to_string())
+                .ok_or_else(|| DomainError::NotFound("Section not found".into()))?;
+            if section.org_id != org_id {
+                return Err(DomainError::Unauthorized("Organization mismatch".into()));
+            }
+            section.name
         } else {
             "Class".to_string()
         };
@@ -3250,22 +4724,30 @@ impl AssessmentService {
             vec![]
         };
 
-        let mut student_details: HashMap<Uuid, StudentDetail> = HashMap::new();
+        let student_ids = enrollments
+            .iter()
+            .map(|enrollment| enrollment.student_id)
+            .collect::<Vec<_>>();
+        let student_details: HashMap<Uuid, StudentDetail> = if let Some(repo) = &self.student_repo {
+            repo.find_details_by_ids(&student_ids)
+                .await?
+                .into_iter()
+                .map(|detail| (detail.student.id, detail))
+                .collect()
+        } else {
+            HashMap::new()
+        };
         let mut cards = Vec::with_capacity(enrollments.len());
         let term_count = term_cards_by_term.len().max(1);
         let default_equal_weight = policy.annual_max_score / Decimal::from(term_count);
 
         for en in &enrollments {
-            let (student_name, student_number) = if let Some(sr) = &self.student_repo {
-                match sr.find_detail_by_id(en.student_id).await? {
-                    Some(detail) if !detail.student.is_deleted => {
-                        let res = (
-                            detail.person.full_name(),
-                            Some(detail.student.student_number.clone()),
-                        );
-                        student_details.insert(en.student_id, detail);
-                        res
-                    }
+            let (student_name, student_number) = if self.student_repo.is_some() {
+                match student_details.get(&en.student_id) {
+                    Some(detail) if !detail.student.is_deleted => (
+                        detail.person.full_name(),
+                        Some(detail.student.student_number.clone()),
+                    ),
                     _ => continue,
                 }
             } else {
@@ -3398,9 +4880,13 @@ impl AssessmentService {
                 total_score,
                 max_possible_score,
                 overall_percentage,
-                overall_letter_grade: Some(eval.letter_grade),
-                overall_letter_grade_ar: Some(eval.letter_grade_ar),
-                cumulative_gpa,
+                overall_letter_grade: (status != AcademicStatus::Incomplete)
+                    .then_some(eval.letter_grade),
+                overall_letter_grade_ar: (status != AcademicStatus::Incomplete)
+                    .then_some(eval.letter_grade_ar),
+                cumulative_gpa: (status != AcademicStatus::Incomplete)
+                    .then_some(cumulative_gpa)
+                    .flatten(),
                 rank_in_class: None,
                 rank_in_grade: None,
                 percentile_in_class: None,
@@ -3419,6 +4905,7 @@ impl AssessmentService {
         if !cards.is_empty() {
             let scores: Vec<(Uuid, Decimal)> = cards
                 .iter()
+                .filter(|card| card.status != AcademicStatus::Incomplete)
                 .map(|c| (c.student_id, c.overall_percentage))
                 .collect();
             let rank_map: HashMap<Uuid, u32> = if policy.ranking_enabled {
@@ -3499,12 +4986,18 @@ impl AssessmentService {
         period_id: Uuid,
         policy: Option<AcademicPolicy>,
     ) -> Result<Vec<StudentPeriodReportCard>, DomainError> {
-        self.permission_checker
-            .check(ctx, Permission::GradeRead)
-            .await?;
+        authorize_grade_access(
+            self.permission_checker.as_ref(),
+            ctx,
+            org_id,
+            Permission::GradeRead,
+        )
+        .await?;
 
-        let policy = self.resolve_policy(org_id, policy).await;
-        let valid_period_ids = self.resolve_period_and_ancestors(period_id).await?;
+        let policy = self
+            .resolve_policy_for_section(org_id, policy, Some(section_id))
+            .await?;
+        let valid_period_ids = self.resolve_period_lineage(org_id, period_id).await?;
         let enrollments = if let Some(er) = &self.enrollment_repo {
             let mut seen = HashSet::new();
             er.find_by_section(section_id)
@@ -3528,16 +5021,23 @@ impl AssessmentService {
             let p = pr.find_by_id(period_id).await?.ok_or_else(|| {
                 DomainError::NotFound(format!("Academic period {} not found", period_id))
             })?;
+            if p.org_id != org_id {
+                return Err(DomainError::Unauthorized("Organization mismatch".into()));
+            }
             (p.code.unwrap_or_default(), p.name, p.name_ar)
         } else {
             (String::new(), "Period".to_string(), None)
         };
 
         let class_name = if let Some(cr) = &self.section_repo {
-            cr.find_by_id(section_id)
+            let section = cr
+                .find_by_id(section_id)
                 .await?
-                .map(|c| c.name)
-                .unwrap_or_else(|| "Class".to_string())
+                .ok_or_else(|| DomainError::NotFound("Section not found".into()))?;
+            if section.org_id != org_id {
+                return Err(DomainError::Unauthorized("Organization mismatch".into()));
+            }
+            section.name
         } else {
             "Class".to_string()
         };
@@ -3550,18 +5050,36 @@ impl AssessmentService {
             .map(|s| (s.id, s))
             .collect();
 
-        let mut section_subjects = self
-            .section_subject_repo
-            .find_by_section(section_id)
-            .await?;
+        let mut section_subjects = select_period_offerings(
+            self.section_subject_repo
+                .find_by_section(section_id)
+                .await?,
+            org_id,
+            &valid_period_ids,
+        );
         sort_section_subjects_by_catalog(&mut section_subjects, &subjects_by_id);
+        let student_ids = enrollments
+            .iter()
+            .map(|enrollment| enrollment.student_id)
+            .collect::<Vec<_>>();
+        let scheme_ids = section_subjects
+            .iter()
+            .filter_map(|offering| offering.scheme_id)
+            .collect::<Vec<_>>();
+        let schemes_by_id = self
+            .scheme_repo
+            .find_by_ids(org_id, &scheme_ids)
+            .await?
+            .into_iter()
+            .map(|scheme| (scheme.id, scheme))
+            .collect::<HashMap<_, _>>();
 
         struct CachedPeriodSubject {
             subject_id: Uuid,
             subject_code: String,
             subject_name: String,
             subject_name_ar: Option<String>,
-            scheme_max: Option<Decimal>,
+            scheme: Option<AssessmentScheme>,
             grades_by_student: HashMap<Uuid, Vec<Grade>>,
         }
 
@@ -3572,21 +5090,22 @@ impl AssessmentService {
                 Some(s) => (s.code.clone(), s.name.clone(), s.name_ar.clone()),
                 None => ("SUBJ".into(), "Subject".into(), None),
             };
-            let scheme_max = if let Some(sid) = cs.scheme_id {
-                self.scheme_repo
-                    .find_by_id(sid)
-                    .await?
-                    .map(|sc| sc.max_score)
-                    .filter(|m| *m > Decimal::ZERO)
-            } else {
-                None
-            };
+            let scheme = cs
+                .scheme_id
+                .map(|id| {
+                    schemes_by_id.get(&id).cloned().ok_or_else(|| {
+                        DomainError::BusinessRule(
+                            "Section subject references an unavailable assessment scheme".into(),
+                        )
+                    })
+                })
+                .transpose()?;
             let all_grades = self
                 .grade_repo
-                .find_by_org_and_section_subject(org_id, cs.id)
+                .find_by_org_section_subject_and_students(org_id, cs.id, &student_ids, &[period_id])
                 .await?;
             let mut grades_by_student: HashMap<Uuid, Vec<Grade>> = HashMap::new();
-            for g in all_grades.into_iter().filter(|g| g.period_id == period_id) {
+            for g in all_grades {
                 grades_by_student.entry(g.student_id).or_default().push(g);
             }
             cached_subjects.push(CachedPeriodSubject {
@@ -3594,25 +5113,29 @@ impl AssessmentService {
                 subject_code,
                 subject_name,
                 subject_name_ar,
-                scheme_max,
+                scheme,
                 grades_by_student,
             });
         }
 
-        let mut student_details: HashMap<Uuid, StudentDetail> = HashMap::new();
+        let student_details: HashMap<Uuid, StudentDetail> = if let Some(repo) = &self.student_repo {
+            repo.find_details_by_ids(&student_ids)
+                .await?
+                .into_iter()
+                .map(|detail| (detail.student.id, detail))
+                .collect()
+        } else {
+            HashMap::new()
+        };
         let mut cards = Vec::with_capacity(enrollments.len());
 
         for en in &enrollments {
-            let (student_name, student_number) = if let Some(sr) = &self.student_repo {
-                match sr.find_detail_by_id(en.student_id).await? {
-                    Some(detail) if !detail.student.is_deleted => {
-                        let res = (
-                            detail.person.full_name(),
-                            Some(detail.student.student_number.clone()),
-                        );
-                        student_details.insert(en.student_id, detail);
-                        res
-                    }
+            let (student_name, student_number) = if self.student_repo.is_some() {
+                match student_details.get(&en.student_id) {
+                    Some(detail) if !detail.student.is_deleted => (
+                        detail.person.full_name(),
+                        Some(detail.student.student_number.clone()),
+                    ),
                     _ => continue,
                 }
             } else {
@@ -3652,13 +5175,18 @@ impl AssessmentService {
                 let mut breakdown = PeriodComponentScores {
                     components,
                     total: Decimal::ZERO,
-                    total_max: subj.scheme_max.unwrap_or_else(|| {
-                        if computed_max > Decimal::ZERO {
-                            computed_max
-                        } else {
-                            Decimal::from(100)
-                        }
-                    }),
+                    total_max: subj
+                        .scheme
+                        .as_ref()
+                        .map(|scheme| scheme.max_score)
+                        .filter(|max| *max > Decimal::ZERO)
+                        .unwrap_or_else(|| {
+                            if computed_max > Decimal::ZERO {
+                                computed_max
+                            } else {
+                                Decimal::from(100)
+                            }
+                        }),
                 };
                 breakdown.compute_total();
 
@@ -3674,7 +5202,11 @@ impl AssessmentService {
                     policy.subject_counts_in_total(subj.subject_id, &subj.subject_code);
                 let status = if any_deprived {
                     AcademicStatus::Deprived
-                } else if s_grades.is_empty() {
+                } else if s_grades.is_empty()
+                    || subj.scheme.as_ref().is_some_and(|scheme| {
+                        missing_required_component(scheme, s_grades.iter()).is_some()
+                    })
+                {
                     AcademicStatus::Incomplete
                 } else if pct >= policy.honors_threshold_percentage {
                     AcademicStatus::PassedWithHonors
@@ -3691,9 +5223,8 @@ impl AssessmentService {
                     subject_name_ar: subj.subject_name_ar.clone(),
                     breakdown,
                     percentage: pct,
-                    letter_grade: Some(AcademicCalculationEngine::resolve_letter_grade(
-                        pct, &policy,
-                    )),
+                    letter_grade: (status != AcademicStatus::Incomplete)
+                        .then(|| AcademicCalculationEngine::resolve_letter_grade(pct, &policy)),
                     status,
                     counts_in_total,
                 });
@@ -3735,8 +5266,10 @@ impl AssessmentService {
                 total_score,
                 max_possible_score,
                 overall_percentage,
-                overall_letter_grade: Some(eval.letter_grade),
-                overall_letter_grade_ar: Some(eval.letter_grade_ar),
+                overall_letter_grade: (overall_status != AcademicStatus::Incomplete)
+                    .then_some(eval.letter_grade),
+                overall_letter_grade_ar: (overall_status != AcademicStatus::Incomplete)
+                    .then_some(eval.letter_grade_ar),
                 rank_in_class: None,
                 percentile_in_class: None,
                 total_students_in_class: 0,
@@ -3750,6 +5283,7 @@ impl AssessmentService {
         if !cards.is_empty() {
             let scores: Vec<(Uuid, Decimal)> = cards
                 .iter()
+                .filter(|card| card.status != AcademicStatus::Incomplete)
                 .map(|c| (c.student_id, c.overall_percentage))
                 .collect();
             let rank_map: HashMap<Uuid, u32> = if policy.ranking_enabled {
@@ -4008,13 +5542,28 @@ impl AssessmentService {
         certificate_type: String,
         policy: Option<AcademicPolicy>,
     ) -> Result<StudentCertificateReportCard, DomainError> {
-        self.permission_checker
-            .check(ctx, Permission::GradeRead)
+        authorize_grade_access(
+            self.permission_checker.as_ref(),
+            ctx,
+            org_id,
+            Permission::GradeRead,
+        )
+        .await?;
+
+        let policy = self
+            .resolve_policy_for_section(org_id, policy, section_id)
             .await?;
 
-        let policy = self.resolve_policy(org_id, policy).await;
-
         // 1. Resolve student
+        if let Some(student_repo) = &self.student_repo {
+            let student = student_repo
+                .find_by_id(student_id)
+                .await?
+                .ok_or_else(|| DomainError::NotFound("Student not found".into()))?;
+            if student.org_id != org_id {
+                return Err(DomainError::Unauthorized("Organization mismatch".into()));
+            }
+        }
         let (student_name, student_number) = if let Some(sr) = &self.student_repo {
             if let Some(detail) = sr.find_detail_by_id(student_id).await? {
                 (
@@ -4033,6 +5582,30 @@ impl AssessmentService {
             ("Student".to_string(), None)
         };
 
+        let calendar = self
+            .year_repo
+            .as_ref()
+            .ok_or_else(|| {
+                DomainError::Internal("Academic calendar repository is required".into())
+            })?
+            .find_by_id(calendar_id)
+            .await?
+            .ok_or_else(|| DomainError::NotFound("Academic calendar not found".into()))?;
+        if calendar.org_id != org_id {
+            return Err(DomainError::Unauthorized("Organization mismatch".into()));
+        }
+        let calendar_periods = self
+            .period_repo
+            .as_ref()
+            .ok_or_else(|| DomainError::Internal("Academic period repository is required".into()))?
+            .find_by_year(calendar_id)
+            .await?
+            .into_iter()
+            .filter(|period| period.org_id == org_id)
+            .collect::<Vec<_>>();
+        let calendar_period_ids: HashSet<Uuid> =
+            calendar_periods.iter().map(|period| period.id).collect();
+
         // 2. Resolve section
         let resolved_section_id = if let Some(cid) = section_id {
             cid
@@ -4040,7 +5613,14 @@ impl AssessmentService {
             let enrollments = er.find_by_student(student_id).await?;
             enrollments
                 .into_iter()
-                .find(|e| e.status == EnrollmentStatus::Active)
+                .find(|enrollment| {
+                    enrollment.org_id == org_id
+                        && calendar_period_ids.contains(&enrollment.period_id)
+                        && matches!(
+                            enrollment.status,
+                            EnrollmentStatus::Active | EnrollmentStatus::PendingApproval
+                        )
+                })
                 .and_then(|e| e.section_id)
                 .unwrap_or_else(Uuid::nil)
         } else {
@@ -4048,8 +5628,14 @@ impl AssessmentService {
         };
 
         let class_name = if let Some(cr) = &self.section_repo {
-            if let Some(cls) = cr.find_by_id(resolved_section_id).await? {
+            if let Some(cls) = cr
+                .find_by_id(resolved_section_id)
+                .await?
+                .filter(|section| section.org_id == org_id)
+            {
                 cls.name
+            } else if resolved_section_id != Uuid::nil() {
+                return Err(DomainError::Unauthorized("Organization mismatch".into()));
             } else {
                 "Class".to_string()
             }
@@ -4084,6 +5670,9 @@ impl AssessmentService {
         } else {
             vec![]
         };
+        section_subjects.retain(|offering| {
+            offering.org_id == org_id && calendar_period_ids.contains(&offering.period_id)
+        });
         sort_section_subjects_by_catalog(&mut section_subjects, &subjects_by_id);
 
         // 5. Calculate certificate result per subject
@@ -4092,7 +5681,11 @@ impl AssessmentService {
         for cs in &section_subjects {
             let subject = match subjects_by_id.get(&cs.subject_id) {
                 Some(s) => Some(s.clone()),
-                None => self.subject_repo.find_by_id(cs.subject_id).await?,
+                None => self
+                    .subject_repo
+                    .find_by_id(cs.subject_id)
+                    .await?
+                    .filter(|subject| subject.org_id == org_id),
             };
             let (subject_code, subject_name, subject_name_ar, credit_units) = match &subject {
                 Some(s) => (
@@ -4112,17 +5705,25 @@ impl AssessmentService {
             // Fetch all grades for this student + subject
             let all_grades = self
                 .grade_repo
-                .find_by_student_and_subject(student_id, cs.id)
-                .await?;
+                .find_by_org_student_and_subject(org_id, student_id, cs.id)
+                .await?
+                .into_iter()
+                .filter(|grade| calendar_period_ids.contains(&grade.period_id))
+                .collect::<Vec<_>>();
 
             // Exam score = grade marked as is_final
-            let exam_score = all_grades.iter().find(|g| g.is_final).map(|g| g.score);
+            let exam_score = all_grades
+                .iter()
+                .find(|g| is_final_exam_grade(g))
+                .map(|g| g.score);
 
             // Cumulative score = grade with component matching cumulative pattern
             let cumulative_score = all_grades
                 .iter()
                 .find(|g| {
-                    (g.component_id.is_none() && g.component_code.is_none() && !g.is_final)
+                    (g.component_id.is_none()
+                        && g.component_code.is_none()
+                        && !is_final_exam_grade(g))
                         || g.component_code.as_deref() == Some("cumulative_prior_years")
                         || g.notes
                             .as_deref()
@@ -4130,7 +5731,7 @@ impl AssessmentService {
                             .to_lowercase()
                             .contains("cumulative")
                 })
-                .filter(|g| !g.is_final)
+                .filter(|g| !is_final_exam_grade(g))
                 .map(|g| g.score);
 
             let res = AcademicCalculationEngine::calculate_certificate_result(
@@ -4147,8 +5748,12 @@ impl AssessmentService {
         }
 
         // 6. Aggregate
-        let total_score: Decimal = subject_results.iter().map(|s| s.term_total).sum();
-        let max_possible_score: Decimal = subject_results.iter().map(|s| s.term_max).sum();
+        let counted_subjects: Vec<&SubjectTermResult> = subject_results
+            .iter()
+            .filter(|subject| subject.counts_in_total)
+            .collect();
+        let total_score: Decimal = counted_subjects.iter().map(|s| s.term_total).sum();
+        let max_possible_score: Decimal = counted_subjects.iter().map(|s| s.term_max).sum();
         let raw_pct = if max_possible_score > Decimal::ZERO {
             (total_score / max_possible_score) * Decimal::from(100)
         } else {
@@ -4196,11 +5801,11 @@ impl AssessmentService {
             overall_percentage,
             overall_letter_grade: {
                 let eval = policy.evaluate_percentage(overall_percentage);
-                Some(eval.letter_grade)
+                (status != AcademicStatus::Incomplete).then_some(eval.letter_grade)
             },
             overall_letter_grade_ar: {
                 let eval = policy.evaluate_percentage(overall_percentage);
-                Some(eval.letter_grade_ar)
+                (status != AcademicStatus::Incomplete).then_some(eval.letter_grade_ar)
             },
             rank_in_class: None,
             rank_in_grade: None,
@@ -4270,6 +5875,149 @@ mod assessment_service_tests {
             component_type: None,
             min_score: None,
         }
+    }
+
+    #[test]
+    fn period_offerings_prefer_the_nearest_period_and_exclude_other_tenants() {
+        let org_id = Uuid::new_v4();
+        let term_id = Uuid::new_v4();
+        let month_id = Uuid::new_v4();
+        let unrelated_period = Uuid::new_v4();
+        let subject_id = Uuid::new_v4();
+        let parent = SectionSubject {
+            id: Uuid::new_v4(),
+            org_id,
+            section_id: Uuid::new_v4(),
+            subject_id,
+            period_id: term_id,
+            instructor_id: None,
+            assistant_instructor_id: None,
+            substitute_instructor_id: None,
+            scheme_id: None,
+            weekly_hours: None,
+            theory_hours: None,
+            practical_hours: None,
+            assessment_config: None,
+            grade_groups: None,
+            capacity: None,
+            status: "active".into(),
+            is_active: true,
+            created_at: None,
+            updated_at: None,
+        };
+        let child = SectionSubject {
+            id: Uuid::new_v4(),
+            period_id: month_id,
+            ..parent.clone()
+        };
+        let other_tenant = SectionSubject {
+            org_id: Uuid::new_v4(),
+            subject_id: Uuid::new_v4(),
+            ..parent.clone()
+        };
+        let other_period = SectionSubject {
+            period_id: unrelated_period,
+            subject_id: Uuid::new_v4(),
+            ..parent.clone()
+        };
+        let selected = select_period_offerings(
+            vec![parent, other_tenant, other_period, child.clone()],
+            org_id,
+            &[month_id, term_id],
+        );
+        assert_eq!(selected.len(), 1);
+        assert_eq!(selected[0].id, child.id);
+    }
+
+    #[test]
+    fn grade_entry_flags_reject_conflicting_or_nonzero_absence() {
+        let zero = Decimal::ZERO;
+        let five = Decimal::from(5);
+        assert!(grade_entry_flag_error(zero, false, false, false, false).is_none());
+        assert!(grade_entry_flag_error(zero, true, false, false, false).is_none());
+        assert!(grade_entry_flag_error(five, true, false, false, false).is_some());
+        assert!(grade_entry_flag_error(five, false, false, false, true).is_some());
+        assert!(grade_entry_flag_error(zero, true, true, false, false).is_some());
+    }
+
+    #[test]
+    fn required_component_check_distinguishes_partial_from_complete_grades() {
+        let now = Utc::now();
+        let mut optional = assessment_component("bonus", Decimal::ZERO, Decimal::new(5, 0), 3);
+        optional.is_required = false;
+        let scheme = AssessmentScheme {
+            id: Uuid::new_v4(),
+            org_id: Uuid::new_v4(),
+            name: "Monthly".into(),
+            name_ar: None,
+            description: None,
+            max_score: Decimal::new(100, 0),
+            formula: None,
+            level: AssessmentLevel::MonthlyPeriod,
+            institution_scope: InstitutionScope::All,
+            components: vec![
+                assessment_component("coursework", Decimal::new(4, 1), Decimal::new(40, 0), 1),
+                assessment_component("exam", Decimal::new(6, 1), Decimal::new(60, 0), 2),
+                optional,
+            ],
+            is_default: false,
+            is_system: false,
+            source_document: None,
+            source_authority: None,
+            verification_status: None,
+            effective_date: None,
+            policy_version: 1,
+            min_attendance_ratio: None,
+            pass_threshold: None,
+            created_at: now,
+            updated_at: now,
+        };
+        let mut grade = Grade {
+            id: Uuid::new_v4(),
+            org_id: scheme.org_id,
+            period_id: Uuid::new_v4(),
+            student_id: Uuid::new_v4(),
+            enrollment_id: None,
+            section_subject_id: Uuid::new_v4(),
+            component_code: Some("COURSEWORK".into()),
+            component_type: None,
+            component_id: None,
+            score: Decimal::new(35, 0),
+            max_score: Decimal::new(40, 0),
+            weight: None,
+            letter_grade: None,
+            is_final: false,
+            is_excused: false,
+            is_exempt: false,
+            is_absent: false,
+            is_deprived: false,
+            change_reason: None,
+            recorded_by: None,
+            updated_by: None,
+            notes: None,
+            created_at: now,
+            updated_at: now,
+        };
+        assert_eq!(
+            missing_required_component(&scheme, std::iter::once(&grade)).map(|c| c.code.as_str()),
+            Some("exam")
+        );
+        grade.component_code = Some("exam".into());
+        let mut exam = grade.clone();
+        exam.id = Uuid::new_v4();
+        grade.component_code = Some("coursework".into());
+        assert!(missing_required_component(&scheme, [&grade, &exam].into_iter()).is_none());
+        assert!(matches!(
+            select_final_exam_grade(&[&grade, &exam]),
+            Err(DomainError::BusinessRule(_))
+        ));
+        exam.is_final = true;
+        assert_eq!(
+            select_final_exam_grade(&[&grade, &exam])
+                .unwrap()
+                .map(|g| g.id),
+            Some(exam.id)
+        );
     }
 
     #[test]

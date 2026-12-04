@@ -342,7 +342,17 @@ async function handleSubmit(e?: Event) {
       licenseNumber,
     };
   } else {
-    toast.error(m.ui_copy_settings_contain_invalid_values_fae2c24c());
+    const firstFieldError = Object.values(settingsForm.errors)
+      .flat()
+      .find((msg): msg is string => Boolean(msg));
+    if (settingsForm.errors.name?.length && typeof document !== "undefined") {
+      document
+        .getElementById("org_name")
+        ?.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+    toast.error(
+      firstFieldError ?? m.ui_copy_settings_contain_invalid_values_fae2c24c(),
+    );
   }
 }
 
@@ -379,6 +389,7 @@ function handleSaveAvatar(e: Event) {
         bind:code
         bind:name
         bind:nameAr
+        nameError={settingsForm.errors.name?.[0]}
         organizationId={orgId}
         {isSaving}
       />

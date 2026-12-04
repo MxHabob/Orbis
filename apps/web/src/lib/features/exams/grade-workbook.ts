@@ -13,11 +13,12 @@ import {
 } from "./class-grade-sheet";
 
 const manifestName = "_Orbis";
-const manifestVersion = "grade-workbook-1";
+const manifestVersion = "grade-workbook-2";
 const fieldRow = 4;
 const firstStudentRow = 5;
 const identityFields = [
   "student_name",
+  "student_number",
   "student_id",
   "enrollment_id",
   "baseline",
@@ -194,6 +195,7 @@ export function buildGradeWorkbook(
       groupLabels,
       [
         m.common_word_student(),
+        m.exams_student_number_header(),
         "",
         "",
         "",
@@ -204,6 +206,7 @@ export function buildGradeWorkbook(
     ];
     const values = scope.rows.map((row) => [
       studentText(row, context.arabic),
+      row.student_number,
       row.student_id,
       row.enrollment_id ?? "",
       JSON.stringify(
@@ -224,6 +227,7 @@ export function buildGradeWorkbook(
     ];
     sheet["!cols"] = [
       { wch: 29 },
+      { wch: 18 },
       { hidden: true },
       { hidden: true },
       { hidden: true },
@@ -308,25 +312,18 @@ export async function downloadGradeWorkbook(
   workbook: XLSX.WorkBook,
   filename: string,
 ) {
-  const { isTauri } = await import("@tauri-apps/api/core");
-  if (!isTauri()) {
-    XLSX.writeFile(workbook, filename);
-    return true;
-  }
-  const [{ save }, { writeFile }] = await Promise.all([
-    import("@tauri-apps/plugin-dialog"),
-    import("@tauri-apps/plugin-fs"),
-  ]);
-  const path = await save({
-    defaultPath: filename,
-    filters: [{ name: "Excel", extensions: ["xlsx"] }],
-  });
-  if (!path) return false;
-  await writeFile(
-    path,
-    new Uint8Array(XLSX.write(workbook, { bookType: "xlsx", type: "array" })),
+  const { saveExportedFile } = await import("$lib/shared/utils/download");
+  const bytes = new Uint8Array(
+    XLSX.write(workbook, { bookType: "xlsx", type: "array" }),
   );
-  return true;
+  return saveExportedFile({
+    data: bytes,
+    filename,
+    mimeType:
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    filterName: "Excel",
+    extensions: ["xlsx"],
+  });
 }
 
 function readManifest(
@@ -440,7 +437,13 @@ export async function reviewGradeWorkbook(
       addError(m.exams_workbook_schema_changed());
       continue;
     }
-    const students = new Map(scope.rows.map((row) => [row.student_id, row]));
+    const students = new Map(
+      scope.rows.map((row) => [row.student_number, row]),
+    );
+    if (students.size !== scope.rows.length) {
+      addError(m.exams_workbook_student_changed());
+      continue;
+    }
     const components = new Map(
       componentColumns(scope.subjects).map((item) => [
         item.component.field,
@@ -451,18 +454,22 @@ export async function reviewGradeWorkbook(
     for (let index = firstStudentRow; index < data.length; index++) {
       const cells = data[index] ?? [];
       if (cells.every((cell) => !String(cell ?? "").trim())) continue;
-      const studentId = String(cells[indexByKey.get("student_id")!] ?? "");
-      const row = students.get(studentId);
+      const studentNumber = String(
+        cells[indexByKey.get("student_number")!] ?? "",
+      ).trim();
+      const row = students.get(studentNumber);
       if (
         !row ||
-        seen.has(studentId) ||
+        seen.has(studentNumber) ||
+        String(cells[indexByKey.get("student_id")!] ?? "") !== row.student_id ||
         String(cells[indexByKey.get("enrollment_id")!] ?? "") !==
           (row.enrollment_id ?? "")
       ) {
         addError(m.exams_workbook_student_changed(), index);
         continue;
       }
-      seen.add(studentId);
+      seen.add(studentNumber);
+      const studentId = row.student_id;
       const snapshot = readSnapshot(cells[indexByKey.get("baseline")!]);
       if (!snapshot || snapshot.length !== fields.length) {
         addError(m.exams_workbook_template_required(), index);

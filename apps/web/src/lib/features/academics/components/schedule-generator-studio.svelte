@@ -8,10 +8,14 @@ import {
   extractErrorMessage,
   isDesktopApp,
   type BatchUpdateSectionSubjectsRequest,
+  type EmploymentTypeRuleDto,
   type SectionSubjectDto,
+  type SolverPreferencesDto,
+  type TeacherConstraintDto,
   type TimetableProblem,
   type TimetableSolveStatusDto,
 } from "$lib/api";
+import SolverRulesPanel from "./solver-rules-panel.svelte";
 import * as m from "$lib/paraglide/messages";
 import { createQuery, useQueryClient } from "@tanstack/svelte-query";
 import {
@@ -94,6 +98,58 @@ let isApplying = $state(false);
 let activeJobId = $state("");
 let activeJobApplied = $state(false);
 
+function createDefaultEmploymentRules(): EmploymentTypeRuleDto[] {
+  return [
+    {
+      employment_type: "part_time",
+      prefer_last_slots: true,
+      max_daily_hours: 4,
+      max_weekly_hours: 16,
+      max_consecutive_hours: 3,
+    },
+    {
+      employment_type: "full_time",
+      prefer_last_slots: false,
+      max_daily_hours: 6,
+      max_weekly_hours: 24,
+      max_consecutive_hours: 4,
+    },
+    {
+      employment_type: "contract",
+      prefer_last_slots: false,
+      max_daily_hours: 5,
+      max_weekly_hours: 18,
+      max_consecutive_hours: 3,
+    },
+  ];
+}
+
+function createDefaultSolverPreferences(): SolverPreferencesDto {
+  return {
+    minimize_teacher_gaps: true,
+    minimize_section_gaps: true,
+    spread_subject_across_days: true,
+    max_same_subject_per_day: 1,
+    enforce_room_type_match: true,
+    prefer_core_in_morning: false,
+    enforce_room_capacity: true,
+  };
+}
+
+let employmentTypeRules = $state<EmploymentTypeRuleDto[]>(
+  createDefaultEmploymentRules(),
+);
+let teacherConstraints = $state<Record<string, TeacherConstraintDto>>({});
+let solverPreferences = $state<SolverPreferencesDto>(
+  createDefaultSolverPreferences(),
+);
+
+function resetSolverRules() {
+  employmentTypeRules = createDefaultEmploymentRules();
+  teacherConstraints = {};
+  solverPreferences = createDefaultSolverPreferences();
+}
+
 const yearsQuery = createacademicCalendarsQuery(() => orgId);
 const periodsQuery = createPeriodsQuery(() => orgId);
 const classesQuery = createSectionsQuery(() => orgId);
@@ -169,6 +225,34 @@ const sectionSubjectsQuery = createQuery(() => ({
 
 const timeSlots = $derived(timeSlotsQuery.data ?? []);
 const regularSlots = $derived(timeSlots.filter((slot) => !slot.is_break));
+const availableSolverDays = $derived.by(() => {
+  const days = new Set<number>();
+  for (const slot of regularSlots) {
+    days.add(slot.day_of_week);
+  }
+  return days.size > 0 ? [...days] : [7, 1, 2, 3, 4];
+});
+const minSolverSlotNumber = $derived(
+  regularSlots.length > 0
+    ? Math.min(...regularSlots.map((s) => s.slot_index))
+    : 1,
+);
+const maxSolverSlotNumber = $derived(
+  regularSlots.length > 0
+    ? Math.max(...regularSlots.map((s) => s.slot_index))
+    : 7,
+);
+const teacherAssignedHours = $derived.by(() => {
+  const map = new Map<string, number>();
+  for (const item of sectionSubjects) {
+    if (!item.instructor_id) continue;
+    map.set(
+      item.instructor_id,
+      (map.get(item.instructor_id) ?? 0) + (Number(item.weekly_hours) || 0),
+    );
+  }
+  return map;
+});
 const lessons = $derived(lessonsQuery.data ?? []);
 const allSectionSubjects = $derived(sectionSubjectsQuery.data ?? []);
 const sectionSubjects = $derived(
@@ -563,8 +647,11 @@ function openCreateAssignmentSheet() {
 
 function buildTimetableProblem(): TimetableProblem {
   const jobId = crypto.randomUUID();
+  const classMap = new Map(classes.map((c) => [c.id, c]));
   const hourAssignments: TimetableProblem["assignments"] = [];
   for (const item of sectionSubjects) {
+    const subject = subjectById.get(item.subject_id);
+    const section = classMap.get(item.section_id);
     const scheduled = lessons.filter(
       (lesson) => lesson.section_subject_id === item.id,
     ).length;
@@ -580,6 +667,9 @@ function buildTimetableProblem(): TimetableProblem {
         subject_id: item.subject_id,
         teacher_id: item.instructor_id ?? "",
         hour_index: hourIndex,
+        requires_lab: Boolean(subject?.is_lab_required),
+        is_core: Boolean(subject?.is_core),
+        student_count: section?.current_students ?? section?.capacity ?? null,
       });
     }
   }
@@ -625,6 +715,24 @@ function buildTimetableProblem(): TimetableProblem {
     assignments: hourAssignments,
     pinned_lessons: pinnedLessons,
     unavailable_slots: [],
+    teacher_constraints: teachers.map((teacher) => {
+      const override = teacherConstraints[teacher.id];
+      return {
+        teacher_id: teacher.id,
+        employment_type:
+          teacher.employment_type ?? override?.employment_type ?? null,
+        allowed_days: override?.allowed_days ?? null,
+        min_slot_number: override?.min_slot_number ?? null,
+        max_slot_number: override?.max_slot_number ?? null,
+        max_weekly_hours: override?.max_weekly_hours ?? null,
+        min_weekly_hours: override?.min_weekly_hours ?? null,
+        max_daily_hours: override?.max_daily_hours ?? null,
+        max_consecutive_hours: override?.max_consecutive_hours ?? null,
+        preferred_period: override?.preferred_period ?? null,
+      };
+    }),
+    employment_type_rules: employmentTypeRules,
+    solver_preferences: solverPreferences,
   };
 }
 
@@ -1399,6 +1507,18 @@ const pageError = $derived(
               </div>
             {/if}
           </section>
+
+          <SolverRulesPanel
+            {teachers}
+            {teacherAssignedHours}
+            availableDays={availableSolverDays}
+            minSlotNumber={minSolverSlotNumber}
+            maxSlotNumber={maxSolverSlotNumber}
+            bind:employmentTypeRules
+            bind:teacherConstraints
+            bind:solverPreferences
+            onReset={resetSolverRules}
+          />
 
           {#if activeJobId}
             <section class="rounded-xl border border-border/60 bg-card p-4 shadow-xs">

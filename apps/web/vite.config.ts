@@ -1,4 +1,3 @@
-import { paraglideVitePlugin } from "@inlang/paraglide-js";
 import adapter from "@sveltejs/adapter-static";
 import { sveltekit } from "@sveltejs/kit/vite";
 import tailwindcss from "@tailwindcss/vite";
@@ -13,11 +12,51 @@ const remoteDevHost =
 export default defineConfig(() => {
   return {
     plugins: [
-      paraglideVitePlugin({
-        project: "./project.inlang",
-        outdir: "./src/lib/paraglide",
-      }),
       tailwindcss(),
+      {
+        name: "orbis-webkit-route-loading",
+        apply: "serve",
+        enforce: "pre",
+        transform(code, id) {
+          const nodesStart = "export const nodes = [";
+          if (
+            !id
+              .split("?")[0]
+              .endsWith("/.svelte-kit/generated/client/app.js") ||
+            !code.includes(nodesStart)
+          )
+            return;
+
+          // Older JavaScriptCore can expose uninitialized exports when route
+          // imports evaluate concurrently. See WebKit/WebKit#57827.
+          return code
+            .replace(
+              nodesStart,
+              `let routeImportQueue = Promise.resolve();
+const loadRouteNode = (load) => {
+  let pending;
+  return () => {
+    if (!/AppleWebKit/.test(navigator.userAgent) || /(?:Chrome|Chromium)\\//.test(navigator.userAgent)) {
+      return load();
+    }
+    if (!pending) {
+      pending = routeImportQueue.then(load).catch((error) => {
+        pending = undefined;
+        throw error;
+      });
+      routeImportQueue = pending.then(() => {}, () => {});
+    }
+    return pending;
+  };
+};
+export const nodes = [`,
+            )
+            .replace(
+              /\(\) => import\((['"]\.\/nodes\/\d+['"])\)/g,
+              "loadRouteNode(() => import($1))",
+            );
+        },
+      },
       sveltekit({
         compilerOptions: {
           runes: ({ filename }) =>
@@ -28,6 +67,11 @@ export default defineConfig(() => {
         }),
       }),
     ],
+    optimizeDeps: {
+      // Prebundle the native menu dependencies before the first WebView load.
+      // Late discovery forces a dev-server reload while route imports are pending.
+      include: ["@tauri-apps/api/dpi", "@tauri-apps/api/menu"],
+    },
     // ── Build Optimization ─────────────────────────────────────────────
     build: {
       target: "esnext",

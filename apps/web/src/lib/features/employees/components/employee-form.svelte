@@ -27,6 +27,8 @@ import { FormField, toast } from "@orbis/ui";
 import { Checkbox } from "@orbis/ui/checkbox";
 import { Banknotes, BuildingOffice, User } from "@orbis/icons";
 import { extractErrorMessage } from "$lib/api";
+import { effectiveContext } from "$lib/stores/effective-context.svelte";
+import { orgContext } from "$lib/stores/org-context.svelte";
 import type {
   EmployeeDetailDto,
   RegisterEmployeeRequest,
@@ -184,30 +186,23 @@ let workShift = $state<"morning" | "evening" | "flexible">(
 let status = $state(initialEmployee?.status?.toLowerCase() || "active");
 
 // Payroll & Compensation State
-let rawPayroll: Record<string, any> = {};
-try {
-  if (initialEmployee?.notes && initialEmployee.notes.startsWith("{")) {
-    rawPayroll = JSON.parse(initialEmployee.notes);
-  }
-} catch {}
-
-let basicSalary = $state<number>(rawPayroll.basic_salary ?? 0);
-let housingAllowance = $state<number>(rawPayroll.housing_allowance ?? 0);
-let transportAllowance = $state<number>(rawPayroll.transport_allowance ?? 0);
-let otherAllowances = $state<number>(rawPayroll.other_allowances ?? 0);
-let gosiDeduction = $state<number>(rawPayroll.gosi_deduction ?? 0);
-let otherDeductions = $state<number>(rawPayroll.other_deductions ?? 0);
-let bankName = $state<string>(rawPayroll.bank_name || "");
-let bankIban = $state<string>(rawPayroll.bank_iban || "");
-let paymentMethod = $state<string>(
-  rawPayroll.payment_method || "bank_transfer",
+const canReadCompensation = $derived(
+  effectiveContext.hasPermission("finance:read"),
 );
-let textNotes = $state<string>(
-  rawPayroll.text_notes ||
-    (initialEmployee?.notes && !initialEmployee.notes.startsWith("{")
-      ? initialEmployee.notes
-      : ""),
+const canWriteCompensation = $derived(
+  effectiveContext.hasPermission("finance:write"),
 );
+const compensation = initialEmployee?.compensation;
+let basicSalary = $state(Number(compensation?.basic_salary ?? 0));
+let housingAllowance = $state(Number(compensation?.housing_allowance ?? 0));
+let transportAllowance = $state(Number(compensation?.transport_allowance ?? 0));
+let otherAllowances = $state(Number(compensation?.other_allowances ?? 0));
+let gosiDeduction = $state(Number(compensation?.gosi_deduction ?? 0));
+let otherDeductions = $state(Number(compensation?.other_deductions ?? 0));
+let bankName = $state(compensation?.bank_name || "");
+let bankIban = $state(compensation?.bank_iban || "");
+let paymentMethod = $state(compensation?.payment_method || "bank_transfer");
+let textNotes = $state(initialEmployee?.notes || "");
 
 // Derived Payroll Totals
 const totalGrossSalary = $derived(
@@ -238,21 +233,20 @@ async function handleSubmit() {
     const namePartsAr = splitPersonName(fullNameAr || fullNameEn, "موظف");
     const namePartsEn = splitPersonName(fullNameEn || fullNameAr, "Employee");
 
-    const payrollPayload = {
-      basic_salary: Number(basicSalary) || 0,
-      housing_allowance: Number(housingAllowance) || 0,
-      transport_allowance: Number(transportAllowance) || 0,
-      other_allowances: Number(otherAllowances) || 0,
-      gosi_deduction: Number(gosiDeduction) || 0,
-      other_deductions: Number(otherDeductions) || 0,
-      gross_salary: totalGrossSalary,
-      net_salary: netPayableSalary,
-      bank_name: bankName.trim(),
-      bank_iban: bankIban.trim(),
-      payment_method: paymentMethod,
-      text_notes: textNotes.trim(),
-    };
-    const serializedNotes = JSON.stringify(payrollPayload);
+    const payrollPayload =
+      canWriteCompensation && (mode === "create" || canReadCompensation)
+        ? {
+            basic_salary: Number(basicSalary) || 0,
+            housing_allowance: Number(housingAllowance) || 0,
+            transport_allowance: Number(transportAllowance) || 0,
+            other_allowances: Number(otherAllowances) || 0,
+            gosi_deduction: Number(gosiDeduction) || 0,
+            other_deductions: Number(otherDeductions) || 0,
+            bank_name: bankName.trim(),
+            bank_iban: bankIban.trim(),
+            payment_method: paymentMethod,
+          }
+        : undefined;
 
     if (mode === "create") {
       const payload: RegisterEmployeeRequest = {
@@ -283,7 +277,8 @@ async function handleSubmit() {
         status: (status || "active").toLowerCase(),
         employment_type: (employmentType || "full_time").toLowerCase(),
         work_shift: (workShift || "morning").toLowerCase(),
-        notes: serializedNotes,
+        notes: textNotes.trim(),
+        compensation: payrollPayload,
         account: createLoginAccount
           ? {
               enabled: true,
@@ -363,7 +358,8 @@ async function handleSubmit() {
         status: status || undefined,
         employment_type: employmentType || undefined,
         work_shift: workShift || undefined,
-        notes: serializedNotes,
+        notes: textNotes.trim(),
+        compensation: payrollPayload,
       };
 
       try {
@@ -465,6 +461,8 @@ function handleCancelClick() {
             enLabel={m.common_form_full_name_en()}
             bind:arValue={form.values.fullNameAr}
             bind:enValue={form.values.fullNameEn}
+            arError={form.errors.fullNameAr?.[0]}
+            enError={form.errors.fullNameEn?.[0]}
             arPlaceholder={m.common_form_full_name_ar_placeholder()}
             enPlaceholder={m.common_form_full_name_en_placeholder()}
             kind="person-name"
@@ -576,7 +574,7 @@ function handleCancelClick() {
 
             <FormField label={m.employees_nationality()}>
               {#snippet children()}
-              <NationalitySelect bind:value={nationality} disabled={isSaving || mode === "preview"} />
+              <NationalitySelect bind:value={nationality} autoSelectDefault={mode === "create"} disabled={isSaving || mode === "preview"} />
               {/snippet}
             </FormField>
 
@@ -777,6 +775,7 @@ function handleCancelClick() {
         </AccordionTrigger>
         <AccordionContent class="px-1 pb-5 pt-2 flex flex-col gap-4 [&_label]:text-[13px]">
           
+          {#if canReadCompensation || (mode === "create" && canWriteCompensation)}
           <!-- Salary & Allowances Grid -->
           <div class="grid grid-cols-2 gap-3 sm:gap-4">
             <FormField label={m.ui_copy_basic_salary_0385806d()}>
@@ -788,7 +787,7 @@ function handleCancelClick() {
                 placeholder="0.00"
                 class="text-xs font-mono h-9"
                 bind:value={basicSalary}
-                disabled={isSaving || mode === "preview"}
+                disabled={isSaving || mode === "preview" || !canWriteCompensation}
               />
               {/snippet}
             </FormField>
@@ -802,7 +801,7 @@ function handleCancelClick() {
                 placeholder="0.00"
                 class="text-xs font-mono h-9"
                 bind:value={housingAllowance}
-                disabled={isSaving || mode === "preview"}
+                disabled={isSaving || mode === "preview" || !canWriteCompensation}
               />
               {/snippet}
             </FormField>
@@ -816,7 +815,7 @@ function handleCancelClick() {
                 placeholder="0.00"
                 class="text-xs font-mono h-9"
                 bind:value={transportAllowance}
-                disabled={isSaving || mode === "preview"}
+                disabled={isSaving || mode === "preview" || !canWriteCompensation}
               />
               {/snippet}
             </FormField>
@@ -830,7 +829,7 @@ function handleCancelClick() {
                 placeholder="0.00"
                 class="text-xs font-mono h-9"
                 bind:value={otherAllowances}
-                disabled={isSaving || mode === "preview"}
+                disabled={isSaving || mode === "preview" || !canWriteCompensation}
               />
               {/snippet}
             </FormField>
@@ -847,7 +846,7 @@ function handleCancelClick() {
                 placeholder="0.00"
                 class="text-xs font-mono h-9 text-rose-500"
                 bind:value={gosiDeduction}
-                disabled={isSaving || mode === "preview"}
+                disabled={isSaving || mode === "preview" || !canWriteCompensation}
               />
               {/snippet}
             </FormField>
@@ -861,7 +860,7 @@ function handleCancelClick() {
                 placeholder="0.00"
                 class="text-xs font-mono h-9 text-rose-500"
                 bind:value={otherDeductions}
-                disabled={isSaving || mode === "preview"}
+                disabled={isSaving || mode === "preview" || !canWriteCompensation}
               />
               {/snippet}
             </FormField>
@@ -871,15 +870,15 @@ function handleCancelClick() {
           <div class="grid grid-cols-3 gap-3 p-3.5 bg-muted/30 border border-border/40 rounded-lg">
             <div class="flex flex-col text-start">
               <span class="text-[11px] text-muted-foreground">{m.ui_copy_total_gross_49972225()}</span>
-              <span class="text-sm font-bold font-mono text-foreground">{formatNumber(totalGrossSalary)} YER</span>
+              <span class="text-sm font-bold font-mono text-foreground">{formatNumber(totalGrossSalary)} {orgContext.baseCurrency}</span>
             </div>
             <div class="flex flex-col text-start">
               <span class="text-[11px] text-muted-foreground">{m.ui_copy_total_deductions_045a8067()}</span>
-              <span class="text-sm font-bold font-mono text-rose-500">-{formatNumber(totalDeductions)} YER</span>
+              <span class="text-sm font-bold font-mono text-rose-500">-{formatNumber(totalDeductions)} {orgContext.baseCurrency}</span>
             </div>
             <div class="flex flex-col text-start border-s border-border/40 ps-3">
               <span class="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">{m.ui_copy_net_payable_23b86c48()}</span>
-              <span class="text-base font-black font-mono text-emerald-600 dark:text-emerald-400">{formatNumber(netPayableSalary)} YER</span>
+              <span class="text-base font-black font-mono text-emerald-600 dark:text-emerald-400">{formatNumber(netPayableSalary)} {orgContext.baseCurrency}</span>
             </div>
           </div>
 
@@ -887,7 +886,7 @@ function handleCancelClick() {
           <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4">
             <FormField label={m.ui_copy_payment_method_f140647a()}>
               {#snippet children()}
-              <Select type="single" value={paymentMethod} onValueChange={(v) => { if (v) paymentMethod = v; }} disabled={isSaving || mode === "preview"}>
+              <Select type="single" value={paymentMethod} onValueChange={(v) => { if (v) paymentMethod = v; }} disabled={isSaving || mode === "preview" || !canWriteCompensation}>
                 <SelectTrigger class="text-xs h-9">
                   {paymentMethod === "bank_transfer" ? m.finance_pos_bank_transfer() :
                    paymentMethod === "cheque" ? m.ui_copy_cheque_4f37d4c3() : m.ui_copy_cash_ec480ad1()}
@@ -908,7 +907,7 @@ function handleCancelClick() {
                 placeholder={m.ui_copy_e_g_al_rajhi_bank_5c1a77cc()}
                 class="text-xs h-9"
                 bind:value={bankName}
-                disabled={isSaving || mode === "preview"}
+                disabled={isSaving || mode === "preview" || !canWriteCompensation}
               />
               {/snippet}
             </FormField>
@@ -920,12 +919,13 @@ function handleCancelClick() {
                 placeholder="SA0000000000000000000000"
                 class="text-xs font-mono h-9 uppercase"
                 bind:value={bankIban}
-                disabled={isSaving || mode === "preview"}
+                disabled={isSaving || mode === "preview" || !canWriteCompensation}
               />
               {/snippet}
             </FormField>
           </div>
 
+          {/if}
           <!-- Notes Textarea -->
           <FormField label={m.employees_notes()}>
             {#snippet children()}

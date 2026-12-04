@@ -43,6 +43,20 @@ pub trait LlmGatewayPort: Send + Sync {
 
 #[async_trait]
 pub trait PaymentGatewayPort: Send + Sync {
+    async fn account_scope(&self, ctx: &RequestContext) -> Result<String, DomainError>;
+    async fn lookup_paid_payment(
+        &self,
+        _ctx: &RequestContext,
+        _amount: f64,
+        _currency: &str,
+        _id: Uuid,
+        _account_scope: &str,
+    ) -> Result<Option<String>, DomainError> {
+        Err(DomainError::Internal(
+            "Gateway payment lookup is unavailable".into(),
+        ))
+    }
+
     async fn process_payment(
         &self,
         ctx: &RequestContext,
@@ -50,6 +64,7 @@ pub trait PaymentGatewayPort: Send + Sync {
         currency: &str,
         source: &str,
         idempotency_key: Uuid,
+        account_scope: &str,
     ) -> Result<String, DomainError>;
 }
 

@@ -19,28 +19,12 @@ use orbis_domain::entities::academic_policy::{
 };
 use orbis_domain::entities::entity_profile::EntityProfile;
 use orbis_domain::entities::settings::{
-    OrganizationSettings, SecuritySettings, StudentSortCriterion, StudentSortDirection,
-    StudentSortField, StudentSortSettings,
+    OrganizationSettings, PromotionSettings, SecuritySettings, StudentSortCriterion,
+    StudentSortDirection, StudentSortField, StudentSortSettings,
 };
 use rust_decimal::Decimal;
 
 // ── DTOs ────────────────────────────────────────────────────────
-
-#[derive(Deserialize, ToSchema)]
-pub struct CreateOrgRequest {
-    #[schema(example = "Orbis High School")]
-    #[serde(deserialize_with = "super::serde_helpers::deserialize_trimmed")]
-    pub name: String,
-    #[schema(example = "orbis-high")]
-    #[serde(deserialize_with = "super::serde_helpers::deserialize_trimmed")]
-    pub slug: String,
-    #[schema(example = "Asia/Riyadh")]
-    #[serde(deserialize_with = "super::serde_helpers::deserialize_trimmed")]
-    pub timezone: String,
-    #[schema(example = "ar-SA")]
-    #[serde(deserialize_with = "super::serde_helpers::deserialize_trimmed")]
-    pub locale: String,
-}
 
 #[derive(Deserialize, ToSchema)]
 pub struct UpdateOrgRequest {
@@ -145,7 +129,7 @@ fn org_to_dto(org: orbis_domain::entities::organization::Organization) -> OrgDto
         .as_ref()
         .and_then(|m| m.get("institution_type"))
         .and_then(|v| v.as_str())
-        .unwrap_or("school")
+        .unwrap_or(&org.institution_type)
         .to_string();
 
     OrgDto {
@@ -333,35 +317,6 @@ fn unit_to_dto(u: orbis_domain::entities::org_unit::OrgUnit) -> OrgUnitDto {
 
 // ── Handlers ────────────────────────────────────────────────────
 
-#[utoipa::path(post, path = "/api/v1/organizations", request_body = CreateOrgRequest,
-    responses((status = 201, description = "Organization created", body = OrgDto)),
-    tag = "Organization")]
-async fn create_org(
-    State(state): State<AppState>,
-    Json(payload): Json<CreateOrgRequest>,
-) -> Result<Json<ApiResponse<OrgDto>>, ApiError> {
-    let ctx = orbis_app::context::RequestContext {
-        tenant_id: Uuid::new_v4(),
-        actor: orbis_domain::iam::actor::Actor::System,
-        request_id: Uuid::new_v4().to_string(),
-        source: orbis_app::context::ActionSource::Api,
-        org_unit_path: None,
-    };
-
-    let org = state
-        .organization_service
-        .create_organization(
-            &ctx,
-            payload.name,
-            payload.slug,
-            payload.timezone,
-            payload.locale,
-        )
-        .await?;
-
-    Ok(ApiResponse::ok(org_to_dto(org)))
-}
-
 #[utoipa::path(get, path = "/api/v1/organizations/current",
     responses((status = 200, description = "Current organization", body = OrgDto)),
     security(("bearer" = [])), tag = "Organization")]
@@ -452,7 +407,7 @@ pub struct OrganizationSettingsDto {
     #[serde(default)]
     pub academic: AcademicSettingsDto,
     #[serde(default)]
-    pub promotion: orbis_domain::entities::settings::PromotionSettings,
+    pub promotion: PromotionSettings,
     #[serde(default)]
     pub student_sort: StudentSortSettingsDto,
     #[serde(default)]
@@ -493,7 +448,11 @@ pub struct AcademicSettingsDto {
     pub default_max_score: Decimal,
     pub passing_threshold_percentage: Decimal,
     pub honors_threshold_percentage: Decimal,
+    pub gpa_honors_threshold: Decimal,
+    pub gpa_good_standing_threshold: Decimal,
+    pub gpa_warning_threshold: Decimal,
     pub minimum_final_exam_score: Option<Decimal>,
+    pub minimum_final_exam_percentage: Option<Decimal>,
     pub max_failed_subjects_for_conditional_pass: usize,
     pub min_attendance_rate: Decimal,
     pub ranking_enabled: bool,
@@ -523,7 +482,11 @@ impl Default for AcademicSettingsDto {
             default_max_score: Decimal::from(100),
             passing_threshold_percentage: Decimal::from(50),
             honors_threshold_percentage: Decimal::from(85),
-            minimum_final_exam_score: Some(Decimal::from(10)),
+            gpa_honors_threshold: Decimal::new(35, 1),
+            gpa_good_standing_threshold: Decimal::from(2),
+            gpa_warning_threshold: Decimal::new(175, 2),
+            minimum_final_exam_score: None,
+            minimum_final_exam_percentage: None,
             max_failed_subjects_for_conditional_pass: 2,
             min_attendance_rate: Decimal::from(75),
             ranking_enabled: true,
@@ -678,7 +641,11 @@ impl From<OrganizationSettings> for OrganizationSettingsDto {
                 default_max_score: s.academic.default_max_score,
                 passing_threshold_percentage: s.academic.passing_threshold_percentage,
                 honors_threshold_percentage: s.academic.honors_threshold_percentage,
+                gpa_honors_threshold: s.academic.gpa_honors_threshold,
+                gpa_good_standing_threshold: s.academic.gpa_good_standing_threshold,
+                gpa_warning_threshold: s.academic.gpa_warning_threshold,
                 minimum_final_exam_score: s.academic.minimum_final_exam_score,
+                minimum_final_exam_percentage: s.academic.minimum_final_exam_percentage,
                 max_failed_subjects_for_conditional_pass: s
                     .academic
                     .max_failed_subjects_for_conditional_pass,
@@ -810,7 +777,11 @@ impl From<OrganizationSettingsDto> for OrganizationSettings {
                 default_max_score: s.academic.default_max_score,
                 passing_threshold_percentage: s.academic.passing_threshold_percentage,
                 honors_threshold_percentage: s.academic.honors_threshold_percentage,
+                gpa_honors_threshold: s.academic.gpa_honors_threshold,
+                gpa_good_standing_threshold: s.academic.gpa_good_standing_threshold,
+                gpa_warning_threshold: s.academic.gpa_warning_threshold,
                 minimum_final_exam_score: s.academic.minimum_final_exam_score,
+                minimum_final_exam_percentage: s.academic.minimum_final_exam_percentage,
                 max_failed_subjects_for_conditional_pass: s
                     .academic
                     .max_failed_subjects_for_conditional_pass,
@@ -957,15 +928,34 @@ async fn update_settings(
     State(state): State<AppState>,
     Json(payload): Json<OrganizationSettingsDto>,
 ) -> Result<Json<ApiResponse<OrganizationSettingsDto>>, ApiError> {
-    let settings = state
-        .organization_service
-        .update_settings(&ctx, ctx.tenant_id, payload.into())
-        .await?;
+    let settings = update_organization_settings(&state, &ctx, payload.into()).await?;
     state
         .auth_service
         .invalidate_security_cache(ctx.tenant_id)
         .await;
     Ok(ApiResponse::ok(settings.into()))
+}
+
+async fn update_organization_settings(
+    state: &AppState,
+    ctx: &AuthContext,
+    settings: orbis_domain::entities::settings::OrganizationSettings,
+) -> Result<orbis_domain::entities::settings::OrganizationSettings, ApiError> {
+    let has_external_provider =
+        if !settings.security.allow_password_login && !settings.security.allow_google_sso {
+            state
+                .auth_service
+                .list_public_identity_providers(Some(ctx.tenant_id))
+                .await?
+                .iter()
+                .any(|provider| provider.enabled && provider.id != "google")
+        } else {
+            false
+        };
+    Ok(state
+        .organization_service
+        .update_settings(ctx, ctx.tenant_id, settings, has_external_provider)
+        .await?)
 }
 
 #[utoipa::path(get, path = "/api/v1/entity-profile",
@@ -1031,10 +1021,7 @@ async fn update_entity_profile(
     payload.version = current_version.saturating_add(1).max(1);
     settings.apply_entity_profile(payload.clone());
 
-    state
-        .organization_service
-        .update_settings(&ctx, ctx.tenant_id, settings)
-        .await?;
+    update_organization_settings(&state, &ctx, settings).await?;
 
     Ok(ApiResponse::ok(payload))
 }
@@ -1247,9 +1234,16 @@ pub struct ActivateLicenseRequest {
 }
 
 async fn get_system_license(
-    _ctx: AuthContext,
+    ctx: AuthContext,
     State(state): State<AppState>,
 ) -> Result<Json<ApiResponse<orbis_domain::entities::license::LicenseStateDto>>, ApiError> {
+    state
+        .permission_checker
+        .check(
+            &ctx,
+            orbis_domain::iam::permission::Permission::OrganizationRead,
+        )
+        .await?;
     Ok(ApiResponse::ok(state.license_runtime.current_state_dto()))
 }
 
@@ -1258,6 +1252,13 @@ async fn activate_system_license(
     State(state): State<AppState>,
     Json(req): Json<ActivateLicenseRequest>,
 ) -> Result<Json<ApiResponse<orbis_domain::entities::license::LicenseStateDto>>, ApiError> {
+    state
+        .permission_checker
+        .check(
+            &ctx,
+            orbis_domain::iam::permission::Permission::OrganizationWrite,
+        )
+        .await?;
     if ctx.tenant_id.is_nil() {
         return Err(ApiError::bad_request(
             "An active organization is required to activate a product key.",
@@ -1285,6 +1286,13 @@ async fn start_system_trial(
     ctx: AuthContext,
     State(state): State<AppState>,
 ) -> Result<Json<ApiResponse<orbis_domain::entities::license::LicenseStateDto>>, ApiError> {
+    state
+        .permission_checker
+        .check(
+            &ctx,
+            orbis_domain::iam::permission::Permission::OrganizationWrite,
+        )
+        .await?;
     if ctx.tenant_id.is_nil() {
         return Err(ApiError::bad_request(
             "An active organization is required to start a license trial.",
@@ -1299,6 +1307,13 @@ async fn refresh_system_license(
     ctx: AuthContext,
     State(state): State<AppState>,
 ) -> Result<Json<ApiResponse<orbis_domain::entities::license::LicenseStateDto>>, ApiError> {
+    state
+        .permission_checker
+        .check(
+            &ctx,
+            orbis_domain::iam::permission::Permission::OrganizationWrite,
+        )
+        .await?;
     if ctx.tenant_id.is_nil() {
         return Err(ApiError::bad_request(
             "An active organization is required to refresh its license.",
@@ -1309,9 +1324,18 @@ async fn refresh_system_license(
 }
 
 async fn deactivate_system_license(
-    _ctx: AuthContext,
+    ctx: AuthContext,
     State(state): State<AppState>,
 ) -> Result<Json<ApiResponse<orbis_domain::entities::license::LicenseStateDto>>, ApiError> {
+    if !ctx.actor.is_system() {
+        state
+            .permission_checker
+            .check(
+                &ctx,
+                orbis_domain::iam::permission::Permission::OrganizationWrite,
+            )
+            .await?;
+    }
     state.license_runtime.deactivate().await?;
     Ok(ApiResponse::ok(state.license_runtime.current_state_dto()))
 }
@@ -1366,7 +1390,6 @@ pub fn routes() -> Router<AppState> {
             "/api/v1/system/license/deactivate",
             post(deactivate_system_license),
         )
-        .route("/api/v1/organizations", post(create_org))
         .route(
             "/api/v1/organizations/current",
             get(get_current_org).put(update_current_org),

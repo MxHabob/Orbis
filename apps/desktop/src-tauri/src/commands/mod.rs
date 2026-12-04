@@ -15,11 +15,11 @@ pub fn generate_handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync 
 
     move |invoke: tauri::ipc::Invoke| -> bool {
         let command = invoke.message.command().to_string();
-        if invoke
+        if !invoke
             .message
             .webview_ref()
-            .try_state::<crate::state::AppState>()
-            .is_none()
+            .try_state::<crate::state::BackendState>()
+            .is_some_and(|backend| backend.is_initialized())
             && !is_allowed_before_backend_initialization(&command)
         {
             invoke
@@ -48,11 +48,12 @@ pub async fn ipc_api_request(
     path: String,
     headers: std::collections::HashMap<String, String>,
     body: Option<Vec<u8>>,
-    state: tauri::State<'_, crate::state::AppState>,
+    state: tauri::State<'_, crate::state::BackendState>,
 ) -> Result<tauri::ipc::Response, String> {
     use http_body_util::BodyExt;
     use tower::ServiceExt;
 
+    let app_state = state.get()?;
     let parsed_method = axum::http::Method::from_bytes(method.as_bytes())
         .map_err(|e| format!("Invalid HTTP method: {e}"))?;
     let mut builder = axum::http::Request::builder()
@@ -69,7 +70,7 @@ pub async fn ipc_api_request(
         .body(req_body)
         .map_err(|e| format!("Failed to build IPC request: {e}"))?;
 
-    let response = state
+    let response = app_state
         .server_router
         .clone()
         .oneshot(request)

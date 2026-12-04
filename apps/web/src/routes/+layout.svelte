@@ -18,22 +18,29 @@ import "./layout.css";
 import favicon from "$lib/assets/favicon.svg";
 import { Toaster } from "@orbis/ui";
 import { localeState } from "$lib/core/i18n/locale-state.svelte";
+import { languagePackStore } from "$lib/core/i18n/packs.svelte";
 
 let { children } = $props();
 
 // Keep document metadata in sync before the next DOM update after locale changes.
 $effect.pre(() => {
   localeState.revision;
-  const currentLocale = getLocale();
-  const dir = getTextDirection(currentLocale);
+  const activeCode = languagePackStore.activeCode;
+  const currentLocale =
+    activeCode === "ar" || activeCode === "en" ? activeCode : getLocale();
+  const dir =
+    activeCode === languagePackStore.activeManifest.code
+      ? languagePackStore.activeManifest.dir
+      : getTextDirection(currentLocale);
   if (typeof document !== "undefined") {
     document.documentElement.dir = dir;
-    document.documentElement.lang = currentLocale;
+    document.documentElement.lang = activeCode || currentLocale;
   }
 });
 
 // Add desktop class to html element for Tauri shell styling and suppress browser context menu
 onMount(() => {
+  void languagePackStore.init();
   if (!isDesktopApp) return;
 
   document.documentElement.classList.add("desktop");

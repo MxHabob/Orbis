@@ -17,6 +17,7 @@ use orbis_app::ports::storage::StorageAdapterResolver;
 use orbis_app::services::{
     CreateDocumentInput, UpdateDocumentInput, UpdateDocumentRequirementInput,
 };
+use orbis_domain::entities::storage::is_tenant_storage_key;
 use orbis_domain::errors::DomainError;
 
 #[derive(Serialize, Deserialize, ToSchema)]
@@ -155,13 +156,23 @@ async fn upload_document(
     State(state): State<AppState>,
     Json(p): Json<UploadDocumentRequest>,
 ) -> Result<Json<ApiResponse<DocumentDto>>, ApiError> {
-    let storage_provider = state
+    let key = p.storage_key.as_deref().unwrap_or(&p.file_path);
+    if key != p.file_path || !is_tenant_storage_key(ctx.tenant_id, key) {
+        return Err(ApiError::bad_request("Invalid organization storage key"));
+    }
+    let adapter = state
         .storage_resolver
         .resolve(ctx.tenant_id)
         .await
+        .map_err(|error| DomainError::Storage(error.to_string()))?;
+    if !adapter
+        .exists(key)
+        .await
         .map_err(|error| DomainError::Storage(error.to_string()))?
-        .provider_id()
-        .to_string();
+    {
+        return Err(ApiError::bad_request("Storage object does not exist"));
+    }
+    let storage_provider = adapter.provider_id().to_string();
     let uploaded_by = match ctx.actor {
         orbis_domain::iam::actor::Actor::User(uid) => Some(uid),
         _ => None,
@@ -205,6 +216,13 @@ async fn list_documents(
     State(state): State<AppState>,
     Query(query): Query<ListDocumentsQuery>,
 ) -> Result<Json<ApiResponse<Vec<DocumentDto>>>, ApiError> {
+    state
+        .permission_checker
+        .check(
+            &ctx,
+            orbis_domain::iam::permission::Permission::DocumentRead,
+        )
+        .await?;
     let docs = if let Some(fid) = query.folder_id {
         state
             .document_service
@@ -214,7 +232,7 @@ async fn list_documents(
     } else if let (Some(ref et), Some(eid)) = (query.entity_type, query.entity_id) {
         state
             .document_service
-            .list_documents_by_entity(et, eid)
+            .list_documents_by_entity(ctx.tenant_id, et, eid)
             .await?
     } else {
         state
@@ -228,13 +246,13 @@ async fn list_documents(
 #[utoipa::path(get, path = "/api/v1/documents/{id}", params(("id" = Uuid, Path, description = "Document ID")),
     responses((status = 200, body = DocumentDto)), security(("bearer" = [])), tag = "Document")]
 async fn get_document(
-    _ctx: AuthContext,
+    ctx: AuthContext,
     State(state): State<AppState>,
     Path(id): Path<Uuid>,
 ) -> Result<Json<ApiResponse<DocumentDto>>, ApiError> {
     let doc = state
         .document_service
-        .get_document(id)
+        .get_document_for_org(&ctx, ctx.tenant_id, id)
         .await?
         .ok_or_else(|| ApiError::not_found("Document not found"))?;
     Ok(ApiResponse::ok(doc_to_dto(doc)))
@@ -444,13 +462,13 @@ async fn list_document_requirements(
 #[utoipa::path(get, path = "/api/v1/document-requirements/{id}", params(("id" = Uuid, Path, description = "Requirement ID")),
     responses((status = 200, body = DocumentRequirementDto)), security(("bearer" = [])), tag = "Document")]
 async fn get_document_requirement(
-    _ctx: AuthContext,
+    ctx: AuthContext,
     State(state): State<AppState>,
     Path(id): Path<Uuid>,
 ) -> Result<Json<ApiResponse<DocumentRequirementDto>>, ApiError> {
     let req = state
         .document_service
-        .get_document_requirement(id)
+        .get_document_requirement_for_org(&ctx, ctx.tenant_id, id)
         .await?
         .ok_or_else(|| ApiError::not_found("Document requirement not found"))?;
     Ok(ApiResponse::ok(doc_requirement_to_dto(req)))

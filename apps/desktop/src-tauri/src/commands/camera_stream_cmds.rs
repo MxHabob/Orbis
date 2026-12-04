@@ -1,5 +1,5 @@
 use crate::features::camera_stream::CameraStreamSource;
-use crate::state::AppState;
+use crate::state::BackendState;
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::HashMap;
@@ -28,8 +28,9 @@ fn ok<T: Serialize>(data: T) -> ApiResponse<T> {
 
 #[tauri::command]
 pub async fn camera_stream_start(
-    state: State<'_, AppState>,
+    backend: State<'_, BackendState>,
 ) -> Result<ApiResponse<Vec<CameraStreamDto>>, String> {
+    let state = backend.get()?;
     let org = state
         .server_state
         .org_repo
@@ -110,7 +111,10 @@ pub async fn camera_stream_start(
 }
 
 #[tauri::command]
-pub async fn camera_stream_stop(state: State<'_, AppState>) -> Result<ApiResponse<bool>, String> {
+pub async fn camera_stream_stop(
+    backend: State<'_, BackendState>,
+) -> Result<ApiResponse<bool>, String> {
+    let state = backend.get()?;
     state.camera_stream_manager.stop().await;
     Ok(ok(true))
 }

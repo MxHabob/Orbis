@@ -8,7 +8,7 @@ import * as m from "$lib/paraglide/messages";
 import { page } from "$app/state";
 import { goto } from "$app/navigation";
 import { confirmStore } from "$lib/stores";
-import { api, extractErrorMessage } from "$lib/api";
+import { extractErrorMessage } from "$lib/api";
 import type { UserDto, AccountProvisioningResultDto } from "$lib/api";
 import { Badge } from "@orbis/ui/badge";
 import { Skeleton } from "@orbis/ui/skeleton";
@@ -29,14 +29,15 @@ import { localizeHref } from "$lib/paraglide/runtime";
 import CredentialDeliveryModal from "$lib/shared/components/credential-delivery-modal.svelte";
 import {
   isUserActive,
-  invalidateUserQueries,
+  confirmUserAction,
 } from "$lib/features/settings/user-detail";
-import { useQueryClient } from "@tanstack/svelte-query";
-import { createUserQuery } from "$lib/features/settings/queries";
+import {
+  createUserActionMutation,
+  createUserQuery,
+} from "$lib/features/settings/queries";
 
 let { children }: { children: Snippet } = $props();
 
-const queryClient = useQueryClient();
 const orgId = $derived(page.params.orgId);
 const userId = $derived(page.params.userId);
 $effect(() => {
@@ -58,48 +59,39 @@ const isActiveState = $derived(isUserActive(user));
 const avatarUrl = $derived(user?.avatar_url ?? null);
 
 // CSPRNG Temporary Password Generation
-let credentialModalOpen = $state(false);
 let activeProvisioningResult = $state<AccountProvisioningResultDto | null>(
   null,
 );
 
+const userAction = createUserActionMutation((result) => {
+  activeProvisioningResult = result;
+});
+
+function closeCredentials(open: boolean) {
+  if (!open) activeProvisioningResult = null;
+}
+
 async function handleGenerateTempPassword() {
-  if (!userId) return;
-  const confirmed = await confirmStore.prompt({
-    title: m.shared_ui_reset_password_confirmation_title(),
-    description: m.shared_ui_generate_temp_password_confirmation({
-      user: fullName || email,
-    }),
-    confirmText: m.settings_user_detail_btn_reset_pass(),
-  });
-  if (confirmed) {
-    try {
-      const result = await api.resetUserPassword(userId);
-      activeProvisioningResult = result;
-      credentialModalOpen = true;
-      toast.success(m.employees_password_reset_success());
-    } catch (e: unknown) {
-      toast.error(
-        extractErrorMessage(e) || m.shared_ui_reset_password_failed(),
-      );
-    }
+  if (!orgId || !userId || userAction.isPending) return;
+  const target = { orgId, userId };
+  if (!(await confirmUserAction("reset_password", fullName || email || userId)))
+    return;
+  try {
+    await userAction.mutateAsync({ ...target, action: "reset_password" });
+    toast.success(m.employees_password_reset_success());
+  } catch (e: unknown) {
+    toast.error(extractErrorMessage(e) || m.shared_ui_reset_password_failed());
   }
 }
 
 async function handleDeleteUser() {
-  if (!userId) return;
-  const confirmed = await confirmStore.prompt({
-    title: m.shared_ui_delete_user_confirmation_title(),
-    description: m.settings_user_detail_delete_confirm(),
-    confirmText: m.common_action_delete(),
-    variant: "destructive",
-  });
-  if (!confirmed) return;
+  if (!orgId || !userId || userAction.isPending) return;
+  const target = { orgId, userId };
+  if (!(await confirmUserAction("delete", fullName || email || userId))) return;
   try {
-    await api.updateUser(userId, { is_active: false });
-    await invalidateUserQueries(queryClient, String(orgId || ""), userId);
+    await userAction.mutateAsync({ ...target, action: "delete" });
     toast.success(m.settings_user_detail_deleted());
-    await goto(localizeHref(`/${orgId}/settings/users`));
+    await goto(localizeHref(`/${target.orgId}/settings/users`));
   } catch (e: unknown) {
     toast.error(extractErrorMessage(e) || m.shared_ui_action_failed());
   }
@@ -127,7 +119,8 @@ const menuItems = $derived([
 ]);
 
 async function handleToggleAccountStatus() {
-  if (!userId || !user) return;
+  if (!orgId || !userId || !user || userAction.isPending) return;
+  const target = { orgId, userId };
   const nextState = !isActiveState;
   const confirmed = await confirmStore.prompt({
     title: m.common_word_status ? m.common_word_status() : m.common_status(),
@@ -145,8 +138,11 @@ async function handleToggleAccountStatus() {
   });
   if (!confirmed) return;
   try {
-    await api.updateUser(userId, { is_active: nextState });
-    await invalidateUserQueries(queryClient, String(orgId || ""), userId);
+    await userAction.mutateAsync({
+      ...target,
+      action: "set_active",
+      active: nextState,
+    });
     toast.success(
       nextState
         ? m.settings_user_detail_activate_success
@@ -245,7 +241,7 @@ const headerActions = $derived<SplitActionItem[]>(
         menuLabel={m.operations_ui_actions()}
         icon={Lock}
         variant="outline"
-        disabled={isLoading || !user}
+        disabled={isLoading || !user || userAction.isPending}
         actions={headerActions}
         onprimary={handleGenerateTempPassword}
       />
@@ -326,8 +322,10 @@ const headerActions = $derived<SplitActionItem[]>(
 </div>
 
 
-<CredentialDeliveryModal
-  bind:open={credentialModalOpen}
-  provisioning={activeProvisioningResult}
-  userName={fullName || email}
-/>
+{#if activeProvisioningResult}
+  <CredentialDeliveryModal
+    bind:open={() => Boolean(activeProvisioningResult), closeCredentials}
+    provisioning={activeProvisioningResult}
+    userName={fullName || email}
+  />
+{/if}

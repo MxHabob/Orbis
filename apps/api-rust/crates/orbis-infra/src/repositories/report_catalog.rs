@@ -1,6 +1,6 @@
-//! Complete Enterprise Report Catalog for Orbis ERP
-//! Contains ~75 production-grade educational report definitions
-//! covering all academic, financial, administrative, examination, and HR domains.
+//! Master report catalog for Orbis ERP.
+//! Runtime listing and generation must still verify exact provider support;
+//! catalog membership alone does not imply that a report can be produced.
 
 use orbis_domain::errors::DomainError;
 use sea_orm::{ConnectionTrait, Statement};
@@ -16,6 +16,84 @@ pub struct ReportDefEntry {
     pub description: &'static str,
     pub description_ar: &'static str,
     pub provider_key: &'static str,
+}
+
+fn default_parameters_json(provider_key: &str) -> &'static str {
+    if provider_key == "academic.term_result" {
+        return r#"[{"key":"student_id","label":"Student","labelAr":"الطالب","paramType":"id","required":false,"entityType":"student","sortOrder":0},{"key":"period_id","label":"Academic period","labelAr":"الفترة الدراسية","paramType":"id","required":false,"entityType":"academic_period","sortOrder":1},{"key":"class_id","label":"Section","labelAr":"الشعبة","paramType":"id","required":false,"entityType":"section","sortOrder":2}]"#;
+    }
+    if matches!(
+        provider_key,
+        "academic.annual_result" | "academic.certificate"
+    ) {
+        return r#"[{"key":"student_id","label":"Student","labelAr":"الطالب","paramType":"id","required":false,"entityType":"student","sortOrder":0},{"key":"period_id","label":"Academic period","labelAr":"الفترة الدراسية","paramType":"id","required":false,"entityType":"academic_period","sortOrder":1},{"key":"year_id","label":"Academic year","labelAr":"العام الدراسي","paramType":"id","required":false,"entityType":"academic_calendar","sortOrder":2},{"key":"class_id","label":"Section","labelAr":"الشعبة","paramType":"id","required":false,"entityType":"section","sortOrder":3}]"#;
+    }
+    if matches!(provider_key, "exam.proctor_roster" | "exam.unattended_log") {
+        return r#"[{"key":"exam_session_id","label":"Exam session","labelAr":"جلسة الاختبارات","paramType":"id","required":true,"entityType":"exam_session","sortOrder":0}]"#;
+    }
+    if matches!(provider_key, "exam.seating_plan" | "exam.attendance_sheet") {
+        return r#"[{"key":"exam_session_id","label":"Exam session","labelAr":"جلسة الاختبارات","paramType":"id","required":true,"entityType":"exam_session","sortOrder":0}]"#;
+    }
+    if matches!(
+        provider_key,
+        "exam.envelope_opening_form" | "exam.envelope_closing_form"
+    ) {
+        return r#"[{"key":"exam_schedule_id","label":"Exam schedule","labelAr":"جدول الاختبار","paramType":"id","required":true,"entityType":"exam_schedule","sortOrder":0}]"#;
+    }
+    if provider_key == "documents.archive" {
+        return r#"[{"key":"period_id","label":"Academic period","labelAr":"الفترة الدراسية","paramType":"id","required":false,"entityType":"academic_period","sortOrder":0}]"#;
+    }
+    if provider_key == "finance.student_statement" {
+        return r#"[{"key":"student_id","label":"Student","labelAr":"الطالب","paramType":"id","required":false,"entityType":"student","sortOrder":0}]"#;
+    }
+    if matches!(
+        provider_key,
+        "students.transfer_log" | "students.withdrawal_log" | "students.admission_pipeline"
+    ) {
+        return r#"[{"key":"period_id","label":"Academic period","labelAr":"الفترة الدراسية","paramType":"id","required":false,"entityType":"academic_period","sortOrder":0},{"key":"class_id","label":"Section","labelAr":"الشعبة","paramType":"id","required":false,"entityType":"section","sortOrder":1}]"#;
+    }
+    if matches!(
+        provider_key,
+        "exam.secret_marking_roster" | "exam.secret_mapping"
+    ) {
+        return r#"[{"key":"exam_schedule_id","label":"Exam schedule","labelAr":"جدول الاختبار","paramType":"id","required":true,"entityType":"exam_schedule","sortOrder":0}]"#;
+    }
+    if matches!(
+        provider_key,
+        "finance.student_ar"
+            | "finance.aged_receivables"
+            | "finance.installments"
+            | "finance.cash_collection"
+            | "finance.trial_balance"
+            | "finance.income_statement"
+            | "finance.balance_sheet"
+            | "finance.general_ledger"
+            | "finance.journal_entries"
+            | "finance.expenses"
+    ) {
+        r#"[{"key":"date_range","label":"Date range","labelAr":"الفترة الزمنية","paramType":"date_range","required":false,"sortOrder":0}]"#
+    } else {
+        "[]"
+    }
+}
+
+fn default_permissions_json(provider_key: &str) -> &'static str {
+    match provider_key {
+        "exam.secret_mapping" => return r#"["secret_number:reveal"]"#,
+        "exam.secret_marking_roster" => return r#"["exam:read"]"#,
+        _ => {}
+    }
+    if provider_key.starts_with("finance.") {
+        r#"["finance:read"]"#
+    } else if provider_key.starts_with("exam.") {
+        r#"["exam:read"]"#
+    } else if provider_key.starts_with("students.") {
+        r#"["students:read"]"#
+    } else if provider_key.starts_with("documents.") {
+        r#"["documents:read"]"#
+    } else {
+        "[]"
+    }
 }
 
 pub fn get_master_report_catalog() -> Vec<ReportDefEntry> {
@@ -417,7 +495,7 @@ pub fn get_master_report_catalog() -> Vec<ReportDefEntry> {
             category: "proctors",
             description: "Staff supervisory duty schedules across examination sessions and halls",
             description_ar: "جدول توزيع لجان ونوبات مراقبة الاختبارات للكادر التعليمي",
-            provider_key: "exam.seating_plan",
+            provider_key: "exam.proctor_roster",
         },
         ReportDefEntry {
             code: "rep.exam.secret-mapping",
@@ -427,17 +505,27 @@ pub fn get_master_report_catalog() -> Vec<ReportDefEntry> {
             category: "control",
             description: "Confidential mapping between secret grading codes and student identities",
             description_ar: "كشف فك ومطابقة الأرقام السرية المشفرة مع أسماء الطلاب بالكنترول",
-            provider_key: "exam.attendance_sheet",
+            provider_key: "exam.secret_mapping",
+        },
+        ReportDefEntry {
+            code: "rep.exam.secret-marking-roster",
+            name: "Secret Number Exam Marking Roster",
+            name_ar: "كشف رصد الاختبار بالرقم السري دون أسماء",
+            domain: "exam",
+            category: "control",
+            description: "Anonymous marking roster with secret and seating numbers, scoped to one exam schedule",
+            description_ar: "كشف رصد مجهول الهوية يربط الرقم السري ورقم الجلوس بجدول اختبار واحد",
+            provider_key: "exam.secret_marking_roster",
         },
         ReportDefEntry {
             code: "rep.exam.unattended-log",
-            name: "Exam Absence & Zero-Grade Log",
-            name_ar: "كشف حصر المتغيبين عن جلسات الاختبارات",
+            name: "Recorded Grade Absences for Scheduled Subjects",
+            name_ar: "سجل الغياب المرصود في درجات المواد المجدولة",
             domain: "exam",
             category: "control",
-            description: "Official record of missed examination sessions and excused absentees",
-            description_ar: "بيان الطلاب المتغيبين عن أداء الامتحانات وأسباب الغياب",
-            provider_key: "exam.attendance_sheet",
+            description: "Absence flags on grades for subjects scheduled in this exam session; not an exam attendance register",
+            description_ar: "علامات الغياب في درجات مواد مجدولة بالدورة؛ ليس سجل حضور فعلي لجلسات الاختبار",
+            provider_key: "exam.unattended_log",
         },
         ReportDefEntry {
             code: "rep.exam.result-master-sheet",
@@ -470,14 +558,24 @@ pub fn get_master_report_catalog() -> Vec<ReportDefEntry> {
             provider_key: "exam.seating_plan",
         },
         ReportDefEntry {
-            code: "rep.exam.answer-booklet-envelope",
-            name: "Grading Committee Answer Booklet Slip",
-            name_ar: "غلاف كيس واستلام أوراق الإجابة للجنة التصحيح",
+            code: "rep.exam.envelope-opening-form",
+            name: "Exam Paper Envelope Opening Form",
+            name_ar: "استمارة فتح مظروف أوراق الاختبار",
             domain: "exam",
             category: "control",
-            description: "Envelope identification docket with count of answer booklets and secret codes",
-            description_ar: "استمارة تسليم واستلام أظرف أوراق الإجابة للجان التصحيح والمراجعة والكنترول",
-            provider_key: "exam.attendance_sheet",
+            description: "Printable schedule-bound opening form with fields for seal, paper count, witness, and signatures",
+            description_ar: "استمارة مرتبطة بجدول الاختبار لتسجيل الختم والعدد والشهود والتوقيعات يدويًا",
+            provider_key: "exam.envelope_opening_form",
+        },
+        ReportDefEntry {
+            code: "rep.exam.envelope-closing-form",
+            name: "Exam Answer Envelope Closing Form",
+            name_ar: "استمارة إغلاق مظروف إجابات الاختبار",
+            domain: "exam",
+            category: "control",
+            description: "Printable schedule-bound closing form for returned answer books, seal, witnesses, and signatures",
+            description_ar: "استمارة مرتبطة بجدول الاختبار لتوثيق دفاتر الإجابة والختم والشهود والتوقيعات يدويًا",
+            provider_key: "exam.envelope_closing_form",
         },
         ReportDefEntry {
             code: "rep.exam.grading-discrepancy-audit",
@@ -500,7 +598,7 @@ pub fn get_master_report_catalog() -> Vec<ReportDefEntry> {
             category: "accounting",
             description: "Comprehensive summary of ledger account debit and credit balances",
             description_ar: "ميزان مراجعة الحسابات بالأرصدة والمجاميع لكافة المستويات المحاسبية",
-            provider_key: "finance.fee_collection",
+            provider_key: "finance.trial_balance",
         },
         ReportDefEntry {
             code: "rep.finance.income-statement",
@@ -510,7 +608,7 @@ pub fn get_master_report_catalog() -> Vec<ReportDefEntry> {
             category: "accounting",
             description: "Institutional operational revenues, expenditures, and net surplus/deficit",
             description_ar: "بيان الإيرادات التشغيلية والمصروفات وصافي الفائض أو العجز المالي",
-            provider_key: "finance.fee_collection",
+            provider_key: "finance.income_statement",
         },
         ReportDefEntry {
             code: "rep.finance.balance-sheet",
@@ -520,7 +618,7 @@ pub fn get_master_report_catalog() -> Vec<ReportDefEntry> {
             category: "accounting",
             description: "Institutional assets, liabilities, and retained equity as of period end",
             description_ar: "قائمة الأصول والخصوم المتداولة وغير المتداولة وصافي حقوق الملكية",
-            provider_key: "finance.fee_collection",
+            provider_key: "finance.balance_sheet",
         },
         ReportDefEntry {
             code: "rep.finance.general-ledger",
@@ -530,7 +628,7 @@ pub fn get_master_report_catalog() -> Vec<ReportDefEntry> {
             category: "accounting",
             description: "Chronological transaction entries for specified general ledger accounts",
             description_ar: "حركات المدين والدائن والرصيد المتراكم لحسابات الأستاذ المحددة",
-            provider_key: "finance.fee_collection",
+            provider_key: "finance.general_ledger",
         },
         ReportDefEntry {
             code: "rep.finance.journal-entries",
@@ -540,7 +638,7 @@ pub fn get_master_report_catalog() -> Vec<ReportDefEntry> {
             category: "accounting",
             description: "Chronological register of all posted and reversed journal vouchers",
             description_ar: "سجل القيود المحاسبية اليومية المعتمدة مع البنود وأرقام السندات",
-            provider_key: "finance.fee_collection",
+            provider_key: "finance.journal_entries",
         },
         ReportDefEntry {
             code: "rep.finance.student-statement",
@@ -553,24 +651,14 @@ pub fn get_master_report_catalog() -> Vec<ReportDefEntry> {
             provider_key: "finance.student_statement",
         },
         ReportDefEntry {
-            code: "rep.finance.family-statement",
-            name: "Consolidated Family Financial Ledger",
-            name_ar: "كشف الحساب المالي المجمع لولي الأمر",
-            domain: "finance",
-            category: "billing",
-            description: "Consolidated billing and payments ledger for all registered siblings",
-            description_ar: "كشف الحساب المالي الموحد لكافة الأبناء التابعين لنفس ولي الأمر",
-            provider_key: "finance.student_statement",
-        },
-        ReportDefEntry {
             code: "rep.finance.aged-receivables",
             name: "Aged Receivables & Overdue Tuition Analysis",
             name_ar: "تقرير أعمار الديون والمطالبات المالية غير المسددة",
             domain: "finance",
             category: "billing",
-            description: "Aging analysis (Current, 30, 60, 90, 120+ days) for outstanding tuition",
+            description: "Open receivables by current, 1-30, 31-60, 61-90, and 90+ day aging buckets, separated by currency",
             description_ar: "تحليل المتأخرات والمديونيات حسب فترات الاستحقاق لمتابعة التحصيل",
-            provider_key: "finance.fee_collection",
+            provider_key: "finance.aged_receivables",
         },
         ReportDefEntry {
             code: "rep.finance.daily-collection",
@@ -578,28 +666,28 @@ pub fn get_master_report_catalog() -> Vec<ReportDefEntry> {
             name_ar: "التقرير اليومي لحركة الصندوق والمقبوضات",
             domain: "finance",
             category: "cash",
-            description: "Daily breakdown of cash, bank transfers, cards, and payment receipts",
+            description: "Daily receipt and refund movements by method and currency; individual receipt vouchers are available separately",
             description_ar: "حركة الخزينة اليومية وحصر سندات القبض النقدية والبنكية والمحصلين",
-            provider_key: "finance.fee_collection",
+            provider_key: "finance.cash_collection",
         },
         ReportDefEntry {
-            code: "rep.finance.scholarships-audit",
-            name: "Scholarships & Fee Concessions Audit",
-            name_ar: "كشف تدقيق المنح والخصومات الدراسية",
+            code: "rep.finance.expenses",
+            name: "Posted Operating Expenses",
+            name_ar: "تقرير المصروفات المعتمدة",
             domain: "finance",
-            category: "discounts",
-            description: "Audit of applied scholarships, staff discounts, and sibling concessions",
-            description_ar: "بيان الخصومات المعتمدة والمنح الدراسية وإعفاءات الأخوة والموظفين",
-            provider_key: "finance.fee_collection",
+            category: "accounting",
+            description: "Posted expense balances from the general ledger, by account and currency",
+            description_ar: "المصروفات المرحلة من دفتر الأستاذ حسب الحساب والعملة",
+            provider_key: "finance.expenses",
         },
         ReportDefEntry {
-            code: "rep.finance.tax-summary",
-            name: "Value Added Tax (VAT) Periodic Summary",
-            name_ar: "إقرار وملخص ضريبة القيمة المضافة",
+            code: "rep.finance.fee-collection-ledger",
+            name: "Student Fees & Payments Ledger",
+            name_ar: "سجل الرسوم والمدفوعات الطلابية",
             domain: "finance",
-            category: "tax",
-            description: "Periodic output tax, taxable tuition fees, and VAT liability calculations",
-            description_ar: "ملخص الإقرار الضريبي للرسوم الخاضعة والمعفاة وضريبة المخرجات",
+            category: "billing",
+            description: "Student fee balances, amounts paid, and fee categories from the fee subledger",
+            description_ar: "الرسوم المستحقة والمدفوعة وتصنيفات الرسوم من سجل الرسوم الفرعي",
             provider_key: "finance.fee_collection",
         },
         ReportDefEntry {
@@ -620,7 +708,7 @@ pub fn get_master_report_catalog() -> Vec<ReportDefEntry> {
             category: "billing",
             description: "Upcoming tuition installment payment due dates by cohort",
             description_ar: "بيان مواعيد استحقاق الأقساط الدراسية القادمة للطلاب حسب المراحل",
-            provider_key: "finance.fee_collection",
+            provider_key: "finance.installments",
         },
         ReportDefEntry {
             code: "rep.finance.unpaid-students-roster",
@@ -630,27 +718,7 @@ pub fn get_master_report_catalog() -> Vec<ReportDefEntry> {
             category: "billing",
             description: "List of students with overdue fees for payment reminder generation",
             description_ar: "كشف بأسماء الطلاب المتخلفين عن السداد لإصدار إشعارات المطالبة",
-            provider_key: "finance.fee_collection",
-        },
-        ReportDefEntry {
-            code: "rep.finance.refund-vouchers-log",
-            name: "Fee Refunds & Credit Notes Register",
-            name_ar: "سجل سندات الصرف واسترداد الرسوم الدراسية",
-            domain: "finance",
-            category: "cash",
-            description: "Processed fee refund vouchers, credit notes, and cancellation reasons",
-            description_ar: "حصر سندات صرف المستردات والإشعارات الدائنة مع أسباب الاسترجاع",
-            provider_key: "finance.fee_collection",
-        },
-        ReportDefEntry {
-            code: "rep.finance.revenue-realization",
-            name: "Deferred vs Earned Tuition Revenue Ledger",
-            name_ar: "تقرير الإيرادات الدراسية المحققة والمؤجلة",
-            domain: "finance",
-            category: "accounting",
-            description: "Revenue recognition across academic months and terms",
-            description_ar: "توزيع الاعتراف بالإيراد للرسوم الدراسية عبر أشهر الفصل الدراسي",
-            provider_key: "finance.fee_collection",
+            provider_key: "finance.student_ar",
         },
         // ═══════════════════════════════════════════════════════════════════════
         // 5. ADMISSIONS, STUDENTS & CAPACITY (36 Reports)
@@ -677,13 +745,13 @@ pub fn get_master_report_catalog() -> Vec<ReportDefEntry> {
         },
         ReportDefEntry {
             code: "rep.admission.transfers-log",
-            name: "Student Section Transfers & Mobility Log",
-            name_ar: "سجل التحويلات والنقل بين الفصول والشعب",
+            name: "Recorded Student Transfer Enrollments",
+            name_ar: "سجل تسجيلات النقل المحفوظة",
             domain: "student",
             category: "transfers",
-            description: "Audit trail of internal classroom section transfers and reasons",
-            description_ar: "حركات نقل وتحويل الطلاب بين الشعب الدراسية مع تواريخ وأسباب النقل",
-            provider_key: "students.student_list",
+            description: "Student enrollments explicitly recorded with transfer type; does not imply historical section-change auditing",
+            description_ar: "التسجيلات المصنفة صراحةً كنوع نقل؛ لا تمثل سجلًا تاريخيًا لتغييرات الشعبة",
+            provider_key: "students.transfer_log",
         },
         ReportDefEntry {
             code: "rep.admission.documents-compliance",
@@ -737,23 +805,33 @@ pub fn get_master_report_catalog() -> Vec<ReportDefEntry> {
         },
         ReportDefEntry {
             code: "rep.admission.withdrawal-clearance-log",
-            name: "Student Withdrawal & Clearance Form",
-            name_ar: "سجل إخلاء الطرف والانسحاب ونقل الملفات",
+            name: "Student Withdrawal Register",
+            name_ar: "سجل انسحاب الطلاب",
             domain: "student",
             category: "admissions",
-            description: "Withdrawn students clearance log with financial and academic approvals",
-            description_ar: "كشف بالطلاب المنسحبين مع براءة الذمة المالية والمكتبية وتسليم الملفات",
-            provider_key: "students.student_list",
+            description: "Recorded withdrawn enrollments and their stored withdrawal reasons; clearance approvals are not represented",
+            description_ar: "التسجيلات المنسحبة وأسباب الانسحاب المحفوظة؛ لا يتضمن موافقات إخلاء الطرف",
+            provider_key: "students.withdrawal_log",
         },
         ReportDefEntry {
             code: "rep.admission.new-applicants-pipeline",
-            name: "Admissions Applications & Interview Pipeline",
-            name_ar: "تقرير طلبات القبول والتسجيل والمقابلات الشخصية",
+            name: "Draft Registrations & Pending Enrollment Approvals",
+            name_ar: "مسودات تسجيل الطلاب والتسجيلات بانتظار الاعتماد",
             domain: "student",
             category: "admissions",
-            description: "Status of new enrollment applications through assessment and approval stages",
-            description_ar: "متابعة طلبات التسجيل الجديدة ونتائج المقابلات واختبارات القبول",
-            provider_key: "students.student_list",
+            description: "Existing inactive student drafts and enrollment records awaiting approval; interview outcomes are not stored by this system",
+            description_ar: "مسودات الطلاب غير النشطة وطلبات التسجيل التي تنتظر الاعتماد؛ لا يتضمن مقابلات غير مسجلة في النظام",
+            provider_key: "students.admission_pipeline",
+        },
+        ReportDefEntry {
+            code: "rep.archive.documents-register",
+            name: "Archived Documents Register",
+            name_ar: "سجل الوثائق المؤرشفة",
+            domain: "archive",
+            category: "documents",
+            description: "Metadata register of archived documents, legal holds, and archive reasons; storage paths are never exposed",
+            description_ar: "سجل بيانات الوثائق المؤرشفة والحجز القانوني وأسباب الأرشفة دون كشف مسارات الملفات",
+            provider_key: "documents.archive",
         },
         // ═══════════════════════════════════════════════════════════════════════
         // 6. HR & FACULTY AFFAIRS (24 Reports)
@@ -837,8 +915,8 @@ pub fn get_master_report_catalog() -> Vec<ReportDefEntry> {
             name_ar: "سجل الرقابة والأمان وتتبع حركات النظام",
             domain: "system",
             category: "security",
-            description: "Audit trail of critical user actions, permission checks, and data changes",
-            description_ar: "سجل العمليات الحساسة وتعديلات البيانات وحركات الدخول للنظام",
+            description: "Recorded report activity and persistent audit events for system changes",
+            description_ar: "سجل عمليات التقارير وأحداث التدقيق الدائمة لتغييرات النظام المسجلة",
             provider_key: "system.audit_trail",
         },
         ReportDefEntry {
@@ -882,13 +960,15 @@ pub async fn provision_master_report_definitions<C: ConnectionTrait>(
         db.execute(Statement::from_sql_and_values(
             db.get_database_backend(),
             "INSERT INTO report_definitions (id, org_id, code, name, name_ar, domain, category, description, description_ar, parameters_json, required_permissions, supported_formats, data_provider_key, is_system, is_active, sort_order, version, created_at, updated_at) \
-             SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, '[]', '[]', '[\"pdf\",\"csv\",\"xlsx\",\"html\"]', $10, 1, 1, $11, 1, $12, $13 \
+             SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, '[\"pdf\",\"csv\",\"xlsx\",\"html\"]', $12, 1, 1, $13, 1, $14, $15 \
              WHERE NOT EXISTS (SELECT 1 FROM report_definitions WHERE org_id = $2 AND code = $3)",
             vec![
                 rid.into(), org_id.into(), entry.code.into(),
                 entry.name.into(), entry.name_ar.into(), entry.domain.into(), entry.category.into(),
-                entry.description.into(), entry.description_ar.into(), entry.provider_key.into(),
-                (idx as i32).into(),
+                entry.description.into(), entry.description_ar.into(),
+                default_parameters_json(entry.provider_key).into(),
+                default_permissions_json(entry.provider_key).into(),
+                entry.provider_key.into(), (idx as i32).into(),
                 now.to_string().into(), now.to_string().into()
             ]
         )).await.map_err(|error| {

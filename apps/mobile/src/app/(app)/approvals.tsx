@@ -1,5 +1,12 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { FlatList, Pressable, RefreshControl, View } from "react-native";
+import {
+  Alert,
+  FlatList,
+  Pressable,
+  RefreshControl,
+  Share,
+  View,
+} from "react-native";
 import { useRouter } from "expo-router";
 import {
   CheckCircle,
@@ -130,7 +137,7 @@ export default function ApprovalsScreen() {
   );
 
   const requestsQuery = useOverrideRequestsQuery(requestFilter);
-  const approveMutation = useApproveOverrideMutation();
+  const approveMutation = useApproveOverrideMutation(showTemporaryPassword);
   const rejectMutation = useRejectOverrideMutation();
   const [processingId, setProcessingId] = useState<string | null>(null);
 
@@ -176,6 +183,8 @@ export default function ApprovalsScreen() {
 
   const getTypeLabel = (type: string) => {
     switch (type) {
+      case "password_recovery":
+        return t("auth_recovery_approval");
       case "admission_approval":
         return t("approvals_type_admission");
       case "capacity_override":
@@ -215,7 +224,27 @@ export default function ApprovalsScreen() {
   const canDecide = (request: OverrideRequestDto) =>
     canApprove &&
     request.status === "pending" &&
-    request.requested_by !== userId;
+    request.requested_by !== userId &&
+    (request.override_type !== "password_recovery" ||
+      hasAnyPermission(["user:password_write", "*"]));
+
+  function showTemporaryPassword(password: string) {
+    Alert.alert(
+      t("auth_recovery_temporary_password"),
+      `${t("auth_recovery_share_password")}\n\n${password}`,
+      [
+        { text: t("common_confirm"), style: "cancel" },
+        {
+          text: t("auth_recovery_share_action"),
+          onPress: () => {
+            void Share.share({ message: password }).catch(() =>
+              toast.error(t("common_error")),
+            );
+          },
+        },
+      ],
+    );
+  }
 
   const handleDecision = async (
     request: OverrideRequestDto,

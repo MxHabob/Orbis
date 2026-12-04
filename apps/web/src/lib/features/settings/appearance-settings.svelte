@@ -9,16 +9,50 @@ import {
   SelectTrigger,
 } from "@orbis/ui/select";
 import { Switch } from "@orbis/ui/switch";
+import { onMount } from "svelte";
 import { toast } from "@orbis/ui";
+import { Badge } from "@orbis/ui/badge";
 import SettingsRow from "$lib/shared/components/settings-row.svelte";
 import { appearanceStore } from "$lib/stores/appearance.svelte";
 import { themeStore } from "$lib/stores/theme.svelte";
+import { languagePackStore } from "$lib/core/i18n";
+import { getLocale } from "$lib/paraglide/runtime";
 
 let fontSize = $derived(appearanceStore.fontSize);
 let fontWeight = $derived(appearanceStore.fontWeight);
 let highContrast = $derived(appearanceStore.highContrast);
 let motion = $derived(appearanceStore.motion);
 let toastPosition = $derived(appearanceStore.toastPosition);
+let packFileInput = $state<HTMLInputElement | null>(null);
+let isImportingPack = $state(false);
+const isArabic = $derived(getLocale() === "ar");
+
+onMount(() => {
+  void languagePackStore.init();
+});
+
+async function handleImportPack(event: Event) {
+  const input = event.currentTarget as HTMLInputElement;
+  const file = input.files?.[0];
+  if (!file) return;
+
+  isImportingPack = true;
+  try {
+    const installed = await languagePackStore.importFromFile(file);
+    toast.success(
+      m.settings_language_packs_installed({
+        name: installed.manifest.nativeName,
+      }),
+    );
+  } catch (err) {
+    toast.error(
+      err instanceof Error ? err.message : m.settings_language_packs_invalid(),
+    );
+  } finally {
+    isImportingPack = false;
+    input.value = "";
+  }
+}
 
 function resetPreferences() {
   appearanceStore.reset();
@@ -248,6 +282,84 @@ function resetPreferences() {
           </Select>
         {/snippet}
       </SettingsRow>
+    </CardContent>
+  </Card>
+
+  <Card class="rounded-md border-border">
+    <CardHeader class="flex flex-row items-center justify-between gap-4">
+      <CardTitle>
+        {m.settings_language_packs_title()}
+      </CardTitle>
+      <div class="flex items-center gap-2">
+        <input
+          bind:this={packFileInput}
+          type="file"
+          accept=".json,application/json"
+          class="hidden"
+          onchange={handleImportPack}
+        />
+        <Button
+          variant="ghost"
+          size="sm"
+          onclick={() => void languagePackStore.exportPackTemplate(isArabic ? "ar" : "en")}
+        >
+          {m.settings_language_packs_export()}
+        </Button>
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={isImportingPack}
+          onclick={() => packFileInput?.click()}
+        >
+          {m.settings_language_packs_import()}
+        </Button>
+      </div>
+    </CardHeader>
+    <CardContent class="flex flex-col gap-2">
+      {#each languagePackStore.availableManifests as pack (pack.code)}
+        {@const isActive = languagePackStore.activeCode === pack.code}
+        {@const isBuiltin = pack.code === "ar" || pack.code === "en"}
+        <div class="flex items-center justify-between gap-3 rounded-md border border-border px-3.5 py-2.5">
+          <div class="flex min-w-0 items-center gap-2.5">
+            <span class="truncate text-xs font-semibold text-foreground">
+              {pack.nativeName}
+            </span>
+            <Badge variant="outline" class="font-mono text-[11px]">
+              {pack.code}
+            </Badge>
+            <Badge variant="outline" class="font-mono text-[11px]">
+              {pack.dir.toUpperCase()}
+            </Badge>
+          </div>
+
+          <div class="flex shrink-0 items-center gap-2">
+            {#if isActive}
+              <Badge variant="secondary" class="text-[11px]">
+                {m.settings_language_packs_active()}
+              </Badge>
+            {:else}
+              <Button
+                variant="outline"
+                size="sm"
+                onclick={() => void languagePackStore.activatePack(pack.code)}
+              >
+                {m.settings_language_packs_activate()}
+              </Button>
+            {/if}
+
+            {#if !isBuiltin}
+              <Button
+                variant="ghost"
+                size="sm"
+                class="text-muted-foreground hover:text-destructive"
+                onclick={() => void languagePackStore.removePack(pack.code)}
+              >
+                {m.common_action_delete()}
+              </Button>
+            {/if}
+          </div>
+        </div>
+      {/each}
     </CardContent>
   </Card>
 </div>

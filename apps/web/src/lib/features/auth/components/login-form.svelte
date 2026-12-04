@@ -2,6 +2,7 @@
 import { LoadingIndicator } from "@orbis/ui";
 import * as m from "$lib/paraglide/messages";
 import { goto } from "$app/navigation";
+import { page } from "$app/state";
 import { authStore } from "$lib/stores";
 import { Button } from "@orbis/ui/button";
 import { Input } from "@orbis/ui/input";
@@ -14,7 +15,10 @@ import { localizeHref } from "$lib/paraglide/runtime";
 import { toast } from "@orbis/ui";
 import { createLoginInputSchema } from "@orbis/schemas";
 import { FormController } from "$lib/shared/forms/form-controller.svelte";
-import { createPublicIdentityProvidersQuery } from "../queries";
+import {
+  createPasswordRecoveryRequestMutation,
+  createPublicIdentityProvidersQuery,
+} from "../queries";
 import type { Component } from "svelte";
 
 // No props needed
@@ -29,7 +33,8 @@ let showMfaChallenge = $state(false);
 let mfaToken = $state("");
 let MfaChallengeModal = $state<Component<any> | null>(null);
 
-const providersQuery = createPublicIdentityProvidersQuery();
+const orgId = $derived(page.url.searchParams.get("org_id") || undefined);
+const providersQuery = createPublicIdentityProvidersQuery(() => orgId);
 const ssoProviders = $derived(
   (providersQuery.data ?? []).filter((p) => p.enabled),
 );
@@ -44,7 +49,9 @@ async function openMfaChallenge(token: string) {
 }
 
 function handleSsoSignIn(providerId: string) {
-  goto(localizeHref(`/login/${encodeURIComponent(providerId)}?mode=login`));
+  const query = new URLSearchParams({ mode: "login" });
+  if (orgId) query.set("org_id", orgId);
+  goto(localizeHref(`/login/${encodeURIComponent(providerId)}?${query}`));
 }
 const form = new FormController({
   initialValues: { identifier: "", password: "" },
@@ -81,8 +88,32 @@ async function handleSubmit(e: SubmitEvent) {
   }
 }
 
+const recoveryRequest = createPasswordRecoveryRequestMutation();
+
 function handleForgotPassword() {
-  toast.info(m.auth_login_forgot_password_toast());
+  toast.info(m.auth_recovery_toast(), {
+    duration: 10000,
+    action: {
+      label: m.auth_recovery_send(),
+      onClick: () => void requestRecovery(),
+    },
+  });
+}
+
+async function requestRecovery() {
+  const identifier = form.values.identifier.trim();
+  if (!identifier) {
+    toast.info(m.auth_login_account_required());
+    document.getElementById("email")?.focus();
+    return;
+  }
+  if (recoveryRequest.isPending) return;
+  try {
+    await recoveryRequest.mutateAsync({ identifier, orgId });
+    toast.success(m.auth_recovery_requested());
+  } catch {
+    toast.error(m.auth_recovery_request_failed());
+  }
 }
 </script>
 
@@ -227,6 +258,7 @@ function handleForgotPassword() {
 		</div>
 	{/if}
 </form>
+
 
 {#if MfaChallengeModal}
   <MfaChallengeModal

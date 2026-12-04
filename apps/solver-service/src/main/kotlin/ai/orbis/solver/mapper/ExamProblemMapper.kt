@@ -1,11 +1,14 @@
 package ai.orbis.solver.mapper
 
 import ai.orbis.solver.domain.ExamAssignment
+import ai.orbis.solver.domain.ExamRule
 import ai.orbis.solver.domain.ExamSchedule
 import ai.orbis.solver.domain.ExamTimeSlot
+import ai.orbis.solver.domain.ExamUnavailableSlot
 import ai.orbis.solver.dto.ExamAssignmentDto
 import ai.orbis.solver.dto.ExamProblemDto
 import ai.orbis.solver.dto.ExamSolutionDto
+import java.time.LocalDate
 
 object ExamProblemMapper {
 
@@ -20,9 +23,11 @@ object ExamProblemMapper {
 
     fun toSchedule(problem: ExamProblemDto): ExamSchedule {
         val slotById = problem.slots.associate { dto ->
+            val parsedDayIndex = runCatching { LocalDate.parse(dto.date).toEpochDay() }.getOrDefault(0L)
             dto.id to ExamTimeSlot().apply {
                 id = dto.id
                 date = dto.date
+                dayIndex = parsedDayIndex
                 period = dto.period
             }
         }
@@ -34,7 +39,24 @@ object ExamProblemMapper {
                 subjectId = dto.subjectId
                 classId = dto.classId
                 conflictGroupId = dto.conflictGroupId
+                isCore = dto.isCore ?: false
+                pinned = dto.pinned == true && dto.slotId != null && slotById.containsKey(dto.slotId)
                 slot = dto.slotId?.let { slotById[it] }
+            }
+        }
+
+        val rule = ExamRule().apply {
+            maxExamsPerDay = problem.maxExamsPerDay.coerceAtLeast(1)
+            minDaysBetweenExams = problem.minDaysBetweenExams?.coerceAtLeast(1)
+            preferCoreInMorning = problem.preferCoreInMorning
+        }
+
+        val unavailable = problem.unavailableSlots.mapIndexed { index, dto ->
+            ExamUnavailableSlot().apply {
+                id = "${dto.date}-${dto.period ?: "*"}-${dto.classId ?: "*"}-$index"
+                date = dto.date
+                period = dto.period
+                classId = dto.classId
             }
         }
 
@@ -42,7 +64,8 @@ object ExamProblemMapper {
             jobId = problem.jobId
             slots = slotById.values.toList()
             assignments = assignmentsList
-            maxExamsPerDay = problem.maxExamsPerDay
+            unavailableSlots = unavailable
+            examRule = rule
         }
     }
 
@@ -52,6 +75,8 @@ object ExamProblemMapper {
         subjectId = entity.subjectId,
         classId = entity.classId,
         conflictGroupId = entity.conflictGroupId,
+        isCore = entity.isCore,
+        pinned = entity.pinned,
         slotId = entity.slot?.id,
     )
 }

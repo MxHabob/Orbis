@@ -5,9 +5,9 @@ use orbis_domain::entities::assessment_scheme::AssessmentScheme;
 use orbis_domain::entities::country_profile::{
     CountryProfile, DefaultSubjectDef, EducationStage, RegulatoryAuthority, ye::current_hijri_year,
 };
+use orbis_domain::entities::organization::InstitutionType;
 use orbis_domain::entities::period_type::PeriodType;
 use orbis_domain::errors::DomainError;
-use orbis_domain::events::DomainEvent;
 use orbis_domain::iam::permission::Permission;
 use rust_decimal::prelude::ToPrimitive;
 use serde::{Deserialize, Serialize};
@@ -15,7 +15,6 @@ use std::sync::Arc;
 use uuid::Uuid;
 
 use crate::context::RequestContext;
-use crate::ports::event_bus::EventBus;
 use crate::ports::iam::PermissionCheckerPort;
 use crate::ports::repositories::{
     AcademicCalendarRepository, AcademicPeriodRepository, PeriodTypeRepository,
@@ -39,7 +38,6 @@ pub struct CalendarService {
     pub year_repo: Arc<dyn AcademicCalendarRepository>,
     pub period_repo: Arc<dyn AcademicPeriodRepository>,
     pub template_repo: Arc<dyn PeriodTypeRepository>,
-    pub event_bus: Arc<dyn EventBus>,
     pub permission_checker: Arc<dyn PermissionCheckerPort>,
 }
 
@@ -48,14 +46,12 @@ impl CalendarService {
         year_repo: Arc<dyn AcademicCalendarRepository>,
         period_repo: Arc<dyn AcademicPeriodRepository>,
         template_repo: Arc<dyn PeriodTypeRepository>,
-        event_bus: Arc<dyn EventBus>,
         permission_checker: Arc<dyn PermissionCheckerPort>,
     ) -> Self {
         Self {
             year_repo,
             period_repo,
             template_repo,
-            event_bus,
             permission_checker,
         }
     }
@@ -73,6 +69,10 @@ impl CalendarService {
         self.permission_checker
             .check(ctx, Permission::PeriodWrite)
             .await?;
+
+        if org_id != ctx.tenant_id {
+            return Err(DomainError::NotFound("Organization not found".into()));
+        }
 
         if name.trim().is_empty() {
             return Err(DomainError::Validation(
@@ -113,14 +113,7 @@ impl CalendarService {
             updated_at: now,
         };
 
-        self.year_repo.save(&year).await?;
-
-        let event = DomainEvent::AcademicCalendarCreated {
-            year_id,
-            org_id,
-            timestamp: now,
-        };
-        self.event_bus.publish(ctx, &event).await?;
+        self.year_repo.save(ctx, &year).await?;
 
         Ok(year)
     }
@@ -165,7 +158,7 @@ impl CalendarService {
             ));
         }
 
-        self.year_repo.delete(year_id).await
+        self.year_repo.delete(ctx, year_id).await
     }
 
     /// Create an academic period within a year
@@ -186,6 +179,10 @@ impl CalendarService {
         self.permission_checker
             .check(ctx, Permission::PeriodWrite)
             .await?;
+
+        if org_id != ctx.tenant_id {
+            return Err(DomainError::NotFound("Organization not found".into()));
+        }
 
         use orbis_domain::entities::academic_period::{PeriodKind, PeriodType};
 
@@ -277,15 +274,7 @@ impl CalendarService {
             updated_at: now,
         };
 
-        self.period_repo.save(&period).await?;
-
-        let event = DomainEvent::AcademicPeriodCreated {
-            period_id,
-            year_id,
-            org_id,
-            timestamp: now,
-        };
-        self.event_bus.publish(ctx, &event).await?;
+        self.period_repo.save(ctx, &period).await?;
 
         Ok(period)
     }
@@ -332,7 +321,7 @@ impl CalendarService {
 
         year.status = AcademicCalendarStatus::Active;
         year.updated_at = Utc::now();
-        self.year_repo.save(&year).await?;
+        self.year_repo.save(ctx, &year).await?;
         Ok(year)
     }
 
@@ -352,7 +341,7 @@ impl CalendarService {
 
         year.status = AcademicCalendarStatus::Closing;
         year.updated_at = Utc::now();
-        self.year_repo.save(&year).await?;
+        self.year_repo.save(ctx, &year).await?;
         Ok(year)
     }
 
@@ -374,7 +363,7 @@ impl CalendarService {
         year.is_locked = true;
         year.locked_at = Some(Utc::now());
         year.updated_at = Utc::now();
-        self.year_repo.save(&year).await?;
+        self.year_repo.save(ctx, &year).await?;
         Ok(year)
     }
 
@@ -421,15 +410,7 @@ impl CalendarService {
             _ => {}
         }
 
-        self.period_repo.save(&period).await?;
-
-        let event = DomainEvent::AcademicPeriodStateChanged {
-            period_id,
-            org_id: period.org_id,
-            new_state: new_state.to_string(),
-            timestamp: now,
-        };
-        self.event_bus.publish(ctx, &event).await?;
+        self.period_repo.save(ctx, &period).await?;
 
         Ok(period)
     }
@@ -451,7 +432,7 @@ impl CalendarService {
             })?;
         mutate(&mut period);
         period.updated_at = Utc::now();
-        self.period_repo.save(&period).await?;
+        self.period_repo.save(ctx, &period).await?;
         Ok(period)
     }
 
@@ -533,15 +514,7 @@ impl CalendarService {
         period.state = AcademicPeriodState::Closed;
         period.updated_at = now;
 
-        self.period_repo.save(&period).await?;
-
-        let event = DomainEvent::AcademicPeriodStateChanged {
-            period_id,
-            org_id: period.org_id,
-            new_state: "closed".to_string(),
-            timestamp: now,
-        };
-        self.event_bus.publish(ctx, &event).await?;
+        self.period_repo.save(ctx, &period).await?;
 
         Ok(period)
     }
@@ -582,15 +555,7 @@ impl CalendarService {
         }
         period.updated_at = now;
 
-        self.period_repo.save(&period).await?;
-
-        let event = DomainEvent::AcademicPeriodStateChanged {
-            period_id,
-            org_id: period.org_id,
-            new_state: period.state.to_string(),
-            timestamp: now,
-        };
-        self.event_bus.publish(ctx, &event).await?;
+        self.period_repo.save(ctx, &period).await?;
 
         Ok(period)
     }
@@ -647,7 +612,7 @@ impl CalendarService {
         }
         year.updated_at = Utc::now();
 
-        self.year_repo.save(&year).await?;
+        self.year_repo.save(ctx, &year).await?;
         Ok(year)
     }
 
@@ -675,7 +640,7 @@ impl CalendarService {
         year.locked_by = ctx.actor.id();
         year.updated_at = now;
 
-        self.year_repo.save(&year).await?;
+        self.year_repo.save(ctx, &year).await?;
         Ok(year)
     }
 
@@ -736,7 +701,7 @@ impl CalendarService {
         }
         period.updated_at = Utc::now();
 
-        self.period_repo.save(&period).await?;
+        self.period_repo.save(ctx, &period).await?;
         Ok(period)
     }
 
@@ -773,7 +738,7 @@ impl CalendarService {
             ));
         }
 
-        self.period_repo.delete(period_id).await?;
+        self.period_repo.delete(ctx, period_id).await?;
         Ok(())
     }
 
@@ -854,7 +819,7 @@ impl CalendarService {
         // Persist the new periods
         let mut created = Vec::new();
         for period in new_periods {
-            self.period_repo.save(&period).await?;
+            self.period_repo.save(ctx, &period).await?;
             created.push(period);
         }
 
@@ -866,7 +831,7 @@ impl CalendarService {
             super::calendar_templates::ye::DECISION_AUTHORITY,
         ));
         updated_year.updated_at = now;
-        self.year_repo.save(&updated_year).await?;
+        self.year_repo.save(ctx, &updated_year).await?;
 
         Ok(created)
     }
@@ -880,6 +845,26 @@ impl CalendarService {
         country_code: &str,
     ) -> CalendarDefaultsDto {
         let profile = CountryProfile::resolve(Some(country_code));
+        if InstitutionType::from_str_loose(inst_type) == InstitutionType::General {
+            let year = Utc::now().year();
+            return CalendarDefaultsDto {
+                suggested_name: format!("Reporting Year {year}"),
+                suggested_name_ar: format!("السنة المالية {year}"),
+                start_date: format!("{year}-01-01T00:00"),
+                end_date: format!("{year}-12-31T23:59"),
+                hijri_start_year: current_hijri_year(),
+                hijri_start_month: 1,
+                hijri_start_day: 1,
+                hijri_month_lengths: Vec::new(),
+                selected_study_days: Vec::new(),
+                periods_summary: Vec::new(),
+                assessment_schemes: Vec::new(),
+                timetable_slots: Vec::new(),
+                education_stages: Vec::new(),
+                default_subjects: Vec::new(),
+                authority: None,
+            };
+        }
         let education_stages: Vec<EducationStage> =
             profile.stages_for(inst_type).into_iter().cloned().collect();
         let default_subjects: Vec<DefaultSubjectDef> = profile
@@ -1244,6 +1229,7 @@ impl CalendarService {
             let (suggested_name, suggested_name_ar) =
                 profile.format_academic_year_names(hijri_year, academic_start_year);
             let assessment_schemes = match inst_type {
+                "general" | "organization" | "business" | "enterprise" | "erp" => Vec::new(),
                 "university" => vec![AssessmentSchemeSummaryDto {
                     name: "University Credit-Hour Assessment".to_string(),
                     name_ar: "نظام الساعات المعتمدة الجامعي".to_string(),

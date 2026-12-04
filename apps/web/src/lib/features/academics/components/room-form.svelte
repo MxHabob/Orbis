@@ -25,6 +25,8 @@ import { suggestLocalTranslation } from "$lib/shared/translation/local-engine";
 let {
   orgId,
   room = null,
+  defaultOrgUnitId = "",
+  showHeader = true,
   onSuccess,
   onCancel,
 }: {
@@ -39,6 +41,8 @@ let {
     floor?: number | null;
     org_unit_id?: string | null;
   } | null;
+  defaultOrgUnitId?: string;
+  showHeader?: boolean;
   onSuccess: () => void;
   onCancel: () => void;
 } = $props();
@@ -55,7 +59,7 @@ const form = untrack(
         room_type: room?.room_type || "classroom",
         is_exam_hall: room?.is_exam_hall ?? false,
         floor: room?.floor ?? null,
-        org_unit_id: room?.org_unit_id || "",
+        org_unit_id: room?.org_unit_id || defaultOrgUnitId || "",
       },
       schema: createRoomInputSchema,
     }),
@@ -133,13 +137,15 @@ async function handleSubmit(e: SubmitEvent) {
   onsubmit={handleSubmit}
   class="flex flex-col h-full overflow-hidden gap-0"
 >
-  <SheetHeader
-    class="text-start select-none px-6 py-4 border-b border-border/40 shrink-0"
-  >
-    <SheetTitle class="text-xl font-bold text-foreground">
-      {isEdit ? m.common_rooms_edit_title() : m.common_rooms_add()}
-    </SheetTitle>
-  </SheetHeader>
+  {#if showHeader}
+    <SheetHeader
+      class="text-start select-none px-6 py-4 border-b border-border/40 shrink-0"
+    >
+      <SheetTitle class="text-xl font-bold text-foreground">
+        {isEdit ? m.common_rooms_edit_title() : m.common_rooms_add()}
+      </SheetTitle>
+    </SheetHeader>
+  {/if}
 
   <div
     class="flex-1 overflow-y-auto p-6 flex flex-col gap-4 scrollbar-hide text-start"

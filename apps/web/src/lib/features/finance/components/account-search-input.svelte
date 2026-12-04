@@ -22,6 +22,7 @@ interface Props {
   size?: "sm" | "default";
   class?: string;
   inlineResults?: boolean;
+  clearOnEmpty?: boolean;
   id?: string;
   onselect?: (account: AccountDto) => void;
   onchange?: (accountId: string | null) => void;
@@ -40,6 +41,7 @@ let {
   size = "default",
   class: className = "",
   inlineResults = false,
+  clearOnEmpty = false,
   id = undefined,
   onselect = undefined,
   onchange = undefined,
@@ -162,6 +164,10 @@ function handleInput(event: Event) {
   const query = searchText.trim();
   if (!query) {
     debouncedQuery = "";
+    if (clearOnEmpty && !searchText && value) {
+      value = null;
+      onchange?.(null);
+    }
     return;
   }
 

@@ -103,20 +103,21 @@ async function copyToClipboard(text: string, type: "secret" | "codes") {
   }
 }
 
-function downloadRecoveryCodes() {
+async function downloadRecoveryCodes() {
   if (!enrollData) return;
   const content =
     `${m.auth_ui_recovery_codes_title()}\n${m.auth_ui_recovery_codes_generated_on({ date: new Date().toISOString() })}\n\n${m.auth_ui_recovery_codes_keep_safe()}\n${m.auth_ui_recovery_codes_single_use()}\n\n` +
     recoveryCodes.map((c, i) => `${i + 1}. ${c}`).join("\n");
 
-  const blob = new Blob([content], { type: "text/plain;charset=utf-8" });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = `orbis-recovery-codes-${Date.now()}.txt`;
-  link.click();
-  URL.revokeObjectURL(url);
-  toast.success(m.common_mfa_enroll_download_txt());
+  const { saveExportedFile } = await import("$lib/shared/utils/download");
+  await saveExportedFile({
+    data: content,
+    filename: `orbis-recovery-codes-${Date.now()}.txt`,
+    mimeType: "text/plain;charset=utf-8",
+    filterName: "Text",
+    extensions: ["txt"],
+    successMessage: m.common_mfa_enroll_download_txt(),
+  });
 }
 
 async function handleVerifyAndActivate() {

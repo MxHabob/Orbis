@@ -116,6 +116,8 @@ async function submitProductKey() {
   <StatusStage
     status={isComplete ? "complete" : "preparing"}
     phases={setupPhases}
+    phaseIntervalMs={5000}
+    fullscreen
     title={welcomeTitle}
     dir={isArabic ? "rtl" : "ltr"}
   >

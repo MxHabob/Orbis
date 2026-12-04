@@ -5,17 +5,24 @@ use std::sync::Arc;
 use tokio::sync::{Mutex, Semaphore, oneshot};
 use uuid::Uuid;
 
-use crate::context::RequestContext;
+use crate::context::{ActionSource, RequestContext};
+use crate::ports::iam::PermissionCheckerPort;
 use crate::ports::reporting::{
-    DataProviderRegistry, RendererRegistry, ReportAuditRepository, ReportDefinitionRepository,
-    ReportJobRepository, ReportTemplateRepository,
+    DataProviderRegistry, RendererRegistry, ReportDefinitionRepository, ReportJobRepository,
+    ReportTemplateRepository,
 };
+use crate::ports::repositories::AuditEventRepository;
+use orbis_domain::entities::audit::AuditEvent;
 use orbis_domain::entities::report::{
     ExportResult, JobStatus, OrgReportContext, OutputFormat, ParamType, ParamValue, ParameterDef,
-    ReportAuditEntry, ReportDataset, ReportDefinition, ReportJob, ReportLocale, ReportTemplate,
+    ReportDataset, ReportDefinition, ReportJob, ReportLocale, ReportTemplate,
     ReportTemplateVersion, TemplateStatus,
 };
 use orbis_domain::errors::DomainError;
+use orbis_domain::iam::actor::Actor;
+use orbis_domain::iam::permission::Permission;
+
+const REPORT_PROVIDER_ROW_LIMIT: usize = 5_000;
 
 enum ReportExecutionOutcome<T> {
     Cancelled,
@@ -125,10 +132,11 @@ pub struct ReportService {
     pub definition_repo: Arc<dyn ReportDefinitionRepository>,
     pub template_repo: Arc<dyn ReportTemplateRepository>,
     pub job_repo: Arc<dyn ReportJobRepository>,
-    pub audit_repo: Arc<dyn ReportAuditRepository>,
+    pub audit_event_repo: Arc<dyn AuditEventRepository>,
     pub provider_registry: Arc<dyn DataProviderRegistry>,
     pub renderer_registry: Arc<dyn RendererRegistry>,
     pub org_context_resolver: Arc<dyn OrgContextResolver>,
+    pub permission_checker: Arc<dyn PermissionCheckerPort>,
     active_report_jobs: Arc<Mutex<HashMap<Uuid, oneshot::Sender<()>>>>,
     report_worker_slots: Arc<Semaphore>,
 }
@@ -138,19 +146,21 @@ impl ReportService {
         definition_repo: Arc<dyn ReportDefinitionRepository>,
         template_repo: Arc<dyn ReportTemplateRepository>,
         job_repo: Arc<dyn ReportJobRepository>,
-        audit_repo: Arc<dyn ReportAuditRepository>,
+        audit_event_repo: Arc<dyn AuditEventRepository>,
         provider_registry: Arc<dyn DataProviderRegistry>,
         renderer_registry: Arc<dyn RendererRegistry>,
         org_context_resolver: Arc<dyn OrgContextResolver>,
+        permission_checker: Arc<dyn PermissionCheckerPort>,
     ) -> Self {
         Self {
             definition_repo,
             template_repo,
             job_repo,
-            audit_repo,
+            audit_event_repo,
             provider_registry,
             renderer_registry,
             org_context_resolver,
+            permission_checker,
             active_report_jobs: Arc::new(Mutex::new(HashMap::new())),
             report_worker_slots: Arc::new(Semaphore::new(4)),
         }
@@ -168,8 +178,16 @@ impl ReportService {
             .list_by_org(ctx.tenant_id, domain, category)
             .await?;
 
-        let active: Vec<ReportDefinition> =
-            definitions.into_iter().filter(|d| d.is_active).collect();
+        let active: Vec<ReportDefinition> = definitions
+            .into_iter()
+            .filter(|definition| {
+                definition.is_active
+                    && self
+                        .provider_registry
+                        .get_provider(&definition.data_provider_key)
+                        .is_some_and(|provider| provider.supports_report_code(&definition.code))
+            })
+            .collect();
 
         Ok(active)
     }
@@ -180,7 +198,12 @@ impl ReportService {
         org_id: Uuid,
         code: &str,
     ) -> Result<Option<ReportDefinition>, DomainError> {
-        self.definition_repo.find_by_code(org_id, code).await
+        let definition = self.definition_repo.find_by_code(org_id, code).await?;
+        Ok(definition.filter(|definition| {
+            self.provider_registry
+                .get_provider(&definition.data_provider_key)
+                .is_some_and(|provider| provider.supports_report_code(&definition.code))
+        }))
     }
 
     pub async fn inspect_report_source(
@@ -198,6 +221,15 @@ impl ReportService {
         if !definition.is_active {
             return Err(DomainError::Validation(
                 "Report definition is inactive".into(),
+            ));
+        }
+        if !self
+            .provider_registry
+            .get_provider(&definition.data_provider_key)
+            .is_some_and(|provider| provider.supports_report_code(&definition.code))
+        {
+            return Err(DomainError::Validation(
+                "No report provider supports this report definition".into(),
             ));
         }
         validate_parameters(parameters, &definition.parameters)?;
@@ -267,6 +299,8 @@ impl ReportService {
             report_code: input.report_code.clone(),
             parameters: serde_json::to_value(&input.parameters)
                 .map_err(|error| DomainError::Internal(error.to_string()))?,
+            title: input.title.clone(),
+            selected_columns: input.selected_columns.clone(),
             output_format: input.output_format.clone(),
             locale: input.locale.clone(),
             status: JobStatus::Pending,
@@ -294,18 +328,185 @@ impl ReportService {
                 DomainError::Validation("Report worker is busy; try again shortly".into())
             })?;
         let job = self.create_pending_job(ctx, &input, Uuid::new_v4()).await?;
-        let service = self.clone();
-        let worker_ctx = ctx.clone();
-        let job_id = job.id;
-        let output_extension = job.output_format.extension().to_string();
-        let (cancel_tx, cancel_rx) = oneshot::channel();
-        self.active_report_jobs
-            .lock()
+        self.spawn_report_worker(ctx, input, job.id, worker_slot)
+            .await?;
+        Ok(job)
+    }
+
+    /// Resume durable report requests after process restart. Requeueing uses a
+    /// heartbeat lease, so another live server instance will keep ownership.
+    pub async fn recover_pending_jobs(&self) -> Result<u32, DomainError> {
+        let cutoff = Utc::now() - chrono::Duration::minutes(2);
+        let failed_stale = self.job_repo.fail_stale_processing_before(cutoff).await?;
+        if failed_stale > 0 {
+            tracing::warn!(
+                failed_stale,
+                "Failed stale report jobs after worker heartbeat expiration"
+            );
+        }
+
+        let mut recovered = 0u32;
+        loop {
+            let pending = self.job_repo.list_pending(100).await?;
+            if pending.is_empty() {
+                break;
+            }
+            let batch_size = pending.len();
+            for job in pending {
+                let actor = if job.requested_by.is_nil() {
+                    Actor::Autopilot
+                } else {
+                    Actor::User(job.requested_by)
+                };
+                let source = if job.requested_by.is_nil() {
+                    ActionSource::Autopilot
+                } else {
+                    ActionSource::System
+                };
+                let ctx = RequestContext {
+                    tenant_id: job.org_id,
+                    actor,
+                    request_id: format!("report-recovery:{}", job.id),
+                    source,
+                    org_unit_path: None,
+                };
+
+                if let Err(error) = self.authorize_recovered_job(&ctx, &job).await {
+                    self.job_repo
+                        .update_status(
+                            job.id,
+                            &JobStatus::Failed,
+                            None,
+                            None,
+                            Some(format!("Report request was not resumed: {error}")),
+                        )
+                        .await?;
+                    continue;
+                }
+                let parameters = match serde_json::from_value::<HashMap<String, ParamValue>>(
+                    job.parameters.clone(),
+                ) {
+                    Ok(parameters) => parameters,
+                    Err(error) => {
+                        self.job_repo
+                            .update_status(
+                                job.id,
+                                &JobStatus::Failed,
+                                None,
+                                None,
+                                Some(format!("Saved report parameters are invalid: {error}")),
+                            )
+                            .await?;
+                        continue;
+                    }
+                };
+                let input = GenerateReportInput {
+                    report_code: job.report_code.clone(),
+                    parameters,
+                    output_format: job.output_format.clone(),
+                    locale: job.locale.clone(),
+                    title: job.title.clone(),
+                    selected_columns: job.selected_columns.clone(),
+                    template_id: job.template_id,
+                };
+                let worker_slot = self
+                    .report_worker_slots
+                    .clone()
+                    .acquire_owned()
+                    .await
+                    .map_err(|_| DomainError::Internal("Report worker pool is closed".into()))?;
+                self.spawn_report_worker(&ctx, input, job.id, worker_slot)
+                    .await?;
+                recovered += 1;
+            }
+            if batch_size < 100 {
+                break;
+            }
+        }
+        Ok(recovered)
+    }
+
+    async fn authorize_recovered_job(
+        &self,
+        ctx: &RequestContext,
+        job: &ReportJob,
+    ) -> Result<(), DomainError> {
+        if let Some(user_id) = ctx.actor.id() {
+            if self
+                .permission_checker
+                .get_org_unit_scope(user_id, ctx.tenant_id)
+                .await?
+                .is_some()
+            {
+                return Err(DomainError::Unauthorized(
+                    "Report export is unavailable for users restricted to organizational units"
+                        .into(),
+                ));
+            }
+        }
+        self.permission_checker
+            .check(ctx, Permission::ExportData)
+            .await?;
+        let definition = self
+            .definition_repo
+            .find_by_code(ctx.tenant_id, &job.report_code)
+            .await?
+            .ok_or_else(|| DomainError::NotFound("Report definition no longer exists".into()))?;
+        if matches!(
+            definition.domain,
+            orbis_domain::entities::report::ReportDomain::Finance
+        ) {
+            self.permission_checker
+                .check(ctx, Permission::FinanceRead)
+                .await?;
+        }
+        Ok(())
+    }
+
+    async fn spawn_report_worker(
+        &self,
+        worker_ctx: &RequestContext,
+        input: GenerateReportInput,
+        job_id: Uuid,
+        worker_slot: tokio::sync::OwnedSemaphorePermit,
+    ) -> Result<(), DomainError> {
+        let mut active = self.active_report_jobs.lock().await;
+        if active.contains_key(&job_id) {
+            return Ok(());
+        }
+        // Claim the persisted pending job before starting work. Recovery can run
+        // on more than one server instance, so this compare-and-set is the
+        // ownership boundary that prevents two workers from generating it.
+        match self
+            .job_repo
+            .update_status(job_id, &JobStatus::Processing, None, None, None)
             .await
-            .insert(job_id, cancel_tx);
+        {
+            Ok(()) => {}
+            Err(DomainError::ConcurrencyConflict(_)) => return Ok(()),
+            Err(error) => return Err(error),
+        }
+        let service = self.clone();
+        let worker_ctx = worker_ctx.clone();
+        let output_extension = input.output_format.extension().to_string();
+        let (cancel_tx, cancel_rx) = oneshot::channel();
+        active.insert(job_id, cancel_tx);
+        drop(active);
 
         tokio::spawn(async move {
             let _worker_slot = worker_slot;
+            let heartbeat_service = service.clone();
+            let heartbeat = tokio::spawn(async move {
+                let mut interval = tokio::time::interval(std::time::Duration::from_secs(30));
+                interval.tick().await;
+                loop {
+                    interval.tick().await;
+                    if let Err(error) = heartbeat_service.job_repo.heartbeat(job_id).await {
+                        tracing::debug!(report_id = %job_id, error = %error, "Report heartbeat stopped");
+                        break;
+                    }
+                }
+            });
             let execution = async {
                 let export = service
                     .generate_report_for_job(&worker_ctx, input, job_id)
@@ -337,7 +538,9 @@ impl ReportService {
                 Ok::<_, DomainError>(file_path)
             };
 
-            match await_report_execution(cancel_rx, execution).await {
+            let outcome = await_report_execution(cancel_rx, execution).await;
+            heartbeat.abort();
+            match outcome {
                 ReportExecutionOutcome::Cancelled => {
                     let file_path = std::env::temp_dir()
                         .join("orbis_reports")
@@ -375,8 +578,7 @@ impl ReportService {
             }
             service.active_report_jobs.lock().await.remove(&job_id);
         });
-
-        Ok(job)
+        Ok(())
     }
 
     pub async fn cancel_report(&self, job_id: Uuid) -> Result<bool, DomainError> {
@@ -414,7 +616,7 @@ impl ReportService {
                 self.job_repo
                     .update_status(
                         job_id,
-                        &JobStatus::Failed,
+                        &JobStatus::Expired,
                         None,
                         None,
                         Some("Report download has expired".into()),
@@ -486,6 +688,8 @@ impl ReportService {
             requested_by: ctx.actor.id().unwrap_or_default(),
             report_code: input.report_code.clone(),
             parameters: serde_json::to_value(&input.parameters).unwrap_or_default(),
+            title: input.title.clone(),
+            selected_columns: input.selected_columns.clone(),
             output_format: input.output_format.clone(),
             locale: input.locale.clone(),
             status: JobStatus::Pending,
@@ -496,14 +700,13 @@ impl ReportService {
             started_at: None,
             completed_at: None,
         };
-        self.job_repo.save(&job).await?;
+        if !defer_completion {
+            self.job_repo.save(&job).await?;
+        }
 
-        // 5. Update to processing
+        // 5. The job was claimed atomically before the worker was spawned.
         job.status = JobStatus::Processing;
         job.started_at = Some(Utc::now());
-        self.job_repo
-            .update_status(job.id, &JobStatus::Processing, None, None, None)
-            .await?;
 
         let start_time = Utc::now();
 
@@ -619,14 +822,24 @@ impl ReportService {
         }
 
         // 11. Audit log
-        let audit = ReportAuditEntry {
+        let audit = AuditEvent {
             id: Uuid::new_v4(),
             org_id: ctx.tenant_id,
-            actor_id: ctx.actor.id().unwrap_or_default(),
+            actor_id: ctx.actor.id(),
+            actor_type: if ctx.actor.id().is_some() {
+                "user"
+            } else {
+                "system"
+            }
+            .into(),
             action: "report.generated".into(),
             entity_type: "report_job".into(),
             entity_id: job.id,
-            details: Some(serde_json::json!({
+            org_unit_id: None,
+            request_id: None,
+            source: "reports".into(),
+            changes: None,
+            metadata: Some(serde_json::json!({
                 "report_code": input.report_code,
                 "format": input.output_format.to_string(),
                 "record_count": dataset.rows.len(),
@@ -634,7 +847,7 @@ impl ReportService {
             })),
             created_at: Utc::now(),
         };
-        self.audit_repo.save(&audit).await?;
+        self.audit_event_repo.save(&audit).await?;
 
         Ok((job, export_result))
     }
@@ -656,9 +869,26 @@ impl ReportService {
                     definition.data_provider_key
                 ))
             })?;
-        provider
+        if !provider.supports_report_code(&definition.code) {
+            return Err(DomainError::Validation(
+                "No report provider supports this report definition".into(),
+            ));
+        }
+        let mut dataset = provider
             .fetch_data(ctx.tenant_id, &org_context, parameters, locale)
-            .await
+            .await?;
+        if dataset.rows.len() >= REPORT_PROVIDER_ROW_LIMIT {
+            return Err(DomainError::Validation(format!(
+                "Report reached the {}-row provider limit; narrow the filters to avoid an incomplete export",
+                REPORT_PROVIDER_ROW_LIMIT
+            )));
+        }
+        // Provider keys select implementations; the definition owns the public identity.
+        // This keeps exported files and audit metadata aligned with the requested report.
+        dataset.report_code = definition.code.clone();
+        dataset.report_name = definition.name.clone();
+        dataset.report_name_ar = definition.name_ar.clone();
+        Ok(dataset)
     }
 
     async fn resolve_report_template(

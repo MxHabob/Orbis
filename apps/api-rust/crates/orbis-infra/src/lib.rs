@@ -4,6 +4,7 @@ pub mod adapters;
 pub mod autopilot;
 pub mod config;
 pub mod event_bus;
+pub mod event_delivery;
 pub mod migration;
 pub mod models;
 pub mod repositories;

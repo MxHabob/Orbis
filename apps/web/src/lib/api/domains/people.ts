@@ -11,9 +11,10 @@ import {
   restoreStudent as sdk_restoreStudent,
   changeStudyMode as sdk_changeStudyMode,
   transferClass as sdk_transferClass,
-  enrollStudent2 as sdk_enrollStudent2,
-  listEnrollments2 as sdk_listEnrollments2,
+  enrollStudent as sdk_enrollStudent,
+  listEnrollments as sdk_listEnrollments,
   getEnrollment as sdk_getEnrollment,
+  assessEnrollmentFees as sdk_assessEnrollmentFees,
   assignGuardian as sdk_assignGuardian,
   listGuardians as sdk_listGuardians,
   removeGuardian as sdk_removeGuardian,
@@ -227,7 +228,7 @@ export function createPeopleApi(transport: ApiTransport) {
 
     async enrollStudent(req: EnrollStudentRequest): Promise<EnrollmentDto> {
       return transport.call(
-        sdk_enrollStudent2({ client: transport.client, body: req }),
+        sdk_enrollStudent({ client: transport.client, body: req }),
       );
     },
 
@@ -246,7 +247,7 @@ export function createPeopleApi(transport: ApiTransport) {
         : undefined;
       return (
         transport.call(
-          sdk_listEnrollments2({
+          sdk_listEnrollments({
             client: transport.client,
             query: query as any,
           }),
@@ -258,6 +259,21 @@ export function createPeopleApi(transport: ApiTransport) {
       return transport.call(
         sdk_getEnrollment({ client: transport.client, path: { id } }),
       );
+    },
+
+    enrollmentBillingStatus(id: string) {
+      return transport.fetchApi<{
+        status: string;
+        error?: string | null;
+      } | null>(`/api/v1/enrollments/${encodeURIComponent(id)}/assess-fees`);
+    },
+
+    async assessEnrollmentFees(
+      id: string,
+    ): Promise<import("../types").AssessEnrollmentFeesResultDto> {
+      return transport.call(
+        sdk_assessEnrollmentFees({ client: transport.client, path: { id } }),
+      ) as Promise<import("../types").AssessEnrollmentFeesResultDto>;
     },
 
     async assignGuardian(req: AssignGuardianRequest): Promise<GuardianDto> {
@@ -326,6 +342,11 @@ export function createPeopleApi(transport: ApiTransport) {
                 student_id: item.student_id ?? undefined,
                 student_number: item.student_number ?? undefined,
                 error: item.error ?? undefined,
+                billing_warning:
+                  "billing_warning" in item &&
+                  typeof item.billing_warning === "string"
+                    ? item.billing_warning
+                    : undefined,
               })),
             };
             bulkRegisterJobs.set(jobId, {

@@ -6,6 +6,7 @@ class TimeSlot {
     @PlanningId
     var id: String = ""
     var slotNumber: Int = 0
+    var slotOrderIndex: Int = 0
     var startTime: String = ""
     var endTime: String = ""
     var startMinuteOfDay: Int = 0
@@ -20,4 +21,31 @@ class Room {
     var name: String = ""
     var capacity: Int? = null
     var roomType: String = "classroom"
+}
+
+class TeacherRule {
+    @PlanningId
+    var teacherId: String = ""
+    var allowedDays: Set<Int> = emptySet()
+    var minSlotNumber: Int? = null
+    var maxSlotNumber: Int? = null
+    var preferLastSlots: Boolean = false
+    var preferredPeriod: String? = null
+    var maxWeeklyHours: Int? = null
+    var minWeeklyHours: Int? = null
+    var maxDailyHours: Int? = null
+    var maxConsecutiveHours: Int? = null
+}
+
+class SolverConfigFact {
+    var minimizeTeacherGaps: Boolean = true
+    var minimizeSectionGaps: Boolean = true
+    var spreadSubjectAcrossDays: Boolean = true
+    var maxSameSubjectPerDay: Int = 1
+    var enforceRoomTypeMatch: Boolean = true
+    var preferCoreInMorning: Boolean = false
+    var enforceRoomCapacity: Boolean = true
+    var hasLabRoom: Boolean = false
+    var minTeachingSlotNumber: Int = 1
+    var maxTeachingSlotNumber: Int = 1
 }

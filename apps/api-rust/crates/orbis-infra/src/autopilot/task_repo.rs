@@ -2,12 +2,13 @@ use async_trait::async_trait;
 use chrono::Utc;
 use sea_orm::sea_query::Expr;
 use sea_orm::{
-    ActiveValue, ColumnTrait, DatabaseConnection, EntityTrait, PaginatorTrait, QueryFilter,
-    QueryOrder, QuerySelect,
+    ColumnTrait, DatabaseConnection, EntityTrait, PaginatorTrait, QueryFilter, QueryOrder,
+    QuerySelect,
 };
 use uuid::Uuid;
 
-use crate::models::autopilot_task;
+use crate::models::jobs;
+use crate::repositories::job_persistence::NewJob;
 use orbis_app::ports::repositories::AutopilotTaskRepository;
 use orbis_domain::autopilot::task::{AutopilotTask, RiskLevel, TaskStatus, TaskType};
 use orbis_domain::errors::DomainError;
@@ -21,26 +22,72 @@ impl PgAutopilotTaskRepo {
         Self { db }
     }
 
-    fn model_to_domain(m: autopilot_task::Model) -> AutopilotTask {
+    fn job_type(task_type: &TaskType) -> String {
+        format!("{}{}", jobs::AUTOPILOT_JOB_PREFIX, task_type.as_str())
+    }
+
+    fn stored_status(status: TaskStatus) -> &'static str {
+        match status {
+            TaskStatus::Executing => "processing",
+            _ => status.as_str(),
+        }
+    }
+
+    fn model_to_domain(m: jobs::Model) -> AutopilotTask {
+        let payload = m.payload;
         AutopilotTask {
             id: m.id,
             org_id: m.org_id,
-            task_type: TaskType::from_str(&m.task_type),
-            status: TaskStatus::from_str(&m.status),
-            target_id: m.target_id,
-            target_type: m.target_type,
-            risk_level: RiskLevel::from_str(&m.risk_level),
-            reason: m.reason,
-            parameters: m.parameters,
-            scheduled_at: m.scheduled_at,
-            executed_at: m.executed_at,
+            task_type: TaskType::from_str(
+                payload
+                    .get("task_type")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or_else(|| {
+                        m.job_type
+                            .strip_prefix("autopilot.")
+                            .unwrap_or("generic_workflow")
+                    }),
+            ),
+            status: if m.status == "processing" {
+                TaskStatus::Executing
+            } else {
+                TaskStatus::from_str(&m.status)
+            },
+            target_id: payload
+                .get("target_id")
+                .and_then(serde_json::Value::as_str)
+                .and_then(|value| Uuid::parse_str(value).ok()),
+            target_type: payload
+                .get("target_type")
+                .and_then(serde_json::Value::as_str)
+                .map(str::to_owned),
+            risk_level: RiskLevel::from_str(
+                payload
+                    .get("risk_level")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or("low"),
+            ),
+            reason: payload
+                .get("reason")
+                .and_then(serde_json::Value::as_str)
+                .map(str::to_owned),
+            parameters: payload
+                .get("parameters")
+                .filter(|value| !value.is_null())
+                .cloned(),
+            scheduled_at: m.scheduled_at.unwrap_or(m.created_at).with_timezone(&Utc),
+            executed_at: m.completed_at.map(|value| value.with_timezone(&Utc)),
             attempts: m.attempts,
-            max_retries: m.max_retries,
-            error_log: m.error_log,
+            max_retries: m.max_attempts,
+            error_log: m.error_message,
             idempotency_key: m.idempotency_key,
-            triggered_by: m.triggered_by,
-            created_at: m.created_at,
-            updated_at: m.updated_at,
+            triggered_by: payload
+                .get("triggered_by")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("policy")
+                .to_owned(),
+            created_at: m.created_at.with_timezone(&Utc),
+            updated_at: m.updated_at.with_timezone(&Utc),
         }
     }
 }
@@ -52,30 +99,40 @@ impl AutopilotTaskRepository for PgAutopilotTaskRepo {
         task: &AutopilotTask,
         expected_status: TaskStatus,
     ) -> Result<(), DomainError> {
-        let result = autopilot_task::Entity::update_many()
+        let task_type = Self::job_type(&task.task_type);
+        let model = jobs::Entity::find_by_id(task.id)
+            .filter(jobs::Column::OrgId.eq(task.org_id))
+            .filter(jobs::Column::JobType.eq(&task_type))
+            .one(&self.db)
+            .await
+            .map_err(|error| DomainError::Internal(error.to_string()))?
+            .ok_or_else(|| DomainError::NotFound("Autopilot task not found".into()))?;
+        let mut payload = model.payload.clone();
+        payload["reason"] = serde_json::json!(task.reason);
+        let result = jobs::Entity::update_many()
             .col_expr(
-                autopilot_task::Column::Status,
-                Expr::value(task.status.as_str()),
+                jobs::Column::Status,
+                Expr::value(Self::stored_status(task.status)),
+            )
+            .col_expr(jobs::Column::Payload, Expr::value(payload))
+            .col_expr(jobs::Column::CompletedAt, Expr::value(task.executed_at))
+            .col_expr(
+                jobs::Column::Progress,
+                Expr::value(if task.status == TaskStatus::Completed {
+                    100
+                } else {
+                    0
+                }),
             )
             .col_expr(
-                autopilot_task::Column::Reason,
-                Expr::value(task.reason.clone()),
-            )
-            .col_expr(
-                autopilot_task::Column::ExecutedAt,
-                Expr::value(task.executed_at),
-            )
-            .col_expr(
-                autopilot_task::Column::ErrorLog,
+                jobs::Column::ErrorMessage,
                 Expr::value(task.error_log.clone()),
             )
-            .col_expr(
-                autopilot_task::Column::UpdatedAt,
-                Expr::value(task.updated_at),
-            )
-            .filter(autopilot_task::Column::Id.eq(task.id))
-            .filter(autopilot_task::Column::OrgId.eq(task.org_id))
-            .filter(autopilot_task::Column::Status.eq(expected_status.as_str()))
+            .col_expr(jobs::Column::UpdatedAt, Expr::value(task.updated_at))
+            .filter(jobs::Column::Id.eq(task.id))
+            .filter(jobs::Column::OrgId.eq(task.org_id))
+            .filter(jobs::Column::JobType.eq(task_type))
+            .filter(jobs::Column::Status.eq(Self::stored_status(expected_status)))
             .exec(&self.db)
             .await
             .map_err(|error| DomainError::Internal(error.to_string()))?;
@@ -91,16 +148,17 @@ impl AutopilotTaskRepository for PgAutopilotTaskRepo {
         org_id: Option<Uuid>,
     ) -> Result<Vec<AutopilotTask>, DomainError> {
         let now = Utc::now();
-        let mut query = autopilot_task::Entity::find()
-            .filter(autopilot_task::Column::Status.eq("pending"))
-            .filter(autopilot_task::Column::ScheduledAt.lte(now));
+        let mut query = jobs::Entity::find()
+            .filter(jobs::Column::JobType.like(format!("{}%", jobs::AUTOPILOT_JOB_PREFIX)))
+            .filter(jobs::Column::Status.eq("pending"))
+            .filter(jobs::Column::ScheduledAt.lte(now));
 
         if let Some(oid) = org_id {
-            query = query.filter(autopilot_task::Column::OrgId.eq(oid));
+            query = query.filter(jobs::Column::OrgId.eq(oid));
         }
 
         let models = query
-            .order_by_asc(autopilot_task::Column::ScheduledAt)
+            .order_by_asc(jobs::Column::ScheduledAt)
             .all(&self.db)
             .await
             .map_err(|e| DomainError::Internal(e.to_string()))?;
@@ -109,7 +167,8 @@ impl AutopilotTaskRepository for PgAutopilotTaskRepo {
     }
 
     async fn find_by_id(&self, id: Uuid) -> Result<Option<AutopilotTask>, DomainError> {
-        let model = autopilot_task::Entity::find_by_id(id)
+        let model = jobs::Entity::find_by_id(id)
+            .filter(jobs::Column::JobType.like(format!("{}%", jobs::AUTOPILOT_JOB_PREFIX)))
             .one(&self.db)
             .await
             .map_err(|e| DomainError::Internal(e.to_string()))?;
@@ -136,19 +195,18 @@ impl AutopilotTaskRepository for PgAutopilotTaskRepo {
         let attempts = if expected_status == TaskStatus::Failed {
             Expr::value(1)
         } else {
-            Expr::col(autopilot_task::Column::Attempts).add(1)
+            Expr::col(jobs::Column::Attempts).add(1)
         };
-        let result = autopilot_task::Entity::update_many()
-            .col_expr(
-                autopilot_task::Column::Status,
-                Expr::value(TaskStatus::Executing.as_str()),
-            )
-            .col_expr(autopilot_task::Column::Attempts, attempts)
-            .col_expr(autopilot_task::Column::UpdatedAt, Expr::value(Utc::now()))
-            .filter(autopilot_task::Column::Id.eq(id))
-            .filter(autopilot_task::Column::OrgId.eq(org_id))
-            .filter(autopilot_task::Column::Status.eq(expected_status.as_str()))
-            .filter(autopilot_task::Column::Attempts.eq(expected_attempts))
+        let result = jobs::Entity::update_many()
+            .col_expr(jobs::Column::Status, Expr::value("processing"))
+            .col_expr(jobs::Column::Attempts, attempts)
+            .col_expr(jobs::Column::StartedAt, Expr::value(Utc::now()))
+            .col_expr(jobs::Column::UpdatedAt, Expr::value(Utc::now()))
+            .filter(jobs::Column::Id.eq(id))
+            .filter(jobs::Column::OrgId.eq(org_id))
+            .filter(jobs::Column::JobType.like(format!("{}%", jobs::AUTOPILOT_JOB_PREFIX)))
+            .filter(jobs::Column::Status.eq(Self::stored_status(expected_status)))
+            .filter(jobs::Column::Attempts.eq(expected_attempts))
             .exec(&self.db)
             .await
             .map_err(|error| DomainError::Internal(error.to_string()))?;
@@ -157,12 +215,13 @@ impl AutopilotTaskRepository for PgAutopilotTaskRepo {
     }
 
     async fn count_by_status(&self, org_id: Uuid) -> Result<Vec<(TaskStatus, u64)>, DomainError> {
-        let rows = autopilot_task::Entity::find()
+        let rows = jobs::Entity::find()
             .select_only()
-            .column(autopilot_task::Column::Status)
-            .column_as(autopilot_task::Column::Id.count(), "task_count")
-            .filter(autopilot_task::Column::OrgId.eq(org_id))
-            .group_by(autopilot_task::Column::Status)
+            .column(jobs::Column::Status)
+            .column_as(jobs::Column::Id.count(), "task_count")
+            .filter(jobs::Column::OrgId.eq(org_id))
+            .filter(jobs::Column::JobType.like(format!("{}%", jobs::AUTOPILOT_JOB_PREFIX)))
+            .group_by(jobs::Column::Status)
             .into_tuple::<(String, i64)>()
             .all(&self.db)
             .await
@@ -170,7 +229,16 @@ impl AutopilotTaskRepository for PgAutopilotTaskRepo {
         rows.into_iter()
             .map(|(status, count)| {
                 u64::try_from(count)
-                    .map(|count| (TaskStatus::from_str(&status), count))
+                    .map(|count| {
+                        (
+                            if status == "processing" {
+                                TaskStatus::Executing
+                            } else {
+                                TaskStatus::from_str(&status)
+                            },
+                            count,
+                        )
+                    })
                     .map_err(|error| DomainError::Internal(error.to_string()))
             })
             .collect()
@@ -184,15 +252,21 @@ impl AutopilotTaskRepository for PgAutopilotTaskRepo {
         limit: u64,
         offset: u64,
     ) -> Result<(Vec<AutopilotTask>, u64), DomainError> {
-        let mut query =
-            autopilot_task::Entity::find().filter(autopilot_task::Column::OrgId.eq(org_id));
+        let mut query = jobs::Entity::find()
+            .filter(jobs::Column::OrgId.eq(org_id))
+            .filter(jobs::Column::JobType.like(format!("{}%", jobs::AUTOPILOT_JOB_PREFIX)));
 
         if let Some(s) = status {
-            query = query.filter(autopilot_task::Column::Status.eq(s.to_lowercase()));
+            let stored = match s.to_lowercase().as_str() {
+                "executing" => "processing".to_owned(),
+                value => value.to_owned(),
+            };
+            query = query.filter(jobs::Column::Status.eq(stored));
         }
 
         if let Some(tt) = task_type {
-            query = query.filter(autopilot_task::Column::TaskType.eq(tt.to_lowercase()));
+            query =
+                query.filter(jobs::Column::JobType.eq(format!("autopilot.{}", tt.to_lowercase())));
         }
 
         let total = query
@@ -202,7 +276,7 @@ impl AutopilotTaskRepository for PgAutopilotTaskRepo {
             .map_err(|e| DomainError::Internal(e.to_string()))?;
 
         let models = query
-            .order_by_desc(autopilot_task::Column::ScheduledAt)
+            .order_by_desc(jobs::Column::ScheduledAt)
             .offset(offset)
             .limit(limit)
             .all(&self.db)
@@ -217,56 +291,81 @@ impl AutopilotTaskRepository for PgAutopilotTaskRepo {
         let key = task.idempotency_key.as_deref().ok_or_else(|| {
             DomainError::Validation("A scheduled Autopilot task requires an idempotency key".into())
         })?;
-        let scoped_tasks =
-            autopilot_task::Entity::find().filter(autopilot_task::Column::OrgId.eq(task.org_id));
+        let task_type = Self::job_type(&task.task_type);
+        let scoped_tasks = jobs::Entity::find()
+            .filter(jobs::Column::OrgId.eq(task.org_id))
+            .filter(jobs::Column::JobType.eq(&task_type));
         // Honor actionable rows written before scheduled tasks had a stable key.
         if let Some(target_id) = task.target_id {
             let existing = scoped_tasks
                 .clone()
-                .filter(autopilot_task::Column::TaskType.eq(task.task_type.as_str()))
-                .filter(autopilot_task::Column::TargetId.eq(target_id))
-                .filter(autopilot_task::Column::IdempotencyKey.is_null())
-                .filter(autopilot_task::Column::Status.is_in([
+                .filter(jobs::Column::IdempotencyKey.is_null())
+                .filter(jobs::Column::Status.is_in([
                     "pending",
                     "suggested",
-                    "executing",
+                    "processing",
                     "failed",
                 ]))
-                .order_by_asc(autopilot_task::Column::CreatedAt)
-                .order_by_asc(autopilot_task::Column::Id)
-                .one(&self.db)
+                .order_by_asc(jobs::Column::CreatedAt)
+                .order_by_asc(jobs::Column::Id)
+                .all(&self.db)
                 .await
                 .map_err(|error| DomainError::Internal(error.to_string()))?;
-            if let Some(existing) = existing {
+            if let Some(existing) = existing.into_iter().find(|model| {
+                model
+                    .payload
+                    .get("target_id")
+                    .and_then(serde_json::Value::as_str)
+                    .and_then(|value| Uuid::parse_str(value).ok())
+                    == Some(target_id)
+            }) {
                 return Ok(Self::model_to_domain(existing));
             }
         }
 
-        let active = autopilot_task::ActiveModel {
-            id: ActiveValue::Set(task.id),
-            org_id: ActiveValue::Set(task.org_id),
-            task_type: ActiveValue::Set(task.task_type.as_str().to_owned()),
-            status: ActiveValue::Set(task.status.as_str().to_owned()),
-            target_id: ActiveValue::Set(task.target_id),
-            target_type: ActiveValue::Set(task.target_type.clone()),
-            risk_level: ActiveValue::Set(task.risk_level.as_str().to_owned()),
-            reason: ActiveValue::Set(task.reason.clone()),
-            parameters: ActiveValue::Set(task.parameters.clone()),
-            scheduled_at: ActiveValue::Set(task.scheduled_at),
-            executed_at: ActiveValue::Set(task.executed_at),
-            attempts: ActiveValue::Set(task.attempts),
-            max_retries: ActiveValue::Set(task.max_retries),
-            error_log: ActiveValue::Set(task.error_log.clone()),
-            idempotency_key: ActiveValue::Set(task.idempotency_key.clone()),
-            triggered_by: ActiveValue::Set(task.triggered_by.clone()),
-            created_at: ActiveValue::Set(task.created_at),
-            updated_at: ActiveValue::Set(task.updated_at),
-        };
-        let inserted = autopilot_task::Entity::insert(active)
+        let active = NewJob {
+            id: task.id,
+            org_id: task.org_id,
+            job_type: task_type.clone(),
+            status: Self::stored_status(task.status).to_owned(),
+            payload: serde_json::json!({
+                "task_type": task.task_type.as_str(),
+                "target_id": task.target_id,
+                "target_type": task.target_type,
+                "risk_level": task.risk_level.as_str(),
+                "reason": task.reason,
+                "parameters": task.parameters,
+                "triggered_by": task.triggered_by,
+            }),
+            result: serde_json::json!({}),
+            progress: if task.status == TaskStatus::Completed {
+                100
+            } else {
+                0
+            },
+            attempts: task.attempts,
+            max_attempts: task.max_retries,
+            requested_by: None,
+            idempotency_key: task.idempotency_key.clone(),
+            scheduled_at: Some(task.scheduled_at),
+            started_at: if task.status == TaskStatus::Executing {
+                Some(task.updated_at)
+            } else {
+                None
+            },
+            heartbeat_at: None,
+            completed_at: task.executed_at,
+            error_message: task.error_log.clone(),
+            created_at: task.created_at,
+            updated_at: task.updated_at,
+        }
+        .into_active_model();
+        let inserted = jobs::Entity::insert(active)
             .on_conflict(
                 sea_orm::sea_query::OnConflict::columns([
-                    autopilot_task::Column::OrgId,
-                    autopilot_task::Column::IdempotencyKey,
+                    jobs::Column::OrgId,
+                    jobs::Column::JobType,
+                    jobs::Column::IdempotencyKey,
                 ])
                 .do_nothing()
                 .to_owned(),
@@ -279,7 +378,7 @@ impl AutopilotTaskRepository for PgAutopilotTaskRepo {
         }
 
         scoped_tasks
-            .filter(autopilot_task::Column::IdempotencyKey.eq(key))
+            .filter(jobs::Column::IdempotencyKey.eq(key))
             .one(&self.db)
             .await
             .map_err(|error| DomainError::Internal(error.to_string()))?
@@ -288,7 +387,9 @@ impl AutopilotTaskRepository for PgAutopilotTaskRepo {
     }
 
     async fn delete_task(&self, id: Uuid) -> Result<(), DomainError> {
-        autopilot_task::Entity::delete_by_id(id)
+        jobs::Entity::delete_many()
+            .filter(jobs::Column::Id.eq(id))
+            .filter(jobs::Column::JobType.like(format!("{}%", jobs::AUTOPILOT_JOB_PREFIX)))
             .exec(&self.db)
             .await
             .map_err(|e| DomainError::Internal(e.to_string()))?;
@@ -301,10 +402,11 @@ impl AutopilotTaskRepository for PgAutopilotTaskRepo {
         threshold_seconds: i64,
     ) -> Result<Vec<AutopilotTask>, DomainError> {
         let cutoff = Utc::now() - chrono::Duration::seconds(threshold_seconds);
-        let models = autopilot_task::Entity::find()
-            .filter(autopilot_task::Column::OrgId.eq(org_id))
-            .filter(autopilot_task::Column::Status.eq("executing"))
-            .filter(autopilot_task::Column::UpdatedAt.lt(cutoff))
+        let models = jobs::Entity::find()
+            .filter(jobs::Column::OrgId.eq(org_id))
+            .filter(jobs::Column::JobType.like(format!("{}%", jobs::AUTOPILOT_JOB_PREFIX)))
+            .filter(jobs::Column::Status.eq("processing"))
+            .filter(jobs::Column::UpdatedAt.lt(cutoff))
             .all(&self.db)
             .await
             .map_err(|e| DomainError::Internal(e.to_string()))?;
@@ -314,10 +416,11 @@ impl AutopilotTaskRepository for PgAutopilotTaskRepo {
 
     async fn find_overdue_tasks(&self, org_id: Uuid) -> Result<Vec<AutopilotTask>, DomainError> {
         let now = Utc::now();
-        let models = autopilot_task::Entity::find()
-            .filter(autopilot_task::Column::OrgId.eq(org_id))
-            .filter(autopilot_task::Column::Status.eq("pending"))
-            .filter(autopilot_task::Column::ScheduledAt.lt(now))
+        let models = jobs::Entity::find()
+            .filter(jobs::Column::OrgId.eq(org_id))
+            .filter(jobs::Column::JobType.like(format!("{}%", jobs::AUTOPILOT_JOB_PREFIX)))
+            .filter(jobs::Column::Status.eq("pending"))
+            .filter(jobs::Column::ScheduledAt.lt(now))
             .all(&self.db)
             .await
             .map_err(|e| DomainError::Internal(e.to_string()))?;
@@ -335,11 +438,13 @@ mod tests {
     async fn task_claim_is_scoped_and_only_succeeds_once() {
         let db = Database::connect("sqlite::memory:").await.unwrap();
         db.execute_unprepared(
-            "CREATE TABLE autopilot_tasks (
+            "CREATE TABLE jobs (
                 id TEXT PRIMARY KEY NOT NULL,
                 org_id TEXT NOT NULL,
+                job_type TEXT NOT NULL,
                 status TEXT NOT NULL,
                 attempts INTEGER NOT NULL,
+                started_at TEXT,
                 updated_at TEXT NOT NULL
             )",
         )
@@ -350,7 +455,7 @@ mod tests {
         let org_id = Uuid::new_v4();
         db.execute(Statement::from_sql_and_values(
             DatabaseBackend::Sqlite,
-            "INSERT INTO autopilot_tasks (id, org_id, status, attempts, updated_at) VALUES (?, ?, 'pending', 0, ?)",
+            "INSERT INTO jobs (id, org_id, job_type, status, attempts, updated_at) VALUES (?, ?, 'autopilot.enrollment_open', 'pending', 0, ?)",
             [
                 task_id.into(),
                 org_id.into(),
@@ -382,13 +487,13 @@ mod tests {
         let row = db
             .query_one(Statement::from_sql_and_values(
                 DatabaseBackend::Sqlite,
-                "SELECT status, attempts FROM autopilot_tasks WHERE id = ?",
+                "SELECT status, attempts FROM jobs WHERE id = ?",
                 [task_id.into()],
             ))
             .await
             .unwrap()
             .unwrap();
-        assert_eq!(row.try_get_by::<String, _>("status").unwrap(), "executing");
+        assert_eq!(row.try_get_by::<String, _>("status").unwrap(), "processing");
         assert_eq!(row.try_get_by::<i32, _>("attempts").unwrap(), 1);
     }
 
@@ -396,11 +501,13 @@ mod tests {
     async fn retry_claim_resets_the_attempt_counter_atomically() {
         let db = Database::connect("sqlite::memory:").await.unwrap();
         db.execute_unprepared(
-            "CREATE TABLE autopilot_tasks (
+            "CREATE TABLE jobs (
                 id TEXT PRIMARY KEY NOT NULL,
                 org_id TEXT NOT NULL,
+                job_type TEXT NOT NULL,
                 status TEXT NOT NULL,
                 attempts INTEGER NOT NULL,
+                started_at TEXT,
                 updated_at TEXT NOT NULL
             )",
         )
@@ -411,7 +518,7 @@ mod tests {
         let org_id = Uuid::new_v4();
         db.execute(Statement::from_sql_and_values(
             DatabaseBackend::Sqlite,
-            "INSERT INTO autopilot_tasks (id, org_id, status, attempts, updated_at) VALUES (?, ?, 'failed', 4, ?)",
+            "INSERT INTO jobs (id, org_id, job_type, status, attempts, updated_at) VALUES (?, ?, 'autopilot.enrollment_open', 'failed', 4, ?)",
             [
                 task_id.into(),
                 org_id.into(),
@@ -431,13 +538,13 @@ mod tests {
         let row = db
             .query_one(Statement::from_sql_and_values(
                 DatabaseBackend::Sqlite,
-                "SELECT status, attempts FROM autopilot_tasks WHERE id = ?",
+                "SELECT status, attempts FROM jobs WHERE id = ?",
                 [task_id.into()],
             ))
             .await
             .unwrap()
             .unwrap();
-        assert_eq!(row.try_get_by::<String, _>("status").unwrap(), "executing");
+        assert_eq!(row.try_get_by::<String, _>("status").unwrap(), "processing");
         assert_eq!(row.try_get_by::<i32, _>("attempts").unwrap(), 1);
     }
 }

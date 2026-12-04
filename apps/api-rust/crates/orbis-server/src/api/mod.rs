@@ -237,6 +237,7 @@ pub mod exam_routes;
 pub mod extractors;
 pub mod finance_routes;
 pub mod folder_routes;
+pub mod grade_import_parser;
 pub mod group_routes;
 pub mod iam_routes;
 pub mod integration_routes;

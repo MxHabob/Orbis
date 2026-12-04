@@ -69,6 +69,13 @@ pub struct StudentProgressionItem {
     pub override_reason: Option<String>,
 }
 
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct ProgressionFeeAssessmentSummary {
+    pub promotion_job_id: Uuid,
+    pub enrollment_count: u32,
+    pub invoices_created: u32,
+}
+
 struct EvaluatedMetrics {
     final_gpa: Option<Decimal>,
     overall_percentage: Option<Decimal>,
@@ -183,7 +190,7 @@ impl ProgressionService {
             ));
         }
 
-        let settings = self.load_settings(org_id).await;
+        let settings = self.load_settings(org_id).await?;
         let auto_assess_fees =
             auto_assess_fees_override.unwrap_or(settings.promotion.auto_assess_target_fees);
 
@@ -226,6 +233,7 @@ impl ProgressionService {
                 .ok_or_else(|| DomainError::NotFound("Source enrollment not found".into()))?
                 .clone();
 
+            let mut target_enrollment_id = None;
             let resolved_target_section = match item.decision {
                 PromotionDecision::Promote => {
                     promoted_count += 1;
@@ -241,6 +249,7 @@ impl ProgressionService {
                     next_enrollment.enrollment_type = Some("promotion".to_string());
                     next_enrollment.created_by = ctx.user_id();
                     next_enrollment.updated_by = ctx.user_id();
+                    target_enrollment_id = Some(next_enrollment.id);
                     new_enrollments.push(next_enrollment);
                     item.target_section_id
                 }
@@ -259,6 +268,7 @@ impl ProgressionService {
                     next_enrollment.enrollment_type = Some("repeat".to_string());
                     next_enrollment.created_by = ctx.user_id();
                     next_enrollment.updated_by = ctx.user_id();
+                    target_enrollment_id = Some(next_enrollment.id);
                     new_enrollments.push(next_enrollment);
                     target_section
                 }
@@ -277,6 +287,7 @@ impl ProgressionService {
                 job_id,
                 student_id: item.student_id,
                 enrollment_id: item.enrollment_id,
+                target_enrollment_id,
                 source_section_id: item.source_section_id,
                 target_section_id: resolved_target_section,
                 decision: item.decision,
@@ -313,40 +324,6 @@ impl ProgressionService {
             .commit_promotion(&job, &details, &new_enrollments)
             .await?;
 
-        // Post-commit ERP hook: assess mandatory target period fees via FinanceService
-        // so every generated StudentFee has an atomic double-entry JournalEntry.
-        if auto_assess_fees && !new_enrollments.is_empty() {
-            if let Some(finance_service) = &self.finance_service {
-                let sections_map: HashMap<Uuid, Section> =
-                    if let Some(sec_repo) = &self.section_repo {
-                        sec_repo
-                            .find_by_org(org_id)
-                            .await
-                            .unwrap_or_default()
-                            .into_iter()
-                            .map(|s| (s.id, s))
-                            .collect()
-                    } else {
-                        HashMap::new()
-                    };
-                for new_enr in &new_enrollments {
-                    let sec = new_enr.section_id.and_then(|id| sections_map.get(&id));
-                    let _ = finance_service
-                        .assess_enrollment_fees(
-                            ctx,
-                            org_id,
-                            target_period_id,
-                            new_enr.student_id,
-                            new_enr.id,
-                            sec.and_then(|s| s.level.as_deref()),
-                            new_enr.study_mode,
-                            sec.and_then(|s| s.org_unit_id),
-                        )
-                        .await;
-                }
-            }
-        }
-
         let _ = self
             .event_bus
             .publish(
@@ -359,6 +336,65 @@ impl ProgressionService {
                 },
             )
             .await;
+
+        // Post-commit ERP hook: assess mandatory target period fees via FinanceService
+        // so every generated StudentFee has an atomic double-entry JournalEntry.
+        if auto_assess_fees && !new_enrollments.is_empty() {
+            let finance_service = self.finance_service.as_ref().ok_or_else(|| {
+                DomainError::Internal(format!(
+                    "Promotion {job_id} committed, but automatic fee assessment is enabled and FinanceService is unavailable"
+                ))
+            })?;
+            let sections = self
+                .section_repo
+                .as_ref()
+                .ok_or_else(|| {
+                    DomainError::Internal(format!(
+                        "Promotion {job_id} committed, but automatic fee assessment requires the section repository"
+                    ))
+                })?
+                .find_by_org(org_id)
+                .await
+                .map_err(|error| {
+                    DomainError::Internal(format!(
+                        "Promotion {job_id} committed, but sections could not be loaded for fee assessment: {error}"
+                    ))
+                })?;
+            let sections_map: HashMap<Uuid, Section> = sections
+                .into_iter()
+                .map(|section| (section.id, section))
+                .collect();
+            for new_enr in &new_enrollments {
+                if new_enr
+                    .section_id
+                    .is_some_and(|section_id| !sections_map.contains_key(&section_id))
+                {
+                    return Err(DomainError::Internal(format!(
+                        "Promotion {job_id} committed, but target section for enrollment {} could not be loaded for fee assessment",
+                        new_enr.id
+                    )));
+                }
+                let section = new_enr.section_id.and_then(|id| sections_map.get(&id));
+                finance_service
+                    .assess_enrollment_fees(
+                        ctx,
+                        org_id,
+                        target_period_id,
+                        new_enr.student_id,
+                        new_enr.id,
+                        section.and_then(|section| section.level.as_deref()),
+                        new_enr.study_mode,
+                        section.and_then(|section| section.org_unit_id),
+                    )
+                    .await
+                    .map_err(|error| {
+                        DomainError::Internal(format!(
+                            "Promotion {job_id} committed, but fee assessment failed for enrollment {}: {error}",
+                            new_enr.id
+                        ))
+                    })?;
+            }
+        }
 
         Ok(job)
     }
@@ -395,6 +431,137 @@ impl ProgressionService {
     ) -> Result<Vec<ProgressionDetail>, DomainError> {
         let _job = self.get_job(ctx, job_id).await?;
         self.progression_repo.find_details_by_job(job_id).await
+    }
+
+    /// Retry idempotent target-period fee assessment for a completed promotion.
+    pub async fn retry_target_fee_assessment(
+        &self,
+        ctx: &RequestContext,
+        job_id: Uuid,
+    ) -> Result<ProgressionFeeAssessmentSummary, DomainError> {
+        self.permission_checker
+            .check(ctx, Permission::StudentUpdate)
+            .await?;
+        self.permission_checker
+            .check(ctx, Permission::FinanceWrite)
+            .await?;
+        let job = self
+            .progression_repo
+            .find_job_by_id(job_id)
+            .await?
+            .filter(|job| job.org_id == ctx.tenant_id)
+            .ok_or_else(|| DomainError::NotFound("Promotion job not found".into()))?;
+        if job.status != ProgressionJobStatus::Completed {
+            return Err(DomainError::Conflict(
+                "Fees can only be assessed for a completed promotion".into(),
+            ));
+        }
+        let target_period_id = job
+            .target_period_id
+            .ok_or_else(|| DomainError::Validation("Promotion has no target period".into()))?;
+        let details = self.progression_repo.find_details_by_job(job.id).await?;
+        let target_enrollment_ids = details
+            .iter()
+            .filter(|detail| {
+                matches!(
+                    detail.decision,
+                    PromotionDecision::Promote | PromotionDecision::Retain
+                )
+            })
+            .map(|detail| {
+                detail.target_enrollment_id.ok_or_else(|| {
+                    DomainError::BusinessRule(format!(
+                        "Promotion {} predates target enrollment tracking; its fees cannot be retried safely",
+                        job.id
+                    ))
+                })
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        if target_enrollment_ids.is_empty() {
+            return Ok(ProgressionFeeAssessmentSummary {
+                promotion_job_id: job.id,
+                enrollment_count: 0,
+                invoices_created: 0,
+            });
+        }
+
+        let enrollments = self
+            .enrollment_repo
+            .find_by_ids(&target_enrollment_ids)
+            .await?
+            .into_iter()
+            .filter(|enrollment| {
+                enrollment.org_id == ctx.tenant_id
+                    && enrollment.period_id == target_period_id
+                    && target_enrollment_ids.contains(&enrollment.id)
+            })
+            .collect::<Vec<_>>();
+        if enrollments.len() != target_enrollment_ids.len() {
+            return Err(DomainError::Conflict(format!(
+                "Promotion {} has missing target enrollments; fee retry was stopped",
+                job.id
+            )));
+        }
+        let section_ids = enrollments
+            .iter()
+            .filter_map(|enrollment| enrollment.section_id)
+            .collect::<HashSet<_>>();
+        let sections_map: HashMap<Uuid, Section> = if section_ids.is_empty() {
+            HashMap::new()
+        } else {
+            let sections = self
+                .section_repo
+                .as_ref()
+                .ok_or_else(|| {
+                    DomainError::Internal(
+                        "Section repository is required to retry promotion fees".into(),
+                    )
+                })?
+                .find_by_org(ctx.tenant_id)
+                .await?;
+            let sections = sections
+                .into_iter()
+                .filter(|section| section_ids.contains(&section.id))
+                .map(|section| (section.id, section))
+                .collect::<HashMap<_, _>>();
+            if sections.len() != section_ids.len() {
+                return Err(DomainError::NotFound(
+                    "One or more target sections are unavailable for fee assessment".into(),
+                ));
+            }
+            sections
+        };
+        let finance_service = self.finance_service.as_ref().ok_or_else(|| {
+            DomainError::Internal("FinanceService is unavailable for fee assessment".into())
+        })?;
+        let mut invoices_created = 0u32;
+        for enrollment in &enrollments {
+            let section = enrollment.section_id.and_then(|id| sections_map.get(&id));
+            let invoices = finance_service
+                .assess_enrollment_fees(
+                    ctx,
+                    ctx.tenant_id,
+                    target_period_id,
+                    enrollment.student_id,
+                    enrollment.id,
+                    section.and_then(|section| section.level.as_deref()),
+                    enrollment.study_mode,
+                    section.and_then(|section| section.org_unit_id),
+                )
+                .await
+                .map_err(|error| {
+                    DomainError::Internal(format!(
+                        "Promotion {} fee retry failed for enrollment {}: {error}",
+                        job.id, enrollment.id
+                    ))
+                })?;
+            invoices_created += invoices.len() as u32;
+        }
+        Ok(ProgressionFeeAssessmentSummary {
+            promotion_job_id: job.id,
+            enrollment_count: enrollments.len() as u32,
+            invoices_created,
+        })
     }
 
     pub async fn rollback_job(
@@ -449,8 +616,8 @@ impl ProgressionService {
             .await?;
 
         let org_id = ctx.tenant_id;
-        let settings = self.load_settings(org_id).await;
-        let institution_type = self.load_institution_type(org_id).await;
+        let settings = self.load_settings(org_id).await?;
+        let institution_type = self.load_institution_type(org_id).await?;
         let source_period = self.load_period(org_id, source_period_id).await?;
 
         // Batch-load all required cohort datasets in O(1) queries per entity type.
@@ -750,21 +917,29 @@ impl ProgressionService {
         (metrics, PromotionDecision::Promote, final_reason)
     }
 
-    async fn load_settings(&self, org_id: Uuid) -> OrganizationSettings {
+    async fn load_settings(&self, org_id: Uuid) -> Result<OrganizationSettings, DomainError> {
         if let Some(repo) = &self.policy_repo {
-            repo.get_settings(org_id).await.unwrap_or_default()
+            repo.get_settings(org_id).await
         } else {
-            OrganizationSettings::default()
+            Ok(OrganizationSettings::default())
         }
     }
 
-    async fn load_institution_type(&self, org_id: Uuid) -> InstitutionType {
+    async fn load_institution_type(&self, org_id: Uuid) -> Result<InstitutionType, DomainError> {
         if let Some(repo) = &self.org_repo {
-            if let Ok(Some(org)) = repo.find_by_id(org_id).await {
-                return InstitutionType::from_str_loose(&org.institution_type);
-            }
+            let org = repo
+                .find_by_id(org_id)
+                .await?
+                .ok_or_else(|| DomainError::NotFound("Organization not found".into()))?;
+            return Ok(InstitutionType::from_str_loose(
+                org.metadata
+                    .as_ref()
+                    .and_then(|metadata| metadata.get("institution_type"))
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or(&org.institution_type),
+            ));
         }
-        InstitutionType::School
+        Ok(InstitutionType::General)
     }
 
     async fn load_period(
@@ -1101,6 +1276,10 @@ fn evaluate_academic_rule(
                 (true, "Eligible for advancement to next level".into())
             }
         }
+        InstitutionType::General => (
+            false,
+            "Academic progression is not configured for a general ERP organization".into(),
+        ),
     }
 }
 

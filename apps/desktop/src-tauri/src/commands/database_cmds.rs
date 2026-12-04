@@ -21,7 +21,7 @@ use crate::features::database_manager::{
     self, BackupInspectionDto, BackupResultDto, DatabaseStatusDto, IntegrityResultDto,
     MigrationResultDto, OptimizeResultDto, RestoreResultDto,
 };
-use crate::state::AppState;
+use crate::state::{AppState, BackendState};
 
 #[derive(Serialize)]
 pub struct ApiResponse<T> {
@@ -41,17 +41,22 @@ fn require_local_sqlite(config: &ConnectionConfig) -> Result<(), String> {
 }
 
 async fn log_db_audit(state: &AppState, action: &str, details: serde_json::Value) {
-    let entry = orbis_domain::entities::report::ReportAuditEntry {
+    let entry = orbis_domain::entities::audit::AuditEvent {
         id: uuid::Uuid::new_v4(),
         org_id: uuid::Uuid::nil(),
-        actor_id: uuid::Uuid::nil(),
+        actor_id: None,
+        actor_type: "system".to_string(),
         action: action.to_string(),
         entity_type: "database".to_string(),
         entity_id: uuid::Uuid::new_v4(),
-        details: Some(details),
+        org_unit_id: None,
+        request_id: None,
+        source: "desktop".to_string(),
+        changes: None,
+        metadata: Some(details),
         created_at: chrono::Utc::now(),
     };
-    let _ = state.server_state.report_audit_repo.save(&entry).await;
+    let _ = state.server_state.audit_event_repo.save(&entry).await;
 }
 
 // ── Status & Diagnostics ───────────────────────────────────────────────────
@@ -67,8 +72,8 @@ pub async fn database_get_status(
         .map_err(|e| format!("Lock error: {e}"))?
         .clone();
 
-    let app_state = app.try_state::<AppState>();
-    let active_db = app_state.as_ref().map(|s| &s.db);
+    let backend_state = app.try_state::<BackendState>().and_then(|s| s.try_get());
+    let active_db = backend_state.as_ref().map(|s| &s.db);
 
     let status =
         database_manager::get_database_status(&conn_state.app_data_dir, &config, active_db).await?;
@@ -89,7 +94,7 @@ pub async fn database_create_local(
         database_manager::create_local_database(&conn_state.app_data_dir, custom_dir, filename)
             .await?;
 
-    // Reconnect AppState to the new database
+    // Reconnect BackendState to the new database
     let new_config = ConnectionConfig::load(&conn_state.app_data_dir);
     {
         let mut config_guard = conn_state
@@ -99,7 +104,10 @@ pub async fn database_create_local(
         *config_guard = new_config.clone();
     }
 
-    // Initialize/replace AppState
+    let backend_state = app.state::<BackendState>();
+    backend_state.replace(None).await?;
+
+    // Initialize and swap BackendState
     let db_url = new_config
         .resolve_database_url(&conn_state.app_data_dir)?
         .ok_or_else(|| "Local database URL is not configured".to_string())?;
@@ -117,7 +125,7 @@ pub async fn database_create_local(
     )
     .await;
 
-    app.manage(new_app_state);
+    backend_state.replace(Some(new_app_state)).await?;
 
     Ok(ok(status))
 }
@@ -169,7 +177,10 @@ pub async fn database_open_existing(
         *config_guard = config.clone();
     }
 
-    // Connect AppState to this DB
+    let backend_state = app.state::<BackendState>();
+    backend_state.replace(None).await?;
+
+    // Connect BackendState to this DB
     let db_url = config
         .resolve_database_url(&conn_state.app_data_dir)?
         .ok_or_else(|| "Local database URL is not configured".to_string())?;
@@ -187,12 +198,13 @@ pub async fn database_open_existing(
     )
     .await;
 
-    app.manage(new_app_state);
+    backend_state.replace(Some(new_app_state)).await?;
 
+    let active_state = backend_state.try_get();
     let status = database_manager::get_database_status(
         &conn_state.app_data_dir,
         &config,
-        app.try_state::<AppState>().as_ref().map(|s| &s.db),
+        active_state.as_ref().map(|s| &s.db),
     )
     .await?;
 
@@ -203,10 +215,11 @@ pub async fn database_open_existing(
 
 #[tauri::command]
 pub async fn database_backup(
-    state: State<'_, AppState>,
+    backend: State<'_, BackendState>,
     conn_state: State<'_, ConnectionState>,
     destination_path: Option<String>,
 ) -> Result<ApiResponse<BackupResultDto>, String> {
+    let state = backend.get()?;
     let config = conn_state
         .config
         .read()
@@ -270,11 +283,14 @@ pub async fn database_restore(
         .clone();
     require_local_sqlite(&config)?;
 
+    let backend_state = app.state::<BackendState>();
+    backend_state.replace(None).await?;
+
     let result =
         database_manager::execute_restore(&conn_state.app_data_dir, &config, &backup_file_path)
             .await?;
 
-    // Reinitialize AppState with restored database
+    // Reinitialize BackendState with restored database
     let db_url = config
         .resolve_database_url(&conn_state.app_data_dir)?
         .ok_or_else(|| "Local database URL is not configured".to_string())?;
@@ -293,7 +309,7 @@ pub async fn database_restore(
     )
     .await;
 
-    app.manage(new_app_state);
+    backend_state.replace(Some(new_app_state)).await?;
 
     Ok(ok(result))
 }
@@ -302,9 +318,10 @@ pub async fn database_restore(
 
 #[tauri::command]
 pub async fn database_run_migrations(
-    state: State<'_, AppState>,
+    backend: State<'_, BackendState>,
     conn_state: State<'_, ConnectionState>,
 ) -> Result<ApiResponse<MigrationResultDto>, String> {
+    let state = backend.get()?;
     let config = conn_state
         .config
         .read()
@@ -330,9 +347,10 @@ pub async fn database_run_migrations(
 
 #[tauri::command]
 pub async fn database_check_integrity(
-    state: State<'_, AppState>,
+    backend: State<'_, BackendState>,
     conn_state: State<'_, ConnectionState>,
 ) -> Result<ApiResponse<IntegrityResultDto>, String> {
+    let state = backend.get()?;
     let config = conn_state
         .config
         .read()
@@ -345,9 +363,10 @@ pub async fn database_check_integrity(
 
 #[tauri::command]
 pub async fn database_optimize(
-    state: State<'_, AppState>,
+    backend: State<'_, BackendState>,
     conn_state: State<'_, ConnectionState>,
 ) -> Result<ApiResponse<OptimizeResultDto>, String> {
+    let state = backend.get()?;
     let config = conn_state
         .config
         .read()

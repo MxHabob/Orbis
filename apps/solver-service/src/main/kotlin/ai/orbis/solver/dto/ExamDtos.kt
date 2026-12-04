@@ -1,5 +1,6 @@
 package ai.orbis.solver.dto
 
+import com.fasterxml.jackson.annotation.JsonAlias
 import com.fasterxml.jackson.databind.PropertyNamingStrategies
 import com.fasterxml.jackson.databind.annotation.JsonNaming
 
@@ -11,6 +12,17 @@ data class ExamProblemDto(
     val slots: List<ExamTimeSlotDto>,
     val assignments: List<ExamAssignmentDto>,
     val maxExamsPerDay: Int = 2,
+    val unavailableSlots: List<ExamUnavailableSlotDto> = emptyList(),
+    val minDaysBetweenExams: Int? = null,
+    val preferCoreInMorning: Boolean = false,
+)
+
+@JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
+data class ExamUnavailableSlotDto(
+    val date: String,
+    val period: String? = null,
+    @JsonAlias("section_id")
+    val classId: String? = null,
 )
 
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
@@ -25,8 +37,11 @@ data class ExamAssignmentDto(
     val id: String,
     val examSubjectId: String,
     val subjectId: String,
+    @JsonAlias("section_id")
     val classId: String,
     val conflictGroupId: Int? = null,
+    val isCore: Boolean? = null,
+    val pinned: Boolean? = null,
     val slotId: String? = null,
 )
 

@@ -39,9 +39,8 @@ import {
   selectedCount,
   steppedVisibleWindow,
   toggleId,
-  toggleSort,
   toTsv,
-  visibleVariableWindow,
+  visibleOffsetWindow,
   type ContextMenuItem,
   type EditMode,
   type EntryAxis,
@@ -201,7 +200,6 @@ const visibleCols = $derived.by(() => {
 });
 
 let root: HTMLDivElement | null = $state(null);
-let headEl: HTMLDivElement | null = $state(null);
 let bodyEl: HTMLDivElement | null = $state(null);
 let sentinelEl: HTMLDivElement | null = $state(null);
 let scrollTop = $state(0);
@@ -213,7 +211,6 @@ let mountLoadRafId: number | null = null;
 let scrollLeftRafId: number | null = null;
 let viewportH = $state(400);
 let viewportW = $state(800);
-let scrollbarW = $state(0);
 let sorts = $state<SortSpec[]>([]);
 let selection = $state<SelectionSnapshot>(emptySelection());
 let editing = $state<EditingState | null>(null);
@@ -484,9 +481,10 @@ const header = $derived(headerLayout(visibleCols, frozenCount));
 const headerRowCount = $derived(header.rowCount);
 const totalHeaderHeight = $derived(headerRowSize * headerRowCount);
 const totalHeight = $derived(displayRows.length * rowSize);
+const viewportBodyHeight = $derived(Math.max(0, viewportH - totalHeaderHeight));
 
 $effect(() => {
-  const maxTop = Math.max(0, totalHeight - Math.max(0, viewportH));
+  const maxTop = Math.max(0, totalHeight - viewportBodyHeight);
   if (scrollTop > maxTop + 1) {
     scrollTop = maxTop;
     virtualScrollTop = maxTop;
@@ -505,7 +503,7 @@ $effect(() => {
   ) {
     return;
   }
-  const remaining = totalHeight - scrollTop - viewportH;
+  const remaining = totalHeight - scrollTop - viewportBodyHeight;
   if (remaining <= rowSize * 8) {
     untrack(() => requestMoreIfNeeded());
   }
@@ -529,7 +527,6 @@ $effect(() => {
   return () => observer.disconnect();
 });
 
-const viewportBodyHeight = $derived(Math.max(0, viewportH));
 const rowOverscan = $derived(
   Math.max(12, resolveRowOverscan(viewportBodyHeight, rowSize)),
 );
@@ -545,19 +542,23 @@ const rowWindow = $derived(
   ),
 );
 
-const scrollingSizes = $derived(columnSizes.slice(frozenCount));
+const scrollingOffsets = $derived(
+  [...columnOffsets.slice(frozenCount), totalWidth].map(
+    (offset) => offset - frozenWidth,
+  ),
+);
 const colWindow = $derived(
   visibleCols.length < 24
     ? {
         start: 0,
-        end: scrollingSizes.length,
+        end: visibleCols.length - frozenCount,
         offset: 0,
-        count: scrollingSizes.length,
+        count: visibleCols.length - frozenCount,
       }
-    : visibleVariableWindow(
+    : visibleOffsetWindow(
         Math.abs(scrollLeft),
-        viewportW - frozenWidth,
-        scrollingSizes,
+        Math.max(0, viewportW - frozenWidth),
+        scrollingOffsets,
         4,
       ),
 );
@@ -869,18 +870,6 @@ function measure() {
   if (target.clientWidth > 0 && target.clientWidth !== viewportW) {
     viewportW = target.clientWidth;
   }
-  if (bodyEl) {
-    const nextScrollbarW = Math.max(
-      0,
-      bodyEl.offsetWidth - bodyEl.clientWidth - bodyEl.clientLeft * 2,
-    );
-    if (nextScrollbarW !== scrollbarW) {
-      scrollbarW = nextScrollbarW;
-    }
-    if (headEl && headEl.scrollLeft !== bodyEl.scrollLeft) {
-      headEl.scrollLeft = bodyEl.scrollLeft;
-    }
-  }
 }
 
 function scheduleMeasure() {
@@ -889,17 +878,13 @@ function scheduleMeasure() {
 }
 
 /**
- * Sync horizontal header scroll directly in DOM and coalesce vertical virtualization
- * updates to stepped row boundaries so native compositor scrolling stays flicker-free.
+ * The sticky header shares the native scroll viewport with the cells.
+ * Update virtualization in steps so scrolling does not rebuild every rendered row.
  */
 function syncScrollNow() {
   if (!bodyEl) return;
   const nextTop = bodyEl.scrollTop;
   const nextLeft = bodyEl.scrollLeft;
-
-  if (headEl && headEl.scrollLeft !== nextLeft) {
-    headEl.scrollLeft = nextLeft;
-  }
 
   const scrolledX = Math.abs(nextLeft) > 1;
   if (scrolledX !== isScrolledX) {
@@ -920,10 +905,13 @@ function syncScrollNow() {
   const stepPx = Math.max(1, rowStep * rowSize);
   const currentBucket = Math.floor(virtualScrollTop / stepPx);
   const nextBucket = Math.floor(nextTop / stepPx);
-  if (currentBucket !== nextBucket || nextTop === 0) {
+  if (
+    currentBucket !== nextBucket ||
+    (nextTop === 0 && virtualScrollTop !== 0)
+  ) {
     virtualScrollTop = nextTop;
     scrollTop = nextTop;
-  } else if (totalHeight - nextTop - bodyEl.clientHeight <= rowSize * 8) {
+  } else if (totalHeight - nextTop - viewportBodyHeight <= rowSize * 8) {
     scrollTop = nextTop;
   }
 
@@ -998,11 +986,11 @@ function scrollActiveCellIntoView(row: number, col: number) {
 
   const top = row * rowSize;
   const visibleTop = bodyEl.scrollTop;
-  const visibleBottom = visibleTop + bodyEl.clientHeight;
+  const visibleBottom = visibleTop + viewportBodyHeight;
   if (top < visibleTop) {
     bodyEl.scrollTop = top;
   } else if (top + rowSize > visibleBottom) {
-    bodyEl.scrollTop = top + rowSize - bodyEl.clientHeight;
+    bodyEl.scrollTop = top + rowSize - viewportBodyHeight;
   }
   virtualScrollTop = bodyEl.scrollTop;
   scrollTop = bodyEl.scrollTop;
@@ -1335,7 +1323,12 @@ function hitFromEvent(e: PointerEvent): { row: number; col: number } | null {
   }
   if (!bodyEl || !displayRows.length) return null;
   const rect = bodyEl.getBoundingClientRect();
-  const relY = e.clientY - rect.top + bodyEl.scrollTop;
+  const relY =
+    e.clientY -
+    rect.top -
+    bodyEl.clientTop -
+    totalHeaderHeight +
+    bodyEl.scrollTop;
   const left = rect.left + bodyEl.clientLeft;
   const inlineX = rtl
     ? left + bodyEl.clientWidth - e.clientX
@@ -1351,7 +1344,11 @@ function hitFromEvent(e: PointerEvent): { row: number; col: number } | null {
 function maybeAutoScroll(e: PointerEvent) {
   if (!bodyEl) return;
   const rect = bodyEl.getBoundingClientRect();
-  const dy = autoscrollDelta(e.clientY, rect.top, rect.bottom);
+  const dy = autoscrollDelta(
+    e.clientY,
+    rect.top + totalHeaderHeight,
+    rect.bottom,
+  );
   const dx = autoscrollDelta(e.clientX, rect.left, rect.right);
   if (dy) bodyEl.scrollTop += dy;
   if (dx) bodyEl.scrollLeft += rtl ? -dx : dx;
@@ -1427,7 +1424,7 @@ function handleKeydown(e: KeyboardEvent) {
   const cmd = interpretKey(e, !!editing, rtl);
   if (cmd.action === "paste") return;
   if (cmd.preventDefault) e.preventDefault();
-  const page = Math.max(1, Math.floor(viewportH / rowSize) - 1);
+  const page = Math.max(1, Math.floor(viewportBodyHeight / rowSize) - 1);
 
   switch (cmd.action) {
     case "move":
@@ -1518,18 +1515,90 @@ function handleKeydown(e: KeyboardEvent) {
   }
 }
 
-function onHeaderClick(col: OrbisColumnDef, e: MouseEvent) {
-  if (e.target instanceof Element && e.target.closest(".resize-handle")) {
-    return;
+function columnMenuItems(col: OrbisColumnDef): ContextMenuItem[] {
+  const id = columnId(col);
+  const pinned = isColumnPinnedLeft(col);
+  const items: ContextMenuItem[] = [];
+  if (headerSort && isColumnSortable(col)) {
+    items.push(
+      { id: "sort-asc", label: rtl ? "فرز تصاعدي" : "Sort ascending" },
+      { id: "sort-desc", label: rtl ? "فرز تنازلي" : "Sort descending" },
+    );
+    if (sorts.some((sort) => sort.id === id)) {
+      items.push({
+        id: "clear-sort",
+        label: rtl ? "إلغاء فرز العمود" : "Clear column sort",
+      });
+    }
   }
-  if (isGridControl(e.target)) return;
-  sortColumn(col, e.shiftKey);
+  items.push({
+    id: "pin-column",
+    label: pinned
+      ? rtl
+        ? "إلغاء تثبيت العمود"
+        : "Unpin column"
+      : rtl
+        ? "تثبيت العمود في البداية"
+        : "Pin column to start",
+    disabled: !pinned && frozenWidth + widthOf(col) > viewportW - 96,
+  });
+  if (col.resizable !== false && col.resize !== false) {
+    items.push({
+      id: "fit-column",
+      label: rtl ? "ملاءمة عرض العمود" : "Fit column width",
+    });
+  }
+  if (
+    visibleCols.some(
+      (other) => columnId(other) !== id && !isUtilityColumn(other),
+    )
+  ) {
+    items.push({
+      id: "hide-column",
+      label: rtl ? "إخفاء العمود" : "Hide column",
+    });
+  }
+  items.push({
+    id: "reset-columns",
+    label: rtl ? "استعادة ترتيب وعرض الأعمدة" : "Restore column layout",
+  });
+  return items;
 }
 
-function sortColumn(col: OrbisColumnDef, shiftKey = false) {
-  if (!headerSort || !isColumnSortable(col)) return;
-  sorts = toggleSort(sorts, columnId(col), shiftKey);
-  notifyQueryChange();
+function runColumnMenu(id: string, col: OrbisColumnDef) {
+  const key = columnId(col);
+  switch (id) {
+    case "sort-asc":
+    case "sort-desc":
+      sorts = [{ id: key, dir: id === "sort-asc" ? "asc" : "desc" }];
+      notifyQueryChange();
+      return true;
+    case "clear-sort":
+      sorts = sorts.filter((sort) => sort.id !== key);
+      notifyQueryChange();
+      return true;
+    case "hide-column":
+      hiddenOverrides[key] = true;
+      root?.focus({ preventScroll: true });
+      break;
+    case "pin-column":
+      pinOverrides[key] = !isColumnPinnedLeft(col);
+      break;
+    case "fit-column":
+      fitColumn(col);
+      return true;
+    case "reset-columns":
+      hiddenOverrides = {};
+      pinOverrides = {};
+      columnWidths = {};
+      break;
+    default:
+      return false;
+  }
+  selection = emptySelection();
+  origin = null;
+  onselection?.(selection);
+  return true;
 }
 
 function onContext(row: number, col: number, e: MouseEvent) {
@@ -1621,24 +1690,14 @@ function runMenu(id: string, event: MouseEvent) {
       selectDisplayedRows(event, true);
       break;
     case "sort-asc":
-      if (col) {
-        sorts = [{ id: columnId(col), dir: "asc" }];
-        notifyQueryChange();
-      }
-      break;
     case "sort-desc":
-      if (col) {
-        sorts = [{ id: columnId(col), dir: "desc" }];
-        notifyQueryChange();
-      }
-      break;
     case "hide-column":
-      if (col) hiddenOverrides[columnId(col)] = true;
-      break;
     case "pin-column":
-      if (col) {
-        pinOverrides[columnId(col)] = !isColumnPinnedLeft(col);
-        selection = emptySelection();
+      if (
+        col &&
+        columnMenuItems(col).some((item) => item.id === id && !item.disabled)
+      ) {
+        runColumnMenu(id, col);
       }
       break;
     default:
@@ -1672,6 +1731,10 @@ function onResizeStart(col: OrbisColumnDef, e: PointerEvent) {
 function onResizeDblClick(col: OrbisColumnDef, e: MouseEvent) {
   e.preventDefault();
   e.stopPropagation();
+  fitColumn(col);
+}
+
+function fitColumn(col: OrbisColumnDef) {
   const id = columnId(col);
   let maxChars = columnHeader(col).length;
   const sample = displayRows.slice(0, 100);
@@ -1734,6 +1797,7 @@ function cellClass(
   col: OrbisColumnDef,
   r: number,
   c: number,
+  rowSelected: boolean,
 ): string {
   const parts: string[] = ["orbis-cell"];
   const id = colIds[c] ?? columnId(col);
@@ -1750,8 +1814,7 @@ function cellClass(
   ) {
     parts.push("is-ranged");
   }
-  if (isRowSelected(selection, rowKey(row, r), displayRows.length))
-    parts.push("is-row-selected");
+  if (rowSelected) parts.push("is-row-selected");
   if (cellStyle) {
     const extra = cellStyle(row, col);
     if (extra) parts.push(extra);
@@ -1924,32 +1987,6 @@ export function scrollToColumnProp(prop: string) {
       onRetry={() => requestMoreIfNeeded(true)}
     />
   {:else}
-    <div class="orbis-grid-head-shell">
-      <div
-        bind:this={headEl}
-        class="orbis-grid-head-viewport"
-        style:margin-inline-end={scrollbarW > 0 ? `${scrollbarW}px` : undefined}
-        role="presentation"
-      >
-        <div style:width="{totalWidth}px" class="min-w-full">
-          <GridHeader
-            panes={headerPanes}
-            {headerRowCount}
-            {headerSort}
-            {sorts}
-            {rtl}
-            {headerSelection}
-            {isGridControl}
-            {onHeaderClick}
-            onSortColumn={sortColumn}
-            onSelectDisplayedRows={selectDisplayedRows}
-            {onResizeStart}
-            {onResizeDblClick}
-          />
-        </div>
-      </div>
-    </div>
-
     <div
       class="orbis-grid-body"
       onscroll={syncScrollNow}
@@ -1968,6 +2005,21 @@ export function scrollToColumnProp(prop: string) {
         });
       }}
     >
+      <div class="orbis-grid-sticky-header" style:width="{totalWidth}px">
+          <GridHeader
+            panes={headerPanes}
+            {headerRowCount}
+            {headerSort}
+            {sorts}
+            {rtl}
+            {headerSelection}
+            {columnMenuItems}
+            {runColumnMenu}
+            onSelectDisplayedRows={selectDisplayedRows}
+            {onResizeStart}
+            {onResizeDblClick}
+          />
+      </div>
       <div
         class="orbis-spacer"
         style:height="{totalHeight}px"
@@ -1991,7 +2043,7 @@ export function scrollToColumnProp(prop: string) {
                 {@const id = colIds[c] ?? columnId(col)}
                 {@const isEdit = editing?.row === r && editing?.col === c}
                 <div
-                  class={cellClass(row, col, r, c)}
+                  class={cellClass(row, col, r, c, rowSelected)}
                   class:is-editing={isEdit}
                   class:pinned={c < frozenCount}
                   class:pinned-last={c === frozenCount - 1}

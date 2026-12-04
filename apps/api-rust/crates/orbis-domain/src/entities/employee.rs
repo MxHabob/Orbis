@@ -1,4 +1,5 @@
 use chrono::{DateTime, NaiveDate, Utc};
+use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -142,6 +143,51 @@ mod tests {
     }
 }
 
+#[derive(Debug, Clone, Default, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(default)]
+pub struct EmployeeCompensation {
+    pub basic_salary: Decimal,
+    pub housing_allowance: Decimal,
+    pub transport_allowance: Decimal,
+    pub other_allowances: Decimal,
+    pub gosi_deduction: Decimal,
+    pub other_deductions: Decimal,
+    pub bank_name: Option<String>,
+    pub bank_iban: Option<String>,
+    pub payment_method: Option<String>,
+}
+
+impl EmployeeCompensation {
+    pub fn allowances(&self) -> Decimal {
+        self.housing_allowance + self.transport_allowance + self.other_allowances
+    }
+
+    pub fn net_salary(&self) -> Decimal {
+        self.basic_salary + self.allowances() - self.gosi_deduction - self.other_deductions
+    }
+
+    pub fn validate(&self) -> Result<(), String> {
+        if [
+            self.basic_salary,
+            self.housing_allowance,
+            self.transport_allowance,
+            self.other_allowances,
+            self.gosi_deduction,
+            self.other_deductions,
+        ]
+        .into_iter()
+        .any(|amount| amount < Decimal::ZERO)
+            || self.net_salary() < Decimal::ZERO
+        {
+            return Err(
+                "Compensation amounts must be nonnegative and deductions cannot exceed gross pay"
+                    .into(),
+            );
+        }
+        Ok(())
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Employee {
     pub id: Uuid,
@@ -158,6 +204,8 @@ pub struct Employee {
     pub employment_type: EmploymentType,
     pub work_shift: Option<String>,
     pub notes: Option<String>,
+    #[serde(default)]
+    pub compensation: Option<EmployeeCompensation>,
     pub is_deleted: bool,
     pub deleted_at: Option<DateTime<Utc>>,
     pub created_by: Option<Uuid>,

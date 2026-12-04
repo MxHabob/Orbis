@@ -1,3 +1,4 @@
+use super::assessment_scheme::AssessmentComponentKind;
 use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
@@ -13,6 +14,8 @@ pub struct Grade {
     pub section_subject_id: Uuid,
     #[serde(default)]
     pub component_code: Option<String>,
+    #[serde(default)]
+    pub component_type: Option<AssessmentComponentKind>,
     pub component_id: Option<Uuid>,
     pub score: Decimal,
     pub max_score: Decimal,

@@ -1,3 +1,4 @@
+import type { ActionItem } from "../types";
 import type {
   FilterOperatorType,
   FilterValue,
@@ -142,6 +143,28 @@ export function isActionColumn(col: OrbisColumnDef): boolean {
     col.type === "action" ||
     (Array.isArray(col.meta?.items) && col.meta.items.length > 0)
   );
+}
+
+export function splitRowActions(items: ActionItem[], row: GridRow) {
+  const visible = items.filter(
+    (action) => !action.visible || action.visible(row),
+  );
+  const primary = visible.filter((action) => !action.secondary);
+  if (
+    primary.length <= 2 &&
+    (primary.length === visible.length || primary.length < 2)
+  ) {
+    return {
+      inline: primary,
+      overflow: visible.filter((action) => action.secondary),
+    };
+  }
+  const main =
+    primary.find((action) => action.variant !== "destructive") ?? primary[0];
+  return {
+    inline: main ? [main] : [],
+    overflow: visible.filter((action) => action !== main),
+  };
 }
 
 export function isUtilityColumn(col: OrbisColumnDef): boolean {

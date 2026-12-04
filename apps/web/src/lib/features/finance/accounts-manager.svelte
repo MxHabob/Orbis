@@ -1,22 +1,16 @@
-<!--
-  @component AccountsManager
-  Professional ERP Chart of Accounts Master (دليل الحسابات).
-  Features:
-  - High-performance Split-View matching classic ERP systems (TreeView on the right, Master Detail & Form on the left)
-  - Automatic Parent Account inheritance and Smart Code suggestion for sub-accounts
-  - Direct account creation, editing, closing statement tagging, and live balance monitoring
-  - Instant transition between Tree/Form Split View and Full Ledger Grid
--->
 <script lang="ts">
 import { effectiveContext } from "$lib/stores";
 import CashierCashAccounts from "./components/cashier-cash-accounts.svelte";
 import { LoadingIndicator } from "@orbis/ui";
 import * as m from "$lib/paraglide/messages";
+import { tick } from "svelte";
 import { useQueryClient } from "@tanstack/svelte-query";
 import { api, extractErrorMessage, queryKeys, type AccountDto } from "$lib/api";
 import { orgContext } from "$lib/stores/org-context.svelte";
 import { Skeleton } from "@orbis/ui/skeleton";
 import { Button } from "@orbis/ui/button";
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@orbis/ui/sheet";
+import { treasuryKind } from "./treasury-policy";
 import { Input } from "@orbis/ui/input";
 import { Label } from "@orbis/ui/label";
 import { Badge } from "@orbis/ui/badge";
@@ -24,16 +18,13 @@ import { Card, CardHeader, CardTitle, CardContent } from "@orbis/ui/card";
 import { toast } from "@orbis/ui";
 import { confirmStore } from "$lib/stores";
 import {
-  Grid,
   Plus,
   BuildingLibrary,
-  BuildingOffice,
   Refresh,
   Download,
   Search,
   XMark,
   CheckCircle,
-  DocumentChartBar,
   ArrowRightTag,
   Trash,
 } from "@orbis/icons";
@@ -45,9 +36,13 @@ import {
   type OrbisColumnDef,
 } from "@orbis/svelte-grid";
 import { financeRecordColumn } from "./record-presentation";
-import AccountTree, {
-  type AccountNode,
-} from "$lib/features/finance/components/account-tree.svelte";
+import AccountTree from "./components/account-tree.svelte";
+import AccountSearchInput from "./components/account-search-input.svelte";
+import {
+  buildAccountTree,
+  canParentAccount,
+  nextAccountCode,
+} from "./account-hierarchy";
 import CurrencySelector from "$lib/shared/components/currency-selector.svelte";
 import { FilterTrigger, type UniversalFilter } from "@orbis/ui/filter-builder";
 import {
@@ -79,6 +74,8 @@ const isRefreshing = $derived(
 );
 let isSubmitting = $state(false);
 let formError = $state("");
+let nameField = $state<HTMLInputElement | null>(null);
+const canWrite = $derived(effectiveContext.hasPermission("finance:write"));
 let viewMode = $state<"tree" | "grid">("tree");
 let searchQuery = $state("");
 
@@ -90,6 +87,18 @@ const selectedAccount = $derived(
     null,
 );
 let isAddingNew = $state(false);
+const createParent = $derived(
+  viewMode === "tree" && selectedAccount && canParentAccount(selectedAccount)
+    ? selectedAccount
+    : null,
+);
+let assignmentCashbox = $state<AccountDto | null>(null);
+let assignmentOpen = $state(false);
+
+function openCashboxAssignment(account: AccountDto) {
+  assignmentCashbox = account;
+  assignmentOpen = true;
+}
 
 // Form Fields
 let formParentId = $state<string | null>(null);
@@ -190,58 +199,27 @@ $effect(() => {
   }
 });
 
-// Build authentic hierarchical tree directly from backend accounts (Root accounts -> Child accounts)
-const accountsByParent = $derived.by(() => {
-  const index = new Map<string | null, AccountDto[]>();
-  for (const account of allAccounts) {
-    const parent = account.parent_id || null;
-    const siblings = index.get(parent);
-    if (siblings) siblings.push(account);
-    else index.set(parent, [account]);
-  }
-  return index;
-});
-
-const accountTree = $derived.by(() => {
-  const codeOrder = new Intl.Collator(undefined, { numeric: true });
-  function buildSubTree(parentId: string | null): AccountNode[] {
-    return [...(accountsByParent.get(parentId) ?? [])]
-      .sort((a, b) => codeOrder.compare(a.code, b.code))
-      .map((node) => ({
-        ...node,
-        name: l(node.name_ar, node.name) || "?",
-        children: buildSubTree(node.id),
-      }));
-  }
-  return buildSubTree(null);
-});
-
-// ── Smart Code Suggestion ──────────────────────────────────────────────
-function suggestNextChildCode(parent: AccountNode | null): string {
-  if (!parent)
-    return String(allAccounts.filter((a) => !a.parent_id).length + 1);
-
-  const existingChildren = allAccounts.filter((a) => a.parent_id === parent.id);
-  if (existingChildren.length === 0) {
-    // If parent is "1", first child is "11". If parent is "11", first child is "1101"
-    return parent.code.length === 1 ? `${parent.code}1` : `${parent.code}01`;
-  }
-
-  // Find max numeric code among children
-  const childNumbers = existingChildren
-    .map((c) => Number(c.code))
-    .filter((n) => !isNaN(n));
-
-  if (childNumbers.length > 0) {
-    const max = Math.max(...childNumbers);
-    return String(max + 1);
-  }
-
-  return `${parent.code}${existingChildren.length + 1}`;
-}
+const accountTree = $derived(buildAccountTree(allAccounts));
+const eligibleParents = $derived(allAccounts.filter(canParentAccount));
+const parentOptions = $derived(
+  isAddingNew
+    ? eligibleParents
+    : eligibleParents.filter(
+        (account) =>
+          account.id !== selectedAccountId &&
+          account.account_type.toLowerCase() === formAccountType,
+      ),
+);
+const duplicateCode = $derived(
+  allAccounts.some(
+    (account) =>
+      account.code === formCode.trim() &&
+      (isAddingNew || account.id !== selectedAccountId),
+  ),
+);
 
 // ── Selection & Form Preparation ───────────────────────────────────────
-function handleSelectAccount(account: AccountNode) {
+function handleSelectAccount(account: AccountDto) {
   formError = "";
   selectedAccountId = account.id;
   isAddingNew = false;
@@ -251,23 +229,40 @@ function handleSelectAccount(account: AccountNode) {
   formNameAr = account.name_ar || (isAr() ? account.name : "") || "";
   formNameEn = account.name;
   formAccountType = account.account_type.toLowerCase();
-  formSubType = account.sub_type || "general";
+  formSubType = account.sub_type ?? "general";
   formCurrency = account.currency || baseCurrency;
 }
 
-function startAddSubAccount(
-  parentAccount: AccountNode | null = selectedAccount,
-) {
-  if (isSubmitting) return;
+function setCreateParent(id: string | null) {
+  const parent = eligibleParents.find((account) => account.id === id);
+  formParentId = parent?.id ?? null;
+  formCode = nextAccountCode(allAccounts, parent ?? null);
+  setAccountType(parent?.account_type.toLowerCase() ?? "asset");
+  formCurrency = parent?.currency || baseCurrency;
   formError = "";
+}
+
+function changeFormParent(id: string | null) {
+  if (isAddingNew) setCreateParent(id);
+  else {
+    formParentId = id;
+    formError = "";
+  }
+}
+
+function startAddAccount(parent: AccountDto | null) {
+  if (!canWrite || isSubmitting || (parent && !canParentAccount(parent)))
+    return;
+  viewMode = "tree";
   isAddingNew = true;
-  formParentId = parentAccount ? parentAccount.id : null;
-  formCode = suggestNextChildCode(parentAccount);
   formNameAr = "";
   formNameEn = "";
   formSubType = "general";
-  formAccountType = parentAccount?.account_type.toLowerCase() ?? "asset";
-  formCurrency = parentAccount?.currency || baseCurrency;
+  setCreateParent(parent?.id ?? null);
+  void tick().then(() => {
+    nameField?.focus({ preventScroll: true });
+    nameField?.scrollIntoView({ block: "nearest" });
+  });
 }
 
 const parentAccountNode = $derived(
@@ -303,7 +298,7 @@ async function invalidateAccounts() {
 }
 
 async function handleSaveAccount() {
-  if (isSubmitting) return;
+  if (!canWrite || isSubmitting || (!isAddingNew && !selectedAccount)) return;
   formError = "";
   if (!formNameAr.trim() && !formNameEn.trim()) {
     formError = m.finance_ui_account_name_required();
@@ -314,6 +309,26 @@ async function handleSaveAccount() {
     return;
   }
 
+  if (
+    (isAddingNew || formCode.trim() !== selectedAccount?.code) &&
+    duplicateCode
+  ) {
+    formError = m.finance_ui_account_code_duplicate();
+    return;
+  }
+  if (!formCurrency.trim()) {
+    formError = m.finance_ui_account_currency_required();
+    return;
+  }
+  if (
+    formParentId &&
+    (isAddingNew || selectedAccount?.parent_id !== formParentId) &&
+    !parentOptions.some((account) => account.id === formParentId)
+  ) {
+    formError = m.finance_ui_account_parent_unavailable();
+    return;
+  }
+
   isSubmitting = true;
   try {
     const payload = {
@@ -321,24 +336,40 @@ async function handleSaveAccount() {
       name: formNameEn.trim() || formNameAr.trim(),
       name_ar: formNameAr.trim() || formNameEn.trim(),
       account_type: formAccountType,
-      sub_type: formSubType !== "general" ? formSubType : undefined,
+      sub_type:
+        formSubType !== "general"
+          ? formSubType
+          : !isAddingNew && selectedAccount?.sub_type === "general"
+            ? "general"
+            : undefined,
       currency: formCurrency,
       parent_id: formParentId || undefined,
     };
 
-    let result: AccountDto | undefined;
+    let result: AccountDto;
     if (!isAddingNew && selectedAccount?.id) {
-      result = await api.updateAccount(selectedAccount.id, payload);
+      result = await api.updateAccount(selectedAccount.id, {
+        ...payload,
+        is_active: selectedAccount.is_active,
+      });
       toast.success(m.finance_ui_account_update_success());
     } else {
       result = await api.createAccount(payload);
       toast.success(m.finance_ui_account_save_success());
     }
+    queryClient.setQueryData<AccountDto[]>(
+      queryKeys.finance.accounts(orgId),
+      (accounts = []) =>
+        accounts.some((account) => account.id === result.id)
+          ? accounts.map((account) =>
+              account.id === result.id
+                ? { ...result, balances: account.balances }
+                : account,
+            )
+          : [...accounts, result],
+    );
+    handleSelectAccount(result);
     await invalidateAccounts();
-
-    if (result && result.id) {
-      handleSelectAccount(result);
-    }
   } catch (err) {
     formError = extractErrorMessage(err) || m.finance_ui_account_save_failed();
   } finally {
@@ -348,7 +379,7 @@ async function handleSaveAccount() {
 
 async function handleDeleteAccount() {
   const account = selectedAccount;
-  if (!account?.id || isSubmitting) return;
+  if (!canWrite || !account?.id || isSubmitting) return;
 
   const confirmed = await confirmStore.prompt({
     title: m.finance_ui_delete_account(),
@@ -483,7 +514,7 @@ const treasuryCols: OrbisColumnDef[] = [
   },
 ];
 
-function exportAccountsCsv() {
+async function exportAccountsCsv() {
   const rows = treasurySource.map((a) => [
     a.code,
     a.name_display,
@@ -505,23 +536,23 @@ function exportAccountsCsv() {
       row.map((v) => `"${String(v ?? "").replaceAll('"', '""')}"`).join(","),
     )
     .join("\n");
-  const url = URL.createObjectURL(
-    new Blob(["\ufeff" + csv], { type: "text/csv;charset=utf-8" }),
-  );
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = `chart-of-accounts-${orgId}.csv`;
-  link.click();
-  URL.revokeObjectURL(url);
+  const { saveExportedFile } = await import("$lib/shared/utils/download");
+  await saveExportedFile({
+    data: "\ufeff" + csv,
+    filename: `chart-of-accounts-${orgId}.csv`,
+    mimeType: "text/csv;charset=utf-8",
+    filterName: "CSV",
+    extensions: ["csv"],
+  });
 }
 </script>
 
-<div class="flex h-full min-h-0 w-full flex-col overflow-hidden p-6 font-sans bg-background/50 text-start">
+<div dir={rtl ? "rtl" : "ltr"} class="@container/accounts flex h-full min-h-0 w-full flex-col overflow-hidden bg-background p-3 text-start sm:p-4">
   <div class="flex min-h-0 w-full flex-1 flex-col gap-4">
     
     <!-- Top Action Toolbar & View Mode Switcher -->
-    <header class="flex shrink-0 items-center justify-between gap-4">
-      <div class="flex items-center gap-2">
+    <header class="flex shrink-0 flex-wrap items-center justify-between gap-2">
+      <div class="flex flex-wrap items-center gap-2">
         <div class="flex items-center gap-1 bg-muted/40 p-0.5 rounded-lg border border-border/40">
           <Button
             variant={viewMode === "tree" ? "default" : "ghost"}
@@ -529,7 +560,6 @@ function exportAccountsCsv() {
             class="h-7 text-xs font-semibold px-2.5 gap-1.5"
             onclick={() => viewMode = "tree"}
           >
-            <BuildingOffice size={13} />
             <span>{m.finance_ui_accounts_tree()}</span>
           </Button>
 
@@ -539,32 +569,40 @@ function exportAccountsCsv() {
             class="h-7 text-xs font-semibold px-2.5 gap-1.5"
             onclick={() => viewMode = "grid"}
           >
-            <Grid size={13} />
             <span>{m.finance_ui_accounts_table()}</span>
           </Button>
         </div>
 
-        <Button
-          variant="secondary"
-          size="sm"
-          class="h-7 text-xs font-bold gap-1"
-          onclick={() => startAddSubAccount(selectedAccount)}
-        >
-          <Plus size={13} />
-          <span>{m.finance_ui_add_subaccount()}</span>
-        </Button>
+        {#if canWrite}
+          <Button size="sm" disabled={isSubmitting} onclick={() => startAddAccount(createParent)}>
+            <Plus size={14} />
+            {createParent ? m.finance_ui_add_account() : m.finance_ui_add_root_account()}
+          </Button>
+          {#if createParent}
+            <Button variant="ghost" size="sm" disabled={isSubmitting} onclick={() => startAddAccount(null)}>
+              {m.finance_ui_add_root_account()}
+            </Button>
+          {/if}
+        {/if}
       </div>
 
       <div class="flex items-center gap-2">
-        <Button variant="ghost" size="icon-sm" onclick={loadData} class="text-muted-foreground">
+        <Button variant="ghost" size="icon-sm" onclick={loadData} aria-label={m.common_control_refresh()} class="text-muted-foreground">
           {#if isRefreshing}<LoadingIndicator size={14} />{:else}<Refresh size={14} />{/if}
         </Button>
 
-        <Button variant="ghost" size="icon-sm" onclick={exportAccountsCsv} class="text-muted-foreground">
+        <Button variant="ghost" size="icon-sm" onclick={exportAccountsCsv} aria-label={m.finance_ui_accounts_export_csv()} class="text-muted-foreground">
           <Download size={14} />
         </Button>
       </div>
     </header>
+
+    {#if effectiveContext.hasPermission("organization:write") && allAccounts.length}
+      <details class="max-h-[42dvh] shrink-0 overflow-auto rounded-lg border bg-card">
+        <summary class="cursor-pointer px-3 py-2 text-sm font-medium">{m.finance_ui_cashier_assignment_title()}</summary>
+        <CashierCashAccounts {orgId} accounts={allAccounts} />
+      </details>
+    {/if}
 
     <!-- Content Workspace -->
     {#if isLoading}
@@ -628,33 +666,24 @@ function exportAccountsCsv() {
       {/if}
       <div class="flex min-h-0 flex-1 overflow-hidden">
       {#if viewMode === "tree"}
-        <!-- ══════════════════════════════════════════════════════════════ -->
-        <!-- Responsive Split-View Layout (Tree first, Form second)       -->
-        <!-- RTL: Tree on Right, Form on Left                             -->
-        <!-- LTR: Tree on Left, Form on Right                             -->
-        <!-- ══════════════════════════════════════════════════════════════ -->
-        <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 w-full h-full min-h-0">
-          
-          <!-- Compact TreeView (5 cols) -->
-          <div class="lg:col-span-5 flex flex-col h-full min-h-0 overflow-hidden rounded-xl border border-border/40 bg-card p-2 shadow-sm">
+        <div class="grid min-h-0 flex-1 content-start gap-3 overflow-y-auto @min-[46rem]/accounts:grid-cols-[minmax(17rem,0.9fr)_minmax(0,1.1fr)] @min-[46rem]/accounts:content-stretch @min-[46rem]/accounts:overflow-hidden">
+          <section class="flex min-h-0 min-w-0 flex-col rounded-lg border bg-card @max-[46rem]/accounts:max-h-[44dvh]">
             <AccountTree
               accounts={accountTree}
-              {orgId}
-              onSelectAccount={(node) => { if (!isSubmitting) handleSelectAccount(node); }}
+              selectedAccountId={selectedAccount?.id ?? null}
+              disabled={isSubmitting}
+              onSelectAccount={handleSelectAccount}
             />
-          </div>
+          </section>
 
-          <!-- Account Details & Editing / Creation Form (7 cols) -->
-          <form class="lg:col-span-7 flex min-h-0 min-w-0 flex-col" aria-busy={isSubmitting} onsubmit={(event) => { event.preventDefault(); void handleSaveAccount(); }}>
-            <Card class="border border-border/50 bg-card shadow-sm h-full flex flex-col justify-between">
+          {#if selectedAccount || isAddingNew}
+          <form class="flex min-h-0 min-w-0 flex-col" aria-busy={isSubmitting} onsubmit={(event) => { event.preventDefault(); void handleSaveAccount(); }}>
+            <Card class="flex h-full min-h-0 flex-col gap-0 overflow-hidden rounded-lg bg-card py-0">
               <CardHeader class="py-3 px-4 border-b border-border/40 shrink-0">
-                <div class="flex items-center justify-between">
-                  <div class="flex items-center gap-2">
-                    <span class="h-2 w-2 rounded-full {isAddingNew ? 'bg-emerald-500 animate-pulse' : 'bg-primary'}"></span>
-                    <CardTitle class="text-xs font-bold uppercase tracking-wider text-foreground">
-                      {isAddingNew ? m.finance_ui_add_account_heading() : m.finance_ui_account_details_heading({ account: l(formNameAr, formNameEn) || formCode })}
-                    </CardTitle>
-                  </div>
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <CardTitle class="text-sm font-semibold">
+                    {isAddingNew ? (formParentId ? m.finance_ui_add_subaccount() : m.finance_ui_add_account_heading()) : m.finance_ui_account_details_heading({ account: l(selectedAccount?.name_ar, selectedAccount?.name) || formCode })}
+                  </CardTitle>
 
                   {#if selectedAccount && !isAddingNew}
                     <Badge variant="outline" class="font-mono text-xs font-bold">
@@ -665,44 +694,41 @@ function exportAccountsCsv() {
               </CardHeader>
 
               <CardContent class="min-h-0 flex-1 overflow-y-auto p-4">
-              <fieldset class="flex min-w-0 flex-col gap-4" disabled={isSubmitting}>
+              <fieldset class="flex min-w-0 flex-col gap-3" disabled={isSubmitting || !canWrite}>
                 {#if isFinancePurposeAccount && !isAddingNew}
-                  <div class="rounded-md border border-amber-500/30 bg-amber-500/5 px-3 py-2 text-xs text-amber-800 dark:text-amber-200">
-                    {m.finance_ui_fixed_finance_account_notice()}
-                  </div>
+                  <p class="text-xs text-muted-foreground">{m.finance_ui_fixed_finance_account_notice()}</p>
                 {/if}
 
-                <h3 class="text-sm font-semibold">{m.finance_ui_account_identity()}</h3>
-                <div class="flex flex-col gap-1">
-                  <Label class="text-xs font-semibold text-foreground">{m.finance_ui_parent_account()}</Label>
-                  <div class="p-2 rounded-md bg-muted/30 border border-border/50 flex items-center justify-between text-xs">
-                    <div class="flex items-center gap-2">
-                      <span class="font-mono font-bold text-muted-foreground">
-                        {parentAccountNode ? parentAccountNode.code : "—"}
-                      </span>
-                      <span class="font-medium text-foreground">
-                        {parentAccountNode ? (l(parentAccountNode.name_ar, parentAccountNode.name) || parentAccountNode.code) : m.finance_ui_root_account()}
-                      </span>
-                    </div>
-
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      class="h-6 text-[11px] px-2"
-                      disabled={isAccountStructureLocked}
-                      onclick={() => { formParentId = null; formCode = suggestNextChildCode(null); }}
-                    >
-                      {m.finance_ui_set_root_account()}
-                    </Button>
-                  </div>
+                <div class="space-y-1">
+                  {#if canWrite && !isAccountStructureLocked}
+                    <Label for="chart-parent">{m.finance_ui_parent_account()}</Label>
+                    <AccountSearchInput id="chart-parent" accounts={parentOptions} value={formParentId}
+                      includeGroupAccounts inlineResults
+                      placeholder={parentAccountNode ? m.finance_ui_parent_account() : formParentId ? m.finance_ui_account_parent_unavailable() : m.finance_ui_root_account()}
+                      onchange={changeFormParent}
+                      class="w-full" />
+                    {#if formParentId}
+                      <Button variant="ghost" type="button" size="sm" onclick={() => changeFormParent(null)}>
+                        {m.finance_ui_set_root_account()}
+                      </Button>
+                    {/if}
+                  {:else}
+                    <span class="block text-xs text-muted-foreground">{m.finance_ui_parent_account()}</span>
+                    {#if parentAccountNode}
+                      <p class="text-sm"><bdi>{parentAccountNode.code}</bdi> · {l(parentAccountNode.name_ar, parentAccountNode.name)}</p>
+                    {:else}
+                      <p class="text-sm">{formParentId ? m.finance_ui_account_parent_unavailable() : m.finance_ui_root_account()}</p>
+                    {/if}
+                  {/if}
                 </div>
 
-                <!-- Row 2: اسم الحساب (عربي + إنجليزي) -->
                 <div class="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2">
                   <div>
-                    <Label class="text-xs font-semibold text-foreground mb-1 block">{m.finance_ui_account_name_arabic()}</Label>
+                    <Label for="chart-name-ar" class="mb-1 block text-xs">{m.finance_ui_account_name_arabic()}</Label>
                     <Input
                       type="text"
+                      id="chart-name-ar"
+                      bind:ref={nameField}
                       bind:value={formNameAr}
                       placeholder={m.finance_ui_account_name_ar_placeholder()}
                       class="h-8 text-xs bg-background border-border/60"
@@ -710,9 +736,10 @@ function exportAccountsCsv() {
                   </div>
 
                   <div>
-                    <Label class="text-xs font-semibold text-foreground mb-1 block">{m.finance_ui_account_name_english()}</Label>
+                    <Label for="chart-name-en" class="mb-1 block text-xs">{m.finance_ui_account_name_english()}</Label>
                     <Input
                       type="text"
+                      id="chart-name-en"
                       bind:value={formNameEn}
                       placeholder={m.finance_ui_account_name_en_placeholder()}
                       class="h-8 text-xs font-mono bg-background border-border/60"
@@ -723,9 +750,11 @@ function exportAccountsCsv() {
                 <!-- Row 3: رقم الحساب + نوع المستوى (رئيسي / فرعي) -->
                 <div class="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2">
                   <div>
-                    <Label class="text-xs font-semibold text-foreground mb-1 block">{m.finance_ui_account_code()}</Label>
+                    <Label for="chart-code" class="mb-1 block text-xs">{m.finance_ui_account_code()}</Label>
                     <Input
                       type="text"
+                      id="chart-code"
+                      dir="ltr"
                       bind:value={formCode}
                       placeholder="1101"
                       class="h-8 text-xs font-mono font-bold bg-background border-border/60"
@@ -741,10 +770,9 @@ function exportAccountsCsv() {
                   </div>
                 </div>
 
-                <h3 class="border-t border-border pt-3 text-sm font-semibold">{m.finance_ui_account_classification()}</h3>
                 <div class="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
                   <div>
-                    <Label class="text-xs font-semibold text-foreground mb-1 block">{m.finance_ui_account_category()}</Label>
+                    <Label for="chart-category" class="mb-1 block text-xs">{m.finance_ui_account_category()}</Label>
                     <Select
                       type="single"
                       value={formAccountType}
@@ -753,7 +781,7 @@ function exportAccountsCsv() {
                         if (value) setAccountType(value);
                       }}
                     >
-                      <SelectTrigger class="h-8 w-full bg-background text-xs">
+                      <SelectTrigger id="chart-category" class="h-8 w-full bg-background text-xs">
                         {accountCategories.find((category) => category.id === formAccountType)?.label() ?? formAccountType}
                       </SelectTrigger>
                       <SelectContent>
@@ -765,7 +793,7 @@ function exportAccountsCsv() {
                   </div>
 
                   <div>
-                    <Label class="text-xs font-semibold text-foreground mb-1 block">{m.finance_ui_account_subtype()}</Label>
+                    <Label for="chart-subtype" class="mb-1 block text-xs">{m.finance_ui_account_subtype()}</Label>
                     <Select
                       type="single"
                       value={formSubType}
@@ -774,7 +802,7 @@ function exportAccountsCsv() {
                         if (value) formSubType = value;
                       }}
                     >
-                      <SelectTrigger class="h-8 w-full bg-background text-xs">
+                      <SelectTrigger id="chart-subtype" class="h-8 w-full bg-background text-xs">
                         {accountSubtypes.find((item) => item.id === formSubType)?.label() ?? formSubType}
                       </SelectTrigger>
                       <SelectContent>
@@ -818,20 +846,22 @@ function exportAccountsCsv() {
 
               {#if formError}<p class="px-4 py-2 text-sm text-destructive" role="alert">{formError}</p>{/if}
               <!-- Bottom Action Toolbar -->
-              <div class="py-3 px-4 border-t border-border/40 bg-muted/20 flex items-center justify-between gap-2 shrink-0">
+              <div class="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t px-4 py-2">
                 <div class="flex items-center gap-2">
-                  {#if selectedAccount && !isAddingNew && orgId}
-                    <a
-                      href={localizeHref(`/${orgId}/finance/statement`)}
-                      class="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-semibold rounded-md border border-border bg-card hover:bg-muted text-foreground"
-                    >
-                      <DocumentChartBar size={13} />
-                      <span>{m.finance_ui_account_statement()}</span>
-                    </a>
+                  {#if selectedAccount && !isAddingNew && !selectedAccountHasChildren && treasuryKind(selectedAccount) === "cash" && effectiveContext.hasPermission("organization:write")}
+                    <Button type="button" variant="outline" size="sm" disabled={isSubmitting} onclick={() => openCashboxAssignment(selectedAccount)}>
+                      {m.finance_ui_assign_cashbox_user()}
+                    </Button>
+                  {/if}
+                  {#if selectedAccount?.is_active && !selectedAccountHasChildren && !isAddingNew && orgId}
+                    <Button href={localizeHref(`/${orgId}/finance/statement?account=${encodeURIComponent(selectedAccount.id)}`)} variant="ghost" size="sm">
+                      {m.finance_ui_account_statement()}
+                    </Button>
                   {/if}
                 </div>
 
-                <div class="flex items-center gap-2">
+                {#if canWrite}
+                <div class="flex flex-wrap items-center gap-2">
                   {#if !isAddingNew && selectedAccount?.id}
                     <Button
                       variant="destructive"
@@ -870,9 +900,11 @@ function exportAccountsCsv() {
                     {isSubmitting ? m.finance_ui_saving() : (isAddingNew ? m.finance_ui_add_account() : m.finance_ui_save_changes())}
                   </Button>
                 </div>
+                {/if}
               </div>
             </Card>
           </form>
+          {/if}
         </div>
 
       {:else}
@@ -898,15 +930,12 @@ function exportAccountsCsv() {
                 bind:filter={activeFilter}
                 fields={accountFilterFields}
               />
-              <Button variant="ghost" size="icon-sm" onclick={loadData} class="text-muted-foreground">
+              <Button variant="ghost" size="icon-sm" onclick={loadData} aria-label={m.common_control_refresh()} class="text-muted-foreground">
                 {#if isRefreshing}<LoadingIndicator size={14} />{:else}<Refresh size={14} />{/if}
               </Button>
             </div>
           </div>
 
-          {#if effectiveContext.hasPermission("organization:write")}
-            <CashierCashAccounts {orgId} accounts={accountsQuery.data ?? []} />
-          {/if}
           <div class="flex-1 min-h-0">
             <OrbisGrid
               columns={[...treasuryCols, detailsColumn]}
@@ -928,3 +957,14 @@ function exportAccountsCsv() {
     {/if}
   </div>
 </div>
+
+<Sheet bind:open={assignmentOpen}>
+  <SheetContent showCloseButton={false} class="p-0">
+    {#if assignmentOpen && assignmentCashbox}
+      <SheetHeader class="border-b px-4 py-3">
+        <SheetTitle>{m.finance_ui_assign_cashbox_user()}</SheetTitle>
+      </SheetHeader>
+      <CashierCashAccounts {orgId} accounts={allAccounts} fixedCashbox={assignmentCashbox} ondone={() => { assignmentOpen = false; }} />
+    {/if}
+  </SheetContent>
+</Sheet>

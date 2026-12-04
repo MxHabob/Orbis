@@ -298,12 +298,24 @@ const classMenuActions = $derived([
 								)}
 								class="no-underline block h-full"
 							>
-							<Card class="flex min-h-40 min-w-0 flex-col justify-between hover:border-primary/50 transition-colors h-full">
+							<Card
+								class="flex min-h-40 min-w-0 flex-col justify-between hover:border-primary/50 transition-colors h-full"
+								style={cls.color
+									? `border-inline-start: 3px solid ${cls.color};`
+									: undefined}
+							>
 								<!-- Class Header -->
 								<CardHeader class="py-2.5 px-3.5 pe-10 flex flex-row items-start justify-between gap-2">
 									<div class="flex flex-col text-start">
-										<CardTitle class="text-xs font-bold text-foreground group-hover:text-primary transition-colors">
-											{displayName}
+										<CardTitle class="flex items-center gap-2 text-xs font-bold text-foreground group-hover:text-primary transition-colors">
+											{#if cls.color}
+												<span
+													class="size-2.5 shrink-0 rounded-full ring-1 ring-border/50"
+													style:background-color={cls.color}
+													aria-hidden="true"
+												></span>
+											{/if}
+											<span class="truncate">{displayName}</span>
 										</CardTitle>
 										{#if cls.name && cls.name_ar}
 											<CardDescription class="text-[9px] font-mono">

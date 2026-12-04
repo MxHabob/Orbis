@@ -135,6 +135,14 @@ export const employeeColumnMetadata: ColumnDefinitionMetadata[] = [
     example: "teacher",
   },
   {
+    id: "basic_salary",
+    headerAr: "الراتب الأساسي",
+    headerEn: "Basic Salary",
+    required: false,
+    type: "decimal",
+    example: "3500",
+  },
+  {
     id: "job_title",
     headerAr: "المسمى الوظيفي",
     headerEn: "Job Title",
@@ -263,6 +271,12 @@ export const employeeGridColumns: OrbisColumnDef[] = [
     id: "employee_type",
     header: m.bulk_entry_employee_header_employee_type(),
     width: 125,
+  },
+  {
+    id: "basic_salary",
+    header: m.ui_copy_basic_salary_0385806d(),
+    width: 120,
+    type: "number",
   },
   {
     id: "job_title",
@@ -621,6 +635,10 @@ export const employeeImportProfile: BulkImportProfile<
           email: row.email?.trim() || undefined,
           employee_type: typeStr,
           job_title: row.job_title?.trim() || undefined,
+          compensation:
+            row.basic_salary != null && String(row.basic_salary).trim() !== ""
+              ? { basic_salary: String(row.basic_salary) }
+              : undefined,
           department: row.department?.trim() || undefined,
           hire_date:
             normalizeIsoDate(row.hire_date) ||

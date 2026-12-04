@@ -1,12 +1,13 @@
 <script lang="ts">
 import * as m from "$lib/paraglide/messages";
-import { api } from "$lib/api";
+import { api, type OrgUnitDto } from "$lib/api";
 import { orgUnitInputSchema } from "@orbis/schemas";
 import { FormController } from "$lib/shared/forms/form-controller.svelte";
 import { FormField } from "@orbis/ui";
 import { Button } from "@orbis/ui/button";
 import { Input } from "@orbis/ui/input";
-import { Label } from "@orbis/ui/label";
+import { l } from "$lib/core/i18n";
+import { createOrgUnitsQuery } from "$lib/features/settings/queries";
 import { SheetHeader, SheetTitle } from "@orbis/ui/sheet";
 import {
   Select,
@@ -16,23 +17,7 @@ import {
 } from "@orbis/ui/select";
 import { EmployeeSelect } from "$lib/features/employees";
 import { toast } from "@orbis/ui";
-import {
-  AdjustmentsHorizontal,
-  BookOpen,
-  BuildingOffice,
-  Home,
-  Keyframes,
-  Pin,
-  UserBadgeCheck,
-  Users,
-} from "@orbis/icons";
-import { onMount, untrack } from "svelte";
-import {
-  Accordion,
-  AccordionContent,
-  AccordionItem,
-  AccordionTrigger,
-} from "@orbis/ui/accordion";
+import { untrack } from "svelte";
 import { BilingualNameFields } from "@orbis/ui/bilingual-name-fields";
 import { suggestLocalTranslation } from "$lib/shared/translation/local-engine";
 
@@ -40,13 +25,15 @@ let {
   orgId,
   unit = null,
   defaultParentId = "",
+  rootBranch = false,
   onSuccess,
   onCancel,
 }: {
   orgId: string;
-  unit?: any;
+  unit?: OrgUnitDto | null;
   defaultParentId?: string;
-  onSuccess: () => void;
+  rootBranch?: boolean;
+  onSuccess: (unit: OrgUnitDto) => void;
   onCancel: () => void;
 } = $props();
 
@@ -55,15 +42,38 @@ const isEdit = $derived(!!unit);
 const initUnit = untrack(() => unit);
 const initParentId = untrack(() => defaultParentId);
 
-// Form state
-let unitsList = $state<any[]>([]);
+const unitsQuery = createOrgUnitsQuery(() => orgId);
+const unitsList = $derived(unitsQuery.data ?? []);
+const initialParent = untrack(() =>
+  unitsList.find((item) => item.id === initParentId),
+);
+const suggestedChildTypes: Record<string, string> = {
+  college: "department",
+  building: "facility",
+  stage: "section",
+  department: "program",
+};
+const suggestedType =
+  suggestedChildTypes[initialParent?.unit_type ?? ""] ?? "stage";
+const root = "__root__";
+let showDetails = $state(false);
+
+const eligibleParents = $derived(
+  unitsList.filter(
+    (candidate) =>
+      candidate.id !== unit?.id &&
+      (!unit?.path || !candidate.path.startsWith(unit.path)),
+  ),
+);
 
 const form = new FormController({
   initialValues: {
     name: initUnit?.name || "",
     name_ar: initUnit?.name_ar || "",
     code: initUnit?.code || "",
-    unit_type: initUnit?.unit_type || "stage",
+    unit_type:
+      initUnit?.unit_type ||
+      (untrack(() => rootBranch) ? "branch" : suggestedType),
     parent_id: initUnit?.parent_id || initParentId || "",
     head_id: initUnit?.head_id || "",
     capacity: initUnit?.capacity ?? null,
@@ -73,81 +83,91 @@ const form = new FormController({
     data_isolation: initUnit?.data_isolation || "shared",
   },
   schema: orgUnitInputSchema,
+  normalize: (values) => ({
+    ...values,
+    name: values.name.trim() || values.name_ar.trim(),
+  }),
 });
 
 function fieldError(field: string): string | undefined {
   return form.errors[field]?.[0];
 }
 
-const unitTypeOptions = [
-  { value: "branch", label: m.common_org_unit_branch(), icon: Home },
-  { value: "stage", label: m.common_org_unit_stage(), icon: Keyframes },
-  { value: "section", label: m.common_org_unit_section(), icon: Users },
-  { value: "college", label: m.common_org_unit_college(), icon: BookOpen },
-  {
-    value: "department",
-    label: m.common_org_unit_department(),
-    icon: BuildingOffice,
-  },
-  { value: "program", label: m.common_org_unit_program(), icon: BookOpen },
-  { value: "building", label: m.common_org_unit_building(), icon: Home },
-  { value: "facility", label: m.common_org_unit_facility(), icon: Pin },
-];
-
-async function loadReferenceData() {
-  if (!orgId) return;
-  try {
-    const allUnits = await api.listOrgUnits().catch(() => []);
-    unitsList = (allUnits || []).filter(
-      (u: any) => !isEdit || String(u.id) !== String(unit?.id),
-    );
-  } catch (e) {
-    console.error("Failed to load reference data for org unit:", e);
+const unitTypeOptions = $derived([
+  { value: "branch", label: m.common_org_unit_branch() },
+  { value: "stage", label: m.common_org_unit_stage() },
+  { value: "section", label: m.common_org_unit_section() },
+  { value: "college", label: m.common_org_unit_college() },
+  { value: "department", label: m.common_org_unit_department() },
+  { value: "program", label: m.common_org_unit_program() },
+  { value: "building", label: m.common_org_unit_building() },
+  { value: "facility", label: m.common_org_unit_facility() },
+]);
+const isBranch = $derived(["branch", "campus"].includes(form.values.unit_type));
+const hasLocation = $derived(
+  ["building", "facility"].includes(form.values.unit_type),
+);
+const parentLocked = $derived(
+  rootBranch || (isEdit && Boolean(unit?.children_count)),
+);
+const selectedParent = $derived(
+  unitsList.find((entry) => entry.id === form.values.parent_id),
+);
+const parentPath = $derived.by(() => {
+  const ancestors = [];
+  const visited = new Set<string>();
+  let id = form.values.parent_id;
+  while (id && !visited.has(id)) {
+    visited.add(id);
+    const parent = unitsList.find((item) => item.id === id);
+    if (!parent) break;
+    ancestors.unshift(l(parent.name_ar, parent.name));
+    id = parent.parent_id ?? "";
   }
-}
-
-onMount(() => {
-  loadReferenceData();
+  return [m.common_org_unit_root(), ...ancestors].join(" / ");
 });
 
 async function handleSubmit(e: SubmitEvent) {
   e.preventDefault();
+  let saved: OrgUnitDto | undefined;
   const submitted = await form.submit(async (values) => {
     const payload = {
       ...values,
+      ...(!isEdit && !hasLocation && !isBranch
+        ? {
+            capacity: undefined,
+            floor: undefined,
+            building: undefined,
+            room_number: undefined,
+          }
+        : {}),
       name: values.name.trim() || values.name_ar?.trim() || "",
       name_ar: values.name_ar?.trim() || values.name.trim(),
       parent_id: values.parent_id || undefined,
       head_id: values.head_id || undefined,
     };
     if (isEdit && unit) {
-      await api.updateOrgUnit(unit.id, payload);
+      saved = await api.updateOrgUnit(unit.id, payload);
       toast.success(m.common_org_unit_update_success());
     } else {
-      await api.createOrgUnit(payload);
+      saved = await api.createOrgUnit(payload);
       toast.success(m.common_org_unit_create_success());
     }
   });
-  if (submitted) onSuccess();
-  else if (form.formError) toast.error(form.formError);
-  else if (Object.keys(form.errors).length > 0)
+  if (submitted && saved) onSuccess(saved);
+  else if (!form.formError && Object.keys(form.errors).length > 0)
     toast.error(m.common_org_unit_error_name_required());
 }
 </script>
 
-<form onsubmit={handleSubmit} class="flex flex-col h-full overflow-hidden gap-0 text-start">
-  <SheetHeader class="text-start select-none px-6 py-4 border-b border-border/40 shrink-0">
-    <SheetTitle class="text-base font-bold text-foreground flex items-center gap-2">
-      <Home size={18} class="text-primary" />
-      {isEdit ? m.common_org_unit_edit_title() : m.common_org_unit_add_title()}
+<form onsubmit={handleSubmit} class="flex h-full flex-col overflow-hidden text-start">
+  <SheetHeader class="shrink-0 border-b px-5 py-4 text-start">
+    <SheetTitle class="text-base font-semibold">
+      {isEdit ? m.common_org_unit_edit_title() : rootBranch ? m.ui_copy_add_branch_bbb91ff4() : defaultParentId ? m.settings_ui_add_subunit() : m.common_org_unit_add_title()}
     </SheetTitle>
   </SheetHeader>
 
-  <div class="flex-1 overflow-y-auto p-6 scrollbar-hide">
-    <Accordion type="multiple" value={["structure", "access", "location"]} class="flex flex-col gap-2">
-      <AccordionItem value="structure" class="rounded-lg">
-        <AccordionTrigger class="text-sm font-semibold hover:no-underline">{m.common_org_unit_structure()}</AccordionTrigger>
-        <AccordionContent>
+  <div class="flex-1 space-y-4 overflow-y-auto p-5">
     <BilingualNameFields
       arId="unit_name_ar"
       enId="unit_name_en"
@@ -161,55 +181,72 @@ async function handleSubmit(e: SubmitEvent) {
       enError={fieldError("name")}
       kind="label"
       requestSuggestion={suggestLocalTranslation}
-      arRequired
+      arRequired={!isEdit}
       disabled={form.isSubmitting}
       loadingMessage={m.bilingual_entry_loading()}
       failureMessage={m.bilingual_entry_failure()}
     />
 
-    <!-- Type & Parent -->
-    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-      <!-- Unit Type -->
-      <FormField label={m.common_org_unit_type()} error={fieldError("unit_type")} required>
+    <div class="grid gap-3 sm:grid-cols-2">
+      <FormField id="unit-type" label={m.common_org_unit_type()} error={fieldError("unit_type")} required>
         {#snippet children()}
-        <Select type="single" value={form.values.unit_type} onValueChange={(v) => { if (v) form.values.unit_type = v; }}>
-          <SelectTrigger class="h-9 text-xs w-full">
-            {unitTypeOptions.find(o => o.value === form.values.unit_type)?.label || form.values.unit_type}
-          </SelectTrigger>
-          <SelectContent class="text-xs">
-            {#each unitTypeOptions as opt}
-              <SelectItem value={opt.value}>
-                <div class="flex items-center gap-2">
-                  <opt.icon size={13} class="text-primary" />
-                  <span>{opt.label}</span>
-                </div>
-              </SelectItem>
-            {/each}
-          </SelectContent>
-        </Select>
+          <Select type="single" value={form.values.unit_type} disabled={rootBranch || form.isSubmitting}
+            onValueChange={(value) => { if (value) form.setField("unit_type", value); }}>
+            <SelectTrigger id="unit-type" class="w-full">
+              {unitTypeOptions.find((option) => option.value === form.values.unit_type)?.label ?? form.values.unit_type}
+            </SelectTrigger>
+            <SelectContent>
+              {#each unitTypeOptions as option (option.value)}
+                <SelectItem value={option.value}>{option.label}</SelectItem>
+              {/each}
+            </SelectContent>
+          </Select>
         {/snippet}
       </FormField>
-
-      <!-- Parent Unit -->
-      <FormField label={m.common_org_unit_parent()} error={fieldError("parent_id")}>
+      <FormField id="unit-parent" label={m.common_org_unit_parent()} error={fieldError("parent_id")}>
         {#snippet children()}
-        <Select type="single" value={form.values.parent_id} onValueChange={(v) => (form.values.parent_id = v ?? "")}>
-          <SelectTrigger class="h-9 text-xs w-full">
-            {unitsList.find(u => String(u.id) === form.values.parent_id) ? `${unitsList.find(u => String(u.id) === form.values.parent_id).name_ar || unitsList.find(u => String(u.id) === form.values.parent_id).name}` : m.common_org_unit_root()}
-          </SelectTrigger>
-          <SelectContent class="text-xs">
-            <SelectItem value="">{m.common_org_unit_root()}</SelectItem>
-            {#each unitsList as u}
-              <SelectItem value={String(u.id)}>
-                {u.name_ar || u.name} ({u.unit_type})
-              </SelectItem>
-            {/each}
-          </SelectContent>
-        </Select>
+          {#if parentLocked}
+            <div class="flex min-h-8 items-center rounded-md border px-2 text-sm">{parentPath}</div>
+          {:else}
+            <Select type="single" value={form.values.parent_id || root} disabled={form.isSubmitting || unitsQuery.isPending || unitsQuery.isError}
+              onValueChange={(value) => { if (value) form.setField("parent_id", value === root ? "" : value); }}>
+              <SelectTrigger id="unit-parent" class="w-full">
+                {selectedParent ? l(selectedParent.name_ar, selectedParent.name) : !form.values.parent_id ? m.common_org_unit_root() : unitsQuery.isPending ? m.common_loading() : m.common_unassigned()}
+              </SelectTrigger>
+              <SelectContent>
+                {#if !isEdit || !unit?.parent_id}
+                  <SelectItem value={root}>{m.common_org_unit_root()}</SelectItem>
+                {/if}
+                {#each eligibleParents as item (item.id)}
+                  <SelectItem value={item.id}>{l(item.name_ar, item.name)}</SelectItem>
+                {/each}
+              </SelectContent>
+            </Select>
+          {/if}
         {/snippet}
       </FormField>
     </div>
 
+    {#if unitsQuery.isError && !rootBranch}
+      <Button type="button" variant="outline" size="sm" onclick={() => unitsQuery.refetch()}>{m.common_retry()}</Button>
+    {/if}
+    {#if !isEdit && !parentLocked}
+      <p class="text-xs text-muted-foreground">
+        {parentPath}{form.values.name_ar.trim() ? ` / ${form.values.name_ar.trim()}` : ""}
+      </p>
+    {/if}
+
+    {#if isBranch}
+      {@render access()}
+    {/if}
+    {#if hasLocation}
+      {@render location()}
+    {/if}
+
+    <Button type="button" variant="ghost" size="sm" aria-expanded={showDetails}
+      onclick={() => { showDetails = !showDetails; }}>{m.common_org_unit_more_details()}</Button>
+
+    {#if showDetails}
     <!-- Code & Head of Unit -->
     <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
       <FormField id="unit_code" label={m.common_org_unit_code()} error={fieldError("code")}>
@@ -236,18 +273,17 @@ async function handleSubmit(e: SubmitEvent) {
       </FormField>
     </div>
 
-        </AccordionContent>
-      </AccordionItem>
+      {#if !isBranch}{@render access()}{/if}
+      {#if !hasLocation && (isEdit || isBranch)}{@render location()}{/if}
+    {/if}
 
-      <AccordionItem value="access" class="rounded-lg">
-        <AccordionTrigger class="text-sm font-semibold hover:no-underline">{m.common_org_unit_access()}</AccordionTrigger>
-        <AccordionContent>
-
+    {#snippet access()}
     <!-- Data Isolation -->
-    <FormField label={m.common_org_unit_isolation()} error={fieldError("data_isolation")} required>
+    <FormField id="unit-isolation" label={m.common_org_unit_isolation()} error={fieldError("data_isolation")} required>
       {#snippet children()}
-      <Select type="single" value={form.values.data_isolation} onValueChange={(v) => { if (v) form.values.data_isolation = v; }}>
-        <SelectTrigger class="h-9 text-xs w-full">
+      <Select type="single" value={form.values.data_isolation} disabled={form.isSubmitting}
+        onValueChange={(value) => { if (value) form.setField("data_isolation", value); }}>
+        <SelectTrigger id="unit-isolation" class="h-9 text-xs w-full">
           {form.values.data_isolation === "isolated" ? m.common_org_unit_isolated() : form.values.data_isolation === "read_only" ? m.common_org_unit_read_only() : m.common_org_unit_shared()}
         </SelectTrigger>
         <SelectContent class="text-xs">
@@ -259,16 +295,11 @@ async function handleSubmit(e: SubmitEvent) {
       {/snippet}
     </FormField>
 
-        </AccordionContent>
-      </AccordionItem>
+    {/snippet}
 
-      <AccordionItem value="location" class="rounded-lg">
-        <AccordionTrigger class="text-sm font-semibold hover:no-underline">{m.common_org_unit_location()}</AccordionTrigger>
-        <AccordionContent>
-
-    <!-- Location & Capacity (Optional / Conditional) -->
+    {#snippet location()}
     <div class="border-t border-border/30 pt-3 flex flex-col gap-3">
-      <span class="text-xs font-semibold text-muted-foreground">{m.common_org_unit_location_details()}</span>
+      <h2 class="text-sm font-semibold">{m.common_org_unit_location()}</h2>
       <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
         <FormField id="unit_bld" label={m.common_org_unit_building()} error={fieldError("building")}>
           {#snippet children()}<Input id="unit_bld" type="text" bind:value={form.values.building} placeholder={m.common_org_unit_building_placeholder()} disabled={form.isSubmitting} class="text-xs h-8" />{/snippet}
@@ -284,9 +315,9 @@ async function handleSubmit(e: SubmitEvent) {
         </FormField>
       </div>
     </div>
-        </AccordionContent>
-      </AccordionItem>
-    </Accordion>
+    {/snippet}
+
+    {#if form.formError}<p role="alert" class="text-sm text-destructive">{form.formError}</p>{/if}
   </div>
 
   <!-- Actions -->
@@ -306,7 +337,7 @@ async function handleSubmit(e: SubmitEvent) {
       variant="default"
       size="sm"
       class="font-semibold px-6 text-xs cursor-pointer"
-      disabled={form.isSubmitting}
+      disabled={form.isSubmitting || Boolean(form.values.parent_id && !selectedParent)}
     >
       {form.isSubmitting ? m.common_state_saving() : isEdit ? m.common_org_unit_update() : m.common_org_unit_create()}
     </Button>

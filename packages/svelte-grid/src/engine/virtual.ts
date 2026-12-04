@@ -101,6 +101,38 @@ export function visibleVariableWindow(
   return { start, end, offset, count: end - start };
 }
 
+/** Find a window in a cumulative offset array with one trailing total-width entry. */
+export function visibleOffsetWindow(
+  scroll: number,
+  viewport: number,
+  offsets: readonly number[],
+  overscan = 4,
+): VirtualWindow {
+  const total = offsets.length - 1;
+  if (total <= 0 || viewport < 0)
+    return { start: 0, end: 0, offset: 0, count: 0 };
+
+  function bound(value: number, inclusive: boolean): number {
+    let low = 1;
+    let high = total;
+    while (low < high) {
+      const middle = (low + high) >>> 1;
+      const offset = offsets[middle]!;
+      if (offset < value || (inclusive && offset === value)) low = middle + 1;
+      else high = middle;
+    }
+    return low;
+  }
+
+  const left = Math.max(0, scroll);
+  const first = bound(left, true) - 1;
+  const afterLast = Math.max(first + 1, bound(left + viewport, false));
+  const buffer = Math.max(0, Math.floor(overscan));
+  const start = Math.max(0, first - buffer);
+  const end = Math.min(total, afterLast + buffer);
+  return { start, end, offset: offsets[start]!, count: end - start };
+}
+
 export function totalSize(count: number, itemSize: number): number {
   return Math.max(0, count) * Math.max(0, itemSize);
 }

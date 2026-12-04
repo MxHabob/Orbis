@@ -5,7 +5,10 @@
  * Built with Svelte 5 Runes for instant, transport-agnostic reactivity.
  */
 
-import { api } from "$lib/api/client";
+import { goto } from "$app/navigation";
+import { localizeHref } from "$lib/paraglide/runtime";
+import { api, configureApiClient } from "$lib/api";
+import { queryClient } from "$lib/api/query-client";
 import type {
   DatabaseStatusDto,
   ConnectionConfig,
@@ -16,7 +19,7 @@ import type {
   OptimizeResultDto,
   ConnectionMode,
 } from "$lib/api/types";
-import { confirmStore } from "$lib/stores";
+import { authStore, confirmStore } from "$lib/stores";
 
 export class DatabaseManagerController {
   private readonly connection = api;
@@ -105,6 +108,14 @@ export class DatabaseManagerController {
     }
   }
 
+  private async resetWorkspaceAndNavigate(
+    targetRoute: "/" | "/connection",
+  ): Promise<void> {
+    queryClient.clear();
+    await authStore.logout(false, true).catch(() => {});
+    await goto(localizeHref(targetRoute), { replaceState: true });
+  }
+
   async saveConnectionConfig(params: {
     mode: ConnectionMode;
     databaseEngine?: "postgres";
@@ -136,7 +147,14 @@ export class DatabaseManagerController {
       }
       this.config = await this.connection.connectionSetConfig(params);
       localStorage.removeItem("orbis_connection_scope");
-      this.operationSuccess = "Connection saved. Restart Orbis to apply it.";
+      const connected = await this.connection.connectionConnect();
+      if (connected.mode === "api") {
+        configureApiClient("api", connected.server_url);
+      } else {
+        configureApiClient("local");
+      }
+      this.operationSuccess = "Connection updated. Switching workspace...";
+      await this.resetWorkspaceAndNavigate("/");
     } catch (e) {
       this.operationError = e instanceof Error ? e.message : String(e);
       throw e;
@@ -164,8 +182,8 @@ export class DatabaseManagerController {
     try {
       this.config = await this.connection.connectionReset();
       localStorage.removeItem("orbis_connection_scope");
-      this.operationSuccess =
-        "Connection reset. Restart Orbis to choose a connection.";
+      this.operationSuccess = "Connection reset. Redirecting to setup...";
+      await this.resetWorkspaceAndNavigate("/connection");
     } catch (e) {
       this.operationError = e instanceof Error ? e.message : String(e);
     } finally {
@@ -188,7 +206,7 @@ export class DatabaseManagerController {
       this.status = newStatus;
       this.isCreateDialogOpen = false;
       this.operationSuccess = `New database "${newStatus.database_name}" created and initialized successfully.`;
-      await this.refresh();
+      await this.resetWorkspaceAndNavigate("/");
     } catch (e) {
       this.operationError = e instanceof Error ? e.message : String(e);
       throw e;
@@ -208,7 +226,7 @@ export class DatabaseManagerController {
       const newStatus = await api.databaseOpenExisting(filePath);
       this.status = newStatus;
       this.operationSuccess = `Successfully connected to database "${newStatus.database_name}".`;
-      await this.refresh();
+      await this.resetWorkspaceAndNavigate("/");
     } catch (e) {
       this.operationError = e instanceof Error ? e.message : String(e);
       throw e;
@@ -274,7 +292,7 @@ export class DatabaseManagerController {
       const result = await api.databaseRestore(backupFilePath);
       this.operationSuccess = `Database successfully restored! (Pre-restore safety snapshot saved at: ${result.pre_restore_backup_path ?? "backups directory"})`;
       this.inspectedBackup = null;
-      await this.refresh();
+      await this.resetWorkspaceAndNavigate("/");
     } catch (e) {
       this.operationError = e instanceof Error ? e.message : String(e);
     } finally {

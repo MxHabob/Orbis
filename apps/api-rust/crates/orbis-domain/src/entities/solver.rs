@@ -18,6 +18,96 @@ pub enum JobStatus {
     Cancelled,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct TeacherConstraintDto {
+    pub teacher_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub employment_type: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub allowed_days: Option<Vec<i32>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_slot_number: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_slot_number: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_weekly_hours: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_weekly_hours: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_daily_hours: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_consecutive_hours: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preferred_period: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct EmploymentTypeRuleDto {
+    pub employment_type: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub allowed_days: Option<Vec<i32>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_slot_number: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_slot_number: Option<i32>,
+    #[serde(default)]
+    pub prefer_last_slots: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_weekly_hours: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_daily_hours: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_consecutive_hours: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preferred_period: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SolverPreferencesDto {
+    #[serde(default = "default_true")]
+    pub minimize_teacher_gaps: bool,
+    #[serde(default = "default_true")]
+    pub minimize_section_gaps: bool,
+    #[serde(default = "default_true")]
+    pub spread_subject_across_days: bool,
+    #[serde(default = "default_max_same_subject_per_day")]
+    pub max_same_subject_per_day: i32,
+    #[serde(default = "default_true")]
+    pub enforce_room_type_match: bool,
+    #[serde(default)]
+    pub prefer_core_in_morning: bool,
+    #[serde(default = "default_true")]
+    pub enforce_room_capacity: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_max_daily_hours: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_max_consecutive_hours: Option<i32>,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+fn default_max_same_subject_per_day() -> i32 {
+    1
+}
+
+impl Default for SolverPreferencesDto {
+    fn default() -> Self {
+        Self {
+            minimize_teacher_gaps: true,
+            minimize_section_gaps: true,
+            spread_subject_across_days: true,
+            max_same_subject_per_day: 1,
+            enforce_room_type_match: true,
+            prefer_core_in_morning: false,
+            enforce_room_capacity: true,
+            default_max_daily_hours: None,
+            default_max_consecutive_hours: None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TimetableProblem {
     pub job_id: String,
@@ -31,6 +121,12 @@ pub struct TimetableProblem {
     pub pinned_lessons: Vec<PinnedLessonDto>,
     #[serde(default)]
     pub unavailable_slots: Vec<TeacherUnavailableDto>,
+    #[serde(default)]
+    pub teacher_constraints: Vec<TeacherConstraintDto>,
+    #[serde(default)]
+    pub employment_type_rules: Vec<EmploymentTypeRuleDto>,
+    #[serde(default)]
+    pub solver_preferences: SolverPreferencesDto,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -68,6 +164,12 @@ pub struct LessonAssignmentDto {
     pub subject_id: String,
     pub teacher_id: String,
     pub hour_index: i32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub requires_lab: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub is_core: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub student_count: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub time_slot_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -120,8 +222,21 @@ pub struct ExamAssignmentDto {
     pub subject_id: String,
     pub section_id: String,
     pub conflict_group_id: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub is_core: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pinned: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub slot_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct ExamUnavailableSlotDto {
+    pub date: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub period: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub section_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -132,6 +247,12 @@ pub struct ExamProblem {
     pub slots: Vec<ExamTimeSlotDto>,
     pub assignments: Vec<ExamAssignmentDto>,
     pub max_exams_per_day: i32,
+    #[serde(default)]
+    pub unavailable_slots: Vec<ExamUnavailableSlotDto>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_days_between_exams: Option<i32>,
+    #[serde(default)]
+    pub prefer_core_in_morning: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

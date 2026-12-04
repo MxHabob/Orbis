@@ -472,9 +472,6 @@ function handlePeriodSelect(value: string | null) {
   selectedPeriodId = value ?? "";
   selectedClassId = "all";
   selectedAssignmentIds = new Set();
-  if (!embedded && selectedPeriodId) {
-    academicContext.selectedPeriodId = selectedPeriodId;
-  }
 }
 
 function clearAllFilters() {
@@ -731,7 +728,7 @@ async function handleCopyPeriod() {
     </div>
   {:else}
     <div class="grid grid-cols-2 gap-3 lg:grid-cols-4">
-      <Card class="flex items-center justify-between gap-2 p-3.5">
+      <Card class="flex flex-row items-center justify-between gap-2 p-3.5">
         <div class="min-w-0">
           <p class="truncate text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
             {m.academics_studio_filter_all()}
@@ -745,7 +742,7 @@ async function handleCopyPeriod() {
         </div>
       </Card>
 
-      <Card class="flex items-center justify-between gap-2 p-3.5">
+      <Card class="flex flex-row items-center justify-between gap-2 p-3.5">
         <div class="min-w-0">
           <p class="truncate text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
             {m.academics_studio_active_teachers_count()}
@@ -761,13 +758,13 @@ async function handleCopyPeriod() {
 
       <button
         type="button"
-        class="text-start cursor-pointer"
+        class="w-full text-start cursor-pointer"
         onclick={() =>
           (statusFilter = statusFilter === "unassigned" ? "all" : "unassigned")
         }
       >
         <Card
-          class="flex items-center justify-between gap-2 p-3.5 transition-colors {statusFilter === 'unassigned'
+          class="flex h-full flex-row items-center justify-between gap-2 p-3.5 transition-colors {statusFilter === 'unassigned'
             ? 'border-warning/60 bg-warning/5'
             : 'hover:border-primary/40'}"
         >
@@ -789,7 +786,7 @@ async function handleCopyPeriod() {
         </Card>
       </button>
 
-      <Card class="flex items-center justify-between gap-2 p-3.5">
+      <Card class="flex flex-row items-center justify-between gap-2 p-3.5">
         <div class="min-w-0">
           <p class="truncate text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
             {m.academics_studio_total_hours()}
@@ -849,7 +846,7 @@ async function handleCopyPeriod() {
     <CardContent class="flex flex-col gap-4 p-4">
       <!-- Filters Toolbar -->
       <div class="space-y-2.5">
-        <div class="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-6">
+        <div class="grid grid-cols-1 gap-2 sm:grid-cols-2 {embedded ? 'lg:grid-cols-5' : 'lg:grid-cols-6'}">
           {#if !embedded}
             <SearchableSelect
               items={years}

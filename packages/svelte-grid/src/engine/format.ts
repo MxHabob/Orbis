@@ -12,13 +12,14 @@ export function formatCell(
 
   if (type === "boolean") return value === true || value === 1 ? "✓" : "";
   if (type === "percentage" && typeof value === "number") {
-    return `${value.toLocaleString(locale, { maximumFractionDigits: 1 })}%`;
+    return `${new Intl.NumberFormat(locale, { numberingSystem: "latn", maximumFractionDigits: 1 }).format(value)}%`;
   }
   if (type === "currency" && typeof value === "number") {
     try {
       return new Intl.NumberFormat(locale, {
         style: "currency",
         currency: col.currency || "USD",
+        numberingSystem: "latn",
       }).format(value);
     } catch {
       return value.toFixed(2);
@@ -28,7 +29,9 @@ export function formatCell(
     (type === "number" || type === "decimal" || type === "integer") &&
     typeof value === "number"
   ) {
-    return value.toLocaleString(locale);
+    return new Intl.NumberFormat(locale, {
+      numberingSystem: "latn",
+    }).format(value);
   }
   if (
     (type === "date" || type === "datetime") &&
@@ -37,8 +40,14 @@ export function formatCell(
     const d = value instanceof Date ? value : new Date(value);
     if (Number.isNaN(d.getTime())) return String(value);
     return type === "datetime"
-      ? d.toLocaleString(locale)
-      : d.toLocaleDateString(locale);
+      ? new Intl.DateTimeFormat(locale, {
+          numberingSystem: "latn",
+          dateStyle: "short",
+          timeStyle: "short",
+        }).format(d)
+      : new Intl.DateTimeFormat(locale, {
+          numberingSystem: "latn",
+        }).format(d);
   }
   if (
     (type === "enum" || type === "status" || type === "badge") &&

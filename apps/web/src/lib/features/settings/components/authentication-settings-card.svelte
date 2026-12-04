@@ -13,7 +13,14 @@ import {
 } from "@orbis/ui/card";
 import { Input } from "@orbis/ui/input";
 import { Label } from "@orbis/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+} from "@orbis/ui/select";
 import { Switch } from "@orbis/ui/switch";
+import { Tabs, TabsList, TabsTrigger } from "@orbis/ui/tabs";
 import { Badge } from "@orbis/ui/badge";
 import { Computer, GlobeAlt, Lock, ShieldCheck, Refresh } from "@orbis/icons";
 import {
@@ -26,12 +33,11 @@ import {
 } from "$lib/api";
 import SettingsBottomBar from "$lib/shared/components/settings-bottom-bar.svelte";
 import SettingsRow from "$lib/shared/components/settings-row.svelte";
+import { createPublicIdentityProvidersQuery } from "$lib/features/auth/queries";
 import { createUpdateOrgSettingsMutation } from "../queries";
 
-let {
-  orgId: _orgId,
-  settings,
-}: { orgId: string; settings: OrganizationSettingsDto } = $props();
+let { orgId, settings }: { orgId: string; settings: OrganizationSettingsDto } =
+  $props();
 
 type ResolvedSecuritySettings = SecuritySettings & {
   web: PlatformSessionPolicy;
@@ -96,6 +102,7 @@ let form = $state<ResolvedSecuritySettings>(
 let activePlatform = $state<ClientPlatform>("web");
 
 const updateMutation = createUpdateOrgSettingsMutation();
+const publicProviders = createPublicIdentityProvidersQuery(() => orgId);
 
 const isDirty = $derived(JSON.stringify(form) !== JSON.stringify(baseline));
 
@@ -156,7 +163,11 @@ function handleDiscard() {
 }
 
 async function handleSave() {
-  if (!form.allow_password_login && !form.allow_google_sso) {
+  const hasProvider = publicProviders.data?.some(
+    (provider) =>
+      provider.enabled && (provider.id !== "google" || form.allow_google_sso),
+  );
+  if (!form.allow_password_login && !form.allow_google_sso && !hasProvider) {
     toast.error(m.settings_auth_min_one_method_error());
     return;
   }
@@ -214,7 +225,7 @@ async function handleSave() {
       </SettingsRow>
 
       <SettingsRow title={m.settings_auth_max_failed_title()}>
-        <div class="flex items-center gap-2">
+        <div class="flex w-full sm:w-56 items-center gap-2">
           <Input
             type="number"
             min="0"
@@ -226,16 +237,16 @@ async function handleSave() {
                 5,
               ))
             }
-            class="h-8 w-20 sm:w-24 text-center font-mono text-xs"
+            class="h-8 flex-1 min-w-0 text-center font-mono text-xs"
           />
-          <span class="text-xs text-muted-foreground">
+          <span class="w-14 shrink-0 text-xs text-muted-foreground">
             {m.settings_auth_unit_attempts()}
           </span>
         </div>
       </SettingsRow>
 
       <SettingsRow title={m.settings_auth_lockout_duration_title()}>
-        <div class="flex items-center gap-2">
+        <div class="flex w-full sm:w-56 items-center gap-2">
           <Input
             type="number"
             min="0"
@@ -247,16 +258,16 @@ async function handleSave() {
                 15,
               ))
             }
-            class="h-8 w-20 sm:w-24 text-center font-mono text-xs"
+            class="h-8 flex-1 min-w-0 text-center font-mono text-xs"
           />
-          <span class="text-xs text-muted-foreground">
+          <span class="w-14 shrink-0 text-xs text-muted-foreground">
             {m.settings_auth_unit_minutes()}
           </span>
         </div>
       </SettingsRow>
 
       <SettingsRow title={m.settings_auth_max_sessions_title()}>
-        <div class="flex items-center gap-2">
+        <div class="flex w-full sm:w-56 items-center gap-2">
           <Input
             type="number"
             min="0"
@@ -268,34 +279,49 @@ async function handleSave() {
                 5,
               ))
             }
-            class="h-8 w-20 sm:w-24 text-center font-mono text-xs"
+            class="h-8 flex-1 min-w-0 text-center font-mono text-xs"
           />
-          <span class="text-xs text-muted-foreground">
+          <span class="w-14 shrink-0 text-xs text-muted-foreground">
             {m.settings_auth_unit_sessions()}
           </span>
         </div>
       </SettingsRow>
 
       <SettingsRow title={m.settings_auth_overflow_title()} last>
-        <select
-          class="h-8 w-full sm:w-auto max-w-full rounded-md border border-input bg-background px-2.5 text-xs text-foreground"
+        <Select
+          type="single"
           value={form.concurrency_strategy}
-          onchange={(e) =>
-            (form.concurrency_strategy = (
-              e.currentTarget as HTMLSelectElement
-            ).value as SessionConcurrencyStrategy)
-          }
+          onValueChange={(value) => {
+            if (
+              value === "evict_oldest" ||
+              value === "reject_new" ||
+              value === "unlimited"
+            ) {
+              form.concurrency_strategy = value;
+            }
+          }}
         >
-          <option value="evict_oldest">
-            {m.settings_auth_overflow_evict()}
-          </option>
-          <option value="reject_new">
-            {m.settings_auth_overflow_reject()}
-          </option>
-          <option value="unlimited">
-            {m.settings_auth_overflow_unlimited()}
-          </option>
-        </select>
+          <SelectTrigger class="h-8 w-full sm:w-56 text-xs">
+            {#if form.concurrency_strategy === "reject_new"}
+              {m.settings_auth_overflow_reject()}
+            {:else if form.concurrency_strategy === "unlimited"}
+              {m.settings_auth_overflow_unlimited()}
+            {:else}
+              {m.settings_auth_overflow_evict()}
+            {/if}
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="evict_oldest">
+              {m.settings_auth_overflow_evict()}
+            </SelectItem>
+            <SelectItem value="reject_new">
+              {m.settings_auth_overflow_reject()}
+            </SelectItem>
+            <SelectItem value="unlimited">
+              {m.settings_auth_overflow_unlimited()}
+            </SelectItem>
+          </SelectContent>
+        </Select>
       </SettingsRow>
     </CardContent>
   </Card>
@@ -312,49 +338,41 @@ async function handleSave() {
     </CardHeader>
     <CardContent class="flex flex-col gap-4">
       <!-- Platform Selector -->
-      <div class="grid grid-cols-1 gap-2.5 md:grid-cols-3">
-        {#each platformTabs as tab (tab.id)}
-          {@const selected = activePlatform === tab.id}
-          <button
-            type="button"
-            onclick={() => (activePlatform = tab.id)}
-            class={`flex min-w-0 flex-col gap-1 rounded-md border p-3 text-start transition-colors cursor-pointer ${
-              selected
-                ? "border-primary bg-primary/5"
-                : "border-border bg-card hover:bg-muted/40"
-            }`}
-          >
-            <div class="flex min-w-0 items-center justify-between gap-2">
-              <div class="flex min-w-0 items-center gap-2 text-xs font-semibold text-foreground">
+      <Tabs
+        value={activePlatform}
+        onValueChange={(value) => {
+          if (value === "web" || value === "desktop" || value === "mobile") {
+            activePlatform = value;
+          }
+        }}
+      >
+        <TabsList class="grid h-auto w-full grid-cols-1 gap-1 rounded-lg border border-border/60 bg-muted/40 p-1 sm:grid-cols-3">
+          {#each platformTabs as tab (tab.id)}
+            <TabsTrigger
+              value={tab.id}
+              class="flex h-9 w-full items-center justify-between gap-2 rounded-md px-3 text-xs font-medium"
+            >
+              <span class="flex min-w-0 items-center gap-1.5">
                 {#if tab.id === "web"}
                   <GlobeAlt size={14} class="shrink-0 text-primary" />
                 {:else}
                   <Computer size={14} class="shrink-0 text-primary" />
                 {/if}
                 <span class="truncate">{tab.label()}</span>
-              </div>
-              <Badge
-                variant={selected ? "default" : "secondary"}
-                class="h-4.5 shrink-0 px-1.5 text-[10px]"
-              >
+              </span>
+              <Badge variant="secondary" class="h-4.5 shrink-0 px-1.5 text-[10px]">
                 {tab.badge()}
               </Badge>
-            </div>
-            <p class="text-[11px] leading-snug text-muted-foreground">
-              {m.settings_auth_platform_summary({
-                idle: form[tab.id].idle_timeout_minutes ?? 0,
-                max: form[tab.id].absolute_lifetime_hours ?? 0,
-              })}
-            </p>
-          </button>
-        {/each}
-      </div>
+            </TabsTrigger>
+          {/each}
+        </TabsList>
+      </Tabs>
 
       {@const policy = currentPolicy()}
 
       <div class="flex flex-col">
         <SettingsRow title={m.settings_auth_access_ttl_title()}>
-          <div class="flex items-center gap-2">
+          <div class="flex w-full sm:w-56 items-center gap-2">
             <Input
               type="number"
               min="5"
@@ -366,16 +384,16 @@ async function handleSave() {
                   toInt((e.currentTarget as HTMLInputElement).value, 15),
                 )
               }
-              class="h-8 w-20 sm:w-24 text-center font-mono text-xs"
+              class="h-8 flex-1 min-w-0 text-center font-mono text-xs"
             />
-            <span class="text-xs text-muted-foreground">
+            <span class="w-14 shrink-0 text-xs text-muted-foreground">
               {m.settings_auth_unit_minutes()}
             </span>
           </div>
         </SettingsRow>
 
         <SettingsRow title={m.settings_auth_idle_timeout_title()}>
-          <div class="flex items-center gap-2">
+          <div class="flex w-full sm:w-56 items-center gap-2">
             <Input
               type="number"
               min="0"
@@ -387,16 +405,16 @@ async function handleSave() {
                   toInt((e.currentTarget as HTMLInputElement).value, 30),
                 )
               }
-              class="h-8 w-20 sm:w-24 text-center font-mono text-xs"
+              class="h-8 flex-1 min-w-0 text-center font-mono text-xs"
             />
-            <span class="text-xs text-muted-foreground">
+            <span class="w-14 shrink-0 text-xs text-muted-foreground">
               {m.settings_auth_unit_minutes()}
             </span>
           </div>
         </SettingsRow>
 
         <SettingsRow title={m.settings_auth_absolute_title()}>
-          <div class="flex items-center gap-2">
+          <div class="flex w-full sm:w-56 items-center gap-2">
             <Input
               type="number"
               min="1"
@@ -408,16 +426,16 @@ async function handleSave() {
                   toInt((e.currentTarget as HTMLInputElement).value, 12),
                 )
               }
-              class="h-8 w-20 sm:w-24 text-center font-mono text-xs"
+              class="h-8 flex-1 min-w-0 text-center font-mono text-xs"
             />
-            <span class="text-xs text-muted-foreground">
+            <span class="w-14 shrink-0 text-xs text-muted-foreground">
               {m.settings_auth_unit_hours()}
             </span>
           </div>
         </SettingsRow>
 
         <SettingsRow title={m.settings_auth_warning_title()}>
-          <div class="flex items-center gap-2">
+          <div class="flex w-full sm:w-56 items-center gap-2">
             <Input
               type="number"
               min="0"
@@ -429,16 +447,16 @@ async function handleSave() {
                   toInt((e.currentTarget as HTMLInputElement).value, 120),
                 )
               }
-              class="h-8 w-20 sm:w-24 text-center font-mono text-xs"
+              class="h-8 flex-1 min-w-0 text-center font-mono text-xs"
             />
-            <span class="text-xs text-muted-foreground">
+            <span class="w-14 shrink-0 text-xs text-muted-foreground">
               {m.settings_auth_unit_seconds()}
             </span>
           </div>
         </SettingsRow>
 
         <SettingsRow title={m.settings_auth_trusted_days_title()}>
-          <div class="flex items-center gap-2">
+          <div class="flex w-full sm:w-56 items-center gap-2">
             <Input
               type="number"
               min="0"
@@ -450,9 +468,9 @@ async function handleSave() {
                   toInt((e.currentTarget as HTMLInputElement).value, 14),
                 )
               }
-              class="h-8 w-20 sm:w-24 text-center font-mono text-xs"
+              class="h-8 flex-1 min-w-0 text-center font-mono text-xs"
             />
-            <span class="text-xs text-muted-foreground">
+            <span class="w-14 shrink-0 text-xs text-muted-foreground">
               {m.settings_auth_unit_days()}
             </span>
           </div>

@@ -67,7 +67,6 @@ $effect(() => {
 
   if (nextPeriodId !== selectedPeriodId) selectedPeriodId = nextPeriodId;
   if (nextPeriodId) {
-    academicContext.selectedPeriodId = nextPeriodId;
     uiStore.setPreference(
       preferenceScope(),
       "exams.selectedPeriodId",
@@ -79,9 +78,7 @@ const isGradeEntryOpen = $derived(
   Boolean(selectedPeriod?.can_enter_grades && !selectedPeriod.is_locked),
 );
 const activeSessionsCount = $derived(
-  sessions.filter(
-    (session) => session.status === "active" || session.status === "running",
-  ).length,
+  sessions.filter((session) => session.status === "active").length,
 );
 const visibleSessions = $derived(
   [...sessions]

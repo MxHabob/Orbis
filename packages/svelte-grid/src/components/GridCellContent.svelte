@@ -1,4 +1,11 @@
 <script lang="ts">
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@orbis/ui/dropdown-menu";
+import { EllipsisHorizontal } from "@orbis/icons";
 import { Badge } from "@orbis/ui/badge";
 import { formatCell, interpretEditorKey, type EditMode } from "../engine";
 import {
@@ -11,6 +18,7 @@ import {
   isBadgeColumn,
   isCheckboxColumn,
   isIndexColumn,
+  splitRowActions,
 } from "../engine/cell-display";
 import {
   columnHeader,
@@ -78,6 +86,17 @@ let {
   onDraftChange,
   onToggleEditorMode,
 }: Props = $props();
+
+function runAction(action: ActionItem, event: MouseEvent) {
+  event.stopPropagation();
+  onAction?.({
+    actionId: action.id,
+    row,
+    rowIndex,
+    prop: colId,
+    originalEvent: event,
+  });
+}
 
 function focusEditor(node: HTMLElement) {
   node.focus({ preventScroll: true });
@@ -254,39 +273,18 @@ const rawValue = $derived(getCellValue(row, col));
   <Badge variant={getBadgeVariant(rawValue)} class="orbis-grid-badge">
     {formatted || "—"}
   </Badge>
-{:else if Array.isArray(rawValue)}
-  <div class="orbis-tags-group">
-    {#each rawValue as item, index (index)}
-      <Badge variant="outline" class="orbis-grid-badge">
-        {typeof item === "object" && item
-          ? (item as Record<string, unknown>).name ||
-            (item as Record<string, unknown>).label ||
-            JSON.stringify(item)
-          : String(item)}
-      </Badge>
-    {/each}
-  </div>
 {:else if isActionColumn(col)}
-  {@const items = (col.meta?.items as ActionItem[]) || []}
+  {@const actions = splitRowActions((col.meta?.items as ActionItem[]) ?? [], row)}
   <div class="orbis-actions-group">
-    {#each items as action (action.id)}
-      {#if !action.visible || action.visible(row)}
+    {#each actions.inline as action (action.id)}
         {@const iconKind = resolveActionIcon(action)}
         <button
           type="button"
-          class="orbis-action-btn orbis-action-{action.variant || 'ghost'} {!action.icon && action.label ? 'orbis-action-labeled' : ''}"
+          class="orbis-action-btn orbis-action-{action.variant || 'ghost'} {iconKind === null && action.label ? 'orbis-action-labeled' : ''}"
           disabled={action.disabled?.(row)}
           title={action.label || action.id}
-          onclick={(e) => {
-            e.stopPropagation();
-            onAction?.({
-              actionId: action.id,
-              row,
-              rowIndex,
-              prop: colId,
-              originalEvent: e,
-            });
-          }}
+          aria-label={action.label || action.id}
+          onclick={(event) => runAction(action, event)}
         >
           {#if iconKind === null}
             <span>{action.label}</span>
@@ -318,7 +316,33 @@ const rawValue = $derived(getCellValue(row, col));
             <svg class="orbis-action-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="1" /><circle cx="19" cy="12" r="1" /><circle cx="5" cy="12" r="1" /></svg>
           {/if}
         </button>
-      {/if}
+    {/each}
+    {#if actions.overflow.length}
+      <DropdownMenu dir={rtl ? "rtl" : "ltr"}>
+        <DropdownMenuTrigger class="orbis-action-btn" aria-label={rtl ? "المزيد من إجراءات الصف" : "More row actions"}>
+          <EllipsisHorizontal size={16} aria-hidden="true" />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent preventScroll={false} align="end" class="w-max min-w-36">
+          {#each actions.overflow as action (action.id)}
+            <DropdownMenuItem variant={action.variant === "destructive" ? "destructive" : "default"}
+              disabled={action.disabled?.(row)} onclick={(event) => runAction(action, event)}>
+              {action.label || action.id}
+            </DropdownMenuItem>
+          {/each}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    {/if}
+  </div>
+{:else if Array.isArray(rawValue)}
+  <div class="orbis-tags-group">
+    {#each rawValue as item, index (index)}
+      <Badge variant="outline" class="orbis-grid-badge">
+        {typeof item === "object" && item
+          ? (item as Record<string, unknown>).name ||
+            (item as Record<string, unknown>).label ||
+            JSON.stringify(item)
+          : String(item)}
+      </Badge>
     {/each}
   </div>
 {:else}

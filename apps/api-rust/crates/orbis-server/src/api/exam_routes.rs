@@ -77,6 +77,20 @@ pub struct ScheduleExamRequest {
     pub end_time: NaiveTime,
 }
 
+#[derive(Deserialize, ToSchema)]
+pub struct ScheduleExamBulkItem {
+    pub section_subject_id: Uuid,
+    pub exam_date: NaiveDate,
+    pub start_time: NaiveTime,
+    pub end_time: NaiveTime,
+}
+
+#[derive(Deserialize, ToSchema)]
+pub struct ScheduleExamsBulkRequest {
+    pub exam_session_id: Uuid,
+    pub items: Vec<ScheduleExamBulkItem>,
+}
+
 #[derive(Serialize, Deserialize, ToSchema)]
 pub struct SeatingDto {
     pub id: Uuid,
@@ -347,6 +361,49 @@ async fn schedule_exam(
         created_at: s.created_at,
         updated_at: s.updated_at,
     }))
+}
+
+#[utoipa::path(post, path = "/api/v1/exam-schedules/actions/bulk", request_body = ScheduleExamsBulkRequest,
+    responses((status = 201, body = Vec<ExamScheduleDto>)), security(("bearer" = [])), tag = "Exam")]
+async fn schedule_exams_bulk(
+    ctx: AuthContext,
+    State(state): State<AppState>,
+    Json(request): Json<ScheduleExamsBulkRequest>,
+) -> Result<Json<ApiResponse<Vec<ExamScheduleDto>>>, ApiError> {
+    let schedules = state
+        .scheduling_service
+        .schedule_exams_bulk(
+            &ctx,
+            request.exam_session_id,
+            request
+                .items
+                .into_iter()
+                .map(
+                    |item| orbis_app::services::scheduling_service::ExamScheduleInput {
+                        section_subject_id: item.section_subject_id,
+                        exam_date: item.exam_date,
+                        start_time: item.start_time,
+                        end_time: item.end_time,
+                    },
+                )
+                .collect(),
+        )
+        .await?;
+    Ok(ApiResponse::ok(
+        schedules
+            .into_iter()
+            .map(|s| ExamScheduleDto {
+                id: s.id,
+                exam_session_id: s.exam_session_id,
+                section_subject_id: s.section_subject_id,
+                exam_date: s.exam_date,
+                start_time: s.start_time,
+                end_time: s.end_time,
+                created_at: s.created_at,
+                updated_at: s.updated_at,
+            })
+            .collect(),
+    ))
 }
 
 #[utoipa::path(get, path = "/api/v1/exam-schedules",
@@ -660,6 +717,10 @@ pub fn routes() -> Router<AppState> {
         .route(
             "/api/v1/exam-schedules",
             post(schedule_exam).get(list_schedules),
+        )
+        .route(
+            "/api/v1/exam-schedules/actions/bulk",
+            post(schedule_exams_bulk),
         )
         .route("/api/v1/exam-schedules/:id", delete(delete_schedule))
         .route(

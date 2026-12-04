@@ -32,13 +32,47 @@ import {
   scrollForColumn,
   steppedVisibleWindow,
   visibleVariableWindow,
+  visibleOffsetWindow,
   visibleWindow,
 } from "./virtual";
 import { groupRows, grandTotals } from "./grouping";
 import { queryClient } from "./query";
 import { autoscrollDelta, colFromOffset, rowFromOffset } from "./pointer";
 import { coerceValue } from "./coerce";
+import { splitRowActions } from "./cell-display";
 import { headerLayout } from "./headers";
+
+test("prefix-based horizontal virtualization matches the variable-width scan", () => {
+  const widths = [48, 160, 75, 190, 98, 120];
+  const offsets = [0];
+  for (const width of widths)
+    offsets.push(offsets[offsets.length - 1]! + width);
+  for (const viewport of [0, 60, 300]) {
+    for (const scroll of [0, 47, 48, 205, 208, 470, 1000]) {
+      expect(visibleOffsetWindow(scroll, viewport, offsets, 1)).toEqual(
+        visibleVariableWindow(scroll, viewport, widths, 1),
+      );
+    }
+  }
+});
+
+test("row actions keep a safe primary action and hide unavailable secondary actions", () => {
+  const items = [
+    { id: "delete", variant: "destructive" as const },
+    { id: "view" },
+    { id: "edit" },
+    { id: "restore", visible: (row: GridRow) => row.archived === true },
+  ];
+  const result = splitRowActions(items, {});
+  expect(result.inline.map((item) => item.id)).toEqual(["view"]);
+  expect(result.overflow.map((item) => item.id)).toEqual(["delete", "edit"]);
+  expect(
+    splitRowActions(
+      [{ id: "edit" }, { id: "delete", secondary: true }],
+      {},
+    ).overflow.map((item) => item.id),
+  ).toEqual(["delete"]);
+});
 
 const cols: OrbisColumnDef[] = [
   { id: "name", header: "Name", type: "text" },

@@ -1,0 +1,434 @@
+<script lang="ts">
+import * as m from "$lib/paraglide/messages";
+import { l } from "$lib/core/i18n";
+import type {
+  EmploymentTypeRuleDto,
+  SolverPreferencesDto,
+  TeacherConstraintDto,
+} from "$lib/api";
+import { Button } from "@orbis/ui/button";
+import { Input } from "@orbis/ui/input";
+import { Label } from "@orbis/ui/label";
+import { Switch } from "@orbis/ui/switch";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@orbis/ui/tabs";
+
+export interface StudioTeacherItem {
+  id: string;
+  full_name?: string | null;
+  full_name_ar?: string | null;
+  employment_type?: string | null;
+}
+
+let {
+  teachers = [],
+  teacherAssignedHours = new Map<string, number>(),
+  availableDays = [7, 1, 2, 3, 4],
+  minSlotNumber = 1,
+  maxSlotNumber = 7,
+  employmentTypeRules = $bindable<EmploymentTypeRuleDto[]>(),
+  teacherConstraints = $bindable<Record<string, TeacherConstraintDto>>(),
+  solverPreferences = $bindable<SolverPreferencesDto>(),
+  onReset,
+}: {
+  teachers: StudioTeacherItem[];
+  teacherAssignedHours: ReadonlyMap<string, number>;
+  availableDays: number[];
+  minSlotNumber: number;
+  maxSlotNumber: number;
+  employmentTypeRules: EmploymentTypeRuleDto[];
+  teacherConstraints: Record<string, TeacherConstraintDto>;
+  solverPreferences: SolverPreferencesDto;
+  onReset: () => void;
+} = $props();
+
+let activeRuleTab = $state<"employment" | "teachers" | "preferences">(
+  "employment",
+);
+let teacherSearch = $state("");
+
+const dayLabels: Record<number, string> = {
+  1: m.studio_rules_day_mon(),
+  2: m.studio_rules_day_tue(),
+  3: m.studio_rules_day_wed(),
+  4: m.studio_rules_day_thu(),
+  5: m.studio_rules_day_fri(),
+  6: m.studio_rules_day_sat(),
+  7: m.studio_rules_day_sun(),
+};
+
+const employmentTypeLabels: Record<string, string> = {
+  full_time: m.studio_rules_emp_full_time(),
+  part_time: m.studio_rules_emp_part_time(),
+  contract: m.studio_rules_emp_contract(),
+};
+
+const filteredTeachers = $derived.by(() => {
+  const q = teacherSearch.trim().toLowerCase();
+  if (!q) return teachers;
+  return teachers.filter((t) => {
+    const name = `${t.full_name_ar ?? ""} ${t.full_name ?? ""}`.toLowerCase();
+    return name.includes(q);
+  });
+});
+
+function getTeacherRule(teacher: StudioTeacherItem): TeacherConstraintDto {
+  return (
+    teacherConstraints[teacher.id] ?? {
+      teacher_id: teacher.id,
+      employment_type: teacher.employment_type ?? null,
+    }
+  );
+}
+
+function patchTeacherRule(
+  teacher: StudioTeacherItem,
+  patch: Partial<TeacherConstraintDto>,
+) {
+  const current = getTeacherRule(teacher);
+  teacherConstraints = {
+    ...teacherConstraints,
+    [teacher.id]: {
+      ...current,
+      ...patch,
+      teacher_id: teacher.id,
+      employment_type:
+        teacher.employment_type ?? current.employment_type ?? null,
+    },
+  };
+}
+
+function toggleTeacherDay(teacher: StudioTeacherItem, day: number) {
+  const current = getTeacherRule(teacher);
+  const existing = current.allowed_days ?? [...availableDays];
+  const next = existing.includes(day)
+    ? existing.filter((d) => d !== day)
+    : [...existing, day];
+  patchTeacherRule(teacher, {
+    allowed_days: next.length === availableDays.length ? null : next,
+  });
+}
+
+function updateEmpRule(empType: string, patch: Partial<EmploymentTypeRuleDto>) {
+  employmentTypeRules = employmentTypeRules.map((rule) =>
+    rule.employment_type === empType ? { ...rule, ...patch } : rule,
+  );
+}
+
+function parseNullableInt(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const parsed = Number(trimmed);
+  return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : null;
+}
+</script>
+
+<section class="overflow-hidden rounded-md border border-border/60 bg-card">
+  <div class="flex items-center justify-between gap-3 border-b border-border/50 px-5 py-3.5">
+    <h2 class="text-sm font-semibold text-foreground">
+      {m.studio_rules_title()}
+    </h2>
+    <Button
+      type="button"
+      variant="ghost"
+      size="sm"
+      class="h-7 px-2.5 text-xs text-muted-foreground hover:text-foreground"
+      onclick={onReset}
+    >
+      {m.studio_rules_reset()}
+    </Button>
+  </div>
+
+  <Tabs
+    value={activeRuleTab}
+    onValueChange={(v) => {
+      if (v === "employment" || v === "teachers" || v === "preferences") {
+        activeRuleTab = v;
+      }
+    }}
+  >
+    <div class="border-b border-border/50 px-5 py-2.5">
+      <TabsList class="grid w-full grid-cols-3">
+        <TabsTrigger value="employment" class="text-xs">
+          {m.studio_rules_emp_type_tab()}
+        </TabsTrigger>
+        <TabsTrigger value="teachers" class="text-xs">
+          {m.studio_rules_teachers_tab()}
+        </TabsTrigger>
+        <TabsTrigger value="preferences" class="text-xs">
+          {m.studio_rules_prefs_tab()}
+        </TabsTrigger>
+      </TabsList>
+    </div>
+
+    <!-- Employment Type Rules -->
+    <TabsContent value="employment" class="m-0 divide-y divide-border/50">
+      {#each employmentTypeRules as rule (rule.employment_type)}
+        <div class="flex flex-col gap-3 px-5 py-4">
+          <div class="flex items-center justify-between gap-4">
+            <span class="text-xs font-semibold text-foreground">
+              {employmentTypeLabels[rule.employment_type] || rule.employment_type}
+            </span>
+
+            <label class="flex items-center gap-2.5 cursor-pointer text-xs text-muted-foreground">
+              <span>{m.studio_rules_prefer_last_slots()}</span>
+              <Switch
+                checked={Boolean(rule.prefer_last_slots)}
+                onCheckedChange={(checked) =>
+                  updateEmpRule(rule.employment_type, {
+                    prefer_last_slots: Boolean(checked),
+                  })
+                }
+              />
+            </label>
+          </div>
+
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div class="flex flex-col gap-1">
+              <Label class="text-[11px] text-muted-foreground">
+                {m.studio_rules_from_slot()}
+              </Label>
+              <Input
+                type="number"
+                min={minSlotNumber}
+                max={maxSlotNumber}
+                value={rule.min_slot_number ?? ""}
+                placeholder={String(minSlotNumber)}
+                class="h-8 text-xs"
+                oninput={(e) =>
+                  updateEmpRule(rule.employment_type, {
+                    min_slot_number: parseNullableInt(e.currentTarget.value),
+                  })
+                }
+              />
+            </div>
+
+            <div class="flex flex-col gap-1">
+              <Label class="text-[11px] text-muted-foreground">
+                {m.studio_rules_to_slot()}
+              </Label>
+              <Input
+                type="number"
+                min={minSlotNumber}
+                max={maxSlotNumber}
+                value={rule.max_slot_number ?? ""}
+                placeholder={String(maxSlotNumber)}
+                class="h-8 text-xs"
+                oninput={(e) =>
+                  updateEmpRule(rule.employment_type, {
+                    max_slot_number: parseNullableInt(e.currentTarget.value),
+                  })
+                }
+              />
+            </div>
+
+            <div class="flex flex-col gap-1">
+              <Label class="text-[11px] text-muted-foreground">
+                {m.studio_rules_max_daily()}
+              </Label>
+              <Input
+                type="number"
+                min={1}
+                max={12}
+                value={rule.max_daily_hours ?? ""}
+                class="h-8 text-xs"
+                oninput={(e) =>
+                  updateEmpRule(rule.employment_type, {
+                    max_daily_hours: parseNullableInt(e.currentTarget.value),
+                  })
+                }
+              />
+            </div>
+
+            <div class="flex flex-col gap-1">
+              <Label class="text-[11px] text-muted-foreground">
+                {m.studio_rules_max_weekly()}
+              </Label>
+              <Input
+                type="number"
+                min={1}
+                max={60}
+                value={rule.max_weekly_hours ?? ""}
+                class="h-8 text-xs"
+                oninput={(e) =>
+                  updateEmpRule(rule.employment_type, {
+                    max_weekly_hours: parseNullableInt(e.currentTarget.value),
+                  })
+                }
+              />
+            </div>
+          </div>
+        </div>
+      {/each}
+    </TabsContent>
+
+    <!-- Per-Teacher Quotas & Working Days -->
+    <TabsContent value="teachers" class="m-0">
+      {#if teachers.length > 6}
+        <div class="border-b border-border/50 px-5 py-2.5">
+          <Input
+            type="text"
+            bind:value={teacherSearch}
+            placeholder={m.studio_rules_teacher_col()}
+            class="h-8 max-w-xs text-xs"
+          />
+        </div>
+      {/if}
+
+      <div class="max-h-72 overflow-y-auto">
+        <table class="w-full text-start border-collapse">
+          <thead class="sticky top-0 bg-muted/40 backdrop-blur-sm border-b border-border/50 text-[11px] font-medium text-muted-foreground">
+            <tr>
+              <th class="px-4 py-2 text-start font-medium">{m.studio_rules_teacher_col()}</th>
+              <th class="px-3 py-2 text-start font-medium">{m.studio_rules_working_days()}</th>
+              <th class="px-3 py-2 text-start font-medium">{m.studio_rules_max_weekly()}</th>
+              <th class="px-3 py-2 text-start font-medium">{m.studio_rules_max_daily()}</th>
+              <th class="px-3 py-2 text-start font-medium">{m.studio_rules_from_slot()}</th>
+              <th class="px-4 py-2 text-start font-medium">{m.studio_rules_to_slot()}</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-border/40 text-xs">
+            {#each filteredTeachers as teacher (teacher.id)}
+              {@const rule = getTeacherRule(teacher)}
+              {@const assigned = teacherAssignedHours.get(teacher.id) ?? 0}
+              {@const activeDays = rule.allowed_days ?? availableDays}
+              <tr class="hover:bg-muted/20 transition-colors">
+                <td class="px-4 py-2.5 align-middle">
+                  <div class="flex flex-col">
+                    <span class="font-medium text-foreground">
+                      {l(teacher.full_name_ar, teacher.full_name) || teacher.id}
+                    </span>
+                    <span class="text-[11px] text-muted-foreground font-mono">
+                      {m.studio_rules_assigned_hours()}: {assigned}
+                      {#if rule.max_weekly_hours}
+                        / {rule.max_weekly_hours}
+                      {/if}
+                    </span>
+                  </div>
+                </td>
+                <td class="px-3 py-2.5 align-middle">
+                  <div class="flex flex-wrap gap-1">
+                    {#each availableDays as day (day)}
+                      {@const enabled = activeDays.includes(day)}
+                      <button
+                        type="button"
+                        onclick={() => toggleTeacherDay(teacher, day)}
+                        class="px-1.5 py-0.5 text-[10px] rounded border transition-colors {enabled
+                          ? 'bg-primary text-primary-foreground border-primary'
+                          : 'bg-background text-muted-foreground border-border/60 hover:bg-muted'}"
+                      >
+                        {dayLabels[day] ?? day}
+                      </button>
+                    {/each}
+                  </div>
+                </td>
+                <td class="px-3 py-2.5 align-middle">
+                  <Input
+                    type="number"
+                    min={1}
+                    max={60}
+                    value={rule.max_weekly_hours ?? ""}
+                    class="h-7 w-16 text-xs"
+                    oninput={(e) =>
+                      patchTeacherRule(teacher, {
+                        max_weekly_hours: parseNullableInt(e.currentTarget.value),
+                      })
+                    }
+                  />
+                </td>
+                <td class="px-3 py-2.5 align-middle">
+                  <Input
+                    type="number"
+                    min={1}
+                    max={12}
+                    value={rule.max_daily_hours ?? ""}
+                    class="h-7 w-16 text-xs"
+                    oninput={(e) =>
+                      patchTeacherRule(teacher, {
+                        max_daily_hours: parseNullableInt(e.currentTarget.value),
+                      })
+                    }
+                  />
+                </td>
+                <td class="px-3 py-2.5 align-middle">
+                  <Input
+                    type="number"
+                    min={minSlotNumber}
+                    max={maxSlotNumber}
+                    value={rule.min_slot_number ?? ""}
+                    class="h-7 w-14 text-xs"
+                    oninput={(e) =>
+                      patchTeacherRule(teacher, {
+                        min_slot_number: parseNullableInt(e.currentTarget.value),
+                      })
+                    }
+                  />
+                </td>
+                <td class="px-4 py-2.5 align-middle">
+                  <Input
+                    type="number"
+                    min={minSlotNumber}
+                    max={maxSlotNumber}
+                    value={rule.max_slot_number ?? ""}
+                    class="h-7 w-14 text-xs"
+                    oninput={(e) =>
+                      patchTeacherRule(teacher, {
+                        max_slot_number: parseNullableInt(e.currentTarget.value),
+                      })
+                    }
+                  />
+                </td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+      </div>
+    </TabsContent>
+
+    <!-- Quality & Pedagogical Preferences -->
+    <TabsContent value="preferences" class="m-0 divide-y divide-border/50">
+      <label class="flex items-center justify-between gap-4 px-5 py-3 cursor-pointer text-xs">
+        <span class="text-foreground">{m.studio_rules_min_teacher_gaps()}</span>
+        <Switch bind:checked={solverPreferences.minimize_teacher_gaps} />
+      </label>
+
+      <label class="flex items-center justify-between gap-4 px-5 py-3 cursor-pointer text-xs">
+        <span class="text-foreground">{m.studio_rules_min_section_gaps()}</span>
+        <Switch bind:checked={solverPreferences.minimize_section_gaps} />
+      </label>
+
+      <label class="flex items-center justify-between gap-4 px-5 py-3 cursor-pointer text-xs">
+        <span class="text-foreground">{m.studio_rules_spread_subjects()}</span>
+        <Switch bind:checked={solverPreferences.spread_subject_across_days} />
+      </label>
+
+      <label class="flex items-center justify-between gap-4 px-5 py-3 cursor-pointer text-xs">
+        <span class="text-foreground">{m.studio_rules_core_morning()}</span>
+        <Switch bind:checked={solverPreferences.prefer_core_in_morning} />
+      </label>
+
+      <label class="flex items-center justify-between gap-4 px-5 py-3 cursor-pointer text-xs">
+        <span class="text-foreground">{m.studio_rules_enforce_lab()}</span>
+        <Switch bind:checked={solverPreferences.enforce_room_type_match} />
+      </label>
+
+      <label class="flex items-center justify-between gap-4 px-5 py-3 cursor-pointer text-xs">
+        <span class="text-foreground">{m.studio_rules_enforce_capacity()}</span>
+        <Switch bind:checked={solverPreferences.enforce_room_capacity} />
+      </label>
+
+      <div class="flex items-center justify-between gap-4 px-5 py-3">
+        <Label for="max_same_subject_per_day" class="text-xs text-foreground">
+          {m.studio_rules_max_same_subject()}
+        </Label>
+        <Input
+          id="max_same_subject_per_day"
+          type="number"
+          min={1}
+          max={6}
+          bind:value={solverPreferences.max_same_subject_per_day}
+          class="h-8 w-20 text-xs"
+        />
+      </div>
+    </TabsContent>
+  </Tabs>
+</section>

@@ -8,7 +8,7 @@ use axum::{
 use chrono::{DateTime, NaiveDate, Utc};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
-use utoipa::ToSchema;
+use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use super::extractors::AuthContext;
@@ -33,6 +33,8 @@ pub struct AccountDto {
     pub account_type: String,
     pub sub_type: Option<String>,
     pub parent_id: Option<Uuid>,
+    pub entity_type: Option<String>,
+    pub entity_id: Option<Uuid>,
     pub currency: String,
     pub is_active: bool,
     pub is_control_account: bool,
@@ -186,6 +188,36 @@ pub struct CreateDiscountTemplateRequest {
     pub priority: Option<u32>,
 }
 
+#[derive(ToSchema)]
+pub struct StudentFeePageResponse {
+    pub data: StudentFeePage,
+    pub request_id: Option<String>,
+}
+
+#[derive(ToSchema)]
+pub struct StudentFeePage {
+    pub items: Vec<StudentFeeDto>,
+    pub total_count: u64,
+    pub page: u64,
+    pub page_size: u64,
+    pub total_pages: u64,
+}
+
+#[derive(ToSchema)]
+pub struct PaymentPageResponse {
+    pub data: PaymentPage,
+    pub request_id: Option<String>,
+}
+
+#[derive(ToSchema)]
+pub struct PaymentPage {
+    pub items: Vec<PaymentDto>,
+    pub total_count: u64,
+    pub page: u64,
+    pub page_size: u64,
+    pub total_pages: u64,
+}
+
 #[derive(Serialize, Deserialize, ToSchema, Clone)]
 pub struct StudentFeeDto {
     pub id: Uuid,
@@ -214,6 +246,46 @@ pub struct StudentFeeSummaryDto {
     pub balance: Decimal,
 }
 
+#[derive(Serialize, ToSchema, Clone)]
+pub struct FinanceCurrencyOverviewDto {
+    pub currency: String,
+    pub due: Decimal,
+    pub paid: Decimal,
+    pub balance: Decimal,
+    pub receipts_total: Decimal,
+    pub collection_rate: u32,
+}
+
+#[derive(Serialize, ToSchema, Clone)]
+pub struct BranchReceivableOverviewDto {
+    pub id: Uuid,
+    pub name: String,
+    pub name_ar: Option<String>,
+    pub balance: Decimal,
+    pub currency: String,
+}
+
+#[derive(Serialize, ToSchema, Clone)]
+pub struct OverdueDebtorOverviewDto {
+    pub student_id: Uuid,
+    pub student_number: Option<String>,
+    pub student_name: String,
+    pub student_name_ar: Option<String>,
+    pub class_name: Option<String>,
+    pub class_name_ar: Option<String>,
+    pub remaining: Decimal,
+    pub days_late: i64,
+    pub due_date: String,
+    pub currency: String,
+}
+
+#[derive(Serialize, ToSchema, Clone)]
+pub struct FinanceOverviewDto {
+    pub summaries_by_currency: Vec<FinanceCurrencyOverviewDto>,
+    pub branch_receivables: Vec<BranchReceivableOverviewDto>,
+    pub overdue_debtors: Vec<OverdueDebtorOverviewDto>,
+}
+
 #[derive(Deserialize, ToSchema)]
 pub struct GenerateFeeRequest {
     pub period_id: Uuid,
@@ -221,7 +293,7 @@ pub struct GenerateFeeRequest {
     pub enrollment_id: Option<Uuid>,
     pub fee_template_id: Uuid,
     pub discount_amount: Option<Decimal>,
-    pub due_date: NaiveDate,
+    pub due_date: Option<NaiveDate>,
 }
 
 #[derive(Serialize, Deserialize, ToSchema, Clone)]
@@ -424,6 +496,8 @@ pub struct StatementFilterQuery {
     pub end_date: Option<NaiveDate>,
     pub currency_code: Option<String>,
     pub currency: Option<String>,
+    #[serde(default)]
+    pub all_currencies: bool,
 }
 
 #[derive(Serialize, Deserialize, ToSchema, Clone)]
@@ -442,6 +516,36 @@ pub struct StatementTransactionItemDto {
 }
 
 #[derive(Serialize, Deserialize, ToSchema, Clone)]
+pub struct StatementCurrencyBreakdownDto {
+    pub currency: String,
+    pub opening_balance: Decimal,
+    pub total_debit: Decimal,
+    pub total_credit: Decimal,
+    pub closing_balance: Decimal,
+    pub transactions: Vec<StatementTransactionItemDto>,
+}
+
+impl From<orbis_app::services::finance_service::StatementTransactionItem>
+    for StatementTransactionItemDto
+{
+    fn from(item: orbis_app::services::finance_service::StatementTransactionItem) -> Self {
+        Self {
+            id: item.id,
+            date: item.date,
+            reference_number: item.reference_number,
+            source_type: item.source_type,
+            source_id: item.source_id,
+            description: item.description,
+            description_ar: item.description_ar,
+            debit: item.debit,
+            credit: item.credit,
+            running_balance: item.running_balance,
+            contra_account_name: item.contra_account_name,
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, ToSchema, Clone)]
 pub struct StatementResponseDto {
     pub account_id: Option<Uuid>,
     pub account_code: Option<String>,
@@ -455,9 +559,11 @@ pub struct StatementResponseDto {
     pub total_credit: Decimal,
     pub closing_balance: Decimal,
     pub transactions: Vec<StatementTransactionItemDto>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub currency_breakdown: Option<Vec<StatementCurrencyBreakdownDto>>,
 }
 
-#[derive(Deserialize, ToSchema)]
+#[derive(Serialize, Deserialize, ToSchema)]
 pub struct PayrollItemDto {
     pub employee_id: Uuid,
     pub employee_name: String,
@@ -465,6 +571,8 @@ pub struct PayrollItemDto {
     pub base_salary: Decimal,
     pub allowances: Decimal,
     pub deductions: Decimal,
+    #[serde(default)]
+    pub other_withholdings: Decimal,
     pub gosi_deduction: Decimal,
     pub net_salary: Decimal,
 }
@@ -480,7 +588,7 @@ pub struct PostPayrollRequest {
 pub struct DisbursePayrollRequest {
     pub bank_account_id: Uuid,
     pub payroll_period: String,
-    pub amount: Decimal,
+    pub amount: Option<Decimal>,
     pub notes: Option<String>,
 }
 
@@ -618,6 +726,8 @@ pub async fn create_account(
         account_type: a.account_type.to_string(),
         sub_type: a.sub_type,
         parent_id: a.parent_id,
+        entity_type: a.entity_type,
+        entity_id: a.entity_id,
         currency: a.currency_code,
         is_active: a.is_active,
         is_control_account: a.is_control_account,
@@ -640,6 +750,10 @@ pub async fn get_account(
     State(state): State<AppState>,
     Path(id): Path<Uuid>,
 ) -> Result<Json<ApiResponse<AccountDto>>, ApiError> {
+    state
+        .permission_checker
+        .check(&ctx, orbis_domain::iam::permission::Permission::FinanceRead)
+        .await?;
     let a = state
         .finance_service
         .get_account(ctx.tenant_id, id)
@@ -660,6 +774,8 @@ pub async fn get_account(
         account_type: a.account_type.to_string(),
         sub_type: a.sub_type,
         parent_id: a.parent_id,
+        entity_type: a.entity_type,
+        entity_id: a.entity_id,
         currency: a.currency_code,
         is_active: a.is_active,
         is_control_account: a.is_control_account,
@@ -723,6 +839,8 @@ pub async fn update_account(
         account_type: a.account_type.to_string(),
         sub_type: a.sub_type,
         parent_id: a.parent_id,
+        entity_type: a.entity_type,
+        entity_id: a.entity_id,
         currency: a.currency_code,
         is_active: a.is_active,
         is_control_account: a.is_control_account,
@@ -758,6 +876,10 @@ pub async fn list_accounts(
     ctx: AuthContext,
     State(state): State<AppState>,
 ) -> Result<Json<ApiResponse<Vec<AccountDto>>>, ApiError> {
+    state
+        .permission_checker
+        .check(&ctx, orbis_domain::iam::permission::Permission::FinanceRead)
+        .await?;
     let accounts = state.finance_service.list_accounts(ctx.tenant_id).await?;
     let fixed_account_ids = state
         .finance_service
@@ -774,6 +896,8 @@ pub async fn list_accounts(
             account_type: a.account_type.to_string(),
             sub_type: a.sub_type,
             parent_id: a.parent_id,
+            entity_type: a.entity_type,
+            entity_id: a.entity_id,
             currency: a.currency_code,
             is_active: a.is_active,
             is_control_account: a.is_control_account,
@@ -844,6 +968,10 @@ pub async fn list_fee_templates(
     ctx: AuthContext,
     State(state): State<AppState>,
 ) -> Result<Json<ApiResponse<Vec<FeeTemplateDto>>>, ApiError> {
+    state
+        .permission_checker
+        .check(&ctx, orbis_domain::iam::permission::Permission::FinanceRead)
+        .await?;
     let templates = state
         .finance_service
         .list_fee_templates(ctx.tenant_id)
@@ -890,7 +1018,7 @@ pub async fn generate_fee(
             p.enrollment_id,
             p.fee_template_id,
             p.discount_amount,
-            Some(p.due_date),
+            p.due_date,
         )
         .await?;
     Ok(ApiResponse::ok(StudentFeeDto {
@@ -914,12 +1042,16 @@ pub async fn generate_fee(
 }
 
 #[utoipa::path(get, path = "/api/v1/student-fees",
-    responses((status = 200, body = PaginatedList<StudentFeeDto>)), security(("bearer" = [])), tag = "Finance")]
+    responses((status = 200, body = StudentFeePageResponse)), security(("bearer" = [])), tag = "Finance")]
 pub async fn list_fees(
     ctx: AuthContext,
     State(state): State<AppState>,
     Query(q): Query<FeeQuery>,
 ) -> Result<Json<ApiResponse<PaginatedList<StudentFeeDto>>>, ApiError> {
+    state
+        .permission_checker
+        .check(&ctx, orbis_domain::iam::permission::Permission::FinanceRead)
+        .await?;
     let page = q.page.unwrap_or(1).max(1);
     let page_size = q.page_size.unwrap_or(50).clamp(1, 100);
     let filter = orbis_domain::queries::filters::StudentFeeFilter {
@@ -982,11 +1114,16 @@ pub async fn summarize_student_fees(
     State(state): State<AppState>,
     Query(q): Query<FeeQuery>,
 ) -> Result<Json<ApiResponse<Vec<StudentFeeSummaryDto>>>, ApiError> {
+    state
+        .permission_checker
+        .check(&ctx, orbis_domain::iam::permission::Permission::FinanceRead)
+        .await?;
     let summary = state
         .finance_service
         .summarize_student_fees(
             ctx.tenant_id,
             orbis_domain::queries::filters::StudentFeeFilter {
+                student_id: q.student_id,
                 org_unit_id: q.org_unit_id,
                 currency_code: q.currency_code,
                 from_date: q.from_date,
@@ -1006,6 +1143,73 @@ pub async fn summarize_student_fees(
             })
             .collect(),
     ))
+}
+
+#[utoipa::path(get, path = "/api/v1/finance/overview", params(FeeQuery),
+    responses((status = 200, body = FinanceOverviewDto)), security(("bearer" = [])), tag = "Finance")]
+pub async fn get_finance_overview(
+    ctx: AuthContext,
+    State(state): State<AppState>,
+    Query(q): Query<FeeQuery>,
+) -> Result<Json<ApiResponse<FinanceOverviewDto>>, ApiError> {
+    state
+        .permission_checker
+        .check(&ctx, orbis_domain::iam::permission::Permission::FinanceRead)
+        .await?;
+    let overview = state
+        .finance_service
+        .get_finance_overview(
+            ctx.tenant_id,
+            orbis_domain::queries::filters::StudentFeeFilter {
+                org_unit_id: q.org_unit_id,
+                currency_code: q.currency_code,
+                from_date: q.from_date,
+                to_date: q.to_date,
+                ..Default::default()
+            },
+        )
+        .await?;
+    Ok(ApiResponse::ok(FinanceOverviewDto {
+        summaries_by_currency: overview
+            .summaries_by_currency
+            .into_iter()
+            .map(|s| FinanceCurrencyOverviewDto {
+                currency: s.currency,
+                due: s.due,
+                paid: s.paid,
+                balance: s.balance,
+                receipts_total: s.receipts_total,
+                collection_rate: s.collection_rate,
+            })
+            .collect(),
+        branch_receivables: overview
+            .branch_receivables
+            .into_iter()
+            .map(|b| BranchReceivableOverviewDto {
+                id: b.id,
+                name: b.name,
+                name_ar: b.name_ar,
+                balance: b.balance,
+                currency: b.currency,
+            })
+            .collect(),
+        overdue_debtors: overview
+            .overdue_debtors
+            .into_iter()
+            .map(|d| OverdueDebtorOverviewDto {
+                student_id: d.student_id,
+                student_number: d.student_number,
+                student_name: d.student_name,
+                student_name_ar: d.student_name_ar,
+                class_name: d.class_name,
+                class_name_ar: d.class_name_ar,
+                remaining: d.remaining,
+                days_late: d.days_late,
+                due_date: d.due_date,
+                currency: d.currency,
+            })
+            .collect(),
+    }))
 }
 
 #[utoipa::path(post, path = "/api/v1/payments", request_body = ProcessPaymentRequest,
@@ -1080,13 +1284,33 @@ pub async fn process_payment(
     }))
 }
 
+#[utoipa::path(get, path = "/api/v1/payments/attempts/{id}",
+    params(("id" = Uuid, Path, description = "Payment attempt ID")),
+    responses((status = 200, description = "Gateway payment reconciliation status")),
+    security(("bearer" = [])), tag = "Finance")]
+pub async fn gateway_payment_status(
+    ctx: AuthContext,
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+) -> Result<Json<ApiResponse<serde_json::Value>>, ApiError> {
+    let status = state
+        .finance_service
+        .gateway_payment_status(&ctx, id)
+        .await?;
+    Ok(ApiResponse::ok(serde_json::json!({"status": status})))
+}
+
 #[utoipa::path(get, path = "/api/v1/payments",
-    responses((status = 200, body = PaginatedList<PaymentDto>)), security(("bearer" = [])), tag = "Finance")]
+    responses((status = 200, body = PaymentPageResponse)), security(("bearer" = [])), tag = "Finance")]
 pub async fn list_payments(
     ctx: AuthContext,
     State(state): State<AppState>,
     Query(q): Query<PaymentQuery>,
 ) -> Result<Json<ApiResponse<PaginatedList<PaymentDto>>>, ApiError> {
+    state
+        .permission_checker
+        .check(&ctx, orbis_domain::iam::permission::Permission::FinanceRead)
+        .await?;
     let page = q.page.unwrap_or(1).max(1);
     let page_size = q.page_size.unwrap_or(50).clamp(1, 100);
     let method = q
@@ -1162,6 +1386,10 @@ pub async fn list_currencies(
     ctx: AuthContext,
     State(state): State<AppState>,
 ) -> Result<Json<ApiResponse<Vec<CurrencyDto>>>, ApiError> {
+    state
+        .permission_checker
+        .check(&ctx, orbis_domain::iam::permission::Permission::FinanceRead)
+        .await?;
     let organization = state
         .org_repo
         .find_by_id(ctx.tenant_id)
@@ -1231,6 +1459,22 @@ async fn save_currency(
     request: CurrencyInput,
     updating: bool,
 ) -> Result<(), ApiError> {
+    state
+        .permission_checker
+        .check(
+            &ctx,
+            orbis_domain::iam::permission::Permission::FinanceWrite,
+        )
+        .await?;
+    if request.is_base {
+        state
+            .permission_checker
+            .check(
+                &ctx,
+                orbis_domain::iam::permission::Permission::OrganizationWrite,
+            )
+            .await?;
+    }
     let code = request.code.trim().to_ascii_uppercase();
     if !(2..=3).contains(&code.len())
         || !code.bytes().all(|byte| byte.is_ascii_alphabetic())
@@ -1256,17 +1500,16 @@ async fn save_currency(
         )));
     }
 
-    let mut organization = state
+    let organization = state
         .org_repo
         .find_by_id(ctx.tenant_id)
         .await?
         .ok_or_else(|| ApiError::not_found("Organization not found"))?;
-    if request.is_base {
-        organization.base_currency_code = Some(code.clone());
-    } else if organization
-        .base_currency_code
-        .as_deref()
-        .map_or(true, |base_code| base_code.eq_ignore_ascii_case(&code))
+    if !request.is_base
+        && organization
+            .base_currency_code
+            .as_deref()
+            .map_or(true, |base_code| base_code.eq_ignore_ascii_case(&code))
     {
         return Err(ApiError::bad_request(
             "Choose a different base currency before changing this currency",
@@ -1290,33 +1533,32 @@ async fn save_currency(
         is_active: true,
         updated_at: Utc::now(),
     };
-    state.currency_repo.save(&currency).await?;
     if request.is_base {
-        state.org_repo.save(&organization).await?;
+        state
+            .currency_repo
+            .save_base_currency(&ctx, &currency)
+            .await?;
     } else {
         let base_code = organization
             .base_currency_code
             .as_deref()
             .ok_or_else(|| ApiError::bad_request("A base currency is required"))?;
-        let existing_rate = state
-            .currency_repo
-            .get_exchange_rate(ctx.tenant_id, base_code, &code)
-            .await?;
         let now = Utc::now();
         state
             .currency_repo
-            .save_rate(&orbis_domain::entities::exchange_rate::ExchangeRate {
-                id: existing_rate
-                    .as_ref()
-                    .map(|rate| rate.id)
-                    .unwrap_or_else(Uuid::new_v4),
-                org_id: ctx.tenant_id,
-                from_currency: base_code.to_string(),
-                to_currency: code,
-                rate: request.exchange_rate,
-                effective_date: now,
-                created_at: existing_rate.map(|rate| rate.created_at).unwrap_or(now),
-            })
+            .save_currency_with_rate(
+                &ctx,
+                &currency,
+                &orbis_domain::entities::exchange_rate::ExchangeRate {
+                    id: Uuid::new_v4(),
+                    org_id: ctx.tenant_id,
+                    from_currency: base_code.to_string(),
+                    to_currency: code,
+                    rate: request.exchange_rate,
+                    effective_date: now,
+                    created_at: now,
+                },
+            )
             .await?;
     }
     Ok(())
@@ -1328,6 +1570,10 @@ pub async fn list_journal_entries(
     ctx: AuthContext,
     State(state): State<AppState>,
 ) -> Result<Json<ApiResponse<Vec<JournalEntryDto>>>, ApiError> {
+    state
+        .permission_checker
+        .check(&ctx, orbis_domain::iam::permission::Permission::FinanceRead)
+        .await?;
     let entries = state.journal_entry_repo.find_by_org(ctx.tenant_id).await?;
     let dtos = entries.into_iter().map(map_journal_entry_to_dto).collect();
     Ok(ApiResponse::ok(dtos))
@@ -1341,6 +1587,10 @@ pub async fn get_journal_entry(
     State(state): State<AppState>,
     Path(id): Path<Uuid>,
 ) -> Result<Json<ApiResponse<JournalEntryDto>>, ApiError> {
+    state
+        .permission_checker
+        .check(&ctx, orbis_domain::iam::permission::Permission::FinanceRead)
+        .await?;
     let entry = state
         .journal_entry_repo
         .find_by_id(id)
@@ -1553,6 +1803,10 @@ pub async fn get_fee_template(
     State(state): State<AppState>,
     Path(id): Path<Uuid>,
 ) -> Result<Json<ApiResponse<FeeTemplateDto>>, ApiError> {
+    state
+        .permission_checker
+        .check(&ctx, orbis_domain::iam::permission::Permission::FinanceRead)
+        .await?;
     let t = state
         .finance_service
         .get_fee_template(ctx.tenant_id, id)
@@ -1653,6 +1907,10 @@ pub async fn list_discount_templates(
     ctx: AuthContext,
     State(state): State<AppState>,
 ) -> Result<Json<ApiResponse<Vec<DiscountTemplateDto>>>, ApiError> {
+    state
+        .permission_checker
+        .check(&ctx, orbis_domain::iam::permission::Permission::FinanceRead)
+        .await?;
     let templates = state
         .finance_service
         .list_discount_templates(ctx.tenant_id)
@@ -1813,6 +2071,7 @@ pub async fn delete_journal_entry(
         ("start_date" = Option<NaiveDate>, Query, description = "Start Date"),
         ("end_date" = Option<NaiveDate>, Query, description = "End Date"),
         ("currency" = Option<String>, Query, description = "Currency"),
+        ("all_currencies" = Option<bool>, Query, description = "Return separate ledger statements for currencies used by the account"),
     ),
     responses((status = 200, body = StatementResponseDto)), security(("bearer" = [])), tag = "Finance")]
 pub async fn get_account_statement(
@@ -1820,6 +2079,10 @@ pub async fn get_account_statement(
     State(state): State<AppState>,
     Query(q): Query<StatementFilterQuery>,
 ) -> Result<Json<ApiResponse<StatementResponseDto>>, ApiError> {
+    state
+        .permission_checker
+        .check(&ctx, orbis_domain::iam::permission::Permission::FinanceRead)
+        .await?;
     let filter = StatementFilter {
         account_id: q.account_id,
         entity_type: q.entity_type,
@@ -1827,6 +2090,7 @@ pub async fn get_account_statement(
         start_date: q.start_date,
         end_date: q.end_date,
         currency_code: q.currency_code.or(q.currency),
+        all_currencies: q.all_currencies,
     };
     let statement = state
         .finance_service
@@ -1844,23 +2108,20 @@ pub async fn get_account_statement(
         total_debit: statement.total_debit,
         total_credit: statement.total_credit,
         closing_balance: statement.closing_balance,
-        transactions: statement
-            .transactions
-            .into_iter()
-            .map(|t| StatementTransactionItemDto {
-                id: t.id,
-                date: t.date,
-                reference_number: t.reference_number,
-                source_type: t.source_type,
-                source_id: t.source_id,
-                description: t.description,
-                description_ar: t.description_ar,
-                debit: t.debit,
-                credit: t.credit,
-                running_balance: t.running_balance,
-                contra_account_name: t.contra_account_name,
-            })
-            .collect(),
+        transactions: statement.transactions.into_iter().map(Into::into).collect(),
+        currency_breakdown: statement.currency_breakdown.map(|items| {
+            items
+                .into_iter()
+                .map(|item| StatementCurrencyBreakdownDto {
+                    currency: item.currency,
+                    opening_balance: item.opening_balance,
+                    total_debit: item.total_debit,
+                    total_credit: item.total_credit,
+                    closing_balance: item.closing_balance,
+                    transactions: item.transactions.into_iter().map(Into::into).collect(),
+                })
+                .collect()
+        }),
     };
     Ok(ApiResponse::ok(dto))
 }
@@ -1956,6 +2217,8 @@ pub async fn create_sub_account(
         account_type: a.account_type.to_string(),
         sub_type: a.sub_type,
         parent_id: a.parent_id,
+        entity_type: a.entity_type,
+        entity_id: a.entity_id,
         currency: a.currency_code,
         is_active: a.is_active,
         is_control_account: a.is_control_account,
@@ -1994,6 +2257,40 @@ pub async fn settle_gateway_payout(
     Ok(ApiResponse::ok(map_journal_entry_to_dto(entry)))
 }
 
+#[derive(Deserialize, IntoParams)]
+pub struct PayrollPreviewQuery {
+    pub period: String,
+}
+
+#[utoipa::path(get, path = "/api/v1/finance/payroll/preview", params(PayrollPreviewQuery),
+    responses((status = 200, body = Vec<PayrollItemDto>)), security(("bearer" = [])), tag = "Finance")]
+pub async fn preview_payroll(
+    ctx: AuthContext,
+    State(state): State<AppState>,
+    Query(query): Query<PayrollPreviewQuery>,
+) -> Result<Json<ApiResponse<Vec<PayrollItemDto>>>, ApiError> {
+    let items = state
+        .finance_service
+        .preview_payroll(&ctx, &query.period)
+        .await?;
+    Ok(ApiResponse::ok(
+        items
+            .into_iter()
+            .map(|item| PayrollItemDto {
+                employee_id: item.employee_id,
+                employee_name: item.employee_name,
+                is_academic: item.is_academic,
+                base_salary: item.base_salary,
+                allowances: item.allowances,
+                deductions: item.deductions,
+                other_withholdings: item.other_withholdings,
+                gosi_deduction: item.gosi_deduction,
+                net_salary: item.net_salary,
+            })
+            .collect(),
+    ))
+}
+
 #[utoipa::path(post, path = "/api/v1/finance/payroll/accrual", request_body = PostPayrollRequest,
     responses((status = 201, body = JournalEntryDto)), security(("bearer" = [])), tag = "Finance")]
 pub async fn post_payroll_accrual(
@@ -2014,6 +2311,7 @@ pub async fn post_payroll_accrual(
                 base_salary: i.base_salary,
                 allowances: i.allowances,
                 deductions: i.deductions,
+                other_withholdings: i.other_withholdings,
                 gosi_deduction: i.gosi_deduction,
                 net_salary: i.net_salary,
             })
@@ -2081,6 +2379,7 @@ pub fn routes() -> Router<AppState> {
         .route("/api/v1/student-fees/:id/split", post(split_fee))
         .route("/api/v1/student-fees/:id/refund", post(refund_fee))
         .route("/api/v1/payments", post(process_payment).get(list_payments))
+        .route("/api/v1/payments/attempts/:id", get(gateway_payment_status))
         .route("/api/v1/payments/:id", delete(delete_payment))
         .route(
             "/api/v1/currencies",
@@ -2100,12 +2399,14 @@ pub fn routes() -> Router<AppState> {
             post(reverse_journal_entry),
         )
         .route("/api/v1/finance/statement", get(get_account_statement))
+        .route("/api/v1/finance/overview", get(get_finance_overview))
         .route("/api/v1/finance/disbursements", post(process_disbursement))
         .route("/api/v1/finance/sub-accounts", post(create_sub_account))
         .route(
             "/api/v1/finance/gateway/settlement",
             post(settle_gateway_payout),
         )
+        .route("/api/v1/finance/payroll/preview", get(preview_payroll))
         .route(
             "/api/v1/finance/payroll/accrual",
             post(post_payroll_accrual),

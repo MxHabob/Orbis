@@ -184,6 +184,7 @@ pub fn build() -> CountryProfile {
         passing_percentage: Decimal::from(50),
         honors_percentage: Decimal::from(85),
         default_scale: "percentage".to_string(),
+        minimum_final_exam_percentage: None,
         grade_bands: standard_arab_grade_bands(50),
     };
 
@@ -332,7 +333,7 @@ pub fn build() -> CountryProfile {
         default_currency: "YER".to_string(),
         default_calendar: "gregorian".to_string(),
         is_active: true,
-        version: 1,
+        version: 2,
         stages,
         grading_policy: Some(grading_policy),
         authorities,
@@ -343,6 +344,14 @@ pub fn build() -> CountryProfile {
             "phone_prefix": "+967",
             "default_academic_term_model": "two_semesters",
             "default_calendar_template": "YE-OFFICIAL-SCHOOL",
+            "grading_policy_provenance": {
+                "status": "incomplete",
+                "source_title": "Ministry explanation of the cumulative general-secondary result calculation",
+                "source_url": "https://moe-ye.net/22965",
+                "issuer": "Ministry of Education, Republic of Yemen (Aden) — information page, not the underlying ministerial decision",
+                "reviewed_on": "2026-12-02",
+                "coverage_note": "This source describes a 50% cumulative / 50% final-exam formula for general secondary. It does not substantiate every current grade band, institution type, or the configured 50% passing threshold. The defaults remain provisional pending the applicable current ministry decisions."
+            },
             "certificate_templates": {
                 "school_monthly": "academic.monthly-report-card",
                 "school_midterm": "academic.midterm-report-card",

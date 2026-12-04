@@ -1,3 +1,30 @@
+import type {
+  EmployeeDetailDto as SdkEmployeeDetailDto,
+  RegisterEmployeeRequest as SdkRegisterEmployeeRequest,
+  UpdateEmployeeRequest as SdkUpdateEmployeeRequest,
+} from "@orbis/sdk";
+
+export interface EmployeeCompensation {
+  basic_salary?: number | string;
+  housing_allowance?: number | string;
+  transport_allowance?: number | string;
+  other_allowances?: number | string;
+  gosi_deduction?: number | string;
+  other_deductions?: number | string;
+  bank_name?: string | null;
+  bank_iban?: string | null;
+  payment_method?: string | null;
+}
+
+type WithEmployeeCompensation<T> = Omit<T, "compensation"> & {
+  compensation?: EmployeeCompensation | null;
+};
+export type EmployeeDetailDto = WithEmployeeCompensation<SdkEmployeeDetailDto>;
+export type RegisterEmployeeRequest =
+  WithEmployeeCompensation<SdkRegisterEmployeeRequest>;
+export type UpdateEmployeeRequest =
+  WithEmployeeCompensation<SdkUpdateEmployeeRequest>;
+
 /**
  * @module @orbis/desktop-api
  *
@@ -79,15 +106,12 @@ import type {
   EnrollStudentRequest,
   GuardianDto,
   AssignGuardianRequest,
-  EmployeeDetailDto,
-  RegisterEmployeeRequest,
   RegisterEmployeeResponseDto,
   BulkRegisterEmployeeItemRequest,
   BulkRegisterEmployeesRequest,
   BulkRegisterEmployeeItemResultDto,
   BulkRegisterEmployeesResponseDto,
   PaginatedEmployeesDto,
-  UpdateEmployeeRequest,
   UpdateEmployeeStatusRequest,
   ProvisionEmployeeAccountRequest,
   AssignEmployeeGroupsRequest,
@@ -130,6 +154,10 @@ import type {
   RecordGradeItemRequest,
   BatchRecordGradesRequest,
   BatchRecordGradesResponseDto,
+  BulkGradeCountDto,
+  SecretGradeImportFileRequest,
+  GradeImportDto,
+  GradeImportCommitDto,
   MarkAttendanceRequest,
   MarkAttendanceItemRequest,
   BatchMarkAttendanceRequest,
@@ -150,6 +178,7 @@ import type {
   CreateExamSessionRequest,
   UpdateExamSessionRequest,
   ScheduleExamRequest,
+  ScheduleExamsBulkRequest,
   AssignSeatingRequest,
   AssignSecretRequest,
   AssignProctorRequest,
@@ -255,6 +284,43 @@ export type TimetableSolveStatus =
   | "failed"
   | "cancelled";
 
+export interface TeacherConstraintDto {
+  teacher_id: string;
+  employment_type?: string | null;
+  allowed_days?: number[] | null;
+  min_slot_number?: number | null;
+  max_slot_number?: number | null;
+  max_weekly_hours?: number | null;
+  min_weekly_hours?: number | null;
+  max_daily_hours?: number | null;
+  max_consecutive_hours?: number | null;
+  preferred_period?: "early" | "late" | "any" | null;
+}
+
+export interface EmploymentTypeRuleDto {
+  employment_type: string;
+  allowed_days?: number[] | null;
+  min_slot_number?: number | null;
+  max_slot_number?: number | null;
+  prefer_last_slots?: boolean;
+  max_weekly_hours?: number | null;
+  max_daily_hours?: number | null;
+  max_consecutive_hours?: number | null;
+  preferred_period?: "early" | "late" | "any" | null;
+}
+
+export interface SolverPreferencesDto {
+  minimize_teacher_gaps: boolean;
+  minimize_section_gaps: boolean;
+  spread_subject_across_days: boolean;
+  max_same_subject_per_day: number;
+  enforce_room_type_match: boolean;
+  prefer_core_in_morning: boolean;
+  enforce_room_capacity: boolean;
+  default_max_daily_hours?: number | null;
+  default_max_consecutive_hours?: number | null;
+}
+
 export interface TimetableProblem {
   job_id: string;
   org_id: string;
@@ -281,6 +347,9 @@ export interface TimetableProblem {
     subject_id: string;
     teacher_id: string;
     hour_index: number;
+    requires_lab?: boolean | null;
+    is_core?: boolean | null;
+    student_count?: number | null;
     time_slot_id?: string | null;
     day_of_week?: number | null;
     room_id?: string | null;
@@ -300,6 +369,9 @@ export interface TimetableProblem {
     day_of_week: number;
     time_slot_id: string;
   }>;
+  teacher_constraints?: TeacherConstraintDto[];
+  employment_type_rules?: EmploymentTypeRuleDto[];
+  solver_preferences?: SolverPreferencesDto;
 }
 
 export interface TimetableSolveStatusDto {
@@ -421,7 +493,13 @@ export interface EnrollmentFilterParams {
   sortDir?: string;
 }
 
-export interface RegisterStudentInput {
+export interface RegistrationFinanceInput {
+  optional_fees?: Record<string, string>;
+  discount_template_id?: string;
+  discount_amount?: string;
+}
+
+export interface RegisterStudentInput extends RegistrationFinanceInput {
   person_id?: string;
   user_id?: string;
   student_number?: string;
@@ -486,6 +564,7 @@ export interface BulkRegisterItemCommandResultDto {
   student_id?: string;
   student_number?: string;
   error?: string;
+  billing_warning?: string;
 }
 
 export interface BulkRegisterStudentCommandResultDto {
@@ -673,6 +752,42 @@ export interface StudentFeeSummaryDto {
   balance: number;
 }
 
+export interface FinanceCurrencyOverviewDto {
+  currency: string;
+  due: string | number;
+  paid: string | number;
+  balance: string | number;
+  receipts_total: string | number;
+  collection_rate: number;
+}
+
+export interface BranchReceivableOverviewDto {
+  id: string;
+  name: string;
+  name_ar?: string | null;
+  balance: string | number;
+  currency: string;
+}
+
+export interface OverdueDebtorOverviewDto {
+  student_id: string;
+  student_number?: string | null;
+  student_name: string;
+  student_name_ar?: string | null;
+  class_name?: string | null;
+  class_name_ar?: string | null;
+  remaining: string | number;
+  days_late: number;
+  due_date: string;
+  currency: string;
+}
+
+export interface FinanceOverviewDto {
+  summaries_by_currency: FinanceCurrencyOverviewDto[];
+  branch_receivables: BranchReceivableOverviewDto[];
+  overdue_debtors: OverdueDebtorOverviewDto[];
+}
+
 export interface PaymentFilterParams {
   fee_id?: string;
   student_id?: string;
@@ -703,19 +818,23 @@ export interface StatementTransactionItemDto {
   contra_account_name?: string | null;
 }
 
-export interface StatementResponseDto {
-  account_id?: string | null;
-  account_code?: string | null;
-  account_name?: string | null;
-  account_name_ar?: string | null;
-  entity_type?: string | null;
-  entity_id?: string | null;
+export interface StatementCurrencyBreakdownDto {
   currency: string;
   opening_balance: number | string;
   total_debit: number | string;
   total_credit: number | string;
   closing_balance: number | string;
   transactions: StatementTransactionItemDto[];
+}
+
+export interface StatementResponseDto extends StatementCurrencyBreakdownDto {
+  account_id?: string | null;
+  account_code?: string | null;
+  account_name?: string | null;
+  account_name_ar?: string | null;
+  entity_type?: string | null;
+  entity_id?: string | null;
+  currency_breakdown?: StatementCurrencyBreakdownDto[];
 }
 
 export interface StatementFilterParams {
@@ -726,6 +845,7 @@ export interface StatementFilterParams {
   end_date?: string;
   currency_code?: string;
   currency?: string;
+  all_currencies?: boolean;
 }
 
 export interface ProcessDisbursementRequest {
@@ -775,6 +895,7 @@ export interface PayrollItemInputDto {
   base_salary: number | string;
   allowances: number | string;
   deductions: number | string;
+  other_withholdings?: number | string;
   gosi_deduction: number | string;
   net_salary: number | string;
 }
@@ -788,7 +909,7 @@ export interface PostPayrollRequest {
 export interface DisbursePayrollRequest {
   bank_account_id: string;
   payroll_period: string;
-  amount: number | string;
+  amount?: number | string;
   notes?: string;
 }
 
@@ -814,18 +935,6 @@ export interface RejectOverrideInput {
   request_id: string;
   reason: string;
   requestId?: string;
-}
-
-export interface ProgressionDetailDto {
-  id: string;
-  job_id: string;
-  student_id: string;
-  enrollment_id: string;
-  source_class_id?: string | null;
-  target_class_id?: string | null;
-  decision: string;
-  reason: string;
-  created_at: string;
 }
 
 export interface PromotionSettingsDto {
@@ -866,6 +975,7 @@ export interface ProgressionDetailDto {
   job_id: string;
   student_id: string;
   enrollment_id: string;
+  target_enrollment_id?: string | null;
   source_section_id?: string | null;
   target_section_id?: string | null;
   decision: string;
@@ -876,6 +986,18 @@ export interface ProgressionDetailDto {
   final_gpa?: string | number | null;
   attendance_rate?: string | number | null;
   created_at: string;
+}
+
+export interface ProgressionFeeAssessmentSummaryDto {
+  promotion_job_id: string;
+  enrollment_count: number;
+  invoices_created: number;
+}
+
+export interface AssessEnrollmentFeesResultDto {
+  queued?: boolean;
+  assessed_count: number;
+  fees: unknown[];
 }
 
 export interface PromoteCohortInput {
@@ -1282,10 +1404,16 @@ export interface BootstrapResult {
 
 export interface BootstrapStatusResponse {
   status: "required" | "in_progress" | "completed";
-  organization_id?: string;
-  organization_name?: string;
-  institution_type?: string;
+  organization_id?: string | null;
+  organization_name?: string | null;
+  institution_type?: string | null;
   has_admin: boolean;
+  manifest_status?: string | null;
+  current_stage?: string | null;
+  completed_stages?: number;
+  failed_stages?: number;
+  total_stages?: number;
+  country_profile_version?: number | null;
 }
 
 export interface CompleteOrganizationOnboardingRequest {
@@ -1528,6 +1656,8 @@ export interface ProvisionDefaultsReqDto {
   hijri_month_lengths?: number[];
   provision_time_slots?: boolean;
   enable_period_autopilot?: boolean;
+  stage_codes?: string[];
+  level_codes?: string[];
 }
 
 export interface ProvisionDefaultsResultDto {
@@ -2000,6 +2130,7 @@ export interface AcademicResultSnapshotDto {
 export interface OrbisApiClient {
   // ── Auth & MFA & Devices ────────────────────────────────────
   login(req: LoginRequest): Promise<LoginResponse>;
+  requestPasswordRecovery(identifier: string, orgId?: string): Promise<boolean>;
   getSession(): Promise<SessionResponse>;
   refreshSession(refreshToken: string): Promise<RefreshTokenResponse>;
   heartbeatSession(): Promise<SessionMetadataDto>;
@@ -2166,6 +2297,10 @@ export interface OrbisApiClient {
   enrollStudent(req: EnrollStudentRequest): Promise<EnrollmentDto>;
   listEnrollments(filter?: EnrollmentFilterParams): Promise<EnrollmentDto[]>;
   getEnrollment(id: string): Promise<EnrollmentDto>;
+  enrollmentBillingStatus(
+    id: string,
+  ): Promise<{ status: string; error?: string | null } | null>;
+  assessEnrollmentFees(id: string): Promise<AssessEnrollmentFeesResultDto>;
   assignGuardian(req: AssignGuardianRequest): Promise<GuardianDto>;
   listGuardians(studentId: string): Promise<GuardianDto[]>;
   removeGuardian(studentId: string, guardianId: string): Promise<boolean>;
@@ -2273,6 +2408,14 @@ export interface OrbisApiClient {
   batchRecordGrades(
     req: BatchRecordGradesRequest,
   ): Promise<BatchRecordGradesResponseDto>;
+  bulkRecordGrades(req: BatchRecordGradesRequest): Promise<BulkGradeCountDto>;
+  previewSecretGradeImportFile(
+    scheduleId: string,
+    req: SecretGradeImportFileRequest,
+  ): Promise<GradeImportDto>;
+  getGradeImport(id: string): Promise<GradeImportDto>;
+  commitGradeImport(id: string): Promise<GradeImportCommitDto>;
+  approveSecretGradeImport(id: string): Promise<GradeImportDto>;
   deleteGrade(id: string): Promise<void>;
   listGrades(filter?: {
     studentId?: string;
@@ -2344,11 +2487,18 @@ export interface OrbisApiClient {
   listprogressionJobs(): Promise<ProgressionJobDto[]>;
   getprogressionJob(id: string): Promise<ProgressionJobDto>;
   getprogressionJobDetails(id: string): Promise<ProgressionDetailDto[]>;
+  retryTargetFeeAssessment(
+    id: string,
+  ): Promise<ProgressionFeeAssessmentSummaryDto>;
   rollbackprogressionJob(id: string): Promise<ProgressionJobDto>;
 
   // ── Workflow & Academic Overrides ───────────────────────────
   submitOverride(req: SubmitOverrideRequestInput): Promise<OverrideRequestDto>;
-  approveOverride(req: ApproveOverrideInput): Promise<OverrideRequestDto>;
+  approveOverride(
+    req: ApproveOverrideInput,
+  ): Promise<
+    OverrideRequestDto & { provisioning?: AccountProvisioningResultDto | null }
+  >;
   rejectOverride(req: RejectOverrideInput): Promise<OverrideRequestDto>;
   listOverrides(
     params?: OverrideRequestListParams,
@@ -2365,6 +2515,7 @@ export interface OrbisApiClient {
   ): Promise<ExamSessionDto>;
   deleteExamSession(id: string): Promise<void>;
   scheduleExam(req: ScheduleExamRequest): Promise<ExamScheduleDto>;
+  scheduleExamsBulk(req: ScheduleExamsBulkRequest): Promise<ExamScheduleDto[]>;
   listExamSchedules(sessionId: string): Promise<ExamScheduleDto[]>;
   deleteExamSchedule(id: string): Promise<void>;
   assignSeating(req: AssignSeatingRequest): Promise<SeatingDto>;
@@ -2397,15 +2548,22 @@ export interface OrbisApiClient {
   getStudentFeeSummary(
     filter?: Pick<
       StudentFeeFilterParams,
-      "org_unit_id" | "from_date" | "to_date" | "currency_code"
+      "student_id" | "org_unit_id" | "from_date" | "to_date" | "currency_code"
     >,
   ): Promise<StudentFeeSummaryDto[]>;
+  getFinanceOverview(
+    filter?: Pick<
+      StudentFeeFilterParams,
+      "org_unit_id" | "from_date" | "to_date" | "currency_code"
+    >,
+  ): Promise<FinanceOverviewDto>;
   listStudentFees(filter?: StudentFeeFilterParams): Promise<StudentFeeDto[]>;
   listStudentFeesPaginated(
     filter?: StudentFeeFilterParams,
   ): Promise<PaginatedList<StudentFeeDto>>;
   deleteStudentFee(id: string): Promise<boolean>;
   processPayment(req: ProcessPaymentRequest): Promise<PaymentDto>;
+  gatewayPaymentStatus(id: string): Promise<{ status: string | null }>;
   listPayments(filter?: PaymentFilterParams): Promise<PaymentDto[]>;
   listPaymentsPaginated(
     filter?: PaymentFilterParams,
@@ -2442,6 +2600,7 @@ export interface OrbisApiClient {
   settleGatewayPayout(
     req: SettleGatewayPayoutRequest,
   ): Promise<JournalEntryDto>;
+  previewPayroll(period: string): Promise<PayrollItemInputDto[]>;
   postPayrollAccrual(req: PostPayrollRequest): Promise<JournalEntryDto>;
   disbursePayroll(req: DisbursePayrollRequest): Promise<JournalEntryDto>;
 

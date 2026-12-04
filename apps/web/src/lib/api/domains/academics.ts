@@ -35,7 +35,7 @@ import {
   deleteSectionSubject as sdk_deleteSectionSubject,
   batchUpdateSectionSubjects as sdk_batchUpdateSectionSubjects,
   copyPeriodSectionSubjects as sdk_copyPeriodSectionSubjects,
-  listSectionSubjects2 as sdk_listSectionSubjects2,
+  listSectionSubjects as sdk_listSectionSubjects,
   createRoom as sdk_createRoom,
   listRooms as sdk_listRooms,
   getRoom as sdk_getRoom,
@@ -59,6 +59,11 @@ import {
   getScheme as sdk_getScheme,
   recordGrade as sdk_recordGrade,
   batchRecordGrades as sdk_batchRecordGrades,
+  bulkRecordGrades as sdk_bulkRecordGrades,
+  previewSecretGradeImportFile as sdk_previewSecretGradeImportFile,
+  getGradeImport as sdk_getGradeImport,
+  commitGradeImport as sdk_commitGradeImport,
+  approveSecretGradeImport as sdk_approveSecretGradeImport,
   deleteGrade as sdk_deleteGrade,
   listGrades as sdk_listGrades,
   calculateGrades as sdk_calculateGrades,
@@ -77,6 +82,7 @@ import {
   promoteCohort as sdk_promoteCohort,
   listJobs as sdk_listJobs,
   getJob as sdk_getJob,
+  retryTargetFeeAssessment as sdk_retryTargetFeeAssessment,
   submitOverride as sdk_submitOverride,
   approveOverride as sdk_approveOverride,
   rejectOverride as sdk_rejectOverride,
@@ -88,6 +94,7 @@ import {
   updateSession as sdk_updateSession,
   deleteSession as sdk_deleteSession,
   scheduleExam as sdk_scheduleExam,
+  scheduleExamsBulk as sdk_scheduleExamsBulk,
   listSchedules as sdk_listSchedules,
   deleteSchedule as sdk_deleteSchedule,
   assignSeating as sdk_assignSeating,
@@ -151,6 +158,9 @@ import type {
   SolverSetupStatusDto,
   AssessmentSchemeDto,
   GradeDto,
+  SecretGradeImportFileRequest,
+  GradeImportDto,
+  GradeImportCommitDto,
   AttendanceDto,
   BehaviorRecordDto,
   CumulativeGpaRecordDto,
@@ -185,6 +195,7 @@ import type {
   GenerateSeatingRequest,
   GenerateSecretsRequest,
   ScheduleExamRequest,
+  ScheduleExamsBulkRequest,
   AssignSeatingRequest,
   AssignSecretRequest,
   AssignProctorRequest,
@@ -559,7 +570,7 @@ export function createAcademicsApi(transport: ApiTransport) {
     ): Promise<SectionSubjectDto[]> {
       return (
         transport.call(
-          sdk_listSectionSubjects2({
+          sdk_listSectionSubjects({
             client: transport.client,
             query: {
               section_id: classId || undefined,
@@ -842,6 +853,46 @@ export function createAcademicsApi(transport: ApiTransport) {
       );
     },
 
+    async bulkRecordGrades(req: BatchRecordGradesRequest) {
+      return transport.call(
+        sdk_bulkRecordGrades({ client: transport.client, body: req }),
+      );
+    },
+
+    async previewSecretGradeImportFile(
+      scheduleId: string,
+      req: SecretGradeImportFileRequest,
+    ): Promise<GradeImportDto> {
+      return transport.call(
+        sdk_previewSecretGradeImportFile({
+          client: transport.client,
+          path: { schedule_id: scheduleId },
+          body: req,
+        }),
+      );
+    },
+
+    async getGradeImport(id: string): Promise<GradeImportDto> {
+      return transport.call(
+        sdk_getGradeImport({ client: transport.client, path: { id } }),
+      );
+    },
+
+    async commitGradeImport(id: string): Promise<GradeImportCommitDto> {
+      return transport.call(
+        sdk_commitGradeImport({ client: transport.client, path: { id } }),
+      );
+    },
+
+    async approveSecretGradeImport(id: string): Promise<GradeImportDto> {
+      return transport.call(
+        sdk_approveSecretGradeImport({
+          client: transport.client,
+          path: { id },
+        }),
+      );
+    },
+
     async deleteGrade(id: string): Promise<void> {
       await transport.call(
         sdk_deleteGrade({ client: transport.client, path: { id } }),
@@ -919,13 +970,26 @@ export function createAcademicsApi(transport: ApiTransport) {
       const academic = current.academic ?? {
         default_grading_system: "percentage",
       };
-      const academicWithEngine: NonNullable<
-        OrganizationSettingsDto["academic"]
-      > & {
-        outcome_policy: CalculationOutcomePolicy | null;
-      } = {
+      const outcomePolicy = engineSettings.outcome_policy;
+      const academicWithEngine = {
         ...academic,
-        outcome_policy: engineSettings.outcome_policy,
+        outcome_policy: outcomePolicy
+          ? {
+              ...outcomePolicy,
+              pass_at_or_above:
+                outcomePolicy.pass_at_or_above == null
+                  ? null
+                  : String(outcomePolicy.pass_at_or_above),
+              honors_at_or_above:
+                outcomePolicy.honors_at_or_above == null
+                  ? null
+                  : String(outcomePolicy.honors_at_or_above),
+              grade_bands: outcomePolicy.grade_bands.map((band) => ({
+                ...band,
+                minimum_score: String(band.minimum_score),
+              })),
+            }
+          : null,
         ranking_enabled: engineSettings.ranking_enabled,
         ranking_scope: engineSettings.ranking_scope,
         tie_policy: engineSettings.tie_policy,
@@ -1315,6 +1379,17 @@ export function createAcademicsApi(transport: ApiTransport) {
       );
     },
 
+    async retryTargetFeeAssessment(
+      id: string,
+    ): Promise<import("../types").ProgressionFeeAssessmentSummaryDto> {
+      return transport.call(
+        sdk_retryTargetFeeAssessment({
+          client: transport.client,
+          path: { id },
+        }),
+      );
+    },
+
     async rollbackprogressionJob(id: string): Promise<progressionJobDto> {
       return transport.call(
         transport.client.post({
@@ -1419,6 +1494,14 @@ export function createAcademicsApi(transport: ApiTransport) {
     async scheduleExam(req: ScheduleExamRequest): Promise<ExamScheduleDto> {
       return transport.call(
         sdk_scheduleExam({ client: transport.client, body: req }),
+      );
+    },
+
+    async scheduleExamsBulk(
+      req: ScheduleExamsBulkRequest,
+    ): Promise<ExamScheduleDto[]> {
+      return transport.call(
+        sdk_scheduleExamsBulk({ client: transport.client, body: req }),
       );
     },
 

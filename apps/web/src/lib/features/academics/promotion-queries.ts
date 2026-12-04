@@ -12,6 +12,7 @@ import {
   type progressionJobDto,
   type StudentProgressionItemDto,
   type ProgressionDetailDto,
+  type ProgressionFeeAssessmentSummaryDto,
   type PromoteCohortInput,
 } from "$lib/api";
 
@@ -84,6 +85,19 @@ export function createRollbackPromotionMutation() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.progression.all });
       queryClient.invalidateQueries({ queryKey: queryKeys.student.all });
+    },
+  }));
+}
+
+/** Retry mandatory target-period fee assessment for a completed promotion job */
+export function createRetryTargetFeeAssessmentMutation() {
+  const queryClient = useQueryClient();
+  return createMutation(() => ({
+    mutationFn: (jobId: string): Promise<ProgressionFeeAssessmentSummaryDto> =>
+      api.retryTargetFeeAssessment(jobId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.progression.all });
+      queryClient.invalidateQueries({ queryKey: queryKeys.finance.all });
     },
   }));
 }

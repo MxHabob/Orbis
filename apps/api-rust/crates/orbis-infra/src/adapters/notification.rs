@@ -632,6 +632,7 @@ mod tests {
 
         async fn save_settings(
             &self,
+            _ctx: &orbis_app::context::RequestContext,
             _org_id: uuid::Uuid,
             _settings: &orbis_domain::entities::settings::OrganizationSettings,
         ) -> Result<(), DomainError> {

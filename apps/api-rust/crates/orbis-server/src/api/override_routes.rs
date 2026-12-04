@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
+use super::employee_routes::AccountProvisioningResultDto;
 use super::extractors::AuthContext;
 use super::{ApiError, ApiResponse};
 use crate::state::AppState;
@@ -45,6 +46,8 @@ pub struct OverrideRequestDto {
     pub status: String,
     pub current_approver_role: Option<String>,
     pub approval_chain: Vec<ApprovalStepDto>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub billing_warning: Option<String>,
     pub resolved_by: Option<Uuid>,
     pub resolved_by_name: Option<String>,
     pub resolved_at: Option<DateTime<Utc>>,
@@ -52,12 +55,15 @@ pub struct OverrideRequestDto {
     pub expires_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub provisioning: Option<AccountProvisioningResultDto>,
 }
 
 impl From<AcademicOverrideRequest> for OverrideRequestDto {
     fn from(r: AcademicOverrideRequest) -> Self {
         Self {
             id: r.id,
+            billing_warning: None,
             org_id: r.org_id,
             override_type: r.override_type.to_string(),
             risk_level: r.risk_level.to_string(),
@@ -91,6 +97,7 @@ impl From<AcademicOverrideRequest> for OverrideRequestDto {
             expires_at: r.expires_at,
             created_at: r.created_at,
             updated_at: r.updated_at,
+            provisioning: None,
         }
     }
 }
@@ -222,12 +229,60 @@ pub async fn approve_override(
     State(state): State<AppState>,
     Path(id): Path<Uuid>,
     Json(p): Json<ResolveOverrideRequest>,
-) -> Result<Json<ApiResponse<OverrideRequestDto>>, ApiError> {
+) -> Result<impl axum::response::IntoResponse, ApiError> {
+    let headers = [(axum::http::header::CACHE_CONTROL, "no-store")];
+    let request = state.override_repo.find_by_id(id).await?;
+    if let Some(request) = request.filter(|request| {
+        request.org_id == ctx.tenant_id && request.override_type == OverrideType::PasswordRecovery
+    }) {
+        use orbis_domain::iam::permission::Permission;
+        state
+            .permission_checker
+            .check(&ctx, Permission::WorkflowApprove)
+            .await?;
+        state
+            .permission_checker
+            .check(&ctx, Permission::UserPasswordWrite)
+            .await?;
+        let actor = ctx
+            .actor
+            .id()
+            .ok_or_else(|| ApiError::forbidden("User identity is required"))?;
+        orbis_infra::adapters::iam::role_administration::protect_administrator(
+            state.permission_checker.as_ref(),
+            &ctx,
+            actor,
+            request.entity_id,
+        )
+        .await?;
+        let username = request
+            .requested_by_name
+            .clone()
+            .unwrap_or_else(|| request.entity_id.to_string());
+        let password =
+            orbis_app::services::IdentityProvisioningService::generate_temporary_password();
+        let password_hash = state.password_hasher.hash(&password).await?;
+        let request = state
+            .workflow_service
+            .approve_password_recovery(&ctx, id, p.notes, password_hash)
+            .await?;
+        let mut response = OverrideRequestDto::from(request);
+        response.provisioning = Some(
+            orbis_app::services::identity_provisioning_service::ResetPasswordResult {
+                user_id: response.entity_id,
+                username,
+                temporary_password: Some(password),
+                delivery_channel: orbis_domain::entities::identity_provisioning::DeliveryChannel::Manual,
+                delivery_status: orbis_domain::entities::identity_provisioning::CredentialDeliveryStatus::Skipped,
+            }.into()
+        );
+        return Ok((headers, ApiResponse::ok(response)));
+    }
     let req = state
         .workflow_service
         .approve_override(&ctx, id, p.notes)
         .await?;
-    Ok(ApiResponse::ok(req.into()))
+    Ok((headers, ApiResponse::ok(req.into())))
 }
 
 #[utoipa::path(post, path = "/api/v1/overrides/{id}/reject", request_body = ResolveOverrideRequest,

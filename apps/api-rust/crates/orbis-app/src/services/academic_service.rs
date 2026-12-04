@@ -20,6 +20,18 @@ use rust_decimal::Decimal;
 use std::sync::Arc;
 use uuid::Uuid;
 
+const ACADEMIC_COLOR_PALETTE: [&str; 12] = [
+    "#4f46e5", "#2563eb", "#0891b2", "#059669", "#65a30d", "#d97706", "#ea580c", "#e11d48",
+    "#db2777", "#9333ea", "#7c3aed", "#0d9488",
+];
+
+pub(crate) fn default_academic_color(seed: &str) -> String {
+    let hash = seed.bytes().fold(0usize, |acc, b| {
+        acc.wrapping_mul(31).wrapping_add(b as usize)
+    });
+    ACADEMIC_COLOR_PALETTE[hash % ACADEMIC_COLOR_PALETTE.len()].to_string()
+}
+
 pub struct AcademicService {
     pub subject_repo: Arc<dyn SubjectRepository>,
     pub section_repo: Arc<dyn SectionRepository>,
@@ -242,7 +254,10 @@ impl AcademicService {
             practical_hours: input.practical_hours,
             is_lab_required: input.is_lab_required.unwrap_or(false),
             max_students_per_section: input.max_students_per_section,
-            color: input.color,
+            color: input
+                .color
+                .filter(|c| !c.trim().is_empty())
+                .or_else(|| Some(default_academic_color(normalized_code))),
             icon: input.icon,
             sort_order: input.sort_order,
             subject_type: input.subject_type.unwrap_or_else(|| "subject".to_string()),
@@ -452,7 +467,10 @@ impl AcademicService {
             level: input.level.map(|l| l.trim().to_string()),
             track: input.track,
             capacity: Some(input.capacity.unwrap_or(30)),
-            color: input.color,
+            color: input
+                .color
+                .filter(|c| !c.trim().is_empty())
+                .or_else(|| Some(default_academic_color(code.trim()))),
             is_active: true,
             is_deleted: false,
             deleted_at: None,
@@ -1426,17 +1444,19 @@ mod academic_service_tests {
         }
         async fn save(
             &self,
-            _grade: &orbis_domain::entities::grade::Grade,
-        ) -> Result<(), DomainError> {
-            Ok(())
+            grade: &orbis_domain::entities::grade::Grade,
+            _ctx: &crate::context::RequestContext,
+        ) -> Result<orbis_domain::entities::grade::Grade, DomainError> {
+            Ok(grade.clone())
         }
         async fn save_batch(
             &self,
-            _grades: &[orbis_domain::entities::grade::Grade],
-        ) -> Result<(), DomainError> {
-            Ok(())
+            grades: &[orbis_domain::entities::grade::Grade],
+            _ctx: &crate::context::RequestContext,
+        ) -> Result<Vec<orbis_domain::entities::grade::Grade>, DomainError> {
+            Ok(grades.to_vec())
         }
-        async fn delete(&self, _id: Uuid) -> Result<(), DomainError> {
+        async fn delete(&self, _id: Uuid, _actor_id: Option<Uuid>) -> Result<(), DomainError> {
             Ok(())
         }
     }

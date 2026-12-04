@@ -9,7 +9,7 @@ use axum::{
 };
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
@@ -17,6 +17,8 @@ use super::extractors::AuthContext;
 use super::{ApiError, ApiResponse};
 use crate::state::AppState;
 use orbis_domain::entities::ai::{AiCustomReportRequest, AiCustomReportResponse};
+use orbis_domain::entities::audit::AuditEventFilter;
+use orbis_domain::entities::docforge_schema::{DocForgeCategory, DocForgeTableDef};
 use orbis_domain::entities::report::*;
 use orbis_domain::iam::permission::Permission;
 
@@ -181,8 +183,58 @@ pub struct ReportDefinitionDto {
     pub description: Option<String>,
     pub description_ar: Option<String>,
     pub supported_formats: Vec<String>,
+    pub parameters: Vec<ReportParameterDto>,
+    pub required_permissions: Vec<String>,
     pub is_system: bool,
     pub is_active: bool,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct ReportParameterDto {
+    pub key: String,
+    pub label: String,
+    pub label_ar: String,
+    pub param_type: String,
+    pub required: bool,
+    pub entity_type: Option<String>,
+}
+
+fn report_definition_to_dto(
+    d: orbis_domain::entities::report::ReportDefinition,
+) -> ReportDefinitionDto {
+    ReportDefinitionDto {
+        id: d.id,
+        code: d.code,
+        name: d.name,
+        name_ar: d.name_ar,
+        domain: d.domain.to_string(),
+        category: d.category.to_string(),
+        description: d.description,
+        description_ar: d.description_ar,
+        supported_formats: d
+            .supported_formats
+            .iter()
+            .map(|format| format.to_string())
+            .collect(),
+        parameters: d
+            .parameters
+            .into_iter()
+            .map(|parameter| ReportParameterDto {
+                key: parameter.key,
+                label: parameter.label,
+                label_ar: parameter.label_ar,
+                param_type: serde_json::to_value(&parameter.param_type)
+                    .ok()
+                    .and_then(|value| value.as_str().map(str::to_owned))
+                    .unwrap_or_default(),
+                required: parameter.required,
+                entity_type: parameter.entity_type,
+            })
+            .collect(),
+        required_permissions: d.required_permissions,
+        is_system: d.is_system,
+        is_active: d.is_active,
+    }
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -349,12 +401,23 @@ pub async fn get_template(
     Path(id): Path<Uuid>,
 ) -> Result<Json<ApiResponse<TemplateDto>>, ApiError> {
     let ctx = auth.0;
+    state
+        .permission_checker
+        .check(
+            &ctx,
+            orbis_domain::iam::permission::Permission::TemplateRead,
+        )
+        .await?;
     let t = state
         .report_service
         .get_template(id)
         .await
         .map_err(|e| ApiError::internal(e.to_string()))?
         .ok_or_else(|| ApiError::not_found("Template not found"))?;
+
+    if t.org_id != ctx.tenant_id {
+        return Err(ApiError::not_found("Template not found"));
+    }
 
     Ok(ApiResponse::ok_with_id(to_template_dto(t), ctx.request_id))
 }
@@ -691,22 +754,7 @@ pub async fn list_report_definitions(
         .await
         .map_err(|e| ApiError::internal(e.to_string()))?;
 
-    let dtos = items
-        .into_iter()
-        .map(|d| ReportDefinitionDto {
-            id: d.id,
-            code: d.code,
-            name: d.name,
-            name_ar: d.name_ar,
-            domain: d.domain.to_string(),
-            category: d.category.to_string(),
-            description: d.description,
-            description_ar: d.description_ar,
-            supported_formats: d.supported_formats.iter().map(|f| f.to_string()).collect(),
-            is_system: d.is_system,
-            is_active: d.is_active,
-        })
-        .collect();
+    let dtos = items.into_iter().map(report_definition_to_dto).collect();
 
     Ok(ApiResponse::ok_with_id(dtos, ctx.request_id))
 }
@@ -732,19 +780,7 @@ pub async fn get_report_definition(
         .ok_or_else(|| ApiError::not_found("Report definition not found"))?;
 
     Ok(ApiResponse::ok_with_id(
-        ReportDefinitionDto {
-            id: d.id,
-            code: d.code,
-            name: d.name,
-            name_ar: d.name_ar,
-            domain: d.domain.to_string(),
-            category: d.category.to_string(),
-            description: d.description,
-            description_ar: d.description_ar,
-            supported_formats: d.supported_formats.iter().map(|f| f.to_string()).collect(),
-            is_system: d.is_system,
-            is_active: d.is_active,
-        },
+        report_definition_to_dto(d),
         ctx.request_id,
     ))
 }
@@ -1183,7 +1219,7 @@ pub async fn download_report_file(
             .report_job_repo
             .update_status(
                 job.id,
-                &JobStatus::Failed,
+                &JobStatus::Expired,
                 None,
                 None,
                 Some("Report download has expired".into()),
@@ -1235,6 +1271,21 @@ async fn check_report_permissions(
             .permission_checker
             .check(ctx, Permission::FinanceRead)
             .await?;
+    }
+    match report_code {
+        "rep.exam.secret-marking-roster" => {
+            state
+                .permission_checker
+                .check(ctx, Permission::GradeWrite)
+                .await?;
+        }
+        "rep.exam.secret-mapping" => {
+            state
+                .permission_checker
+                .check(ctx, Permission::SecretNumberReveal)
+                .await?;
+        }
+        _ => {}
     }
     Ok(())
 }
@@ -1439,7 +1490,7 @@ async fn published_template_document(
 #[derive(Serialize, ToSchema)]
 pub struct ProviderSchemaResponse {
     pub provider_key: String,
-    pub category: orbis_domain::entities::docforge_schema::DocForgeCategory,
+    pub category: DocForgeCategory,
     pub document_type: String,
     pub name: String,
     pub name_ar: String,
@@ -1447,7 +1498,7 @@ pub struct ProviderSchemaResponse {
     pub description_ar: String,
     pub allowed_relations: Vec<String>,
     pub fields: Vec<ProviderSchemaField>,
-    pub tables: Vec<orbis_domain::entities::docforge_schema::DocForgeTableDef>,
+    pub tables: Vec<DocForgeTableDef>,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -1525,15 +1576,20 @@ pub async fn get_provider_schema(
 }
 
 #[derive(Serialize, ToSchema)]
-pub struct AuditLogDto {
+pub struct AuditEventDto {
     pub id: Uuid,
     pub org_id: Uuid,
     pub user_id: Option<Uuid>,
+    pub actor_type: String,
     pub action: String,
     pub entity_type: String,
     pub entity_id: Option<Uuid>,
+    pub org_unit_id: Option<Uuid>,
+    pub request_id: Option<String>,
+    pub source: String,
     pub ip_address: Option<String>,
     pub metadata: Option<String>,
+    pub changes: Option<serde_json::Value>,
     pub details: Option<serde_json::Value>,
     pub created_at: DateTime<Utc>,
 }
@@ -1544,64 +1600,129 @@ pub struct AuditLogFilter {
     pub offset: Option<u64>,
     pub entity_type: Option<String>,
     pub entity_id: Option<Uuid>,
+    pub actor_id: Option<Uuid>,
+    pub action: Option<String>,
+    pub org_unit_id: Option<Uuid>,
+    pub from_date: Option<DateTime<Utc>>,
+    pub to_date: Option<DateTime<Utc>>,
 }
 
 #[utoipa::path(
     get,
-    path = "/api/v1/reports/audit-logs",
+    path = "/api/v1/audit-events",
     tag = "Report",
     params(AuditLogFilter),
-    responses((status = 200, description = "List report and system audit logs", body = Vec<AuditLogDto>)),
+    responses((status = 200, description = "List organization audit events", body = Vec<AuditEventDto>)),
     security(("bearer" = []))
 )]
-pub async fn list_audit_logs(
+pub async fn list_audit_events(
     State(state): State<AppState>,
     auth: AuthContext,
     Query(filter): Query<AuditLogFilter>,
-) -> Result<Json<ApiResponse<Vec<AuditLogDto>>>, ApiError> {
-    let entries = match (filter.entity_type.as_deref(), filter.entity_id) {
-        (Some(entity_type), Some(entity_id)) => {
-            state
-                .report_audit_repo
-                .list_by_entity(
-                    auth.tenant_id,
-                    entity_type,
-                    entity_id,
-                    filter.limit,
-                    filter.offset,
-                )
-                .await
+) -> Result<Json<ApiResponse<Vec<AuditEventDto>>>, ApiError> {
+    let ctx = auth.0;
+    state
+        .permission_checker
+        .check(&ctx, Permission::AuditRead)
+        .await?;
+    let org_unit_ids = if let Some(user_id) = ctx.user_id() {
+        match state
+            .permission_checker
+            .permission_scope(user_id, ctx.tenant_id, Permission::AuditRead.as_str())
+            .await?
+        {
+            orbis_app::ports::iam::PermissionScope::Organization => Vec::new(),
+            orbis_app::ports::iam::PermissionScope::Units(roots) if !roots.is_empty() => {
+                let units = state.org_unit_repo.find_by_org(ctx.tenant_id).await?;
+                let active_ids = units.iter().map(|unit| unit.id).collect::<HashSet<_>>();
+                let mut allowed = roots
+                    .into_iter()
+                    .filter(|root| active_ids.contains(root))
+                    .collect::<HashSet<_>>();
+                loop {
+                    let before = allowed.len();
+                    let children = units
+                        .iter()
+                        .filter(|unit| {
+                            unit.parent_id
+                                .is_some_and(|parent| allowed.contains(&parent))
+                        })
+                        .map(|unit| unit.id)
+                        .collect::<Vec<_>>();
+                    allowed.extend(children);
+                    if allowed.len() == before {
+                        break;
+                    }
+                }
+                if allowed.is_empty() {
+                    return Err(ApiError::forbidden(
+                        "Audit events are outside your access scope",
+                    ));
+                }
+                allowed.into_iter().collect()
+            }
+            orbis_app::ports::iam::PermissionScope::Units(_) => {
+                return Err(ApiError::forbidden(
+                    "Audit events are outside your access scope",
+                ));
+            }
         }
-        (None, None) => {
-            state
-                .report_audit_repo
-                .list_by_org(auth.tenant_id, filter.limit, filter.offset)
-                .await
-        }
+    } else {
+        Vec::new()
+    };
+    let (entity_type, entity_id) = match (filter.entity_type, filter.entity_id) {
+        (Some(entity_type), Some(entity_id)) => (Some(entity_type), Some(entity_id)),
+        (None, None) => (None, None),
         _ => {
             return Err(ApiError::bad_request(
                 "entity_type and entity_id must be provided together",
             ));
         }
-    }
-    .map_err(|e| ApiError::internal(e.to_string()))?;
+    };
+    let entries = state
+        .audit_event_repo
+        .list(
+            ctx.tenant_id,
+            AuditEventFilter {
+                entity_type,
+                entity_id,
+                limit: filter.limit,
+                offset: filter.offset,
+                actor_id: filter.actor_id,
+                action: filter.action,
+                org_unit_id: filter.org_unit_id,
+                org_unit_ids,
+                from_date: filter.from_date,
+                to_date: filter.to_date,
+                ..Default::default()
+            },
+        )
+        .await
+        .map_err(|e| ApiError::internal(e.to_string()))?;
 
     let dtos = entries
         .into_iter()
-        .map(|e| AuditLogDto {
-            id: e.id,
-            org_id: e.org_id,
-            user_id: Some(e.actor_id),
-            action: e.action,
-            entity_type: e.entity_type,
-            entity_id: Some(e.entity_id),
-            ip_address: None,
-            metadata: e
-                .details
-                .as_ref()
-                .map(|d| serde_json::to_string_pretty(d).unwrap_or_default()),
-            details: e.details,
-            created_at: e.created_at,
+        .map(|e| {
+            let details = e.metadata.clone().or_else(|| e.changes.clone());
+            AuditEventDto {
+                id: e.id,
+                org_id: e.org_id,
+                user_id: e.actor_id,
+                actor_type: e.actor_type,
+                action: e.action,
+                entity_type: e.entity_type,
+                entity_id: Some(e.entity_id),
+                org_unit_id: e.org_unit_id,
+                request_id: e.request_id,
+                source: e.source,
+                ip_address: None,
+                metadata: details
+                    .as_ref()
+                    .map(|d| serde_json::to_string_pretty(d).unwrap_or_default()),
+                changes: e.changes,
+                details,
+                created_at: e.created_at,
+            }
         })
         .collect();
 
@@ -1656,7 +1777,8 @@ pub fn routes() -> Router<AppState> {
         .route("/api/v1/reports/batch-print", post(batch_print))
         .route("/api/v1/reports/schemas", get(list_provider_schemas))
         .route("/api/v1/reports/schema/:key", get(get_provider_schema))
-        .route("/api/v1/reports/audit-logs", get(list_audit_logs))
+        .route("/api/v1/audit-events", get(list_audit_events))
+        .route("/api/v1/reports/audit-logs", get(list_audit_events))
         .route(
             "/api/v1/templates/sync-defaults",
             post(sync_default_templates),
@@ -1683,23 +1805,27 @@ pub async fn sync_default_templates(
     payload: Option<Json<SyncDefaultsRequest>>,
 ) -> Result<Json<ApiResponse<SyncDefaultsResponse>>, ApiError> {
     let ctx = auth.0;
-    if state
+    let force_reset = payload.as_ref().is_some_and(|request| request.0.reset);
+    let can_write = state
         .permission_checker
         .check(&ctx, Permission::TemplateWrite)
         .await
-        .is_err()
-        && state
-            .permission_checker
-            .check(&ctx, Permission::TemplatePublish)
-            .await
-            .is_err()
-    {
+        .is_ok();
+    let can_publish = state
+        .permission_checker
+        .check(&ctx, Permission::TemplatePublish)
+        .await
+        .is_ok();
+    if !can_write && !can_publish {
         return Err(ApiError::forbidden(
             "Missing permission to sync default templates and reports",
         ));
     }
-
-    let force_reset = payload.map(|p| p.0.reset).unwrap_or(false);
+    if force_reset && !can_publish {
+        return Err(ApiError::forbidden(
+            "TemplatePublish permission is required to reset customized system templates",
+        ));
+    }
     let actor_id = ctx.actor.id().unwrap_or_default();
     let now = Utc::now().to_rfc3339();
     let tpl_summary =
@@ -1765,6 +1891,8 @@ mod tests {
             requested_by: user_id,
             report_code: "rep.finance.income-statement".into(),
             parameters: serde_json::json!({}),
+            title: None,
+            selected_columns: None,
             output_format: OutputFormat::Xlsx,
             locale: ReportLocale::Ar,
             status: JobStatus::Pending,

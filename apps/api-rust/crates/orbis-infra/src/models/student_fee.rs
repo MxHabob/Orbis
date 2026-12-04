@@ -19,6 +19,7 @@ pub struct Model {
     pub due_date: Date,
     pub discount_details: Option<Json>,
     pub installment_number: Option<i32>,
+    pub billing_key: Option<String>,
     pub notes: Option<String>,
     pub created_by: Option<Uuid>,
     pub created_at: DateTimeWithTimeZone,

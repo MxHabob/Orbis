@@ -1,8 +1,8 @@
 <script lang="ts">
 import { LoadingIndicator } from "@orbis/ui";
 import * as m from "$lib/paraglide/messages";
-import { confirmStore, tabsStore } from "$lib/stores";
-import { api } from "$lib/api";
+import { tabsStore } from "$lib/stores";
+import { extractErrorMessage } from "$lib/api";
 import { Button } from "@orbis/ui/button";
 import { Input } from "@orbis/ui/input";
 import { toast } from "@orbis/ui";
@@ -17,10 +17,13 @@ import {
   type GridActionEvent,
   type ActionItem,
 } from "@orbis/svelte-grid";
-import { createUsersPaginatedQuery } from "$lib/features/settings/queries";
+import {
+  createUserActionMutation,
+  createUsersPaginatedQuery,
+} from "$lib/features/settings/queries";
 import { FilterTrigger, type UniversalFilter } from "@orbis/ui/filter-builder";
 import { userFilterFields } from "$lib/core/filter-configs";
-import { useQueryClient } from "@tanstack/svelte-query";
+import { confirmUserAction } from "./user-detail";
 import { goto } from "$app/navigation";
 import RoleSelect from "$lib/shared/components/role-select.svelte";
 import CredentialDeliveryModal from "$lib/shared/components/credential-delivery-modal.svelte";
@@ -29,7 +32,6 @@ import SplitActionMenu from "$lib/shared/components/split-action-menu.svelte";
 import { resolveEntityDocumentUrl } from "$lib/features/documents/queries";
 
 let { orgId }: { orgId: string } = $props();
-const queryClient = useQueryClient();
 
 // ── State ──────────────────────────────────────────────────────────────
 let searchQuery = $state("");
@@ -42,7 +44,6 @@ let activeFilter = $state<UniversalFilter>({
 
 // Provisioning & Credential modal state
 let createUserSheetOpen = $state(false);
-let credentialModalOpen = $state(false);
 let activeProvisioningResult = $state<AccountProvisioningResultDto | null>(
   null,
 );
@@ -54,29 +55,47 @@ function handleUserProvisioned(
 ) {
   activeProvisioningResult = result;
   activeUserName = name;
-  credentialModalOpen = true;
   loadUsers();
+}
+
+const userAction = createUserActionMutation((result) => {
+  activeProvisioningResult = result;
+});
+
+function closeCredentials(open: boolean) {
+  if (!open) {
+    activeProvisioningResult = null;
+    activeUserName = "";
+  }
 }
 
 const userActions: ActionItem[] = [
   { id: "edit", label: m.common_action_edit(), icon: "Pencil" },
   {
     id: "unlock",
+    secondary: true,
+    disabled: () => userAction.isPending,
     label: m.settings_user_unlock_action(),
     icon: "LockOpen",
   },
   {
     id: "revoke_sessions",
+    secondary: true,
+    disabled: () => userAction.isPending,
     label: m.settings_user_revoke_all_button(),
     icon: "LogOut",
   },
   {
     id: "reset_password",
+    secondary: true,
+    disabled: () => userAction.isPending,
     label: m.settings_user_detail_btn_reset_pass(),
     icon: "LockClosed",
   },
   {
     id: "delete",
+    secondary: true,
+    disabled: () => userAction.isPending,
     label: m.common_action_delete(),
     icon: "Trash2",
     variant: "destructive",
@@ -272,73 +291,50 @@ const columns: OrbisColumnDef[] = [
 // ── Handlers ───────────────────────────────────────────────────────────
 async function handleAction(event: GridActionEvent) {
   const user = event.row as User;
-  if (event.actionId === "edit" || event.actionId === "dblclick") {
+  const action = event.actionId;
+  if (action === "edit" || action === "dblclick") {
     tabsStore.markNextNavigationAsNewTab();
-    goto(localizeHref(`/${orgId}/settings/users/${user.id}`));
-  } else if (event.actionId === "unlock") {
-    try {
-      await api.unlockUser(user.id);
-      toast.success(m.settings_user_unlock_success());
-      loadUsers();
-    } catch (e) {
-      toast.error((e as any)?.message || m.settings_user_unlock_failed());
-    }
-  } else if (event.actionId === "revoke_sessions") {
-    try {
-      const res = await api.revokeUserSessions(user.id);
-      toast.success(
-        m.settings_user_revoked_sessions_short({ count: res.revoked_count }),
-      );
-    } catch (e) {
-      toast.error((e as any)?.message || m.settings_user_revoke_all_failed());
-    }
-  } else if (event.actionId === "reset_password") {
-    const confirmed = await confirmStore.prompt({
-      title: m.settings_user_detail_btn_reset_pass(),
-      description: l(
-        m.settings_ui_user_reset_password_confirm({
-          user: user.full_name || user.email || user.id,
-        }),
-        `Are you sure you want to generate a new temporary password for ${user.full_name || user.email || user.id}?`,
-      ),
-      confirmText: m.settings_user_detail_btn_reset_pass(),
+    await goto(localizeHref(`/${orgId}/settings/users/${user.id}`));
+    return;
+  }
+  if (userAction.isPending) return;
+  if (
+    action !== "unlock" &&
+    action !== "revoke_sessions" &&
+    action !== "reset_password" &&
+    action !== "delete"
+  )
+    return;
+
+  const name = user.full_name || user.email || user.id;
+  if (action !== "unlock" && !(await confirmUserAction(action, name))) return;
+  if (userAction.isPending) return;
+  if (action === "reset_password") activeUserName = name;
+
+  try {
+    const count = await userAction.mutateAsync({
+      action,
+      orgId,
+      userId: user.id,
     });
-    if (confirmed) {
-      try {
-        const result = await api.resetUserPassword(user.id);
-        activeProvisioningResult = result;
-        activeUserName = user.full_name || user.email || user.id;
-        credentialModalOpen = true;
-        toast.success(m.employees_password_reset_success());
-      } catch (e) {
-        toast.error(
-          (e as any)?.message || m.settings_ui_user_reset_password_error(),
+    switch (action) {
+      case "unlock":
+        toast.success(m.settings_user_unlock_success());
+        break;
+      case "revoke_sessions":
+        toast.success(
+          m.settings_user_revoked_sessions_short({ count: count ?? 0 }),
         );
-      }
-    }
-  } else if (event.actionId === "delete") {
-    const confirmed = await confirmStore.prompt({
-      title: m.common_action_delete(),
-      description: m.settings_ui_user_delete_confirm({ user: user.full_name }),
-      confirmText: m.common_action_delete(),
-      variant: "destructive",
-    });
-    if (confirmed) {
-      try {
-        await api.deleteUser(user.id);
-        await queryClient.invalidateQueries({
-          queryKey: ["users", orgId],
-        });
-        await queryClient.invalidateQueries({
-          queryKey: ["users_paginated", orgId],
-        });
-        queryClient.removeQueries({ queryKey: ["user", orgId, user.id] });
+        break;
+      case "reset_password":
+        toast.success(m.employees_password_reset_success());
+        break;
+      case "delete":
         toast.success(m.settings_ui_user_deleted());
-        loadUsers();
-      } catch (e) {
-        toast.error((e as any)?.message || m.settings_ui_user_delete_error());
-      }
+        break;
     }
+  } catch (error) {
+    toast.error(extractErrorMessage(error));
   }
 }
 </script>
@@ -425,9 +421,11 @@ async function handleAction(event: GridActionEvent) {
   />
 
   <!-- Temporary Credentials Modal -->
-  <CredentialDeliveryModal
-    bind:open={credentialModalOpen}
-    provisioning={activeProvisioningResult}
-    userName={activeUserName}
-  />
+  {#if activeProvisioningResult}
+    <CredentialDeliveryModal
+      bind:open={() => Boolean(activeProvisioningResult), closeCredentials}
+      provisioning={activeProvisioningResult}
+      userName={activeUserName}
+    />
+  {/if}
 </div>

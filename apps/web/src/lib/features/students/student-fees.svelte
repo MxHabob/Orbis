@@ -5,17 +5,23 @@
 <script lang="ts">
 import * as m from "$lib/paraglide/messages";
 import {
+  api,
   extractErrorMessage,
   type PaymentDto,
   type StudentFeeDto,
 } from "$lib/api";
+import { toast } from "@orbis/ui";
+import { createQuery } from "@tanstack/svelte-query";
+import { effectiveContext } from "$lib/stores/effective-context.svelte";
 import { CheckCircle, Document, InfoCircle } from "@orbis/icons";
 import { Button } from "@orbis/ui/button";
+import PersonAccountStatement from "$lib/features/finance/person-account-statement.svelte";
 import StudentMetricCard from "$lib/features/students/components/student-metric-card.svelte";
 import StudentSectionState from "$lib/features/students/components/student-section-state.svelte";
 import {
   createStudentFeesQuery,
   createStudentPaymentsQuery,
+  createStudentQuery,
 } from "$lib/features/students/queries";
 import { getLocale } from "$lib/paraglide/runtime";
 import { formatCurrency } from "$lib/core/i18n";
@@ -23,8 +29,50 @@ import { OrbisGrid, type OrbisColumnDef } from "@orbis/svelte-grid";
 
 let { orgId, studentId }: { orgId: string; studentId: string } = $props();
 
+const studentQuery = createStudentQuery(() => studentId);
+const enrollment = $derived(studentQuery.data?.enrollment);
+const billingJob = createQuery(() => ({
+  queryKey: ["enrollment-billing", orgId, enrollment?.id],
+  queryFn: () => api.enrollmentBillingStatus(enrollment!.id),
+  enabled: !!enrollment?.id && effectiveContext.hasPermission("finance:read"),
+  refetchInterval: (query) =>
+    ["pending", "processing"].includes(query.state.data?.status ?? "")
+      ? 3000
+      : false,
+}));
+const billingStatus = $derived(billingJob.data?.status);
+
+let assessingFees = $state(false);
+
+async function assessFees() {
+  const activeEnrollment = enrollment;
+  if (assessingFees || activeEnrollment?.status !== "active") return;
+  assessingFees = true;
+  try {
+    const result = await api.assessEnrollmentFees(activeEnrollment.id);
+    toast.success(
+      result.queued
+        ? m.finance_billing_pending()
+        : m.finance_student_fees_assessed({ count: result.assessed_count }),
+    );
+    await billingJob.refetch();
+  } catch (error) {
+    toast.error(extractErrorMessage(error));
+  } finally {
+    await Promise.all([feesQuery.refetch(), summaryQuery.refetch()]);
+    assessingFees = false;
+  }
+}
+
 const feesQuery = createStudentFeesQuery(() => studentId);
 const paymentsQuery = createStudentPaymentsQuery(() => studentId);
+
+$effect(() => {
+  if (billingStatus === "completed") {
+    void feesQuery.refetch();
+    void summaryQuery.refetch();
+  }
+});
 
 const fees = $derived<StudentFeeDto[]>(feesQuery.data ?? []);
 const payments = $derived<PaymentDto[]>(paymentsQuery.data ?? []);
@@ -38,22 +86,11 @@ const errorMessage = $derived(
       : "",
 );
 
-const totalFees = $derived(
-  fees.reduce((s, f) => s + Number(f.net_amount || 0), 0),
-);
-const totalPaid = $derived(
-  fees.reduce((s, f) => s + Number(f.paid_amount || 0), 0),
-);
-const balanceDue = $derived(
-  fees.reduce(
-    (s, f) =>
-      s +
-      Number(
-        f.balance_due ?? Number(f.net_amount || 0) - Number(f.paid_amount || 0),
-      ),
-    0,
-  ),
-);
+const summaryQuery = createQuery(() => ({
+  queryKey: ["student-fee-summary", orgId, studentId],
+  queryFn: () => api.getStudentFeeSummary({ student_id: studentId }),
+  enabled: effectiveContext.hasPermission("finance:read") && !!studentId,
+}));
 
 const feesSource = $derived(
   fees.map((f, i) => {
@@ -267,30 +304,45 @@ const rtl = $derived(getLocale() === "ar");
   </StudentSectionState>
 {:else}
   <div class="flex flex-col gap-6 text-xs text-start font-sans">
-    <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
-      <StudentMetricCard
-        title={m.finance_fees_total_fees()}
-        value={formatCurrency(totalFees)}
-        icon={Document}
-        loading={isLoading}
-      />
-      <StudentMetricCard
-        title={m.finance_fees_total_paid()}
-        value={formatCurrency(totalPaid)}
-        icon={CheckCircle}
-        tone="success"
-        loading={isLoading}
-      />
-      <StudentMetricCard
-        title={m.finance_fees_balance_due()}
-        value={formatCurrency(balanceDue)}
-        icon={InfoCircle}
-        tone={balanceDue > 0 ? "danger" : "success"}
-        loading={isLoading}
-      />
-    </div>
+    {#each summaryQuery.data ?? [] as summary (summary.currency)}
+      <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <StudentMetricCard
+          title={m.finance_fees_total_fees()}
+          value={formatCurrency(Number(summary.due), summary.currency)}
+          icon={Document}
+        />
+        <StudentMetricCard
+          title={m.finance_fees_total_paid()}
+          value={formatCurrency(Number(summary.paid), summary.currency)}
+          icon={CheckCircle}
+          tone="success"
+        />
+        <StudentMetricCard
+          title={m.finance_fees_balance_due()}
+          value={formatCurrency(Number(summary.balance), summary.currency)}
+          icon={InfoCircle}
+          tone={Number(summary.balance) > 0 ? "danger" : "success"}
+        />
+      </div>
+    {/each}
+
+    <PersonAccountStatement entityType="student" entityId={studentId} />
 
     <section class="flex flex-col gap-2">
+      {#if billingStatus}
+        <p role="status">
+          {billingStatus === "failed" ? m.finance_billing_review() :
+            billingStatus === "completed" ? m.finance_billing_completed() : m.finance_billing_pending()}
+        </p>
+      {/if}
+      {#if billingStatus === "failed" && billingJob.data?.error}
+        <p class="text-destructive">{billingJob.data.error}</p>
+      {/if}
+      {#if enrollment?.status === "active" && effectiveContext.hasPermission("finance:write")}
+        <Button variant="outline" size="sm" class="self-start" disabled={assessingFees || billingStatus === "pending" || billingStatus === "processing"} onclick={assessFees}>
+          {m.finance_student_fees_assess()}
+        </Button>
+      {/if}
       <h3 class="text-xs font-semibold text-foreground">
         {m.finance_fees_assigned_title()}
       </h3>
