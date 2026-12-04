@@ -681,141 +681,15 @@ function openClassPdfReport() {
 }
 </script>
 
-<div class="h-full min-h-0 w-full overflow-hidden p-6 font-sans text-start select-none">
-  <div class="mx-auto flex h-full min-h-0 max-w-7xl flex-col gap-5">
-    <!-- Header -->
-    <div class="flex flex-wrap items-center justify-between gap-3 border-b border-border/60 pb-4">
-      <div>
-        <h1 class="text-base font-bold text-foreground">
-          {m.academics_nav_results_review()}
-        </h1>
-        <p class="mt-0.5 text-xs text-muted-foreground">
-          {m.academics_results_review_subtitle()}
-        </p>
-      </div>
-
-      <div class="flex flex-wrap items-center gap-2">
-        {#if snapshotSummary}
-          <Badge
-            variant={snapshotSummary.state === "published"
-              ? "default"
-              : snapshotSummary.state === "approved"
-                ? "secondary"
-                : "outline"}
-            class="text-[11px] font-medium"
-          >
-            {snapshotSummary.state === "published"
-              ? m.academics_results_state_published()
-              : snapshotSummary.state === "approved"
-                ? m.academics_results_state_approved()
-                : m.academics_results_state_draft()}
-            · v{snapshotSummary.maxRevision}
-          </Badge>
-        {/if}
-
-        {#if selectedClassId && activeResults.length > 0}
-          {#if !snapshotSummary || snapshotSummary.state === "draft"}
-            <Button
-              variant="outline"
-              size="sm"
-              class="h-8 gap-1.5 text-xs font-medium"
-              disabled={isSnapshotWorking}
-              onclick={handleApproveSnapshots}
-            >
-              <CheckCircle size={13} />
-              <span>{m.academics_results_approve_freeze()}</span>
-            </Button>
-          {:else if snapshotSummary.state === "approved"}
-            <Button
-              variant="outline"
-              size="sm"
-              class="h-8 gap-1.5 text-xs font-medium"
-              disabled={isSnapshotWorking}
-              onclick={handlePublishSnapshots}
-            >
-              <DocumentCheck size={13} />
-              <span>{m.academics_results_publish()}</span>
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              class="h-8 gap-1.5 text-xs"
-              disabled={isSnapshotWorking}
-              onclick={handleReviseSnapshots}
-            >
-              <span>{m.academics_results_open_revision()}</span>
-            </Button>
-          {:else if snapshotSummary.state === "published"}
-            <Button
-              variant="ghost"
-              size="sm"
-              class="h-8 gap-1.5 text-xs"
-              disabled={isSnapshotWorking}
-              onclick={handleReviseSnapshots}
-            >
-              <span>{m.academics_results_open_revision()}</span>
-            </Button>
-          {/if}
-
-          <Button
-            variant="outline"
-            size="sm"
-            class="h-8 gap-1.5 text-xs font-medium"
-            onclick={openClassPdfReport}
-          >
-            <Printer size={13} />
-            <span>
-              {viewMode === "annual"
-                ? m.academics_results_annual_report_pdf()
-                : m.academics_results_period_report_pdf()}
-            </span>
-          </Button>
-
-          <Button
-            variant="default"
-            size="sm"
-            class="h-8 gap-1.5 text-xs font-semibold"
-            onclick={() => (printDialogOpen = true)}
-          >
-            <Printer size={13} />
-            <span>
-              {selectedStudentIds.size > 0
-                ? m.academics_results_print_selected({
-                    count: formatNumber(selectedStudentIds.size),
-                  })
-                : m.academics_results_print_class({
-                    count: formatNumber(activeResults.length),
-                  })}
-            </span>
-          </Button>
-        {/if}
-
-        <Button
-          variant="outline"
-          size="sm"
-          class="h-8 gap-1.5 text-xs font-semibold"
-          onclick={() => {
-            if (selectedClassId) void loadResults();
-            else void sectionsQuery.refetch();
-          }}
-        >
-          {#if isLoadingResults || isLoading}
-            <LoadingIndicator size={13} />
-          {:else}
-            <Refresh size={13} />
-          {/if}
-          <span>{m.common_retry()}</span>
-        </Button>
-      </div>
-    </div>
-
-    <!-- Filters: Mode (Period vs Annual) + Period/Year + Class -->
+<div class="@container flex h-full min-h-0 w-full flex-col gap-4 overflow-hidden p-4 lg:p-6 font-sans text-start select-none">
+  <!-- Filters & Lifecycle Actions Bar -->
+  <div class="flex shrink-0 flex-wrap items-center justify-between gap-2">
     <div class="flex flex-wrap items-center gap-2">
       <div class="inline-flex rounded-md border border-border bg-muted/30 p-0.5">
         <button
           type="button"
           onclick={() => (viewMode = "period")}
-          class={`rounded px-3 py-1.5 text-xs font-medium transition-colors ${
+          class={`rounded px-3 py-1 text-xs font-medium transition-colors ${
             viewMode === "period"
               ? "bg-background text-foreground shadow-xs font-semibold"
               : "text-muted-foreground hover:text-foreground"
@@ -826,7 +700,7 @@ function openClassPdfReport() {
         <button
           type="button"
           onclick={() => (viewMode = "annual")}
-          class={`rounded px-3 py-1.5 text-xs font-medium transition-colors ${
+          class={`rounded px-3 py-1 text-xs font-medium transition-colors ${
             viewMode === "annual"
               ? "bg-background text-foreground shadow-xs font-semibold"
               : "text-muted-foreground hover:text-foreground"
@@ -837,40 +711,129 @@ function openClassPdfReport() {
       </div>
 
       {#if viewMode === "period"}
-        <PeriodSelect
-          bind:value={selectedPeriodId}
-          placeholder={m.student_grades_select_period()}
-          class="h-9 w-full text-xs sm:w-60"
-        />
+        <div class="w-52 sm:w-56 shrink-0">
+          <PeriodSelect
+            bind:value={selectedPeriodId}
+            placeholder={m.student_grades_select_period()}
+            class="h-8 w-full text-xs"
+          />
+        </div>
       {:else}
-        <Select
-          type="single"
-          value={selectedYearId}
-          onValueChange={(val) => {
-            if (val) selectedYearId = val;
-          }}
-        >
-          <SelectTrigger class="h-9 w-full text-xs sm:w-60">
-            {yearNames.get(selectedYearId) ??
-              m.student_grades_select_academic_year()}
-          </SelectTrigger>
-          <SelectContent class="text-xs">
-            {#each academicContext.allYears as year (year.id)}
-              <SelectItem value={year.id}>
-                {isRtl ? year.name_ar || year.name : year.name}
-              </SelectItem>
-            {/each}
-          </SelectContent>
-        </Select>
+        <div class="w-52 sm:w-56 shrink-0">
+          <Select
+            type="single"
+            value={selectedYearId}
+            onValueChange={(val) => {
+              if (val) selectedYearId = val;
+            }}
+          >
+            <SelectTrigger class="h-8 w-full text-xs">
+              {yearNames.get(selectedYearId) ??
+                m.student_grades_select_academic_year()}
+            </SelectTrigger>
+            <SelectContent class="text-xs">
+              {#each academicContext.allYears as year (year.id)}
+                <SelectItem value={year.id}>
+                  {isRtl ? year.name_ar || year.name : year.name}
+                </SelectItem>
+              {/each}
+            </SelectContent>
+          </Select>
+        </div>
       {/if}
 
-      <ClassSelect
-        bind:value={selectedClassId}
-        disabled={viewMode === "period" ? !selectedPeriodId : !selectedYearId}
-        placeholder={m.common_control_select_class()}
-        class="h-9 w-full text-xs sm:w-60"
-      />
+      <div class="w-52 sm:w-56 shrink-0">
+        <ClassSelect
+          bind:value={selectedClassId}
+          disabled={viewMode === "period" ? !selectedPeriodId : !selectedYearId}
+          placeholder={m.common_control_select_class()}
+          class="h-8 w-full text-xs"
+        />
+      </div>
     </div>
+
+    <div class="flex flex-wrap items-center gap-2">
+      {#if snapshotSummary}
+        <Badge
+          variant={snapshotSummary.state === "published"
+            ? "default"
+            : snapshotSummary.state === "approved"
+              ? "secondary"
+              : "outline"}
+          class="text-[11px] font-medium"
+        >
+          {snapshotSummary.state === "published"
+            ? m.academics_results_state_published()
+            : snapshotSummary.state === "approved"
+              ? m.academics_results_state_approved()
+              : m.academics_results_state_draft()}
+          · v{snapshotSummary.maxRevision}
+        </Badge>
+      {/if}
+
+      {#if selectedClassId && activeResults.length > 0}
+        {#if !snapshotSummary || snapshotSummary.state === "draft"}
+          <Button
+            variant="outline"
+            size="sm"
+            class="h-8 gap-1.5 text-xs font-medium"
+            disabled={isSnapshotWorking}
+            onclick={handleApproveSnapshots}
+          >
+            <CheckCircle size={13} />
+            <span>{m.academics_results_approve_freeze()}</span>
+          </Button>
+        {:else if snapshotSummary.state === "approved"}
+          <Button
+            variant="outline"
+            size="sm"
+            class="h-8 gap-1.5 text-xs font-medium"
+            disabled={isSnapshotWorking}
+            onclick={handlePublishSnapshots}
+          >
+            <DocumentCheck size={13} />
+            <span>{m.academics_results_publish()}</span>
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            class="h-8 gap-1.5 text-xs"
+            disabled={isSnapshotWorking}
+            onclick={handleReviseSnapshots}
+          >
+            <span>{m.academics_results_open_revision()}</span>
+          </Button>
+        {:else if snapshotSummary.state === "published"}
+          <Button
+            variant="ghost"
+            size="sm"
+            class="h-8 gap-1.5 text-xs"
+            disabled={isSnapshotWorking}
+            onclick={handleReviseSnapshots}
+          >
+            <span>{m.academics_results_open_revision()}</span>
+          </Button>
+        {/if}
+      {/if}
+
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        class="text-muted-foreground"
+        title={m.common_control_refresh()}
+        onclick={() => {
+          if (selectedClassId) void loadResults();
+          else void sectionsQuery.refetch();
+        }}
+      >
+        {#if isLoadingResults || isLoading}
+          <LoadingIndicator size={14} />
+        {:else}
+          <Refresh size={14} />
+        {/if}
+      </Button>
+    </div>
+  </div>
 
     {#if (viewMode === "period" && !selectedPeriodId) || (viewMode === "annual" && !selectedYearId)}
       <Card class="flex flex-col items-center justify-center gap-3 rounded-md border-border/60 bg-card py-16">
@@ -907,7 +870,7 @@ function openClassPdfReport() {
               }}
             >
               <Card class="cursor-pointer rounded-md border-border p-4 transition-colors hover:border-primary/40">
-                <div class="mb-2 flex items-center justify-between gap-2">
+                <div class="flex items-center justify-between gap-2">
                   <span class="truncate text-xs font-semibold text-foreground">
                     {isRtl ? section.name_ar || section.name : section.name}
                   </span>
@@ -915,9 +878,6 @@ function openClassPdfReport() {
                     {m.academics_results_view_results()}
                   </Badge>
                 </div>
-                <p class="text-[11px] text-muted-foreground">
-                  {m.academics_results_click_to_load()}
-                </p>
               </Card>
             </button>
           {/each}
@@ -992,23 +952,55 @@ function openClassPdfReport() {
             </div>
           </div>
 
-          <!-- Results grid with multi-selection for group certificate printing -->
-          <div class="flex min-h-0 flex-1 flex-col overflow-hidden">
-            <div class="min-h-0 flex-1">
-              <OrbisGrid
-                source={gridSource}
-                {columns}
-                selectedRowIds={selectedStudentIds}
-                onaction={handleGridAction}
-                rtl={isRtl}
-                readonly
-              />
-            </div>
+          <!-- Results grid with multi-selection & built-in search/filter/export/column-toggle -->
+          <div class="min-h-0 flex-1 overflow-hidden">
+            <OrbisGrid
+              source={gridSource}
+              {columns}
+              clientQuery
+              selectedRowIds={selectedStudentIds}
+              onaction={handleGridAction}
+              rtl={isRtl}
+              readonly
+            >
+              {#snippet toolbarActions()}
+                <Button
+                  variant="outline"
+                  size="sm"
+                  class="h-8 gap-1.5 text-xs font-medium"
+                  onclick={openClassPdfReport}
+                >
+                  <Printer size={13} />
+                  <span>
+                    {viewMode === "annual"
+                      ? m.academics_results_annual_report_pdf()
+                      : m.academics_results_period_report_pdf()}
+                  </span>
+                </Button>
+
+                <Button
+                  variant="default"
+                  size="sm"
+                  class="h-8 gap-1.5 text-xs font-semibold"
+                  onclick={() => (printDialogOpen = true)}
+                >
+                  <Printer size={13} />
+                  <span>
+                    {selectedStudentIds.size > 0
+                      ? m.academics_results_print_selected({
+                          count: formatNumber(selectedStudentIds.size),
+                        })
+                      : m.academics_results_print_class({
+                          count: formatNumber(activeResults.length),
+                        })}
+                  </span>
+                </Button>
+              {/snippet}
+            </OrbisGrid>
           </div>
         {/if}
       </div>
     {/if}
-  </div>
 </div>
 
 <PrintDialog

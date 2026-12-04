@@ -16,7 +16,7 @@ pub fn http_client() -> &'static reqwest::Client {
     })
 }
 
-pub const DEFAULT_API_IMAGE: &str = "ghcr.io/mxhabob/orbis-api:1.2.6";
+pub const DEFAULT_API_IMAGE: &str = "ghcr.io/mxhabob/orbis-api:1.2.14";
 pub const DEFAULT_POSTGRES_IMAGE: &str = "postgres:16-alpine";
 pub const DEFAULT_API_PORT: u16 = 3000;
 
@@ -58,12 +58,18 @@ impl DbProvider {
 
 /// Persistent CLI deployment profile so commands (`start`, `license`, `doctor`, `backup`)
 /// know which target and database the user chose without re-asking every time.
+fn default_bind_host() -> String {
+    "127.0.0.1".to_string()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CliState {
     pub target: DeployTarget,
     pub db_provider: DbProvider,
     pub database_url: String,
     pub api_port: u16,
+    #[serde(default = "default_bind_host")]
+    pub bind_host: String,
     pub api_image: String,
     pub container_name: String,
     pub postgres_container: String,
@@ -77,6 +83,7 @@ impl Default for CliState {
             db_provider: DbProvider::DockerPostgres,
             database_url: String::new(),
             api_port: DEFAULT_API_PORT,
+            bind_host: default_bind_host(),
             api_image: DEFAULT_API_IMAGE.to_string(),
             container_name: "orbis-api".to_string(),
             postgres_container: "orbis-postgres".to_string(),
@@ -275,6 +282,94 @@ pub fn get_app_executable_paths() -> Vec<PathBuf> {
         PathBuf::from("apps/desktop/src-tauri/target/debug").join(app_name),
     ]);
     paths
+}
+
+pub fn detect_lan_ip() -> Option<String> {
+    let socket = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
+    socket.connect("8.8.8.8:80").ok()?;
+    let addr = socket.local_addr().ok()?;
+    let ip = addr.ip();
+    if ip.is_loopback() || ip.is_unspecified() {
+        None
+    } else {
+        Some(ip.to_string())
+    }
+}
+
+pub fn desktop_data_dirs() -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    let app_ids = ["com.mulverse.orbis", "com.mulverse.orbis.dev"];
+
+    #[cfg(target_os = "linux")]
+    {
+        if let Ok(xdg) = std::env::var("XDG_DATA_HOME") {
+            for id in app_ids {
+                dirs.push(PathBuf::from(&xdg).join(id));
+            }
+        } else if let Ok(home) = std::env::var("HOME") {
+            let base = PathBuf::from(home).join(".local").join("share");
+            for id in app_ids {
+                dirs.push(base.join(id));
+            }
+        }
+    }
+    #[cfg(target_os = "windows")]
+    if let Ok(appdata) = std::env::var("APPDATA") {
+        let base = PathBuf::from(appdata);
+        for id in app_ids {
+            dirs.push(base.join(id));
+        }
+    }
+    #[cfg(target_os = "macos")]
+    if let Ok(home) = std::env::var("HOME") {
+        let base = PathBuf::from(home)
+            .join("Library")
+            .join("Application Support");
+        for id in app_ids {
+            dirs.push(base.join(id));
+        }
+    }
+
+    dirs
+}
+
+/// Configures Orbis Desktop (`connection.json`) to connect automatically to the local/LAN Orbis API.
+pub fn link_desktop_to_api(api_url: &str) -> Result<Vec<PathBuf>> {
+    let candidates = desktop_data_dirs();
+    let mut targets: Vec<PathBuf> = candidates.iter().filter(|d| d.exists()).cloned().collect();
+    if targets.is_empty()
+        && let Some(primary) = candidates.into_iter().next()
+    {
+        targets.push(primary);
+    }
+
+    let mut updated = Vec::new();
+    for dir in targets {
+        fs::create_dir_all(&dir)?;
+        let conn_path = dir.join("connection.json");
+        let mut doc = if conn_path.exists() {
+            fs::read_to_string(&conn_path)
+                .ok()
+                .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
+                .unwrap_or_else(|| serde_json::json!({}))
+        } else {
+            serde_json::json!({})
+        };
+
+        if let Some(obj) = doc.as_object_mut() {
+            obj.insert("mode".to_string(), serde_json::json!("api"));
+            obj.insert(
+                "api".to_string(),
+                serde_json::json!({ "server_url": api_url }),
+            );
+        }
+
+        let pretty = serde_json::to_string_pretty(&doc)?;
+        fs::write(&conn_path, pretty)?;
+        updated.push(conn_path);
+    }
+
+    Ok(updated)
 }
 
 #[cfg(test)]

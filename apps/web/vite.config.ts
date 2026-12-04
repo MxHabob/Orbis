@@ -76,6 +76,7 @@ export const nodes = [`,
     build: {
       target: "esnext",
       minify: true,
+      sourcemap: false,
       manifest: true,
       rolldownOptions: {
         output: {

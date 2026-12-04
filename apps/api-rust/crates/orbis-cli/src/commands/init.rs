@@ -57,6 +57,19 @@ pub async fn execute() -> Result<()> {
     let port_str = prompts::prompt_text_with_default("API Port:", &state.api_port.to_string())?;
     state.api_port = port_str.parse::<u16>().unwrap_or(DEFAULT_API_PORT);
 
+    let net_choice = prompts::prompt_select(
+        "Who should be able to connect to the Orbis API?",
+        vec![
+            "2. Network / LAN & Mobile / Internet (0.0.0.0 — Recommended for Desktop + Mobile)",
+            "1. Local machine only (127.0.0.1)",
+        ],
+    )?;
+    state.bind_host = if net_choice.starts_with("2.") {
+        "0.0.0.0".to_string()
+    } else {
+        "127.0.0.1".to_string()
+    };
+
     if state.target == DeployTarget::Docker {
         let default_img = if state.api_image.is_empty() {
             DEFAULT_API_IMAGE
@@ -238,23 +251,50 @@ pub async fn execute() -> Result<()> {
         }
     }
 
-    // ── Phase 5: Start API & Summary ──────────────────────────────────
+    // ── Phase 5: Start API, Auto-Start, Desktop Link & Summary ────────
     output::print_phase_header(5, TOTAL_PHASES, "Start & Verify API");
 
-    crate::commands::start::start_api_only(&state).await?;
+    if state.target == DeployTarget::Native {
+        let enable_autostart = prompts::prompt_confirm(
+            "Enable automatic API startup when this computer boots?",
+            true,
+        )?;
+        if enable_autostart {
+            if let Err(err) = crate::commands::start::install_native_autostart(&state) {
+                output::print_warning(&format!("Could not install auto-start service: {err}"));
+                crate::commands::start::start_api_only(&state).await?;
+            } else {
+                crate::commands::start::start_api_only(&state).await?;
+            }
+        } else {
+            crate::commands::start::start_api_only(&state).await?;
+        }
+    } else {
+        output::print_info(
+            "Docker containers are configured with `--restart unless-stopped` for automatic startup on boot.",
+        );
+        crate::commands::start::start_api_only(&state).await?;
+    }
 
-    output::print_summary_box(
-        "ORBIS ENVIRONMENT READY",
-        &[
-            ("Deployment Target", state.target.label()),
-            ("Database Engine", state.db_provider.label()),
-            ("API Endpoint", &state.api_base_url()),
-            (
-                "Health Check",
-                &format!("{}/api/v1/health", state.api_base_url()),
-            ),
-        ],
-    );
+    let link_desktop = prompts::prompt_confirm(
+        "Automatically link Orbis Desktop on this machine to this API?",
+        true,
+    )?;
+    if link_desktop {
+        match crate::core::config::link_desktop_to_api(&state.api_base_url()) {
+            Ok(paths) => {
+                for p in paths {
+                    output::print_progress_ok(&format!(
+                        "Linked Orbis Desktop config: {}",
+                        p.display()
+                    ));
+                }
+            }
+            Err(err) => output::print_warning(&format!("Could not link Orbis Desktop: {err}")),
+        }
+    }
+
+    crate::commands::start::print_api_guide(&state);
 
     Ok(())
 }

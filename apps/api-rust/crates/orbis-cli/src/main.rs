@@ -41,6 +41,8 @@ pub enum Commands {
         #[command(subcommand)]
         action: Option<commands::license::LicenseCommand>,
     },
+    /// Show API URLs, endpoints, LAN/Mobile connection guide, and Desktop link status
+    Info,
     /// Run comprehensive diagnostics on API, database, and license
     Doctor,
     /// Backup the configured database (PostgreSQL or SQLite)
@@ -65,6 +67,7 @@ enum MenuChoice {
     Stop,
     Restart,
     Logs,
+    Info,
     License,
     Doctor,
     Backup,
@@ -86,6 +89,13 @@ async fn handle_command(command: &Commands) -> Result<()> {
         Commands::Stop => commands::start::stop().await,
         Commands::Restart => commands::start::restart().await,
         Commands::Logs { lines } => commands::start::logs(*lines).await,
+        Commands::Info => {
+            let state = core::config::CliState::load().ok_or_else(|| {
+                anyhow::anyhow!("Orbis is not configured yet. Run `orbis init` first.")
+            })?;
+            commands::start::print_api_guide(&state);
+            Ok(())
+        }
         Commands::Upgrade { image } => commands::start::upgrade(image.clone()).await,
         Commands::License { action } => commands::license::execute(action.clone()).await,
         Commands::Doctor => commands::doctor::execute().await,
@@ -113,6 +123,7 @@ fn build_menu(has_state: bool, status: &core::database::SystemStatus) -> Vec<Men
         push("Stop API Server", MenuChoice::Stop);
         push("Restart API Server", MenuChoice::Restart);
         push("Stream API Logs", MenuChoice::Logs);
+        push("API Endpoints & Mobile Guide", MenuChoice::Info);
         push("Manage License", MenuChoice::License);
         push("Run Diagnostics (Doctor)", MenuChoice::Doctor);
         push("Backup Database", MenuChoice::Backup);
@@ -188,6 +199,12 @@ async fn main() -> Result<()> {
             MenuChoice::Stop => commands::start::stop().await,
             MenuChoice::Restart => commands::start::restart().await,
             MenuChoice::Logs => commands::start::logs(100).await,
+            MenuChoice::Info => {
+                if let Some(state) = core::config::CliState::load() {
+                    commands::start::print_api_guide(&state);
+                }
+                Ok(())
+            }
             MenuChoice::License => commands::license::execute(None).await,
             MenuChoice::Doctor => commands::doctor::execute().await,
             MenuChoice::Backup => commands::backup::execute().await,
