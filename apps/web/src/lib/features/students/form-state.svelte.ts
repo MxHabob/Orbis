@@ -466,13 +466,19 @@ export class StudentFormState {
     if (!this.admissionPolicy.autoAssignFees) return [];
     const level = this.classLevel.trim().toLowerCase();
     const mode = this.studyMode.trim().toLowerCase();
-    return this.financial.feeTemplates.filter((template) =>
-      template.is_mandatory &&
-      template.is_active &&
-      (!template.applicable_study_modes?.length ||
-        template.applicable_study_modes.some((allowed) => allowed.trim().toLowerCase() === mode)) &&
-      (!template.applicable_levels?.length ||
-        (!!level && template.applicable_levels.some((allowed) => allowed.trim().toLowerCase() === level))),
+    return this.financial.feeTemplates.filter(
+      (template) =>
+        template.is_mandatory &&
+        template.is_active &&
+        (!template.applicable_study_modes?.length ||
+          template.applicable_study_modes.some(
+            (allowed) => allowed.trim().toLowerCase() === mode,
+          )) &&
+        (!template.applicable_levels?.length ||
+          (!!level &&
+            template.applicable_levels.some(
+              (allowed) => allowed.trim().toLowerCase() === level,
+            ))),
     );
   }
 
@@ -510,7 +516,9 @@ export class StudentFormState {
   }
 
   get optionalFeesList() {
-    return this.financial.feeTemplates.filter((t) => !t.is_mandatory && t.is_active);
+    return this.financial.feeTemplates.filter(
+      (t) => !t.is_mandatory && t.is_active,
+    );
   }
 
   get optionalTotal() {
@@ -697,11 +705,17 @@ export class StudentFormState {
     const primaryGuardian = this.primaryGuardian;
     const blockingRequirements = this.blockingDocumentRequirements;
 
-    const registrationDiscount = !saveAsDraft && this.financial.applyDiscount
-      ? this.financial.discountType === "template"
-        ? { discount_template_id: this.financial.selectedDiscountTemplateId || undefined }
-        : { discount_amount: String(this.financial.customDiscountAmount ?? 0) }
-      : {};
+    const registrationDiscount =
+      !saveAsDraft && this.financial.applyDiscount
+        ? this.financial.discountType === "template"
+          ? {
+              discount_template_id:
+                this.financial.selectedDiscountTemplateId || undefined,
+            }
+          : {
+              discount_amount: String(this.financial.customDiscountAmount ?? 0),
+            }
+        : {};
 
     const registrationFinance = saveAsDraft
       ? {}
@@ -827,7 +841,9 @@ export class StudentFormState {
         }
         targetStudentId = registrationResultItem.student_id;
         if (registrationResultItem.billing_warning) {
-          registrationArtifactWarnings.push(registrationResultItem.billing_warning);
+          registrationArtifactWarnings.push(
+            registrationResultItem.billing_warning,
+          );
         }
         try {
           studentArchiveFolderId = (
@@ -835,7 +851,9 @@ export class StudentFormState {
           ).id;
         } catch (error) {
           registrationArtifactWarnings.push(
-            m.students_archive_folder_failed({ error: extractErrorMessage(error) }),
+            m.students_archive_folder_failed({
+              error: extractErrorMessage(error),
+            }),
           );
         }
         if (this.createLoginAccount && !saveAsDraft) {
@@ -1049,7 +1067,10 @@ export class StudentFormState {
           study_mode: this.studyMode,
           ...registrationFinance,
         });
-        if ("billing_warning" in enrollment && typeof enrollment.billing_warning === "string") {
+        if (
+          "billing_warning" in enrollment &&
+          typeof enrollment.billing_warning === "string"
+        ) {
           registrationArtifactWarnings.push(enrollment.billing_warning);
         }
         if (enrollment.status === "active") {

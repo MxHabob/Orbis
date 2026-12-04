@@ -392,6 +392,8 @@ export function createFinanceApi(transport: ApiTransport) {
       if (filter.currency_code || filter.currency)
         query.set("currency_code", (filter.currency_code || filter.currency)!);
 
+      if (filter.all_currencies) query.set("all_currencies", "true");
+
       const qs = query.toString();
       return transport.fetchApi<StatementResponseDto>(
         `/api/v1/finance/statement${qs ? `?${qs}` : ""}`,

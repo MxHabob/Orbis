@@ -186,8 +186,12 @@ let workShift = $state<"morning" | "evening" | "flexible">(
 let status = $state(initialEmployee?.status?.toLowerCase() || "active");
 
 // Payroll & Compensation State
-const canReadCompensation = $derived(effectiveContext.hasPermission("finance:read"));
-const canWriteCompensation = $derived(effectiveContext.hasPermission("finance:write"));
+const canReadCompensation = $derived(
+  effectiveContext.hasPermission("finance:read"),
+);
+const canWriteCompensation = $derived(
+  effectiveContext.hasPermission("finance:write"),
+);
 const compensation = initialEmployee?.compensation;
 let basicSalary = $state(Number(compensation?.basic_salary ?? 0));
 let housingAllowance = $state(Number(compensation?.housing_allowance ?? 0));
@@ -229,17 +233,20 @@ async function handleSubmit() {
     const namePartsAr = splitPersonName(fullNameAr || fullNameEn, "موظف");
     const namePartsEn = splitPersonName(fullNameEn || fullNameAr, "Employee");
 
-    const payrollPayload = canWriteCompensation && (mode === "create" || canReadCompensation) ? {
-      basic_salary: Number(basicSalary) || 0,
-      housing_allowance: Number(housingAllowance) || 0,
-      transport_allowance: Number(transportAllowance) || 0,
-      other_allowances: Number(otherAllowances) || 0,
-      gosi_deduction: Number(gosiDeduction) || 0,
-      other_deductions: Number(otherDeductions) || 0,
-      bank_name: bankName.trim(),
-      bank_iban: bankIban.trim(),
-      payment_method: paymentMethod,
-    } : undefined;
+    const payrollPayload =
+      canWriteCompensation && (mode === "create" || canReadCompensation)
+        ? {
+            basic_salary: Number(basicSalary) || 0,
+            housing_allowance: Number(housingAllowance) || 0,
+            transport_allowance: Number(transportAllowance) || 0,
+            other_allowances: Number(otherAllowances) || 0,
+            gosi_deduction: Number(gosiDeduction) || 0,
+            other_deductions: Number(otherDeductions) || 0,
+            bank_name: bankName.trim(),
+            bank_iban: bankIban.trim(),
+            payment_method: paymentMethod,
+          }
+        : undefined;
 
     if (mode === "create") {
       const payload: RegisterEmployeeRequest = {

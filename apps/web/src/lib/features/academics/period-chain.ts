@@ -9,7 +9,11 @@ export function academicPeriodChain(
   const chain: AcademicPeriodDto[] = [];
   const seen = new Set<string>();
   let current = first;
-  while (current && current.year_id === first?.year_id && !seen.has(current.id)) {
+  while (
+    current &&
+    current.year_id === first?.year_id &&
+    !seen.has(current.id)
+  ) {
     chain.push(current);
     seen.add(current.id);
     current = current.parent_id ? byId.get(current.parent_id) : undefined;

@@ -36,7 +36,9 @@ const billingJob = createQuery(() => ({
   queryFn: () => api.enrollmentBillingStatus(enrollment!.id),
   enabled: !!enrollment?.id && effectiveContext.hasPermission("finance:read"),
   refetchInterval: (query) =>
-    ["pending", "processing"].includes(query.state.data?.status ?? "") ? 3000 : false,
+    ["pending", "processing"].includes(query.state.data?.status ?? "")
+      ? 3000
+      : false,
 }));
 const billingStatus = $derived(billingJob.data?.status);
 
@@ -48,8 +50,11 @@ async function assessFees() {
   assessingFees = true;
   try {
     const result = await api.assessEnrollmentFees(activeEnrollment.id);
-    toast.success(result.queued ? m.finance_billing_pending() :
-      m.finance_student_fees_assessed({ count: result.assessed_count }));
+    toast.success(
+      result.queued
+        ? m.finance_billing_pending()
+        : m.finance_student_fees_assessed({ count: result.assessed_count }),
+    );
     await billingJob.refetch();
   } catch (error) {
     toast.error(extractErrorMessage(error));

@@ -444,7 +444,9 @@ export async function reviewGradeWorkbook(
       addError(m.exams_workbook_schema_changed());
       continue;
     }
-    const students = new Map(scope.rows.map((row) => [row.student_number, row]));
+    const students = new Map(
+      scope.rows.map((row) => [row.student_number, row]),
+    );
     if (students.size !== scope.rows.length) {
       addError(m.exams_workbook_student_changed());
       continue;
@@ -459,7 +461,9 @@ export async function reviewGradeWorkbook(
     for (let index = firstStudentRow; index < data.length; index++) {
       const cells = data[index] ?? [];
       if (cells.every((cell) => !String(cell ?? "").trim())) continue;
-      const studentNumber = String(cells[indexByKey.get("student_number")!] ?? "").trim();
+      const studentNumber = String(
+        cells[indexByKey.get("student_number")!] ?? "",
+      ).trim();
       const row = students.get(studentNumber);
       if (
         !row ||

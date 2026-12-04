@@ -522,12 +522,16 @@ pub struct EnrollmentBillingStatus {
 #[async_trait]
 pub trait EnrollmentRepository: Send + Sync {
     async fn billing_job_status(
-        &self, _org_id: Uuid, _enrollment_id: Uuid,
+        &self,
+        _org_id: Uuid,
+        _enrollment_id: Uuid,
     ) -> Result<Option<EnrollmentBillingStatus>, DomainError> {
         Ok(None)
     }
     async fn retry_billing_job(
-        &self, _org_id: Uuid, _enrollment_id: Uuid,
+        &self,
+        _org_id: Uuid,
+        _enrollment_id: Uuid,
     ) -> Result<(), DomainError> {
         Ok(())
     }
@@ -616,7 +620,14 @@ pub trait EnrollmentRepository: Send + Sync {
         student: &Student,
         new_person: Option<&Person>,
         max_students: Option<u64>,
-        initial_enrollment: Option<(&mut Enrollment, i32, bool, Option<AcademicOverrideRequest>, Option<AcademicOverrideRequest>, &DomainEvent)>,
+        initial_enrollment: Option<(
+            &mut Enrollment,
+            i32,
+            bool,
+            Option<AcademicOverrideRequest>,
+            Option<AcademicOverrideRequest>,
+            &DomainEvent,
+        )>,
         ctx: &RequestContext,
     ) -> Result<Option<EnrollmentSaveResult>, DomainError>;
     #[doc(hidden)]
@@ -1136,6 +1147,12 @@ pub type LedgerAccountBalances =
 pub trait JournalEntryRepository: Send + Sync {
     async fn find_by_id(&self, id: Uuid) -> Result<Option<JournalEntry>, DomainError>;
     async fn find_by_org(&self, org_id: Uuid) -> Result<Vec<JournalEntry>, DomainError>;
+    async fn find_for_account_statement(
+        &self,
+        org_id: Uuid,
+        account_id: Uuid,
+        end_date: Option<chrono::NaiveDate>,
+    ) -> Result<Vec<JournalEntry>, DomainError>;
     async fn find_by_source(
         &self,
         org_id: Uuid,
@@ -1249,15 +1266,21 @@ pub struct GatewayPaymentPlan {
 #[async_trait]
 pub trait PaymentRepository: Send + Sync {
     async fn gateway_payment_status(
-        &self, _org_id: Uuid, _actor_id: Uuid, _id: Uuid,
+        &self,
+        _org_id: Uuid,
+        _actor_id: Uuid,
+        _id: Uuid,
     ) -> Result<Option<String>, DomainError> {
         Ok(None)
     }
 
     async fn reserve_gateway_payment(
-        &self, _plan: &GatewayPaymentPlan,
+        &self,
+        _plan: &GatewayPaymentPlan,
     ) -> Result<GatewayPaymentPlan, DomainError> {
-        Err(DomainError::Internal("Gateway payment persistence is unavailable".into()))
+        Err(DomainError::Internal(
+            "Gateway payment persistence is unavailable".into(),
+        ))
     }
 
     async fn find_by_id(&self, id: Uuid) -> Result<Option<Payment>, DomainError>;

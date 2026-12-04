@@ -2,8 +2,9 @@ use async_trait::async_trait;
 use chrono::Utc;
 use orbis_app::context::RequestContext;
 use orbis_app::ports::repositories::{
-    AccountRepository, CurrencyRepository, DiscountTemplateRepository, FeeTemplateRepository, GatewayPaymentPlan,
-    JournalEntryRepository, LedgerAccountBalances, PaymentRepository, StudentFeeRepository,
+    AccountRepository, CurrencyRepository, DiscountTemplateRepository, FeeTemplateRepository,
+    GatewayPaymentPlan, JournalEntryRepository, LedgerAccountBalances, PaymentRepository,
+    StudentFeeRepository,
 };
 use orbis_domain::entities::account::{Account as DomainAccount, AccountType};
 use orbis_domain::entities::currency::Currency as DomainCurrency;
@@ -27,7 +28,8 @@ use rust_decimal::Decimal;
 use sea_orm::sea_query::{Expr, OnConflict};
 use sea_orm::{
     ActiveModelTrait, ColumnTrait, Condition, ConnectionTrait, DatabaseConnection, EntityTrait,
-    Order, PaginatorTrait, QueryFilter, QueryOrder, Set, Statement, TransactionTrait,
+    Order, PaginatorTrait, QueryFilter, QueryOrder, QuerySelect, QueryTrait, Set, Statement,
+    TransactionTrait,
 };
 use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
@@ -204,7 +206,8 @@ impl AccountRepository for FinanceRepoImpl {
                     .map_err(|e| DomainError::Internal(e.to_string()))?
                     .ok_or_else(|| DomainError::NotFound("Parent account not found".into()))?;
                 if ancestor == a.parent_id
-                    && (!parent.is_active || !parent.account_type.eq_ignore_ascii_case(&account_type))
+                    && (!parent.is_active
+                        || !parent.account_type.eq_ignore_ascii_case(&account_type))
                 {
                     return Err(DomainError::Validation(
                         "Select an active parent in the same account category".into(),
@@ -227,10 +230,9 @@ impl AccountRepository for FinanceRepoImpl {
             entity_id: Set(a.entity_id),
             currency_code: Set(a.currency_code.clone()),
             is_active: Set(a.is_active),
-            balances: Set(existing.as_ref().map_or_else(
-                || a.balances.clone(),
-                |stored| stored.balances.clone(),
-            )),
+            balances: Set(existing
+                .as_ref()
+                .map_or_else(|| a.balances.clone(), |stored| stored.balances.clone())),
             created_by: Set(a.created_by),
             updated_by: Set(a.updated_by),
             version: Set(a.version),
@@ -447,13 +449,17 @@ async fn has_active_payroll_disbursement(
     JournalEntryEntity::find()
         .filter(journal_entry::Column::OrgId.eq(org_id))
         .filter(journal_entry::Column::SourceType.eq("disbursement_voucher"))
-        .filter(Condition::any()
-            .add(journal_entry::Column::SourceId.eq(accrual_id))
-            .add(journal_entry::Column::ReferenceNumber.eq(voucher_reference)))
+        .filter(
+            Condition::any()
+                .add(journal_entry::Column::SourceId.eq(accrual_id))
+                .add(journal_entry::Column::ReferenceNumber.eq(voucher_reference)),
+        )
         .filter(journal_entry::Column::Status.is_in(["posted", "reconciled"]))
-        .filter(Condition::any()
-            .add(journal_entry::Column::IsReversed.eq(false))
-            .add(journal_entry::Column::IsReversed.is_null()))
+        .filter(
+            Condition::any()
+                .add(journal_entry::Column::IsReversed.eq(false))
+                .add(journal_entry::Column::IsReversed.is_null()),
+        )
         .one(db)
         .await
         .map(|entry| entry.is_some())
@@ -576,6 +582,35 @@ impl JournalEntryRepository for FinanceRepoImpl {
         inflate_journal_entries(&self.db, models).await
     }
 
+    async fn find_for_account_statement(
+        &self,
+        org_id: Uuid,
+        account_id: Uuid,
+        end_date: Option<chrono::NaiveDate>,
+    ) -> Result<Vec<DomainJournalEntry>, DomainError> {
+        let matching_lines = JournalEntryLineEntity::find()
+            .select_only()
+            .column(journal_entry_line::Column::JournalEntryId)
+            .filter(journal_entry_line::Column::AccountId.eq(account_id))
+            .into_query();
+        let mut query = JournalEntryEntity::find()
+            .filter(journal_entry::Column::OrgId.eq(org_id))
+            .filter(
+                Condition::any()
+                    .add(journal_entry::Column::Id.in_subquery(matching_lines))
+                    .add(journal_entry::Column::DebitAccountId.eq(account_id))
+                    .add(journal_entry::Column::CreditAccountId.eq(account_id)),
+            );
+        if let Some(end_date) = end_date {
+            query = query.filter(journal_entry::Column::AccountingDate.lte(end_date));
+        }
+        let models = query
+            .all(&self.db)
+            .await
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        inflate_journal_entries(&self.db, models).await
+    }
+
     async fn find_by_source(
         &self,
         org_id: Uuid,
@@ -685,21 +720,35 @@ impl JournalEntryRepository for FinanceRepoImpl {
         {
             // Serializes settlement against attempts to reverse the same accrual.
             let locked = JournalEntryEntity::update_many()
-                .col_expr(journal_entry::Column::Version, Expr::col(journal_entry::Column::Version).add(1))
+                .col_expr(
+                    journal_entry::Column::Version,
+                    Expr::col(journal_entry::Column::Version).add(1),
+                )
                 .filter(journal_entry::Column::OrgId.eq(entry.org_id))
                 .filter(journal_entry::Column::Id.eq(accrual_id))
                 .filter(journal_entry::Column::SourceType.eq("payroll_accrual"))
                 .filter(journal_entry::Column::ReferenceNumber.eq(format!("PAYROLL-{period}")))
                 .filter(journal_entry::Column::Status.is_in(["posted", "reconciled"]))
-                .filter(Condition::any()
-                    .add(journal_entry::Column::IsReversed.eq(false))
-                    .add(journal_entry::Column::IsReversed.is_null()))
-                .exec(&txn).await
+                .filter(
+                    Condition::any()
+                        .add(journal_entry::Column::IsReversed.eq(false))
+                        .add(journal_entry::Column::IsReversed.is_null()),
+                )
+                .exec(&txn)
+                .await
                 .map_err(|error| DomainError::Internal(error.to_string()))?;
             if locked.rows_affected != 1
-                || has_active_payroll_disbursement(&txn, entry.org_id, accrual_id, &entry.reference_number).await?
+                || has_active_payroll_disbursement(
+                    &txn,
+                    entry.org_id,
+                    accrual_id,
+                    &entry.reference_number,
+                )
+                .await?
             {
-                return Err(DomainError::ConcurrencyConflict("Payroll is already settled or its accrual changed".into()));
+                return Err(DomainError::ConcurrencyConflict(
+                    "Payroll is already settled or its accrual changed".into(),
+                ));
             }
         }
         let active = journal_header(entry);
@@ -796,15 +845,23 @@ impl JournalEntryRepository for FinanceRepoImpl {
             ));
         }
         let original = JournalEntryEntity::find_by_id(original_id)
-            .one(&txn).await
+            .one(&txn)
+            .await
             .map_err(|error| DomainError::Internal(error.to_string()))?;
-        if let Some(original) = original.filter(|row| row.source_type.as_deref() == Some("payroll_accrual"))
+        if let Some(original) =
+            original.filter(|row| row.source_type.as_deref() == Some("payroll_accrual"))
             && let Some(period) = original.reference_number.strip_prefix("PAYROLL-")
             && has_active_payroll_disbursement(
-                &txn, entry.org_id, original_id, &format!("PAYROLL-DISB-{period}"),
-            ).await?
+                &txn,
+                entry.org_id,
+                original_id,
+                &format!("PAYROLL-DISB-{period}"),
+            )
+            .await?
         {
-            return Err(DomainError::Conflict("Reverse the payroll disbursement before reversing its accrual".into()));
+            return Err(DomainError::Conflict(
+                "Reverse the payroll disbursement before reversing its accrual".into(),
+            ));
         }
         journal_header(entry)
             .insert(&txn)
@@ -2283,10 +2340,13 @@ impl StudentFeeRepository for FinanceRepoImpl {
                 .filter(enrollment::Column::StudentId.eq(fee.student_id))
                 .filter(enrollment::Column::PeriodId.eq(fee.period_id))
                 .filter(enrollment::Column::Status.eq("active"))
-                .exec(&txn).await
+                .exec(&txn)
+                .await
                 .map_err(|error| DomainError::Internal(error.to_string()))?;
             if reserved.rows_affected != 1 {
-                return Err(DomainError::Conflict("Enrollment is no longer active for this invoice".into()));
+                return Err(DomainError::Conflict(
+                    "Enrollment is no longer active for this invoice".into(),
+                ));
             }
         }
         let inserted_rows = if fee.billing_key.is_some() {
@@ -2569,67 +2629,102 @@ async fn update_fee_balance(
 #[async_trait]
 impl PaymentRepository for FinanceRepoImpl {
     async fn gateway_payment_status(
-        &self, org_id: Uuid, actor_id: Uuid, id: Uuid,
+        &self,
+        org_id: Uuid,
+        actor_id: Uuid,
+        id: Uuid,
     ) -> Result<Option<String>, DomainError> {
         use crate::models::jobs;
         jobs::Entity::find_by_id(id)
             .filter(jobs::Column::OrgId.eq(org_id))
             .filter(jobs::Column::RequestedBy.eq(actor_id))
             .filter(jobs::Column::JobType.eq(jobs::GATEWAY_PAYMENT_JOB_TYPE))
-            .one(&self.db).await
+            .one(&self.db)
+            .await
             .map(|job| job.map(|job| job.status))
             .map_err(|error| DomainError::Internal(error.to_string()))
     }
 
     async fn reserve_gateway_payment(
-        &self, plan: &GatewayPaymentPlan,
+        &self,
+        plan: &GatewayPaymentPlan,
     ) -> Result<GatewayPaymentPlan, DomainError> {
-        use crate::models::jobs;
         use super::job_persistence::NewJob;
+        use crate::models::jobs;
         let payment = &plan.payment;
         let now = Utc::now();
         let job = NewJob {
-            id: payment.id, org_id: payment.org_id, job_type: jobs::GATEWAY_PAYMENT_JOB_TYPE.into(),
+            id: payment.id,
+            org_id: payment.org_id,
+            job_type: jobs::GATEWAY_PAYMENT_JOB_TYPE.into(),
             status: "pending".into(),
-            payload: serde_json::to_value(plan).map_err(|error| DomainError::Internal(error.to_string()))?,
-            result: serde_json::json!({}), progress: 0, attempts: 0, max_attempts: 24,
-            requested_by: payment.created_by, idempotency_key: Some(payment.id.to_string()),
+            payload: serde_json::to_value(plan)
+                .map_err(|error| DomainError::Internal(error.to_string()))?,
+            result: serde_json::json!({}),
+            progress: 0,
+            attempts: 0,
+            max_attempts: 24,
+            requested_by: payment.created_by,
+            idempotency_key: Some(payment.id.to_string()),
             scheduled_at: Some(now + chrono::Duration::seconds(20)),
-            started_at: None, heartbeat_at: None, completed_at: None, error_message: None,
-            created_at: now, updated_at: now,
+            started_at: None,
+            heartbeat_at: None,
+            completed_at: None,
+            error_message: None,
+            created_at: now,
+            updated_at: now,
         };
         jobs::Entity::insert(job.into_active_model())
             .on_conflict(OnConflict::column(jobs::Column::Id).do_nothing().to_owned())
-            .do_nothing().exec(&self.db).await
+            .do_nothing()
+            .exec(&self.db)
+            .await
             .map_err(|error| DomainError::Internal(error.to_string()))?;
-        if PaymentEntity::find_by_id(payment.id).one(&self.db).await
-            .map_err(|error| DomainError::Internal(error.to_string()))?.is_some()
-        {
-            return Err(DomainError::Conflict("Payment attempt was already posted".into()));
-        }
-        let stored = jobs::Entity::find_by_id(payment.id).one(&self.db).await
+        if PaymentEntity::find_by_id(payment.id)
+            .one(&self.db)
+            .await
             .map_err(|error| DomainError::Internal(error.to_string()))?
-            .filter(|job| job.org_id == payment.org_id && job.job_type == jobs::GATEWAY_PAYMENT_JOB_TYPE)
+            .is_some()
+        {
+            return Err(DomainError::Conflict(
+                "Payment attempt was already posted".into(),
+            ));
+        }
+        let stored = jobs::Entity::find_by_id(payment.id)
+            .one(&self.db)
+            .await
+            .map_err(|error| DomainError::Internal(error.to_string()))?
+            .filter(|job| {
+                job.org_id == payment.org_id && job.job_type == jobs::GATEWAY_PAYMENT_JOB_TYPE
+            })
             .ok_or_else(|| DomainError::Conflict("Payment attempt key is unavailable".into()))?;
         if stored.status == "completed" {
-            return Err(DomainError::Conflict("Payment attempt was already posted".into()));
+            return Err(DomainError::Conflict(
+                "Payment attempt was already posted".into(),
+            ));
         }
         let reserved: GatewayPaymentPlan = serde_json::from_value(stored.payload)
             .map_err(|error| DomainError::Internal(error.to_string()))?;
         if reserved.request_fingerprint != plan.request_fingerprint {
-            return Err(DomainError::Conflict("Payment attempt key is already bound to another receipt".into()));
+            return Err(DomainError::Conflict(
+                "Payment attempt key is already bound to another receipt".into(),
+            ));
         }
         if stored.status == "failed" {
             jobs::Entity::update_many()
                 .col_expr(jobs::Column::Status, Expr::value("pending"))
-                .col_expr(jobs::Column::MaxAttempts, Expr::col(jobs::Column::Attempts).add(24))
+                .col_expr(
+                    jobs::Column::MaxAttempts,
+                    Expr::col(jobs::Column::Attempts).add(24),
+                )
                 .col_expr(jobs::Column::ScheduledAt, Expr::value(now))
                 .col_expr(jobs::Column::UpdatedAt, Expr::value(now))
                 .filter(jobs::Column::Id.eq(payment.id))
                 .filter(jobs::Column::OrgId.eq(payment.org_id))
                 .filter(jobs::Column::JobType.eq(jobs::GATEWAY_PAYMENT_JOB_TYPE))
                 .filter(jobs::Column::Status.eq("failed"))
-                .exec(&self.db).await
+                .exec(&self.db)
+                .await
                 .map_err(|error| DomainError::Internal(error.to_string()))?;
         }
         Ok(reserved)
@@ -2793,15 +2888,21 @@ impl PaymentRepository for FinanceRepoImpl {
             use crate::models::jobs;
             if let Some(job) = jobs::Entity::find_by_id(payment_record.id)
                 .filter(jobs::Column::JobType.eq(jobs::GATEWAY_PAYMENT_JOB_TYPE))
-                .one(&txn).await.map_err(|error| DomainError::Internal(error.to_string()))?
+                .one(&txn)
+                .await
+                .map_err(|error| DomainError::Internal(error.to_string()))?
             {
-                let reserved: GatewayPaymentPlan = serde_json::from_value(job.payload)
-                    .map_err(|_| DomainError::Conflict("Payment attempt was already posted".into()))?;
+                let reserved: GatewayPaymentPlan =
+                    serde_json::from_value(job.payload).map_err(|_| {
+                        DomainError::Conflict("Payment attempt was already posted".into())
+                    })?;
                 if job.org_id != payment_record.org_id
                     || reserved.payment.method != payment_record.method
                     || reserved.journal.id != entry.id
                 {
-                    return Err(DomainError::Conflict("Payment does not match its gateway reservation".into()));
+                    return Err(DomainError::Conflict(
+                        "Payment does not match its gateway reservation".into(),
+                    ));
                 }
             }
 
@@ -2875,7 +2976,8 @@ impl PaymentRepository for FinanceRepoImpl {
                     .filter(jobs::Column::Id.eq(payment_record.id))
                     .filter(jobs::Column::OrgId.eq(payment_record.org_id))
                     .filter(jobs::Column::JobType.eq(jobs::GATEWAY_PAYMENT_JOB_TYPE))
-                    .exec(&txn).await
+                    .exec(&txn)
+                    .await
                     .map_err(|error| DomainError::Internal(error.to_string()))?;
             }
 
@@ -3733,6 +3835,63 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn account_statement_includes_line_accounts_and_legacy_headers_through_end_date() {
+        let db = Database::connect("sqlite::memory:").await.unwrap();
+        create_payment_tables(&db).await;
+        let repo = FinanceRepoImpl { db };
+        let org_id = Uuid::new_v4();
+        let ctx = test_context(org_id);
+        register_test_org(&repo.db, org_id).await;
+        let now = Utc::now();
+        let mut legacy = test_entry(org_id, Uuid::new_v4(), now);
+        let account_id = legacy.debit_account_id;
+        legacy.accounting_date = now.date_naive().pred_opt().unwrap();
+        let mut detailed = test_entry(org_id, Uuid::new_v4(), now);
+        detailed.lines.push(JournalEntryLine {
+            id: Uuid::new_v4(),
+            account_id,
+            debit_amount: Decimal::ONE,
+            credit_amount: Decimal::ZERO,
+            description: None,
+            entity_type: None,
+            entity_id: None,
+        });
+        detailed.lines.push(JournalEntryLine {
+            id: Uuid::new_v4(),
+            account_id: detailed.credit_account_id,
+            debit_amount: Decimal::ZERO,
+            credit_amount: Decimal::ONE,
+            description: None,
+            entity_type: None,
+            entity_id: None,
+        });
+        let mut future = test_entry(org_id, Uuid::new_v4(), now);
+        future.credit_account_id = account_id;
+        future.accounting_date = now.date_naive().succ_opt().unwrap();
+        let unrelated = test_entry(org_id, Uuid::new_v4(), now);
+
+        for entry in [&legacy, &detailed, &future, &unrelated] {
+            JournalEntryRepository::save(&repo, &ctx, entry)
+                .await
+                .unwrap();
+        }
+        let fetched = repo
+            .find_for_account_statement(org_id, account_id, Some(now.date_naive()))
+            .await
+            .unwrap();
+        assert_eq!(
+            fetched.iter().map(|entry| entry.id).collect::<HashSet<_>>(),
+            HashSet::from([legacy.id, detailed.id]),
+        );
+        assert!(
+            repo.find_for_account_statement(Uuid::new_v4(), account_id, None)
+                .await
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    #[tokio::test]
     async fn gateway_attempt_survives_rollback_and_completes_with_the_receipt() {
         use crate::models::jobs;
         let db = Database::connect("sqlite::memory:").await.unwrap();
@@ -3741,10 +3900,14 @@ mod tests {
         let now = Utc::now();
         let org_id = Uuid::new_v4();
         let ctx = test_context(org_id);
-        repo.db.execute(Statement::from_sql_and_values(
-            repo.db.get_database_backend(), "INSERT INTO organizations (id) VALUES ($1)",
-            [org_id.into()],
-        )).await.unwrap();
+        repo.db
+            .execute(Statement::from_sql_and_values(
+                repo.db.get_database_backend(),
+                "INSERT INTO organizations (id) VALUES ($1)",
+                [org_id.into()],
+            ))
+            .await
+            .unwrap();
         let mut journal = test_entry(org_id, Uuid::new_v4(), now);
         let id = Uuid::new_v4();
         let mut payment = test_payment(org_id, Uuid::new_v4(), id, journal.id, now);
@@ -3753,24 +3916,57 @@ mod tests {
         payment.reference = Some(id.to_string());
         journal.source_id = Some(id);
         let plan = GatewayPaymentPlan {
-            payment, journal, request_fingerprint: "first".into(), gateway_account_scope: "test".into(),
+            payment,
+            journal,
+            request_fingerprint: "first".into(),
+            gateway_account_scope: "test".into(),
         };
         repo.reserve_gateway_payment(&plan).await.unwrap();
         let mut conflicting = plan.clone();
         conflicting.request_fingerprint = "second".into();
-        assert!(matches!(repo.reserve_gateway_payment(&conflicting).await, Err(DomainError::Conflict(_))));
-        repo.db.execute_unprepared("DROP TABLE audit_events").await.unwrap();
-        assert!(repo.save_payment_posting(&ctx, &plan.payment, &plan.journal, None).await.is_err());
-        assert!(PaymentRepository::find_by_id(&repo, id).await.unwrap().is_none());
-        let pending = jobs::Entity::find_by_id(id).one(&repo.db).await.unwrap().unwrap();
+        assert!(matches!(
+            repo.reserve_gateway_payment(&conflicting).await,
+            Err(DomainError::Conflict(_))
+        ));
+        repo.db
+            .execute_unprepared("DROP TABLE audit_events")
+            .await
+            .unwrap();
+        assert!(
+            repo.save_payment_posting(&ctx, &plan.payment, &plan.journal, None)
+                .await
+                .is_err()
+        );
+        assert!(
+            PaymentRepository::find_by_id(&repo, id)
+                .await
+                .unwrap()
+                .is_none()
+        );
+        let pending = jobs::Entity::find_by_id(id)
+            .one(&repo.db)
+            .await
+            .unwrap()
+            .unwrap();
         assert_eq!(pending.status, "pending");
 
         create_payment_tables(&repo.db).await;
-        repo.save_payment_posting(&ctx, &plan.payment, &plan.journal, None).await.unwrap();
-        let completed = jobs::Entity::find_by_id(id).one(&repo.db).await.unwrap().unwrap();
+        repo.save_payment_posting(&ctx, &plan.payment, &plan.journal, None)
+            .await
+            .unwrap();
+        let completed = jobs::Entity::find_by_id(id)
+            .one(&repo.db)
+            .await
+            .unwrap()
+            .unwrap();
         assert_eq!(completed.status, "completed");
         assert_eq!(completed.payload, serde_json::json!({}));
-        assert!(PaymentRepository::find_by_id(&repo, id).await.unwrap().is_some());
+        assert!(
+            PaymentRepository::find_by_id(&repo, id)
+                .await
+                .unwrap()
+                .is_some()
+        );
     }
 
     #[tokio::test]
@@ -3984,7 +4180,9 @@ mod tests {
             AccountRepository::save(&repo, &ctx, &changed).await,
             Err(DomainError::Validation(_))
         ));
-        AccountRepository::delete(&repo, &ctx, &child).await.unwrap();
+        AccountRepository::delete(&repo, &ctx, &child)
+            .await
+            .unwrap();
 
         repo.db
             .execute(Statement::from_string(
@@ -4349,13 +4547,17 @@ mod tests {
         let mut accrual = test_entry(org_id, Uuid::new_v4(), now);
         accrual.source_type = "payroll_accrual".into();
         accrual.reference_number = "PAYROLL-2026-12".into();
-        JournalEntryRepository::save(&repo, &ctx, &accrual).await.unwrap();
+        JournalEntryRepository::save(&repo, &ctx, &accrual)
+            .await
+            .unwrap();
 
         let mut voucher = test_entry(org_id, Uuid::new_v4(), now);
         voucher.source_type = "disbursement_voucher".into();
         voucher.source_id = Some(accrual.id);
         voucher.reference_number = "PAYROLL-DISB-2026-12".into();
-        JournalEntryRepository::save(&repo, &ctx, &voucher).await.unwrap();
+        JournalEntryRepository::save(&repo, &ctx, &voucher)
+            .await
+            .unwrap();
         let mut duplicate = voucher.clone();
         duplicate.id = Uuid::new_v4();
         assert!(matches!(
@@ -4364,10 +4566,17 @@ mod tests {
         ));
         let reversal = test_entry(org_id, Uuid::new_v4(), now);
         assert!(matches!(
-            repo.save_reversal(&ctx, &reversal, accrual.id, "test").await,
+            repo.save_reversal(&ctx, &reversal, accrual.id, "test")
+                .await,
             Err(DomainError::Conflict(_))
         ));
-        assert!(!JournalEntryRepository::find_by_id(&repo, accrual.id).await.unwrap().unwrap().is_reversed);
+        assert!(
+            !JournalEntryRepository::find_by_id(&repo, accrual.id)
+                .await
+                .unwrap()
+                .unwrap()
+                .is_reversed
+        );
     }
 
     #[tokio::test]

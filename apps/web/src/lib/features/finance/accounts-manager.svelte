@@ -38,7 +38,11 @@ import {
 import { financeRecordColumn } from "./record-presentation";
 import AccountTree from "./components/account-tree.svelte";
 import AccountSearchInput from "./components/account-search-input.svelte";
-import { buildAccountTree, canParentAccount, nextAccountCode } from "./account-hierarchy";
+import {
+  buildAccountTree,
+  canParentAccount,
+  nextAccountCode,
+} from "./account-hierarchy";
 import CurrencySelector from "$lib/shared/components/currency-selector.svelte";
 import { FilterTrigger, type UniversalFilter } from "@orbis/ui/filter-builder";
 import {
@@ -83,7 +87,11 @@ const selectedAccount = $derived(
     null,
 );
 let isAddingNew = $state(false);
-const createParent = $derived(viewMode === "tree" && selectedAccount && canParentAccount(selectedAccount) ? selectedAccount : null);
+const createParent = $derived(
+  viewMode === "tree" && selectedAccount && canParentAccount(selectedAccount)
+    ? selectedAccount
+    : null,
+);
 let assignmentCashbox = $state<AccountDto | null>(null);
 let assignmentOpen = $state(false);
 
@@ -193,12 +201,22 @@ $effect(() => {
 
 const accountTree = $derived(buildAccountTree(allAccounts));
 const eligibleParents = $derived(allAccounts.filter(canParentAccount));
-const parentOptions = $derived(isAddingNew ? eligibleParents : eligibleParents.filter(
-  (account) => account.id !== selectedAccountId && account.account_type.toLowerCase() === formAccountType,
-));
-const duplicateCode = $derived(allAccounts.some((account) =>
-  account.code === formCode.trim() && (isAddingNew || account.id !== selectedAccountId)
-));
+const parentOptions = $derived(
+  isAddingNew
+    ? eligibleParents
+    : eligibleParents.filter(
+        (account) =>
+          account.id !== selectedAccountId &&
+          account.account_type.toLowerCase() === formAccountType,
+      ),
+);
+const duplicateCode = $derived(
+  allAccounts.some(
+    (account) =>
+      account.code === formCode.trim() &&
+      (isAddingNew || account.id !== selectedAccountId),
+  ),
+);
 
 // ── Selection & Form Preparation ───────────────────────────────────────
 function handleSelectAccount(account: AccountDto) {
@@ -233,7 +251,8 @@ function changeFormParent(id: string | null) {
 }
 
 function startAddAccount(parent: AccountDto | null) {
-  if (!canWrite || isSubmitting || (parent && !canParentAccount(parent))) return;
+  if (!canWrite || isSubmitting || (parent && !canParentAccount(parent)))
+    return;
   viewMode = "tree";
   isAddingNew = true;
   formNameAr = "";
@@ -290,7 +309,10 @@ async function handleSaveAccount() {
     return;
   }
 
-  if ((isAddingNew || formCode.trim() !== selectedAccount?.code) && duplicateCode) {
+  if (
+    (isAddingNew || formCode.trim() !== selectedAccount?.code) &&
+    duplicateCode
+  ) {
     formError = m.finance_ui_account_code_duplicate();
     return;
   }
@@ -298,8 +320,11 @@ async function handleSaveAccount() {
     formError = m.finance_ui_account_currency_required();
     return;
   }
-  if (formParentId && (isAddingNew || selectedAccount?.parent_id !== formParentId)
-      && !parentOptions.some((account) => account.id === formParentId)) {
+  if (
+    formParentId &&
+    (isAddingNew || selectedAccount?.parent_id !== formParentId) &&
+    !parentOptions.some((account) => account.id === formParentId)
+  ) {
     formError = m.finance_ui_account_parent_unavailable();
     return;
   }
@@ -311,24 +336,37 @@ async function handleSaveAccount() {
       name: formNameEn.trim() || formNameAr.trim(),
       name_ar: formNameAr.trim() || formNameEn.trim(),
       account_type: formAccountType,
-      sub_type: formSubType !== "general" ? formSubType
-        : !isAddingNew && selectedAccount?.sub_type === "general" ? "general" : undefined,
+      sub_type:
+        formSubType !== "general"
+          ? formSubType
+          : !isAddingNew && selectedAccount?.sub_type === "general"
+            ? "general"
+            : undefined,
       currency: formCurrency,
       parent_id: formParentId || undefined,
     };
 
     let result: AccountDto;
     if (!isAddingNew && selectedAccount?.id) {
-      result = await api.updateAccount(selectedAccount.id, { ...payload, is_active: selectedAccount.is_active });
+      result = await api.updateAccount(selectedAccount.id, {
+        ...payload,
+        is_active: selectedAccount.is_active,
+      });
       toast.success(m.finance_ui_account_update_success());
     } else {
       result = await api.createAccount(payload);
       toast.success(m.finance_ui_account_save_success());
     }
-    queryClient.setQueryData<AccountDto[]>(queryKeys.finance.accounts(orgId), (accounts = []) =>
-      accounts.some((account) => account.id === result.id)
-        ? accounts.map((account) => account.id === result.id ? { ...result, balances: account.balances } : account)
-        : [...accounts, result],
+    queryClient.setQueryData<AccountDto[]>(
+      queryKeys.finance.accounts(orgId),
+      (accounts = []) =>
+        accounts.some((account) => account.id === result.id)
+          ? accounts.map((account) =>
+              account.id === result.id
+                ? { ...result, balances: account.balances }
+                : account,
+            )
+          : [...accounts, result],
     );
     handleSelectAccount(result);
     await invalidateAccounts();

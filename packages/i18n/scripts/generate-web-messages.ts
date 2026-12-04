@@ -47,7 +47,7 @@ const jsLines: string[] = [
   "    const custom = override(key, inputs);",
   "    if (custom !== undefined) return custom;",
   "  }",
-  '  const locale = options?.locale ?? getLocale();',
+  "  const locale = options?.locale ?? getLocale();",
   '  const template = (locale === "en" ? EN[key] : AR[key]) ?? AR[key] ?? EN[key] ?? key;',
   "  if (!inputs) return template;",
   "  return template.replace(/\\{(\\w+)\\}/g, (m, k) => {",
@@ -91,8 +91,16 @@ for (const key of allKeys) {
 
 fs.rmSync(OUT_DIR, { recursive: true, force: true });
 fs.mkdirSync(OUT_DIR, { recursive: true });
-fs.writeFileSync(path.join(OUT_DIR, "_index.js"), `${jsLines.join("\n")}\n`, "utf8");
-fs.writeFileSync(path.join(OUT_DIR, "_index.d.ts"), `${dtsLines.join("\n")}\n`, "utf8");
+fs.writeFileSync(
+  path.join(OUT_DIR, "_index.js"),
+  `${jsLines.join("\n")}\n`,
+  "utf8",
+);
+fs.writeFileSync(
+  path.join(OUT_DIR, "_index.d.ts"),
+  `${dtsLines.join("\n")}\n`,
+  "utf8",
+);
 
 console.log(
   `Generated ${allKeys.length} local i18n message functions in ${path.relative(ROOT, OUT_DIR)}`,

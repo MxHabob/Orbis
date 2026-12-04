@@ -886,7 +886,10 @@ export function createAcademicsApi(transport: ApiTransport) {
 
     async approveSecretGradeImport(id: string): Promise<GradeImportDto> {
       return transport.call(
-        sdk_approveSecretGradeImport({ client: transport.client, path: { id } }),
+        sdk_approveSecretGradeImport({
+          client: transport.client,
+          path: { id },
+        }),
       );
     },
 
@@ -1494,7 +1497,9 @@ export function createAcademicsApi(transport: ApiTransport) {
       );
     },
 
-    async scheduleExamsBulk(req: ScheduleExamsBulkRequest): Promise<ExamScheduleDto[]> {
+    async scheduleExamsBulk(
+      req: ScheduleExamsBulkRequest,
+    ): Promise<ExamScheduleDto[]> {
       return transport.call(
         sdk_scheduleExamsBulk({ client: transport.client, body: req }),
       );

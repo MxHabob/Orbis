@@ -26,7 +26,12 @@ import {
   type PaymentDto,
 } from "$lib/api";
 import { paymentMethodLabel, receiptPrintContext } from "./record-presentation";
-import { gatewayAttemptMessage, gatewayAttemptStorageKey, paymentRequestFingerprint, persistentGatewayAttempt } from "./payment-attempt-key";
+import {
+  gatewayAttemptMessage,
+  gatewayAttemptStorageKey,
+  paymentRequestFingerprint,
+  persistentGatewayAttempt,
+} from "./payment-attempt-key";
 import PaymentMethodField from "./components/payment-method-field.svelte";
 import AccountSearchInput from "$lib/features/finance/components/account-search-input.svelte";
 import PrintDialog from "$lib/shared/components/print-dialog.svelte";
@@ -97,11 +102,12 @@ const studentFeesQuery = createStudentFeesQuery(
 );
 const activeStudentFees = $derived(
   (studentFeesQuery.data ?? [])
-    .filter((fee) =>
-      fee.student_id === selectedStudent?.id &&
-      fee.status !== "paid" &&
-      fee.status !== "cancelled" &&
-      (getFeeBalance(fee) ?? 0) > 0
+    .filter(
+      (fee) =>
+        fee.student_id === selectedStudent?.id &&
+        fee.status !== "paid" &&
+        fee.status !== "cancelled" &&
+        (getFeeBalance(fee) ?? 0) > 0,
     )
     .sort((first, second) => first.due_date.localeCompare(second.due_date)),
 );
@@ -150,22 +156,38 @@ const cashboxUnavailable = $derived(
 );
 const needsFeeCurrency = $derived(Boolean(linkedFee && !feeCurrency));
 const loadingAccounts = $derived(
-  cashAccountsQuery.isPending || (formMethod === "cash" && settingsQuery.isPending),
+  cashAccountsQuery.isPending ||
+    (formMethod === "cash" && settingsQuery.isPending),
 );
 const canSubmit = $derived(
   Boolean(selectedStudent && activeAccountId && selectedPaymentMethodObj) &&
-  !cashboxUnavailable && !loadingAccounts && !isSubmittingPayment &&
-  formAmount != null && Number.isFinite(formAmount) && formAmount > 0 &&
-  (!formFeeId || (
-    linkedBalance !== null && formAmount <= linkedBalance &&
-    !studentFeesQuery.isFetching && !studentFeesQuery.isError && Boolean(feeCurrency)
-  )) &&
-  (!selectedPaymentMethodObj?.requires_source_token || Boolean(sourceToken.trim())) &&
-  !(selectedPaymentMethodObj?.is_digital_gateway && paymentMethodsQuery.isError)
+    !cashboxUnavailable &&
+    !loadingAccounts &&
+    !isSubmittingPayment &&
+    formAmount != null &&
+    Number.isFinite(formAmount) &&
+    formAmount > 0 &&
+    (!formFeeId ||
+      (linkedBalance !== null &&
+        formAmount <= linkedBalance &&
+        !studentFeesQuery.isFetching &&
+        !studentFeesQuery.isError &&
+        Boolean(feeCurrency))) &&
+    (!selectedPaymentMethodObj?.requires_source_token ||
+      Boolean(sourceToken.trim())) &&
+    !(
+      selectedPaymentMethodObj?.is_digital_gateway &&
+      paymentMethodsQuery.isError
+    ),
 );
 
 $effect(() => {
-  if (!chooseInitialFee || !studentFeesQuery.isSuccess || studentFeesQuery.isFetching) return;
+  if (
+    !chooseInitialFee ||
+    !studentFeesQuery.isSuccess ||
+    studentFeesQuery.isFetching
+  )
+    return;
   chooseInitialFee = false;
   if (activeStudentFees.length === 1) {
     const [fee] = activeStudentFees;
@@ -175,10 +197,14 @@ $effect(() => {
 });
 
 function studentName(student: StudentDto) {
-  const arabicName = student.name_ar ||
+  const arabicName =
+    student.name_ar ||
     [student.first_name_ar, student.last_name_ar].filter(Boolean).join(" ");
-  return l(arabicName, student.full_name) || student.display_name ||
-    [student.first_name, student.last_name].filter(Boolean).join(" ");
+  return (
+    l(arabicName, student.full_name) ||
+    student.display_name ||
+    [student.first_name, student.last_name].filter(Boolean).join(" ")
+  );
 }
 
 function currencyForFee(fee: StudentFeeDto) {
@@ -289,7 +315,13 @@ async function handlePaymentSubmit(e: SubmitEvent) {
   if (isSubmittingPayment) return;
   paymentError = "";
 
-  if (!canSubmit || !selectedStudent || !selectedPaymentMethodObj || formAmount == null) return;
+  if (
+    !canSubmit ||
+    !selectedStudent ||
+    !selectedPaymentMethodObj ||
+    formAmount == null
+  )
+    return;
 
   isPreparingPayment = true;
   let gatewayAttemptId: string | undefined;
@@ -337,8 +369,11 @@ async function handlePaymentSubmit(e: SubmitEvent) {
       handlePrintReceipt(payment, lastReceiptNotes || payment.reference || "");
     }
   } catch (err) {
-    paymentError = (gatewayAttemptId ? await gatewayAttemptMessage(gatewayAttemptId) : undefined)
-      ?? (extractErrorMessage(err) || m.finance_ui_receipt_save_failed());
+    paymentError =
+      (gatewayAttemptId
+        ? await gatewayAttemptMessage(gatewayAttemptId)
+        : undefined) ??
+      (extractErrorMessage(err) || m.finance_ui_receipt_save_failed());
   } finally {
     isPreparingPayment = false;
   }
@@ -371,8 +406,12 @@ function handleSearchKeyDown(event: KeyboardEvent) {
   if (key === "ArrowDown" || key === "ArrowUp") {
     event.preventDefault();
     const step = key === "ArrowDown" ? 1 : -1;
-    highlightedIndex = (highlightedIndex + step + searchedStudents.length) % searchedStudents.length;
-    document.getElementById(`${searchOptionsId}-${highlightedIndex}`)?.scrollIntoView({ block: "nearest" });
+    highlightedIndex =
+      (highlightedIndex + step + searchedStudents.length) %
+      searchedStudents.length;
+    document
+      .getElementById(`${searchOptionsId}-${highlightedIndex}`)
+      ?.scrollIntoView({ block: "nearest" });
   } else if (key === "Enter" && highlightedIndex >= 0) {
     event.preventDefault();
     selectStudent(searchedStudents[highlightedIndex]);

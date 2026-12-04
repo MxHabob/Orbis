@@ -1,6 +1,10 @@
 import { expect, test } from "bun:test";
 import type { AccountDto } from "$lib/api";
-import { buildAccountTree, canParentAccount, nextAccountCode } from "./account-hierarchy";
+import {
+  buildAccountTree,
+  canParentAccount,
+  nextAccountCode,
+} from "./account-hierarchy";
 
 function account(code: string, parentId?: string): AccountDto {
   return {
@@ -24,7 +28,11 @@ function account(code: string, parentId?: string): AccountDto {
 
 test("suggests a child code without colliding with another branch", () => {
   const parent = account("1101");
-  const accounts = [parent, account("110101", "other"), account("110102", parent.id)];
+  const accounts = [
+    parent,
+    account("110101", "other"),
+    account("110102", parent.id),
+  ];
   expect(nextAccountCode(accounts, parent)).toBe("110103");
   expect(nextAccountCode([account("01")], account("01"))).toBe("0101");
 });

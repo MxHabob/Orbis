@@ -149,10 +149,7 @@ async function tauriRemovePack(code: string): Promise<void> {
   }
 }
 
-function syncGlobalOverride(
-  flatDict: FlatDictionary,
-  code: string,
-): void {
+function syncGlobalOverride(flatDict: FlatDictionary, code: string): void {
   const g = globalThis as {
     __orbis_i18n_override?: (
       key: string,

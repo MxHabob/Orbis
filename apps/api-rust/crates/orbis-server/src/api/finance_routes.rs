@@ -496,6 +496,8 @@ pub struct StatementFilterQuery {
     pub end_date: Option<NaiveDate>,
     pub currency_code: Option<String>,
     pub currency: Option<String>,
+    #[serde(default)]
+    pub all_currencies: bool,
 }
 
 #[derive(Serialize, Deserialize, ToSchema, Clone)]
@@ -514,6 +516,36 @@ pub struct StatementTransactionItemDto {
 }
 
 #[derive(Serialize, Deserialize, ToSchema, Clone)]
+pub struct StatementCurrencyBreakdownDto {
+    pub currency: String,
+    pub opening_balance: Decimal,
+    pub total_debit: Decimal,
+    pub total_credit: Decimal,
+    pub closing_balance: Decimal,
+    pub transactions: Vec<StatementTransactionItemDto>,
+}
+
+impl From<orbis_app::services::finance_service::StatementTransactionItem>
+    for StatementTransactionItemDto
+{
+    fn from(item: orbis_app::services::finance_service::StatementTransactionItem) -> Self {
+        Self {
+            id: item.id,
+            date: item.date,
+            reference_number: item.reference_number,
+            source_type: item.source_type,
+            source_id: item.source_id,
+            description: item.description,
+            description_ar: item.description_ar,
+            debit: item.debit,
+            credit: item.credit,
+            running_balance: item.running_balance,
+            contra_account_name: item.contra_account_name,
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, ToSchema, Clone)]
 pub struct StatementResponseDto {
     pub account_id: Option<Uuid>,
     pub account_code: Option<String>,
@@ -527,6 +559,8 @@ pub struct StatementResponseDto {
     pub total_credit: Decimal,
     pub closing_balance: Decimal,
     pub transactions: Vec<StatementTransactionItemDto>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub currency_breakdown: Option<Vec<StatementCurrencyBreakdownDto>>,
 }
 
 #[derive(Serialize, Deserialize, ToSchema)]
@@ -1259,7 +1293,10 @@ pub async fn gateway_payment_status(
     State(state): State<AppState>,
     Path(id): Path<Uuid>,
 ) -> Result<Json<ApiResponse<serde_json::Value>>, ApiError> {
-    let status = state.finance_service.gateway_payment_status(&ctx, id).await?;
+    let status = state
+        .finance_service
+        .gateway_payment_status(&ctx, id)
+        .await?;
     Ok(ApiResponse::ok(serde_json::json!({"status": status})))
 }
 
@@ -2034,6 +2071,7 @@ pub async fn delete_journal_entry(
         ("start_date" = Option<NaiveDate>, Query, description = "Start Date"),
         ("end_date" = Option<NaiveDate>, Query, description = "End Date"),
         ("currency" = Option<String>, Query, description = "Currency"),
+        ("all_currencies" = Option<bool>, Query, description = "Return separate ledger statements for currencies used by the account"),
     ),
     responses((status = 200, body = StatementResponseDto)), security(("bearer" = [])), tag = "Finance")]
 pub async fn get_account_statement(
@@ -2052,6 +2090,7 @@ pub async fn get_account_statement(
         start_date: q.start_date,
         end_date: q.end_date,
         currency_code: q.currency_code.or(q.currency),
+        all_currencies: q.all_currencies,
     };
     let statement = state
         .finance_service
@@ -2069,23 +2108,20 @@ pub async fn get_account_statement(
         total_debit: statement.total_debit,
         total_credit: statement.total_credit,
         closing_balance: statement.closing_balance,
-        transactions: statement
-            .transactions
-            .into_iter()
-            .map(|t| StatementTransactionItemDto {
-                id: t.id,
-                date: t.date,
-                reference_number: t.reference_number,
-                source_type: t.source_type,
-                source_id: t.source_id,
-                description: t.description,
-                description_ar: t.description_ar,
-                debit: t.debit,
-                credit: t.credit,
-                running_balance: t.running_balance,
-                contra_account_name: t.contra_account_name,
-            })
-            .collect(),
+        transactions: statement.transactions.into_iter().map(Into::into).collect(),
+        currency_breakdown: statement.currency_breakdown.map(|items| {
+            items
+                .into_iter()
+                .map(|item| StatementCurrencyBreakdownDto {
+                    currency: item.currency,
+                    opening_balance: item.opening_balance,
+                    total_debit: item.total_debit,
+                    total_credit: item.total_credit,
+                    closing_balance: item.closing_balance,
+                    transactions: item.transactions.into_iter().map(Into::into).collect(),
+                })
+                .collect()
+        }),
     };
     Ok(ApiResponse::ok(dto))
 }

@@ -61,7 +61,6 @@ export async function loadDomainPack(
 export async function loadBuiltinLanguagePack(
   locale: BuiltinLocale,
 ): Promise<LanguagePack> {
-
   const manifestMod =
     locale === "en"
       ? await import("../packs/en/manifest.json")

@@ -7,7 +7,12 @@ import { ChevronDown, Folder, FolderOpen } from "@orbis/icons";
 import SearchField from "$lib/shared/components/search-field.svelte";
 import type { AccountNode } from "../account-hierarchy";
 
-let { accounts, selectedAccountId, disabled = false, onSelectAccount }: {
+let {
+  accounts,
+  selectedAccountId,
+  disabled = false,
+  onSelectAccount,
+}: {
   accounts: AccountNode[];
   selectedAccountId: string | null;
   disabled?: boolean;
@@ -27,15 +32,18 @@ function findAncestors(nodes: AccountNode[], id: string): string[] | undefined {
 }
 
 $effect(() => {
-  const ancestors = selectedAccountId ? findAncestors(accounts, selectedAccountId) : undefined;
-  if (ancestors?.length) expanded = new Set([...untrack(() => expanded), ...ancestors]);
+  const ancestors = selectedAccountId
+    ? findAncestors(accounts, selectedAccountId)
+    : undefined;
+  if (ancestors?.length)
+    expanded = new Set([...untrack(() => expanded), ...ancestors]);
 });
 
 function visibleNodes(nodes: AccountNode[]): AccountNode[] {
   if (!query) return nodes;
   return nodes.flatMap((node) => {
-    const match = [node.code, node.name, node.name_ar].some(
-      (value) => value?.toLocaleLowerCase().includes(query),
+    const match = [node.code, node.name, node.name_ar].some((value) =>
+      value?.toLocaleLowerCase().includes(query),
     );
     if (match) return [node];
     const children = visibleNodes(node.children);
@@ -46,7 +54,9 @@ function visibleNodes(nodes: AccountNode[]): AccountNode[] {
 const filtered = $derived(visibleNodes(accounts));
 
 function branchIds(nodes: AccountNode[]): string[] {
-  return nodes.flatMap((node) => node.children.length ? [node.id, ...branchIds(node.children)] : []);
+  return nodes.flatMap((node) =>
+    node.children.length ? [node.id, ...branchIds(node.children)] : [],
+  );
 }
 
 function toggle(id: string) {
@@ -57,11 +67,13 @@ function toggle(id: string) {
 }
 
 function balance(node: AccountNode) {
-  const value = Object.entries(node.balances ?? {}).find(([currency]) =>
-    currency.toUpperCase() === node.currency?.toUpperCase(),
+  const value = Object.entries(node.balances ?? {}).find(
+    ([currency]) => currency.toUpperCase() === node.currency?.toUpperCase(),
   )?.[1];
   const amount = Number(value);
-  return Number.isFinite(amount) && amount !== 0 ? formatCurrency(amount, node.currency) : "";
+  return Number.isFinite(amount) && amount !== 0
+    ? formatCurrency(amount, node.currency)
+    : "";
 }
 </script>
 

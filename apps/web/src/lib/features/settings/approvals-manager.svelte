@@ -250,7 +250,10 @@ async function processDecision(
         notes: notes || undefined,
       });
       toast.success(m.ui_copy_request_approved_successfully_0d97b0bc());
-      if ("billing_warning" in result && typeof result.billing_warning === "string") {
+      if (
+        "billing_warning" in result &&
+        typeof result.billing_warning === "string"
+      ) {
         toast.warning(result.billing_warning);
       }
     } else {

@@ -255,6 +255,7 @@ export async function refreshPaymentData(
       queryKey: queryKeys.finance.journalEntries(orgId),
     }),
     client.invalidateQueries({ queryKey: queryKeys.finance.accounts(orgId) }),
+    client.invalidateQueries({ queryKey: queryKeys.finance.statement() }),
   ]);
 }
 
@@ -551,6 +552,7 @@ export function createAccountStatementQuery(
     queryFn: () => api.getAccountStatement(filter()),
     enabled: enabled(),
     staleTime: 60 * 1000,
+    refetchOnMount: "always",
   }));
 }
 

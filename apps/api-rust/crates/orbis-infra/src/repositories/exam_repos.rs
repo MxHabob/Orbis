@@ -1238,17 +1238,17 @@ mod tests {
             .unwrap();
         let mut tentative = schedule.clone();
         tentative.id = Uuid::new_v4();
-        assert!(ExamScheduleRepository::save_bulk(
-            &repo,
-            &ctx,
-            &[tentative.clone(), schedule.clone()],
-        )
-        .await
-        .is_err());
-        assert!(ExamScheduleRepository::find_by_id(&repo, tentative.id)
-            .await
-            .unwrap()
-            .is_none());
+        assert!(
+            ExamScheduleRepository::save_bulk(&repo, &ctx, &[tentative.clone(), schedule.clone()],)
+                .await
+                .is_err()
+        );
+        assert!(
+            ExamScheduleRepository::find_by_id(&repo, tentative.id)
+                .await
+                .unwrap()
+                .is_none()
+        );
         let mut empty_session = session.clone();
         empty_session.id = Uuid::new_v4();
         ExamSessionRepository::save(&repo, &ctx, &empty_session)

@@ -128,10 +128,13 @@ export function parseLanguagePack(raw: unknown): LanguagePack {
     throw new Error("Invalid language pack: missing manifest");
   }
 
-  const code = String(manifest.code ?? "").trim().toLowerCase();
+  const code = String(manifest.code ?? "")
+    .trim()
+    .toLowerCase();
   const name = String(manifest.name ?? "").trim();
   const nativeName = String(manifest.nativeName ?? name).trim();
-  const dir = manifest.dir === "rtl" ? "rtl" : manifest.dir === "ltr" ? "ltr" : null;
+  const dir =
+    manifest.dir === "rtl" ? "rtl" : manifest.dir === "ltr" ? "ltr" : null;
   const version = String(manifest.version ?? "1.0.0").trim();
 
   if (!code || !/^[a-z]{2,8}(-[a-z0-9]{2,8})?$/i.test(code)) {
@@ -141,7 +144,9 @@ export function parseLanguagePack(raw: unknown): LanguagePack {
     throw new Error("Invalid language pack: missing manifest.name");
   }
   if (!dir) {
-    throw new Error("Invalid language pack: manifest.dir must be 'rtl' or 'ltr'");
+    throw new Error(
+      "Invalid language pack: manifest.dir must be 'rtl' or 'ltr'",
+    );
   }
 
   const messages = record.messages;

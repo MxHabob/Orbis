@@ -71,23 +71,32 @@ $effect(() => {
   componentCode = "";
   if (offering) {
     schemesPromise ??= api.listAssessmentSchemes();
-    void schemesPromise.then((schemes) => {
-      if (!active) return;
-      const scheme = schemes.find((item) => item.id === currentSchemeId)
-        ?? (!currentSchemeId ? schemes.find((item) => item.is_default) : undefined);
-      availableComponents = scheme?.components ?? [];
-      componentCode = availableComponents[0]?.code ?? "";
-    }).catch((error) => {
-      schemesPromise = null;
-      if (active) toast.error(extractErrorMessage(error));
-    });
+    void schemesPromise
+      .then((schemes) => {
+        if (!active) return;
+        const scheme =
+          schemes.find((item) => item.id === currentSchemeId) ??
+          (!currentSchemeId
+            ? schemes.find((item) => item.is_default)
+            : undefined);
+        availableComponents = scheme?.components ?? [];
+        componentCode = availableComponents[0]?.code ?? "";
+      })
+      .catch((error) => {
+        schemesPromise = null;
+        if (active) toast.error(extractErrorMessage(error));
+      });
   }
-  return () => { active = false; };
+  return () => {
+    active = false;
+  };
 });
 
 function scheduleLabel(item: ExamScheduleDto): string {
   const assignment = sectionSubjectById.get(item.section_subject_id);
-  const subject = assignment ? subjectById.get(assignment.subject_id) : undefined;
+  const subject = assignment
+    ? subjectById.get(assignment.subject_id)
+    : undefined;
   return `${arabic ? subject?.name_ar || subject?.name || item.id : subject?.name || item.id} · ${item.exam_date}`;
 }
 
@@ -122,7 +131,10 @@ async function loadJob() {
   busy = true;
   try {
     const result = await api.getGradeImport(jobId.trim());
-    if (!result.job.is_secret_marking || !schedules.some((item) => item.id === result.job.secret_schedule_id)) {
+    if (
+      !result.job.is_secret_marking ||
+      !schedules.some((item) => item.id === result.job.secret_schedule_id)
+    ) {
       throw new Error(m.exams_secret_wrong_session());
     }
     preview = result;
@@ -163,7 +175,9 @@ async function commit() {
   try {
     const result = await api.commitGradeImport(preview.job.id);
     preview = await api.getGradeImport(result.job.id);
-    toast.success(m.exams_secret_saved_count({ count: result.committed_count }));
+    toast.success(
+      m.exams_secret_saved_count({ count: result.committed_count }),
+    );
     await onCommitted();
   } catch (error) {
     toast.error(extractErrorMessage(error));

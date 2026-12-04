@@ -176,28 +176,35 @@ async fn dispatch_pending(
         let delivery = match job_type.as_str() {
             jobs::GATEWAY_PAYMENT_JOB_TYPE => match serde_json::from_value(payload.clone()) {
                 Ok(plan) => tokio::time::timeout(
-                    Duration::from_secs(60), finance.recover_gateway_payment(org_id, id, plan),
-                ).await
-                    .map_err(|_| DbErr::Custom("Gateway confirmation timed out".into()))
-                    .and_then(|result| result.map_err(|error| DbErr::Custom(error.to_string()))),
+                    Duration::from_secs(60),
+                    finance.recover_gateway_payment(org_id, id, plan),
+                )
+                .await
+                .map_err(|_| DbErr::Custom("Gateway confirmation timed out".into()))
+                .and_then(|result| result.map_err(|error| DbErr::Custom(error.to_string()))),
                 Err(error) => Err(DbErr::Custom(error.to_string())),
             },
-            jobs::ENROLLMENT_BILLING_JOB_TYPE => {
-                tokio::time::timeout(Duration::from_secs(120), students.run_enrollment_billing(org_id, id, id.to_string()))
-                    .await
-                    .map_err(|_| DbErr::Custom("Enrollment billing timed out".into()))
-                    .and_then(|result| result.map_err(|error| {
-                        use orbis_domain::errors::DomainError;
-                        match error {
-                            DomainError::NotFound(message) | DomainError::Validation(message)
-                            | DomainError::BusinessRule(message) | DomainError::Conflict(message) => DbErr::Custom(message),
-                            _ => {
-                                tracing::warn!(job_id = %id, %error, "Enrollment billing failed");
-                                DbErr::Custom("Enrollment billing could not be completed".into())
-                            }
+            jobs::ENROLLMENT_BILLING_JOB_TYPE => tokio::time::timeout(
+                Duration::from_secs(120),
+                students.run_enrollment_billing(org_id, id, id.to_string()),
+            )
+            .await
+            .map_err(|_| DbErr::Custom("Enrollment billing timed out".into()))
+            .and_then(|result| {
+                result.map_err(|error| {
+                    use orbis_domain::errors::DomainError;
+                    match error {
+                        DomainError::NotFound(message)
+                        | DomainError::Validation(message)
+                        | DomainError::BusinessRule(message)
+                        | DomainError::Conflict(message) => DbErr::Custom(message),
+                        _ => {
+                            tracing::warn!(job_id = %id, %error, "Enrollment billing failed");
+                            DbErr::Custom("Enrollment billing could not be completed".into())
                         }
-                    }))
-            }
+                    }
+                })
+            }),
             jobs::EVENT_DISPATCH_JOB_TYPE => deliver_events(notifications, org_id, &payload).await,
             jobs::STORAGE_DELETE_JOB_TYPE => {
                 deliver_storage_delete(storage, org_id, &payload).await
@@ -390,29 +397,42 @@ mod tests {
         use sea_orm::TransactionTrait;
         let db = Database::connect("sqlite::memory:").await.unwrap();
         db.execute_unprepared("CREATE TABLE organizations (id BLOB PRIMARY KEY)")
-            .await.unwrap();
+            .await
+            .unwrap();
         SchemaManager::new(&db)
             .create_table(Schema::new(DbBackend::Sqlite).create_table_from_entity(jobs::Entity))
-            .await.unwrap();
+            .await
+            .unwrap();
         let org_id = Uuid::new_v4();
         let enrollment_id = Uuid::new_v4();
         db.execute(Statement::from_sql_and_values(
-            DbBackend::Sqlite, "INSERT INTO organizations (id) VALUES ($1)", [org_id.into()],
-        )).await.unwrap();
+            DbBackend::Sqlite,
+            "INSERT INTO organizations (id) VALUES ($1)",
+            [org_id.into()],
+        ))
+        .await
+        .unwrap();
         let meta = serde_json::json!({"registration_billing": true});
 
         let transaction = db.begin().await.unwrap();
-        enqueue_enrollment_billing(&transaction, org_id, enrollment_id, Some(&meta)).await.unwrap();
+        enqueue_enrollment_billing(&transaction, org_id, enrollment_id, Some(&meta))
+            .await
+            .unwrap();
         transaction.rollback().await.unwrap();
         assert!(claim_next_job(&db).await.unwrap().is_none());
 
         let transaction = db.begin().await.unwrap();
         for _ in 0..2 {
-            enqueue_enrollment_billing(&transaction, org_id, enrollment_id, Some(&meta)).await.unwrap();
+            enqueue_enrollment_billing(&transaction, org_id, enrollment_id, Some(&meta))
+                .await
+                .unwrap();
         }
         transaction.commit().await.unwrap();
         let (first, second) = tokio::join!(claim_next_job(&db), claim_next_job(&db));
-        let claimed = [first.unwrap(), second.unwrap()].into_iter().flatten().collect::<Vec<_>>();
+        let claimed = [first.unwrap(), second.unwrap()]
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>();
         assert_eq!(claimed.len(), 1);
         assert_eq!(claimed[0].0, enrollment_id);
         assert_eq!(claimed[0].2, jobs::ENROLLMENT_BILLING_JOB_TYPE);

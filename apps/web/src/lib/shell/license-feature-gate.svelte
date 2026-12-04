@@ -96,7 +96,11 @@ async function startTrial() {
 }
 
 function openLicenseAction() {
-  if (licenseStore.isOperational && !requireOperational && !organizationMismatch) {
+  if (
+    licenseStore.isOperational &&
+    !requireOperational &&
+    !organizationMismatch
+  ) {
     uiStore.setUpgradeDialog(true);
     return;
   }

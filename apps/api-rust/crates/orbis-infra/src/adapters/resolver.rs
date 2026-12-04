@@ -472,14 +472,31 @@ impl PaymentGatewayPort for IntegrationResolver {
         idempotency_key: Uuid,
         account_scope: &str,
     ) -> Result<String, DomainError> {
-        self.moyasar_gateway(ctx).await?
-            .process_payment(ctx, amount, currency, source, idempotency_key, account_scope).await
+        self.moyasar_gateway(ctx)
+            .await?
+            .process_payment(
+                ctx,
+                amount,
+                currency,
+                source,
+                idempotency_key,
+                account_scope,
+            )
+            .await
     }
 
     async fn lookup_paid_payment(
-        &self, ctx: &RequestContext, amount: f64, currency: &str, id: Uuid, account_scope: &str,
+        &self,
+        ctx: &RequestContext,
+        amount: f64,
+        currency: &str,
+        id: Uuid,
+        account_scope: &str,
     ) -> Result<Option<String>, DomainError> {
-        self.moyasar_gateway(ctx).await?.lookup_paid_payment(ctx, amount, currency, id, account_scope).await
+        self.moyasar_gateway(ctx)
+            .await?
+            .lookup_paid_payment(ctx, amount, currency, id, account_scope)
+            .await
     }
 }
 

@@ -317,12 +317,18 @@ impl OverrideRequestRepository for OverrideRepoImpl {
                     .map_err(database_error)?;
                 if !rejected && transitioned.rows_affected == 1 {
                     let legacy_billing = serde_json::json!({"registration_billing": null});
-                    let billing = row.meta.as_ref()
+                    let billing = row
+                        .meta
+                        .as_ref()
                         .filter(|meta| meta.get("registration_billing_enabled").is_some())
                         .unwrap_or(&legacy_billing);
                     super::job_persistence::enqueue_enrollment_billing(
-                        &transaction, request.org_id, row.id, Some(billing),
-                    ).await?;
+                        &transaction,
+                        request.org_id,
+                        row.id,
+                        Some(billing),
+                    )
+                    .await?;
                     student::Entity::update_many()
                         .col_expr(
                             student::Column::Status,

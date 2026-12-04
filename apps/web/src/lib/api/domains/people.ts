@@ -262,9 +262,10 @@ export function createPeopleApi(transport: ApiTransport) {
     },
 
     enrollmentBillingStatus(id: string) {
-      return transport.fetchApi<{ status: string; error?: string | null } | null>(
-        `/api/v1/enrollments/${encodeURIComponent(id)}/assess-fees`,
-      );
+      return transport.fetchApi<{
+        status: string;
+        error?: string | null;
+      } | null>(`/api/v1/enrollments/${encodeURIComponent(id)}/assess-fees`);
     },
 
     async assessEnrollmentFees(
@@ -342,7 +343,8 @@ export function createPeopleApi(transport: ApiTransport) {
                 student_number: item.student_number ?? undefined,
                 error: item.error ?? undefined,
                 billing_warning:
-                  "billing_warning" in item && typeof item.billing_warning === "string"
+                  "billing_warning" in item &&
+                  typeof item.billing_warning === "string"
                     ? item.billing_warning
                     : undefined,
               })),

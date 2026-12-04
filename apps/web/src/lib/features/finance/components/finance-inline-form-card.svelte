@@ -37,7 +37,9 @@ let showMetadata = $state(false);
 const metadataId = $props.id();
 
 onMount(() => {
-  const update = () => { narrow = host.clientWidth < 560; };
+  const update = () => {
+    narrow = host.clientWidth < 560;
+  };
   update();
   let frame = 0;
   const observer = new ResizeObserver(() => {

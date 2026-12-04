@@ -7,12 +7,19 @@ import CurrencySelector from "$lib/shared/components/currency-selector.svelte";
 import { orgContext } from "$lib/stores/org-context.svelte";
 import { untrack } from "svelte";
 
-let { entityType, entityId }: { entityType: "student" | "employee"; entityId: string } = $props();
+let {
+  entityType,
+  entityId,
+}: { entityType: "student" | "employee"; entityId: string } = $props();
 let open = $state(false);
 let currency = $state(untrack(() => orgContext.baseCurrency));
 const canRead = $derived(effectiveContext.hasPermission("finance:read"));
 const query = createAccountStatementQuery(
-  () => ({ entity_type: entityType, entity_id: entityId, currency_code: currency || undefined }),
+  () => ({
+    entity_type: entityType,
+    entity_id: entityId,
+    currency_code: currency || undefined,
+  }),
   () => open && canRead && !!entityId,
 );
 </script>

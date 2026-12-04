@@ -168,7 +168,14 @@ const subjectOptions = $derived(
       if (!subject || !subject.is_active) return null;
       return { subject, offering };
     })
-    .filter((item): item is { subject: NonNullable<typeof item>["subject"]; offering: NonNullable<typeof item>["offering"] } => item !== null),
+    .filter(
+      (
+        item,
+      ): item is {
+        subject: NonNullable<typeof item>["subject"];
+        offering: NonNullable<typeof item>["offering"];
+      } => item !== null,
+    ),
 );
 const selectedOffering = $derived(
   offerings.find((offering) => String(offering.id) === sectionSubjectId) ??

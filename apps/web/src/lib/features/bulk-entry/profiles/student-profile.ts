@@ -14,9 +14,7 @@ import {
   type BulkValidationContext,
 } from "../engine/duplicate-index";
 import { normalizeIsoDate } from "../engine/date-utils";
-import {
-  provisionStudentLoginAccount,
-} from "$lib/features/students/registration-effects";
+import { provisionStudentLoginAccount } from "$lib/features/students/registration-effects";
 import * as m from "$lib/paraglide/messages";
 import { operationStore } from "$lib/stores";
 import { periodOverrides } from "$lib/shared/utils/period-override.svelte";
@@ -908,7 +906,10 @@ export const studentImportProfile: BulkImportProfile<
 
       for (const item of bulkRes.items) {
         if (item.billing_warning) {
-          warnings.push({ rowNumber: item.row_index, reason: item.billing_warning });
+          warnings.push({
+            rowNumber: item.row_index,
+            reason: item.billing_warning,
+          });
         }
         if (!item.success && item.error) {
           rowErrors.push({

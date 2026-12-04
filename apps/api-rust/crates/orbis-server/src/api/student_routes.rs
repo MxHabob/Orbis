@@ -1108,8 +1108,13 @@ pub async fn enrollment_billing_status(
     State(state): State<AppState>,
     Path(id): Path<Uuid>,
 ) -> Result<Json<ApiResponse<serde_json::Value>>, ApiError> {
-    let status = state.student_service.enrollment_billing_status(&ctx, id).await?;
-    Ok(ApiResponse::ok(serde_json::to_value(status).map_err(|error| orbis_domain::errors::DomainError::Internal(error.to_string()))?))
+    let status = state
+        .student_service
+        .enrollment_billing_status(&ctx, id)
+        .await?;
+    Ok(ApiResponse::ok(serde_json::to_value(status).map_err(
+        |error| orbis_domain::errors::DomainError::Internal(error.to_string()),
+    )?))
 }
 
 #[utoipa::path(post, path = "/api/v1/enrollments/{id}/assess-fees",
@@ -1121,7 +1126,11 @@ pub async fn assess_enrollment_fees(
     State(state): State<AppState>,
     Path(id): Path<Uuid>,
 ) -> Result<Json<ApiResponse<serde_json::Value>>, ApiError> {
-    if state.student_service.retry_enrollment_billing(&ctx, id).await? {
+    if state
+        .student_service
+        .retry_enrollment_billing(&ctx, id)
+        .await?
+    {
         return Ok(ApiResponse::ok(serde_json::json!({
             "assessed_count": 0, "fees": [], "queued": true,
         })));

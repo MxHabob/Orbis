@@ -13,7 +13,12 @@ import {
 } from "$lib/features/settings/queries";
 import { treasuryKind } from "../treasury-policy";
 
-let { orgId, accounts, fixedCashbox, ondone }: {
+let {
+  orgId,
+  accounts,
+  fixedCashbox,
+  ondone,
+}: {
   orgId: string;
   accounts: AccountDto[];
   fixedCashbox?: AccountDto;
@@ -31,16 +36,22 @@ const users = $derived(
     (user) => user.org_id === orgId && user.is_active,
   ),
 );
-const parentIds = $derived(new Set(accounts.map((account) => account.parent_id)));
+const parentIds = $derived(
+  new Set(accounts.map((account) => account.parent_id)),
+);
 const cashboxes = $derived(
-  accounts.filter((account) => treasuryKind(account) === "cash" && !parentIds.has(account.id)),
+  accounts.filter(
+    (account) => treasuryKind(account) === "cash" && !parentIds.has(account.id),
+  ),
 );
 const assignedAccountId = $derived(
   userId
     ? settingsQuery.data?.finance?.cashier_cash_accounts?.[userId]
     : undefined,
 );
-const currentCashbox = $derived(accounts.find((account) => account.id === assignedAccountId));
+const currentCashbox = $derived(
+  accounts.find((account) => account.id === assignedAccountId),
+);
 const selectedAccountId = $derived(
   draftAccountId === undefined ? (assignedAccountId ?? null) : draftAccountId,
 );

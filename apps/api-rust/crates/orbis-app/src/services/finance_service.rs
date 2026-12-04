@@ -3,9 +3,9 @@ use crate::ports::gateways::{NotificationPort, PaymentGatewayPort};
 use crate::ports::iam::PermissionCheckerPort;
 use crate::ports::repositories::{
     AcademicPeriodRepository, AccountRepository, CurrencyRepository, DiscountTemplateRepository,
-    EmployeeFilter, EmployeeRepository, EnrollmentRepository, FeeTemplateRepository, GatewayPaymentPlan,
-    JournalEntryRepository, OrganizationRepository, PaymentRepository, PolicyRepository,
-    StudentFeeRepository, StudentRepository,
+    EmployeeFilter, EmployeeRepository, EnrollmentRepository, FeeTemplateRepository,
+    GatewayPaymentPlan, JournalEntryRepository, OrganizationRepository, PaymentRepository,
+    PolicyRepository, StudentFeeRepository, StudentRepository,
 };
 use chrono::{NaiveDate, TimeZone, Utc};
 use orbis_domain::entities::account::{Account, AccountType};
@@ -521,6 +521,8 @@ pub struct StatementFilter {
     pub start_date: Option<chrono::NaiveDate>,
     pub end_date: Option<chrono::NaiveDate>,
     pub currency_code: Option<String>,
+    #[serde(default)]
+    pub all_currencies: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -538,6 +540,29 @@ pub struct StatementTransactionItem {
     pub contra_account_name: Option<String>,
 }
 
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct StatementCurrencyBreakdown {
+    pub currency: String,
+    pub opening_balance: Decimal,
+    pub total_debit: Decimal,
+    pub total_credit: Decimal,
+    pub closing_balance: Decimal,
+    pub transactions: Vec<StatementTransactionItem>,
+}
+
+impl StatementCurrencyBreakdown {
+    fn record_movement(&mut self, debit: Decimal, credit: Decimal, before_start: bool) {
+        let movement = debit - credit;
+        self.closing_balance += movement;
+        if before_start {
+            self.opening_balance += movement;
+        } else {
+            self.total_debit += debit;
+            self.total_credit += credit;
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StatementResponse {
     pub account_id: Option<Uuid>,
@@ -552,6 +577,7 @@ pub struct StatementResponse {
     pub total_credit: Decimal,
     pub closing_balance: Decimal,
     pub transactions: Vec<StatementTransactionItem>,
+    pub currency_breakdown: Option<Vec<StatementCurrencyBreakdown>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1108,7 +1134,9 @@ impl FinanceService {
             .await?;
 
         if org_id != ctx.tenant_id {
-            return Err(DomainError::Unauthorized("Payment organization mismatch".into()));
+            return Err(DomainError::Unauthorized(
+                "Payment organization mismatch".into(),
+            ));
         }
 
         if amount <= Decimal::ZERO {
@@ -1561,8 +1589,11 @@ impl FinanceService {
             org_unit_id: resolved_org_unit_id,
         };
         if requires_gateway {
-            let source = source.filter(|source| !source.trim().is_empty())
-                .ok_or_else(|| DomainError::Validation("Electronic payment source token is required".into()))?;
+            let source = source
+                .filter(|source| !source.trim().is_empty())
+                .ok_or_else(|| {
+                    DomainError::Validation("Electronic payment source token is required".into())
+                })?;
             let descriptor = serde_json::json!({
                 "actor": ctx.user_id(), "fee": fee_id, "account": account_id,
                 "student": student_id, "enrollment": enrollment_id, "amount": amount,
@@ -1574,13 +1605,29 @@ impl FinanceService {
             });
             let fingerprint = hex::encode(Sha256::digest(descriptor.to_string().as_bytes()));
             let gateway_account_scope = self.payment_gateway.account_scope(ctx).await?;
-            let plan = self.payment_repo.reserve_gateway_payment(&GatewayPaymentPlan {
-                payment, journal: entry, request_fingerprint: fingerprint, gateway_account_scope,
-            }).await?;
-            let gateway_reference = self.payment_gateway.process_payment(
-                ctx, gateway_amount(plan.payment.amount)?, &plan.payment.currency_code, &source, plan.payment.id, &plan.gateway_account_scope,
-            ).await?;
-            return self.post_confirmed_gateway_payment(ctx, plan, gateway_reference).await;
+            let plan = self
+                .payment_repo
+                .reserve_gateway_payment(&GatewayPaymentPlan {
+                    payment,
+                    journal: entry,
+                    request_fingerprint: fingerprint,
+                    gateway_account_scope,
+                })
+                .await?;
+            let gateway_reference = self
+                .payment_gateway
+                .process_payment(
+                    ctx,
+                    gateway_amount(plan.payment.amount)?,
+                    &plan.payment.currency_code,
+                    &source,
+                    plan.payment.id,
+                    &plan.gateway_account_scope,
+                )
+                .await?;
+            return self
+                .post_confirmed_gateway_payment(ctx, plan, gateway_reference)
+                .await;
         }
 
         self.payment_repo
@@ -1598,29 +1645,47 @@ impl FinanceService {
     }
 
     pub async fn gateway_payment_status(
-        &self, ctx: &RequestContext, id: Uuid,
+        &self,
+        ctx: &RequestContext,
+        id: Uuid,
     ) -> Result<Option<String>, DomainError> {
-        self.permission_checker.check(ctx, Permission::ProcessPayment).await?;
-        let actor_id = ctx.user_id().ok_or_else(|| DomainError::Forbidden("Payment status requires a user".into()))?;
-        self.payment_repo.gateway_payment_status(ctx.tenant_id, actor_id, id).await
+        self.permission_checker
+            .check(ctx, Permission::ProcessPayment)
+            .await?;
+        let actor_id = ctx
+            .user_id()
+            .ok_or_else(|| DomainError::Forbidden("Payment status requires a user".into()))?;
+        self.payment_repo
+            .gateway_payment_status(ctx.tenant_id, actor_id, id)
+            .await
     }
 
     /// Reconcile only through a read of the original gateway operation.
     pub async fn recover_gateway_payment(
-        &self, org_id: Uuid, id: Uuid, plan: GatewayPaymentPlan,
+        &self,
+        org_id: Uuid,
+        id: Uuid,
+        plan: GatewayPaymentPlan,
     ) -> Result<(), DomainError> {
-        if plan.payment.org_id != org_id || plan.payment.id != id
-            || plan.journal.org_id != org_id || plan.journal.source_id != Some(id)
+        if plan.payment.org_id != org_id
+            || plan.payment.id != id
+            || plan.journal.org_id != org_id
+            || plan.journal.source_id != Some(id)
         {
-            return Err(DomainError::Validation("Gateway recovery plan does not match the payment".into()));
+            return Err(DomainError::Validation(
+                "Gateway recovery plan does not match the payment".into(),
+            ));
         }
         if let Some(posted) = self.payment_repo.find_by_id(id).await? {
-            return if posted.org_id == org_id && posted.method == plan.payment.method
+            return if posted.org_id == org_id
+                && posted.method == plan.payment.method
                 && posted.reference.as_deref() == Some(&id.to_string())
             {
                 Ok(())
             } else {
-                Err(DomainError::Conflict("Gateway payment conflicts with a recorded receipt".into()))
+                Err(DomainError::Conflict(
+                    "Gateway payment conflicts with a recorded receipt".into(),
+                ))
             };
         }
         let ctx = RequestContext {
@@ -1633,15 +1698,29 @@ impl FinanceService {
             source: crate::context::ActionSource::System,
             org_unit_path: None,
         };
-        let reference = self.payment_gateway.lookup_paid_payment(
-            &ctx, gateway_amount(plan.payment.amount)?, &plan.payment.currency_code, id, &plan.gateway_account_scope,
-        ).await?.ok_or_else(|| DomainError::Conflict("Gateway has not confirmed this payment".into()))?;
-        self.post_confirmed_gateway_payment(&ctx, plan, reference).await?;
+        let reference = self
+            .payment_gateway
+            .lookup_paid_payment(
+                &ctx,
+                gateway_amount(plan.payment.amount)?,
+                &plan.payment.currency_code,
+                id,
+                &plan.gateway_account_scope,
+            )
+            .await?
+            .ok_or_else(|| {
+                DomainError::Conflict("Gateway has not confirmed this payment".into())
+            })?;
+        self.post_confirmed_gateway_payment(&ctx, plan, reference)
+            .await?;
         Ok(())
     }
 
     async fn post_confirmed_gateway_payment(
-        &self, ctx: &RequestContext, mut plan: GatewayPaymentPlan, reference: String,
+        &self,
+        ctx: &RequestContext,
+        mut plan: GatewayPaymentPlan,
+        reference: String,
     ) -> Result<Payment, DomainError> {
         let payment = &mut plan.payment;
         payment.reference = Some(reference);
@@ -1649,15 +1728,28 @@ impl FinanceService {
             return if existing.org_id == payment.org_id && existing.reference == payment.reference {
                 Ok(existing)
             } else {
-                Err(DomainError::Conflict("Gateway payment conflicts with a recorded receipt".into()))
+                Err(DomainError::Conflict(
+                    "Gateway payment conflicts with a recorded receipt".into(),
+                ))
             };
         }
         let update = if let Some(fee_id) = payment.fee_id {
-            let fee = self.student_fee_repo.find_by_id(fee_id).await?
-                .filter(|fee| fee.org_id == payment.org_id && Some(fee.student_id) == payment.student_id)
-                .ok_or_else(|| DomainError::Conflict("Confirmed gateway payment requires fee reconciliation".into()))?;
+            let fee = self
+                .student_fee_repo
+                .find_by_id(fee_id)
+                .await?
+                .filter(|fee| {
+                    fee.org_id == payment.org_id && Some(fee.student_id) == payment.student_id
+                })
+                .ok_or_else(|| {
+                    DomainError::Conflict(
+                        "Confirmed gateway payment requires fee reconciliation".into(),
+                    )
+                })?;
             if fee.balance_due < payment.amount || fee.status == FeeStatus::Cancelled {
-                return Err(DomainError::Conflict("Confirmed gateway payment requires fee reconciliation".into()));
+                return Err(DomainError::Conflict(
+                    "Confirmed gateway payment requires fee reconciliation".into(),
+                ));
             }
             let mut updated = fee.clone();
             updated.apply_payment(payment.amount);
@@ -1665,12 +1757,23 @@ impl FinanceService {
         } else {
             None
         };
-        let result = self.payment_repo.save_payment_posting(
-            ctx, payment, &plan.journal, update.as_ref().map(|(old, new)| (old, new)),
-        ).await;
+        let result = self
+            .payment_repo
+            .save_payment_posting(
+                ctx,
+                payment,
+                &plan.journal,
+                update.as_ref().map(|(old, new)| (old, new)),
+            )
+            .await;
         if let Err(error) = result {
-            if let Some(existing) = self.payment_repo.find_by_id(payment.id).await?
-                .filter(|entry| entry.org_id == payment.org_id && entry.reference == payment.reference)
+            if let Some(existing) =
+                self.payment_repo
+                    .find_by_id(payment.id)
+                    .await?
+                    .filter(|entry| {
+                        entry.org_id == payment.org_id && entry.reference == payment.reference
+                    })
             {
                 return Ok(existing);
             }
@@ -1861,15 +1964,24 @@ impl FinanceService {
         optional: &BTreeMap<Uuid, Decimal>,
     ) -> Result<serde_json::Value, DomainError> {
         let mut templates = if mandatory {
-            self.mandatory_templates(org_id, section_level, study_mode).await?
+            self.mandatory_templates(org_id, section_level, study_mode)
+                .await?
         } else {
             Vec::new()
         };
         if !optional.is_empty() {
-            templates.extend(self.fee_template_repo.find_by_org(org_id).await?
-                .into_iter()
-                .filter(|template| template.org_id == org_id && template.is_active
-                    && !template.is_mandatory && optional.contains_key(&template.id)));
+            templates.extend(
+                self.fee_template_repo
+                    .find_by_org(org_id)
+                    .await?
+                    .into_iter()
+                    .filter(|template| {
+                        template.org_id == org_id
+                            && template.is_active
+                            && !template.is_mandatory
+                            && optional.contains_key(&template.id)
+                    }),
+            );
         }
         serde_json::to_value(templates).map_err(|error| DomainError::Internal(error.to_string()))
     }
@@ -2044,36 +2156,55 @@ impl FinanceService {
         }
 
         let enrollment = match &self.enrollment_repo {
-            Some(repo) => repo.find_by_id(enrollment_id).await?
+            Some(repo) => repo
+                .find_by_id(enrollment_id)
+                .await?
                 .filter(|row| row.org_id == org_id && row.student_id == student_id),
             None => None,
         };
-        let snapshot = enrollment.as_ref().filter(|_| !monthly_only)
+        let snapshot = enrollment
+            .as_ref()
+            .filter(|_| !monthly_only)
             .and_then(|row| row.meta.get("registration_fee_templates"));
         let templates: Vec<FeeTemplate> = match snapshot {
             Some(snapshot) => serde_json::from_value::<Vec<FeeTemplate>>(snapshot.clone())
-                .map_err(|error| DomainError::Internal(error.to_string()))?.into_iter()
+                .map_err(|error| DomainError::Internal(error.to_string()))?
+                .into_iter()
                 .filter(|template| template.is_mandatory && template.org_id == org_id)
                 .collect(),
-            None => self.mandatory_templates(org_id, section_level, study_mode).await?,
+            None => {
+                self.mandatory_templates(org_id, section_level, study_mode)
+                    .await?
+            }
         };
         if templates.is_empty() {
             return Ok(Vec::new());
         }
         let timezone = self.organization_timezone(org_id).await?;
         let billing_time = if snapshot.is_some() {
-            enrollment.as_ref().map(|row| row.enrolled_at).unwrap_or_else(Utc::now)
+            enrollment
+                .as_ref()
+                .map(|row| row.enrolled_at)
+                .unwrap_or_else(Utc::now)
         } else {
             Utc::now()
         };
-        let billing_month = enrollment.as_ref()
+        let billing_month = enrollment
+            .as_ref()
             .filter(|_| snapshot.is_some())
             .and_then(|row| row.meta.get("registration_billing_month"))
             .and_then(serde_json::Value::as_str)
             .map(str::to_owned)
-            .unwrap_or_else(|| billing_time.with_timezone(&timezone).format("%Y-%m").to_string());
+            .unwrap_or_else(|| {
+                billing_time
+                    .with_timezone(&timezone)
+                    .format("%Y-%m")
+                    .to_string()
+            });
         let existing_fees = self.student_fee_repo.find_by_student(student_id).await?;
-        let registration_discount = enrollment.as_ref().and_then(|row| row.meta.get("registration_discount"));
+        let registration_discount = enrollment
+            .as_ref()
+            .and_then(|row| row.meta.get("registration_discount"));
         let mut academic_year = None;
         let mut year_period_ids = HashSet::from([period_id]);
         if !monthly_only
@@ -2101,20 +2232,30 @@ impl FinanceService {
             .into_iter()
             .filter(|template| !monthly_only || template.frequency == FeeFrequency::Monthly)
         {
-            let monthly_key = format!("mandatory:{}:student:{}:month:{}", template.id, student_id, billing_month);
+            let monthly_key = format!(
+                "mandatory:{}:student:{}:month:{}",
+                template.id, student_id, billing_month
+            );
             let already_billed = existing_fees.iter().any(|existing| {
                 existing.org_id == org_id
                     && existing.fee_template_id == template.id
                     && existing.status != FeeStatus::Cancelled
-                    && (existing.status != FeeStatus::Refunded || existing.balance_due > Decimal::ZERO)
+                    && (existing.status != FeeStatus::Refunded
+                        || existing.balance_due > Decimal::ZERO)
                     && match template.frequency {
                         FeeFrequency::Once => true,
                         FeeFrequency::Monthly => {
                             existing.installment_number.is_none_or(|number| number == 1)
                                 && match existing.billing_key.as_deref() {
                                     Some(key) if key.contains(":month:") => key == monthly_key,
-                                    _ => existing.created_at.with_timezone(&timezone).format("%Y-%m").to_string()
-                                        == billing_month,
+                                    _ => {
+                                        existing
+                                            .created_at
+                                            .with_timezone(&timezone)
+                                            .format("%Y-%m")
+                                            .to_string()
+                                            == billing_month
+                                    }
                                 }
                         }
                         FeeFrequency::Annual => year_period_ids.contains(&existing.period_id),
@@ -4921,6 +5062,12 @@ impl FinanceService {
             .check(ctx, Permission::FinanceRead)
             .await?;
 
+        if matches!((filter.start_date, filter.end_date), (Some(start), Some(end)) if start > end) {
+            return Err(DomainError::Validation(
+                "Statement start date must be on or before the end date".into(),
+            ));
+        }
+
         let mut target_account = None;
         if let Some(acct_id) = filter.account_id {
             target_account = Some(
@@ -4966,7 +5113,28 @@ impl FinanceService {
             }
         }
 
-        let all_entries = self.journal_repo.find_by_org(org_id).await?;
+        let account_only = filter
+            .account_id
+            .filter(|_| filter.entity_type.is_none() && filter.entity_id.is_none());
+        let all_currencies = filter.all_currencies;
+        if all_currencies && account_only.is_none() {
+            return Err(DomainError::Validation(
+                "An account is required for a multi-currency statement".into(),
+            ));
+        }
+        let history_end = if all_currencies {
+            None
+        } else {
+            filter.end_date
+        };
+        let all_entries = match account_only {
+            Some(account_id) => {
+                self.journal_repo
+                    .find_for_account_statement(org_id, account_id, history_end)
+                    .await?
+            }
+            None => self.journal_repo.find_by_org(org_id).await?,
+        };
         let org_settings = self.policy_repo.get_settings(org_id).await?;
         let currency = filter.currency_code.unwrap_or_else(|| {
             target_account
@@ -4975,10 +5143,7 @@ impl FinanceService {
                 .unwrap_or(org_settings.finance.currency)
         });
 
-        let mut opening_balance = Decimal::ZERO;
-        let mut total_debit = Decimal::ZERO;
-        let mut total_credit = Decimal::ZERO;
-        let mut transactions = Vec::new();
+        let mut breakdown = BTreeMap::<String, StatementCurrencyBreakdown>::new();
 
         // Entity tags can appear on both sides of a posting. Use the receivable
         // side of fee invoices, including prior template accounts and reversals.
@@ -5031,7 +5196,10 @@ impl FinanceService {
         let legacy_payroll_lines: BTreeMap<_, _> = match (entity_type_filter, entity_id_filter) {
             (Some("employee"), Some(employee_id)) => all_entries
                 .iter()
-                .filter_map(|voucher| legacy_payroll_statement_line(&all_entries, voucher, employee_id).map(|line| (voucher.id, line)))
+                .filter_map(|voucher| {
+                    legacy_payroll_statement_line(&all_entries, voucher, employee_id)
+                        .map(|line| (voucher.id, line))
+                })
                 .collect(),
             _ => BTreeMap::new(),
         };
@@ -5042,18 +5210,44 @@ impl FinanceService {
             a.accounting_date
                 .cmp(&b.accounting_date)
                 .then(a.created_at.cmp(&b.created_at))
+                .then(a.id.cmp(&b.id))
         });
-
-        let mut running_balance = Decimal::ZERO;
 
         for entry in sorted_entries {
             if entry.status == JournalPostingStatus::Draft
-                || !entry.currency_code.eq_ignore_ascii_case(&currency)
+                || (!all_currencies && !entry.currency_code.eq_ignore_ascii_case(&currency))
             {
                 continue;
             }
 
-            for line in entry.lines.iter().chain(legacy_payroll_lines.get(&entry.id)) {
+            let legacy_account_line = account_only
+                .filter(|id| {
+                    entry.lines.is_empty()
+                        && (*id == entry.debit_account_id || *id == entry.credit_account_id)
+                })
+                .map(|id| JournalEntryLine {
+                    id: entry.id,
+                    account_id: id,
+                    debit_amount: if id == entry.debit_account_id {
+                        entry.amount
+                    } else {
+                        Decimal::ZERO
+                    },
+                    credit_amount: if id == entry.credit_account_id {
+                        entry.amount
+                    } else {
+                        Decimal::ZERO
+                    },
+                    description: None,
+                    entity_type: None,
+                    entity_id: None,
+                });
+            for line in entry
+                .lines
+                .iter()
+                .chain(legacy_payroll_lines.get(&entry.id))
+                .chain(legacy_account_line.as_ref())
+            {
                 let mut matches =
                     !use_entity_accounts || statement_account_ids.contains(&line.account_id);
 
@@ -5073,28 +5267,27 @@ impl FinanceService {
                     continue;
                 }
 
-                let net_movement = line.debit_amount - line.credit_amount;
-
-                // Check date window
-                if let Some(start) = start_date {
-                    if entry.accounting_date < start {
-                        opening_balance += net_movement;
-                        running_balance += net_movement;
-                        continue;
-                    }
+                let code = if all_currencies {
+                    entry.currency_code.to_ascii_uppercase()
+                } else {
+                    currency.clone()
+                };
+                let bucket =
+                    breakdown
+                        .entry(code.clone())
+                        .or_insert_with(|| StatementCurrencyBreakdown {
+                            currency: code,
+                            ..Default::default()
+                        });
+                if end_date.is_some_and(|end| entry.accounting_date > end) {
+                    continue;
                 }
-
-                if let Some(end) = end_date {
-                    if entry.accounting_date > end {
-                        continue;
-                    }
+                let before_start = start_date.is_some_and(|start| entry.accounting_date < start);
+                bucket.record_movement(line.debit_amount, line.credit_amount, before_start);
+                if before_start {
+                    continue;
                 }
-
-                running_balance += net_movement;
-                total_debit += line.debit_amount;
-                total_credit += line.credit_amount;
-
-                transactions.push(StatementTransactionItem {
+                bucket.transactions.push(StatementTransactionItem {
                     id: line.id,
                     date: entry.accounting_date,
                     reference_number: entry.reference_number.clone(),
@@ -5107,13 +5300,20 @@ impl FinanceService {
                     description_ar: entry.description_ar.clone(),
                     debit: line.debit_amount,
                     credit: line.credit_amount,
-                    running_balance,
+                    running_balance: bucket.closing_balance,
                     contra_account_name: None,
                 });
             }
         }
 
-        let closing_balance = opening_balance + total_debit - total_credit;
+        let (single, currency_breakdown) = if all_currencies {
+            (
+                StatementCurrencyBreakdown::default(),
+                Some(breakdown.into_values().collect()),
+            )
+        } else {
+            (breakdown.remove(&currency).unwrap_or_default(), None)
+        };
 
         Ok(StatementResponse {
             account_id: target_account.as_ref().map(|a| a.id),
@@ -5123,11 +5323,12 @@ impl FinanceService {
             entity_type: filter.entity_type,
             entity_id: filter.entity_id,
             currency,
-            opening_balance,
-            total_debit,
-            total_credit,
-            closing_balance,
-            transactions,
+            opening_balance: single.opening_balance,
+            total_debit: single.total_debit,
+            total_credit: single.total_credit,
+            closing_balance: single.closing_balance,
+            transactions: single.transactions,
+            currency_breakdown,
         })
     }
 
@@ -5219,6 +5420,32 @@ impl FinanceService {
 #[cfg(test)]
 mod treasury_account_tests {
     use super::*;
+
+    #[test]
+    fn statement_balances_stay_separate_by_currency_and_period() {
+        let mut currencies = BTreeMap::<&str, StatementCurrencyBreakdown>::new();
+        currencies.entry("SAR").or_default().record_movement(
+            Decimal::new(1000, 2),
+            Decimal::ZERO,
+            true,
+        );
+        currencies.entry("USD").or_default().record_movement(
+            Decimal::new(505, 2),
+            Decimal::ZERO,
+            false,
+        );
+        currencies.entry("SAR").or_default().record_movement(
+            Decimal::ZERO,
+            Decimal::new(145, 2),
+            false,
+        );
+
+        assert_eq!(currencies["SAR"].opening_balance, Decimal::new(1000, 2));
+        assert_eq!(currencies["SAR"].total_credit, Decimal::new(145, 2));
+        assert_eq!(currencies["SAR"].closing_balance, Decimal::new(855, 2));
+        assert_eq!(currencies["USD"].opening_balance, Decimal::ZERO);
+        assert_eq!(currencies["USD"].closing_balance, Decimal::new(505, 2));
+    }
 
     #[test]
     fn legacy_payroll_statement_requires_one_complete_unambiguous_settlement() {

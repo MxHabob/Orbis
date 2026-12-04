@@ -19,7 +19,10 @@ import {
   createRoomsQuery,
   createSectionsQuery,
 } from "$lib/features/academics";
-import { createExamSessionsQuery, createExamSubjectsQuery } from "$lib/features/exams/queries";
+import {
+  createExamSessionsQuery,
+  createExamSubjectsQuery,
+} from "$lib/features/exams/queries";
 import { createReportDefinitionsQuery } from "$lib/features/reporting/queries";
 import {
   api,
@@ -66,8 +69,12 @@ const activePeriod = $derived(
       p.status === "grade_submission",
   ) || periods[0],
 );
-const activePeriodId = $derived(selectedPeriodId || (activePeriod ? String(activePeriod.id) : ""));
-const activePeriodName = $derived(periods.find((period) => period.id === activePeriodId)?.name ?? null);
+const activePeriodId = $derived(
+  selectedPeriodId || (activePeriod ? String(activePeriod.id) : ""),
+);
+const activePeriodName = $derived(
+  periods.find((period) => period.id === activePeriodId)?.name ?? null,
+);
 
 // Grade Entry Lock Status
 // Dynamic Real Exam Reports from Catalog / Database
@@ -77,7 +84,11 @@ const examReportsQuery = createReportDefinitionsQuery(
 );
 const allExamReports = $derived<ReportDefinitionDto[]>(
   (examReportsQuery.data ?? []).filter(
-    (report) => report.is_active && (report.required_permissions ?? []).every((permission) => effectiveContext.hasPermission(permission)),
+    (report) =>
+      report.is_active &&
+      (report.required_permissions ?? []).every((permission) =>
+        effectiveContext.hasPermission(permission),
+      ),
   ),
 );
 
@@ -98,8 +109,22 @@ const offeringLabelsQuery = createQuery(() => ({
   enabled: Boolean(orgId && activePeriodId && selectedSessionId),
   staleTime: 5 * 60 * 1000,
 }));
-const offeringById = $derived(new Map((offeringLabelsQuery.data?.offerings ?? []).map((offering) => [offering.id, offering])));
-const subjectById = $derived(new Map((offeringLabelsQuery.data?.subjects ?? []).map((subject) => [subject.id, subject])));
+const offeringById = $derived(
+  new Map(
+    (offeringLabelsQuery.data?.offerings ?? []).map((offering) => [
+      offering.id,
+      offering,
+    ]),
+  ),
+);
+const subjectById = $derived(
+  new Map(
+    (offeringLabelsQuery.data?.subjects ?? []).map((subject) => [
+      subject.id,
+      subject,
+    ]),
+  ),
+);
 
 // Rooms & Sections Queries
 const roomsQuery = createRoomsQuery(() => orgId);
@@ -111,8 +136,12 @@ const sections = $derived(sectionsQuery.data ?? []);
 function scheduleLabel(schedule: (typeof schedules)[number]): string {
   const offering = offeringById.get(schedule.section_subject_id);
   const subject = offering && subjectById.get(offering.subject_id);
-  const section = offering && sections.find((item) => item.id === offering.section_id);
-  const names = [subject?.name_ar || subject?.name, section?.name_ar || section?.name].filter(Boolean);
+  const section =
+    offering && sections.find((item) => item.id === offering.section_id);
+  const names = [
+    subject?.name_ar || subject?.name,
+    section?.name_ar || section?.name,
+  ].filter(Boolean);
   return `${schedule.exam_date} · ${schedule.start_time}–${schedule.end_time}${names.length ? ` · ${names.join(" / ")}` : ""}`;
 }
 
@@ -190,13 +219,17 @@ const parameterValues = $derived<Record<string, string>>({
   date: selectedDate,
 });
 const missingParameters = $derived(
-  selectedParameters.filter((parameter) => parameter.required && !parameterValues[parameter.key]),
+  selectedParameters.filter(
+    (parameter) => parameter.required && !parameterValues[parameter.key],
+  ),
 );
 
 function buildParameters(): Record<string, string> {
   return Object.fromEntries(
     selectedParameters
-      .map((parameter) => [parameter.key, parameterValues[parameter.key]] as const)
+      .map(
+        (parameter) => [parameter.key, parameterValues[parameter.key]] as const,
+      )
       .filter((entry): entry is readonly [string, string] => Boolean(entry[1])),
   );
 }

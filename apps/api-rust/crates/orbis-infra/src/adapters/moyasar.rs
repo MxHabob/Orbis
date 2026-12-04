@@ -69,7 +69,10 @@ impl MoyasarAdapter {
         if self.scope() == expected {
             Ok(())
         } else {
-            Err(DomainError::Conflict("Gateway credentials changed; reconcile this attempt with its original account".into()))
+            Err(DomainError::Conflict(
+                "Gateway credentials changed; reconcile this attempt with its original account"
+                    .into(),
+            ))
         }
     }
 }
@@ -81,10 +84,16 @@ impl PaymentGatewayPort for MoyasarAdapter {
     }
 
     async fn lookup_paid_payment(
-        &self, _ctx: &RequestContext, amount: f64, currency: &str, id: Uuid, account_scope: &str,
+        &self,
+        _ctx: &RequestContext,
+        amount: f64,
+        currency: &str,
+        id: Uuid,
+        account_scope: &str,
     ) -> Result<Option<String>, DomainError> {
         self.validate_scope(account_scope)?;
-        self.find_payment(id, amount_in_minor_units(amount, currency)?, currency).await
+        self.find_payment(id, amount_in_minor_units(amount, currency)?, currency)
+            .await
     }
 
     async fn process_payment(
@@ -98,7 +107,10 @@ impl PaymentGatewayPort for MoyasarAdapter {
     ) -> Result<String, DomainError> {
         self.validate_scope(account_scope)?;
         let amount_minor = amount_in_minor_units(amount, currency)?;
-        if let Some(payment_id) = self.find_payment(idempotency_key, amount_minor, currency).await? {
+        if let Some(payment_id) = self
+            .find_payment(idempotency_key, amount_minor, currency)
+            .await?
+        {
             return Ok(payment_id);
         }
 
@@ -162,14 +174,22 @@ fn amount_in_minor_units(amount: f64, currency: &str) -> Result<i64, DomainError
         "BHD" | "KWD" => 1000.0,
         "JPY" => 1.0,
         "SAR" | "AED" | "QAR" | "USD" => 100.0,
-        _ => return Err(DomainError::Validation("Currency is not configured for Moyasar".into())),
+        _ => {
+            return Err(DomainError::Validation(
+                "Currency is not configured for Moyasar".into(),
+            ));
+        }
     };
     let minor = amount * scale;
     let rounded = minor.round();
-    if !minor.is_finite() || rounded <= 0.0 || rounded >= i64::MAX as f64
+    if !minor.is_finite()
+        || rounded <= 0.0
+        || rounded >= i64::MAX as f64
         || (minor - rounded).abs() > 0.000_001
     {
-        return Err(DomainError::Validation("Payment does not fit the gateway currency's minor unit".into()));
+        return Err(DomainError::Validation(
+            "Payment does not fit the gateway currency's minor unit".into(),
+        ));
     }
     Ok(rounded as i64)
 }

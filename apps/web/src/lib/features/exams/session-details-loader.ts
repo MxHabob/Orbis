@@ -34,7 +34,9 @@ async function mapBatches<T, R>(
 ): Promise<R[]> {
   const results: R[] = [];
   for (let index = 0; index < items.length; index += size) {
-    results.push(...(await Promise.all(items.slice(index, index + size).map(load))));
+    results.push(
+      ...(await Promise.all(items.slice(index, index + size).map(load))),
+    );
   }
   return results;
 }
@@ -93,23 +95,31 @@ export function resolveEffectiveEnrollments(
     if (position === undefined) continue;
     const previous = byStudent.get(enrollment.student_id);
     const previousPosition = previous && rank.get(previous.period_id);
-    if (!previous || previousPosition === undefined || position < previousPosition ||
-        (position === previousPosition && enrollment.updated_at > previous.updated_at)) {
+    if (
+      !previous ||
+      previousPosition === undefined ||
+      position < previousPosition ||
+      (position === previousPosition &&
+        enrollment.updated_at > previous.updated_at)
+    ) {
       byStudent.set(enrollment.student_id, enrollment);
     }
   }
   const scheduledSections = new Set(sectionIds);
-  return [...byStudent.values()].filter((enrollment) =>
-    !!enrollment.section_id &&
-    scheduledSections.has(enrollment.section_id),
+  return [...byStudent.values()].filter(
+    (enrollment) =>
+      !!enrollment.section_id && scheduledSections.has(enrollment.section_id),
   );
 }
 
 export function selectEffectiveEnrollments(
-  enrollments: EnrollmentDto[], periodIds: string[], sectionIds: string[],
+  enrollments: EnrollmentDto[],
+  periodIds: string[],
+  sectionIds: string[],
 ): EnrollmentDto[] {
-  return resolveEffectiveEnrollments(enrollments, periodIds, sectionIds)
-    .filter((enrollment) => enrollment.status === "active");
+  return resolveEffectiveEnrollments(enrollments, periodIds, sectionIds).filter(
+    (enrollment) => enrollment.status === "active",
+  );
 }
 
 export async function loadActiveTeachers() {
@@ -147,47 +157,72 @@ export async function loadSessionDetails(
   const scheduledOfferingIds = new Set(
     schedules.map((schedule) => schedule.section_subject_id),
   );
-  const sectionSubjects = (await api.listSectionSubjects(undefined, session.period_id))
-    .filter((offering) => scheduledOfferingIds.has(offering.id));
+  const sectionSubjects = (
+    await api.listSectionSubjects(undefined, session.period_id)
+  ).filter((offering) => scheduledOfferingIds.has(offering.id));
   const sectionIds = [
     ...new Set(sectionSubjects.map((offering) => offering.section_id)),
   ];
-  const periodChain = academicPeriodChain(session.period_id, await api.listAcademicPeriods());
+  const periodChain = academicPeriodChain(
+    session.period_id,
+    await api.listAcademicPeriods(),
+  );
   if (!periodChain.length) {
     throw new Error("Exam session academic period was not found");
   }
   const periodIds = periodChain.map((period) => period.id);
   const allEnrollments = await loadPeriodEnrollments(periodIds);
-  const effectiveEnrollments = resolveEffectiveEnrollments(allEnrollments, periodIds, sectionIds);
-  const activeEnrollments = effectiveEnrollments.filter((enrollment) => enrollment.status === "active");
-  const studentAssignments = [...new Map(activeEnrollments.map((enrollment) => [
-    `${enrollment.period_id}:${enrollment.section_id}`,
-    { periodId: enrollment.period_id, sectionId: enrollment.section_id! },
-  ])).values()];
+  const effectiveEnrollments = resolveEffectiveEnrollments(
+    allEnrollments,
+    periodIds,
+    sectionIds,
+  );
+  const activeEnrollments = effectiveEnrollments.filter(
+    (enrollment) => enrollment.status === "active",
+  );
+  const studentAssignments = [
+    ...new Map(
+      activeEnrollments.map((enrollment) => [
+        `${enrollment.period_id}:${enrollment.section_id}`,
+        { periodId: enrollment.period_id, sectionId: enrollment.section_id! },
+      ]),
+    ).values(),
+  ];
 
-  const [students, proctorGroups, secretGroups] =
-    await Promise.all([
-      loadPeriodStudents(studentAssignments),
-      mapBatches(schedules, 6, (schedule) => api.listProctors(schedule.id)),
-      canRevealSecrets
-        ? mapBatches(schedules, 6, (schedule) => api.listSecrets(schedule.id))
-        : Promise.resolve([]),
-    ]);
-  const activeStudentIds = new Set(activeEnrollments.map((enrollment) => enrollment.student_id));
-  const activeStudents = students.filter((student) => activeStudentIds.has(student.student.id));
-  const visibleStudentIds = new Set(activeStudents.map((student) => student.student.id));
+  const [students, proctorGroups, secretGroups] = await Promise.all([
+    loadPeriodStudents(studentAssignments),
+    mapBatches(schedules, 6, (schedule) => api.listProctors(schedule.id)),
+    canRevealSecrets
+      ? mapBatches(schedules, 6, (schedule) => api.listSecrets(schedule.id))
+      : Promise.resolve([]),
+  ]);
+  const activeStudentIds = new Set(
+    activeEnrollments.map((enrollment) => enrollment.student_id),
+  );
+  const activeStudents = students.filter((student) =>
+    activeStudentIds.has(student.student.id),
+  );
+  const visibleStudentIds = new Set(
+    activeStudents.map((student) => student.student.id),
+  );
   const assignedStudentIds = new Set([
     ...seatingNumbers.map((seat) => seat.student_id),
     ...secretGroups.flat().map((secret) => secret.student_id),
   ]);
-  const missingAssignedIds = [...assignedStudentIds].filter((id) => !visibleStudentIds.has(id));
-  const historicalStudents = await mapBatches(missingAssignedIds, 6, async (id) => {
-    try {
-      return await api.getStudent(id);
-    } catch {
-      return null;
-    }
-  });
+  const missingAssignedIds = [...assignedStudentIds].filter(
+    (id) => !visibleStudentIds.has(id),
+  );
+  const historicalStudents = await mapBatches(
+    missingAssignedIds,
+    6,
+    async (id) => {
+      try {
+        return await api.getStudent(id);
+      } catch {
+        return null;
+      }
+    },
+  );
 
   return {
     session,
@@ -199,8 +234,13 @@ export async function loadSessionDetails(
     schoolSubjects,
     teachers,
     enrollments: activeEnrollments,
-    pendingEnrollmentCount: effectiveEnrollments.filter((enrollment) => enrollment.status === "pending_approval").length,
-    students: [...activeStudents, ...historicalStudents.filter((student) => student !== null)],
+    pendingEnrollmentCount: effectiveEnrollments.filter(
+      (enrollment) => enrollment.status === "pending_approval",
+    ).length,
+    students: [
+      ...activeStudents,
+      ...historicalStudents.filter((student) => student !== null),
+    ],
     sectionSubjects,
     proctors: proctorGroups.flat(),
   };

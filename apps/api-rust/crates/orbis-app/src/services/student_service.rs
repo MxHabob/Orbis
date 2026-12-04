@@ -2,10 +2,10 @@ use crate::context::{ActionSource, RequestContext};
 use crate::ports::iam::PermissionCheckerPort;
 use crate::ports::license::LicenseRuntime;
 use crate::ports::repositories::{
-    AcademicCalendarRepository, AcademicPeriodRepository, EnrollmentBillingStatus, EnrollmentRepository,
-    FeeTemplateRepository, OrganizationRepository, OverrideRequestRepository, PersonRepository,
-    SectionRepository, SequenceCounterRepository, SettingsRepository, StudentFeeRepository,
-    StudentGuardianRepository, StudentRepository,
+    AcademicCalendarRepository, AcademicPeriodRepository, EnrollmentBillingStatus,
+    EnrollmentRepository, FeeTemplateRepository, OrganizationRepository, OverrideRequestRepository,
+    PersonRepository, SectionRepository, SequenceCounterRepository, SettingsRepository,
+    StudentFeeRepository, StudentGuardianRepository, StudentRepository,
 };
 use crate::services::finance_service::FinanceService;
 use chrono::{Datelike, NaiveDate, Utc};
@@ -628,29 +628,44 @@ impl StudentService {
             let finance = self.finance_service.as_ref().ok_or_else(|| {
                 DomainError::Internal("Finance service is unavailable for registration".into())
             })?;
-            finance.validate_registration_optional_fees(ctx, &optional_fees).await?;
+            finance
+                .validate_registration_optional_fees(ctx, &optional_fees)
+                .await?;
             let section = match section_id {
-                Some(id) => self.section_repo.find_by_id(id).await?
+                Some(id) => self
+                    .section_repo
+                    .find_by_id(id)
+                    .await?
                     .filter(|section| section.org_id == ctx.tenant_id && !section.is_deleted),
                 None => None,
             };
-            meta["registration_fee_templates"] = finance.snapshot_registration_templates(
-                ctx.tenant_id, section.as_ref().and_then(|section| section.level.as_deref()),
-                study_mode, mandatory, &optional_fees,
-            ).await?;
+            meta["registration_fee_templates"] = finance
+                .snapshot_registration_templates(
+                    ctx.tenant_id,
+                    section
+                        .as_ref()
+                        .and_then(|section| section.level.as_deref()),
+                    study_mode,
+                    mandatory,
+                    &optional_fees,
+                )
+                .await?;
             meta["registration_billing"] = serde_json::json!(mandatory);
             if mandatory {
                 meta["registration_billing_month"] = serde_json::json!(
-                    finance.current_financial_date(ctx.tenant_id).await?.format("%Y-%m").to_string()
+                    finance
+                        .current_financial_date(ctx.tenant_id)
+                        .await?
+                        .format("%Y-%m")
+                        .to_string()
                 );
             }
             if !optional_fees.is_empty() {
                 meta["registration_optional_fees"] = serde_json::json!(optional_fees);
             }
         }
-        meta["registration_billing_enabled"] = serde_json::json!(
-            meta.get("registration_billing").is_some()
-        );
+        meta["registration_billing_enabled"] =
+            serde_json::json!(meta.get("registration_billing").is_some());
         Ok(meta)
     }
 
@@ -971,7 +986,10 @@ impl StudentService {
         }
         let registration_finance = self
             .prepare_registration_finance(
-                ctx, input.optional_fees, registration_discount, input.initial_section_id,
+                ctx,
+                input.optional_fees,
+                registration_discount,
+                input.initial_section_id,
                 input.study_mode.unwrap_or(StudyMode::Regular),
                 !is_draft && resolved_period_id.is_some() && admission_policy.auto_assign_fees,
             )
@@ -1184,24 +1202,38 @@ impl StudentService {
                 study_mode: mode.to_string(),
                 timestamp: now,
             };
-            let save_result = self.enrollment_repo.create_student_registration(
-                &student, create_person.then_some(&person), max_students,
-                Some((
-                    &mut enrollment,
-                    org_settings.enrollment.max_class_size_default.max(0),
-                    org_settings.enrollment.allow_waitlist || admission_policy.allow_waitlist,
-                    capacity_override, admission_override, &enrollment_event,
-                )),
-                ctx,
-            ).await?.ok_or_else(|| DomainError::Internal("Initial enrollment was not saved".into()))?;
+            let save_result = self
+                .enrollment_repo
+                .create_student_registration(
+                    &student,
+                    create_person.then_some(&person),
+                    max_students,
+                    Some((
+                        &mut enrollment,
+                        org_settings.enrollment.max_class_size_default.max(0),
+                        org_settings.enrollment.allow_waitlist || admission_policy.allow_waitlist,
+                        capacity_override,
+                        admission_override,
+                        &enrollment_event,
+                    )),
+                    ctx,
+                )
+                .await?
+                .ok_or_else(|| DomainError::Internal("Initial enrollment was not saved".into()))?;
             created_override_req = save_result.override_request;
             created_override_reqs = save_result.override_requests;
 
             created_enrollment = Some(enrollment);
         } else {
-            self.enrollment_repo.create_student_registration(
-                &student, create_person.then_some(&person), max_students, None, ctx,
-            ).await?;
+            self.enrollment_repo
+                .create_student_registration(
+                    &student,
+                    create_person.then_some(&person),
+                    max_students,
+                    None,
+                    ctx,
+                )
+                .await?;
         }
 
         if !is_draft
@@ -1325,10 +1357,14 @@ impl StudentService {
             .await?;
         enrollment.meta = self
             .prepare_registration_finance(
-                ctx, optional_fees, discount, section_id, study_mode, admission_policy.auto_assign_fees,
+                ctx,
+                optional_fees,
+                discount,
+                section_id,
+                study_mode,
+                admission_policy.auto_assign_fees,
             )
             .await?;
-
 
         let capacity_override = section_id.map(|section_id| {
             capacity_override_request(
@@ -1541,7 +1577,10 @@ impl StudentService {
                 if enrollment.org_id != org_id || enrollment.status != EnrollmentStatus::Active {
                     continue;
                 }
-                if self.enrollment_repo.billing_job_status(org_id, enrollment.id).await?
+                if self
+                    .enrollment_repo
+                    .billing_job_status(org_id, enrollment.id)
+                    .await?
                     .is_some_and(|job| job.status != "completed")
                 {
                     continue;
@@ -1601,17 +1640,33 @@ impl StudentService {
         enrollment_id: Uuid,
         request_id: String,
     ) -> Result<(), DomainError> {
-        let enrollment = self.enrollment_repo.find_by_id(enrollment_id).await?
+        let enrollment = self
+            .enrollment_repo
+            .find_by_id(enrollment_id)
+            .await?
             .filter(|entry| entry.org_id == org_id)
             .ok_or_else(|| DomainError::NotFound("Enrollment not found".into()))?;
-        let mandatory = match enrollment.meta.get("registration_billing").and_then(serde_json::Value::as_bool) {
+        let mandatory = match enrollment
+            .meta
+            .get("registration_billing")
+            .and_then(serde_json::Value::as_bool)
+        {
             Some(mandatory) => mandatory,
-            None => self.settings_repo.get_settings(org_id).await?.admission.policy.auto_assign_fees,
+            None => {
+                self.settings_repo
+                    .get_settings(org_id)
+                    .await?
+                    .admission
+                    .policy
+                    .auto_assign_fees
+            }
         };
         if enrollment.status != EnrollmentStatus::Active {
             return Err(DomainError::BusinessRule("Enrollment is not active".into()));
         }
-        let student = self.find_student_in_org(enrollment.student_id, org_id).await?;
+        let student = self
+            .find_student_in_org(enrollment.student_id, org_id)
+            .await?;
         if student.is_deleted {
             return Err(DomainError::BusinessRule("Student is deleted".into()));
         }
@@ -1622,27 +1677,47 @@ impl StudentService {
             source: ActionSource::System,
             org_unit_path: None,
         };
-        self.assess_registration_fees(&ctx, &enrollment, student.org_unit_id, mandatory).await?;
+        self.assess_registration_fees(&ctx, &enrollment, student.org_unit_id, mandatory)
+            .await?;
         Ok(())
     }
 
     pub async fn enrollment_billing_status(
-        &self, ctx: &RequestContext, id: Uuid,
+        &self,
+        ctx: &RequestContext,
+        id: Uuid,
     ) -> Result<Option<EnrollmentBillingStatus>, DomainError> {
-        self.permission_checker.check(ctx, Permission::FinanceRead).await?;
-        self.enrollment_repo.billing_job_status(ctx.tenant_id, id).await
+        self.permission_checker
+            .check(ctx, Permission::FinanceRead)
+            .await?;
+        self.enrollment_repo
+            .billing_job_status(ctx.tenant_id, id)
+            .await
     }
 
     pub async fn retry_enrollment_billing(
-        &self, ctx: &RequestContext, id: Uuid,
+        &self,
+        ctx: &RequestContext,
+        id: Uuid,
     ) -> Result<bool, DomainError> {
-        self.permission_checker.check(ctx, Permission::FinanceWrite).await?;
-        let enrollment = self.enrollment_repo.find_by_id(id).await?
+        self.permission_checker
+            .check(ctx, Permission::FinanceWrite)
+            .await?;
+        let enrollment = self
+            .enrollment_repo
+            .find_by_id(id)
+            .await?
             .filter(|row| row.org_id == ctx.tenant_id && row.status == EnrollmentStatus::Active)
             .ok_or_else(|| DomainError::NotFound("Active enrollment not found".into()))?;
-        match self.enrollment_repo.billing_job_status(ctx.tenant_id, enrollment.id).await? {
+        match self
+            .enrollment_repo
+            .billing_job_status(ctx.tenant_id, enrollment.id)
+            .await?
+        {
             Some(job) if job.status == "failed" => {
-                self.enrollment_repo.retry_billing_job(ctx.tenant_id, enrollment.id).await?;
+                self.enrollment_repo
+                    .retry_billing_job(ctx.tenant_id, enrollment.id)
+                    .await?;
                 Ok(true)
             }
             Some(job) => Ok(job.status != "completed"),

@@ -635,9 +635,10 @@ export const employeeImportProfile: BulkImportProfile<
           email: row.email?.trim() || undefined,
           employee_type: typeStr,
           job_title: row.job_title?.trim() || undefined,
-          compensation: row.basic_salary != null && String(row.basic_salary).trim() !== ""
-            ? { basic_salary: String(row.basic_salary) }
-            : undefined,
+          compensation:
+            row.basic_salary != null && String(row.basic_salary).trim() !== ""
+              ? { basic_salary: String(row.basic_salary) }
+              : undefined,
           department: row.department?.trim() || undefined,
           hire_date:
             normalizeIsoDate(row.hire_date) ||

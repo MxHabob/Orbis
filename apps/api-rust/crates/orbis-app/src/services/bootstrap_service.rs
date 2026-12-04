@@ -1760,7 +1760,11 @@ impl BootstrapService {
         let mut persisted_ids = std::collections::HashMap::new();
         for mut account in accounts {
             let blueprint_id = account.id;
-            if let Some(existing) = self.account_repo.find_by_code(org_id, &account.code).await? {
+            if let Some(existing) = self
+                .account_repo
+                .find_by_code(org_id, &account.code)
+                .await?
+            {
                 persisted_ids.insert(blueprint_id, existing.id);
                 continue;
             }

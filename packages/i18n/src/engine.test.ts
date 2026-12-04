@@ -46,7 +46,9 @@ test("formatMessage resolves Arabic 6-form plurals and fallback keys", () => {
 
   expect(formatMessage(ar, "save", undefined, "ar", base)).toBe("حفظ");
   expect(formatMessage(ar, "cancel", undefined, "ar", base)).toBe("Cancel");
-  expect(formatMessage(ar, "students", { count: 0 }, "ar")).toBe("لا يوجد طلاب");
+  expect(formatMessage(ar, "students", { count: 0 }, "ar")).toBe(
+    "لا يوجد طلاب",
+  );
   expect(formatMessage(ar, "students", { count: 1 }, "ar")).toBe("طالب واحد");
   expect(formatMessage(ar, "students", { count: 2 }, "ar")).toBe("طالبان");
   expect(formatMessage(ar, "students", { count: 5 }, "ar")).toBe("5 طلاب");

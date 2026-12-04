@@ -75,7 +75,9 @@ const financeOverviewQuery = createQuery(() => ({
   enabled: !!orgId,
   staleTime: 2 * 60 * 1000,
 }));
-const feeSummary = $derived(financeOverviewQuery.data?.summaries_by_currency ?? []);
+const feeSummary = $derived(
+  financeOverviewQuery.data?.summaries_by_currency ?? [],
+);
 const feeTemplates = $derived(templatesQuery.data ?? []);
 const payments = $derived(paymentsQuery.data ?? []);
 const availableCurrencies = $derived(
@@ -92,7 +94,9 @@ const availableCurrencies = $derived(
 );
 const defaultCurrency = $derived(
   feeSummary.some((s) => s.currency === orgContext.baseCurrency) ||
-    payments.some((payment) => payment.currency_code === orgContext.baseCurrency)
+    payments.some(
+      (payment) => payment.currency_code === orgContext.baseCurrency,
+    )
     ? orgContext.baseCurrency
     : feeSummary[0]?.currency ||
         payments.find((payment) => payment.currency_code)?.currency_code ||

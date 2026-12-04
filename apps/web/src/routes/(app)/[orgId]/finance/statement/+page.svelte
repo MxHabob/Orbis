@@ -10,6 +10,6 @@ let { data }: { data: { orgId: string } } = $props();
   <title>{m.ui_page_finance_statement()} | Orbis</title>
 </svelte:head>
 
-{#key page.url.searchParams.get("account")}
+{#key data.orgId}
   <AccountStatement orgId={data.orgId} accountId={page.url.searchParams.get("account") ?? undefined} />
 {/key}

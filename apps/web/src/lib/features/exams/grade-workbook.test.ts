@@ -121,30 +121,47 @@ test("one workbook imports every subject and assessment component using student 
     name: "Science",
     schemeId: "scheme",
     schemeRevision: "1",
-    components: [{
-      field: "exam_science:lab",
-      code: "lab",
-      name: "Lab",
-      max_score: 10,
-      sort_order: 1,
-    }],
+    components: [
+      {
+        field: "exam_science:lab",
+        code: "lab",
+        name: "Lab",
+        max_score: 10,
+        sort_order: 1,
+      },
+    ],
   });
   const workbook = buildGradeWorkbook(context, [current]);
   const sheet = workbook.Sheets[workbook.SheetNames[0]!]!;
   XLSX.utils.sheet_add_aoa(sheet, [[15, 7]], { origin: "F6" });
   XLSX.utils.sheet_add_aoa(sheet, [[9]], { origin: "I6" });
-  const reviewed = await reviewGradeWorkbook(workbook, context, async () => current, false);
+  const reviewed = await reviewGradeWorkbook(
+    workbook,
+    context,
+    async () => current,
+    false,
+  );
   expect(reviewed.errors).toEqual([]);
-  expect(reviewed.changes.map(({ item }) => [
-    item.student_id, item.section_subject_id, item.component_code, item.score,
-  ])).toEqual([
+  expect(
+    reviewed.changes.map(({ item }) => [
+      item.student_id,
+      item.section_subject_id,
+      item.component_code,
+      item.score,
+    ]),
+  ).toEqual([
     ["student-A", "math", "oral", "7"],
     ["student-A", "math", "written", "15"],
     ["student-A", "science", "lab", "9"],
   ]);
 
   XLSX.utils.sheet_add_aoa(sheet, [["SN-OTHER"]], { origin: "B6" });
-  const wrongStudent = await reviewGradeWorkbook(workbook, context, async () => current, false);
+  const wrongStudent = await reviewGradeWorkbook(
+    workbook,
+    context,
+    async () => current,
+    false,
+  );
   expect(wrongStudent.changes).toEqual([]);
   expect(wrongStudent.errors).toHaveLength(1);
 });

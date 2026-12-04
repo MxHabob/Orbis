@@ -91,7 +91,11 @@ pub async fn enqueue_enrollment_billing(
         updated_at: now,
     };
     jobs::Entity::insert(job.into_active_model())
-        .on_conflict(sea_orm::sea_query::OnConflict::column(jobs::Column::Id).do_nothing().to_owned())
+        .on_conflict(
+            sea_orm::sea_query::OnConflict::column(jobs::Column::Id)
+                .do_nothing()
+                .to_owned(),
+        )
         .do_nothing()
         .exec(connection)
         .await

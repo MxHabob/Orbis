@@ -30,21 +30,35 @@ const accounts = createCashAccountsQuery(() => data.orgId);
 const postPayroll = createPostPayrollAccrualMutation();
 const payPayroll = createDisbursePayrollMutation();
 const ledgerReady = $derived(journals.isSuccess && !journals.isFetching);
-const accrual = $derived(journals.data?.find((entry) =>
-  entry.source_type === "payroll_accrual" &&
-  entry.reference_number === `PAYROLL-${payrollPeriod}` &&
-  !entry.is_reversed && ["posted", "reconciled"].includes(entry.status),
-));
-const disbursement = $derived(journals.data?.find((entry) =>
-  entry.source_type === "disbursement_voucher" &&
-  entry.reference_number === `PAYROLL-DISB-${payrollPeriod}` &&
-  !entry.is_reversed && ["posted", "reconciled"].includes(entry.status),
-));
-const banks = $derived(accounts.data?.filter((account) =>
-  !accrual || account.currency === accrual.currency_code,
-) ?? []);
-const currentPreview = $derived(preview?.period === payrollPeriod ? preview.items : undefined);
-const total = $derived(currentPreview?.reduce((sum, item) => sum + Number(item.net_salary), 0) ?? 0);
+const accrual = $derived(
+  journals.data?.find(
+    (entry) =>
+      entry.source_type === "payroll_accrual" &&
+      entry.reference_number === `PAYROLL-${payrollPeriod}` &&
+      !entry.is_reversed &&
+      ["posted", "reconciled"].includes(entry.status),
+  ),
+);
+const disbursement = $derived(
+  journals.data?.find(
+    (entry) =>
+      entry.source_type === "disbursement_voucher" &&
+      entry.reference_number === `PAYROLL-DISB-${payrollPeriod}` &&
+      !entry.is_reversed &&
+      ["posted", "reconciled"].includes(entry.status),
+  ),
+);
+const banks = $derived(
+  accounts.data?.filter(
+    (account) => !accrual || account.currency === accrual.currency_code,
+  ) ?? [],
+);
+const currentPreview = $derived(
+  preview?.period === payrollPeriod ? preview.items : undefined,
+);
+const total = $derived(
+  currentPreview?.reduce((sum, item) => sum + Number(item.net_salary), 0) ?? 0,
+);
 
 async function loadPreview() {
   const period = payrollPeriod;
@@ -63,7 +77,9 @@ async function post() {
   if (!currentPreview?.length || !canWrite || accrual || !ledgerReady) return;
   try {
     await postPayroll.mutateAsync({
-      payroll_period: payrollPeriod, accounting_date: accountingDate, items: currentPreview,
+      payroll_period: payrollPeriod,
+      accounting_date: accountingDate,
+      items: currentPreview,
     });
     preview = undefined;
     toast.success(m.finance_payroll_posted());
@@ -74,9 +90,19 @@ async function post() {
 }
 
 async function pay() {
-  if (!canWrite || !ledgerReady || !accrual || disbursement || !banks.some((bank) => bank.id === bankId)) return;
+  if (
+    !canWrite ||
+    !ledgerReady ||
+    !accrual ||
+    disbursement ||
+    !banks.some((bank) => bank.id === bankId)
+  )
+    return;
   try {
-    await payPayroll.mutateAsync({ payroll_period: payrollPeriod, bank_account_id: bankId });
+    await payPayroll.mutateAsync({
+      payroll_period: payrollPeriod,
+      bank_account_id: bankId,
+    });
     toast.success(m.finance_payroll_paid());
     await journals.refetch();
   } catch (error) {

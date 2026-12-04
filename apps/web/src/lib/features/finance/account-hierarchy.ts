@@ -13,7 +13,10 @@ export function buildAccountTree(accounts: AccountDto[]): AccountNode[] {
   const byParent = new Map<string | null, AccountDto[]>();
   const ids = new Set(ordered.map((account) => account.id));
   for (const account of ordered) {
-    const parent = account.parent_id && ids.has(account.parent_id) ? account.parent_id : null;
+    const parent =
+      account.parent_id && ids.has(account.parent_id)
+        ? account.parent_id
+        : null;
     const siblings = byParent.get(parent) ?? [];
     siblings.push(account);
     byParent.set(parent, siblings);
@@ -22,7 +25,12 @@ export function buildAccountTree(accounts: AccountDto[]): AccountNode[] {
   function buildBranch(account: AccountDto): AccountNode[] {
     if (visited.has(account.id)) return [];
     visited.add(account.id);
-    return [{ ...account, children: (byParent.get(account.id) ?? []).flatMap(buildBranch) }];
+    return [
+      {
+        ...account,
+        children: (byParent.get(account.id) ?? []).flatMap(buildBranch),
+      },
+    ];
   }
 
   const roots = (byParent.get(null) ?? []).flatMap(buildBranch);
@@ -30,9 +38,16 @@ export function buildAccountTree(accounts: AccountDto[]): AccountNode[] {
   return [...roots, ...ordered.flatMap(buildBranch)];
 }
 
-export function nextAccountCode(accounts: AccountDto[], parent: AccountDto | null): string {
+export function nextAccountCode(
+  accounts: AccountDto[],
+  parent: AccountDto | null,
+): string {
   const codes = new Set(accounts.map((account) => account.code));
-  const prefix = parent ? (/^\d+$/.test(parent.code) ? parent.code : `${parent.code}-`) : "";
+  const prefix = parent
+    ? /^\d+$/.test(parent.code)
+      ? parent.code
+      : `${parent.code}-`
+    : "";
   const width = parent && parent.code.length > 1 ? 2 : 1;
   const limit = 10 ** width;
   for (let number = 1; number < limit; number++) {
@@ -46,6 +61,13 @@ export function nextAccountCode(accounts: AccountDto[], parent: AccountDto | nul
 }
 
 export function canParentAccount(account: AccountDto): boolean {
-  return account.is_active && !account.is_finance_default && !account.entity_id &&
-    !account.entity_type && !["cash", "bank", "gateway_clearing"].includes(account.sub_type?.toLowerCase() ?? "");
+  return (
+    account.is_active &&
+    !account.is_finance_default &&
+    !account.entity_id &&
+    !account.entity_type &&
+    !["cash", "bank", "gateway_clearing"].includes(
+      account.sub_type?.toLowerCase() ?? "",
+    )
+  );
 }

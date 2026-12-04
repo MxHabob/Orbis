@@ -16,10 +16,14 @@ export interface EmployeeCompensation {
   payment_method?: string | null;
 }
 
-type WithEmployeeCompensation<T> = Omit<T, "compensation"> & { compensation?: EmployeeCompensation | null };
+type WithEmployeeCompensation<T> = Omit<T, "compensation"> & {
+  compensation?: EmployeeCompensation | null;
+};
 export type EmployeeDetailDto = WithEmployeeCompensation<SdkEmployeeDetailDto>;
-export type RegisterEmployeeRequest = WithEmployeeCompensation<SdkRegisterEmployeeRequest>;
-export type UpdateEmployeeRequest = WithEmployeeCompensation<SdkUpdateEmployeeRequest>;
+export type RegisterEmployeeRequest =
+  WithEmployeeCompensation<SdkRegisterEmployeeRequest>;
+export type UpdateEmployeeRequest =
+  WithEmployeeCompensation<SdkUpdateEmployeeRequest>;
 
 /**
  * @module @orbis/desktop-api
@@ -814,19 +818,23 @@ export interface StatementTransactionItemDto {
   contra_account_name?: string | null;
 }
 
-export interface StatementResponseDto {
-  account_id?: string | null;
-  account_code?: string | null;
-  account_name?: string | null;
-  account_name_ar?: string | null;
-  entity_type?: string | null;
-  entity_id?: string | null;
+export interface StatementCurrencyBreakdownDto {
   currency: string;
   opening_balance: number | string;
   total_debit: number | string;
   total_credit: number | string;
   closing_balance: number | string;
   transactions: StatementTransactionItemDto[];
+}
+
+export interface StatementResponseDto extends StatementCurrencyBreakdownDto {
+  account_id?: string | null;
+  account_code?: string | null;
+  account_name?: string | null;
+  account_name_ar?: string | null;
+  entity_type?: string | null;
+  entity_id?: string | null;
+  currency_breakdown?: StatementCurrencyBreakdownDto[];
 }
 
 export interface StatementFilterParams {
@@ -837,6 +845,7 @@ export interface StatementFilterParams {
   end_date?: string;
   currency_code?: string;
   currency?: string;
+  all_currencies?: boolean;
 }
 
 export interface ProcessDisbursementRequest {
@@ -2287,7 +2296,9 @@ export interface OrbisApiClient {
   enrollStudent(req: EnrollStudentRequest): Promise<EnrollmentDto>;
   listEnrollments(filter?: EnrollmentFilterParams): Promise<EnrollmentDto[]>;
   getEnrollment(id: string): Promise<EnrollmentDto>;
-  enrollmentBillingStatus(id: string): Promise<{ status: string; error?: string | null } | null>;
+  enrollmentBillingStatus(
+    id: string,
+  ): Promise<{ status: string; error?: string | null } | null>;
   assessEnrollmentFees(id: string): Promise<AssessEnrollmentFeesResultDto>;
   assignGuardian(req: AssignGuardianRequest): Promise<GuardianDto>;
   listGuardians(studentId: string): Promise<GuardianDto[]>;

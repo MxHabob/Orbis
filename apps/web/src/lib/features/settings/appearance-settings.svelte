@@ -40,13 +40,13 @@ async function handleImportPack(event: Event) {
   try {
     const installed = await languagePackStore.importFromFile(file);
     toast.success(
-      m.settings_language_packs_installed({ name: installed.manifest.nativeName }),
+      m.settings_language_packs_installed({
+        name: installed.manifest.nativeName,
+      }),
     );
   } catch (err) {
     toast.error(
-      err instanceof Error
-        ? err.message
-        : m.settings_language_packs_invalid(),
+      err instanceof Error ? err.message : m.settings_language_packs_invalid(),
     );
   } finally {
     isImportingPack = false;

@@ -105,7 +105,9 @@ const canRevealSecrets = $derived(
   effectiveContext.hasPermission("secret_number:reveal"),
 );
 const canWriteGrades = $derived(effectiveContext.hasPermission("grade:write"));
-const canApproveGrades = $derived(effectiveContext.hasPermission("grade:approve"));
+const canApproveGrades = $derived(
+  effectiveContext.hasPermission("grade:approve"),
+);
 const canEditSession = $derived(
   effectiveContext.hasPermission("exam_session:write"),
 );
@@ -134,11 +136,15 @@ const canSchedule = $derived(
 );
 const canGenerateSeating = $derived(
   effectiveContext.hasPermission("seating_number:generate") &&
-    (session?.status === "draft" || session?.status === "scheduled" || session?.status === "active"),
+    (session?.status === "draft" ||
+      session?.status === "scheduled" ||
+      session?.status === "active"),
 );
 const canGenerateSecrets = $derived(
   effectiveContext.hasPermission("secret_number:generate") &&
-    (session?.status === "draft" || session?.status === "scheduled" || session?.status === "active"),
+    (session?.status === "draft" ||
+      session?.status === "scheduled" ||
+      session?.status === "active"),
 );
 const canDeleteIssuedNumbers = $derived(
   canGenerateSeating &&
@@ -151,7 +157,9 @@ const seatingNumbers = $derived(sessionDetails?.seatingNumbers ?? []);
 const secretNumbers = $derived(sessionDetails?.secretNumbers ?? []);
 const students = $derived(sessionDetails?.students ?? []);
 const enrollments = $derived(sessionDetails?.enrollments ?? []);
-const pendingEnrollmentCount = $derived(sessionDetails?.pendingEnrollmentCount ?? 0);
+const pendingEnrollmentCount = $derived(
+  sessionDetails?.pendingEnrollmentCount ?? 0,
+);
 const teachers = $derived(sessionDetails?.teachers ?? []);
 const proctors = $derived(sessionDetails?.proctors ?? []);
 const rooms = $derived(sessionDetails?.rooms ?? []);
@@ -202,9 +210,7 @@ const activeSchedules = $derived(schedules);
 const subjectById = $derived(
   new Map(schoolSubjects.map((s: any) => [String(s.id), s])),
 );
-const classById = $derived(
-  new Map(classes.map((c: any) => [String(c.id), c])),
-);
+const classById = $derived(new Map(classes.map((c: any) => [String(c.id), c])));
 const sectionSubjectById = $derived(
   new Map(sectionSubjects.map((ss: any) => [String(ss.id), ss])),
 );
@@ -223,13 +229,11 @@ const seatedStudentIds = $derived(
   new Set(seatingNumbers.map((seat) => String(seat.student_id))),
 );
 const pendingCandidates = $derived(
-  candidateStudents.filter((student) =>
-    !seatedStudentIds.has(String(student.student.id)),
+  candidateStudents.filter(
+    (student) => !seatedStudentIds.has(String(student.student.id)),
   ),
 );
-const roomById = $derived(
-  new Map(rooms.map((r: any) => [String(r.id), r])),
-);
+const roomById = $derived(new Map(rooms.map((r: any) => [String(r.id), r])));
 const teacherById = $derived(
   new Map(teachers.map((t: any) => [String(t.id), t])),
 );
@@ -325,7 +329,13 @@ const tabs = $derived([
       ]
     : []),
   ...(canWriteGrades || canApproveGrades
-    ? [{ id: "secret_grading", label: m.exams_secret_title(), count: schedules.length }]
+    ? [
+        {
+          id: "secret_grading",
+          label: m.exams_secret_title(),
+          count: schedules.length,
+        },
+      ]
     : []),
   {
     id: "halls",
@@ -431,8 +441,13 @@ const headerActions = $derived.by(() => {
     });
   }
 
-  if (canChangeSessionStatus && session && ["draft", "scheduled", "active", "grading"].includes(session.status)) {
-    const completesSession = session.status === "active" || session.status === "grading";
+  if (
+    canChangeSessionStatus &&
+    session &&
+    ["draft", "scheduled", "active", "grading"].includes(session.status)
+  ) {
+    const completesSession =
+      session.status === "active" || session.status === "grading";
     actions.push({
       id: "change-session-status",
       label: completesSession
@@ -462,8 +477,7 @@ const subjectGridSource = $derived(
           __idx: index + 1,
           subject_name: getSubjectName(sectionSubject.subject_id),
           section_name: getClassName(sectionSubject.section_id),
-          teacher_display:
-            teacher?.full_name_ar || teacher?.full_name || "—",
+          teacher_display: teacher?.full_name_ar || teacher?.full_name || "—",
           schedule_display: schedule
             ? `${formatDate(schedule.exam_date, "date") || schedule.exam_date} · ${schedule.start_time}–${schedule.end_time}`
             : "—",
@@ -545,16 +559,60 @@ const scheduleActions: ActionItem[] = [
 
 const scheduleColumns: OrbisColumnDef[] = [
   { id: "__idx", prop: "__idx", header: "#", width: 48, readonly: true },
-  { id: "exam_date", prop: "exam_date", header: m.academics_exams_sessions_sessionId_day_date(), type: "date", width: 165, readonly: true, sort: true },
-  { id: "start_time", prop: "start_time", header: m.exams_bulk_subjects_col_from(), width: 110, readonly: true, sort: true },
-  { id: "end_time", prop: "end_time", header: m.exams_bulk_subjects_col_to(), width: 110, readonly: true },
-  { id: "subject_name", prop: "subject_name", header: m.common_word_subject(), flex: 1, readonly: true, sort: true },
-  { id: "section_name", prop: "section_name", header: m.common_table_class(), width: 180, readonly: true, sort: true },
-  { id: "actions", prop: "actions", header: "", type: "action", width: 70, readonly: true, meta: { items: scheduleActions } },
+  {
+    id: "exam_date",
+    prop: "exam_date",
+    header: m.academics_exams_sessions_sessionId_day_date(),
+    type: "date",
+    width: 165,
+    readonly: true,
+    sort: true,
+  },
+  {
+    id: "start_time",
+    prop: "start_time",
+    header: m.exams_bulk_subjects_col_from(),
+    width: 110,
+    readonly: true,
+    sort: true,
+  },
+  {
+    id: "end_time",
+    prop: "end_time",
+    header: m.exams_bulk_subjects_col_to(),
+    width: 110,
+    readonly: true,
+  },
+  {
+    id: "subject_name",
+    prop: "subject_name",
+    header: m.common_word_subject(),
+    flex: 1,
+    readonly: true,
+    sort: true,
+  },
+  {
+    id: "section_name",
+    prop: "section_name",
+    header: m.common_table_class(),
+    width: 180,
+    readonly: true,
+    sort: true,
+  },
+  {
+    id: "actions",
+    prop: "actions",
+    header: "",
+    type: "action",
+    width: 70,
+    readonly: true,
+    meta: { items: scheduleActions },
+  },
 ];
 
 function handleScheduleGridAction(event: GridActionEvent) {
-  if (event.actionId === "delete") void handleDeleteSchedule(String(event.row.id));
+  if (event.actionId === "delete")
+    void handleDeleteSchedule(String(event.row.id));
 }
 
 const seatActions: ActionItem[] = [
@@ -578,7 +636,8 @@ const candidateGridSource = $derived(
           id: studentId,
           __idx: index + 1,
           student_number: student.student?.student_number ?? "—",
-          student_name: student.person?.full_name_ar || student.person?.full_name || "—",
+          student_name:
+            student.person?.full_name_ar || student.person?.full_name || "—",
           section_name: section?.name_ar || section?.name || "—",
         };
       })
@@ -586,10 +645,41 @@ const candidateGridSource = $derived(
 );
 
 const candidateColumns: OrbisColumnDef[] = [
-  { id: "__idx", prop: "__idx", header: "#", name: "#", width: 48, size: 48, readonly: true },
-  { id: "student_number", prop: "student_number", header: m.exams_student_number_header(), name: m.exams_student_number_header(), width: 145, size: 145, readonly: true },
-  { id: "student_name", prop: "student_name", header: m.common_word_student(), name: m.common_word_student(), flex: 1, readonly: true },
-  { id: "section_name", prop: "section_name", header: m.common_table_class(), name: m.common_table_class(), width: 160, size: 160, readonly: true },
+  {
+    id: "__idx",
+    prop: "__idx",
+    header: "#",
+    name: "#",
+    width: 48,
+    size: 48,
+    readonly: true,
+  },
+  {
+    id: "student_number",
+    prop: "student_number",
+    header: m.exams_student_number_header(),
+    name: m.exams_student_number_header(),
+    width: 145,
+    size: 145,
+    readonly: true,
+  },
+  {
+    id: "student_name",
+    prop: "student_name",
+    header: m.common_word_student(),
+    name: m.common_word_student(),
+    flex: 1,
+    readonly: true,
+  },
+  {
+    id: "section_name",
+    prop: "section_name",
+    header: m.common_table_class(),
+    name: m.common_table_class(),
+    width: 160,
+    size: 160,
+    readonly: true,
+  },
 ];
 
 const seatingGridSource = $derived(
@@ -794,8 +884,7 @@ const proctorGridSource = $derived(
             teacher?.full_name ||
             proctor.teacher_id ||
             "—",
-          hall_display:
-            room?.name_ar || room?.name || proctor.room_id || "—",
+          hall_display: room?.name_ar || room?.name || proctor.room_id || "—",
           role_display: proctor.is_chief
             ? m.operations_ui_proctor_chief()
             : m.academics_exams_proctor(),
@@ -870,7 +959,9 @@ async function loadSession() {
 async function handleGenerateSeating() {
   if (!canGenerateSeating) return;
   try {
-    const studentIds = pendingCandidates.map((student) => String(student.student.id));
+    const studentIds = pendingCandidates.map((student) =>
+      String(student.student.id),
+    );
     if (!studentIds.length) {
       toast.error(
         candidateStudents.length === 0
@@ -1079,7 +1170,9 @@ async function handleDeleteSeating(seatingId: string) {
 async function handleDeleteSelectedSeating() {
   if (!canDeleteIssuedNumbers) return;
 
-  const seatingIdSet = new Set(seatingNumbers.map((seat: any) => String(seat.id)));
+  const seatingIdSet = new Set(
+    seatingNumbers.map((seat: any) => String(seat.id)),
+  );
   const seatingIds = [...selectedSeatIds].filter((id) => seatingIdSet.has(id));
   if (seatingIds.length === 0) {
     selectedSeatIds = new Set();

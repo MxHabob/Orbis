@@ -110,7 +110,13 @@ let refundNotes = $state("");
 let searchQuery = $state("");
 let dateRange = $state(createDefaultDateRange());
 let statusFilter = $state<
-  "all" | "pending" | "partially_paid" | "paid" | "overdue" | "cancelled" | "refunded"
+  | "all"
+  | "pending"
+  | "partially_paid"
+  | "paid"
+  | "overdue"
+  | "cancelled"
+  | "refunded"
 >("all");
 let gridSort = $state<SortSpec[]>([]);
 const feePageSort = $derived.by(() => {
