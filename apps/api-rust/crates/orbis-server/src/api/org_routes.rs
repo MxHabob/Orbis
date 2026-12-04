@@ -928,15 +928,34 @@ async fn update_settings(
     State(state): State<AppState>,
     Json(payload): Json<OrganizationSettingsDto>,
 ) -> Result<Json<ApiResponse<OrganizationSettingsDto>>, ApiError> {
-    let settings = state
-        .organization_service
-        .update_settings(&ctx, ctx.tenant_id, payload.into())
-        .await?;
+    let settings = update_organization_settings(&state, &ctx, payload.into()).await?;
     state
         .auth_service
         .invalidate_security_cache(ctx.tenant_id)
         .await;
     Ok(ApiResponse::ok(settings.into()))
+}
+
+async fn update_organization_settings(
+    state: &AppState,
+    ctx: &AuthContext,
+    settings: orbis_domain::entities::settings::OrganizationSettings,
+) -> Result<orbis_domain::entities::settings::OrganizationSettings, ApiError> {
+    let has_external_provider =
+        if !settings.security.allow_password_login && !settings.security.allow_google_sso {
+            state
+                .auth_service
+                .list_public_identity_providers(Some(ctx.tenant_id))
+                .await?
+                .iter()
+                .any(|provider| provider.enabled && provider.id != "google")
+        } else {
+            false
+        };
+    Ok(state
+        .organization_service
+        .update_settings(ctx, ctx.tenant_id, settings, has_external_provider)
+        .await?)
 }
 
 #[utoipa::path(get, path = "/api/v1/entity-profile",
@@ -1002,10 +1021,7 @@ async fn update_entity_profile(
     payload.version = current_version.saturating_add(1).max(1);
     settings.apply_entity_profile(payload.clone());
 
-    state
-        .organization_service
-        .update_settings(&ctx, ctx.tenant_id, settings)
-        .await?;
+    update_organization_settings(&state, &ctx, settings).await?;
 
     Ok(ApiResponse::ok(payload))
 }

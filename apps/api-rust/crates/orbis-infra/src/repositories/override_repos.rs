@@ -7,6 +7,7 @@ use orbis_domain::entities::override_request::{
 };
 use orbis_domain::errors::DomainError;
 use orbis_domain::events::DomainEvent;
+use sea_orm::sea_query::Expr;
 use sea_orm::{
     ActiveModelTrait, ColumnTrait, Condition, DatabaseConnection, EntityTrait, PaginatorTrait,
     QueryFilter, QueryOrder, Set, TransactionTrait,
@@ -15,7 +16,8 @@ use uuid::Uuid;
 
 use crate::models::override_request::{self, Entity as OverrideEntity};
 use crate::models::{
-    academic_period, enrollment, grade, section, section_subject, student, student_fee,
+    academic_period, enrollment, grade, section, section_subject, student, student_fee, user,
+    user_session,
 };
 
 pub struct OverrideRepoImpl {
@@ -28,6 +30,62 @@ fn target_missing() -> DomainError {
 
 fn database_error(error: sea_orm::DbErr) -> DomainError {
     DomainError::Internal(error.to_string())
+}
+
+async fn reset_approved_password(
+    transaction: &sea_orm::DatabaseTransaction,
+    ctx: &RequestContext,
+    request: &AcademicOverrideRequest,
+    password_hash: String,
+) -> Result<(), DomainError> {
+    let now = request.updated_at;
+    let changed = user::Entity::update_many()
+        .set(user::ActiveModel {
+            password_hash: Set(Some(password_hash)),
+            failed_login_attempts: Set(0),
+            locked_until: Set(None),
+            updated_at: Set(now),
+            ..Default::default()
+        })
+        .filter(user::Column::Id.eq(request.entity_id))
+        .filter(user::Column::OrgId.eq(request.org_id))
+        .filter(user::Column::IsDeleted.eq(false))
+        .filter(user::Column::Status.eq("active"))
+        .filter(user::Column::PasswordHash.is_not_null())
+        .exec(transaction)
+        .await
+        .map_err(database_error)?;
+    if changed.rows_affected != 1 {
+        return Err(DomainError::Conflict(
+            "Account is no longer eligible for password recovery".into(),
+        ));
+    }
+    user_session::Entity::update_many()
+        .col_expr(user_session::Column::IsRevoked, Expr::value(true))
+        .col_expr(user_session::Column::IsCurrent, Expr::value(false))
+        .col_expr(
+            user_session::Column::RevokedReason,
+            Expr::value("password_reset"),
+        )
+        .filter(user_session::Column::UserId.eq(request.entity_id))
+        .filter(user_session::Column::IsRevoked.eq(false))
+        .exec(transaction)
+        .await
+        .map_err(database_error)?;
+    super::domain_event_persistence::insert_event(
+        transaction,
+        ctx,
+        &DomainEvent::UserPasswordReset {
+            user_id: request.entity_id,
+            org_id: request.org_id,
+            timestamp: now,
+        },
+        request.org_id,
+        "user",
+        Some(request.entity_id),
+        None,
+    )
+    .await
 }
 
 impl OverrideRepoImpl {
@@ -164,6 +222,7 @@ impl OverrideRequestRepository for OverrideRepoImpl {
         request: &AcademicOverrideRequest,
         expected_updated_at: chrono::DateTime<chrono::Utc>,
         event: &DomainEvent,
+        recovery_password_hash: Option<String>,
     ) -> Result<(), DomainError> {
         if ctx.tenant_id != request.org_id {
             return Err(DomainError::NotFound("Override request not found".into()));
@@ -194,6 +253,13 @@ impl OverrideRequestRepository for OverrideRepoImpl {
                 "Override decision event does not match the new status".into(),
             ));
         }
+        let resets_password = request.override_type == OverrideType::PasswordRecovery
+            && request.status == OverrideStatus::Approved;
+        if resets_password != recovery_password_hash.is_some() {
+            return Err(DomainError::Validation(
+                "Password recovery decision is incomplete".into(),
+            ));
+        }
         let transaction = self.db.begin().await.map_err(database_error)?;
         let active = override_to_active_model(request)?;
         let result = OverrideEntity::update_many()
@@ -220,6 +286,10 @@ impl OverrideRequestRepository for OverrideRepoImpl {
             return Err(DomainError::Conflict(
                 "The override changed before the decision was saved".into(),
             ));
+        }
+
+        if let Some(password_hash) = recovery_password_hash {
+            reset_approved_password(&transaction, ctx, request, password_hash).await?;
         }
 
         if matches!(
@@ -530,6 +600,32 @@ impl OverrideRequestRepository for OverrideRepoImpl {
             ));
         }
         let transaction = self.db.begin().await.map_err(database_error)?;
+        if request.override_type == OverrideType::PasswordRecovery {
+            super::license_quota::acquire_organization_quota_lock(&transaction, request.org_id)
+                .await?;
+            let existing = OverrideEntity::find()
+                .filter(override_request::Column::OrgId.eq(request.org_id))
+                .filter(override_request::Column::EntityId.eq(request.entity_id))
+                .filter(override_request::Column::OverrideType.eq("password_recovery"))
+                .filter(
+                    Condition::any()
+                        .add(
+                            override_request::Column::CreatedAt
+                                .gt(request.created_at - Duration::minutes(10)),
+                        )
+                        .add(
+                            Condition::all()
+                                .add(override_request::Column::Status.eq("pending"))
+                                .add(override_request::Column::ExpiresAt.gt(request.created_at)),
+                        ),
+                )
+                .one(&transaction)
+                .await
+                .map_err(database_error)?;
+            if existing.is_some() {
+                return transaction.commit().await.map_err(database_error);
+            }
+        }
         override_to_active_model(request)?
             .insert(&transaction)
             .await
@@ -630,6 +726,100 @@ mod tests {
     use sea_orm::{ConnectionTrait, Database, Schema};
 
     #[tokio::test]
+    async fn approved_password_recovery_resets_once_and_rolls_back_on_failure() {
+        let db = Database::connect("sqlite::memory:").await.unwrap();
+        let backend = db.get_database_backend();
+        let schema = Schema::new(backend);
+        db.execute(backend.build(&schema.create_table_from_entity(OverrideEntity)))
+            .await
+            .unwrap();
+        db.execute_unprepared(
+            "CREATE TABLE users (id TEXT PRIMARY KEY, org_id TEXT, status TEXT, is_deleted BOOLEAN,
+              password_hash TEXT, failed_login_attempts INTEGER, locked_until TEXT, updated_at TEXT);
+             CREATE TABLE user_sessions (user_id TEXT, is_revoked BOOLEAN, is_current BOOLEAN,
+              revoked_reason TEXT);"
+        ).await.unwrap();
+        let repo = OverrideRepoImpl { db };
+        let now = Utc::now();
+        let mut request: AcademicOverrideRequest = serde_json::from_value(serde_json::json!({
+            "id": Uuid::new_v4(), "org_id": Uuid::new_v4(), "entity_type": "user",
+            "entity_id": Uuid::new_v4(), "override_type": "password_recovery", "risk_level": "high",
+            "reason": "Password recovery", "requested_by": Uuid::new_v4(), "status": "pending",
+            "approval_chain": [], "created_at": now, "updated_at": now, "metadata": {}
+        }))
+        .unwrap();
+        override_to_active_model(&request)
+            .unwrap()
+            .insert(&repo.db)
+            .await
+            .unwrap();
+        let statement = |sql, params| sea_orm::Statement::from_sql_and_values(backend, sql, params);
+        repo.db
+            .execute(statement(
+                "INSERT INTO users VALUES (?, ?, 'active', FALSE, 'old-hash', 3, 'locked', NULL)",
+                vec![request.entity_id.into(), request.org_id.into()],
+            ))
+            .await
+            .unwrap();
+        repo.db
+            .execute(statement(
+                "INSERT INTO user_sessions VALUES (?, FALSE, TRUE, NULL)",
+                vec![request.entity_id.into()],
+            ))
+            .await
+            .unwrap();
+        let reviewer = Uuid::new_v4();
+        let ctx = RequestContext {
+            tenant_id: request.org_id,
+            actor: orbis_domain::iam::actor::Actor::User(reviewer),
+            request_id: "password-recovery-test".into(),
+            source: orbis_app::context::ActionSource::Api,
+            org_unit_path: None,
+        };
+        request.status = OverrideStatus::Approved;
+        request.updated_at = now + Duration::seconds(1);
+        let event = DomainEvent::OverrideApproved {
+            request_id: request.id,
+            org_id: request.org_id,
+            approver_id: reviewer,
+            timestamp: request.updated_at,
+        };
+        let save =
+            |hash: &str| repo.save_decision(&ctx, &request, now, &event, Some(hash.to_owned()));
+        let state = || async {
+            let row = repo.db.query_one(statement(
+                "SELECT password_hash, is_revoked FROM users JOIN user_sessions ON users.id = user_sessions.user_id",
+                vec![],
+            )).await.unwrap().unwrap();
+            (
+                row.try_get::<String>("", "password_hash").unwrap(),
+                row.try_get::<bool>("", "is_revoked").unwrap(),
+            )
+        };
+        assert!(save("failed-hash").await.is_err());
+        assert_eq!(state().await, ("old-hash".into(), false));
+        assert_eq!(
+            repo.find_by_id(request.id).await.unwrap().unwrap().status,
+            OverrideStatus::Pending
+        );
+
+        db_create_audit_table(&repo.db, &schema).await;
+        save("new-hash").await.unwrap();
+        assert!(save("duplicate-hash").await.is_err());
+        assert_eq!(state().await, ("new-hash".into(), true));
+        let stored = repo.find_by_id(request.id).await.unwrap().unwrap();
+        assert_eq!(stored.status, OverrideStatus::Approved);
+        assert_eq!(stored.metadata, serde_json::json!({}));
+    }
+
+    async fn db_create_audit_table(db: &DatabaseConnection, schema: &Schema) {
+        let table = schema.create_table_from_entity(crate::models::audit_event::Entity);
+        db.execute(db.get_database_backend().build(&table))
+            .await
+            .unwrap();
+    }
+
+    #[tokio::test]
     async fn submitted_override_and_audit_commit_together() {
         let db = Database::connect("sqlite::memory:").await.unwrap();
         let backend = db.get_database_backend();
@@ -728,6 +918,7 @@ mod tests {
                 decision: "approved".into(),
                 timestamp: request.updated_at,
             },
+            None,
         )
         .await
         .unwrap();
@@ -746,6 +937,7 @@ mod tests {
                     reason: "No".into(),
                     timestamp: stale.updated_at,
                 },
+                None,
             )
             .await,
             Err(DomainError::Conflict(_))
@@ -772,6 +964,7 @@ mod tests {
                     reason: "No".into(),
                     timestamp: rejected.updated_at,
                 },
+                None,
             )
             .await
             .is_err()

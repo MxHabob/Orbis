@@ -33,12 +33,11 @@ import {
 } from "$lib/api";
 import SettingsBottomBar from "$lib/shared/components/settings-bottom-bar.svelte";
 import SettingsRow from "$lib/shared/components/settings-row.svelte";
+import { createPublicIdentityProvidersQuery } from "$lib/features/auth/queries";
 import { createUpdateOrgSettingsMutation } from "../queries";
 
-let {
-  orgId: _orgId,
-  settings,
-}: { orgId: string; settings: OrganizationSettingsDto } = $props();
+let { orgId, settings }: { orgId: string; settings: OrganizationSettingsDto } =
+  $props();
 
 type ResolvedSecuritySettings = SecuritySettings & {
   web: PlatformSessionPolicy;
@@ -103,6 +102,7 @@ let form = $state<ResolvedSecuritySettings>(
 let activePlatform = $state<ClientPlatform>("web");
 
 const updateMutation = createUpdateOrgSettingsMutation();
+const publicProviders = createPublicIdentityProvidersQuery(() => orgId);
 
 const isDirty = $derived(JSON.stringify(form) !== JSON.stringify(baseline));
 
@@ -163,7 +163,11 @@ function handleDiscard() {
 }
 
 async function handleSave() {
-  if (!form.allow_password_login && !form.allow_google_sso) {
+  const hasProvider = publicProviders.data?.some(
+    (provider) =>
+      provider.enabled && (provider.id !== "google" || form.allow_google_sso),
+  );
+  if (!form.allow_password_login && !form.allow_google_sso && !hasProvider) {
     toast.error(m.settings_auth_min_one_method_error());
     return;
   }

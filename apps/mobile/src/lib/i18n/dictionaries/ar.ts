@@ -509,6 +509,15 @@ export const ar = {
   auth_register_success: "تم إنشاء الحساب بنجاح",
 
   // Forgot Password
+  auth_recovery_approval: "استرداد كلمة المرور",
+  auth_recovery_temporary_password: "كلمة المرور المؤقتة",
+  auth_recovery_share_action: "مشاركة",
+  auth_recovery_share_password:
+    "سلّم كلمة المرور لصاحب الحساب عبر قناة خاصة. تظهر هنا مرة واحدة.",
+  auth_recovery_toast: "أرسل طلب استرداد الحساب إلى مدير المؤسسة.",
+  auth_recovery_send: "إرسال للمدير",
+  auth_recovery_requested: "إذا كان الحساب مؤهلاً فسيظهر الطلب لدى المدير.",
+  auth_recovery_identifier: "اسم المستخدم أو البريد الإلكتروني",
   auth_forgot_title: "استعادة كلمة المرور",
   auth_forgot_subtitle: "أدخل بريدك الإلكتروني المسجل لإرسال رابط الاستعادة",
   auth_forgot_send_btn: "إرسال رابط الاستعادة",

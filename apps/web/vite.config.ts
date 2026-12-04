@@ -23,6 +23,11 @@ export default defineConfig(() => {
         }),
       }),
     ],
+    optimizeDeps: {
+      // Prebundle the native menu dependencies before the first WebView load.
+      // Late discovery forces a dev-server reload while route imports are pending.
+      include: ["@tauri-apps/api/dpi", "@tauri-apps/api/menu"],
+    },
     // ── Build Optimization ─────────────────────────────────────────────
     build: {
       target: "esnext",

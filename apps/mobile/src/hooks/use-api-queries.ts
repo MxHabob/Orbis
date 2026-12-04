@@ -1314,16 +1314,24 @@ export function useOverrideRequestsQuery(filter: OverrideRequestFilter) {
   });
 }
 
-export function useApproveOverrideMutation() {
+export function useApproveOverrideMutation(
+  onTemporaryPassword: (password: string) => void,
+) {
   const queryClient = useQueryClient();
   return useMutation({
+    retry: false,
     mutationFn: async (input: { id: string; notes?: string }) => {
       const response = await api.approveOverride({
         path: { id: input.id },
         body: { notes: input.notes || undefined },
         throwOnError: true,
       });
-      return extractData<OverrideRequestDto>(response);
+      const result = extractData<{
+        provisioning?: { temporary_password?: string | null } | null;
+      }>(response);
+      const password = result?.provisioning?.temporary_password;
+      // Deliver the one-time credential without recording it as mutation data.
+      if (password) onTemporaryPassword(password);
     },
     onSuccess: async () => {
       await queryClient.invalidateQueries({

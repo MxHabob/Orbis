@@ -414,6 +414,7 @@ impl OrganizationService {
         ctx: &RequestContext,
         org_id: Uuid,
         mut settings: OrganizationSettings,
+        has_external_provider: bool,
     ) -> Result<OrganizationSettings, DomainError> {
         self.permission_checker
             .check(ctx, Permission::OrganizationWrite)
@@ -434,7 +435,9 @@ impl OrganizationService {
             ));
         }
 
-        settings.security.validate()?;
+        settings
+            .security
+            .validate_with_external_provider(has_external_provider)?;
 
         let standing_thresholds = settings
             .entity_profile

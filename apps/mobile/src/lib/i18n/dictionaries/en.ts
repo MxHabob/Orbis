@@ -539,6 +539,17 @@ export const en: Record<TranslationKey, string> = {
   auth_register_success: "Account created successfully",
 
   // Forgot Password
+  auth_recovery_approval: "Password recovery",
+  auth_recovery_temporary_password: "Temporary password",
+  auth_recovery_share_action: "Share",
+  auth_recovery_share_password:
+    "Share the temporary password privately with the account owner. It is shown once.",
+  auth_recovery_toast:
+    "Send a recovery request to your institution administrator.",
+  auth_recovery_send: "Send to administrator",
+  auth_recovery_requested:
+    "If the account is eligible, your administrator will see the request.",
+  auth_recovery_identifier: "Username or email",
   auth_forgot_title: "Reset Password",
   auth_forgot_subtitle:
     "Enter your email to receive password reset instructions",

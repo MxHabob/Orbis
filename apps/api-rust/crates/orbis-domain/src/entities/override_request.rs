@@ -14,6 +14,7 @@ pub enum OverrideType {
     CreditOverload,
     DiscountOverride,
     AcademicStandingOverride,
+    PasswordRecovery,
     Custom(u8),
 }
 
@@ -22,6 +23,7 @@ impl std::str::FromStr for OverrideType {
 
     fn from_str(value: &str) -> Result<Self, Self::Err> {
         match value {
+            "password_recovery" => Ok(Self::PasswordRecovery),
             "admission_approval" => Ok(Self::AdmissionApproval),
             "grade_change" | "post_lock_grade_change" | "grade_modification" => {
                 Ok(Self::GradeChange)
@@ -56,6 +58,7 @@ impl std::fmt::Display for OverrideType {
             OverrideType::CreditOverload => write!(f, "credit_overload"),
             OverrideType::DiscountOverride => write!(f, "discount_override"),
             OverrideType::AcademicStandingOverride => write!(f, "standing_override"),
+            OverrideType::PasswordRecovery => write!(f, "password_recovery"),
             OverrideType::Custom(code) => write!(f, "custom_{}", code),
         }
     }

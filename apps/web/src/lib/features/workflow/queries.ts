@@ -10,6 +10,7 @@ import {
 import {
   api,
   queryKeys,
+  type AccountProvisioningResultDto,
   type OverrideRequestDto,
   type SubmitOverrideRequestInput,
   type ApproveOverrideInput,
@@ -86,14 +87,29 @@ export function createSubmitOverrideMutation() {
 }
 
 /** Mutation for approving an override */
-export function createApproveOverrideMutation() {
+export function createApproveOverrideMutation(
+  onCredentials: (credentials: AccountProvisioningResultDto) => void,
+) {
   const queryClient = useQueryClient();
   return createMutation(() => ({
-    mutationFn: (req: ApproveOverrideInput) => api.approveOverride(req),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.workflow.all });
-      queryClient.invalidateQueries({ queryKey: queryKeys.student.all });
-      queryClient.invalidateQueries({ queryKey: queryKeys.academic.all });
+    retry: false,
+    mutationFn: async (req: ApproveOverrideInput) => {
+      const result = await api.approveOverride(req);
+      if (result.provisioning?.temporary_password) {
+        // Hand off the one-time credential without retaining it in the mutation cache.
+        onCredentials(result.provisioning);
+      }
+      return "billing_warning" in result &&
+        typeof result.billing_warning === "string"
+        ? result.billing_warning
+        : undefined;
+    },
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: queryKeys.workflow.all }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.student.all }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.academic.all }),
+      ]);
     },
   }));
 }
@@ -102,9 +118,13 @@ export function createApproveOverrideMutation() {
 export function createRejectOverrideMutation() {
   const queryClient = useQueryClient();
   return createMutation(() => ({
+    retry: false,
     mutationFn: (req: RejectOverrideInput) => api.rejectOverride(req),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.workflow.all });
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: queryKeys.workflow.all }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.student.all }),
+      ]);
     },
   }));
 }

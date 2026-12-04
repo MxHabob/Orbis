@@ -1392,6 +1392,7 @@ pub trait OverrideRequestRepository: Send + Sync {
         request: &AcademicOverrideRequest,
         expected_updated_at: chrono::DateTime<chrono::Utc>,
         event: &DomainEvent,
+        recovery_password_hash: Option<String>,
     ) -> Result<(), DomainError>;
     async fn find_by_id(&self, id: Uuid) -> Result<Option<AcademicOverrideRequest>, DomainError>;
     async fn find_by_org(

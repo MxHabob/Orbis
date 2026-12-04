@@ -184,4 +184,16 @@ api.client.interceptors.request.use((request) => {
   return request;
 });
 
+export async function requestPasswordRecovery(body: {
+  identifier: string;
+  org_id: string;
+}): Promise<void> {
+  await api.client.post({
+    url: "/api/v1/auth/password-recovery/request",
+    body,
+    headers: { "Content-Type": "application/json" },
+    throwOnError: true,
+  });
+}
+
 export default api;

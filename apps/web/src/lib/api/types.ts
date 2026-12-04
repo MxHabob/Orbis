@@ -2130,6 +2130,7 @@ export interface AcademicResultSnapshotDto {
 export interface OrbisApiClient {
   // ── Auth & MFA & Devices ────────────────────────────────────
   login(req: LoginRequest): Promise<LoginResponse>;
+  requestPasswordRecovery(identifier: string, orgId?: string): Promise<boolean>;
   getSession(): Promise<SessionResponse>;
   refreshSession(refreshToken: string): Promise<RefreshTokenResponse>;
   heartbeatSession(): Promise<SessionMetadataDto>;
@@ -2493,7 +2494,11 @@ export interface OrbisApiClient {
 
   // ── Workflow & Academic Overrides ───────────────────────────
   submitOverride(req: SubmitOverrideRequestInput): Promise<OverrideRequestDto>;
-  approveOverride(req: ApproveOverrideInput): Promise<OverrideRequestDto>;
+  approveOverride(
+    req: ApproveOverrideInput,
+  ): Promise<
+    OverrideRequestDto & { provisioning?: AccountProvisioningResultDto | null }
+  >;
   rejectOverride(req: RejectOverrideInput): Promise<OverrideRequestDto>;
   listOverrides(
     params?: OverrideRequestListParams,

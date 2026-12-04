@@ -1,15 +1,19 @@
 <script lang="ts">
 import { onDestroy } from "svelte";
 import * as m from "$lib/paraglide/messages";
-import { api, extractErrorMessage, queryKeys } from "$lib/api";
+import { extractErrorMessage } from "$lib/api";
 import { formatDate } from "$lib/core/i18n";
 import { authStore, effectiveContext, workflowInbox } from "$lib/stores";
 import { LoadingIndicator, toast } from "@orbis/ui";
-import { createOverrideRequestsQuery } from "$lib/features/workflow/queries";
-import { useQueryClient } from "@tanstack/svelte-query";
+import {
+  createApproveOverrideMutation,
+  createOverrideRequestsQuery,
+  createRejectOverrideMutation,
+} from "$lib/features/workflow/queries";
 import { Badge } from "@orbis/ui/badge";
 import { Button } from "@orbis/ui/button";
 import { Input } from "@orbis/ui/input";
+import CredentialDeliveryModal from "$lib/shared/components/credential-delivery-modal.svelte";
 import { Tabs, TabsList, TabsTrigger } from "@orbis/ui/tabs";
 import { Skeleton } from "@orbis/ui/skeleton";
 import {
@@ -24,7 +28,10 @@ import {
   User,
   UserBadgeCheck,
 } from "@orbis/icons";
-import type { OverrideRequestDto } from "$lib/api/types";
+import type {
+  AccountProvisioningResultDto,
+  OverrideRequestDto,
+} from "$lib/api/types";
 import EmptyState from "$lib/shared/components/empty-state.svelte";
 import OverrideRequestCard from "./components/override-request-card.svelte";
 
@@ -39,7 +46,6 @@ let {
   initialTab?: ApprovalTab;
 } = $props();
 
-const queryClient = useQueryClient();
 const userId = $derived(authStore.userId);
 const canReadAll = $derived(
   effectiveContext.hasPermission("workflow:read") ||
@@ -178,12 +184,32 @@ function canDecide(request: OverrideRequestDto): boolean {
   return (
     canApprove &&
     request.status === "pending" &&
-    request.requested_by !== userId
+    request.requested_by !== userId &&
+    (request.override_type !== "password_recovery" ||
+      effectiveContext.hasPermission("user:password_write") ||
+      effectiveContext.hasPermission("*"))
   );
+}
+
+let recoveryProvisioning = $state<AccountProvisioningResultDto | null>(null);
+
+const approveMutation = createApproveOverrideMutation((credentials) => {
+  recoveryProvisioning = credentials;
+});
+const rejectMutation = createRejectOverrideMutation();
+
+function closeRecoveryDialog(open: boolean) {
+  if (!open) recoveryProvisioning = null;
 }
 
 function getTypeMeta(type: string) {
   switch (type) {
+    case "password_recovery":
+      return {
+        label: m.auth_recovery_approval(),
+        icon: Lock,
+        variant: "warning" as const,
+      };
     case "admission_approval":
       return {
         label: m.settings_ui_approval_admission(),
@@ -245,19 +271,14 @@ async function processDecision(
 
   try {
     if (action === "approve") {
-      const result = await api.approveOverride({
+      const billingWarning = await approveMutation.mutateAsync({
         request_id: request.id,
         notes: notes || undefined,
       });
       toast.success(m.ui_copy_request_approved_successfully_0d97b0bc());
-      if (
-        "billing_warning" in result &&
-        typeof result.billing_warning === "string"
-      ) {
-        toast.warning(result.billing_warning);
-      }
+      if (billingWarning) toast.warning(billingWarning);
     } else {
-      await api.rejectOverride({
+      await rejectMutation.mutateAsync({
         request_id: request.id,
         reason: notes || m.approvals_default_rejection_reason(),
       });
@@ -266,10 +287,6 @@ async function processDecision(
 
     actionNotes[request.id] = "";
     workflowInbox.decrementApprovals();
-    await Promise.all([
-      queryClient.invalidateQueries({ queryKey: queryKeys.workflow.all }),
-      queryClient.invalidateQueries({ queryKey: queryKeys.student.all }),
-    ]);
   } catch (error: unknown) {
     toast.error(extractErrorMessage(error));
   } finally {
@@ -504,3 +521,11 @@ async function processDecision(
     </main>
   </Tabs>
 </div>
+
+{#if recoveryProvisioning}
+  <CredentialDeliveryModal
+    bind:open={() => Boolean(recoveryProvisioning), closeRecoveryDialog}
+    provisioning={recoveryProvisioning}
+    userName={recoveryProvisioning.username}
+  />
+{/if}

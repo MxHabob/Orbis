@@ -721,16 +721,7 @@ impl AuthService {
             .await
     }
 
-    /// Authenticate user via email/username and password, creating a platform-scoped session.
-    pub async fn login_with_meta_opts(
-        &self,
-        _ctx: &RequestContext,
-        identifier: &str,
-        password: &str,
-        client_meta: &SessionClientMetadata,
-        stay_signed_in: bool,
-    ) -> Result<LoginResponse, DomainError> {
-        let now = Utc::now();
+    async fn find_login_user(&self, identifier: &str) -> Result<Option<User>, DomainError> {
         let normalized = identifier.trim().to_lowercase();
         let user = if normalized.contains('@') {
             self.user_repo.find_by_email(&normalized).await?
@@ -738,7 +729,7 @@ impl AuthService {
             None
         };
 
-        let mut user = match user {
+        Ok(match user {
             Some(u) => Some(u),
             None => {
                 if let Some(identity) = self
@@ -751,8 +742,45 @@ impl AuthService {
                     self.user_repo.find_by_email(&normalized).await?
                 }
             }
+        })
+    }
+
+    pub async fn find_password_recovery_user(
+        &self,
+        identifier: &str,
+        org_id: Option<Uuid>,
+    ) -> Result<Option<User>, DomainError> {
+        let Some(user) = self.find_login_user(identifier).await? else {
+            return Ok(None);
+        };
+        if org_id.is_some_and(|id| id != user.org_id)
+            || !user.status.eq_ignore_ascii_case("active")
+            || user.is_deleted
+            || user.password_hash.is_none()
+            || !self
+                .resolve_security_settings(user.org_id)
+                .await
+                .allow_password_login
+        {
+            return Ok(None);
         }
-        .ok_or_else(|| DomainError::Unauthorized("Invalid credentials".into()))?;
+        Ok(Some(user))
+    }
+
+    /// Authenticate user via email/username and password, creating a platform-scoped session.
+    pub async fn login_with_meta_opts(
+        &self,
+        _ctx: &RequestContext,
+        identifier: &str,
+        password: &str,
+        client_meta: &SessionClientMetadata,
+        stay_signed_in: bool,
+    ) -> Result<LoginResponse, DomainError> {
+        let now = Utc::now();
+        let mut user = self
+            .find_login_user(identifier)
+            .await?
+            .ok_or_else(|| DomainError::Unauthorized("Invalid credentials".into()))?;
 
         let security = self.resolve_security_settings(user.org_id).await;
         if !security.allow_password_login {

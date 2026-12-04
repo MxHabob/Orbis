@@ -2194,9 +2194,48 @@ async fn revoke_device(
 
 // ── Router ──────────────────────────────────────────────────────
 
+#[derive(Deserialize)]
+struct PasswordRecoveryRequest {
+    identifier: String,
+    org_id: Option<Uuid>,
+}
+
+async fn request_password_recovery(
+    State(state): State<AppState>,
+    Json(payload): Json<PasswordRecoveryRequest>,
+) -> Result<Json<ApiResponse<bool>>, ApiError> {
+    let identifier = payload.identifier.trim();
+    if identifier.is_empty() || identifier.len() > 254 || identifier.chars().any(char::is_control) {
+        return Err(ApiError::bad_request("Enter a valid username or email"));
+    }
+    if let Some(user) = state
+        .auth_service
+        .find_password_recovery_user(identifier, payload.org_id)
+        .await?
+    {
+        let ctx = orbis_app::context::RequestContext {
+            tenant_id: user.org_id,
+            actor: orbis_domain::iam::actor::Actor::System,
+            request_id: Uuid::new_v4().to_string(),
+            source: orbis_app::context::ActionSource::Api,
+            org_unit_path: None,
+        };
+        let display_identifier = user.email.as_deref().unwrap_or(identifier);
+        state
+            .workflow_service
+            .submit_password_recovery(&ctx, &user, display_identifier)
+            .await?;
+    }
+    Ok(ApiResponse::ok(true))
+}
+
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/v1/auth/login", post(login))
+        .route(
+            "/api/v1/auth/password-recovery/request",
+            post(request_password_recovery),
+        )
         .route("/api/v1/auth/session", get(get_session))
         .route("/api/v1/auth/refresh", post(refresh_session))
         .route("/api/v1/auth/heartbeat", post(heartbeat_session))

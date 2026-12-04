@@ -30,6 +30,19 @@ export function createMyIdentitiesQuery(enabled: () => boolean = () => true) {
   }));
 }
 
+export function createPasswordRecoveryRequestMutation() {
+  return createMutation(() => ({
+    retry: false,
+    mutationFn: ({
+      identifier,
+      orgId,
+    }: {
+      identifier: string;
+      orgId?: string;
+    }) => api.requestPasswordRecovery(identifier, orgId),
+  }));
+}
+
 export function createPublicIdentityProvidersQuery(
   orgId?: () => string | undefined,
 ) {

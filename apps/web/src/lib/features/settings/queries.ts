@@ -8,7 +8,14 @@ import {
   createMutation,
   useQueryClient,
 } from "@tanstack/svelte-query";
-import { api, queryKeys, type OrgDto, type UserDto } from "$lib/api";
+import {
+  api,
+  queryKeys,
+  type AccountProvisioningResultDto,
+  type OrgDto,
+  type UserDto,
+} from "$lib/api";
+import { invalidateUserQueries } from "./user-detail";
 import { orgContext } from "$lib/stores/org-context.svelte";
 
 /** Get the organization details. */
@@ -57,6 +64,51 @@ export function createUserQuery(orgId: () => string, userId: () => string) {
     queryFn: () => api.getUser(userId()),
     enabled: !!orgId() && !!userId(),
     staleTime: 5 * 60 * 1000,
+  }));
+}
+
+type UserAction = { orgId: string; userId: string } & (
+  | { action: "reset_password" | "unlock" | "revoke_sessions" | "delete" }
+  | { action: "set_active"; active: boolean }
+);
+
+export function createUserActionMutation(
+  onCredentials: (result: AccountProvisioningResultDto) => void,
+) {
+  const queryClient = useQueryClient();
+  return createMutation(() => ({
+    retry: false,
+    mutationFn: async (input: UserAction): Promise<number | undefined> => {
+      switch (input.action) {
+        case "reset_password":
+          onCredentials(await api.resetUserPassword(input.userId));
+          return;
+        case "unlock":
+          await api.unlockUser(input.userId);
+          return;
+        case "revoke_sessions":
+          return (await api.revokeUserSessions(input.userId)).revoked_count;
+        case "delete":
+          await api.deleteUser(input.userId);
+          return;
+        case "set_active":
+          await api.updateUser(input.userId, { is_active: input.active });
+          return;
+      }
+    },
+    onSuccess: async (_, input) => {
+      if (input.action === "delete") {
+        queryClient.removeQueries({
+          queryKey: queryKeys.auth.user(input.userId),
+        });
+      }
+      await Promise.all([
+        invalidateUserQueries(queryClient, input.orgId, input.userId),
+        queryClient.invalidateQueries({
+          queryKey: queryKeys.auth.userSessions(input.orgId, input.userId),
+        }),
+      ]);
+    },
   }));
 }
 

@@ -1,6 +1,11 @@
 <script lang="ts">
 import * as m from "$lib/paraglide/messages";
-import { api, extractErrorMessage, type ActiveSessionDto } from "$lib/api";
+import {
+  api,
+  extractErrorMessage,
+  queryKeys,
+  type ActiveSessionDto,
+} from "$lib/api";
 import { authStore, confirmStore } from "$lib/stores";
 import { Badge } from "@orbis/ui/badge";
 import { Button } from "@orbis/ui/button";
@@ -13,6 +18,7 @@ import {
   createQuery,
   useQueryClient,
 } from "@tanstack/svelte-query";
+import { confirmUserAction } from "./user-detail";
 import EmptyState from "$lib/shared/components/empty-state.svelte";
 
 let { orgId, userId }: { orgId: string; userId: string } = $props();
@@ -21,7 +27,7 @@ const queryClient = useQueryClient();
 const isOwnAccount = $derived(Boolean(userId) && authStore.userId === userId);
 
 const sessionsQuery = createQuery<ActiveSessionDto[]>(() => ({
-  queryKey: ["auth", "sessions", orgId, userId],
+  queryKey: queryKeys.auth.userSessions(orgId, userId),
   queryFn: () =>
     isOwnAccount ? api.listSessions() : api.listUserSessions(userId),
   enabled: Boolean(userId),
@@ -37,7 +43,7 @@ const revokeMutation = createMutation(() => ({
       : api.revokeUserSession(userId, sessionId),
   onSuccess: async () => {
     await queryClient.invalidateQueries({
-      queryKey: ["auth", "sessions", orgId, userId],
+      queryKey: queryKeys.auth.userSessions(orgId, userId),
     });
     toast.success(m.ui_copy_device_session_revoked_1690099f());
   },
@@ -55,7 +61,7 @@ const revokeAllUserMutation = createMutation(() => ({
       m.settings_user_revoked_sessions_count({ count: res.revoked_count }),
     );
     await queryClient.invalidateQueries({
-      queryKey: ["auth", "sessions", orgId, userId],
+      queryKey: queryKeys.auth.userSessions(orgId, userId),
     });
   },
   onError: (e: unknown) => {
@@ -79,12 +85,7 @@ async function handleRevoke(sessionId: string, label: string) {
 }
 
 async function handleRevokeAll() {
-  const confirmed = await confirmStore.prompt({
-    title: m.settings_user_revoke_all_title(),
-    description: m.settings_user_revoke_all_desc(),
-    confirmText: m.settings_user_revoke_all_confirm(),
-    variant: "destructive",
-  });
+  const confirmed = await confirmUserAction("revoke_sessions", "");
   if (confirmed) {
     revokeAllUserMutation.mutate();
   }

@@ -115,6 +115,9 @@ fn matches_override_search(request: &AcademicOverrideRequest, search: &str) -> b
 }
 
 fn policy(kind: OverrideType, assigned_to_unit: bool) -> (RiskLevel, &'static [&'static str]) {
+    if kind == OverrideType::PasswordRecovery {
+        return (RiskLevel::High, &["org_admin"]);
+    }
     let risk = match kind {
         OverrideType::GradeChange
         | OverrideType::DiscountOverride
@@ -281,6 +284,9 @@ impl WorkflowService {
         &self,
         request: &AcademicOverrideRequest,
     ) -> Result<Vec<Option<Uuid>>, DomainError> {
+        if request.override_type == OverrideType::PasswordRecovery {
+            return Ok(vec![None]);
+        }
         let internal_admission = matches!(
             request.override_type,
             OverrideType::AdmissionApproval | OverrideType::CapacityOverride
@@ -323,6 +329,11 @@ impl WorkflowService {
         ctx: &RequestContext,
         input: SubmitOverrideInput,
     ) -> Result<AcademicOverrideRequest, DomainError> {
+        if input.override_type == OverrideType::PasswordRecovery {
+            return Err(DomainError::Validation(
+                "Use the password recovery endpoint".into(),
+            ));
+        }
         let requested_by = human(ctx)?;
         let access = self.access(ctx, Permission::WorkflowWrite).await?;
         if matches!(
@@ -418,13 +429,85 @@ impl WorkflowService {
         Ok(request)
     }
 
+    pub async fn submit_password_recovery(
+        &self,
+        ctx: &RequestContext,
+        user: &orbis_domain::entities::user::User,
+        identifier: &str,
+    ) -> Result<(), DomainError> {
+        let now = Utc::now();
+        let mut request = AcademicOverrideRequest {
+            id: Uuid::new_v4(),
+            org_id: user.org_id,
+            override_type: OverrideType::PasswordRecovery,
+            risk_level: RiskLevel::Medium,
+            entity_type: "user".into(),
+            entity_id: user.id,
+            field_name: None,
+            old_value: None,
+            new_value: None,
+            reason: "Password recovery".into(),
+            requested_by: user.id,
+            requested_by_name: Some(identifier.to_owned()),
+            status: OverrideStatus::Pending,
+            current_approver_role: None,
+            approval_chain: Vec::new(),
+            approval_policy_version: None,
+            resolved_by: None,
+            resolved_by_name: None,
+            resolved_at: None,
+            resolution_notes: None,
+            expires_at: Some(now + Duration::days(1)),
+            metadata: serde_json::json!({}),
+            created_at: now,
+            updated_at: now,
+        };
+        apply_policy(&mut request, &[None]);
+        self.override_repo
+            .submit(
+                ctx,
+                &request,
+                &DomainEvent::OverrideSubmitted {
+                    request_id: request.id,
+                    org_id: request.org_id,
+                    override_type: request.override_type.to_string(),
+                    requested_by: user.id,
+                    timestamp: now,
+                },
+            )
+            .await
+    }
+
+    pub async fn approve_password_recovery(
+        &self,
+        ctx: &RequestContext,
+        request_id: Uuid,
+        notes: Option<String>,
+        password_hash: String,
+    ) -> Result<AcademicOverrideRequest, DomainError> {
+        let access = self.access(ctx, Permission::UserPasswordWrite).await?;
+        if access.scope != PermissionScope::Organization {
+            return Err(DomainError::Forbidden(
+                "Organization password management is required".into(),
+            ));
+        }
+        self.decide(
+            ctx,
+            request_id,
+            OverrideStatus::Approved,
+            notes,
+            Some(password_hash),
+        )
+        .await
+    }
+
     pub async fn approve_override(
         &self,
         ctx: &RequestContext,
         request_id: Uuid,
         notes: Option<String>,
     ) -> Result<AcademicOverrideRequest, DomainError> {
-        self.decide(ctx, request_id, OverrideStatus::Approved, notes)
+        self.decide(ctx, request_id, OverrideStatus::Approved, notes, None)
             .await
     }
 
@@ -445,6 +528,7 @@ impl WorkflowService {
             request_id,
             OverrideStatus::Rejected,
             Some(reason.to_owned()),
+            None,
         )
         .await
     }
@@ -455,6 +539,7 @@ impl WorkflowService {
         request_id: Uuid,
         decision: OverrideStatus,
         notes: Option<String>,
+        recovery_password_hash: Option<String>,
     ) -> Result<AcademicOverrideRequest, DomainError> {
         let reviewer = human(ctx)?;
         let access = self.access(ctx, Permission::WorkflowApprove).await?;
@@ -464,6 +549,14 @@ impl WorkflowService {
             .await?
             .filter(|request| request.org_id == ctx.tenant_id)
             .ok_or_else(missing_request)?;
+        if decision == OverrideStatus::Approved
+            && (request.override_type == OverrideType::PasswordRecovery)
+                != recovery_password_hash.is_some()
+        {
+            return Err(DomainError::Validation(
+                "Password recovery must use the authorized reset workflow".into(),
+            ));
+        }
         let targets = self.targets(&request).await?;
         if !access.allows(&targets) {
             return Err(missing_request());
@@ -483,10 +576,18 @@ impl WorkflowService {
             .ok_or_else(|| {
                 DomainError::Conflict("The override has no pending review step".into())
             })?;
-        let role_scope = self
+        let mut role_scope = self
             .permission_checker
             .role_scope(reviewer, ctx.tenant_id, &step.approver_role)
             .await?;
+        if request.override_type == OverrideType::PasswordRecovery
+            && role_scope != PermissionScope::Organization
+        {
+            role_scope = self
+                .permission_checker
+                .role_scope(reviewer, ctx.tenant_id, "super_admin")
+                .await?;
+        }
         if step.approver_role != "principal"
             && (role_scope != PermissionScope::Organization
                 || access.scope != PermissionScope::Organization)
@@ -547,7 +648,7 @@ impl WorkflowService {
             },
         };
         self.override_repo
-            .save_decision(ctx, &request, expected, &event)
+            .save_decision(ctx, &request, expected, &event, recovery_password_hash)
             .await?;
         Ok(request)
     }

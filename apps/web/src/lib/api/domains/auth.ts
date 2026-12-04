@@ -91,6 +91,17 @@ export function createAuthApi(transport: ApiTransport) {
       return res;
     },
 
+    requestPasswordRecovery(identifier: string, orgId?: string) {
+      return transport.requestJson<boolean>(
+        "POST",
+        "/api/v1/auth/password-recovery/request",
+        {
+          identifier,
+          org_id: orgId,
+        },
+      );
+    },
+
     async getSession(): Promise<SessionResponse> {
       return transport.call(sdk_getSession({ client: transport.client }));
     },
@@ -262,7 +273,13 @@ export function createAuthApi(transport: ApiTransport) {
       provider: string,
       req: import("../types").ExternalIdentityAuthRequest,
     ): Promise<LoginResponse> {
-      return api.loginWithIdentity(provider, req);
+      const result = await transport.requestJson<LoginResponse>(
+        "POST",
+        `/api/v1/auth/identities/${encodeURIComponent(provider)}/callback`,
+        req,
+      );
+      if (result.token) transport.setToken(result.token);
+      return result;
     },
 
     async listDevices(): Promise<import("../types").UserDeviceDto[]> {

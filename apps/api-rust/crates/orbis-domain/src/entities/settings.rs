@@ -439,6 +439,13 @@ impl SecuritySettings {
     }
 
     pub fn validate(&self) -> Result<(), DomainError> {
+        self.validate_with_external_provider(false)
+    }
+
+    pub fn validate_with_external_provider(
+        &self,
+        has_external_provider: bool,
+    ) -> Result<(), DomainError> {
         if self.max_failed_login_attempts > 25 {
             return Err(DomainError::Validation(
                 "Max failed login attempts cannot exceed 25".into(),
@@ -449,9 +456,9 @@ impl SecuritySettings {
                 "Lockout duration cannot exceed 1440 minutes (24 hours)".into(),
             ));
         }
-        if !self.allow_password_login && !self.allow_google_sso {
+        if !self.allow_password_login && !self.allow_google_sso && !has_external_provider {
             return Err(DomainError::Validation(
-                "At least one sign-in method (password or Google SSO) must remain enabled".into(),
+                "At least one sign-in method must remain enabled".into(),
             ));
         }
         if self.max_concurrent_sessions_per_user > 50 {

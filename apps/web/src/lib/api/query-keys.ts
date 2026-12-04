@@ -12,6 +12,8 @@ export const queryKeys = {
     all: ["auth"] as const,
     session: () => [...queryKeys.auth.all, "session"] as const,
     sessions: () => [...queryKeys.auth.all, "sessions"] as const,
+    userSessions: (orgId: string, userId: string) =>
+      [...queryKeys.auth.sessions(), orgId, userId] as const,
     identities: () => [...queryKeys.auth.all, "identities"] as const,
     publicProviders: () => [...queryKeys.auth.all, "public-providers"] as const,
     user: (id: string) => [...queryKeys.auth.all, "user", id] as const,
