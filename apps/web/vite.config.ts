@@ -13,6 +13,50 @@ export default defineConfig(() => {
   return {
     plugins: [
       tailwindcss(),
+      {
+        name: "orbis-webkit-route-loading",
+        apply: "serve",
+        enforce: "pre",
+        transform(code, id) {
+          const nodesStart = "export const nodes = [";
+          if (
+            !id
+              .split("?")[0]
+              .endsWith("/.svelte-kit/generated/client/app.js") ||
+            !code.includes(nodesStart)
+          )
+            return;
+
+          // Older JavaScriptCore can expose uninitialized exports when route
+          // imports evaluate concurrently. See WebKit/WebKit#57827.
+          return code
+            .replace(
+              nodesStart,
+              `let routeImportQueue = Promise.resolve();
+const loadRouteNode = (load) => {
+  let pending;
+  return () => {
+    if (!/AppleWebKit/.test(navigator.userAgent) || /(?:Chrome|Chromium)\\//.test(navigator.userAgent)) {
+      return load();
+    }
+    if (!pending) {
+      pending = routeImportQueue.then(load).catch((error) => {
+        pending = undefined;
+        throw error;
+      });
+      routeImportQueue = pending.then(() => {}, () => {});
+    }
+    return pending;
+  };
+};
+export const nodes = [`,
+            )
+            .replace(
+              /\(\) => import\((['"]\.\/nodes\/\d+['"])\)/g,
+              "loadRouteNode(() => import($1))",
+            );
+        },
+      },
       sveltekit({
         compilerOptions: {
           runes: ({ filename }) =>
