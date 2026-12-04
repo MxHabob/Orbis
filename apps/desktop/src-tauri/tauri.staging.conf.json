@@ -1,6 +1,6 @@
 {
   "productName": "Orbis Staging",
-  "version": "1.2.13",
+  "version": "1.2.14",
   "identifier": "com.mulverse.orbis.staging",
   "bundle": {
     "createUpdaterArtifacts": false,
