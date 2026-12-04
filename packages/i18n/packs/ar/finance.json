@@ -41,6 +41,8 @@
   "finance_layout_panel_title": "الحسابات والمالية",
   "finance_ledger_currency": "العملة",
   "finance_metrics_cumulative_profit": "صافي نتيجة القيود المرحلة",
+  "finance_nav_group_accounting": "المحاسبة والدفاتر",
+  "finance_nav_group_reports": "التقارير",
   "finance_no_ledgers": "لا توجد فئات حسابات مضافة",
   "finance_overview_branch_receivables": "المتأخرات حسب الفرع",
   "finance_overview_btn_manage_cash_accounts": "إدارة الحسابات",

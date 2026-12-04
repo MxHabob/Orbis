@@ -53,52 +53,60 @@ onMount(() => {
 
 const basePath = $derived(`/${data.orgId}/finance`);
 
-const navItems = $derived([
+const navGroups = $derived([
   {
-    path: "",
-    label: m.common_nav_overview(),
-    icon: Banknotes,
+    items: [
+      {
+        path: "",
+        label: m.common_nav_overview(),
+        icon: Banknotes,
+      },
+      {
+        path: "fees",
+        label: m.finance_layout_nav_fees(),
+        icon: DocumentChartBar,
+      },
+      {
+        path: "payments",
+        label: m.finance_layout_nav_payments(),
+        icon: CreditCard,
+      },
+      {
+        path: "disbursements",
+        label: m.finance_layout_nav_disbursements(),
+        icon: Banknotes,
+      },
+    ],
   },
   {
-    path: "fees",
-    label: m.finance_layout_nav_fees(),
-    icon: DocumentChartBar,
+    title: m.finance_nav_group_accounting(),
+    items: [
+      {
+        path: "accounts",
+        label: m.finance_layout_nav_cash_accounts(),
+        icon: BuildingLibrary,
+      },
+      {
+        path: "journal-entries",
+        label: m.common_je_title(),
+        icon: BookOpen,
+      },
+      {
+        path: "statement",
+        label: m.finance_layout_nav_ledger(),
+        icon: DocumentChartBar,
+      },
+    ],
   },
   {
-    path: "payments",
-    label: m.finance_layout_nav_payments(),
-    icon: CreditCard,
-  },
-  {
-    path: "disbursements",
-    label: m.finance_layout_nav_disbursements(),
-    icon: Banknotes,
-  },
-
-  {
-    path: "payroll",
-    label: m.finance_payroll_title(),
-    icon: Banknotes,
-  },
-  {
-    path: "accounts",
-    label: m.finance_layout_nav_cash_accounts(),
-    icon: BuildingLibrary,
-  },
-  {
-    path: "journal-entries",
-    label: m.common_je_title(),
-    icon: BookOpen,
-  },
-  {
-    path: "statement",
-    label: m.finance_layout_nav_ledger(),
-    icon: DocumentChartBar,
-  },
-  {
-    path: "reports",
-    label: m.finance_layout_nav_reports(),
-    icon: ChartBar,
+    title: m.finance_nav_group_reports(),
+    items: [
+      {
+        path: "reports",
+        label: m.finance_layout_nav_reports(),
+        icon: ChartBar,
+      },
+    ],
   },
 ]);
 </script>
@@ -107,7 +115,7 @@ const navItems = $derived([
   <MainViewport name="finance-workspace" leftWidth={{ default: 240, min: 200 }}>
     {#snippet left()}
       <SidebarNav
-        items={navItems}
+        groups={navGroups}
         {basePath}
         title={m.finance_layout_panel_title()}
       />

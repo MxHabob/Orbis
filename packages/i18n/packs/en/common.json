@@ -252,13 +252,13 @@
   "common_dt_col_method": "Calculation Method",
   "common_dt_col_value": "Value",
   "common_dt_create_success": "Discount template created successfully",
-  "common_dt_desc": "Manage discount and scholarship templates",
   "common_dt_empty": "No discount templates",
   "common_dt_empty_desc": "Create standard discounts or scholarships for your institution",
   "common_dt_error_name_required": "Name is required",
   "common_dt_form_auto_apply": "Auto Apply",
   "common_dt_form_code": "Template Code",
   "common_dt_form_name": "Discount Name",
+  "common_dt_form_options_title": "Application & Rules",
   "common_dt_form_priority": "Priority",
   "common_dt_form_priority_placeholder": "e.g., 1 (highest)",
   "common_dt_form_requires_approval": "Requires Approval",
@@ -305,6 +305,7 @@
   "common_exams_subjects_add": "Add Subject",
   "common_exams_subjects_score": "Max Score",
   "common_export": "Export",
+  "common_export_saved": "Saved file: {filename}",
   "common_fee_button_assign": "Assign Fee",
   "common_fee_dropdown_loading_ledgers": "Loading ledger accounts...",
   "common_fee_dropdown_loading_students": "Loading students...",
@@ -359,6 +360,7 @@
   "common_filter_withdrawn": "Withdrawn Students",
   "common_form_address": "Current Address / Residence",
   "common_form_apply_discount": "Apply Discount / Scholarship",
+  "common_form_basic_info": "Basic Information",
   "common_form_btn_create": "Create",
   "common_form_day": "Day",
   "common_form_discount_custom_amount": "Discount Amount (YER)",
@@ -1790,6 +1792,5 @@
   "ui_copy_welcome_page_e980d673": "Welcome Page",
   "ui_copy_work_phone_993d8321": "Work Phone",
   "ui_copy_you_can_create_a_new_custom_role_2bcf83d1": "You can create a new custom role",
-  "ui_copy_you_have_not_submitted_any_approval_reques_005f0b0e": "You have not submitted any approval requests.",
-  "common_export_saved": "Saved file: {filename}"
+  "ui_copy_you_have_not_submitted_any_approval_reques_005f0b0e": "You have not submitted any approval requests."
 }

@@ -84,8 +84,8 @@ const form = untrack(
   () =>
     new FormController({
       initialValues: {
-        name: initialTemplate?.name || "",
-        name_ar: initialTemplate?.name_ar || null,
+        name: initialTemplate?.name ?? "",
+        name_ar: initialTemplate?.name_ar ?? "",
         code: initialTemplate?.code || null,
         category: initialTemplate?.category || "tuition",
         default_amount: Number(initialTemplate?.default_amount ?? 0),
@@ -268,7 +268,7 @@ async function handleSubmit() {
   <div class="flex-1 overflow-y-auto p-6 scrollbar-hide">
     <Accordion type="multiple" value={["details", "applicability"]} class="flex flex-col gap-4">
       <AccordionItem value="details" class="rounded-lg">
-        <AccordionTrigger class="text-sm font-semibold hover:no-underline">{m.common_ft_sheet_create_title()}</AccordionTrigger>
+        <AccordionTrigger class="text-sm font-semibold hover:no-underline">{m.common_form_basic_info()}</AccordionTrigger>
         <AccordionContent>
     <BilingualNameFields
       arId="ft_form_name_ar"
@@ -292,7 +292,7 @@ async function handleSubmit() {
     />
 
     <!-- Code/Symbol -->
-    <FormField id="ft_form_code" label={m.common_ledger_col_code()} error={form.errors.code?.[0]}>
+    <FormField id="ft_form_code" label={m.common_dt_form_code()} error={form.errors.code?.[0]}>
       {#snippet children()}
       <Input 
         id="ft_form_code"
