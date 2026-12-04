@@ -1,5 +1,14 @@
-import type { ActiveJobDto, BulkRegisterJobDto, BulkRegisterEmployeeJobDto, BulkTransferStudentCommandResultDto } from "$lib/api/types";
-import type { BulkCommitResult, BulkProfileId, ChunkProgress } from "$lib/features/bulk-entry/types";
+import type {
+  ActiveJobDto,
+  BulkRegisterJobDto,
+  BulkRegisterEmployeeJobDto,
+  BulkTransferStudentCommandResultDto,
+} from "$lib/api/types";
+import type {
+  BulkCommitResult,
+  BulkProfileId,
+  ChunkProgress,
+} from "$lib/features/bulk-entry/types";
 
 export type OperationStatus =
   | "running"

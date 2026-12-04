@@ -71,10 +71,7 @@ import type {
 } from "../types";
 
 export function createPeopleApi(transport: ApiTransport) {
-  async function requestJson<T>(
-    path: string,
-    init?: RequestInit,
-  ): Promise<T> {
+  async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
     const response = await transport.transportFetch(
       `${transport.baseUrl}${path}`,
       {

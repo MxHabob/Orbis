@@ -11,13 +11,7 @@ import * as m from "$lib/paraglide/messages";
 import { localizeHref } from "$lib/paraglide/runtime";
 import { Button } from "@orbis/ui/button";
 import { Card } from "@orbis/ui/card";
-import {
-  ArrowPath,
-  DocumentChartBar,
-  Eye,
-  Plus,
-  Users,
-} from "@orbis/icons";
+import { ArrowPath, DocumentChartBar, Eye, Plus, Users } from "@orbis/icons";
 import { toast } from "@orbis/ui";
 import { getLocale } from "$lib/paraglide/runtime";
 import { formatNumber, formatDate, l } from "$lib/core/i18n";

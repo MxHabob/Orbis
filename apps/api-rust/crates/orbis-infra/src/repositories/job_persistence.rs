@@ -267,10 +267,26 @@ pub async fn get_job_status(
         return Ok(None);
     };
 
-    let total = model.result.get("total").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
-    let processed = model.result.get("processed").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
-    let succeeded = model.result.get("succeeded").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
-    let failed = model.result.get("failed").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+    let total = model
+        .result
+        .get("total")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(0) as usize;
+    let processed = model
+        .result
+        .get("processed")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(0) as usize;
+    let succeeded = model
+        .result
+        .get("succeeded")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(0) as usize;
+    let failed = model
+        .result
+        .get("failed")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(0) as usize;
     let result = model.result.get("result").cloned().filter(|v| !v.is_null());
     let override_targets = model
         .result
@@ -315,10 +331,26 @@ pub async fn list_active_jobs(
                 "failed" | "error" | "cancelled" => "failed".to_string(),
                 _ => "running".to_string(),
             };
-            let total = model.result.get("total").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
-            let processed = model.result.get("processed").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
-            let succeeded = model.result.get("succeeded").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
-            let failed = model.result.get("failed").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+            let total = model
+                .result
+                .get("total")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(0) as usize;
+            let processed = model
+                .result
+                .get("processed")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(0) as usize;
+            let succeeded = model
+                .result
+                .get("succeeded")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(0) as usize;
+            let failed = model
+                .result
+                .get("failed")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(0) as usize;
             ActiveJobRecord {
                 id: model.id,
                 job_type: model.job_type,
