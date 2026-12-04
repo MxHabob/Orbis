@@ -19,7 +19,7 @@ import {
   SelectContent,
   SelectItem,
 } from "@orbis/ui/select";
-import { SheetHeader, SheetTitle, SheetDescription } from "@orbis/ui/sheet";
+import { SheetHeader, SheetTitle } from "@orbis/ui/sheet";
 import { EmployeeSelect } from "$lib/features/employees";
 import { toast } from "@orbis/ui";
 import { BilingualNameFields } from "@orbis/ui/bilingual-name-fields";
@@ -53,6 +53,7 @@ let roomNumber = $state(initialBranch?.room_number || "");
 let isActive = $state(initialBranch ? initialBranch.is_active : true);
 
 let isSubmitting = $state(false);
+let showDetails = $state(false);
 let errors = $state<Record<string, string>>({});
 
 function validate(): boolean {
@@ -65,7 +66,7 @@ function validate(): boolean {
 
 async function handleSubmit(e: SubmitEvent) {
   e.preventDefault();
-  if (!validate()) return;
+  if (isSubmitting || !validate()) return;
 
   isSubmitting = true;
   try {
@@ -78,7 +79,7 @@ async function handleSubmit(e: SubmitEvent) {
         name: finalNameEn,
         name_ar: finalNameAr,
         code: code.trim() || undefined,
-        unit_type: "branch",
+        unit_type: branch.unit_type,
         head_id: headId?.trim() || undefined,
         capacity: capacity ?? undefined,
         building: building.trim() || undefined,
@@ -119,9 +120,6 @@ async function handleSubmit(e: SubmitEvent) {
     <SheetTitle class="text-base font-bold text-foreground">
       {isEdit ? m.ui_copy_edit_branch_8fab4955() : m.ui_copy_add_branch_bbb91ff4()}
     </SheetTitle>
-    <SheetDescription class="text-xs text-muted-foreground">
-      {isEdit ? m.ui_copy_update_branch_details_and_operational_scop_638ab3ef() : m.ui_copy_enter_branch_details_assign_manager_and_co_56814293()}
-    </SheetDescription>
   </SheetHeader>
 
   <!-- Form Body -->
@@ -137,6 +135,7 @@ async function handleSubmit(e: SubmitEvent) {
       enPlaceholder={m.settings_ui_branch_name_example()}
       arError={errors.nameAr}
       kind="label"
+      showEnglish={showDetails}
       requestSuggestion={suggestLocalTranslation}
       arRequired
       disabled={isSubmitting}
@@ -144,6 +143,30 @@ async function handleSubmit(e: SubmitEvent) {
       failureMessage={m.bilingual_entry_failure()}
     />
 
+    {#if !isEdit}
+      <p class="text-xs text-muted-foreground">{m.common_org_unit_root()}{nameAr.trim() ? ` / ${nameAr.trim()}` : ""}</p>
+    {/if}
+
+    <!-- Data Isolation Selector -->
+    <FormField id="branch_isolation" label={m.ui_copy_data_isolation_scope_a497a98b()} required>
+      {#snippet children()}
+      <Select type="single" value={dataIsolation} onValueChange={(v) => (dataIsolation = v ?? "shared")} disabled={isSubmitting}>
+        <SelectTrigger class="h-9 text-sm w-full">
+          {dataIsolation === "isolated" ? m.ui_copy_strict_isolated_05b9e70c() : dataIsolation === "read_only" ? m.ui_copy_read_only_23a7a348() : m.ui_copy_shared_9692d50d()}
+        </SelectTrigger>
+        <SelectContent class="text-sm">
+          <SelectItem value="shared">{m.ui_copy_shared_9692d50d()}</SelectItem>
+          <SelectItem value="isolated">{m.ui_copy_strict_isolated_05b9e70c()}</SelectItem>
+          <SelectItem value="read_only">{m.ui_copy_read_only_23a7a348()}</SelectItem>
+        </SelectContent>
+      </Select>
+      {/snippet}
+    </FormField>
+
+    <Button type="button" variant="ghost" size="sm" aria-expanded={showDetails}
+      onclick={() => { showDetails = !showDetails; }}>{m.common_org_unit_more_details()}</Button>
+
+    {#if showDetails}
     <!-- Code & Capacity Grid -->
     <div class="grid grid-cols-2 gap-4">
       <FormField id="branch_code" label={m.ui_copy_branch_code_4ed70f95()}>
@@ -183,22 +206,6 @@ async function handleSubmit(e: SubmitEvent) {
         placeholder={m.ui_copy_select_branch_manager_from_employees_859e6d36()}
         disabled={isSubmitting}
       />
-      {/snippet}
-    </FormField>
-
-    <!-- Data Isolation Selector -->
-    <FormField id="branch_isolation" label={m.ui_copy_data_isolation_scope_a497a98b()} required>
-      {#snippet children()}
-      <Select type="single" value={dataIsolation} onValueChange={(v) => (dataIsolation = v ?? "shared")} disabled={isSubmitting}>
-        <SelectTrigger class="h-9 text-sm w-full">
-          {dataIsolation === "isolated" ? m.ui_copy_strict_isolated_05b9e70c() : dataIsolation === "read_only" ? m.ui_copy_read_only_23a7a348() : m.ui_copy_shared_9692d50d()}
-        </SelectTrigger>
-        <SelectContent class="text-sm">
-          <SelectItem value="shared">{m.ui_copy_shared_9692d50d()}</SelectItem>
-          <SelectItem value="isolated">{m.ui_copy_strict_isolated_05b9e70c()}</SelectItem>
-          <SelectItem value="read_only">{m.ui_copy_read_only_23a7a348()}</SelectItem>
-        </SelectContent>
-      </Select>
       {/snippet}
     </FormField>
 
@@ -256,6 +263,7 @@ async function handleSubmit(e: SubmitEvent) {
         {m.ui_copy_activate_branch_for_academic_operations_b394f284()}
       </Label>
     </div>
+    {/if}
   </div>
 
   <!-- Sheet Footer Actions -->

@@ -493,7 +493,7 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
-        assert_eq!(row.try_get_by::<String, _>("status").unwrap(), "executing");
+        assert_eq!(row.try_get_by::<String, _>("status").unwrap(), "processing");
         assert_eq!(row.try_get_by::<i32, _>("attempts").unwrap(), 1);
     }
 
@@ -544,7 +544,7 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
-        assert_eq!(row.try_get_by::<String, _>("status").unwrap(), "executing");
+        assert_eq!(row.try_get_by::<String, _>("status").unwrap(), "processing");
         assert_eq!(row.try_get_by::<i32, _>("attempts").unwrap(), 1);
     }
 }
