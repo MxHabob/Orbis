@@ -16,6 +16,7 @@ import { createCashierAssignmentQuery } from "./queries";
 import { eligibleTreasuries, resolveTreasury } from "./treasury-policy";
 import { LoadingIndicator } from "@orbis/ui";
 import * as m from "$lib/paraglide/messages";
+import { localizeHref } from "$lib/paraglide/runtime";
 import { onMount } from "svelte";
 import { createInfiniteQuery, createQuery } from "@tanstack/svelte-query";
 import {
@@ -44,6 +45,7 @@ import {
   XMark,
   Printer,
   CheckCircle,
+  CreditCard,
 } from "@orbis/icons";
 import {
   OrbisGrid,
@@ -771,8 +773,8 @@ async function exportCsv() {
   <div class="flex min-h-0 w-full flex-1 flex-col gap-4">
     
     <!-- Top Action Bar -->
-    <header class="flex shrink-0 items-center justify-between gap-4">
-      <div class="flex items-center gap-2">
+    <header class="flex shrink-0 flex-wrap items-center justify-between gap-3">
+      <div class="flex flex-wrap items-center gap-2">
         <Button
           variant={showAddForm ? "secondary" : "default"}
           size="sm"
@@ -786,6 +788,15 @@ async function exportCsv() {
             <Plus size={14} />
             <span>{m.finance_ui_new_receipt()}</span>
           {/if}
+        </Button>
+        <Button
+          href={localizeHref(`/${orgId}/finance/payments/pos`)}
+          variant="outline"
+          size="sm"
+          class="h-8 shrink-0 gap-1.5 px-3 text-xs"
+        >
+          <CreditCard size={14} />
+          {m.finance_pos_quick_pos_payment_register()}
         </Button>
         <Button
           variant="outline"

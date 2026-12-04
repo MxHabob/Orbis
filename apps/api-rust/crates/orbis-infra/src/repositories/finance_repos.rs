@@ -131,20 +131,106 @@ impl AccountRepository for FinanceRepoImpl {
             .begin()
             .await
             .map_err(|e| DomainError::Internal(e.to_string()))?;
+        super::license_quota::acquire_organization_quota_lock(&txn, a.org_id).await?;
+        let existing = AccountEntity::find_by_id(a.id)
+            .one(&txn)
+            .await
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        if let Some(stored) = &existing {
+            if stored.org_id != a.org_id {
+                return Err(DomainError::Unauthorized("Organization mismatch".into()));
+            }
+            if stored.version.checked_add(1) != Some(a.version) {
+                return Err(DomainError::ConcurrencyConflict(
+                    "The account was updated. Refresh and try again".into(),
+                ));
+            }
+        }
+
+        if existing.as_ref().is_none_or(|stored| stored.code != a.code)
+            && AccountEntity::find()
+                .filter(account::Column::OrgId.eq(a.org_id))
+                .filter(account::Column::Code.eq(&a.code))
+                .filter(account::Column::Id.ne(a.id))
+                .one(&txn)
+                .await
+                .map_err(|e| DomainError::Internal(e.to_string()))?
+                .is_some()
+        {
+            return Err(DomainError::Conflict(
+                "An account with this code already exists".into(),
+            ));
+        }
+
+        let account_type = a.account_type.to_string();
+        let changes_structure = existing.as_ref().is_some_and(|stored| {
+            stored.code != a.code
+                || stored.parent_id != a.parent_id
+                || !stored.account_type.eq_ignore_ascii_case(&account_type)
+                || stored.sub_type != a.sub_type
+                || stored.currency_code != a.currency_code
+                || stored.is_active != a.is_active
+        });
+        if changes_structure
+            && AccountEntity::find()
+                .filter(account::Column::OrgId.eq(a.org_id))
+                .filter(account::Column::ParentId.eq(a.id))
+                .one(&txn)
+                .await
+                .map_err(|e| DomainError::Internal(e.to_string()))?
+                .is_some()
+        {
+            return Err(DomainError::Validation(
+                "An account with child accounts cannot have its posting structure changed".into(),
+            ));
+        }
+
+        if existing
+            .as_ref()
+            .is_none_or(|stored| stored.parent_id != a.parent_id)
+        {
+            let mut ancestor = a.parent_id;
+            let mut visited = HashSet::from([a.id]);
+            while let Some(parent_id) = ancestor {
+                if !visited.insert(parent_id) {
+                    return Err(DomainError::Validation(
+                        "The account hierarchy cannot contain a cycle".into(),
+                    ));
+                }
+                let parent = AccountEntity::find_by_id(parent_id)
+                    .filter(account::Column::OrgId.eq(a.org_id))
+                    .one(&txn)
+                    .await
+                    .map_err(|e| DomainError::Internal(e.to_string()))?
+                    .ok_or_else(|| DomainError::NotFound("Parent account not found".into()))?;
+                if ancestor == a.parent_id
+                    && (!parent.is_active || !parent.account_type.eq_ignore_ascii_case(&account_type))
+                {
+                    return Err(DomainError::Validation(
+                        "Select an active parent in the same account category".into(),
+                    ));
+                }
+                ancestor = parent.parent_id;
+            }
+        }
+
         let active = account::ActiveModel {
             id: Set(a.id),
             org_id: Set(a.org_id),
             code: Set(a.code.clone()),
             name: Set(a.name.clone()),
             name_ar: Set(a.name_ar.clone()),
-            account_type: Set(a.account_type.to_string()),
+            account_type: Set(account_type),
             sub_type: Set(a.sub_type.clone()),
             parent_id: Set(a.parent_id),
             entity_type: Set(a.entity_type.clone()),
             entity_id: Set(a.entity_id),
             currency_code: Set(a.currency_code.clone()),
             is_active: Set(a.is_active),
-            balances: Set(a.balances.clone()),
+            balances: Set(existing.as_ref().map_or_else(
+                || a.balances.clone(),
+                |stored| stored.balances.clone(),
+            )),
             created_by: Set(a.created_by),
             updated_by: Set(a.updated_by),
             version: Set(a.version),
@@ -152,16 +238,6 @@ impl AccountRepository for FinanceRepoImpl {
             updated_at: Set(a.updated_at.into()),
         };
 
-        let existing = AccountEntity::find_by_id(a.id)
-            .one(&txn)
-            .await
-            .map_err(|e| DomainError::Internal(e.to_string()))?;
-        if existing
-            .as_ref()
-            .is_some_and(|stored| stored.org_id != a.org_id)
-        {
-            return Err(DomainError::Unauthorized("Organization mismatch".into()));
-        }
         let event = if existing.is_some() {
             active
                 .update(&txn)
@@ -212,6 +288,19 @@ impl AccountRepository for FinanceRepoImpl {
             .begin()
             .await
             .map_err(|e| DomainError::Internal(e.to_string()))?;
+        super::license_quota::acquire_organization_quota_lock(&txn, account.org_id).await?;
+        if AccountEntity::find()
+            .filter(account::Column::OrgId.eq(account.org_id))
+            .filter(account::Column::ParentId.eq(account.id))
+            .one(&txn)
+            .await
+            .map_err(|e| DomainError::Internal(e.to_string()))?
+            .is_some()
+        {
+            return Err(DomainError::Validation(
+                "Cannot delete an account that has child accounts".into(),
+            ));
+        }
         let deleted = AccountEntity::delete_many()
             .filter(account::Column::Id.eq(account.id))
             .filter(account::Column::OrgId.eq(account.org_id))
@@ -3829,6 +3918,14 @@ mod tests {
         create_payment_tables(&db).await;
         let repo = FinanceRepoImpl { db };
         let org_id = Uuid::new_v4();
+        repo.db
+            .execute(Statement::from_sql_and_values(
+                repo.db.get_database_backend(),
+                "INSERT INTO organizations (id) VALUES ($1)",
+                [org_id.into()],
+            ))
+            .await
+            .unwrap();
         let ctx = test_context(org_id);
         let now = Utc::now();
         let account = DomainAccount {
@@ -3866,6 +3963,29 @@ mod tests {
                 .unwrap(),
             1
         );
+        let mut child = account.clone();
+        child.id = Uuid::new_v4();
+        child.sub_type = None;
+        child.parent_id = Some(account.id);
+        assert!(matches!(
+            AccountRepository::save(&repo, &ctx, &child).await,
+            Err(DomainError::Conflict(_))
+        ));
+        child.code = "100101".into();
+        AccountRepository::save(&repo, &ctx, &child).await.unwrap();
+        assert!(matches!(
+            AccountRepository::delete(&repo, &ctx, &account).await,
+            Err(DomainError::Validation(_))
+        ));
+        let mut changed = account.clone();
+        changed.code = "1002".into();
+        changed.version += 1;
+        assert!(matches!(
+            AccountRepository::save(&repo, &ctx, &changed).await,
+            Err(DomainError::Validation(_))
+        ));
+        AccountRepository::delete(&repo, &ctx, &child).await.unwrap();
+
         repo.db
             .execute(Statement::from_string(
                 sea_orm::DatabaseBackend::Sqlite,

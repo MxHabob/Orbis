@@ -104,6 +104,35 @@ fn assigned_cash_account(
         .copied()
 }
 
+fn validate_account_identity(code: &str, name: &str) -> Result<(), DomainError> {
+    if code.is_empty() || code.contains('/') || name.is_empty() {
+        return Err(DomainError::Validation(
+            "Account requires a valid code and name".into(),
+        ));
+    }
+    Ok(())
+}
+
+fn validate_new_account_parent(
+    parent: &Account,
+    fixed_account_ids: &HashSet<Uuid>,
+) -> Result<(), DomainError> {
+    if !parent.is_active
+        || fixed_account_ids.contains(&parent.id)
+        || parent.entity_id.is_some()
+        || parent.entity_type.is_some()
+        || matches!(
+            parent.sub_type.as_deref(),
+            Some("cash" | "bank" | "gateway_clearing")
+        )
+    {
+        return Err(DomainError::Validation(
+            "Select an active parent that is not reserved for posting".into(),
+        ));
+    }
+    Ok(())
+}
+
 fn validate_account_subtype(
     account_type: AccountType,
     subtype: Option<&str>,
@@ -2600,11 +2629,7 @@ impl FinanceService {
         validate_account_subtype(account_type, sub_type.as_deref())?;
         let code = code.trim().to_owned();
         let name = name.trim().to_owned();
-        if code.is_empty() || code.contains('/') || name.is_empty() {
-            return Err(DomainError::Validation(
-                "Account requires a valid code and name".into(),
-            ));
-        }
+        validate_account_identity(&code, &name)?;
         if self
             .account_repo
             .find_by_code(org_id, &code)
@@ -2620,7 +2645,8 @@ impl FinanceService {
                 .get_account(org_id, parent_id)
                 .await?
                 .ok_or_else(|| DomainError::NotFound("Parent account not found".into()))?;
-            if !parent.is_active || parent.account_type != account_type {
+            validate_new_account_parent(&parent, &self.fixed_finance_account_ids(org_id).await?)?;
+            if parent.account_type != account_type {
                 return Err(DomainError::Validation(
                     "Select an active parent in the same account category".into(),
                 ));
@@ -2708,6 +2734,11 @@ impl FinanceService {
 
         self.validate_cashier_posting_accounts(ctx, org_id, [id])
             .await?;
+        let code = code.trim().to_owned();
+        let name = name.trim().to_owned();
+        if account.code != code || account.name != name {
+            validate_account_identity(&code, &name)?;
+        }
         let all_accounts = self.account_repo.find_by_org(org_id).await?;
         let current_purpose_ids = resolved_purpose_account_ids(&all_accounts);
         let fixed_account_ids: HashSet<Uuid> =
@@ -2748,9 +2779,14 @@ impl FinanceService {
                     .ok_or_else(|| {
                         DomainError::NotFound(format!("Parent account {} not found", parent_id))
                     })?;
-                if parent_id == id || !parent.is_active {
+                if account.parent_id != Some(parent_id) {
+                    validate_new_account_parent(parent, &fixed_account_ids)?;
+                }
+                if (account.parent_id != Some(parent_id) || account.account_type != account_type)
+                    && parent.account_type != account_type
+                {
                     return Err(DomainError::Validation(
-                        "The parent account must be a different active account".into(),
+                        "Select a parent in the same account category".into(),
                     ));
                 }
 
@@ -5128,15 +5164,7 @@ impl FinanceService {
         if parent.org_id != org_id {
             return Err(DomainError::Unauthorized("Organization mismatch".into()));
         }
-        if self
-            .fixed_finance_account_ids(org_id)
-            .await?
-            .contains(&parent.id)
-        {
-            return Err(DomainError::Validation(
-                "Cannot add a child to an account currently used by a fixed finance purpose".into(),
-            ));
-        }
+        validate_new_account_parent(&parent, &self.fixed_finance_account_ids(org_id).await?)?;
 
         let now = Utc::now();
         let sub_id = Uuid::new_v4();
@@ -5149,8 +5177,11 @@ impl FinanceService {
                 sub_id.to_string().chars().take(4).collect::<String>()
             )
         });
+        let code = code.trim().to_owned();
+        let name = input.name.trim().to_owned();
+        validate_account_identity(&code, &name)?;
 
-        let path = format!("{}{}/", parent.path, code);
+        let path = format!("{}/{}/", parent.path.trim_end_matches('/'), code);
         let depth = parent.depth + 1;
         let currency_code = input.currency_code.unwrap_or(parent.currency_code);
 
@@ -5158,7 +5189,7 @@ impl FinanceService {
             id: sub_id,
             org_id,
             code: code.clone(),
-            name: input.name,
+            name,
             name_ar: input.name_ar,
             account_type: parent.account_type,
             sub_type: parent.sub_type,

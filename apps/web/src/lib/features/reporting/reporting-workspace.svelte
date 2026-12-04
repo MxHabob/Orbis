@@ -1,5 +1,6 @@
 <script lang="ts">
 import * as m from "$lib/paraglide/messages";
+import { localizeHref } from "$lib/paraglide/runtime";
 import { onDestroy } from "svelte";
 import { api, extractErrorMessage } from "$lib/api";
 import { academicContext } from "$lib/stores";
@@ -328,6 +329,9 @@ async function handlePreviewReport(jobId: string) {
             {#each filteredDefinitions as def (def.id)}
               <ReportDefinitionCard
                 definition={def}
+                href={!reportId && orgId && def.domain === "finance"
+                  ? localizeHref(`/${orgId}/finance/reports/${encodeURIComponent(def.id || def.code)}`)
+                  : undefined}
                 onGenerate={openGenerateSheet}
                 onManageTemplate={openTemplateBinding}
               />

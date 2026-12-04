@@ -1757,15 +1757,20 @@ impl BootstrapService {
                 }
             };
 
-        for account in accounts {
-            if self
-                .account_repo
-                .find_by_code(org_id, &account.code)
-                .await?
-                .is_none()
-            {
-                self.account_repo.save(&ctx, &account).await?;
+        let mut persisted_ids = std::collections::HashMap::new();
+        for mut account in accounts {
+            let blueprint_id = account.id;
+            if let Some(existing) = self.account_repo.find_by_code(org_id, &account.code).await? {
+                persisted_ids.insert(blueprint_id, existing.id);
+                continue;
             }
+            if let Some(parent_id) = account.parent_id {
+                account.parent_id = Some(*persisted_ids.get(&parent_id).ok_or_else(|| {
+                    DomainError::Internal("Chart of accounts parent is missing".into())
+                })?);
+            }
+            self.account_repo.save(&ctx, &account).await?;
+            persisted_ids.insert(blueprint_id, account.id);
         }
 
         Ok(())

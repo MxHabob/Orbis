@@ -28,7 +28,7 @@ import { createDefaultDateRange } from "$lib/shared/components/date-range";
 import CurrencySelector from "$lib/shared/components/currency-selector.svelte";
 import { openPrintDialog } from "$lib/stores/print.svelte";
 
-let { orgId }: { orgId: string } = $props();
+let { orgId, accountId }: { orgId: string; accountId?: string } = $props();
 
 // ── Queries ────────────────────────────────────────────────────────────
 const accountsQuery = createAccountsQuery(() => orgId);
@@ -79,9 +79,10 @@ $effect(() => {
         account.parent_id ? [account.parent_id] : [],
       ),
     );
-    const postingAccount = accounts.find(
+    const postingAccounts = accounts.filter(
       (account) => account.is_active && !parentAccountIds.has(account.id),
     );
+    const postingAccount = postingAccounts.find((account) => account.id === accountId) ?? postingAccounts[0];
     selectedAccountId = postingAccount?.id || "";
   }
 });
