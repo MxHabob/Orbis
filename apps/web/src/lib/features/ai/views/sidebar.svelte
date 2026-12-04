@@ -643,16 +643,13 @@ async function downloadActionReport(action: ActionWithStatus) {
       json: "application/json",
       html: "text/html;charset=utf-8",
     };
-    const url = URL.createObjectURL(
-      new Blob([new Uint8Array(bytes)], {
-        type: mimeTypes[format] || "application/octet-stream",
-      }),
-    );
-    const anchor = document.createElement("a");
-    anchor.href = url;
-    anchor.download = `orbis-report-${action.reportJobId}.${format}`;
-    anchor.click();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    const { saveExportedFile } = await import("$lib/shared/utils/download");
+    await saveExportedFile({
+      data: new Uint8Array(bytes),
+      filename: `orbis-report-${action.reportJobId}.${format}`,
+      mimeType: mimeTypes[format] || "application/octet-stream",
+      extensions: [format],
+    });
   } catch (error) {
     const message = formatAiErrorMessage(error);
     toast.error(message);

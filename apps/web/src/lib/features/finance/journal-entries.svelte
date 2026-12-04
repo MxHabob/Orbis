@@ -461,7 +461,7 @@ const columns: OrbisColumnDef[] = [
   },
 ];
 
-function exportCsv() {
+async function exportCsv() {
   const rows = filteredSource.map((e) => [
     e.ref_display,
     e.date_display,
@@ -489,14 +489,14 @@ function exportCsv() {
       row.map((v) => `"${String(v ?? "").replaceAll('"', '""')}"`).join(","),
     )
     .join("\n");
-  const url = URL.createObjectURL(
-    new Blob(["\ufeff" + csv], { type: "text/csv;charset=utf-8" }),
-  );
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = `journal-entries-${orgId}.csv`;
-  link.click();
-  URL.revokeObjectURL(url);
+  const { saveExportedFile } = await import("$lib/shared/utils/download");
+  await saveExportedFile({
+    data: "\ufeff" + csv,
+    filename: `journal-entries-${orgId}.csv`,
+    mimeType: "text/csv;charset=utf-8",
+    filterName: "CSV",
+    extensions: ["csv"],
+  });
 }
 </script>
 

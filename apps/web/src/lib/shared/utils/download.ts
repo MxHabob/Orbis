@@ -42,3 +42,68 @@ export function createShowInFolderToastAction(
     },
   };
 }
+
+/**
+ * Save/download an exported file using the native Tauri save dialog (with a
+ * "Show in folder" toast action) on desktop, or browser download fallback.
+ */
+export async function saveExportedFile(options: {
+  data: Blob | Uint8Array | ArrayBuffer | string;
+  filename: string;
+  mimeType?: string;
+  filterName?: string;
+  extensions?: string[];
+  successMessage?: string;
+}): Promise<boolean> {
+  const { isTauri } = await import("@tauri-apps/api/core");
+  const bytes =
+    options.data instanceof Uint8Array
+      ? options.data
+      : options.data instanceof ArrayBuffer
+        ? new Uint8Array(options.data)
+        : typeof options.data === "string"
+          ? new TextEncoder().encode(options.data)
+          : new Uint8Array(await options.data.arrayBuffer());
+
+  const message =
+    options.successMessage ??
+    m.common_export_saved({ filename: options.filename });
+
+  if (isTauri()) {
+    const [{ save }, { writeFile }] = await Promise.all([
+      import("@tauri-apps/plugin-dialog"),
+      import("@tauri-apps/plugin-fs"),
+    ]);
+    const ext = options.filename.includes(".")
+      ? options.filename.split(".").pop()
+      : undefined;
+    const path = await save({
+      defaultPath: options.filename,
+      filters:
+        options.extensions?.length || ext
+          ? [
+              {
+                name: options.filterName ?? (ext ? ext.toUpperCase() : "File"),
+                extensions: options.extensions ?? (ext ? [ext] : ["*"]),
+              },
+            ]
+          : undefined,
+    });
+    if (!path) return false;
+    await writeFile(path, bytes);
+    toast.success(message, {
+      action: createShowInFolderToastAction(revealDownloadedPath(path)),
+    });
+    return true;
+  }
+
+  const blob =
+    options.data instanceof Blob
+      ? options.data
+      : new Blob([bytes as BlobPart], {
+          type: options.mimeType ?? "application/octet-stream",
+        });
+  downloadBlob(blob, options.filename);
+  toast.success(message);
+  return true;
+}

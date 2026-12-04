@@ -8,6 +8,7 @@ import {
   type StoredLanguagePack,
 } from "@orbis/i18n";
 import { setLocale } from "$lib/paraglide/runtime";
+import { saveExportedFile } from "$lib/shared/utils/download";
 
 const ACTIVE_CODE_KEY = "orbis_i18n_active_pack_code";
 const ACTIVE_CACHE_KEY = "orbis_i18n_active_pack_cache";
@@ -308,13 +309,13 @@ class LanguagePackStore {
     const pack = await loadBuiltinLanguagePack(baseCode);
     const payload = JSON.stringify(pack, null, 2);
 
-    const blob = new Blob([payload], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `orbis-language-pack-${baseCode}.json`;
-    link.click();
-    URL.revokeObjectURL(url);
+    await saveExportedFile({
+      data: payload,
+      filename: `orbis-language-pack-${baseCode}.json`,
+      mimeType: "application/json",
+      filterName: "JSON",
+      extensions: ["json"],
+    });
   }
 }
 

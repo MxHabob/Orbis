@@ -312,25 +312,18 @@ export async function downloadGradeWorkbook(
   workbook: XLSX.WorkBook,
   filename: string,
 ) {
-  const { isTauri } = await import("@tauri-apps/api/core");
-  if (!isTauri()) {
-    XLSX.writeFile(workbook, filename);
-    return true;
-  }
-  const [{ save }, { writeFile }] = await Promise.all([
-    import("@tauri-apps/plugin-dialog"),
-    import("@tauri-apps/plugin-fs"),
-  ]);
-  const path = await save({
-    defaultPath: filename,
-    filters: [{ name: "Excel", extensions: ["xlsx"] }],
-  });
-  if (!path) return false;
-  await writeFile(
-    path,
-    new Uint8Array(XLSX.write(workbook, { bookType: "xlsx", type: "array" })),
+  const { saveExportedFile } = await import("$lib/shared/utils/download");
+  const bytes = new Uint8Array(
+    XLSX.write(workbook, { bookType: "xlsx", type: "array" }),
   );
-  return true;
+  return saveExportedFile({
+    data: bytes,
+    filename,
+    mimeType:
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    filterName: "Excel",
+    extensions: ["xlsx"],
+  });
 }
 
 function readManifest(

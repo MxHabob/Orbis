@@ -654,14 +654,14 @@ async function exportCsv() {
         row.map((v) => `"${String(v ?? "").replaceAll('"', '""')}"`).join(","),
       )
       .join("\n");
-    const url = URL.createObjectURL(
-      new Blob(["\ufeff" + csv], { type: "text/csv;charset=utf-8" }),
-    );
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `student-fees-${orgId}.csv`;
-    link.click();
-    URL.revokeObjectURL(url);
+    const { saveExportedFile } = await import("$lib/shared/utils/download");
+    await saveExportedFile({
+      data: "\ufeff" + csv,
+      filename: `student-fees-${orgId}.csv`,
+      mimeType: "text/csv;charset=utf-8",
+      filterName: "CSV",
+      extensions: ["csv"],
+    });
   } catch (error) {
     toast.error(extractErrorMessage(error));
   }

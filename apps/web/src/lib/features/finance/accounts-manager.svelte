@@ -514,7 +514,7 @@ const treasuryCols: OrbisColumnDef[] = [
   },
 ];
 
-function exportAccountsCsv() {
+async function exportAccountsCsv() {
   const rows = treasurySource.map((a) => [
     a.code,
     a.name_display,
@@ -536,14 +536,14 @@ function exportAccountsCsv() {
       row.map((v) => `"${String(v ?? "").replaceAll('"', '""')}"`).join(","),
     )
     .join("\n");
-  const url = URL.createObjectURL(
-    new Blob(["\ufeff" + csv], { type: "text/csv;charset=utf-8" }),
-  );
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = `chart-of-accounts-${orgId}.csv`;
-  link.click();
-  URL.revokeObjectURL(url);
+  const { saveExportedFile } = await import("$lib/shared/utils/download");
+  await saveExportedFile({
+    data: "\ufeff" + csv,
+    filename: `chart-of-accounts-${orgId}.csv`,
+    mimeType: "text/csv;charset=utf-8",
+    filterName: "CSV",
+    extensions: ["csv"],
+  });
 }
 </script>
 

@@ -22,6 +22,7 @@ import {
 import { Check } from "@orbis/icons";
 import { Card, CardContent } from "@orbis/ui/card";
 import SearchableSelect from "$lib/shared/components/searchable-select.svelte";
+import LanguageSelect from "$lib/shared/components/language-select.svelte";
 import CurrencySelector from "$lib/shared/components/currency-selector.svelte";
 import TimezoneSettings from "$lib/shared/components/timezone-settings.svelte";
 
@@ -175,32 +176,17 @@ const selectedLocaleManifest = $derived(
             {m.settings_appearance_language()}
             <span class="text-destructive" aria-hidden="true"> *</span>
           </Label>
-          <Select
-            type="single"
+          <LanguageSelect
             value={selectedLocaleCode}
-            onValueChange={(value) => {
-              if (!value) return;
+            size="sm"
+            onchange={(value) => {
               form.locale =
                 value === "en" ? "en-US" : value === "ar" ? "ar-SA" : value;
               const lang = value.split("-")[0] || value;
               form.formatLocale = `${lang}-${form.countryCode}`;
               void languagePackStore.activatePack(value);
             }}
-          >
-            <SelectTrigger
-              id="org-locale"
-              class="h-9 w-full text-xs"
-              aria-invalid={errors.locale ? "true" : undefined}
-              aria-describedby={errors.locale ? "org-locale-error" : undefined}
-            >
-              {selectedLocaleManifest?.nativeName || m.shared_ui_locale_arabic()}
-            </SelectTrigger>
-            <SelectContent>
-              {#each languagePackStore.availableManifests as pack (pack.code)}
-                <SelectItem value={pack.code}>{pack.nativeName}</SelectItem>
-              {/each}
-            </SelectContent>
-          </Select>
+          />
           {#if errors.locale}
             <p id="org-locale-error" class="text-xs text-destructive" role="alert">
               {errors.locale}

@@ -1141,7 +1141,7 @@
   "shared_ui_multiple_changes": "متعدد Changes",
   "shared_ui_no_audit_history": "لا توجد تغييرات مسجلة بعد",
   "shared_ui_no_matching_currencies": "لا يوجد المطابقة Currencies",
-  "shared_ui_no_matching_locales": "لا يوجد المطابقة Locales",
+  "shared_ui_no_matching_locales": "لا توجد لغات مطابقة",
   "shared_ui_no_matching_periods": "لا يوجد المطابقة الفترات",
   "shared_ui_no_matching_roles": "لا يوجد المطابقة الأدوار",
   "shared_ui_no_matching_subjects": "لا يوجد المطابقة المقررات",
@@ -1185,7 +1185,7 @@
   "shared_ui_search_by_name_or_employee_number": "بحث By الاسم or الموظف رقم",
   "shared_ui_search_classes_or_levels_placeholder": "بحث الشعب or Levels النص الإرشادي",
   "shared_ui_search_currencies_placeholder": "بحث Currencies النص الإرشادي",
-  "shared_ui_search_locales_placeholder": "بحث Locales النص الإرشادي",
+  "shared_ui_search_locales_placeholder": "ابحث عن اللغة...",
   "shared_ui_search_periods_placeholder": "بحث الفترات النص الإرشادي",
   "shared_ui_search_placeholder": "بحث النص الإرشادي",
   "shared_ui_search_roles_placeholder": "بحث الأدوار النص الإرشادي",
@@ -1806,5 +1806,6 @@
   "ui_copy_welcome_page_e980d673": "صفحة الترحيب",
   "ui_copy_work_phone_993d8321": "هاتف العمل",
   "ui_copy_you_can_create_a_new_custom_role_2bcf83d1": "يمكنك البدء بإضافة دور مخصص جديد للنظام",
-  "ui_copy_you_have_not_submitted_any_approval_reques_005f0b0e": "لم تقم بإرسال أي طلبات اعتماد حتى الآن."
+  "ui_copy_you_have_not_submitted_any_approval_reques_005f0b0e": "لم تقم بإرسال أي طلبات اعتماد حتى الآن.",
+  "common_export_saved": "تم حفظ الملف: {filename}"
 }

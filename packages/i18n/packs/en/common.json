@@ -1141,7 +1141,7 @@
   "shared_ui_multiple_changes": "Multiple Changes",
   "shared_ui_no_audit_history": "No changes have been recorded yet",
   "shared_ui_no_matching_currencies": "No Matching Currencies",
-  "shared_ui_no_matching_locales": "No Matching Locales",
+  "shared_ui_no_matching_locales": "No matching languages",
   "shared_ui_no_matching_periods": "No Matching Periods",
   "shared_ui_no_matching_roles": "No Matching Roles",
   "shared_ui_no_matching_subjects": "No Matching Subjects",
@@ -1185,7 +1185,7 @@
   "shared_ui_search_by_name_or_employee_number": "Search By Name or Employee Number",
   "shared_ui_search_classes_or_levels_placeholder": "Search Classes or Levels Placeholder",
   "shared_ui_search_currencies_placeholder": "Search Currencies Placeholder",
-  "shared_ui_search_locales_placeholder": "Search Locales Placeholder",
+  "shared_ui_search_locales_placeholder": "Search languages...",
   "shared_ui_search_periods_placeholder": "Search Periods Placeholder",
   "shared_ui_search_placeholder": "Search Placeholder",
   "shared_ui_search_roles_placeholder": "Search Roles Placeholder",
@@ -1806,5 +1806,6 @@
   "ui_copy_welcome_page_e980d673": "Welcome Page",
   "ui_copy_work_phone_993d8321": "Work Phone",
   "ui_copy_you_can_create_a_new_custom_role_2bcf83d1": "You can create a new custom role",
-  "ui_copy_you_have_not_submitted_any_approval_reques_005f0b0e": "You have not submitted any approval requests."
+  "ui_copy_you_have_not_submitted_any_approval_reques_005f0b0e": "You have not submitted any approval requests.",
+  "common_export_saved": "Saved file: {filename}"
 }

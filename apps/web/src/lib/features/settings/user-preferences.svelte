@@ -22,6 +22,7 @@ import { toast } from "@orbis/ui";
 import { createQuery, useQueryClient } from "@tanstack/svelte-query";
 import SettingsBottomBar from "$lib/shared/components/settings-bottom-bar.svelte";
 import SettingsRow from "$lib/shared/components/settings-row.svelte";
+import LanguageSelect from "$lib/shared/components/language-select.svelte";
 import EmptyState from "$lib/shared/components/empty-state.svelte";
 import { GlobeAlt } from "@orbis/icons";
 
@@ -160,29 +161,9 @@ async function handleSave() {
       </SettingsRow>
 
       <SettingsRow title={m.settings_general_locale()} last>
-        <Select
-          type="single"
-          value={prefLanguage}
-          onValueChange={(v) => {
-            if (v === "ar" || v === "en") {
-              prefLanguage = v;
-            }
-          }}
-        >
-          <SelectTrigger class="h-10 w-full">
-            {prefLanguage === "ar"
-              ? m.settings_user_detail_lang_ar()
-              : m.settings_user_detail_lang_en()}
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="ar"
-              >{m.settings_user_detail_lang_ar()}</SelectItem
-            >
-            <SelectItem value="en"
-              >{m.settings_user_detail_lang_en()}</SelectItem
-            >
-          </SelectContent>
-        </Select>
+        <LanguageSelect
+          bind:value={prefLanguage}
+        />
       </SettingsRow>
     </Card>
 
