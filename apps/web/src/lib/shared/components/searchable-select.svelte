@@ -32,6 +32,7 @@ interface Props {
   getItemLabel?: (item: T) => string;
   getItemSubtitle?: (item: T) => string | undefined;
   getItemBadge?: (item: T) => string | undefined;
+  getItemColor?: (item: T) => string | undefined;
   getItemSearchText?: (item: T) => string;
   showAllOption?: boolean;
   allOptionLabel?: string;
@@ -70,6 +71,7 @@ type NavigableOption =
       label: string;
       subtitle?: string;
       badge?: string;
+      color?: string;
       item: T;
     };
 
@@ -108,6 +110,8 @@ let {
       ? `#${item.employee_number}`
       : item?.code || item?.subtitle || undefined,
   getItemBadge = (item: any) => item?.badge || item?.status || undefined,
+  getItemColor = (item: any) =>
+    typeof item?.color === "string" && item.color ? item.color : undefined,
   getItemSearchText,
   showAllOption = false,
   allOptionLabel = m.shared_ui_all(),
@@ -190,6 +194,7 @@ const navigableOptions = $derived.by<NavigableOption[]>(() => {
       label: getItemLabel(item),
       subtitle: getItemSubtitle(item),
       badge: getItemBadge(item),
+      color: getItemColor(item),
       item,
     });
   }
@@ -351,13 +356,22 @@ function isOptionSelected(option: NavigableOption): boolean {
       >
         <span
           class={cn(
-            "line-clamp-2 break-words whitespace-normal font-normal flex-1 text-start leading-snug",
+            "flex min-w-0 flex-1 items-center gap-2 text-start leading-snug font-normal",
             !hasSelection && !selectedItem && value !== "all"
               ? "text-muted-foreground"
               : "text-foreground",
           )}
         >
-          {displayLabel}
+          {#if selectedItem && getItemColor(selectedItem)}
+            <span
+              class="size-2.5 shrink-0 rounded-full ring-1 ring-border/50"
+              style:background-color={getItemColor(selectedItem)}
+              aria-hidden="true"
+            ></span>
+          {/if}
+          <span class="line-clamp-2 break-words whitespace-normal">
+            {displayLabel}
+          </span>
         </span>
         <ChevronDown
           class={cn(
@@ -448,21 +462,30 @@ function isOptionSelected(option: NavigableOption): boolean {
                   </div>
                 {:else}
                   <div class="flex items-start justify-between w-full gap-2 min-w-0 flex-1">
-                    <div class="flex flex-col min-w-0 flex-1 text-start">
-                      <span
-                        class="whitespace-normal break-words font-medium text-xs leading-snug"
-                        dir="auto"
-                      >
-                        {option.label}
-                      </span>
-                      {#if option.subtitle}
+                    <div class="flex min-w-0 flex-1 items-start gap-2 text-start">
+                      {#if option.color}
                         <span
-                          class="text-[10px] font-mono text-muted-foreground/80 whitespace-normal break-words leading-tight mt-0.5"
+                          class="mt-1 size-2.5 shrink-0 rounded-full ring-1 ring-border/50"
+                          style:background-color={option.color}
+                          aria-hidden="true"
+                        ></span>
+                      {/if}
+                      <div class="flex flex-col min-w-0 flex-1 text-start">
+                        <span
+                          class="whitespace-normal break-words font-medium text-xs leading-snug"
                           dir="auto"
                         >
-                          {option.subtitle}
+                          {option.label}
                         </span>
-                      {/if}
+                        {#if option.subtitle}
+                          <span
+                            class="text-[10px] font-mono text-muted-foreground/80 whitespace-normal break-words leading-tight mt-0.5"
+                            dir="auto"
+                          >
+                            {option.subtitle}
+                          </span>
+                        {/if}
+                      </div>
                     </div>
                     {#if option.badge}
                       <span class="text-[9px] px-1.5 py-0.5 rounded font-mono font-medium bg-muted text-muted-foreground shrink-0 self-center">

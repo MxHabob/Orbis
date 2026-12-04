@@ -2507,7 +2507,9 @@ impl OnboardingService {
                     practical_hours: None,
                     is_lab_required: false,
                     max_students_per_section: Some(30),
-                    color: None,
+                    color: Some(crate::services::academic_service::default_academic_color(
+                        &code,
+                    )),
                     icon: None,
                     sort_order: Some((idx + 1) as i32),
                     is_active: true,
@@ -2590,7 +2592,9 @@ impl OnboardingService {
                     level: Some(level.to_string()),
                     track: Some(div.to_string()),
                     capacity: Some(30),
-                    color: None,
+                    color: Some(crate::services::academic_service::default_academic_color(
+                        &format!("{}-{}", level, div),
+                    )),
                     is_active: true,
                     is_deleted: false,
                     deleted_at: None,
