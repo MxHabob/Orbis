@@ -136,8 +136,8 @@ const baseColumns: OrbisColumnDef[] = [
   {
     id: "enrollment_status",
     prop: "enrollment_status",
-    header: getLocale() === "ar" ? "حالة القيد" : "Enrollment",
-    name: getLocale() === "ar" ? "حالة القيد" : "Enrollment",
+    header: m.students_enrollment_column(),
+    name: m.students_enrollment_column(),
     width: 145,
     size: 145,
     type: "badge",
@@ -250,16 +250,16 @@ const studentFilterFields = $derived<FieldDefinition[]>([
   { id: "class_name", label: m.common_table_class(), type: "string" },
   {
     id: "enrollment_status",
-    label: getLocale() === "ar" ? "حالة القيد" : "Enrollment",
+    label: m.students_enrollment_column(),
     type: "select",
     options: [
       {
-        label: getLocale() === "ar" ? "قيد نشط" : "Active",
-        value: getLocale() === "ar" ? "قيد نشط" : "Active",
+        label: m.students_enrollment_active(),
+        value: m.students_enrollment_active(),
       },
       {
-        label: getLocale() === "ar" ? "بانتظار الاعتماد" : "Pending approval",
-        value: getLocale() === "ar" ? "بانتظار الاعتماد" : "Pending approval",
+        label: m.students_enrollment_pending_approval(),
+        value: m.students_enrollment_pending_approval(),
       },
       {
         label: m.common_status_not_enrolled(),
@@ -283,18 +283,18 @@ const studentFilterFields = $derived<FieldDefinition[]>([
     options: [
       { label: m.common_phase_active(), value: "active" },
       { label: m.operations_ui_inactive(), value: "inactive" },
-      { label: getLocale() === "ar" ? "إجازة" : "On leave", value: "on_leave" },
-      { label: getLocale() === "ar" ? "موقوف" : "Suspended", value: "suspended" },
+      { label: m.students_status_on_leave(), value: "on_leave" },
+      { label: m.students_status_suspended(), value: "suspended" },
       { label: m.common_status_withdrawn(), value: "withdrawn" },
       {
-        label: getLocale() === "ar" ? "منقول" : "Transferred out",
+        label: m.students_status_transferred_out(),
         value: "transferred_out",
       },
       {
         label: m.ui_copy_graduated_dc58b020(),
         value: "graduated",
       },
-      { label: getLocale() === "ar" ? "مفصول" : "Expelled", value: "expelled" },
+      { label: m.students_status_expelled(), value: "expelled" },
     ],
   },
   {
@@ -404,13 +404,9 @@ let gridSource = $derived(
     const rawEnrollmentStatus = studentEnrollmentStatusMap.get(s.id);
     const enrollmentStatus =
       rawEnrollmentStatus === "pending_approval"
-        ? getLocale() === "ar"
-          ? "بانتظار الاعتماد"
-          : "Pending approval"
+        ? m.students_enrollment_pending_approval()
         : rawEnrollmentStatus === "active"
-          ? getLocale() === "ar"
-            ? "قيد نشط"
-            : "Active"
+          ? m.students_enrollment_active()
           : m.common_status_not_enrolled();
 
     const rawGender = String(p.gender || "").toLowerCase();

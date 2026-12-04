@@ -90,45 +90,47 @@ async function pay() {
 </svelte:head>
 
 <section class="h-full overflow-auto p-4 sm:p-6">
-  <div class="mx-auto max-w-5xl space-y-5">
+  <div class="mx-auto max-w-5xl space-y-3">
     <h1 class="text-xl font-semibold">{m.finance_payroll_title()}</h1>
-    <div class="flex flex-wrap items-end gap-3">
-      <label class="grid gap-1 text-sm">
-        {m.finance_payroll_month()}
-        <Input type="month" bind:value={payrollPeriod} />
-      </label>
-      <label class="grid gap-1 text-sm">
-        {m.common_overview_date()}
-        <Input type="date" bind:value={accountingDate} />
-      </label>
-      <Button variant="outline" onclick={loadPreview} disabled={!payrollPeriod || loadingPreview}>
-        {m.finance_payroll_preview()}
-      </Button>
-    </div>
+    <div class="space-y-3 rounded-lg border bg-card px-3 py-3">
+      <form class="flex flex-wrap items-end gap-3" onsubmit={(event) => { event.preventDefault(); if (payrollPeriod && !loadingPreview) void loadPreview(); }}>
+        <label class="grid gap-1 text-sm">
+          {m.finance_payroll_month()}
+          <Input type="month" bind:value={payrollPeriod} />
+        </label>
+        <label class="grid gap-1 text-sm">
+          {m.common_overview_date()}
+          <Input type="date" bind:value={accountingDate} />
+        </label>
+        <Button type="submit" variant="outline" disabled={!payrollPeriod || loadingPreview}>
+          {m.finance_payroll_preview()}
+        </Button>
+      </form>
 
-    {#if journals.isError}
-      <p class="text-destructive" role="alert">{extractErrorMessage(journals.error)}</p>
-    {:else if disbursement}
-      <p role="status">{m.finance_payroll_settled()} · {disbursement.reference_number}</p>
-    {:else if accrual}
-      <p role="status">{m.finance_payroll_posted()} · {accrual.reference_number}</p>
-      {#if canWrite}
-        <div class="flex flex-wrap items-end gap-3">
-          <label class="grid gap-1 text-sm">
-            {m.finance_layout_nav_cash_accounts()}
-            <select class="h-9 rounded-md border bg-background px-2" bind:value={bankId}>
-              <option value="">{m.finance_ui_account_statement_account_placeholder()}</option>
-              {#each banks as bank (bank.id)}
-                <option value={bank.id}>{bank.name_ar || bank.name}</option>
-              {/each}
-            </select>
-          </label>
-          <Button onclick={pay} disabled={!bankId || payPayroll.isPending || !ledgerReady}>
-            {m.finance_payroll_disburse()}
-          </Button>
-        </div>
+      {#if journals.isError}
+        <p class="text-destructive" role="alert">{extractErrorMessage(journals.error)}</p>
+      {:else if disbursement}
+        <p role="status">{m.finance_payroll_settled()} · {disbursement.reference_number}</p>
+      {:else if accrual}
+        <p role="status">{m.finance_payroll_posted()} · {accrual.reference_number}</p>
+        {#if canWrite}
+          <div class="flex flex-wrap items-end gap-3">
+            <label class="grid gap-1 text-sm">
+              {m.finance_layout_nav_cash_accounts()}
+              <select class="h-9 rounded-md border bg-background px-2" bind:value={bankId}>
+                <option value="">{m.finance_ui_account_statement_account_placeholder()}</option>
+                {#each banks as bank (bank.id)}
+                  <option value={bank.id}>{bank.name_ar || bank.name}</option>
+                {/each}
+              </select>
+            </label>
+            <Button onclick={pay} disabled={!bankId || payPayroll.isPending || !ledgerReady}>
+              {m.finance_payroll_disburse()}
+            </Button>
+          </div>
+        {/if}
       {/if}
-    {/if}
+    </div>
 
     {#if currentPreview?.length}
       <div class="overflow-auto rounded-md border">

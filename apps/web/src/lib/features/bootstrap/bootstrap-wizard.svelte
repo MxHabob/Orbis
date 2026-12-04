@@ -219,6 +219,7 @@ async function handleLaunchBootstrap() {
 
   postBootstrapError = null;
   const submitted = await form.submit(async (payload) => {
+    const startedAt = Date.now();
     const result = await bootstrapMutation.mutateAsync(
       buildBootstrapRequest(payload),
     );
@@ -226,6 +227,14 @@ async function handleLaunchBootstrap() {
       throw new Error(m.ui_onboarding_review_initialization_failed());
     }
     bootstrapResult = result;
+
+    const elapsedMs = Date.now() - startedAt;
+    const minPreparationMs = 6400;
+    if (elapsedMs < minPreparationMs) {
+      await new Promise((resolve) =>
+        setTimeout(resolve, minPreparationMs - elapsedMs),
+      );
+    }
 
     try {
       await authStore.login(

@@ -12,7 +12,7 @@ type SvelteNode = {
 const root = process.cwd();
 const appRoot = join(root, "apps", "web");
 const sourceRoot = join(appRoot, "src");
-const messagesRoot = join(appRoot, "messages");
+const packsRoot = join(root, "packages", "i18n", "packs");
 const requireFromWeb = createRequire(join(appRoot, "package.json"));
 const { parse } = requireFromWeb("svelte/compiler") as {
   parse: (
@@ -52,10 +52,27 @@ function parseJsonWithBom<T>(text: string): T {
   return JSON.parse(text.replace(/^\uFEFF/, "")) as T;
 }
 
+async function loadLocaleMessages(
+  locale: "ar" | "en",
+): Promise<Record<string, unknown>> {
+  const dir = join(packsRoot, locale);
+  const entries = (await readdir(dir)).filter(
+    (name) => name.endsWith(".json") && name !== "manifest.json",
+  );
+  const merged: Record<string, unknown> = {};
+  for (const file of entries.sort()) {
+    const data = parseJsonWithBom<Record<string, unknown>>(
+      await readFile(join(dir, file), "utf8"),
+    );
+    Object.assign(merged, data);
+  }
+  return merged;
+}
+
 async function main() {
   const [arabicMessages, englishMessages, sourceFiles] = await Promise.all([
-    readFile(join(messagesRoot, "ar.json"), "utf8").then(parseJsonWithBom),
-    readFile(join(messagesRoot, "en.json"), "utf8").then(parseJsonWithBom),
+    loadLocaleMessages("ar"),
+    loadLocaleMessages("en"),
     collectFiles(sourceRoot),
   ]);
 
@@ -332,17 +349,28 @@ async function main() {
 
   if (process.argv.includes("--prune")) {
     const unused = new Set(unusedKeys);
-    for (const [file, messages] of [
-      [join(messagesRoot, "ar.json"), arabicMessages],
-      [join(messagesRoot, "en.json"), englishMessages],
-    ] as const) {
-      const retained = Object.fromEntries(
-        Object.entries(messages).filter(([key]) => !unused.has(key)),
+    for (const locale of ["ar", "en"] as const) {
+      const dir = join(packsRoot, locale);
+      const entries = (await readdir(dir)).filter(
+        (name) => name.endsWith(".json") && name !== "manifest.json",
       );
-      await writeFile(file, `${JSON.stringify(retained, null, 2)}\n`, "utf8");
+      for (const file of entries) {
+        const filePath = join(dir, file);
+        const domainMessages = parseJsonWithBom<Record<string, unknown>>(
+          await readFile(filePath, "utf8"),
+        );
+        const retained = Object.fromEntries(
+          Object.entries(domainMessages).filter(([key]) => !unused.has(key)),
+        );
+        await writeFile(
+          filePath,
+          `${JSON.stringify(retained, null, 2)}\n`,
+          "utf8",
+        );
+      }
     }
     console.log(
-      `\nPruned ${unusedKeys.length} unused message keys from both locale files.`,
+      `\nPruned ${unusedKeys.length} unused message keys from both locale pack directories.`,
     );
   }
 

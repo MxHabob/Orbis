@@ -6,6 +6,11 @@
  */
 
 import * as Localization from "expo-localization";
+import {
+  formatMessage,
+  mergeDictionaries,
+  type FlatDictionary,
+} from "@orbis/i18n";
 import { SupportedLocale } from "./types";
 import { ar, TranslationKey } from "./dictionaries/ar";
 import { en } from "./dictionaries/en";
@@ -13,7 +18,7 @@ import { getSecureItem, setSecureItem } from "@/lib/api/storage";
 
 const LOCALE_STORAGE_KEY = "orbis_app_language";
 
-const dictionaries: Record<SupportedLocale, Record<string, string>> = {
+const dictionaries: Record<SupportedLocale, FlatDictionary> = {
   ar,
   en,
 };
@@ -79,18 +84,18 @@ export function t(
   params?: Record<string, string | number>,
 ): string {
   const dict = dictionaries[currentLocale] || dictionaries.ar;
-  let text =
-    dict[key] || (dictionaries.ar as Record<string, string>)[key] || key;
+  return formatMessage(dict, key, params, currentLocale, dictionaries.ar);
+}
 
-  if (params) {
-    for (const [paramKey, paramVal] of Object.entries(params)) {
-      text = text.replace(
-        new RegExp(`\\{${paramKey}\\}`, "g"),
-        String(paramVal),
-      );
-    }
-  }
-  return text;
+/**
+ * Apply a locally stored language pack or override dictionary on top of the built-in pack.
+ */
+export function applyLocalPackOverrides(
+  locale: SupportedLocale,
+  overrides: FlatDictionary,
+): void {
+  const base = locale === "en" ? en : ar;
+  dictionaries[locale] = mergeDictionaries(base, overrides);
 }
 
 /**

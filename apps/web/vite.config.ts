@@ -1,4 +1,3 @@
-import { paraglideVitePlugin } from "@inlang/paraglide-js";
 import adapter from "@sveltejs/adapter-static";
 import { sveltekit } from "@sveltejs/kit/vite";
 import tailwindcss from "@tailwindcss/vite";
@@ -13,10 +12,6 @@ const remoteDevHost =
 export default defineConfig(() => {
   return {
     plugins: [
-      paraglideVitePlugin({
-        project: "./project.inlang",
-        outdir: "./src/lib/paraglide",
-      }),
       tailwindcss(),
       sveltekit({
         compilerOptions: {

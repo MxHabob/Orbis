@@ -9,6 +9,7 @@ import {
   type SubjectDto,
 } from "$lib/api";
 import { getLocale } from "$lib/paraglide/runtime";
+import * as m from "$lib/paraglide/messages";
 import { toast } from "@orbis/ui";
 import { Button } from "@orbis/ui/button";
 import { Input } from "@orbis/ui/input";
@@ -91,11 +92,11 @@ function scheduleLabel(item: ExamScheduleDto): string {
 }
 
 const selectedScheduleLabel = $derived(
-  schedule ? scheduleLabel(schedule) : arabic ? "اختر جدول الاختبار" : "Select schedule",
+  schedule ? scheduleLabel(schedule) : m.exams_secret_select_schedule(),
 );
 const selectedComponentLabel = $derived.by(() => {
   const comp = availableComponents.find((c) => c.code === componentCode);
-  if (!comp) return componentCode || (arabic ? "اختر المكوّن" : "Select component");
+  if (!comp) return componentCode || m.exams_secret_select_component();
   return arabic ? comp.nameAr || comp.name : comp.name;
 });
 
@@ -122,7 +123,7 @@ async function loadJob() {
   try {
     const result = await api.getGradeImport(jobId.trim());
     if (!result.job.is_secret_marking || !schedules.some((item) => item.id === result.job.secret_schedule_id)) {
-      throw new Error(arabic ? "عملية الرصد لا تخص هذه الدورة" : "This import does not belong to this exam session");
+      throw new Error(m.exams_secret_wrong_session());
     }
     preview = result;
     scheduleId = result.job.secret_schedule_id ?? "";
@@ -137,7 +138,7 @@ async function copyJobId() {
   if (!jobId.trim()) return;
   try {
     await navigator.clipboard.writeText(jobId.trim());
-    toast.success(arabic ? "تم نسخ معرّف العملية" : "Import ID copied");
+    toast.success(m.exams_secret_id_copied());
   } catch (error) {
     toast.error(extractErrorMessage(error));
   }
@@ -148,7 +149,7 @@ async function approve() {
   busy = true;
   try {
     preview = await api.approveSecretGradeImport(preview.job.id);
-    toast.success(arabic ? "تم اعتماد الرصد السري" : "Secret grades approved");
+    toast.success(m.exams_secret_approved());
   } catch (error) {
     toast.error(extractErrorMessage(error));
   } finally {
@@ -162,7 +163,7 @@ async function commit() {
   try {
     const result = await api.commitGradeImport(preview.job.id);
     preview = await api.getGradeImport(result.job.id);
-    toast.success(arabic ? `تم حفظ ${result.committed_count} درجة` : `Saved ${result.committed_count} grades`);
+    toast.success(m.exams_secret_saved_count({ count: result.committed_count }));
     await onCommitted();
   } catch (error) {
     toast.error(extractErrorMessage(error));
@@ -172,11 +173,11 @@ async function commit() {
 }
 </script>
 
-<section class="flex flex-col gap-4 rounded-md border border-border bg-card p-5" aria-label={arabic ? "الرصد السري" : "Secret grade marking"}>
+<section class="flex flex-col gap-4 rounded-md border border-border bg-card p-5" aria-label={m.exams_secret_title()}>
   {#if canWrite}
     <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_1fr_auto] lg:items-end">
       <div class="flex flex-col gap-1.5 text-xs">
-        <span class="font-medium text-foreground">{arabic ? "جدول الاختبار" : "Exam schedule"}</span>
+        <span class="font-medium text-foreground">{m.exams_secret_schedule_label()}</span>
         <Select
           type="single"
           value={scheduleId}
@@ -195,7 +196,7 @@ async function commit() {
       </div>
 
       <div class="flex flex-col gap-1.5 text-xs">
-        <span class="font-medium text-foreground">{arabic ? "مكوّن التقييم" : "Assessment component"}</span>
+        <span class="font-medium text-foreground">{m.exams_secret_component_label()}</span>
         {#if availableComponents.length > 0}
           <Select
             type="single"
@@ -220,7 +221,7 @@ async function commit() {
       </div>
 
       <label class="flex flex-col gap-1.5 text-xs">
-        <span class="font-medium text-foreground">{arabic ? "ملف CSV أو XLSX أو JSON" : "CSV, XLSX, or JSON file"}</span>
+        <span class="font-medium text-foreground">{m.exams_secret_file_label()}</span>
         <input
           type="file"
           accept=".csv,.xlsx,.json"
@@ -231,47 +232,47 @@ async function commit() {
       </label>
 
       <Button size="sm" class="h-9" onclick={stage} disabled={busy || !file || !scheduleId || !componentCode}>
-        {arabic ? "معاينة الرصد" : "Preview secret grades"}
+        {m.exams_secret_preview_btn()}
       </Button>
     </div>
   {/if}
 
   <div class="flex flex-wrap items-end gap-2 border-t border-border pt-4">
     <label class="flex min-w-64 flex-1 flex-col gap-1.5 text-xs sm:max-w-xs">
-      <span class="font-medium text-foreground">{arabic ? "معرّف عملية الرصد" : "Import job ID"}</span>
+      <span class="font-medium text-foreground">{m.exams_secret_job_id_label()}</span>
       <Input class="h-9 font-mono text-xs" bind:value={jobId} oninput={() => (preview = null)} disabled={busy} />
     </label>
     <Button variant="outline" size="sm" class="h-9" onclick={loadJob} disabled={busy || !jobId.trim()}>
-      {arabic ? "فتح العملية" : "Open import"}
+      {m.exams_secret_load_job()}
     </Button>
     <Button variant="outline" size="sm" class="h-9" onclick={copyJobId} disabled={!jobId.trim()}>
-      {arabic ? "نسخ المعرّف" : "Copy ID"}
+      {m.exams_secret_copy_id()}
     </Button>
   </div>
 
   {#if preview}
     <div class="flex flex-col gap-3 border-t border-border pt-4 text-xs">
       <div class="flex flex-wrap items-center gap-3 text-foreground">
-        <span>{arabic ? "الحالة" : "Status"}: <strong class="font-mono">{preview.job.status}</strong></span>
-        <span>{arabic ? "صالحة" : "Valid"}: <strong class="font-mono text-success">{preview.job.valid_count}</strong></span>
-        <span>{arabic ? "مرفوضة" : "Rejected"}: <strong class="font-mono text-destructive">{preview.job.rejected_count}</strong></span>
+        <span>{m.exams_secret_status()}: <strong class="font-mono">{preview.job.status}</strong></span>
+        <span>{m.exams_secret_valid()}: <strong class="font-mono text-success">{preview.job.valid_count}</strong></span>
+        <span>{m.exams_secret_rejected()}: <strong class="font-mono text-destructive">{preview.job.rejected_count}</strong></span>
       </div>
 
       {#if preview.job.rejected_count > 0}
         <div class="max-h-48 overflow-auto rounded-md border border-border bg-background p-3" role="alert">
           {#each preview.rows.filter((row) => row.errors.length > 0) as row (row.row_number)}
-            <p class="py-0.5 text-destructive">{arabic ? "الصف" : "Row"} {row.row_number} ({row.student_number}): {row.errors.join("، ")}</p>
+            <p class="py-0.5 text-destructive">{m.exams_secret_row_prefix()} {row.row_number} ({row.student_number}): {row.errors.join(", ")}</p>
           {/each}
         </div>
       {/if}
 
       {#if preview.job.status === "staged" && preview.job.rejected_count === 0 && canApprove}
         <div>
-          <Button size="sm" onclick={approve} disabled={busy}>{arabic ? "اعتماد الرصد" : "Approve import"}</Button>
+          <Button size="sm" onclick={approve} disabled={busy}>{m.exams_secret_approve_btn()}</Button>
         </div>
       {:else if preview.job.status === "approved" && canWrite}
         <div>
-          <Button size="sm" onclick={commit} disabled={busy}>{arabic ? "حفظ الدرجات" : "Commit grades"}</Button>
+          <Button size="sm" onclick={commit} disabled={busy}>{m.exams_secret_commit_btn()}</Button>
         </div>
       {/if}
     </div>

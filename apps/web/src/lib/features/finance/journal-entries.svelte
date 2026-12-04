@@ -154,7 +154,7 @@ function getAccountName(id?: string | null): string {
   return acc.name_ar || acc.name || acc.code || "—";
 }
 
-async function handleSaveNew() {
+async function handleSaveNew(continueEntry: boolean) {
   if (isSubmitting) return;
   formError = "";
   if (amount == null || !Number.isFinite(amount) || amount <= 0) {
@@ -225,7 +225,7 @@ async function handleSaveNew() {
     await api.createJournalEntry(payload);
     toast.success(m.finance_ui_journal_entry_posted_success());
     clearForm();
-    showAddForm = false;
+    if (!continueEntry) showAddForm = false;
     await loadData(false);
   } catch (err) {
     console.error("Failed to post journal entry:", err);
@@ -555,21 +555,20 @@ function exportCsv() {
       </div>
     </header>
 
-    <!-- In-Page Creation Card (Matching FinanceOverview Card Style) -->
     {#if showAddForm}
       <div>
         <FinanceInlineFormCard
           title={m.finance_ui_journal_entry_create_heading()}
           busy={isSubmitting}
           errorMessage={formError}
+          repeatable
           onsave={handleSaveNew}
           onclose={() => { formError = ""; showAddForm = false; }}
         >
           {#snippet metadata()}
             <VoucherMetadata bind:number={referenceNumber} bind:date={accountingDate} />
           {/snippet}
-            <h3 class="text-sm font-semibold">{m.finance_ui_payment_details()}</h3>
-            <div class="grid min-w-0 grid-cols-1 gap-4 @min-[30rem]/workspace:grid-cols-2">
+            <div class="grid min-w-0 grid-cols-1 gap-3 @min-[30rem]/workspace:grid-cols-2 @min-[54rem]/workspace:grid-cols-[minmax(8rem,1fr)_minmax(7rem,0.8fr)_repeat(2,minmax(0,1.4fr))]">
               <div class="min-w-0">
                 <CurrencySelector
                   compact
@@ -593,9 +592,6 @@ function exportCsv() {
                   class="h-8 text-xs font-mono font-bold text-primary bg-background border-border/60"
                 />
               </div>
-            </div>
-
-            <div class="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2">
               <div class="min-w-0">
                 <Label for="journal-debit-account" class="text-xs font-semibold text-foreground mb-1 block">{m.finance_ui_debit_account()}</Label>
                 <AccountSearchInput inlineResults id="journal-debit-account"
@@ -625,8 +621,8 @@ function exportCsv() {
               />
             </div>
 
-          {#snippet actions()}
-            <div class="flex items-center justify-end gap-2 pt-2 border-t border-border/40">
+          {#snippet actions(continueButton)}
+            <div class="flex flex-wrap items-center justify-end gap-2">
               <Button type="button" variant="ghost" size="sm" class="h-8 text-xs" onclick={clearForm} disabled={isSubmitting}>
                 {m.finance_ui_clear_fields()}
               </Button>
@@ -638,6 +634,7 @@ function exportCsv() {
               >
                 {isSubmitting ? m.finance_ui_saving() : m.finance_ui_journal_entry_save()}
               </Button>
+              {@render continueButton?.()}
             </div>
           {/snippet}
         </FinanceInlineFormCard>

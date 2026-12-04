@@ -9,10 +9,9 @@
     "build": "vite build",
     "preview": "vite preview",
     "prepare": "svelte-kit sync",
-    "i18n:compile": "paraglide-js compile --project ./project.inlang --outdir ./src/lib/paraglide --output-structure locale-modules",
+    "i18n:compile": "bun run ../../packages/i18n/scripts/generate-web-messages.ts",
     "check": "bun run i18n:compile && svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
     "check:watch": "bun run i18n:compile && svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
-    "i18n:lint": "bunx @inlang/cli lint",
     "typecheck": "bun run check"
   },
   "dependencies": {
@@ -21,6 +20,7 @@
     "@orbis/app-store": "workspace:*",
     "@orbis/avatar-engine": "workspace:*",
     "@orbis/blueprints": "workspace:*",
+    "@orbis/i18n": "workspace:*",
     "@orbis/icons": "workspace:*",
     "@orbis/location": "workspace:*",
     "@orbis/schemas": "workspace:*",
@@ -47,7 +47,6 @@
     "zod": "^4.1.13"
   },
   "devDependencies": {
-    "@inlang/paraglide-js": "^2.18.2",
     "@sveltejs/adapter-static": "^3.0.10",
     "@sveltejs/kit": "^2.63.0",
     "@sveltejs/vite-plugin-svelte": "^7.1.2",

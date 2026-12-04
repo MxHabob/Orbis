@@ -222,6 +222,22 @@ pub async fn execute_bootstrap(
         .await
         .map_err(ApiError::from)?;
 
+    let current_license = state.license_runtime.current_state_dto();
+    let new_org_id = result.organization_id.to_string();
+    if current_license
+        .organization_id
+        .as_deref()
+        .is_some_and(|licensed_org| !licensed_org.eq_ignore_ascii_case(&new_org_id))
+        && let Err(err) = state.license_runtime.deactivate().await
+    {
+        tracing::warn!(
+            error = %err,
+            previous_org_id = ?current_license.organization_id,
+            new_org_id = %result.organization_id,
+            "Failed to clear stale license from previous organization during bootstrap"
+        );
+    }
+
     Ok(ApiResponse::ok(BootstrapResultDto {
         success: result.success,
         organization_id: result.organization_id,

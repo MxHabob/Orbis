@@ -325,7 +325,7 @@ const tabs = $derived([
       ]
     : []),
   ...(canWriteGrades || canApproveGrades
-    ? [{ id: "secret_grading", label: getLocale() === "ar" ? "الرصد السري" : "Secret marking", count: schedules.length }]
+    ? [{ id: "secret_grading", label: m.exams_secret_title(), count: schedules.length }]
     : []),
   {
     id: "halls",
@@ -390,7 +390,7 @@ const headerActions = $derived.by(() => {
     },
     {
       id: "add-subjects-bulk",
-      label: getLocale() === "ar" ? "إضافة المواد جماعيًا" : "Add subjects in bulk",
+      label: m.exams_bulk_subjects_action(),
       disabled: !canSchedule,
       onSelect: () => (isBulkSubjectSheetOpen = true),
     },
@@ -546,8 +546,8 @@ const scheduleActions: ActionItem[] = [
 const scheduleColumns: OrbisColumnDef[] = [
   { id: "__idx", prop: "__idx", header: "#", width: 48, readonly: true },
   { id: "exam_date", prop: "exam_date", header: m.academics_exams_sessions_sessionId_day_date(), type: "date", width: 165, readonly: true, sort: true },
-  { id: "start_time", prop: "start_time", header: getLocale() === "ar" ? "من" : "From", width: 110, readonly: true, sort: true },
-  { id: "end_time", prop: "end_time", header: getLocale() === "ar" ? "إلى" : "To", width: 110, readonly: true },
+  { id: "start_time", prop: "start_time", header: m.exams_bulk_subjects_col_from(), width: 110, readonly: true, sort: true },
+  { id: "end_time", prop: "end_time", header: m.exams_bulk_subjects_col_to(), width: 110, readonly: true },
   { id: "subject_name", prop: "subject_name", header: m.common_word_subject(), flex: 1, readonly: true, sort: true },
   { id: "section_name", prop: "section_name", header: m.common_table_class(), width: 180, readonly: true, sort: true },
   { id: "actions", prop: "actions", header: "", type: "action", width: 70, readonly: true, meta: { items: scheduleActions } },
@@ -587,7 +587,7 @@ const candidateGridSource = $derived(
 
 const candidateColumns: OrbisColumnDef[] = [
   { id: "__idx", prop: "__idx", header: "#", name: "#", width: 48, size: 48, readonly: true },
-  { id: "student_number", prop: "student_number", header: getLocale() === "ar" ? "رقم الطالب" : "Student number", name: getLocale() === "ar" ? "رقم الطالب" : "Student number", width: 145, size: 145, readonly: true },
+  { id: "student_number", prop: "student_number", header: m.exams_student_number_header(), name: m.exams_student_number_header(), width: 145, size: 145, readonly: true },
   { id: "student_name", prop: "student_name", header: m.common_word_student(), name: m.common_word_student(), flex: 1, readonly: true },
   { id: "section_name", prop: "section_name", header: m.common_table_class(), name: m.common_table_class(), width: 160, size: 160, readonly: true },
 ];
@@ -1265,7 +1265,7 @@ async function handleToggleHall(room: any) {
 				<div class="flex flex-col gap-3">
 					<div class="flex justify-end">
 						<Button variant="outline" size="sm" disabled={!canSchedule} onclick={() => (isBulkSubjectSheetOpen = true)}>
-							{getLocale() === "ar" ? "إضافة المواد جماعيًا" : "Add subjects in bulk"}
+							{m.exams_bulk_subjects_action()}
 						</Button>
 					</div>
 					{#if subjects.length === 0}
@@ -1321,27 +1321,29 @@ async function handleToggleHall(room: any) {
 				<div class="flex flex-col gap-3">
 					<div class="flex flex-wrap items-center justify-between gap-3 rounded-md border border-border bg-card px-4 py-3">
 						<div class="flex flex-col gap-1">
-							<h2 class="text-sm font-semibold text-foreground">{getLocale() === "ar" ? "مرشحو الدورة" : "Session candidates"}</h2>
+							<h2 class="text-sm font-semibold text-foreground">{m.exams_seating_candidates_title()}</h2>
 							<p class="text-xs text-muted-foreground">
-								{getLocale() === "ar"
-									? `${candidateStudents.length} بقيد نشط · ${seatingNumbers.length} رقم جلوس صادر · ${pendingCandidates.length} بانتظار الإصدار`
-									: `${candidateStudents.length} active candidates · ${seatingNumbers.length} seating numbers issued · ${pendingCandidates.length} pending`}
+								{m.exams_seating_candidates_summary({
+									active: candidateStudents.length,
+									issued: seatingNumbers.length,
+									pending: pendingCandidates.length,
+								})}
 							</p>
 							{#if pendingEnrollmentCount > 0}
 								<div class="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-									<span>{getLocale() === "ar" ? `${pendingEnrollmentCount} قيد بانتظار الاعتماد؛ لا تصدر له أرقام بعد.` : `${pendingEnrollmentCount} enrollments await approval and cannot receive numbers yet.`}</span>
+									<span>{m.exams_seating_pending_enrollments_notice({ count: pendingEnrollmentCount })}</span>
 									<a
 										href={localizeHref(`/${orgId}/students?enrollmentStatus=pending_approval`)}
 										class="font-medium text-primary hover:underline"
 									>
-										{getLocale() === "ar" ? "عرض الطلاب" : "View students"}
+										{m.exams_seating_view_students()}
 									</a>
 									<span>·</span>
 									<a
 										href={localizeHref(`/${orgId}/approvals`)}
 										class="font-medium text-primary hover:underline"
 									>
-										{getLocale() === "ar" ? "مراجعة الاعتمادات" : "Review approvals"}
+										{m.students_review_approvals()}
 									</a>
 								</div>
 							{/if}
@@ -1352,7 +1354,7 @@ async function handleToggleHall(room: any) {
 					</div>
 					{#if pendingCandidates.length > 0}
 						<div class="flex flex-col gap-2">
-							<h3 class="text-xs font-semibold text-foreground">{getLocale() === "ar" ? "طلاب بانتظار رقم الجلوس" : "Students awaiting seating numbers"}</h3>
+							<h3 class="text-xs font-semibold text-foreground">{m.exams_seating_awaiting_title()}</h3>
 							<div class="h-[min(45dvh,30rem)] min-h-52 w-full min-w-0">
 								<OrbisGrid columns={candidateColumns} source={candidateGridSource} clientQuery readonly rowIdKey="id" rtl={getLocale() === "ar"} />
 							</div>
@@ -1360,28 +1362,28 @@ async function handleToggleHall(room: any) {
 					{:else if seatingNumbers.length === 0}
 						<div class="rounded-md border border-dashed border-border px-6 py-10 text-center text-xs text-muted-foreground">
 							{#if schedules.length === 0}
-								{getLocale() === "ar" ? "لا توجد اختبارات مواد مجدولة في هذه الدورة. أضف مادة وشعبة وحدد موعد الاختبار أولًا." : "No subject exams are scheduled in this session. Add a subject and section, then schedule its exam first."}
+								{m.exams_seating_empty_no_schedules()}
 							{:else if enrollments.length > 0}
-								{getLocale() === "ar" ? "توجد قيود نشطة، لكن بيانات الطلاب المرتبطة بها لم تُحمّل. راجع ربط الطلاب بالشعب في هذه الفترة." : "Active enrollments exist, but their student records were not loaded. Check the students' section assignments for this period."}
+								{m.exams_seating_empty_missing_students()}
 							{:else if pendingEnrollmentCount > 0}
 								<div class="flex flex-col items-center gap-2">
-									<span>{getLocale() === "ar" ? "طلاب الشعبة مسجلون لكن قيودهم بانتظار الاعتماد. اعتمد القيود أولًا لإصدار الأرقام." : "Students are registered in this section, but their enrollments await approval. Approve them before issuing numbers."}</span>
+									<span>{m.exams_seating_empty_pending_enrollments()}</span>
 									<div class="flex items-center gap-2">
 										<Button href={localizeHref(`/${orgId}/students?enrollmentStatus=pending_approval`)} variant="outline" size="sm">
-											{getLocale() === "ar" ? "عرض الطلاب" : "View students"}
+											{m.exams_seating_view_students()}
 										</Button>
 										<Button href={localizeHref(`/${orgId}/approvals`)} variant="default" size="sm">
-											{getLocale() === "ar" ? "مراجعة الاعتمادات" : "Review approvals"}
+											{m.students_review_approvals()}
 										</Button>
 									</div>
 								</div>
 							{:else}
-								{getLocale() === "ar" ? "لا توجد قيود نشطة لطلاب الشعب المجدولة في سلسلة فترة هذه الدورة. راجع العام والفصل والشعب والقيود؛ القيد بلا شعبة لا يدخل في التوليد التلقائي." : "No active enrollments were found for the scheduled sections in this period hierarchy. Check the year, term, sections, and enrollments; sectionless enrollments are not included automatically."}
+								{m.exams_seating_empty_no_enrollments()}
 							{/if}
 						</div>
 					{/if}
 					{#if seatingNumbers.length > 0}
-						<h3 class="text-xs font-semibold text-foreground">{getLocale() === "ar" ? "أرقام الجلوس الصادرة" : "Issued seating numbers"}</h3>
+						<h3 class="text-xs font-semibold text-foreground">{m.exams_seating_issued_title()}</h3>
 						<div class="h-[min(68dvh,48rem)] min-h-64 w-full min-w-0">
 							<OrbisGrid
 								columns={seatingColumns}

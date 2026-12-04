@@ -576,7 +576,7 @@ function handleGridAction(event: GridActionEvent) {
                 onclick: () => setStatusFilter("terminated"),
               },
               {
-                label: getLocale() === "ar" ? "مستقيل" : "Resigned",
+                label: m.employees_status_resigned(),
                 isActive: statusFilter === "resigned",
                 onclick: () => setStatusFilter("resigned"),
               },
@@ -597,7 +597,7 @@ function handleGridAction(event: GridActionEvent) {
                 onclick: () => setTypeFilter("teacher"),
               },
               {
-                label: getLocale() === "ar" ? "مدير مدرسة" : "Principal",
+                label: m.employees_type_principal(),
                 isActive: typeFilter === "principal",
                 onclick: () => setTypeFilter("principal"),
               },
@@ -607,27 +607,27 @@ function handleGridAction(event: GridActionEvent) {
                 onclick: () => setTypeFilter("admin"),
               },
               {
-                label: getLocale() === "ar" ? "مشرف" : "Supervisor",
+                label: m.employees_type_supervisor(),
                 isActive: typeFilter === "supervisor",
                 onclick: () => setTypeFilter("supervisor"),
               },
               {
-                label: getLocale() === "ar" ? "محاسب" : "Accountant",
+                label: m.employees_type_accountant(),
                 isActive: typeFilter === "accountant",
                 onclick: () => setTypeFilter("accountant"),
               },
               {
-                label: getLocale() === "ar" ? "موظف" : "Staff",
+                label: m.employees_type_staff_member(),
                 isActive: typeFilter === "staff",
                 onclick: () => setTypeFilter("staff"),
               },
               {
-                label: getLocale() === "ar" ? "سائق" : "Driver",
+                label: m.employees_type_driver(),
                 isActive: typeFilter === "driver",
                 onclick: () => setTypeFilter("driver"),
               },
               {
-                label: getLocale() === "ar" ? "عامل" : "Worker",
+                label: m.employees_type_worker(),
                 isActive: typeFilter === "worker",
                 onclick: () => setTypeFilter("worker"),
               },

@@ -2,67 +2,53 @@
   @component StatusStage
   Full-viewport OOBE-style status stage.
 -->
-<script lang="ts">
-import type { Snippet } from "svelte";
-import { fade } from "svelte/transition";
+<script module lang="ts">
+export type { StatusStageMode } from "./status-stage/types";
+</script>
 
-export type StatusStageMode = "preparing" | "complete" | "error";
+<script lang="ts">
+import { createPhaseRotator } from "./status-stage/phase-rotator.svelte";
+import PreparingHeadline from "./status-stage/preparing-headline.svelte";
+import {
+  DEFAULT_PHASE_INTERVAL_MS,
+  type StatusStageProps,
+} from "./status-stage/types";
 
 let {
   status,
   phases = [],
-  phaseIntervalMs = 3200,
+  phaseIntervalMs = DEFAULT_PHASE_INTERVAL_MS,
+  fullscreen = false,
   title = "",
   dir = "auto",
   class: className = "",
   children,
-}: {
-  status: StatusStageMode;
-  phases?: string[];
-  phaseIntervalMs?: number;
-  title?: string;
-  dir?: "rtl" | "ltr" | "auto";
-  class?: string;
-  children?: Snippet;
-} = $props();
+}: StatusStageProps = $props();
 
-let phaseIndex = $state(0);
-
-$effect(() => {
-  if (status !== "preparing" || phases.length <= 1) {
-    phaseIndex = 0;
-    return;
-  }
-
-  const interval = setInterval(() => {
-    phaseIndex = (phaseIndex + 1) % phases.length;
-  }, phaseIntervalMs);
-
-  return () => clearInterval(interval);
+const rotator = createPhaseRotator({
+  getActive: () => status === "preparing",
+  getCount: () => phases.length,
+  getIntervalMs: () => phaseIntervalMs,
 });
 
 const activeHeading = $derived(
-  status === "preparing" ? (phases[phaseIndex] ?? title) : title,
+  status === "preparing" ? (phases[rotator.index] ?? title) : title,
 );
 </script>
 
 <section
-  class="relative mx-auto flex min-h-[64vh] max-w-4xl flex-col items-center justify-center px-4 py-10 text-center {className}"
+  class={fullscreen
+    ? `fixed inset-0 z-50 flex flex-col items-center justify-center overflow-y-auto bg-background px-6 py-10 text-center ${className}`
+    : `relative mx-auto flex min-h-[64vh] max-w-4xl flex-col items-center justify-center px-4 py-10 text-center ${className}`}
   role="status"
   aria-live="polite"
 >
   {#if status === "preparing"}
-    <div class="flex min-h-24 flex-col items-center justify-center">
-      {#key phaseIndex}
-        <h1
-          in:fade={{ duration: 400 }}
-          class="max-w-3xl text-4xl font-bold leading-snug tracking-tight text-foreground sm:text-5xl md:text-6xl"
-          {dir}
-        >
-          {activeHeading}
-        </h1>
-      {/key}
-    </div>
+    <PreparingHeadline
+      text={activeHeading}
+      transitionKey={rotator.index}
+      {dir}
+    />
   {:else}
     {#if activeHeading}
       <h1

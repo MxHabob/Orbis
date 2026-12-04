@@ -1312,9 +1312,13 @@ async fn deactivate_system_license(
     State(state): State<AppState>,
 ) -> Result<Json<ApiResponse<orbis_domain::entities::license::LicenseStateDto>>, ApiError> {
     if !ctx.actor.is_system() {
-        return Err(ApiError::forbidden(
-            "Only a system actor can deactivate the system license",
-        ));
+        state
+            .permission_checker
+            .check(
+                &ctx,
+                orbis_domain::iam::permission::Permission::OrganizationWrite,
+            )
+            .await?;
     }
     state.license_runtime.deactivate().await?;
     Ok(ApiResponse::ok(state.license_runtime.current_state_dto()))

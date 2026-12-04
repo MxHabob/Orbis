@@ -257,11 +257,7 @@ async function importFile(event: Event) {
     const workbook = XLSX.read(await file.arrayBuffer(), { type: "array" });
     const review = await createPlan(workbook);
     if (review.changes.length > 50_000) {
-      review.errors.push(
-        arabic
-          ? "يحتوي الملف على أكثر من ٥٠٬٠٠٠ درجة معدّلة؛ حد الحفظ الذري لعملية واحدة هو ٥٠٬٠٠٠."
-          : "This file has more than 50,000 changed grades; one atomic save supports up to 50,000.",
-      );
+      review.errors.push(m.exams_workbook_too_many_changes());
     }
     plan = review;
     stagedFile = { workbook, name: file.name };
@@ -387,9 +383,7 @@ function requestOverride() {
   </div>
   {#if !plan && !busy}
     <p class="text-xs text-muted-foreground">
-      {arabic
-        ? "ملف واحد يضم جميع المواد ومكوّنات التقييم للصفوف المحددة. التعديل يعتمد على رقم الطالب، وتُراجع كل الخانات قبل الحفظ."
-        : "One file includes every subject and assessment component for the selected sections. Student numbers identify rows, and all cells are reviewed before saving."}
+      {m.exams_workbook_bulk_hint()}
     </p>
   {/if}
   {#if busy}

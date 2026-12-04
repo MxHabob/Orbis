@@ -450,11 +450,7 @@ async function importWorkbook(event: Event) {
       await stageClassWorkbook(workbook);
       return;
     }
-    throw new Error(
-      arabic
-        ? "الملف لا يطابق قالب Orbis. صدّر الكشف الشامل ثم أدخل درجات جميع المواد والتقييمات في الملف نفسه قبل استيراده."
-        : "This file does not match the Orbis workbook. Export the complete grade sheet, fill in all subjects and assessments, then import that file.",
-    );
+    throw new Error(m.exams_workbook_invalid_template());
   } catch (error) {
     toast.error(extractErrorMessage(error));
   } finally {

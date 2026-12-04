@@ -185,7 +185,7 @@ async function handleSubmit() {
 
           <FormField
             id="proctor-teacher"
-            label={getLocale() === "ar" ? "المراقب / الموظف" : "Proctor / employee"}
+            label={m.exams_proctor_employee_label()}
             error={form.errors.teacher_id?.[0]}
             required
           >
@@ -194,7 +194,7 @@ async function handleSubmit() {
               id="proctor-teacher"
               items={employees}
               value={form.values.teacher_id || null}
-              placeholder={getLocale() === "ar" ? "اختر مراقبًا من الموظفين النشطين" : "Choose an active employee"}
+              placeholder={m.exams_proctor_employee_placeholder()}
               required
               disabled={isLoadingOptions || isSaving || employees.length === 0}
               class="h-9 text-xs"
@@ -219,7 +219,7 @@ async function handleSubmit() {
         {:else if !isLoadingOptions && schedules.length > 0 && examHalls.length === 0}
           <p class="text-xs text-muted-foreground">{m.operations_ui_proctor_no_exam_halls()}</p>
         {:else if !isLoadingOptions && schedules.length > 0 && employees.length === 0}
-          <p class="text-xs text-muted-foreground">{getLocale() === "ar" ? "لا يوجد موظفون نشطون متاحون للتكليف." : "No active employees are available for assignment."}</p>
+          <p class="text-xs text-muted-foreground">{m.exams_proctor_no_active_employees()}</p>
         {/if}
 
         {#if form.formError}

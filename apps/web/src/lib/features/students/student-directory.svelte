@@ -157,7 +157,7 @@ async function deleteSelectedStudents() {
                 }
               },
               {
-                label: isArabic ? "بانتظار الاعتماد" : "Pending approval",
+                label: m.students_enrollment_pending_approval(),
                 badge: pendingStudentIds.size || null,
                 isActive: enrollmentStatusFilter === "pending_approval",
                 onclick: () => {
@@ -257,7 +257,7 @@ async function deleteSelectedStudents() {
                     variant="outline"
                     size="sm"
                   >
-                    {isArabic ? "مراجعة الاعتمادات" : "Review approvals"}
+                    {m.students_review_approvals()}
                   </Button>
                 {/if}
                 <SplitActionMenu

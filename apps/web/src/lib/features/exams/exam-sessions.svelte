@@ -127,7 +127,7 @@ function getTypeLabel(type: string): string {
 		>
 			<SelectTrigger class="h-9 w-full shrink-0 text-xs sm:w-40">
 				{#if statusFilter === "all"}
-					{getLocale() === "ar" ? "كل الحالات" : "All statuses"}
+					{m.finance_ui_all_statuses()}
 				{:else if statusFilter === "draft"}
 					{m.common_status_draft()}
 				{:else if statusFilter === "scheduled"}
@@ -143,7 +143,7 @@ function getTypeLabel(type: string): string {
 				{/if}
 			</SelectTrigger>
 			<SelectContent>
-				<SelectItem value="all">{getLocale() === "ar" ? "كل الحالات" : "All statuses"}</SelectItem>
+				<SelectItem value="all">{m.finance_ui_all_statuses()}</SelectItem>
 				<SelectItem value="draft">{m.common_status_draft()}</SelectItem>
 				<SelectItem value="scheduled">{m.common_exams_status_scheduled()}</SelectItem>
 				<SelectItem value="active">{m.common_phase_active()}</SelectItem>

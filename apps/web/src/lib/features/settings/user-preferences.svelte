@@ -7,7 +7,8 @@ import {
   type NotificationPreferenceResponseDto,
 } from "$lib/api";
 import { authStore, themeStore } from "$lib/stores";
-import { getLocale, setLocale } from "$lib/paraglide/runtime";
+import { getLocale } from "$lib/paraglide/runtime";
+import { changeAppLocale } from "$lib/core/i18n";
 import { Card } from "@orbis/ui/card";
 import { Switch } from "@orbis/ui/switch";
 import {
@@ -101,7 +102,7 @@ async function handleSave() {
     toast.success(m.settings_user_detail_settings_saved());
 
     if (prefLanguage !== initialLocale) {
-      setLocale(prefLanguage);
+      await changeAppLocale(prefLanguage);
     }
   } catch (e: unknown) {
     toast.error(extractErrorMessage(e) || m.ui_copy_save_failed_38ef99fb());

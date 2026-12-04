@@ -417,7 +417,7 @@ const enrollmentByStudentId = $derived.by(() => {
   return index;
 });
 
-async function handleSavePayment() {
+async function handleSavePayment(continueEntry: boolean) {
   if (isSubmitting) return;
   formError = "";
   if (receiptLines.some((line) => !line.accountId)) {
@@ -505,7 +505,7 @@ async function handleSavePayment() {
     toast.success(m.finance_ui_receipt_posted_success());
     void refreshPaymentData(queryClient, orgId);
     clearForm();
-    showAddForm = false;
+    if (!continueEntry) showAddForm = false;
   } catch (error) {
     formError = (gatewayAttemptId ? await gatewayAttemptMessage(gatewayAttemptId) : undefined)
       ?? (extractErrorMessage(error) || m.finance_ui_receipt_save_failed());
@@ -830,22 +830,20 @@ async function exportCsv() {
       </div>
     </header>
 
-    <!-- In-Page Creation Card (Matching FinanceOverview Card Style) -->
     {#if showAddForm}
       <div>
         <FinanceInlineFormCard
           title={m.finance_ui_receipt_create_heading()}
-          accent="emerald"
-          contentClass="gap-5"
           busy={isSubmitting}
           errorMessage={formError}
+          repeatable
+          saveDisabled={!selectedPaymentMethodObj || (selectedPaymentMethodObj.is_digital_gateway && receiptLines.length !== 1)}
           onsave={handleSavePayment}
           onclose={() => { formError = ""; showAddForm = false; }}
         >
           {#snippet metadata()}
             <VoucherMetadata bind:number={receiptNumber} bind:date={paymentDate} dateLabel={m.template_schema_receipt_date()} />
           {/snippet}
-            <h3 class="text-sm font-semibold">{m.finance_ui_payment_details()}</h3>
             <div class="grid min-w-0 grid-cols-1 gap-4 @min-[30rem]/workspace:grid-cols-2 @min-[50rem]/workspace:grid-cols-[minmax(9rem,0.7fr)_minmax(0,1.4fr)_minmax(0,1fr)]">
               <div class="min-w-0">
                 <CurrencySelector
@@ -989,7 +987,7 @@ async function exportCsv() {
               {/each}
             </section>
 
-          {#snippet actions()}
+          {#snippet actions(continueButton)}
             <div class="flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div class="text-sm font-semibold text-foreground">
                 {m.finance_ui_total_received_amount()}:
@@ -1009,6 +1007,7 @@ async function exportCsv() {
                 >
                   {isSubmitting ? m.finance_ui_saving() : m.finance_ui_receipt_save()}
                 </Button>
+                {@render continueButton?.()}
               </div>
             </div>
           {/snippet}

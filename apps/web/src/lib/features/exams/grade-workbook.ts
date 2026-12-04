@@ -195,7 +195,7 @@ export function buildGradeWorkbook(
       groupLabels,
       [
         m.common_word_student(),
-        context.arabic ? "رقم الطالب" : "Student number",
+        m.exams_student_number_header(),
         "",
         "",
         "",

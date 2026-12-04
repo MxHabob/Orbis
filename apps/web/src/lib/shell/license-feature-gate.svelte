@@ -1,5 +1,7 @@
 <script lang="ts">
+import { goto } from "$app/navigation";
 import * as m from "$lib/paraglide/messages";
+import { localizeHref } from "$lib/paraglide/runtime";
 import { licenseStore, uiStore } from "$lib/stores";
 import { Button, toast } from "@orbis/ui";
 import { MULVERSE_URLS } from "@orbis/utils";
@@ -26,6 +28,8 @@ let {
 
 let isStartingTrial = $state(false);
 let isRefreshingLicense = $state(false);
+let isDeactivating = $state(false);
+let confirmingDeactivate = $state(false);
 const organizationMismatch = $derived(
   Boolean(
     orgId &&
@@ -92,12 +96,31 @@ async function startTrial() {
 }
 
 function openLicenseAction() {
-  if (organizationMismatch) return;
-  if (licenseStore.isOperational && !requireOperational) {
+  if (licenseStore.isOperational && !requireOperational && !organizationMismatch) {
     uiStore.setUpgradeDialog(true);
     return;
   }
   uiStore.setActivationDialog(true);
+}
+
+async function handleDeactivateLicense() {
+  if (isDeactivating) return;
+  isDeactivating = true;
+  try {
+    const result = await licenseStore.deactivate();
+    if (result || !licenseStore.error) {
+      confirmingDeactivate = false;
+      toast.success(m.license_deactivated_success());
+    } else if (licenseStore.error) {
+      toast.error(licenseStore.error);
+    }
+  } finally {
+    isDeactivating = false;
+  }
+}
+
+function openConnectionSetup() {
+  void goto(localizeHref("/connection"));
 }
 </script>
 
@@ -164,7 +187,55 @@ function openLicenseAction() {
           </Button>
         {/if}
         <div class="flex flex-wrap items-center justify-center gap-2 pt-1">
-          {#if !organizationMismatch}
+          {#if organizationMismatch}
+            {#if confirmingDeactivate}
+              <div class="flex w-full flex-col items-center gap-3 rounded-lg border border-destructive/30 bg-destructive/5 p-3">
+                <p class="text-xs text-muted-foreground">
+                  {m.license_deactivate_confirm_hint()}
+                </p>
+                <div class="flex flex-wrap items-center justify-center gap-2">
+                  <Button
+                    onclick={handleDeactivateLicense}
+                    variant="destructive"
+                    size="sm"
+                    disabled={isDeactivating}
+                  >
+                    {isDeactivating ? m.license_deactivating() : m.license_deactivate_confirm()}
+                  </Button>
+                  <Button
+                    onclick={() => (confirmingDeactivate = false)}
+                    variant="outline"
+                    size="sm"
+                    disabled={isDeactivating}
+                  >
+                    {m.common_action_cancel()}
+                  </Button>
+                </div>
+              </div>
+            {:else}
+              <Button
+                onclick={openLicenseAction}
+                variant="default"
+                disabled={isDeactivating}
+              >
+                {m.license_activate_btn()}
+              </Button>
+              <Button
+                onclick={() => (confirmingDeactivate = true)}
+                variant="outline"
+                disabled={isDeactivating}
+              >
+                {m.license_deactivate_btn()}
+              </Button>
+              <Button
+                onclick={openConnectionSetup}
+                variant="ghost"
+                disabled={isDeactivating}
+              >
+                {m.license_change_server_btn()}
+              </Button>
+            {/if}
+          {:else}
             <Button
               onclick={openLicenseAction}
               variant={canStartTrial ? "outline" : "default"}
@@ -178,34 +249,36 @@ function openLicenseAction() {
                 {m.common_upgrade_btn_now()}
               {/if}
             </Button>
-          {/if}
-          {#if !organizationMismatch && canStartTrial}
-            <Button onclick={startTrial} disabled={isStartingTrial || isRefreshingLicense}>
-              {#if isStartingTrial}
-                {m.common_saving()}
-              {:else}
-                {m.license_start_trial_btn()}
-              {/if}
-            </Button>
-          {/if}
-          {#if !organizationMismatch && isExpiredOrRestrictedState}
-            <Button
-              onclick={refreshLicenseState}
-              variant="outline"
-              disabled={isRefreshingLicense || isStartingTrial}
-            >
-              {isRefreshingLicense ? m.license_refreshing() : m.license_refresh_btn()}
-            </Button>
+            {#if canStartTrial}
+              <Button onclick={startTrial} disabled={isStartingTrial || isRefreshingLicense}>
+                {#if isStartingTrial}
+                  {m.common_saving()}
+                {:else}
+                  {m.license_start_trial_btn()}
+                {/if}
+              </Button>
+            {/if}
+            {#if isExpiredOrRestrictedState}
+              <Button
+                onclick={refreshLicenseState}
+                variant="outline"
+                disabled={isRefreshingLicense || isStartingTrial}
+              >
+                {isRefreshingLicense ? m.license_refreshing() : m.license_refresh_btn()}
+              </Button>
+            {/if}
           {/if}
         </div>
-        <a
-          href={MULVERSE_URLS.orbisPricing}
-          target="_blank"
-          rel="noopener noreferrer"
-          class="text-xs font-medium text-primary hover:underline"
-        >
-          {m.license_billing_view_plans()}
-        </a>
+        {#if !organizationMismatch}
+          <a
+            href={MULVERSE_URLS.orbisPricing}
+            target="_blank"
+            rel="noopener noreferrer"
+            class="text-xs font-medium text-primary hover:underline"
+          >
+            {m.license_billing_view_plans()}
+          </a>
+        {/if}
       </div>
     </div>
   {/if}
