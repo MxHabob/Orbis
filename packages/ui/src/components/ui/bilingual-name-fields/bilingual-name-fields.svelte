@@ -46,7 +46,6 @@ type Props = {
   disabled?: boolean;
   arRequired?: boolean;
   enRequired?: boolean;
-  showEnglish?: boolean;
   debounceMs?: number;
   replaceUneditedInitialValues?: boolean;
   loadingMessage: string;
@@ -74,7 +73,6 @@ let {
   disabled = false,
   arRequired = false,
   enRequired = false,
-  showEnglish = true,
   debounceMs = 420,
   replaceUneditedInitialValues = false,
   loadingMessage,
@@ -175,7 +173,7 @@ function handleInput(text: string, sourceLanguage: TranslationLanguage) {
 
 function scheduleSuggestion(text: string, sourceLanguage: TranslationLanguage) {
   invalidatePendingRequest();
-  if (disabled || !showEnglish) return;
+  if (disabled) return;
 
   const sequence = requestSequence;
   const targetLanguage = otherLanguage(sourceLanguage);
@@ -242,7 +240,7 @@ onDestroy(() => {
 });
 </script>
 
-<div class="grid grid-cols-1 gap-4 {showEnglish ? 'md:grid-cols-2' : ''}">
+<div class="grid grid-cols-1 gap-4 md:grid-cols-2">
   <div class="flex flex-col gap-1.5">
     <label for={arId} class="text-xs font-semibold text-muted-foreground">
       {arLabel}{#if arRequired}<span class="text-destructive" aria-hidden="true"> *</span>{/if}
@@ -292,40 +290,38 @@ onDestroy(() => {
     {/if}
   </div>
 
-  {#if showEnglish}
-    <div class="flex flex-col gap-1.5">
-      <label for={enId} class="text-xs font-semibold text-muted-foreground">
-        {enLabel}{#if enRequired}<span class="text-destructive" aria-hidden="true"> *</span>{/if}
-      </label>
-      {#if enDescription}
-        <p id={`${enId}-description`} class="text-[11px] leading-5 text-muted-foreground">
-          {enDescription}
-        </p>
-      {/if}
-      <div class="relative">
-        <Input
-          id={enId}
-          type="text"
-          dir="ltr"
-          bind:value={enValue}
-          oninput={(event) => handleInput(event.currentTarget.value, "en")}
-          onblur={onEnBlur}
-          placeholder={enPlaceholder}
-          aria-invalid={enError ? "true" : undefined}
-          aria-describedby={[
-            enDescription ? `${enId}-description` : "",
-            enError ? `${enId}-error` : "",
-          ].filter(Boolean).join(" ") || undefined}
-          required={enRequired}
-          {disabled}
-          autocomplete="off"
-        />
-      </div>
-      {#if enError}
-        <p id={`${enId}-error`} class="text-xs text-destructive" role="alert">{enError}</p>
-      {/if}
+  <div class="flex flex-col gap-1.5">
+    <label for={enId} class="text-xs font-semibold text-muted-foreground">
+      {enLabel}{#if enRequired}<span class="text-destructive" aria-hidden="true"> *</span>{/if}
+    </label>
+    {#if enDescription}
+      <p id={`${enId}-description`} class="text-[11px] leading-5 text-muted-foreground">
+        {enDescription}
+      </p>
+    {/if}
+    <div class="relative">
+      <Input
+        id={enId}
+        type="text"
+        dir="ltr"
+        bind:value={enValue}
+        oninput={(event) => handleInput(event.currentTarget.value, "en")}
+        onblur={onEnBlur}
+        placeholder={enPlaceholder}
+        aria-invalid={enError ? "true" : undefined}
+        aria-describedby={[
+          enDescription ? `${enId}-description` : "",
+          enError ? `${enId}-error` : "",
+        ].filter(Boolean).join(" ") || undefined}
+        required={enRequired}
+        {disabled}
+        autocomplete="off"
+      />
     </div>
-  {/if}
+    {#if enError}
+      <p id={`${enId}-error`} class="text-xs text-destructive" role="alert">{enError}</p>
+    {/if}
+  </div>
 </div>
 
 {#if isLoading || requestFailed}

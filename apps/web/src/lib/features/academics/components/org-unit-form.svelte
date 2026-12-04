@@ -177,7 +177,6 @@ async function handleSubmit(e: SubmitEvent) {
       arError={fieldError("name_ar")}
       enError={fieldError("name")}
       kind="label"
-      showEnglish={showDetails}
       requestSuggestion={suggestLocalTranslation}
       arRequired={!isEdit}
       disabled={form.isSubmitting}

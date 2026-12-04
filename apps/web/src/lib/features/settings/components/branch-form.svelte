@@ -135,7 +135,6 @@ async function handleSubmit(e: SubmitEvent) {
       enPlaceholder={m.settings_ui_branch_name_example()}
       arError={errors.nameAr}
       kind="label"
-      showEnglish={showDetails}
       requestSuggestion={suggestLocalTranslation}
       arRequired
       disabled={isSubmitting}
