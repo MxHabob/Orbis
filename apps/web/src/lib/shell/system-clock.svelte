@@ -63,7 +63,7 @@ onMount(() => {
       <button
         {...props}
         type="button"
-        class="flex h-7 shrink-0 items-center gap-1.5 px-2 text-[11px] tabular-nums text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        class="flex h-7 shrink-0 items-center gap-1.5 px-2 text-xs font-medium tabular-nums text-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
         title={m.ui_shell_clock_open()}
         aria-label={m.ui_shell_clock_open()}
       >

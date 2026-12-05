@@ -2,7 +2,7 @@
 import { goto } from "$app/navigation";
 import * as m from "$lib/paraglide/messages";
 import { localizeHref } from "$lib/paraglide/runtime";
-import { licenseStore, uiStore } from "$lib/stores";
+import { effectiveContext, licenseStore, uiStore } from "$lib/stores";
 import { Button, toast } from "@orbis/ui";
 import { MULVERSE_URLS } from "@orbis/utils";
 import type { Snippet } from "svelte";
@@ -58,8 +58,12 @@ const locked = $derived(
 const canRenderChildren = $derived(
   !requireOperational || (licenseReady && licenseStore.isOperational),
 );
+const canManageLicense = $derived(
+  effectiveContext.hasPermission("organization:write"),
+);
 const canStartTrial = $derived(
-  licenseStore.hasLoaded &&
+  canManageLicense &&
+    licenseStore.hasLoaded &&
     !organizationMismatch &&
     (licenseStore.state === "unavailable" || isTrialAwaitingOrganization) &&
     (feature === null || licenseStore.trialFeatures.includes(feature)),
@@ -191,7 +195,11 @@ function openConnectionSetup() {
           </Button>
         {/if}
         <div class="flex flex-wrap items-center justify-center gap-2 pt-1">
-          {#if organizationMismatch}
+          {#if !canManageLicense}
+            <p class="text-xs text-muted-foreground">
+              {m.license_admin_required_hint()}
+            </p>
+          {:else if organizationMismatch}
             {#if confirmingDeactivate}
               <div class="flex w-full flex-col items-center gap-3 rounded-lg border border-destructive/30 bg-destructive/5 p-3">
                 <p class="text-xs text-muted-foreground">
@@ -273,7 +281,7 @@ function openConnectionSetup() {
             {/if}
           {/if}
         </div>
-        {#if !organizationMismatch}
+        {#if !organizationMismatch && canManageLicense}
           <a
             href={MULVERSE_URLS.orbisPricing}
             target="_blank"

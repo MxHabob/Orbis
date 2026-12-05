@@ -3,10 +3,11 @@ use colored::*;
 use std::path::PathBuf;
 
 use crate::core::config::{
-    CliState, DEFAULT_API_IMAGE, DEFAULT_API_PORT, DEFAULT_POSTGRES_IMAGE, DbProvider,
-    DeployTarget, default_sqlite_url, ensure_server_config_file,
+    CliState, DEFAULT_API_IMAGE, DEFAULT_API_PORT, DEFAULT_POSTGRES_IMAGE, DEFAULT_WEB_IMAGE,
+    DEFAULT_WEB_PORT, DbProvider, DeployTarget, default_sqlite_url, ensure_server_config_file,
+    find_server_binary,
 };
-use crate::core::{database, docker, license};
+use crate::core::{database, docker, license, r2};
 use crate::ui::{output, prompts};
 
 const TOTAL_PHASES: u8 = 5;
@@ -32,26 +33,53 @@ pub async fn execute() -> Result<()> {
     let target_options = if docker_ok {
         vec![
             "1. Docker Container (Recommended for Server / Production)",
-            "2. Native Host (Windows / Local Binary)",
+            "2. Native Host (Local Binary)",
         ]
     } else {
-        output::print_warning("Docker daemon not detected — defaulting to Native Host.");
+        output::print_warning("Docker daemon not detected.");
         vec![
-            "2. Native Host (Windows / Local Binary)",
-            "1. Docker Container (Requires Docker Engine running)",
+            "1. Docker Container (Will install / start Docker if needed)",
+            "2. Native Host (Downloads `orbis-server` binary if available)",
         ]
     };
 
     let target_choice = prompts::prompt_select("Select deployment target:", target_options)?;
     state.target = if target_choice.starts_with("1.") {
-        if !docker_ok {
+        if !docker::is_docker_available() && !docker::ensure_docker_ready_interactive()? {
             return Err(anyhow!(
-                "Docker is not running. Start Docker Desktop/Engine and try again."
+                "Docker is required for Docker deployment. Re-run `orbis init` to choose Native Host or install Docker."
             ));
         }
         DeployTarget::Docker
     } else {
-        DeployTarget::Native
+        if find_server_binary().is_none() {
+            output::print_warning("`orbis-server` binary was not found locally.");
+            if prompts::prompt_confirm("Download `orbis-server` from Orbis R2 Releases now?", true)?
+            {
+                if r2::download_and_install_server_binary().await?.is_none() {
+                    output::print_warning(
+                        "No native `orbis-server` binary is published for this OS in the latest release.",
+                    );
+                    if prompts::prompt_confirm(
+                        "Switch to Docker deployment instead (will install/start Docker if needed)?",
+                        true,
+                    )? {
+                        if !docker::ensure_docker_ready_interactive()? {
+                            return Err(anyhow!("Docker setup cancelled."));
+                        }
+                        DeployTarget::Docker
+                    } else {
+                        DeployTarget::Native
+                    }
+                } else {
+                    DeployTarget::Native
+                }
+            } else {
+                DeployTarget::Native
+            }
+        } else {
+            DeployTarget::Native
+        }
     };
 
     let port_str = prompts::prompt_text_with_default("API Port:", &state.api_port.to_string())?;
@@ -80,6 +108,24 @@ pub async fn execute() -> Result<()> {
             prompts::prompt_text_with_default("Orbis API Docker Image:", default_img)?;
     }
 
+    let enable_web = prompts::prompt_confirm(
+        "Enable Orbis Web UI on Docker (access from any browser on this PC or LAN)?",
+        state.web_enabled || state.bind_host == "0.0.0.0",
+    )?;
+    state.web_enabled = enable_web;
+    if enable_web {
+        let web_port_str =
+            prompts::prompt_text_with_default("Web UI Port:", &state.web_port.to_string())?;
+        state.web_port = web_port_str.parse::<u16>().unwrap_or(DEFAULT_WEB_PORT);
+        let default_web_img = if state.web_image.is_empty() {
+            DEFAULT_WEB_IMAGE
+        } else {
+            &state.web_image
+        };
+        state.web_image =
+            prompts::prompt_text_with_default("Orbis Web UI Docker Image:", default_web_img)?;
+    }
+
     // ── Phase 2: Database Selection ───────────────────────────────────
     output::print_phase_header(2, TOTAL_PHASES, "Database Provider");
 
@@ -99,7 +145,7 @@ pub async fn execute() -> Result<()> {
     let db_choice = prompts::prompt_select("Select database engine:", db_options)?;
 
     if db_choice.starts_with("1.") {
-        if !docker_ok {
+        if !docker::is_docker_available() && !docker::ensure_docker_ready_interactive()? {
             return Err(anyhow!("Docker is required for Managed PostgreSQL."));
         }
         state.db_provider = DbProvider::DockerPostgres;
@@ -274,6 +320,15 @@ pub async fn execute() -> Result<()> {
             "Docker containers are configured with `--restart unless-stopped` for automatic startup on boot.",
         );
         crate::commands::start::start_api_only(&state).await?;
+    }
+
+    if state.web_enabled {
+        if let Err(err) = crate::commands::start::start_web_ui(&state, false).await {
+            output::print_warning(&format!("Could not start Orbis Web UI container: {err}"));
+            output::print_info(
+                "You can retry or build it later via `orbis web enable` or `orbis web build`.",
+            );
+        }
     }
 
     let link_desktop = prompts::prompt_confirm(

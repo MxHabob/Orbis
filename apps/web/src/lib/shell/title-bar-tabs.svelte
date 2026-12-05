@@ -186,7 +186,7 @@ onMount(() => {
             ? 'bg-primary'
             : 'bg-transparent'}"
         ></span>
-        <span class="truncate text-xs leading-normal">{tab.title}</span>
+        <span class="truncate text-[0.8125rem] leading-normal">{tab.title}</span>
       </div>
       <Button
         variant="ghost"

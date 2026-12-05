@@ -1,5 +1,43 @@
 use colored::*;
 
+/// Enables ANSI / Virtual Terminal processing on Windows consoles so colors
+/// and cursor controls render cleanly instead of raw escape sequences (`←[...m`).
+/// Falls back to disabling ANSI colors if the host console does not support VT.
+pub fn init_terminal() {
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::io::AsRawHandle;
+
+        const ENABLE_PROCESSED_OUTPUT: u32 = 0x0001;
+        const ENABLE_VIRTUAL_TERMINAL_PROCESSING: u32 = 0x0004;
+
+        unsafe extern "system" {
+            fn GetConsoleMode(hConsoleHandle: *mut std::ffi::c_void, lpMode: *mut u32) -> i32;
+            fn SetConsoleMode(hConsoleHandle: *mut std::ffi::c_void, dwMode: u32) -> i32;
+        }
+
+        fn enable_vt(handle: *mut std::ffi::c_void) -> bool {
+            let mut mode: u32 = 0;
+            // SAFETY: handle comes from AsRawHandle on std::io::Stdout / Stderr.
+            unsafe {
+                if GetConsoleMode(handle, &mut mode) == 0 {
+                    return false;
+                }
+                let desired = mode | ENABLE_PROCESSED_OUTPUT | ENABLE_VIRTUAL_TERMINAL_PROCESSING;
+                SetConsoleMode(handle, desired) != 0
+            }
+        }
+
+        let stdout_ok = enable_vt(std::io::stdout().as_raw_handle());
+        let stderr_ok = enable_vt(std::io::stderr().as_raw_handle());
+        if stdout_ok || stderr_ok {
+            colored::control::set_override(true);
+        } else {
+            colored::control::set_override(false);
+        }
+    }
+}
+
 // ── Antigravity / Gemini CLI Color Tokens ───────────────────────────────
 pub const COLOR_CYAN: (u8, u8, u8) = (56, 189, 248); // Sky Cyan (#38BDF8)
 pub const COLOR_INDIGO: (u8, u8, u8) = (99, 102, 241); // Indigo (#6366F1)
@@ -118,9 +156,10 @@ pub fn print_banner(db_exists: bool, setup_completed: bool) {
     println!();
 
     // Metadata Subtitle
+    let version_label = format!("Orbis CLI {}", env!("CARGO_PKG_VERSION"));
     println!(
         "  {}  {}  {}  {}  {}",
-        w("Orbis CLI 1.0.0").bold(),
+        w(&version_label).bold(),
         m("•"),
         "by Mulverse"
             .truecolor(COLOR_CYAN.0, COLOR_CYAN.1, COLOR_CYAN.2)
@@ -137,24 +176,31 @@ pub fn print_banner(db_exists: bool, setup_completed: bool) {
     // Tips for Getting Started
     println!("  {}", m("Tips for getting started:"));
     println!(
-        "  1. Run {} to configure organization and administrator identity.",
+        "  1. Run {} (or select Initialize) to configure Docker/Native API, database, and license.",
         c3("init")
     );
     println!(
-        "  2. Run {} to check system requirements and database connectivity.",
+        "  2. Run {} to verify Docker, database connectivity, and system readiness.",
         c1("doctor")
     );
     println!(
-        "  3. Run {} to launch the desktop application or daemon.",
+        "  3. Run {} to start the Orbis API server (downloads API or sets up Docker if needed).",
         c1("start")
     );
-    println!("  4. Run {} for complete command reference.", c1("--help"));
+    println!(
+        "  4. Run {} to reset an admin password, or {} for all commands.",
+        c1("reset-password"),
+        c1("--help")
+    );
     println!();
 
     // Bottom status bar (Gemini CLI Style)
+    let config_dir_display = crate::core::config::CliState::state_dir()
+        .display()
+        .to_string();
     println!(
         "  {} ({})    {}    {}",
-        m("~/projects/Orbis"),
+        m(&config_dir_display),
         "orbis.db".truecolor(COLOR_WHITE.0, COLOR_WHITE.1, COLOR_WHITE.2),
         status_text,
         "https://www.mulverse.com".truecolor(COLOR_MUTED.0, COLOR_MUTED.1, COLOR_MUTED.2)

@@ -4,18 +4,63 @@ use std::process::Command;
 use crate::core::config::{
     CliState, DeployTarget, find_server_binary, get_app_executable_paths, native_license_dir,
 };
-use crate::core::docker;
-use crate::ui::output;
+use crate::core::{docker, r2};
+use crate::ui::{output, prompts};
 
 pub async fn execute() -> Result<()> {
     let state = CliState::load()
         .ok_or_else(|| anyhow!("Orbis is not configured yet. Run `orbis init` first."))?;
-    start_api_only(&state).await
+    start_api_only(&state).await?;
+    if state.web_enabled {
+        start_web_ui(&state, false).await?;
+    }
+    Ok(())
+}
+
+pub async fn start_web_ui(state: &CliState, recreate: bool) -> Result<()> {
+    if !docker::is_docker_available() && !docker::ensure_docker_ready_interactive()? {
+        return Err(anyhow!(
+            "Docker is required to run the Orbis Web UI container."
+        ));
+    }
+
+    if !docker::image_exists(&state.web_image) {
+        output::print_step(&format!(
+            "Pulling Orbis Web UI image '{}'...",
+            state.web_image
+        ));
+        docker::pull_image(&state.web_image)?;
+    }
+
+    output::print_step(&format!(
+        "Starting Orbis Web UI container '{}'...",
+        state.web_container_name
+    ));
+    docker::start_or_recreate_web(
+        &state.web_container_name,
+        &state.web_image,
+        &state.docker_network,
+        &state.bind_host,
+        state.web_port,
+        &state.web_api_upstream(),
+        recreate,
+    )?;
+    wait_for_http_ok(&format!("{}/index.html", state.web_base_url())).await?;
+    output::print_success(&format!(
+        "Orbis Web UI is running at {}",
+        state.web_base_url()
+    ));
+    Ok(())
 }
 
 pub async fn start_api_only(state: &CliState) -> Result<()> {
     match state.target {
         DeployTarget::Docker => {
+            if !docker::is_docker_available() && !docker::ensure_docker_ready_interactive()? {
+                return Err(anyhow!(
+                    "Docker is required to start the Orbis API container."
+                ));
+            }
             output::print_step(&format!(
                 "Starting Docker container '{}'...",
                 state.container_name
@@ -43,9 +88,43 @@ pub async fn start_api_only(state: &CliState) -> Result<()> {
                 return Ok(());
             }
 
-            let bin = find_server_binary().ok_or_else(|| {
-                anyhow!("Could not locate `orbis-server` binary. Install the API package or build it first.")
-            })?;
+            let bin = match find_server_binary() {
+                Some(b) => b,
+                None => {
+                    output::print_warning("`orbis-server` binary was not found on this machine.");
+                    let choice = prompts::prompt_select(
+                        "How would you like to provide the Orbis API?",
+                        vec![
+                            "1. Download Orbis API from Orbis R2 Releases",
+                            "2. Switch to Docker Container (installs/starts Docker if needed)",
+                            "3. Cancel",
+                        ],
+                    )?;
+
+                    if choice.starts_with("1.") {
+                        match r2::download_and_install_server_binary().await? {
+                            Some(installed) => installed,
+                            None => {
+                                output::print_warning(
+                                    "No native `orbis-server` binary is published for this OS in the latest release.",
+                                );
+                                let use_docker = prompts::prompt_confirm(
+                                    "Switch to Docker deployment (ghcr.io/mxhabob/orbis-api) instead?",
+                                    true,
+                                )?;
+                                if !use_docker {
+                                    return Ok(());
+                                }
+                                return switch_to_docker_and_start(state).await;
+                            }
+                        }
+                    } else if choice.starts_with("2.") {
+                        return switch_to_docker_and_start(state).await;
+                    } else {
+                        return Ok(());
+                    }
+                }
+            };
             let cfg_path = orbis_infra::config::server_config_path().map_err(anyhow::Error::msg)?;
             let lic_dir = native_license_dir();
             std::fs::create_dir_all(&lic_dir)?;
@@ -73,6 +152,51 @@ pub async fn start_api_only(state: &CliState) -> Result<()> {
     Ok(())
 }
 
+async fn switch_to_docker_and_start(state: &CliState) -> Result<()> {
+    if !docker::is_docker_available() && !docker::ensure_docker_ready_interactive()? {
+        return Err(anyhow!("Docker setup cancelled."));
+    }
+
+    let mut next_state = state.clone();
+    next_state.target = DeployTarget::Docker;
+    if next_state.api_image.trim().is_empty() {
+        next_state.api_image = crate::core::config::DEFAULT_API_IMAGE.to_string();
+    }
+    next_state.save()?;
+
+    let cfg_path = orbis_infra::config::server_config_path().map_err(anyhow::Error::msg)?;
+    let _ = crate::core::config::ensure_server_config_file(
+        &cfg_path,
+        &next_state.container_database_url(),
+    )?;
+    docker::write_file_to_volume(
+        docker::CONFIG_VOLUME,
+        "/etc/orbis",
+        &cfg_path,
+        "server.json",
+        &next_state.api_image,
+    )?;
+
+    output::print_step(&format!(
+        "Starting Docker container '{}'...",
+        next_state.container_name
+    ));
+    docker::start_or_recreate_api(
+        &next_state.container_name,
+        &next_state.api_image,
+        &next_state.docker_network,
+        &next_state.bind_host,
+        next_state.api_port,
+        false,
+    )?;
+    wait_for_health(&next_state.api_base_url()).await?;
+    output::print_success(&format!(
+        "Orbis API is running at {}",
+        next_state.api_base_url()
+    ));
+    Ok(())
+}
+
 pub async fn stop() -> Result<()> {
     let state = CliState::load()
         .ok_or_else(|| anyhow!("Orbis is not configured yet. Run `orbis init` first."))?;
@@ -91,6 +215,12 @@ pub async fn stop() -> Result<()> {
                 );
             }
         }
+    }
+    if (state.web_enabled || docker::container_exists(&state.web_container_name))
+        && docker::is_docker_available()
+    {
+        docker::stop_web(&state.web_container_name)?;
+        output::print_success("Stopped Orbis Web UI container.");
     }
     Ok(())
 }
@@ -115,6 +245,11 @@ pub async fn restart() -> Result<()> {
                 );
             }
         }
+    }
+    if state.web_enabled && docker::is_docker_available() {
+        docker::restart_web(&state.web_container_name)?;
+        wait_for_http_ok(&format!("{}/index.html", state.web_base_url())).await?;
+        output::print_success("Restarted Orbis Web UI container.");
     }
     Ok(())
 }
@@ -376,11 +511,29 @@ pub fn print_api_guide(state: &CliState) {
         "Disabled (bound to 127.0.0.1 only)".to_string()
     };
 
+    let web_local_url = if state.web_enabled {
+        state.web_base_url()
+    } else {
+        "Disabled (run `orbis web enable` to enable)".to_string()
+    };
+    let web_lan_url = if state.web_enabled && state.bind_host == "0.0.0.0" {
+        lan_ip
+            .as_ref()
+            .map(|ip| format!("http://{ip}:{}", state.web_port))
+            .unwrap_or_else(|| format!("http://<YOUR-LAN-IP>:{}", state.web_port))
+    } else if state.web_enabled {
+        "Disabled (bound to 127.0.0.1 only)".to_string()
+    } else {
+        "Disabled".to_string()
+    };
+
     output::print_summary_box(
-        "ORBIS API & ENDPOINTS",
+        "ORBIS API & WEB ENDPOINTS",
         &[
-            ("Local URL (This PC)", &local_url),
-            ("LAN / Wi-Fi URL (Mobile & Desktop)", &lan_url),
+            ("Local API URL (This PC)", &local_url),
+            ("LAN / Wi-Fi API URL", &lan_url),
+            ("Web UI Local URL", &web_local_url),
+            ("Web UI LAN URL (Browser)", &web_lan_url),
             ("Bind Host", &state.bind_host),
             ("Health Check", &format!("{local_url}/api/v1/health")),
             ("API Docs (Swagger UI)", &format!("{local_url}/swagger-ui")),
@@ -394,6 +547,11 @@ pub fn print_api_guide(state: &CliState) {
 
     println!();
     if state.bind_host == "0.0.0.0" {
+        if state.web_enabled {
+            output::print_info(&format!(
+                "Browser (Same Wi-Fi/LAN): Open `{web_lan_url}` from any computer or tablet on the network."
+            ));
+        }
         output::print_info(&format!(
             "Mobile (Same Wi-Fi/LAN): Enter `{lan_url}` in the Orbis Mobile app server settings."
         ));
@@ -403,7 +561,143 @@ pub fn print_api_guide(state: &CliState) {
         ));
     } else {
         output::print_info(
-            "API is bound to 127.0.0.1 (local-only). To connect Orbis Mobile or other PCs, re-run `orbis init` and choose `0.0.0.0 (LAN / Internet)`.",
+            "API is bound to 127.0.0.1 (local-only). To connect Orbis Mobile, Web browsers, or other PCs, re-run `orbis init` and choose `0.0.0.0 (LAN / Internet)`.",
         );
     }
+}
+
+async fn wait_for_http_ok(url: &str) -> Result<()> {
+    let client = crate::core::config::http_client();
+    for _ in 0..30 {
+        if let Ok(resp) = client.get(url).send().await
+            && resp.status().is_success()
+        {
+            return Ok(());
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    }
+    Err(anyhow!("Timed out waiting for Orbis Web UI at {url}"))
+}
+
+#[derive(clap::Subcommand, Clone)]
+pub enum WebCommand {
+    /// Enable Web UI on Docker and start it now
+    Enable {
+        #[arg(long)]
+        port: Option<u16>,
+        #[arg(long)]
+        image: Option<String>,
+    },
+    /// Stop and disable Web UI container
+    Disable,
+    /// Start the Web UI Docker container
+    Start,
+    /// Stop the Web UI Docker container
+    Stop,
+    /// Restart the Web UI Docker container
+    Restart,
+    /// Pull latest Web UI image and recreate container
+    Upgrade {
+        #[arg(long)]
+        image: Option<String>,
+    },
+    /// Show Web UI status and LAN URLs
+    Status,
+}
+
+pub async fn web(action: Option<WebCommand>) -> Result<()> {
+    let mut state = CliState::load()
+        .ok_or_else(|| anyhow!("Orbis is not configured yet. Run `orbis init` first."))?;
+
+    let cmd = match action {
+        Some(c) => c,
+        None => {
+            let choice = prompts::prompt_select(
+                "Orbis Web UI (Docker):",
+                vec![
+                    "1. Enable & Start Web UI (Production Caddy + Zstd + Reverse Proxy)",
+                    "2. Upgrade Web UI Image (Pull & Recreate)",
+                    "3. Restart Web UI Container",
+                    "4. Stop & Disable Web UI",
+                    "5. Show Web UI Status & URLs",
+                ],
+            )?;
+            if choice.starts_with("1.") {
+                let port_str =
+                    prompts::prompt_text_with_default("Web UI Port:", &state.web_port.to_string())?;
+                let port = port_str.parse::<u16>().ok();
+                WebCommand::Enable { port, image: None }
+            } else if choice.starts_with("2.") {
+                WebCommand::Upgrade { image: None }
+            } else if choice.starts_with("3.") {
+                WebCommand::Restart
+            } else if choice.starts_with("4.") {
+                WebCommand::Disable
+            } else {
+                WebCommand::Status
+            }
+        }
+    };
+
+    match cmd {
+        WebCommand::Enable { port, image } => {
+            if let Some(p) = port {
+                state.web_port = p;
+            }
+            if let Some(img) = image {
+                state.web_image = img;
+            }
+            state.web_enabled = true;
+            state.save()?;
+            start_web_ui(&state, true).await?;
+            print_api_guide(&state);
+        }
+        WebCommand::Disable => {
+            if docker::is_docker_available() {
+                docker::stop_web(&state.web_container_name)?;
+            }
+            state.web_enabled = false;
+            state.save()?;
+            output::print_success("Orbis Web UI disabled.");
+        }
+        WebCommand::Start => {
+            start_web_ui(&state, false).await?;
+        }
+        WebCommand::Stop => {
+            if docker::is_docker_available() {
+                docker::stop_web(&state.web_container_name)?;
+                output::print_success("Stopped Orbis Web UI container.");
+            }
+        }
+        WebCommand::Restart => {
+            if docker::is_docker_available() {
+                docker::restart_web(&state.web_container_name)?;
+                wait_for_http_ok(&format!("{}/index.html", state.web_base_url())).await?;
+                output::print_success("Restarted Orbis Web UI container.");
+            }
+        }
+        WebCommand::Upgrade { image } => {
+            if !docker::is_docker_available() && !docker::ensure_docker_ready_interactive()? {
+                return Err(anyhow!("Docker is required to upgrade the Web UI image."));
+            }
+            if let Some(img) = image {
+                state.web_image = img;
+            }
+            state.web_enabled = true;
+            state.save()?;
+            output::print_step(&format!("Pulling Web UI image '{}'...", state.web_image));
+            docker::pull_image(&state.web_image)?;
+            start_web_ui(&state, true).await?;
+        }
+        WebCommand::Status => {
+            let running = docker::is_docker_available()
+                && docker::container_running(&state.web_container_name);
+            output::print_info(&format!(
+                "Web UI Enabled: {} | Container '{}' running: {}",
+                state.web_enabled, state.web_container_name, running
+            ));
+            print_api_guide(&state);
+        }
+    }
+    Ok(())
 }

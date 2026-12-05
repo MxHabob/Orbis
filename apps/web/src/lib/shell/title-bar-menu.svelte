@@ -3,7 +3,14 @@ import * as m from "$lib/paraglide/messages";
 import { goto } from "$app/navigation";
 import { localizeHref } from "$lib/paraglide/runtime";
 import { updateManager } from "$lib/features/system/update-manager.svelte";
-import { authStore, tabsStore, themeStore, uiStore } from "$lib/stores";
+import {
+  authStore,
+  effectiveContext,
+  tabsStore,
+  themeStore,
+  uiStore,
+} from "$lib/stores";
+import { MODULE_PERMISSIONS } from "$lib/core/iam/route-permissions";
 import { localeState } from "$lib/core/i18n";
 import { MULVERSE_URLS } from "@orbis/utils";
 import { Button } from "@orbis/ui/button";
@@ -176,21 +183,48 @@ function buildMenuItems(): NonNullable<MenuOptions["items"]> {
   ];
 
   if (authed) {
-    const goTargets: [string, string][] = [
-      [m.common_word_students(), "/students"],
-      [m.common_nav_academics(), "/academics"],
-      [m.common_nav_finance(), "/finance"],
-      [m.common_nav_reports(), "/reports"],
-      [m.license_nav_title(), "/billing"],
-    ];
-    submenus.push({
-      text: m.titlebar_menu_go_to(),
-      items: [
-        ...goTargets.map(([text, path]) => ({ text, action: () => go(path) })),
-        SEP,
-        { text: m.common_word_settings(), action: () => go("/settings") },
+    const can = (perms?: readonly string[]) =>
+      !effectiveContext.permissionsLoaded ||
+      !perms ||
+      effectiveContext.hasAnyPermission(...perms);
+
+    const goTargets: [string, string, readonly string[] | undefined][] = [
+      [m.common_word_students(), "/students", MODULE_PERMISSIONS.students],
+      [m.common_nav_academics(), "/academics", MODULE_PERMISSIONS.academics],
+      [m.common_nav_finance(), "/finance", MODULE_PERMISSIONS.finance],
+      [
+        m.common_nav_reports(),
+        "/reports",
+        ["grade:report", "attendance:report", "finance:read"],
       ],
-    });
+      [
+        m.license_nav_title(),
+        "/billing",
+        ["organization:read", "organization:write"],
+      ],
+    ];
+    const allowedTargets = goTargets.filter(([, , perms]) => can(perms));
+    const showSettings = can(MODULE_PERMISSIONS.settings);
+    if (allowedTargets.length > 0 || showSettings) {
+      submenus.push({
+        text: m.titlebar_menu_go_to(),
+        items: [
+          ...allowedTargets.map(([text, path]) => ({
+            text,
+            action: () => go(path),
+          })),
+          ...(allowedTargets.length > 0 && showSettings ? [SEP] : []),
+          ...(showSettings
+            ? [
+                {
+                  text: m.common_word_settings(),
+                  action: () => go("/settings"),
+                },
+              ]
+            : []),
+        ],
+      });
+    }
   }
 
   return [

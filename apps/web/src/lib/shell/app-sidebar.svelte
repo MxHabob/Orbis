@@ -34,6 +34,8 @@ import OnboardingPopover from "$lib/features/onboarding-wizard/onboarding-popove
 
 import { deLocalizeUrl, localizeHref } from "$lib/paraglide/runtime";
 import { createOrganizationQuery } from "$lib/features/settings/queries";
+import { effectiveContext } from "$lib/stores";
+import { MODULE_PERMISSIONS } from "$lib/core/iam/route-permissions";
 import { l } from "$lib/core/i18n/locale";
 import { prefetchRouteData } from "$lib/api";
 
@@ -54,56 +56,71 @@ const orgPrimaryColor = $derived(
   orgQuery.data?.primary_color ?? "var(--primary)",
 );
 
-const navItems = $derived([
-  {
-    href: `/${orgId}`,
-    icon: Grid,
-    label: m.common_nav_overview(),
-    match: "exact",
-  },
-  {
-    href: `/${orgId}/students`,
-    icon: StudentAffairs,
-    label: m.common_word_students(),
-    match: "prefix",
-  },
-  {
-    href: `/${orgId}/employees`,
-    icon: EmployeeAffairs,
-    label: m.employees_nav_title(),
-    match: "prefix",
-  },
-  {
-    href: `/${orgId}/academics`,
-    icon: BookOpen,
-    label: m.common_nav_academics(),
-    match: "prefix",
-  },
-  {
-    href: `/${orgId}/finance`,
-    icon: FinanceSystem,
-    label: m.common_nav_finance(),
-    match: "prefix",
-  },
-  {
-    href: `/${orgId}/templates`,
-    icon: TemplateLibrary,
-    label: m.settings_nav_templates(),
-    match: "prefix",
-  },
-  {
-    href: `/${orgId}/ai-center`,
-    icon: AiCenter,
-    label: m.common_autopilot_popover_ai_center(),
-    match: "prefix",
-  },
-  {
-    href: `/${orgId}/settings`,
-    icon: Settings,
-    label: m.common_word_settings(),
-    match: "prefix",
-  },
-] as const);
+const navItems = $derived(
+  [
+    {
+      href: `/${orgId}`,
+      icon: Grid,
+      label: m.common_nav_overview(),
+      match: "exact" as const,
+      anyOf: undefined,
+    },
+    {
+      href: `/${orgId}/students`,
+      icon: StudentAffairs,
+      label: m.common_word_students(),
+      match: "prefix" as const,
+      anyOf: MODULE_PERMISSIONS.students,
+    },
+    {
+      href: `/${orgId}/employees`,
+      icon: EmployeeAffairs,
+      label: m.employees_nav_title(),
+      match: "prefix" as const,
+      anyOf: MODULE_PERMISSIONS.employees,
+    },
+    {
+      href: `/${orgId}/academics`,
+      icon: BookOpen,
+      label: m.common_nav_academics(),
+      match: "prefix" as const,
+      anyOf: MODULE_PERMISSIONS.academics,
+    },
+    {
+      href: `/${orgId}/finance`,
+      icon: FinanceSystem,
+      label: m.common_nav_finance(),
+      match: "prefix" as const,
+      anyOf: MODULE_PERMISSIONS.finance,
+    },
+    {
+      href: `/${orgId}/templates`,
+      icon: TemplateLibrary,
+      label: m.settings_nav_templates(),
+      match: "prefix" as const,
+      anyOf: MODULE_PERMISSIONS.templates,
+    },
+    {
+      href: `/${orgId}/ai-center`,
+      icon: AiCenter,
+      label: m.common_autopilot_popover_ai_center(),
+      match: "prefix" as const,
+      anyOf: undefined,
+    },
+    {
+      href: `/${orgId}/settings`,
+      icon: Settings,
+      label: m.common_word_settings(),
+      match: "prefix" as const,
+      anyOf: MODULE_PERMISSIONS.settings,
+    },
+  ].filter(
+    (item) =>
+      !effectiveContext.permissionsLoaded ||
+      !item.anyOf ||
+      effectiveContext.hasAnyPermission(...item.anyOf),
+  ),
+);
 
 function isActive(href: string, match: "exact" | "prefix"): boolean {
   const unlocalizedPathname = decodeURIComponent(

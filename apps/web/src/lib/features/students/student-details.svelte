@@ -42,6 +42,7 @@ import { toast } from "@orbis/ui";
 import { goto } from "$app/navigation";
 
 import { l, formatDecimal, formatNumber, formatPercent } from "$lib/core/i18n";
+import { formatStudyMode, getStudyModeOptions } from "./study-mode";
 import { localizeHref } from "$lib/paraglide/runtime";
 import { createStudentQuery } from "$lib/features/students";
 import { createClassesQuery } from "$lib/features/academics";
@@ -175,6 +176,36 @@ let gpaReport = $state<CumulativeGpaRecordDto | null>(null);
 let attendanceRecords = $state<AttendanceDto[]>([]);
 let behaviorRecords = $state<BehaviorRecordDto[]>([]);
 let activeEnrollment = $state<EnrollmentDto | null>(null);
+let isUpdatingStudyMode = $state(false);
+
+const currentStudyMode = $derived(
+  activeEnrollment?.study_mode ??
+    studentDetail?.enrollment?.study_mode ??
+    "regular",
+);
+
+async function handleStudyModeChange(nextMode: string) {
+  if (
+    !activeEnrollment ||
+    !nextMode ||
+    nextMode === activeEnrollment.study_mode
+  ) {
+    return;
+  }
+  isUpdatingStudyMode = true;
+  try {
+    const updated = await api.changeStudyMode({
+      enrollment_id: activeEnrollment.id,
+      study_mode: nextMode,
+    });
+    activeEnrollment = updated;
+    toast.success(m.common_form_success_update());
+  } catch (error) {
+    toast.error(extractErrorMessage(error));
+  } finally {
+    isUpdatingStudyMode = false;
+  }
+}
 
 function populateForm(detail: StudentDetailDto) {
   const p = detail.person;
@@ -990,6 +1021,44 @@ async function resetStudentDetails() {
                     {/each}
                 </SelectContent>
               </Select>
+            </div>
+          </div>
+
+          <!-- Row 10b: Study Mode -->
+          <div class="px-6 py-4 flex flex-col md:flex-row md:items-center justify-between border-b border-border gap-4">
+            <div class="flex flex-col gap-1 text-start">
+              <span class="text-xs font-bold text-foreground">{m.bulk_entry_localized_study_mode()}</span>
+              <span class="text-[10px] text-muted-foreground">{m.ui_copy_study_mode_enrollment_track_2468575d()}</span>
+            </div>
+            <div class="w-full md:w-80 shrink-0">
+              {#if activeEnrollment}
+                <Select
+                  type="single"
+                  value={currentStudyMode}
+                  onValueChange={(value: string | undefined) => {
+                    if (value) void handleStudyModeChange(value);
+                  }}
+                  disabled={isUpdatingStudyMode}
+                >
+                  <SelectTrigger class="w-full h-9 text-xs text-start flex items-center justify-between border border-input">
+                    <span>{formatStudyMode(currentStudyMode)}</span>
+                  </SelectTrigger>
+                  <SelectContent class="text-start max-h-48 overflow-y-auto" align="end">
+                    {#each getStudyModeOptions() as opt (opt.value)}
+                      <SelectItem value={opt.value} class="text-xs text-start justify-start cursor-pointer">
+                        {opt.label}
+                      </SelectItem>
+                    {/each}
+                  </SelectContent>
+                </Select>
+              {:else}
+                <Input
+                  type="text"
+                  class="text-xs h-9 bg-muted/30"
+                  value={formatStudyMode(currentStudyMode)}
+                  disabled
+                />
+              {/if}
             </div>
           </div>
 

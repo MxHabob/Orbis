@@ -2581,15 +2581,19 @@ impl FinanceService {
         let receivable_account_id = match receivable_account_id {
             Some(id) => id,
             None => {
-                self.resolve_default_account(org_id, receivable_purpose)
-                    .await?
-                    .id
+                self.resolve_default_account_for_currency(
+                    org_id,
+                    receivable_purpose,
+                    &currency_code,
+                )
+                .await?
+                .id
             }
         };
         let revenue_account_id = match revenue_account_id {
             Some(id) => id,
             None => {
-                self.resolve_default_account(org_id, revenue_purpose)
+                self.resolve_default_account_for_currency(org_id, revenue_purpose, &currency_code)
                     .await?
                     .id
             }
@@ -3938,6 +3942,31 @@ impl FinanceService {
                 DomainError::NotFound(format!(
                     "No matching account found in Chart of Accounts for purpose '{:?}'",
                     purpose
+                ))
+            })
+    }
+
+    pub async fn resolve_default_account_for_currency(
+        &self,
+        org_id: Uuid,
+        purpose: AccountPurpose,
+        currency_code: &str,
+    ) -> Result<Account, DomainError> {
+        let accounts = self.account_repo.find_by_org(org_id).await?;
+        let currency_accounts: Vec<Account> = accounts
+            .iter()
+            .filter(|a| a.currency_code.eq_ignore_ascii_case(currency_code))
+            .cloned()
+            .collect();
+        if let Some(matched) = resolve_default_account_from_accounts(&currency_accounts, purpose) {
+            return Ok(matched.clone());
+        }
+        resolve_default_account_from_accounts(&accounts, purpose)
+            .cloned()
+            .ok_or_else(|| {
+                DomainError::NotFound(format!(
+                    "No matching account found in Chart of Accounts for purpose '{:?}' and currency '{}'",
+                    purpose, currency_code
                 ))
             })
     }

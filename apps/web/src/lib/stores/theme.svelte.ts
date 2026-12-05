@@ -5,39 +5,43 @@ type Theme = "light" | "dark" | "system";
 
 class ThemeStore {
   current = $state<Theme>("system");
+  private systemDark = $state(false);
 
-  resolved = $derived.by<"light" | "dark">(() => {
-    if (this.current !== "system") return this.current;
-    if (typeof window === "undefined") return "light";
-    return window.matchMedia("(prefers-color-scheme: dark)").matches
-      ? "dark"
-      : "light";
-  });
+  resolved = $derived<"light" | "dark">(
+    this.current === "system"
+      ? this.systemDark
+        ? "dark"
+        : "light"
+      : this.current,
+  );
 
   constructor() {
+    if (typeof window !== "undefined") {
+      this.systemDark = window.matchMedia(
+        "(prefers-color-scheme: dark)",
+      ).matches;
+    }
     this.restore();
   }
 
   set(theme: Theme) {
     this.current = theme;
-    localStorage.setItem("orbis_theme", theme);
     this.applyToDOM();
+    try {
+      localStorage.setItem("orbis_theme", theme);
+    } catch (error) {
+      console.error("Failed to save theme preference:", error);
+    }
   }
 
   toggle() {
-    const resolved =
-      this.current === "system"
-        ? window.matchMedia("(prefers-color-scheme: dark)").matches
-          ? "dark"
-          : "light"
-        : this.current;
-    this.set(resolved === "dark" ? "light" : "dark");
+    this.set(this.resolved === "dark" ? "light" : "dark");
   }
 
   restore() {
     try {
-      const saved = localStorage.getItem("orbis_theme") as Theme | null;
-      if (saved) {
+      const saved = localStorage.getItem("orbis_theme");
+      if (saved === "light" || saved === "dark" || saved === "system") {
         this.current = saved;
       }
     } catch {
@@ -48,13 +52,19 @@ class ThemeStore {
 
   applyToDOM() {
     if (typeof document === "undefined") return;
-    const resolved =
-      this.current === "system"
-        ? window.matchMedia("(prefers-color-scheme: dark)").matches
-          ? "dark"
-          : "light"
-        : this.current;
-    document.documentElement.classList.toggle("dark", resolved === "dark");
+    document.documentElement.classList.toggle("dark", this.resolved === "dark");
+  }
+
+  /** Keep the selected system theme in sync while the app is open. */
+  watchSystem() {
+    const query = window.matchMedia("(prefers-color-scheme: dark)");
+    const update = () => {
+      this.systemDark = query.matches;
+      this.applyToDOM();
+    };
+    update();
+    query.addEventListener("change", update);
+    return () => query.removeEventListener("change", update);
   }
 }
 

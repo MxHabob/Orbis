@@ -128,7 +128,6 @@ let {
     border-top: 1px solid var(--color-border);
     flex-shrink: 0;
     user-select: none;
-    backdrop-filter: blur(8px);
     z-index: 10;
   }
 
@@ -139,7 +138,7 @@ let {
   }
 
   .status-text {
-    font-size: 10px;
+    font-size: 0.75rem;
     color: var(--color-muted-foreground);
     white-space: nowrap;
   }
@@ -176,7 +175,8 @@ let {
     border-radius: 5px;
     background: transparent;
     color: var(--color-foreground);
-    font-size: 10.5px;
+    font-size: 0.75rem;
+    font-weight: var(--font-weight-medium, 500);
     cursor: pointer;
     text-align: center;
   }

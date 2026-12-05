@@ -17,8 +17,10 @@ pub fn http_client() -> &'static reqwest::Client {
 }
 
 pub const DEFAULT_API_IMAGE: &str = "ghcr.io/mxhabob/orbis-api:1.2.14";
+pub const DEFAULT_WEB_IMAGE: &str = "ghcr.io/mxhabob/orbis-web:latest";
 pub const DEFAULT_POSTGRES_IMAGE: &str = "postgres:16-alpine";
 pub const DEFAULT_API_PORT: u16 = 3000;
+pub const DEFAULT_WEB_PORT: u16 = 4173;
 
 /// Supported deployment targets (extensible for future platforms).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -62,6 +64,18 @@ fn default_bind_host() -> String {
     "127.0.0.1".to_string()
 }
 
+fn default_web_port() -> u16 {
+    DEFAULT_WEB_PORT
+}
+
+fn default_web_image() -> String {
+    DEFAULT_WEB_IMAGE.to_string()
+}
+
+fn default_web_container_name() -> String {
+    "orbis-web".to_string()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CliState {
     pub target: DeployTarget,
@@ -74,6 +88,14 @@ pub struct CliState {
     pub container_name: String,
     pub postgres_container: String,
     pub docker_network: String,
+    #[serde(default)]
+    pub web_enabled: bool,
+    #[serde(default = "default_web_port")]
+    pub web_port: u16,
+    #[serde(default = "default_web_image")]
+    pub web_image: String,
+    #[serde(default = "default_web_container_name")]
+    pub web_container_name: String,
 }
 
 impl Default for CliState {
@@ -88,6 +110,10 @@ impl Default for CliState {
             container_name: "orbis-api".to_string(),
             postgres_container: "orbis-postgres".to_string(),
             docker_network: "orbis-net".to_string(),
+            web_enabled: false,
+            web_port: DEFAULT_WEB_PORT,
+            web_image: DEFAULT_WEB_IMAGE.to_string(),
+            web_container_name: default_web_container_name(),
         }
     }
 }
@@ -112,6 +138,10 @@ impl CliState {
 
     pub fn state_file() -> PathBuf {
         Self::state_dir().join("cli_state.json")
+    }
+
+    pub fn bin_dir() -> PathBuf {
+        Self::state_dir().join("bin")
     }
 
     pub fn load() -> Option<Self> {
@@ -153,6 +183,17 @@ impl CliState {
 
     pub fn api_base_url(&self) -> String {
         format!("http://127.0.0.1:{}", self.api_port)
+    }
+
+    pub fn web_base_url(&self) -> String {
+        format!("http://127.0.0.1:{}", self.web_port)
+    }
+
+    pub fn web_api_upstream(&self) -> String {
+        match self.target {
+            DeployTarget::Docker => format!("{}:3000", self.container_name),
+            DeployTarget::Native => format!("host.docker.internal:{}", self.api_port),
+        }
     }
 }
 
@@ -243,6 +284,13 @@ pub fn find_server_binary() -> Option<PathBuf> {
         "orbis-server"
     };
     let mut candidates = Vec::new();
+
+    candidates.push(CliState::bin_dir().join(bin));
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(dir) = exe.parent()
+    {
+        candidates.push(dir.join(bin));
+    }
 
     #[cfg(target_os = "windows")]
     if let Ok(pf) = std::env::var("ProgramFiles") {

@@ -42,11 +42,11 @@ const enrollmentDetail = $derived(
 		href={localizeHref(href)}
 		class="card-tactile flex min-w-0 flex-col justify-between cursor-pointer p-[clamp(0.75rem,3.7cqh,1.25rem)]"
 	>
-		<span class="text-xs text-muted-foreground font-sans">{label}</span>
+		<span class="text-sm font-medium text-muted-foreground font-sans">{label}</span>
 		<div class="mt-2">
 			<span class="text-xl font-semibold tracking-tight font-sans break-words">{value}</span>
 			{#if detail}
-				<div class="text-[10px] text-muted-foreground mt-1 font-sans">{detail}</div>
+				<div class="text-xs font-medium text-muted-foreground mt-1 font-sans">{detail}</div>
 			{/if}
 		</div>
 	</a>

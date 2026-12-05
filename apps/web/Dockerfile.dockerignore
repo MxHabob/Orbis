@@ -1,0 +1,17 @@
+node_modules/
+**/node_modules/
+**/target/
+.git/
+.github/
+.turbo/
+**/.turbo/
+apps/api-rust/
+apps/desktop/
+apps/mobile/
+apps/web/build/
+apps/web/.svelte-kit/
+apps/web/.env
+apps/web/.env.local
+releases/
+docs/
+*.log

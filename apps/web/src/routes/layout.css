@@ -65,6 +65,11 @@ html.dark {
 
 html:not(.dark) {
   color-scheme: light;
+  --muted-foreground: oklch(0.47 0 0);
+}
+
+html[data-font-size="comfortable"] {
+  font-size: 106.25%;
 }
 
 html[data-font-size="large"] {
@@ -76,25 +81,53 @@ html[data-font-size="larger"] {
 }
 
 /* ── Font Weight Preferences ─────────────────────────────────────── */
-/* Overrides the Tailwind v4 default --font-weight-* theme variables.
-   Because Tailwind generates `font-weight: var(--font-weight-medium)`
-   (not a static `500`), overriding these CSS custom properties on the
-   <html> element cascades to ALL text — including @apply expansions,
-   @utility blocks, and component-scoped styles. Rubik Variable supports
-   weight 300-900, so all shifted values are safe. */
+/* Match the bundled IBM Plex Sans Arabic faces so each preference selects
+   an actual weight, including text that inherits its weight from the body. */
+body {
+  font-weight: var(--font-weight-normal);
+}
 
 html[data-font-weight="medium"] {
-  --font-weight-normal: 450;
-  --font-weight-medium: 550;
-  --font-weight-semibold: 650;
-  --font-weight-bold: 750;
+  --font-weight-normal: 500;
+  --font-weight-medium: 600;
+  --font-weight-semibold: 600;
+  --font-weight-bold: 700;
 }
 
 html[data-font-weight="bold"] {
-  --font-weight-normal: 500;
+  --font-weight-normal: 600;
   --font-weight-medium: 600;
   --font-weight-semibold: 700;
-  --font-weight-bold: 800;
+  --font-weight-bold: 700;
+}
+
+html[data-contrast="enhanced"]:not(.dark) {
+  --muted-foreground: #414141;
+  --border: #8a8a8a;
+  --sidebar-border: var(--border);
+  --ring: #59478e;
+  --primary: #59478e;
+  --primary-foreground: #fff;
+}
+
+html.dark[data-contrast="enhanced"] {
+  --muted-foreground: #ccc;
+  --border: #858585;
+  --sidebar-border: var(--border);
+  --ring: #c5b7f5;
+  --primary: #c5b7f5;
+  --primary-foreground: #21183a;
+}
+
+html[data-contrast="high"] {
+  --sidebar: var(--background);
+  --sidebar-foreground: var(--foreground);
+  --sidebar-border: var(--border);
+  --sidebar-accent: var(--accent);
+  --sidebar-accent-foreground: var(--accent-foreground);
+  --sidebar-ring: var(--ring);
+  --secondary: var(--muted);
+  --secondary-foreground: var(--foreground);
 }
 
 html[data-contrast="high"]:not(.dark) {
@@ -135,6 +168,17 @@ html.dark[data-contrast="high"] {
   --primary-foreground: #000;
   --destructive: #ff8a8a;
   --destructive-foreground: #000;
+}
+
+html[data-focus-indicator="strong"] :focus-visible {
+  outline: 3px solid var(--foreground) !important;
+  outline-offset: -3px !important;
+}
+
+@media (forced-colors: active) {
+  html[data-focus-indicator="strong"] :focus-visible {
+    outline-color: Highlight !important;
+  }
 }
 
 html[data-motion="reduce"] *,

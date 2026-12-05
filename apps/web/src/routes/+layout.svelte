@@ -9,7 +9,7 @@ import {
   getTextDirection,
 } from "$lib/paraglide/runtime";
 import { appearanceStore } from "$lib/stores/appearance.svelte";
-import "$lib/stores/theme.svelte";
+import { themeStore } from "$lib/stores/theme.svelte";
 import { isDesktopApp } from "$lib/api/runtime";
 import { onMount } from "svelte";
 import { QueryClientProvider } from "@tanstack/svelte-query";
@@ -37,6 +37,8 @@ $effect.pre(() => {
     document.documentElement.lang = activeCode || currentLocale;
   }
 });
+
+onMount(() => themeStore.watchSystem());
 
 // Add desktop class to html element for Tauri shell styling and suppress browser context menu
 onMount(() => {

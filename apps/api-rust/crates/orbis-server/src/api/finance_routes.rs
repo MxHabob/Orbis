@@ -921,7 +921,15 @@ pub async fn create_fee_template(
     State(state): State<AppState>,
     Json(p): Json<CreateFeeTemplateRequest>,
 ) -> Result<Json<ApiResponse<FeeTemplateDto>>, ApiError> {
-    let currency_code = p.currency.unwrap_or_else(|| "SAR".to_string());
+    let currency_code = match p.currency.filter(|c| !c.trim().is_empty()) {
+        Some(c) => c,
+        None => state
+            .org_repo
+            .find_by_id(ctx.tenant_id)
+            .await?
+            .and_then(|org| org.base_currency_code)
+            .unwrap_or_else(|| "YER".to_string()),
+    };
     let t = state
         .finance_service
         .create_fee_template(

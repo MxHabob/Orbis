@@ -506,7 +506,7 @@ async function retrySolverSetup() {
 </script>
 
 <footer
-  class="flex h-7 min-h-7 w-full shrink-0 items-center justify-between border-t border-border/70 bg-background text-[11px] text-muted-foreground select-none"
+  class="flex h-7 min-h-7 w-full shrink-0 items-center justify-between border-t border-border/70 bg-background text-xs font-medium text-foreground select-none"
   aria-label={m.ui_shell_status_bar()}
 >
   <div class="flex min-w-0 flex-1 items-center overflow-hidden">
@@ -579,7 +579,7 @@ async function retrySolverSetup() {
               <h2 class="text-xs font-semibold">
                 {m.license_status_title()}
               </h2>
-              <p class="mt-0.5 text-[11px] text-muted-foreground">
+              <p class="mt-0.5 text-xs text-muted-foreground">
                 {licenseStatusLabel}
                 {#if licenseStore.planName}
                   · {licenseStore.planName}
@@ -609,7 +609,7 @@ async function retrySolverSetup() {
                 <Button
                   variant={isLicenseUrgent ? "destructive" : "outline"}
                   size="sm"
-                  class="h-7 px-2.5 text-[11px] font-semibold"
+                  class="h-7 px-2.5 text-xs font-semibold"
                   onclick={() => {
                     licenseOpen = false;
                     uiStore.setActivationDialog(true);
@@ -726,7 +726,7 @@ async function retrySolverSetup() {
                       {operation.title}
                     </span>
                     <span
-                      class="shrink-0 text-[10px] text-muted-foreground"
+                      class="shrink-0 text-xs text-muted-foreground"
                     >
                       {getOperationStatusLabel(operation.status)}
                     </span>
@@ -742,7 +742,7 @@ async function retrySolverSetup() {
                           class="h-1 flex-1"
                           aria-label={m.ui_shell_status_progress()}
                         />
-                        <span class="shrink-0 tabular-nums text-[10px] text-muted-foreground">
+                        <span class="shrink-0 tabular-nums text-xs text-muted-foreground">
                           {hasItemProgress
                             ? Math.round((operation.processed / operation.total) * 100)
                             : Math.round(operation.progressPercent ?? 0)}%
@@ -753,7 +753,7 @@ async function retrySolverSetup() {
                         <div class="h-full w-1/3 rounded-full bg-primary/70 animate-pulse"></div>
                       </div>
                     {/if}
-                    <p class="mt-1 text-[10px] text-muted-foreground">
+                    <p class="mt-1 text-xs text-muted-foreground">
                       {#if hasItemProgress}
                         {`${operation.processed} / ${operation.total}`}
                       {:else if hasPercentProgress}
@@ -764,7 +764,7 @@ async function retrySolverSetup() {
                     </p>
                   {:else}
                     <div
-                      class="mt-1 flex items-center justify-between gap-2 text-[10px] text-muted-foreground"
+                      class="mt-1 flex items-center justify-between gap-2 text-xs text-muted-foreground"
                     >
                       {#if operation.total > 0}
                         <span class="tabular-nums">
@@ -778,7 +778,7 @@ async function retrySolverSetup() {
                       {/if}
                     </div>
                     {#if operation.status === "interrupted"}
-                      <p class="mt-1.5 text-[10px] leading-4 text-amber-700 dark:text-amber-300">
+                      <p class="mt-1.5 text-xs leading-4 text-amber-700 dark:text-amber-300">
                         {m.ui_shell_status_interrupted_after_refresh()}
                       </p>
                     {/if}
@@ -789,7 +789,7 @@ async function retrySolverSetup() {
                     <Button
                       variant="outline"
                       size="sm"
-                      class="h-6 px-2 text-[10px]"
+                      class="h-6 px-2 text-xs"
                       onclick={() => {
                         operationOpen = false;
                         selectedImportResult = result;
@@ -877,7 +877,7 @@ async function retrySolverSetup() {
                 </div>
 
                 {#if updateManager.error}
-                  <p class="break-words text-[10px] text-destructive">
+                  <p class="break-words text-xs text-destructive">
                     {getUpdateErrorMessage(updateManager.error)}
                   </p>
                 {/if}
@@ -885,7 +885,7 @@ async function retrySolverSetup() {
                 {#if updateManager.isDownloading}
                   <div class="space-y-1">
                     {#if updateManager.progress?.total_bytes}
-                      <div class="flex justify-end text-[10px] tabular-nums text-muted-foreground">
+                      <div class="flex justify-end text-xs tabular-nums text-muted-foreground">
                         {Math.min(
                           100,
                           Math.round(
@@ -1000,7 +1000,7 @@ async function retrySolverSetup() {
                       aria-label={m.ai_ui_solver_download_in_progress()}
                     />
                   {:else if solverSetup?.state === "failed" && solverSetup.error}
-                    <p class="mt-1 break-words text-[10px] text-destructive">
+                    <p class="mt-1 break-words text-xs text-destructive">
                       {solverSetup.error}
                     </p>
                   {/if}
@@ -1009,7 +1009,7 @@ async function retrySolverSetup() {
                   <Button
                     variant="outline"
                     size="sm"
-                    class="h-6 shrink-0 px-2.5 text-[10px] font-bold"
+                    class="h-6 shrink-0 px-2.5 text-xs font-bold"
                     disabled={isSolverActionRunning}
                     onclick={() => void retrySolverSetup()}
                   >
@@ -1019,7 +1019,7 @@ async function retrySolverSetup() {
                   <Button
                     variant="ghost"
                     size="sm"
-                    class="h-6 shrink-0 px-2.5 text-[10px]"
+                    class="h-6 shrink-0 px-2.5 text-xs"
                     onclick={() => (solverSetup = null)}
                   >
                     {m.common_action_close()}
@@ -1047,7 +1047,7 @@ async function retrySolverSetup() {
                     <span class="min-w-0 truncate text-xs font-medium">
                       {visiblePromotionJob.name}
                     </span>
-                    <span class="shrink-0 text-[10px] text-muted-foreground">
+                    <span class="shrink-0 text-xs text-muted-foreground">
                       {promotionNeedsAttention
                         ? m.ui_shell_status_needs_attention()
                         : m.ui_shell_status_running()}
@@ -1059,7 +1059,7 @@ async function retrySolverSetup() {
                     class="mt-1.5 h-1 w-full"
                     aria-label={visiblePromotionJob.name}
                   />
-                  <p class="mt-1 text-[10px] tabular-nums text-muted-foreground">
+                  <p class="mt-1 text-xs tabular-nums text-muted-foreground">
                     {processed} / {visiblePromotionJob.total_students}
                   </p>
                 </div>
@@ -1073,20 +1073,20 @@ async function retrySolverSetup() {
 
   {#if showChangelogBadge && currentAppVersion}
     <div
-      class="flex h-7 shrink-0 items-center border-s border-border/60 text-primary"
+      class="flex h-7 min-w-0 max-w-[35%] shrink-0 items-center border-s border-border/60 text-primary"
     >
       <button
         type="button"
-        class="flex h-7 items-center gap-1.5 px-2.5 text-[11px] font-medium transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        class="flex h-7 min-w-0 items-center gap-1.5 px-2.5 text-xs font-medium transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
         onclick={() => void openChangelog()}
         title={`${m.ui_system_about_changelog()} (v${currentAppVersion})`}
       >
         <Sparkles size={12} class="shrink-0" />
-        <span>{m.ui_system_about_changelog()} · v{currentAppVersion}</span>
+        <span class="truncate">{m.ui_system_about_changelog()} · v{currentAppVersion}</span>
       </button>
       <button
         type="button"
-        class="flex h-7 w-6 items-center justify-center text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        class="flex h-7 w-6 shrink-0 items-center justify-center text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
         onclick={() => void dismissChangelogBadge()}
         title={m.common_action_close()}
         aria-label={m.common_action_close()}

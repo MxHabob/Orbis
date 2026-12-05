@@ -8,6 +8,7 @@ import type { Snippet } from "svelte";
 import * as m from "$lib/paraglide/messages";
 import type { StudentDetailDto, EnrollmentDto, ClassDto } from "$lib/api";
 import { formatDate, l } from "$lib/core/i18n";
+import { formatStudyMode, getStudyModeOptions } from "./study-mode";
 import {
   OrbisGrid,
   selectionColumn,
@@ -91,6 +92,19 @@ const studentEnrollmentStatusMap = $derived.by(() => {
   return map;
 });
 
+const studentStudyModeMap = $derived.by(() => {
+  const map = new Map<string, string>();
+  for (const e of enrollments) {
+    if (!e.study_mode) continue;
+    if (e.status === "active") {
+      map.set(e.student_id, e.study_mode);
+    } else if (!map.has(e.student_id)) {
+      map.set(e.student_id, e.study_mode);
+    }
+  }
+  return map;
+});
+
 // ── Column Definitions ─────────────────────────────────────────────
 const baseColumns: OrbisColumnDef[] = [
   {
@@ -140,6 +154,17 @@ const baseColumns: OrbisColumnDef[] = [
     name: m.students_enrollment_column(),
     width: 145,
     size: 145,
+    type: "badge",
+    align: "center",
+    readonly: true,
+  },
+  {
+    id: "study_mode",
+    prop: "study_mode",
+    header: m.bulk_entry_localized_study_mode(),
+    name: m.bulk_entry_localized_study_mode(),
+    width: 130,
+    size: 130,
     type: "badge",
     align: "center",
     readonly: true,
@@ -266,6 +291,15 @@ const studentFilterFields = $derived<FieldDefinition[]>([
         value: m.common_status_not_enrolled(),
       },
     ],
+  },
+  {
+    id: "study_mode",
+    label: m.bulk_entry_localized_study_mode(),
+    type: "select",
+    options: getStudyModeOptions().map((opt) => ({
+      label: opt.label,
+      value: opt.label,
+    })),
   },
   {
     id: "gender_display",
@@ -425,6 +459,9 @@ let gridSource = $derived(
       national_id: p.national_id || p.passport_number || "—",
       class_name: className,
       enrollment_status: enrollmentStatus,
+      study_mode: formatStudyMode(
+        studentStudyModeMap.get(s.id) ?? detail.enrollment?.study_mode,
+      ),
       status: s.status || "active",
       standing: formatStanding(s.standing),
       gender_display: genderDisplay,

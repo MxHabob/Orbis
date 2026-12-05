@@ -12,6 +12,8 @@ import { Button } from "@orbis/ui/button";
 import { XMark } from "@orbis/icons";
 import MainViewport from "$lib/shell/main-viewport.svelte";
 import SidebarNav from "$lib/shell/sidebar-nav.svelte";
+import PermissionGate from "$lib/shell/permission-gate.svelte";
+import { MODULE_PERMISSIONS } from "$lib/core/iam/route-permissions";
 import type { Snippet } from "svelte";
 
 let { children }: { children: Snippet } = $props();
@@ -144,33 +146,35 @@ const navGroups = $derived([
 </script>
 
 <div class="h-full w-full bg-background overflow-hidden">
-  <MainViewport name="employees-workspace" leftWidth={{ default: 240, min: 200 }}>
-    {#snippet left()}
-      <SidebarNav
-        title={m.employees_hr_title()}
-        {basePath}
-        groups={navGroups}
-      >
-        {#snippet headerAction()}
-          {#if hasActiveFilters}
-            <Button
-              variant="ghost"
-              size="icon"
-              class="size-6 text-muted-foreground hover:text-foreground cursor-pointer"
-              onclick={clearFilters}
-              title={m.common_filter_clear()}
-            >
-              <XMark size={14} />
-            </Button>
-          {/if}
-        {/snippet}
-      </SidebarNav>
-    {/snippet}
+  <PermissionGate anyOf={MODULE_PERMISSIONS.employees}>
+    <MainViewport name="employees-workspace" leftWidth={{ default: 240, min: 200 }}>
+      {#snippet left()}
+        <SidebarNav
+          title={m.employees_hr_title()}
+          {basePath}
+          groups={navGroups}
+        >
+          {#snippet headerAction()}
+            {#if hasActiveFilters}
+              <Button
+                variant="ghost"
+                size="icon"
+                class="size-6 text-muted-foreground hover:text-foreground cursor-pointer"
+                onclick={clearFilters}
+                title={m.common_filter_clear()}
+              >
+                <XMark size={14} />
+              </Button>
+            {/if}
+          {/snippet}
+        </SidebarNav>
+      {/snippet}
 
-    {#snippet middle()}
-      <div class="h-full w-full flex flex-col overflow-hidden">
-        {@render children()}
-      </div>
-    {/snippet}
-  </MainViewport>
+      {#snippet middle()}
+        <div class="h-full w-full flex flex-col overflow-hidden">
+          {@render children()}
+        </div>
+      {/snippet}
+    </MainViewport>
+  </PermissionGate>
 </div>

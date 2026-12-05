@@ -31,6 +31,8 @@ import {
 } from "@orbis/icons";
 import MainViewport from "$lib/shell/main-viewport.svelte";
 import SidebarNav from "$lib/shell/sidebar-nav.svelte";
+import PermissionGate from "$lib/shell/permission-gate.svelte";
+import { MODULE_PERMISSIONS } from "$lib/core/iam/route-permissions";
 import type { Snippet } from "svelte";
 
 let { data, children }: { data: { orgId: string }; children: Snippet } =
@@ -189,19 +191,21 @@ const navGroups = $derived([
 <div
   class="h-full w-full bg-background overflow-hidden"
 >
-  <MainViewport name="settings-workspace" leftWidth={{ default: 240, min: 200 }}>
-    {#snippet left()}
-      <SidebarNav
-        groups={navGroups}
-        {basePath}
-        title={m.common_word_settings()}
-      />
-    {/snippet}
+  <PermissionGate anyOf={MODULE_PERMISSIONS.settings}>
+    <MainViewport name="settings-workspace" leftWidth={{ default: 240, min: 200 }}>
+      {#snippet left()}
+        <SidebarNav
+          groups={navGroups}
+          {basePath}
+          title={m.common_word_settings()}
+        />
+      {/snippet}
 
-    {#snippet middle()}
-      <div class="h-full w-full overflow-hidden">
-        {@render children()}
-      </div>
-    {/snippet}
-  </MainViewport>
+      {#snippet middle()}
+        <div class="h-full w-full overflow-hidden">
+          {@render children()}
+        </div>
+      {/snippet}
+    </MainViewport>
+  </PermissionGate>
 </div>
