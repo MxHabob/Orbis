@@ -31,7 +31,12 @@ const DEFAULTS: AppearancePreferences = {
 };
 
 function isFontSize(value: unknown): value is FontSize {
-  return value === "default" || value === "comfortable" || value === "large" || value === "larger";
+  return (
+    value === "default" ||
+    value === "comfortable" ||
+    value === "large" ||
+    value === "larger"
+  );
 }
 
 function isFontWeight(value: unknown): value is FontWeight {
@@ -129,7 +134,9 @@ class AppearanceStore {
       if (saved) {
         const parsed: unknown = JSON.parse(saved);
         if (typeof parsed === "object" && parsed !== null) {
-          const preferences = parsed as Partial<AppearancePreferences> & { highContrast?: unknown };
+          const preferences = parsed as Partial<AppearancePreferences> & {
+            highContrast?: unknown;
+          };
           if (isFontSize(preferences.fontSize))
             this.fontSize = preferences.fontSize;
           if (isFontWeight(preferences.fontWeight))

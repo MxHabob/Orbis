@@ -5,7 +5,8 @@ const {
   withGradleProperties,
 } = require("expo/config-plugins");
 
-const PROGUARD_MARKER = "# Orbis: R8 / ProGuard keep rules for release shrinking";
+const PROGUARD_MARKER =
+  "# Orbis: R8 / ProGuard keep rules for release shrinking";
 const PROGUARD_RULES = `
 ${PROGUARD_MARKER}
 # Keep React Native, Hermes, JNI & TurboModules

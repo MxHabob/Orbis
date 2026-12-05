@@ -1,8 +1,21 @@
 <script lang="ts">
 import * as m from "$lib/paraglide/messages";
+import { getLocale } from "$lib/paraglide/runtime";
 import { marked } from "marked";
 import { Button } from "@orbis/ui/button";
 import { Badge } from "@orbis/ui/badge";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "@orbis/ui/dialog";
+import {
+  OrbisGrid,
+  type GridRow,
+  type OrbisColumnDef,
+} from "@orbis/svelte-grid";
+import { resolveDocumentUrl } from "$lib/features/documents/queries";
 import AiLoadingSkeleton from "./ai-loading-skeleton.svelte";
 import {
   Check,
@@ -14,6 +27,7 @@ import {
   Download,
   InfoCircle,
   Pencil,
+  Photo,
   Refresh,
   Sparkles,
   Wrench,
@@ -66,6 +80,27 @@ let copiedMessageId = $state<string | null>(null);
 let editingMessageId = $state<string | null>(null);
 let editingText = $state("");
 let showScrollBottom = $state(false);
+let attachmentUrls = $state<Record<string, string>>({});
+let previewImage = $state<{ url: string; name: string } | null>(null);
+
+$effect(() => {
+  for (const msg of messages) {
+    if (!msg.attachments?.length) continue;
+    for (const att of msg.attachments) {
+      const docId = att.document_id;
+      const isImage = att.mime_type?.startsWith("image/");
+      if (!docId || !isImage || attachmentUrls[docId]) continue;
+
+      resolveDocumentUrl(undefined, docId)
+        .then((url) => {
+          if (url) {
+            attachmentUrls = { ...attachmentUrls, [docId]: url };
+          }
+        })
+        .catch(() => {});
+    }
+  }
+});
 
 function feeStatusLabel(status: string) {
   switch (status) {
@@ -162,13 +197,63 @@ function submitEdit(msgId: string) {
   editingText = "";
 }
 
-function renderMarkdown(content: string): string {
-  if (!content) return "";
+type MarkdownSegment =
+  | { type: "html"; html: string }
+  | {
+      type: "table";
+      columns: OrbisColumnDef[];
+      rows: GridRow[];
+    };
+
+function splitMarkdownSegments(content: string): MarkdownSegment[] {
+  if (!content) return [];
   try {
-    return marked.parse(content) as string;
+    const tokens = marked.lexer(content);
+    if (!tokens.some((t) => t.type === "table")) {
+      return [{ type: "html", html: marked.parse(content) as string }];
+    }
+
+    const segments: MarkdownSegment[] = [];
+    let buffer: Array<(typeof tokens)[number]> = [];
+
+    const flushBuffer = () => {
+      if (buffer.length === 0) return;
+      const tokenList = Object.assign(buffer, { links: tokens.links });
+      segments.push({ type: "html", html: marked.parser(tokenList) });
+      buffer = [];
+    };
+
+    for (const token of tokens) {
+      if (token.type === "table") {
+        flushBuffer();
+        const columns: OrbisColumnDef[] = token.header.map(
+          (cell: { text: string }, i: number) => ({
+            id: `col_${i}`,
+            header: cell.text.trim(),
+            accessor: (row: GridRow) => row[`col_${i}`],
+            type: "text" as const,
+            minWidth: 90,
+          }),
+        );
+        const rows: GridRow[] = token.rows.map(
+          (row: Array<{ text: string }>, rIdx: number) => {
+            const record: GridRow = { id: `row_${rIdx}` };
+            row.forEach((cell, cIdx) => {
+              record[`col_${cIdx}`] = cell.text.trim();
+            });
+            return record;
+          },
+        );
+        segments.push({ type: "table", columns, rows });
+      } else {
+        buffer.push(token);
+      }
+    }
+    flushBuffer();
+    return segments;
   } catch (e) {
     console.error("Markdown parse error:", e);
-    return content;
+    return [{ type: "html", html: content }];
   }
 }
 
@@ -197,7 +282,6 @@ function handleContentClick(e: MouseEvent) {
             <!-- Inline Edit Form -->
             <div class="w-full max-w-[95%] flex flex-col gap-2 bg-card border border-primary/40 rounded-md p-3 shadow-sm">
               <textarea
-                dir="auto"
                 bind:value={editingText}
                 rows={3}
                 class="w-full p-2.5 text-[13px] bg-background border border-border rounded-md focus:outline-none focus:ring-0 focus-visible:outline-none focus-visible:ring-0 resize-none text-foreground font-sans leading-relaxed"
@@ -237,15 +321,51 @@ function handleContentClick(e: MouseEvent) {
             {@const isLong = isLongMessage(msg.content)}
             {@const isExpanded = !!expandedUserMessages[msg.id]}
 
-            <!-- User Text Bubble (Vibrant Gradient / Solid with Expandable Long Message) -->
-            <div class="max-w-[88%] bg-primary text-primary-foreground px-3.5 py-2.5 rounded-md text-[13px] leading-relaxed break-words whitespace-pre-wrap font-medium relative flex flex-col">
+            {#if msg.attachments && msg.attachments.length > 0}
+              <div class="mb-1.5 flex flex-wrap justify-end gap-1.5 max-w-[88%]">
+                {#each msg.attachments as att, idx (att.document_id ?? idx)}
+                  {@const isImage = att.mime_type?.startsWith("image/")}
+                  {@const resolvedUrl = att.document_id ? attachmentUrls[att.document_id] : undefined}
+                  {#if isImage && resolvedUrl}
+                    <button
+                      type="button"
+                      onclick={() =>
+                        (previewImage = {
+                          url: resolvedUrl,
+                          name: att.file_name || m.ai_ui_attachment_fallback_name(),
+                        })}
+                      class="group/img relative overflow-hidden rounded-md border border-border bg-muted/40 cursor-zoom-in transition-transform hover:scale-[1.02]"
+                    >
+                      <img
+                        src={resolvedUrl}
+                        alt={att.file_name || m.ai_ui_attachment_fallback_name()}
+                        class="h-16 w-20 object-cover block"
+                        loading="lazy"
+                      />
+                    </button>
+                  {:else if isImage}
+                    <div class="h-16 w-20 rounded-md border border-border bg-muted/50 animate-pulse flex items-center justify-center">
+                      <Photo class="size-4 text-muted-foreground/60" />
+                    </div>
+                  {:else}
+                    <span class="inline-flex items-center gap-1.5 rounded-md border border-border bg-muted/60 px-2.5 py-1 text-[11px] font-medium text-foreground">
+                      <Photo class="size-3.5 shrink-0 text-muted-foreground" />
+                      <span class="truncate max-w-[160px]">{att.file_name || m.ai_ui_attachment_fallback_name()}</span>
+                    </span>
+                  {/if}
+                {/each}
+              </div>
+            {/if}
+
+            <!-- User Text Bubble (Orbis Secondary Surface matching reference) -->
+            <div class="max-w-[88%] bg-secondary text-secondary-foreground border border-border px-3.5 py-2.5 rounded-lg text-[13px] leading-relaxed break-words whitespace-pre-wrap relative flex flex-col">
               <!-- Content area with max-height truncation and bottom gradient -->
               <div class="relative transition-all duration-200 {isLong && !isExpanded ? 'max-h-[140px] sm:max-h-[160px] overflow-hidden' : ''}">
                 {msg.content}
 
                 {#if isLong && !isExpanded}
                   <!-- Soft bottom gradient fade-out -->
-                  <div class="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-primary via-primary/80 to-transparent"></div>
+                  <div class="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-secondary via-secondary/80 to-transparent"></div>
                 {/if}
               </div>
 
@@ -254,7 +374,7 @@ function handleContentClick(e: MouseEvent) {
                 <button
                   type="button"
                   onclick={() => toggleUserMessageExpand(msg.id)}
-                  class="mt-2 pt-1.5 border-t border-primary-foreground/15 inline-flex items-center gap-1.5 text-xs font-semibold text-primary-foreground/90 hover:text-primary-foreground transition-colors cursor-pointer select-none self-start"
+                  class="mt-2 pt-1.5 border-t border-border inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground transition-colors cursor-pointer select-none self-start"
                 >
                   <span>{isExpanded ? m.ai_ui_show_less() : m.ai_ui_show_more()}</span>
                   {#if isExpanded}
@@ -286,7 +406,7 @@ function handleContentClick(e: MouseEvent) {
                 title={m.ai_ui_copy_text()}
               >
                 {#if copiedMessageId === msg.id}
-                  <Check size={12} class="text-emerald-500" />
+                  <Check size={12} class="text-primary" />
                 {:else}
                   <Clipboard size={12} />
                 {/if}
@@ -311,9 +431,9 @@ function handleContentClick(e: MouseEvent) {
                     class="w-full px-3 py-1.5 flex items-center justify-between hover:bg-muted/60 transition-colors cursor-pointer text-start select-none"
                   >
                     <div class="flex items-center gap-2 min-w-0">
-                      <div class="w-2 h-2 rounded-full {tool.is_error ? 'bg-destructive ring-2 ring-destructive/20' : 'bg-emerald-500 ring-2 ring-emerald-500/20'} shrink-0"></div>
+                      <div class="w-2 h-2 rounded-full {tool.is_error ? 'bg-destructive ring-2 ring-destructive/20' : 'bg-primary ring-2 ring-primary/20'} shrink-0"></div>
                       <span class="font-mono font-medium text-[11px] text-foreground/80 truncate">{tool.tool_name}</span>
-                      <span class="text-[9px] px-1.5 py-0.2 rounded-full font-medium {tool.is_error ? 'bg-destructive/15 text-destructive' : 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'}">
+                      <span class="text-[9px] px-1.5 py-0.2 rounded-full font-medium {tool.is_error ? 'bg-destructive/15 text-destructive' : 'bg-primary/15 text-primary'}">
                         {tool.is_error ? m.ai_ui_error_status() : m.ai_ui_completed_status()}
                       </span>
                     </div>
@@ -401,7 +521,22 @@ function handleContentClick(e: MouseEvent) {
                 class="prose-ai text-[13px] leading-relaxed"
                 onclick={handleContentClick}
               >
-                {@html renderMarkdown(msg.content)}
+                {#each splitMarkdownSegments(msg.content) as seg, sIdx (sIdx)}
+                  {#if seg.type === "table"}
+                    <div class="my-2 overflow-hidden rounded-md border border-border">
+                      <OrbisGrid
+                        columns={seg.columns}
+                        source={seg.rows}
+                        rtl={getLocale() === "ar"}
+                        toolbar={false}
+                        height={`${Math.min(320, 44 + Math.max(seg.rows.length, 1) * 36)}px`}
+                        readonly
+                      />
+                    </div>
+                  {:else}
+                    {@html seg.html}
+                  {/if}
+                {/each}
               </div>
 
               {#if msg.isError && onRetry && !isThinking}
@@ -438,7 +573,7 @@ function handleContentClick(e: MouseEvent) {
                 title={m.ai_ui_copy_response()}
               >
                 {#if copiedMessageId === msg.id}
-                  <Check size={12} class="text-emerald-500" />
+                  <Check size={12} class="text-primary" />
                 {:else}
                   <Clipboard size={12} />
                 {/if}
@@ -563,6 +698,28 @@ function handleContentClick(e: MouseEvent) {
     {/if}
   </div>
 </div>
+
+{#if previewImage}
+  <Dialog
+    open={!!previewImage}
+    onOpenChange={(open) => {
+      if (!open) previewImage = null;
+    }}
+  >
+    <DialogContent class="max-w-3xl p-4">
+      <DialogHeader>
+        <DialogTitle class="truncate text-sm font-semibold">{previewImage.name}</DialogTitle>
+      </DialogHeader>
+      <div class="mt-2 flex items-center justify-center overflow-hidden rounded-md bg-muted/40 p-2">
+        <img
+          src={previewImage.url}
+          alt={previewImage.name}
+          class="max-h-[75vh] w-auto max-w-full rounded-md object-contain"
+        />
+      </div>
+    </DialogContent>
+  </Dialog>
+{/if}
 
   <!-- Center Floating Scroll-to-bottom Button -->
   {#if showScrollBottom}

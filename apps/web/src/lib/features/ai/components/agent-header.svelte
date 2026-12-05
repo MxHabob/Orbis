@@ -90,53 +90,36 @@ const displayTitle = $derived.by(() => {
 </script>
 
 <div
-  class="flex items-center justify-between px-3 h-12 shrink-0 border-b border-border select-none bg-card"
+  class="flex items-center justify-between gap-2 px-3 h-11 shrink-0 select-none bg-background"
 >
-  <!-- Left/Start Side: Close + Provider Avatar + Title + Model -->
-  <div class="flex items-center gap-2 min-w-0 flex-1 overflow-hidden">
-    {#if !isStandalone}
-      <Button
-        variant="ghost"
-        size="icon-xs"
-        onclick={onClose}
-        class="size-7 shrink-0 flex items-center justify-center rounded-md text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer"
-        title={m.ai_ui_close()}
-        aria-label={m.ai_ui_close()}
-      >
-        <XMark size={14} strokeWidth={2.2} />
-      </Button>
-    {/if}
+  <!-- Start Side: History Toggle + Conversation Title (matching reference header) -->
+  <div class="flex items-center gap-1.5 min-w-0 flex-1 overflow-hidden">
+    <ChatHistoryPopover
+      {sessions}
+      {currentSessionId}
+      {onSelectSession}
+      {onDeleteSession}
+      {onNewChat}
+    />
 
-    <div
-      class="size-6 rounded-md border border-border/70 bg-muted/40 flex items-center justify-center shrink-0"
-    >
-      {#if currentApp?.logo}
-        {@html currentApp.logo(currentApp.id)}
-      {:else}
-        <Sparkles size={13} class="text-primary" />
-      {/if}
-    </div>
-
-    <div class="flex items-center gap-1.5 min-w-0 truncate">
-      <span class="text-xs font-semibold text-foreground truncate">
-        {displayTitle}
-      </span>
-
-      {#if selectedModel}
-        <Badge
-          variant="outline"
-          class="text-[10px] font-mono px-1.5 py-0 h-4 border-border text-muted-foreground bg-muted/40 truncate max-w-[96px] hidden sm:inline-flex"
-        >
-          {selectedModel.includes("/")
-            ? selectedModel.split("/")[1]
-            : selectedModel}
-        </Badge>
-      {/if}
-    </div>
+    <span class="text-xs font-medium text-foreground truncate">
+      {displayTitle}
+    </span>
   </div>
 
-  <!-- Right/End Side: Header Action Buttons -->
-  <div class="flex items-center gap-1 shrink-0">
+  <!-- End Side: New Chat + Tools + Standalone + Close -->
+  <div class="flex items-center gap-0.5 shrink-0">
+    <Button
+      variant="ghost"
+      size="icon-xs"
+      onclick={onNewChat}
+      class="size-7 flex items-center justify-center rounded-md text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer"
+      title={m.ai_ui_new_chat()}
+      aria-label={m.ai_ui_new_chat()}
+    >
+      <Plus size={14} />
+    </Button>
+
     <!-- View mode toggle (Chat <-> Tools) -->
     <Button
       variant={viewMode === "cockpit" ? "secondary" : "ghost"}
@@ -167,25 +150,17 @@ const displayTitle = $derived.by(() => {
       >
         <Expand size={13} />
       </Button>
+
+      <Button
+        variant="ghost"
+        size="icon-xs"
+        onclick={onClose}
+        class="size-7 shrink-0 flex items-center justify-center rounded-md text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer"
+        title={m.ai_ui_close()}
+        aria-label={m.ai_ui_close()}
+      >
+        <XMark size={14} strokeWidth={2.2} />
+      </Button>
     {/if}
-
-    <ChatHistoryPopover
-      {sessions}
-      {currentSessionId}
-      {onSelectSession}
-      {onDeleteSession}
-      {onNewChat}
-    />
-
-    <Button
-      variant="ghost"
-      size="icon-xs"
-      onclick={onNewChat}
-      class="size-7 flex items-center justify-center rounded-md text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer"
-      title={m.ai_ui_new_chat()}
-      aria-label={m.ai_ui_new_chat()}
-    >
-      <Plus size={14} />
-    </Button>
   </div>
 </div>

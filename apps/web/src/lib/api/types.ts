@@ -228,10 +228,12 @@ import type {
   RefundStudentFeeRequest,
   DuplicateCheckRequest,
   DuplicateCheckResponse,
-  AiChatRequest,
+  AiChatRequest as SdkAiChatRequest,
   AiChatResponse,
+  AiMessage as SdkAiMessage,
   AiToolDefinition,
-  AiStoredSession,
+  AiStoredMessage as SdkAiStoredMessage,
+  AiStoredSession as SdkAiStoredSession,
   AutopilotTaskDto,
   AutopilotDiagnosticsDto,
   ListTasksResponse,
@@ -240,6 +242,29 @@ import type {
 // ═══════════════════════════════════════════════════════════════
 // SHARED ENVELOPES & ALIASES
 // ═══════════════════════════════════════════════════════════════
+
+export type AiAttachment = {
+  document_id?: string | null;
+  mime_type?: string | null;
+  file_name?: string | null;
+  data_base64?: string | null;
+};
+
+export type AiMessage = SdkAiMessage & {
+  attachments?: AiAttachment[];
+};
+
+export type AiChatRequest = Omit<SdkAiChatRequest, "messages"> & {
+  messages: AiMessage[];
+};
+
+export type AiStoredMessage = SdkAiStoredMessage & {
+  attachments?: AiAttachment[];
+};
+
+export type AiStoredSession = Omit<SdkAiStoredSession, "messages"> & {
+  messages: AiStoredMessage[];
+};
 
 export type ClassDto = SectionDto;
 export type CreateClassRequest = CreateSectionRequest;

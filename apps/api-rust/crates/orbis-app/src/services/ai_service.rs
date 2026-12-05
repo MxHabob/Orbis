@@ -2,21 +2,24 @@
 //! Integrates directly with existing Domain Services (Student, Academic, Assessment, Finance, Scheduling, Reports, Org)
 //! with strict permission enforcement, dynamic identity resolution, and academic scoping.
 
+use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64_STANDARD};
 use chrono::{NaiveDate, Utc};
 use rust_decimal::Decimal;
 use serde_json::json;
+use std::collections::HashMap;
 use std::str::FromStr;
 use std::sync::Arc;
 use uuid::Uuid;
 
 use crate::context::RequestContext;
-use crate::ports::gateways::LlmGatewayPort;
+use crate::ports::gateways::{LlmGatewayPort, OcrGatewayPort};
 use crate::ports::iam::PermissionCheckerPort;
 use crate::ports::repositories::{EmployeeFilter, EmployeeRepository};
 use crate::services::{
     academic_service::AcademicService,
-    assessment_service::AssessmentService,
+    assessment_service::{AssessmentService, BatchGradeItem},
     autopilot_service::AutopilotService,
+    file_storage_service::FileStorageService,
     finance_service::FinanceService,
     organization_service::OrganizationService,
     report_service::{GenerateReportInput, ReportService},
@@ -257,9 +260,11 @@ fn tool_supports_unit_scoping(tool_name: &str) -> bool {
             | "analyze_class_performance"
             | "draft_parent_notice"
             | "mark_student_attendance"
+            | "record_student_grades"
             | "record_behavior_incident"
             | "transfer_student_section"
             | "get_class_timetable"
+            | "list_section_subjects"
             | "search_employees"
     )
 }
@@ -276,6 +281,8 @@ pub struct AiOrchestrationService {
     pub report_service: Arc<ReportService>,
     pub org_service: Arc<OrganizationService>,
     pub autopilot_service: Option<Arc<AutopilotService>>,
+    pub file_storage_service: Option<Arc<FileStorageService>>,
+    pub ocr_gateway: Option<Arc<dyn OcrGatewayPort>>,
 }
 
 impl AiOrchestrationService {
@@ -564,11 +571,26 @@ impl AiOrchestrationService {
             report_service,
             org_service,
             autopilot_service: None,
+            file_storage_service: None,
+            ocr_gateway: None,
         }
     }
 
     pub fn with_autopilot_service(mut self, autopilot_service: Arc<AutopilotService>) -> Self {
         self.autopilot_service = Some(autopilot_service);
+        self
+    }
+
+    pub fn with_file_storage_service(
+        mut self,
+        file_storage_service: Arc<FileStorageService>,
+    ) -> Self {
+        self.file_storage_service = Some(file_storage_service);
+        self
+    }
+
+    pub fn with_ocr_gateway(mut self, ocr_gateway: Arc<dyn OcrGatewayPort>) -> Self {
+        self.ocr_gateway = Some(ocr_gateway);
         self
     }
 
@@ -1149,6 +1171,21 @@ impl AiOrchestrationService {
                 category: ToolCategory::Read,
             },
             AiToolDefinition {
+                name: "list_section_subjects".into(),
+                description: "List curriculum subjects assigned to a class/section (with section_subject_id, period_id, and assessment scheme components/codes/max_scores). Use this before recording grades.".into(),
+                parameters_schema: json!({
+                    "type": "object",
+                    "properties": {
+                        "section_id": {"type": "string", "description": "UUID of the class/section"},
+                        "period_id": {"type": "string", "description": "Optional UUID of the academic period"}
+                    },
+                    "required": ["section_id"]
+                }),
+                required_permission: Some("section:read".into()),
+                is_consequential: false,
+                category: ToolCategory::Read,
+            },
+            AiToolDefinition {
                 name: "register_student".into(),
                 description: "Register a new student in the organization (and optionally enroll them into an initial class/section). Requires user confirmation.".into(),
                 parameters_schema: json!({
@@ -1209,6 +1246,40 @@ impl AiOrchestrationService {
                     "required": ["student_id", "period_id", "status"]
                 }),
                 required_permission: Some("attendance:write".into()),
+                is_consequential: true,
+                category: ToolCategory::Action,
+            },
+            AiToolDefinition {
+                name: "record_student_grades".into(),
+                description: "Batch-record or update student grades/scores for a section subject and academic period (for example after extracting scores from an uploaded grade sheet image). Requires user confirmation.".into(),
+                parameters_schema: json!({
+                    "type": "object",
+                    "properties": {
+                        "period_id": {"type": "string", "description": "UUID of the academic period"},
+                        "section_subject_id": {"type": "string", "description": "UUID of the section subject"},
+                        "component_code": {"type": "string", "description": "Optional assessment component code (e.g. MIDTERM, FINAL, QUIZ)"},
+                        "grades": {
+                            "type": "array",
+                            "description": "List of student grade entries to record",
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "student_id": {"type": "string", "description": "UUID of the student (preferred if known)"},
+                                    "student_number": {"type": "string", "description": "Student ID/number if student_id UUID is not yet resolved"},
+                                    "student_name": {"type": "string", "description": "Student full name if student_id UUID is not yet resolved"},
+                                    "score": {"type": "number", "description": "Numeric score achieved by the student"},
+                                    "max_score": {"type": "number", "description": "Optional maximum score override"},
+                                    "is_absent": {"type": "boolean", "description": "Whether the student was absent"},
+                                    "is_excused": {"type": "boolean", "description": "Whether the student was excused"},
+                                    "notes": {"type": "string", "description": "Optional grade note"}
+                                },
+                                "required": ["score"]
+                            }
+                        }
+                    },
+                    "required": ["period_id", "section_subject_id", "grades"]
+                }),
+                required_permission: Some("grade:write".into()),
                 is_consequential: true,
                 category: ToolCategory::Action,
             },
@@ -1477,6 +1548,136 @@ impl AiOrchestrationService {
         Ok(actx)
     }
 
+    async fn resolve_message_attachments(
+        &self,
+        ctx: &RequestContext,
+        messages: &mut [AiMessage],
+    ) -> Result<(), DomainError> {
+        const MAX_ATTACHMENT_BYTES: usize = 10 * 1024 * 1024;
+        struct CachedAttachment {
+            mime_type: String,
+            data_base64: Option<String>,
+            ocr_text: Option<String>,
+            file_name: String,
+        }
+        let mut cache: HashMap<Uuid, CachedAttachment> = HashMap::new();
+
+        for msg in messages.iter_mut() {
+            let mut ocr_snippets: Vec<String> = Vec::new();
+
+            for att in msg.attachments.iter_mut() {
+                let is_image_mime = |mime: &str| {
+                    matches!(
+                        mime,
+                        "image/jpeg" | "image/jpg" | "image/png" | "image/webp" | "image/gif"
+                    )
+                };
+                if let Some(mime) = att.mime_type.as_deref() {
+                    if !is_image_mime(mime) && mime != "application/pdf" {
+                        return Err(DomainError::Validation(format!(
+                            "Unsupported attachment MIME type '{}'. Supported types: JPEG, PNG, WebP, GIF, and PDF.",
+                            mime
+                        )));
+                    }
+                }
+
+                if att.data_base64.as_deref().is_some_and(|b| !b.is_empty()) {
+                    continue;
+                }
+
+                let Some(doc_id) = att.document_id else {
+                    continue;
+                };
+
+                if let Some(cached) = cache.get(&doc_id) {
+                    att.mime_type = Some(cached.mime_type.clone());
+                    att.data_base64 = cached.data_base64.clone();
+                    if att.file_name.is_none() {
+                        att.file_name = Some(cached.file_name.clone());
+                    }
+                    if let Some(text) = cached.ocr_text.as_deref() {
+                        ocr_snippets.push(format!(
+                            "[OCR Extracted Text ({})]:\n{}",
+                            cached.file_name, text
+                        ));
+                    }
+                    continue;
+                }
+
+                let storage = self.file_storage_service.as_ref().ok_or_else(|| {
+                    DomainError::Internal(
+                        "File storage service is not configured for AI attachments".into(),
+                    )
+                })?;
+                let (doc, bytes) = storage.download_file_bytes(ctx, doc_id).await?;
+                if bytes.len() > MAX_ATTACHMENT_BYTES {
+                    return Err(DomainError::Validation(
+                        "Attached file exceeds the 10 MB size limit".into(),
+                    ));
+                }
+
+                let mime = doc
+                    .mime_type
+                    .clone()
+                    .or_else(|| att.mime_type.clone())
+                    .unwrap_or_else(|| "image/jpeg".to_string());
+                if !is_image_mime(&mime) && mime != "application/pdf" {
+                    return Err(DomainError::Validation(format!(
+                        "Unsupported attachment MIME type '{}'. Supported types: JPEG, PNG, WebP, GIF, and PDF.",
+                        mime
+                    )));
+                }
+
+                let ocr_text = if let Some(ocr) = &self.ocr_gateway {
+                    match ocr.extract_text(ctx, &bytes, &mime).await {
+                        Ok(text) => text,
+                        Err(e) => {
+                            tracing::warn!("OCR extraction failed for document {}: {}", doc_id, e);
+                            None
+                        }
+                    }
+                } else {
+                    None
+                };
+
+                let b64 = if is_image_mime(&mime) {
+                    Some(BASE64_STANDARD.encode(&bytes))
+                } else {
+                    None
+                };
+
+                if let Some(ref text) = ocr_text {
+                    ocr_snippets.push(format!("[OCR Extracted Text ({})]:\n{}", doc.name, text));
+                }
+
+                att.mime_type = Some(mime.clone());
+                if att.file_name.is_none() {
+                    att.file_name = Some(doc.name.clone());
+                }
+                att.data_base64 = b64.clone();
+
+                cache.insert(
+                    doc_id,
+                    CachedAttachment {
+                        mime_type: mime,
+                        data_base64: b64,
+                        ocr_text,
+                        file_name: doc.name,
+                    },
+                );
+            }
+
+            if !ocr_snippets.is_empty() {
+                if !msg.content.trim().is_empty() {
+                    msg.content.push_str("\n\n");
+                }
+                msg.content.push_str(&ocr_snippets.join("\n\n"));
+            }
+        }
+
+        Ok(())
+    }
+
     /// Primary Stateless ReAct Multi-turn Execution Loop with Strict Permission Enforcement.
     pub async fn chat(
         &self,
@@ -1512,6 +1713,8 @@ impl AiOrchestrationService {
             .await;
 
         let mut conversation_history = request.messages;
+        self.resolve_message_attachments(ctx, &mut conversation_history)
+            .await?;
         let mut executed_tools_all = Vec::new();
         let mut proposed_actions_all = Vec::new();
         let mut ui_data_all = Vec::new();
@@ -1546,6 +1749,7 @@ impl AiOrchestrationService {
             conversation_history.push(AiMessage {
                 role: "assistant".into(),
                 content: llm_output.content.clone().unwrap_or_default(),
+                attachments: Vec::new(),
                 tool_calls: Some(llm_output.tool_calls.clone()),
                 tool_call_id: None,
                 created_at: Some(Utc::now()),
@@ -1564,6 +1768,7 @@ impl AiOrchestrationService {
                         conversation_history.push(AiMessage {
                             role: "tool".into(),
                             content: err_msg.clone(),
+                            attachments: Vec::new(),
                             tool_calls: None,
                             tool_call_id: Some(tool_call.id.clone()),
                             created_at: Some(Utc::now()),
@@ -1585,6 +1790,7 @@ impl AiOrchestrationService {
                                 conversation_history.push(AiMessage {
                                     role: "tool".into(),
                                     content: message.into(),
+                                    attachments: Vec::new(),
                                     tool_calls: None,
                                     tool_call_id: Some(tool_call.id.clone()),
                                     created_at: Some(Utc::now()),
@@ -1620,6 +1826,7 @@ impl AiOrchestrationService {
                         conversation_history.push(AiMessage {
                             role: "tool".into(),
                             content: tool_result_text.clone(),
+                            attachments: Vec::new(),
                             tool_calls: None,
                             tool_call_id: Some(tool_call.id.clone()),
                             created_at: Some(Utc::now()),
@@ -1655,6 +1862,7 @@ impl AiOrchestrationService {
                     conversation_history.push(AiMessage {
                         role: "tool".into(),
                         content: content.clone(),
+                        attachments: Vec::new(),
                         tool_calls: None,
                         tool_call_id: Some(tool_call.id.clone()),
                         created_at: Some(Utc::now()),
@@ -1678,6 +1886,7 @@ impl AiOrchestrationService {
                     conversation_history.push(AiMessage {
                         role: "tool".into(),
                         content: err_msg.clone(),
+                        attachments: Vec::new(),
                         tool_calls: None,
                         tool_call_id: Some(tool_call.id.clone()),
                         created_at: Some(Utc::now()),
@@ -2690,6 +2899,94 @@ impl AiOrchestrationService {
                 }))
             }
 
+            "list_section_subjects" => {
+                let section_id = arguments
+                    .get("section_id")
+                    .and_then(|v| v.as_str())
+                    .and_then(|s| Uuid::parse_str(s).ok())
+                    .ok_or_else(|| {
+                        DomainError::Validation("Valid section_id UUID is required".into())
+                    })?;
+                let period_id = arguments
+                    .get("period_id")
+                    .and_then(|v| v.as_str())
+                    .filter(|s| !s.trim().is_empty())
+                    .map(Uuid::parse_str)
+                    .transpose()
+                    .map_err(|_| DomainError::Validation("Invalid period_id UUID".into()))?;
+
+                self.ensure_class_access(ctx, section_id, period_id).await?;
+
+                let mut assignments = self
+                    .academic_service
+                    .section_subject_repo
+                    .find_by_section(section_id)
+                    .await?;
+                if let Some(pid) = period_id {
+                    assignments.retain(|a| a.period_id == pid);
+                }
+
+                // Cache schemes to avoid redundant queries when multiple subjects share a scheme.
+                let mut scheme_cache: HashMap<Uuid, serde_json::Value> = HashMap::new();
+                let mut items = Vec::with_capacity(assignments.len());
+                for a in assignments {
+                    let Some(subject) = self
+                        .academic_service
+                        .subject_repo
+                        .find_by_id(a.subject_id)
+                        .await?
+                    else {
+                        continue;
+                    };
+                    if subject.org_id != ctx.tenant_id {
+                        continue;
+                    }
+                    let scheme_info = if let Some(sid) = a.scheme_id {
+                        if let Some(cached) = scheme_cache.get(&sid) {
+                            Some(cached.clone())
+                        } else if let Ok(scheme) = self
+                            .assessment_service
+                            .get_assessment_scheme(ctx, ctx.tenant_id, sid)
+                            .await
+                        {
+                            let val = json!({
+                                "scheme_id": scheme.id,
+                                "scheme_name": scheme.name,
+                                "components": scheme.components.into_iter().map(|c| json!({
+                                    "code": c.code,
+                                    "name": c.name,
+                                    "name_ar": c.name_ar,
+                                    "max_score": c.max_score,
+                                    "weight": c.weight
+                                })).collect::<Vec<_>>()
+                            });
+                            scheme_cache.insert(sid, val.clone());
+                            Some(val)
+                        } else {
+                            None
+                        }
+                    } else {
+                        None
+                    };
+
+                    items.push(json!({
+                        "section_subject_id": a.id,
+                        "section_id": a.section_id,
+                        "period_id": a.period_id,
+                        "subject_id": a.subject_id,
+                        "subject_code": subject.code,
+                        "subject_name": subject.name,
+                        "subject_name_ar": subject.name_ar,
+                        "assessment_scheme": scheme_info
+                    }));
+                }
+
+                Ok(json!({
+                    "total_count": items.len(),
+                    "section_subjects": items
+                }))
+            }
+
             "register_student" => {
                 let opt_str = |key: &str| -> Option<String> {
                     arguments
@@ -2923,6 +3220,186 @@ impl AiOrchestrationService {
                     "student_id": record.student_id,
                     "date": record.attendance_date,
                     "status": record.status
+                }))
+            }
+
+            "record_student_grades" => {
+                let period_id = arguments
+                    .get("period_id")
+                    .and_then(|v| v.as_str())
+                    .and_then(|s| Uuid::parse_str(s).ok())
+                    .ok_or_else(|| {
+                        DomainError::Validation("Valid period_id UUID is required".into())
+                    })?;
+                let section_subject_id = arguments
+                    .get("section_subject_id")
+                    .and_then(|v| v.as_str())
+                    .and_then(|s| Uuid::parse_str(s).ok())
+                    .ok_or_else(|| {
+                        DomainError::Validation("Valid section_subject_id UUID is required".into())
+                    })?;
+                let component_code = arguments
+                    .get("component_code")
+                    .and_then(|v| v.as_str())
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_owned);
+                let grade_rows = arguments
+                    .get("grades")
+                    .and_then(|v| v.as_array())
+                    .filter(|arr| !arr.is_empty())
+                    .ok_or_else(|| {
+                        DomainError::Validation("Non-empty grades array is required".into())
+                    })?;
+
+                let section_subject = self
+                    .ensure_section_subject_access(ctx, section_subject_id)
+                    .await?;
+                if section_subject.period_id != period_id {
+                    return Err(DomainError::Validation(
+                        "section_subject_id does not belong to the specified period_id".into(),
+                    ));
+                }
+
+                // Preload section students once if any row relies on student_number or student_name.
+                let needs_student_lookup = grade_rows.iter().any(|row| {
+                    row.get("student_id")
+                        .and_then(|v| v.as_str())
+                        .and_then(|s| Uuid::parse_str(s).ok())
+                        .is_none()
+                });
+                let mut by_number: HashMap<String, Uuid> = HashMap::new();
+                let mut by_name: HashMap<String, Uuid> = HashMap::new();
+                if needs_student_lookup {
+                    let mut filter = StudentFilter::default();
+                    filter.section_id = Some(section_subject.section_id);
+                    filter.period_id = Some(period_id);
+                    filter.pagination = Some(PaginationParams {
+                        page: Some(1),
+                        page_size: Some(PaginationParams::MAX_PAGE_SIZE),
+                        ..Default::default()
+                    });
+                    let section_students = self
+                        .student_service
+                        .list_students(ctx.tenant_id, filter)
+                        .await?;
+                    for s in section_students.items {
+                        let num = s.student.student_number.trim();
+                        if !num.is_empty() {
+                            by_number.insert(num.to_lowercase(), s.student.id);
+                        }
+                        if let Some(name_en) = format_joined_name(&[
+                            Some(s.person.first_name.as_str()),
+                            s.person.middle_name.as_deref(),
+                            Some(s.person.last_name.as_str()),
+                        ]) {
+                            by_name.insert(name_en.to_lowercase(), s.student.id);
+                        }
+                        if let Some(name_ar) = format_joined_name(&[
+                            s.person.first_name_ar.as_deref(),
+                            s.person.middle_name_ar.as_deref(),
+                            s.person.last_name_ar.as_deref(),
+                        ]) {
+                            by_name.insert(name_ar.to_lowercase(), s.student.id);
+                        }
+                    }
+                }
+
+                let mut items = Vec::with_capacity(grade_rows.len());
+                for (idx, row) in grade_rows.iter().enumerate() {
+                    let student_id = if let Some(id) = row
+                        .get("student_id")
+                        .and_then(|v| v.as_str())
+                        .and_then(|s| Uuid::parse_str(s).ok())
+                    {
+                        id
+                    } else if let Some(num) = row
+                        .get("student_number")
+                        .and_then(|v| v.as_str())
+                        .map(|s| s.trim().to_lowercase())
+                        .filter(|s| !s.is_empty())
+                        .and_then(|key| by_number.get(&key).copied())
+                    {
+                        num
+                    } else if let Some(name) = row
+                        .get("student_name")
+                        .and_then(|v| v.as_str())
+                        .map(|s| s.trim().to_lowercase())
+                        .filter(|s| !s.is_empty())
+                        .and_then(|key| by_name.get(&key).copied())
+                    {
+                        name
+                    } else {
+                        return Err(DomainError::Validation(format!(
+                            "Grade row {} could not be matched to a student (provide valid student_id, student_number, or exact student_name in this section)",
+                            idx + 1
+                        )));
+                    };
+
+                    self.ensure_student_tenant(ctx, student_id).await?;
+
+                    let score_val = row
+                        .get("score")
+                        .and_then(|v| {
+                            v.as_f64().and_then(Decimal::from_f64_retain).or_else(|| {
+                                v.as_str().and_then(|s| Decimal::from_str(s.trim()).ok())
+                            })
+                        })
+                        .ok_or_else(|| {
+                            DomainError::Validation(format!(
+                                "Grade row {} is missing a valid numeric score",
+                                idx + 1
+                            ))
+                        })?;
+
+                    let max_score = row.get("max_score").and_then(|v| {
+                        v.as_f64()
+                            .and_then(Decimal::from_f64_retain)
+                            .or_else(|| v.as_str().and_then(|s| Decimal::from_str(s.trim()).ok()))
+                    });
+
+                    let is_absent = row
+                        .get("is_absent")
+                        .and_then(|v| v.as_bool())
+                        .unwrap_or(false);
+                    let is_excused = row
+                        .get("is_excused")
+                        .and_then(|v| v.as_bool())
+                        .unwrap_or(false);
+                    let notes = row
+                        .get("notes")
+                        .and_then(|v| v.as_str())
+                        .map(|s| s.trim().to_string())
+                        .filter(|s| !s.is_empty());
+
+                    items.push(BatchGradeItem {
+                        period_id,
+                        student_id,
+                        enrollment_id: None,
+                        section_subject_id,
+                        component_code: component_code.clone(),
+                        component_id: None,
+                        score: score_val,
+                        max_score,
+                        is_excused,
+                        is_exempt: false,
+                        is_absent,
+                        is_deprived: false,
+                        is_final: false,
+                        change_reason: Some("AI assistant grade entry".into()),
+                        notes,
+                    });
+                }
+
+                let saved = self
+                    .assessment_service
+                    .batch_record_grades(ctx, ctx.tenant_id, items)
+                    .await?;
+                Ok(json!({
+                    "recorded_count": saved.len(),
+                    "period_id": period_id,
+                    "section_subject_id": section_subject_id,
+                    "component_code": component_code
                 }))
             }
 
@@ -3328,7 +3805,8 @@ impl AiOrchestrationService {
              3. Consequential actions (e.g. changing student status, triggering autopilot tasks) must be proposed for user review and confirmed through Cockpit.\n\
              4. For educational assessments, generate structured blueprints and draft questions adhering to Bloom's taxonomy; final publication and subjective grading suggestions always require teacher review and sign-off.\n\
              5. For PDF report proposals, call list_available_reports and inspect_report_source, choose a published template from published_templates, and include its ID as template_id. If no published report template is available, explain that one must be published before a PDF can be generated; do not propose an incomplete PDF action.\n\
-             6. Respond in Arabic or English matching the user's conversation language."
+             6. When the user attaches an image or document (or OCR text is provided), extract student names/numbers and scores accurately, resolve curriculum subjects and assessment components via list_academic_sections / list_section_subjects (or active academic context), and propose record_student_grades for user confirmation before saving.\n\
+             7. Respond in Arabic or English matching the user's conversation language."
         );
 
         prompt

@@ -280,10 +280,43 @@ impl LlmAdapter {
                     "tool_calls": tc_json
                 }));
             } else {
-                messages_payload.push(json!({
-                    "role": msg.role,
-                    "content": msg.content.trim()
-                }));
+                let images: Vec<(&str, &str)> = msg
+                    .attachments
+                    .iter()
+                    .filter_map(|att| {
+                        att.data_base64
+                            .as_deref()
+                            .filter(|b| !b.is_empty())
+                            .map(|b64| (att.mime_type.as_deref().unwrap_or("image/jpeg"), b64))
+                    })
+                    .collect();
+
+                if images.is_empty() {
+                    messages_payload.push(json!({
+                        "role": msg.role,
+                        "content": msg.content.trim()
+                    }));
+                } else {
+                    let mut parts = Vec::with_capacity(1 + images.len());
+                    if !msg.content.trim().is_empty() {
+                        parts.push(json!({
+                            "type": "text",
+                            "text": msg.content.trim()
+                        }));
+                    }
+                    for (mime, b64) in images {
+                        parts.push(json!({
+                            "type": "image_url",
+                            "image_url": {
+                                "url": format!("data:{};base64,{}", mime, b64)
+                            }
+                        }));
+                    }
+                    messages_payload.push(json!({
+                        "role": msg.role,
+                        "content": parts
+                    }));
+                }
             }
         }
 
@@ -489,6 +522,16 @@ impl LlmAdapter {
             } else {
                 if !msg.content.trim().is_empty() {
                     parts.push(json!({"text": msg.content.trim()}));
+                }
+                for att in &msg.attachments {
+                    if let Some(b64) = att.data_base64.as_deref().filter(|b| !b.is_empty()) {
+                        parts.push(json!({
+                            "inlineData": {
+                                "mimeType": att.mime_type.as_deref().unwrap_or("image/jpeg"),
+                                "data": b64
+                            }
+                        }));
+                    }
                 }
                 if let Some(tool_calls) = &msg.tool_calls {
                     for tc in tool_calls {
@@ -739,10 +782,50 @@ impl LlmAdapter {
                     "content": blocks
                 }));
             } else {
-                messages_payload.push(json!({
-                    "role": if msg.role == "assistant" { "assistant" } else { "user" },
-                    "content": msg.content.trim()
-                }));
+                let role = if msg.role == "assistant" {
+                    "assistant"
+                } else {
+                    "user"
+                };
+                let images: Vec<(&str, &str)> = msg
+                    .attachments
+                    .iter()
+                    .filter_map(|att| {
+                        att.data_base64
+                            .as_deref()
+                            .filter(|b| !b.is_empty())
+                            .map(|b64| (att.mime_type.as_deref().unwrap_or("image/jpeg"), b64))
+                    })
+                    .collect();
+
+                if images.is_empty() {
+                    messages_payload.push(json!({
+                        "role": role,
+                        "content": msg.content.trim()
+                    }));
+                } else {
+                    let mut blocks = Vec::with_capacity(1 + images.len());
+                    for (mime, b64) in images {
+                        blocks.push(json!({
+                            "type": "image",
+                            "source": {
+                                "type": "base64",
+                                "media_type": mime,
+                                "data": b64
+                            }
+                        }));
+                    }
+                    if !msg.content.trim().is_empty() {
+                        blocks.push(json!({
+                            "type": "text",
+                            "text": msg.content.trim()
+                        }));
+                    }
+                    messages_payload.push(json!({
+                        "role": role,
+                        "content": blocks
+                    }));
+                }
             }
         }
 

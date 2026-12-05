@@ -19,7 +19,10 @@ const ROUTE_TREE: RouteNode[] = [
     children: [
       { segment: "security", label: () => m.common_account_menu_security() },
       { segment: "appearance", label: () => m.appearance_visual_title() },
-      { segment: "accessibility", label: () => m.appearance_accessibility_title() },
+      {
+        segment: "accessibility",
+        label: () => m.appearance_accessibility_title(),
+      },
     ],
   },
   {

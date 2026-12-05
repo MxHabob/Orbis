@@ -4,7 +4,12 @@ import * as m from "$lib/paraglide/messages";
 import { Badge } from "@orbis/ui/badge";
 import { Button } from "@orbis/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@orbis/ui/card";
-import { Select, SelectContent, SelectItem, SelectTrigger } from "@orbis/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+} from "@orbis/ui/select";
 import { Switch } from "@orbis/ui/switch";
 import SettingsRow from "$lib/shared/components/settings-row.svelte";
 import { appearanceStore } from "$lib/stores/appearance.svelte";
@@ -41,29 +46,59 @@ const weights = $derived(
 );
 
 const contrasts = $derived(
-  ([
-    { value: "normal", label: m.appearance_contrast_normal() },
-    { value: "enhanced", label: m.appearance_contrast_enhanced() },
-    { value: "high", label: m.appearance_high_contrast_label() },
-  ] as const).map(({ value, label }) => ({
-    value, label, select: () => appearanceStore.setContrast(value),
+  (
+    [
+      { value: "normal", label: m.appearance_contrast_normal() },
+      { value: "enhanced", label: m.appearance_contrast_enhanced() },
+      { value: "high", label: m.appearance_high_contrast_label() },
+    ] as const
+  ).map(({ value, label }) => ({
+    value,
+    label,
+    select: () => appearanceStore.setContrast(value),
   })),
 );
 
-const motions = $derived(([
-  { value: "system", label: m.appearance_motion_system() },
-  { value: "reduce", label: m.appearance_motion_reduce() },
-  { value: "full", label: m.appearance_motion_full() },
-] as const).map(({ value, label }) => ({
-  value, label, select: () => appearanceStore.setMotion(value),
-})));
+const motions = $derived(
+  (
+    [
+      { value: "system", label: m.appearance_motion_system() },
+      { value: "reduce", label: m.appearance_motion_reduce() },
+      { value: "full", label: m.appearance_motion_full() },
+    ] as const
+  ).map(({ value, label }) => ({
+    value,
+    label,
+    select: () => appearanceStore.setMotion(value),
+  })),
+);
 
 const upcomingFeatures = $derived([
-  { key: "screen_reader", title: m.accessibility_screen_reader_title(), description: m.accessibility_screen_reader_description() },
-  { key: "keyboard", title: m.accessibility_keyboard_title(), description: m.accessibility_keyboard_description() },
-  { key: "zoom", title: m.accessibility_zoom_title(), description: m.accessibility_zoom_description() },
-  { key: "form_guidance", title: m.accessibility_form_guidance_title(), description: m.accessibility_form_guidance_description() },
-  { key: "visual_alerts", title: m.accessibility_visual_alerts_title(), description: m.accessibility_visual_alerts_description() },
+  {
+    key: "screen_reader",
+    title: m.accessibility_screen_reader_title(),
+    description: m.accessibility_screen_reader_description(),
+  },
+  {
+    key: "keyboard",
+    title: m.accessibility_keyboard_title(),
+    description: m.accessibility_keyboard_description(),
+  },
+  {
+    key: "zoom",
+    title: m.accessibility_zoom_title(),
+    description: m.accessibility_zoom_description(),
+  },
+  {
+    key: "form_guidance",
+    title: m.accessibility_form_guidance_title(),
+    description: m.accessibility_form_guidance_description(),
+  },
+  {
+    key: "visual_alerts",
+    title: m.accessibility_visual_alerts_title(),
+    description: m.accessibility_visual_alerts_description(),
+  },
 ]);
 </script>
 

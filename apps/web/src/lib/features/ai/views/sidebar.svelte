@@ -236,10 +236,16 @@ async function executeChatStream(
 
   try {
     const aiMessages: import("$lib/api/types").AiMessage[] = current.messages
-      .filter((m) => m.content.trim().length > 0 && m.id !== assistantMsgId)
-      .map((m) => ({
-        role: m.role as any,
-        content: m.content,
+      .filter(
+        (msg) =>
+          (msg.content.trim().length > 0 ||
+            (msg.attachments?.length ?? 0) > 0) &&
+          msg.id !== assistantMsgId,
+      )
+      .map((msg) => ({
+        role: msg.role as any,
+        content: msg.content,
+        ...(msg.attachments?.length ? { attachments: msg.attachments } : {}),
       }));
 
     const templateEditorContext = getTemplateAiEditorContext();
@@ -424,9 +430,13 @@ async function handleEditUserMessage(msgId: string, newText: string) {
   await executeChatStream(current, assistantMsgId);
 }
 
-async function submitMessage(queryText?: string) {
+async function submitMessage(
+  queryText?: string,
+  attachments?: import("$lib/api/types").AiAttachment[],
+) {
   const text = (queryText || inputValue).trim();
-  if (!text || isThinking) return;
+  if ((!text && (!attachments || attachments.length === 0)) || isThinking)
+    return;
 
   if (!queryText) {
     inputValue = "";
@@ -434,20 +444,27 @@ async function submitMessage(queryText?: string) {
 
   let current = activeSession;
   if (!current) {
-    current = createNewLocalSession(currentOrgId, text.slice(0, 30));
+    current = createNewLocalSession(
+      currentOrgId,
+      (text || m.ai_ui_attachment_fallback_name()).slice(0, 30),
+    );
     sessions = [current, ...sessions];
     activeSessionId = current.id;
   }
 
   // Update session title if first message
   if (current.messages.length === 0) {
-    current.title = text.length > 28 ? text.slice(0, 28) + "..." : text;
+    const titleSeed =
+      text || attachments?.[0]?.file_name || m.ai_ui_attachment_fallback_name();
+    current.title =
+      titleSeed.length > 28 ? titleSeed.slice(0, 28) + "..." : titleSeed;
   }
 
   const userMsg: AiChatMessage = {
     id: `user_${Date.now()}`,
     role: "user",
     content: text,
+    ...(attachments?.length ? { attachments } : {}),
     timestamp: Date.now(),
   };
 
@@ -665,7 +682,7 @@ function handleLinkClick(href: string) {
   bind:this={sidebarDiv}
   class={isStandalone
     ? "relative flex w-full h-full flex-col overflow-hidden bg-background text-foreground"
-    : "relative flex h-full w-full shrink-0 flex-col overflow-hidden rounded-md border border-border bg-card text-card-foreground shadow-2xl ring-1 ring-black/10 dark:ring-white/10 select-none"}
+    : "relative flex h-full w-full shrink-0 flex-col overflow-hidden rounded-md border border-border bg-background text-foreground shadow-2xl ring-1 ring-border/50 select-none"}
 >
   <!-- Resize Handle on the start edge -->
   {#if !isStandalone}
