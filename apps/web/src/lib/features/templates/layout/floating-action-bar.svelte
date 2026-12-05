@@ -6,6 +6,7 @@ import * as m from "$lib/paraglide/messages";
  * Positioned relative to the element's bounding box in screen coordinates.
  */
 import type { EditorStore } from "../stores/editor-store.svelte";
+import { isContainerNode } from "@docforge/core";
 import { mmToPx } from "@docforge/core/canvas";
 import type { Position } from "@docforge/core";
 import {
@@ -19,6 +20,7 @@ import {
   BarsArrowUp,
   Clipboard,
   EllipsisHorizontal,
+  Grid,
   Lock,
   Trash,
 } from "@orbis/icons";
@@ -40,7 +42,11 @@ let {
 } = $props();
 
 const node = $derived(store.selectedNode);
-const hasSelection = $derived(store.selectedIds.length === 1 && node);
+const hasSelection = $derived(store.selectedIds.length >= 1 && !!node);
+const canGroup = $derived(store.selectedIds.length >= 2);
+const canUngroup = $derived(
+  store.selectedIds.length === 1 && !!node && isContainerNode(node),
+);
 const vp = $derived(store.viewport);
 
 // Calculate position in screen px based on element bounds
@@ -140,6 +146,28 @@ const isLocked = $derived(node?.locked ?? false);
         </TooltipTrigger>
         <TooltipContent>{m.template_tooltip_send_backward()}</TooltipContent>
       </Tooltip>
+
+      {#if canGroup}
+        <div class="fab-divider"></div>
+        <Tooltip>
+          <TooltipTrigger>
+            <button type="button" class="fab-btn" onclick={() => store.groupSelected()}>
+              <Grid size={13} />
+            </button>
+          </TooltipTrigger>
+          <TooltipContent>{m.template_action_group()} (Ctrl+G)</TooltipContent>
+        </Tooltip>
+      {:else if canUngroup}
+        <div class="fab-divider"></div>
+        <Tooltip>
+          <TooltipTrigger>
+            <button type="button" class="fab-btn" onclick={() => store.ungroupSelected()}>
+              <Grid size={13} />
+            </button>
+          </TooltipTrigger>
+          <TooltipContent>{m.template_action_ungroup()} (Ctrl+Shift+G)</TooltipContent>
+        </Tooltip>
+      {/if}
     </div>
   </TooltipProvider>
 {/if}

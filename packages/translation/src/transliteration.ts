@@ -794,16 +794,20 @@ export function suggestPhoneticTransliteration(
   value: string,
   sourceLanguage: TranslationLanguage,
 ): SuggestionResult {
-  const text = value.trim();
+  const text = value.normalize("NFKC").replaceAll("ـ", "").trim();
   if (!text) return { status: "unavailable", reason: "empty" };
 
-  const sourceScript = sourceLanguage === "ar" ? arabicLetter : latinLetter;
-  if (![...text].some((character) => sourceScript.test(character))) {
+  if (!hasOnlyScript(text, sourceLanguage)) {
     return { status: "unavailable", reason: "unsupported-script" };
   }
 
   const transliterated = transliterateText(text, sourceLanguage, new Map());
-  if (transliterated === text || !/\p{L}/u.test(transliterated)) {
+  const targetLanguage = sourceLanguage === "ar" ? "en" : "ar";
+  if (
+    transliterated === text ||
+    !/\p{L}/u.test(transliterated) ||
+    !hasOnlyScript(transliterated, targetLanguage)
+  ) {
     return { status: "unavailable", reason: "unsupported-script" };
   }
 

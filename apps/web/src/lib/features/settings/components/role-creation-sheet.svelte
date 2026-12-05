@@ -8,6 +8,8 @@
 import * as m from "$lib/paraglide/messages";
 import { api } from "$lib/api";
 import { FormField } from "@orbis/ui";
+import { BilingualNameFields } from "@orbis/ui/bilingual-name-fields";
+import { suggestLocalTranslation } from "$lib/shared/translation/local-engine";
 import { Button } from "@orbis/ui/button";
 import { Input } from "@orbis/ui/input";
 import { Checkbox } from "@orbis/ui/checkbox";
@@ -224,31 +226,23 @@ async function handleSubmit(e: SubmitEvent) {
             {/snippet}
           </FormField>
 
-          <!-- Arabic Name -->
-          <FormField id="role_name_ar_field" label={m.common_org_unit_name_ar()}>
-            {#snippet children()}
-            <Input
-              id="role_name_ar_field"
-              type="text"
-              bind:value={roleNameAr}
-              placeholder={m.settings_role_name_ar_placeholder()}
-              class="text-xs"
+          <div class="md:col-span-2">
+            <BilingualNameFields
+              arId="role_name_ar_field"
+              enId="role_name_en_field"
+              arLabel={m.common_org_unit_name_ar()}
+              enLabel={m.common_org_unit_name_en()}
+              bind:arValue={roleNameAr}
+              bind:enValue={roleName}
+              arPlaceholder={m.settings_role_name_ar_placeholder()}
+              enPlaceholder="e.g. Academic Lead"
+              kind="label"
+              requestSuggestion={suggestLocalTranslation}
+              disabled={isSaving}
+              loadingMessage={m.bilingual_entry_loading()}
+              failureMessage={m.bilingual_entry_failure()}
             />
-            {/snippet}
-          </FormField>
-
-          <!-- English Name -->
-          <FormField id="role_name_en_field" label={m.common_org_unit_name_en()}>
-            {#snippet children()}
-            <Input
-              id="role_name_en_field"
-              type="text"
-              bind:value={roleName}
-              placeholder="e.g. Academic Lead"
-              class="text-xs"
-            />
-            {/snippet}
-          </FormField>
+          </div>
         </div>
 
         <!-- Permissions Accordion by Domain -->

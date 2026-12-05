@@ -20,6 +20,8 @@ import {
 import { Check, Document, Plus, Trash } from "@orbis/icons";
 import OnboardingSection from "../onboarding-section.svelte";
 import OnboardingPresetBar from "../components/onboarding-preset-bar.svelte";
+import { BilingualNameFields } from "@orbis/ui/bilingual-name-fields";
+import { suggestLocalTranslation } from "$lib/shared/translation/local-engine";
 import { refreshOnboardingState } from "../refresh-onboarding-state";
 import {
   createOnboardingOperationsQueries,
@@ -375,29 +377,28 @@ async function handleDeleteDocRequirement(id: string) {
         </OnboardingPresetBar>
 
         <div class="grid gap-3 md:grid-cols-3">
-          <div class="space-y-1.5">
-            <Label class="text-xs">{m.onboarding_step7_doc_name_en()}</Label>
-            <Input
-              bind:value={docNameEn}
-              placeholder={m.onboarding_step7_doc_name_en_placeholder()}
-              class="h-9 text-sm"
+          <div class="md:col-span-2">
+            <BilingualNameFields
+              arId="step7-doc-name-ar"
+              enId="step7-doc-name-en"
+              arLabel={m.onboarding_step7_doc_name_ar()}
+              enLabel={m.onboarding_step7_doc_name_en()}
+              bind:arValue={docNameAr}
+              bind:enValue={docNameEn}
+              arPlaceholder={m.onboarding_step7_doc_name_ar_placeholder()}
+              enPlaceholder={m.onboarding_step7_doc_name_en_placeholder()}
+              kind="label"
+              requestSuggestion={suggestLocalTranslation}
+              loadingMessage={m.bilingual_entry_loading()}
+              failureMessage={m.bilingual_entry_failure()}
             />
           </div>
-          <div class="space-y-1.5">
-            <Label class="text-xs">{m.onboarding_step7_doc_name_ar()}</Label>
-            <Input
-              bind:value={docNameAr}
-              placeholder={m.onboarding_step7_doc_name_ar_placeholder()}
-              dir="rtl"
-              class="h-9 text-sm"
-            />
-          </div>
-          <div class="space-y-1.5">
-            <Label class="text-xs">{m.onboarding_step7_doc_code()}</Label>
+          <div class="flex flex-col gap-1.5">
+            <Label class="text-xs font-semibold text-muted-foreground">{m.onboarding_step7_doc_code()}</Label>
             <Input
               bind:value={docCode}
               placeholder="BIRTH_CERT"
-              class="h-9 text-sm font-mono uppercase"
+              class="h-8 text-sm font-mono uppercase"
             />
           </div>
         </div>

@@ -4,6 +4,7 @@ import * as m from "$lib/paraglide/messages";
  * CanvasContextMenu — Right-click context menu for canvas elements.
  */
 import type { EditorStore } from "../stores/editor-store.svelte";
+import { isContainerNode } from "@docforge/core";
 import { copyNodes, cutNodes, pasteNodes } from "../stores/clipboard-manager";
 import {
   AdjustmentsHorizontal,
@@ -12,6 +13,7 @@ import {
   Clipboard,
   Eye,
   EyeSlash,
+  Grid,
   Keyframes,
   Lock,
   Photo,
@@ -173,6 +175,34 @@ function handleSelectAll() {
         <BarsArrowUp size={12} />
         <span>{m.template_action_send_to_back()}</span>
       </button>
+
+      {#if store.selectedIds.length >= 2}
+        <button
+          type="button"
+          class="context-menu-item"
+          onclick={() => {
+            store.groupSelected();
+            onclose();
+          }}
+        >
+          <Grid size={12} />
+          <span>{m.template_action_group()}</span>
+          <span class="context-menu-shortcut">Ctrl+G</span>
+        </button>
+      {:else if store.selectedIds.length === 1 && store.selectedNode && isContainerNode(store.selectedNode)}
+        <button
+          type="button"
+          class="context-menu-item"
+          onclick={() => {
+            store.ungroupSelected();
+            onclose();
+          }}
+        >
+          <Grid size={12} />
+          <span>{m.template_action_ungroup()}</span>
+          <span class="context-menu-shortcut">Ctrl+Shift+G</span>
+        </button>
+      {/if}
 
       <div class="h-px bg-border/50 my-1"></div>
 

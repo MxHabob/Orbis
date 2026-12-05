@@ -73,7 +73,7 @@ let {
   disabled = false,
   arRequired = false,
   enRequired = false,
-  debounceMs = 420,
+  debounceMs = 120,
   replaceUneditedInitialValues = false,
   loadingMessage,
   failureMessage,
@@ -95,7 +95,7 @@ let manuallyEditedAr = false;
 let manuallyEditedEn = false;
 let isLoading = $state(false);
 let requestFailed = $state(false);
-let generatedLanguage = $state<TranslationLanguage | null>(null);
+let generatedLanguage: TranslationLanguage | null = null;
 let generatedValue = "";
 let requestSequence = 0;
 let debounceTimer: ReturnType<typeof setTimeout> | undefined;
@@ -127,12 +127,6 @@ function isGenerated(language: TranslationLanguage): boolean {
   );
 }
 
-function isElementFocused(elementId: string): boolean {
-  return (
-    typeof document !== "undefined" && document.activeElement?.id === elementId
-  );
-}
-
 function clearGeneratedLink() {
   generatedLanguage = null;
   generatedValue = "";
@@ -153,11 +147,7 @@ function handleInput(text: string, sourceLanguage: TranslationLanguage) {
   if (!text.trim()) {
     invalidatePendingRequest();
     const targetLanguage = otherLanguage(sourceLanguage);
-    // Only clear the paired field if it currently holds an auto-generated suggestion
-    // (never wipe out user-authored text in the source field when clearing the target).
-    if (generatedLanguage === targetLanguage && isGenerated(targetLanguage)) {
-      setValue(targetLanguage, "");
-    }
+    clearGeneratedTarget(targetLanguage);
     clearGeneratedLink();
     return;
   }
@@ -171,64 +161,62 @@ function handleInput(text: string, sourceLanguage: TranslationLanguage) {
   scheduleSuggestion(text, sourceLanguage);
 }
 
+function clearGeneratedTarget(language: TranslationLanguage) {
+  if (!isGenerated(language)) return;
+  setValue(language, "");
+  clearGeneratedLink();
+}
+
 function scheduleSuggestion(text: string, sourceLanguage: TranslationLanguage) {
   invalidatePendingRequest();
   if (disabled) return;
 
   const sequence = requestSequence;
-  const targetLanguage = otherLanguage(sourceLanguage);
-  const targetElementId = targetLanguage === "ar" ? arId : enId;
-
-  isLoading = true;
-  debounceTimer = setTimeout(async () => {
-    try {
-      const result = await requestSuggestion({
-        text,
-        sourceLanguage,
-        kind,
-      });
-      if (
-        sequence !== requestSequence ||
-        valueFor(sourceLanguage) !== text ||
-        isElementFocused(targetElementId)
-      ) {
-        return;
-      }
-
-      if (result.status !== "suggestion") {
-        if (
-          isGenerated(targetLanguage) &&
-          !hasBeenManuallyEdited(targetLanguage)
-        ) {
-          setValue(targetLanguage, "");
-          clearGeneratedLink();
-        }
-        return;
-      }
-
-      const targetValue = valueFor(targetLanguage);
-      const canReplaceUneditedInitialValue =
+  const target = otherLanguage(sourceLanguage);
+  const targetAtRequest = valueFor(target);
+  const targetWasManuallyEdited = hasBeenManuallyEdited(target);
+  if (
+    !canApplyTranslationSuggestion({
+      targetValue: targetAtRequest,
+      targetContainsCurrentSuggestion: isGenerated(target),
+      linkedSourceStillMatches: false,
+      mayReplaceUneditedInitialValue:
         replaceUneditedInitialValues &&
-        !hasBeenManuallyEdited(targetLanguage) &&
-        targetValue === initialValueFor(targetLanguage);
+        !targetWasManuallyEdited &&
+        targetAtRequest === initialValueFor(target),
+      targetWasManuallyEdited,
+    })
+  )
+    return;
 
-      if (
-        !canApplyTranslationSuggestion({
-          targetValue,
-          targetContainsCurrentSuggestion: isGenerated(targetLanguage),
-          linkedSourceStillMatches: false,
-          mayReplaceUneditedInitialValue: canReplaceUneditedInitialValue,
-          targetWasManuallyEdited: hasBeenManuallyEdited(targetLanguage),
-        })
-      ) {
-        return;
+  const isCurrentRequest = () =>
+    sequence === requestSequence &&
+    !disabled &&
+    valueFor(sourceLanguage) === text &&
+    valueFor(target) === targetAtRequest;
+
+  debounceTimer = setTimeout(async () => {
+    debounceTimer = undefined;
+    if (!isCurrentRequest()) return;
+
+    isLoading = true;
+    try {
+      const result = await requestSuggestion({ text, sourceLanguage, kind });
+      if (!isCurrentRequest()) return;
+
+      if (result.status === "suggestion") {
+        setValue(target, result.text);
+        generatedLanguage = target;
+        generatedValue = result.text;
+      } else {
+        clearGeneratedTarget(target);
+        requestFailed = true;
       }
-
-      setValue(targetLanguage, result.text);
-      generatedLanguage = targetLanguage;
-      generatedValue = result.text;
     } catch {
-      if (sequence === requestSequence) requestFailed = true;
+      if (isCurrentRequest()) {
+        clearGeneratedTarget(target);
+        requestFailed = true;
+      }
     } finally {
       if (sequence === requestSequence) isLoading = false;
     }
@@ -325,18 +313,11 @@ onDestroy(() => {
   </div>
 </div>
 
-{#if isLoading || requestFailed}
-  <div
-    class={requestFailed ? "mt-1" : "sr-only"}
-    role="status"
-    aria-live="polite"
-    aria-atomic="true"
-  >
-    {#if isLoading}
-      <span>{loadingMessage}</span>
-    {:else if requestFailed}
-      <p class="text-xs text-muted-foreground">{failureMessage}</p>
-    {/if}
-  </div>
-{/if}
+<div role="status" aria-live="polite" aria-atomic="true">
+  {#if !disabled && isLoading}
+    <span class="sr-only">{loadingMessage}</span>
+  {:else if !disabled && requestFailed}
+    <p class="mt-1 text-xs text-muted-foreground">{failureMessage}</p>
+  {/if}
+</div>
 </div>

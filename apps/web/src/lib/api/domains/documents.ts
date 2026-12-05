@@ -74,7 +74,12 @@ export function createDocumentsApi(transport: ApiTransport) {
       if (req.visibility) formData.append("visibility", req.visibility);
 
       return (await transport.call(
-        sdk_uploadFile({ client: transport.client, body: formData as any }),
+        sdk_uploadFile({
+          client: transport.client,
+          body: formData as any,
+          bodySerializer: null,
+          headers: { "Content-Type": null },
+        }),
       )) as any;
     },
 

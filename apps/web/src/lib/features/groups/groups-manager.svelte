@@ -5,6 +5,8 @@
 <script lang="ts">
 import { Skeleton } from "@orbis/ui/skeleton";
 import { LoadingIndicator } from "@orbis/ui";
+import { BilingualNameFields } from "@orbis/ui/bilingual-name-fields";
+import { suggestLocalTranslation } from "$lib/shared/translation/local-engine";
 import * as m from "$lib/paraglide/messages";
 import { goto } from "$app/navigation";
 import { resolve } from "$app/paths";
@@ -356,25 +358,21 @@ async function promptDeleteGroup(group: GroupDetailDto) {
       </DialogHeader>
 
       <div class="flex flex-col gap-4 py-3 text-xs">
-        <div class="flex flex-col gap-1.5">
-          <Label class="text-xs font-medium">{m.groups_name_ar()}</Label>
-          <Input
-            type="text"
-            placeholder={m.groups_name_ar_placeholder()}
-            class="text-xs"
-            bind:value={formNameAr}
-          />
-        </div>
-
-        <div class="flex flex-col gap-1.5">
-          <Label class="text-xs font-medium">{m.groups_name()}</Label>
-          <Input
-            type="text"
-            placeholder="e.g. Faculty & Supervisors"
-            class="text-xs font-mono"
-            bind:value={formName}
-          />
-        </div>
+        <BilingualNameFields
+          arId="group-name-ar"
+          enId="group-name"
+          arLabel={m.groups_name_ar()}
+          enLabel={m.groups_name()}
+          bind:arValue={formNameAr}
+          bind:enValue={formName}
+          arPlaceholder={m.groups_name_ar_placeholder()}
+          enPlaceholder="e.g. Faculty & Supervisors"
+          kind="label"
+          requestSuggestion={suggestLocalTranslation}
+          disabled={createMutation.isPending || updateMutation.isPending}
+          loadingMessage={m.bilingual_entry_loading()}
+          failureMessage={m.bilingual_entry_failure()}
+        />
 
         <div class="flex flex-col gap-1.5">
           <Label class="text-xs font-medium">{m.groups_description()}</Label>

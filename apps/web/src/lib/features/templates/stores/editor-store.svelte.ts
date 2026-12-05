@@ -13,7 +13,13 @@ import type {
   PageSetup,
   ImageNode,
 } from "@docforge/core";
-import { getPages, getPrimaryPage } from "@docforge/core";
+import {
+  getPages,
+  getPrimaryPage,
+  isContainerNode,
+  groupNodes,
+  ungroupNode,
+} from "@docforge/core";
 import { findNode, addNode, removeNode, cloneNode } from "@docforge/core";
 import type {
   ViewportTransform,
@@ -759,6 +765,227 @@ export function createEditorStore(initialDoc: TemplateDocument) {
     return nodeLayouts.get(nodeId)?.bounds;
   }
 
+  // ── Layer & Tree Helpers ─────────────────────────────────
+
+  function getNodePositionMm(
+    node: TemplateNode,
+    setup: PageSetup,
+  ): BoundingBox {
+    const pos = (node as any)?.props?.position ?? (node as any)?.position ?? {};
+    const x = Number(pos.x) || 0;
+    const y = Number(pos.y) || 0;
+    const width =
+      typeof pos.width === "string" && pos.width.endsWith("%")
+        ? (parseFloat(pos.width) / 100) * (setup.width ?? 210)
+        : Number(pos.width) || 50;
+    const height =
+      typeof pos.height === "string" && pos.height.endsWith("%")
+        ? (parseFloat(pos.height) / 100) * (setup.height ?? 297)
+        : Number(pos.height) || 20;
+    return { x, y, width, height };
+  }
+
+  function buildPageBoundsMap(
+    page: PageNode,
+    setup: PageSetup,
+  ): Map<string, BoundingBox> {
+    const map = new Map<string, BoundingBox>();
+    const walk = (n: TemplateNode) => {
+      map.set(n.id, getNodePositionMm(n, setup));
+      if (isContainerNode(n)) {
+        for (const child of n.children) walk(child);
+      }
+    };
+    for (const child of page.children) walk(child);
+    return map;
+  }
+
+  function collectNodeIds(node: TemplateNode, out: Set<string>): void {
+    out.add(node.id);
+    if (isContainerNode(node)) {
+      for (const child of node.children) collectNodeIds(child, out);
+    }
+  }
+
+  function findNodeInPage(
+    node: TemplateNode,
+    targetId: string,
+  ): TemplateNode | null {
+    if (node.id === targetId) return node;
+    if (isContainerNode(node)) {
+      for (const child of node.children) {
+        const found = findNodeInPage(child, targetId);
+        if (found) return found;
+      }
+    }
+    return null;
+  }
+
+  function findParentInPage(
+    container: PageNode | TemplateNode,
+    targetId: string,
+  ): {
+    parent: (PageNode | TemplateNode) & { children: TemplateNode[] };
+    index: number;
+  } | null {
+    if (!isContainerNode(container)) return null;
+    const idx = container.children.findIndex((c) => c.id === targetId);
+    if (idx !== -1) {
+      return { parent: container as any, index: idx };
+    }
+    for (const child of container.children) {
+      const found = findParentInPage(child, targetId);
+      if (found) return found;
+    }
+    return null;
+  }
+
+  function isDescendantNode(root: TemplateNode, targetId: string): boolean {
+    if (root.id === targetId) return true;
+    if (!isContainerNode(root)) return false;
+    return root.children.some((c) => isDescendantNode(c, targetId));
+  }
+
+  function getAbsolutePosMm(
+    node: TemplateNode,
+    targetId: string,
+    setup: PageSetup,
+    accX = 0,
+    accY = 0,
+  ): { x: number; y: number } | null {
+    if (node.id === targetId) {
+      const box = getNodePositionMm(node, setup);
+      return { x: accX + box.x, y: accY + box.y };
+    }
+    if (!isContainerNode(node)) return null;
+    const isRootPage = node.type === "Page";
+    const box = isRootPage ? { x: 0, y: 0 } : getNodePositionMm(node, setup);
+    for (const child of node.children) {
+      const found = getAbsolutePosMm(
+        child,
+        targetId,
+        setup,
+        accX + box.x,
+        accY + box.y,
+      );
+      if (found) return found;
+    }
+    return null;
+  }
+
+  function setNodePositionMm(
+    node: TemplateNode,
+    x: number,
+    y: number,
+  ): TemplateNode {
+    if (
+      "props" in node &&
+      node.props &&
+      "position" in node.props &&
+      (node.props as any).position
+    ) {
+      return {
+        ...node,
+        props: {
+          ...(node.props as any),
+          position: { ...(node.props as any).position, x, y },
+        },
+      } as TemplateNode;
+    }
+    return {
+      ...node,
+      position: { ...((node as any).position ?? {}), x, y },
+    } as unknown as TemplateNode;
+  }
+
+  function replaceChildrenInPage(
+    node: PageNode,
+    parentId: string,
+    newChildren: TemplateNode[],
+  ): PageNode {
+    const walk = (current: TemplateNode): TemplateNode => {
+      if (current.id === parentId && isContainerNode(current)) {
+        return { ...current, children: newChildren } as TemplateNode;
+      }
+      if (!isContainerNode(current)) return current;
+      return {
+        ...current,
+        children: current.children.map(walk),
+      } as TemplateNode;
+    };
+    return walk(node) as PageNode;
+  }
+
+  function reorderSelectedInParent(
+    mode: "front" | "forward" | "backward" | "back",
+  ): void {
+    if (selectedIds.length === 0 || !activePage) return;
+    const page = activePage;
+    const loc = findParentInPage(page, selectedIds[0]!);
+    if (!loc) return;
+
+    const parent = loc.parent;
+    const selectedSet = new Set(selectedIds);
+    const newChildren = [...parent.children];
+    let changed = false;
+
+    if (mode === "front" || mode === "back") {
+      const moved = newChildren.filter((c) => selectedSet.has(c.id));
+      const rest = newChildren.filter((c) => !selectedSet.has(c.id));
+      if (moved.length === 0) return;
+      const ordered =
+        mode === "front" ? [...rest, ...moved] : [...moved, ...rest];
+      changed = ordered.some((c, i) => c.id !== parent.children[i]?.id);
+      if (!changed) return;
+      newChildren.splice(0, newChildren.length, ...ordered);
+    } else if (mode === "forward") {
+      for (let i = newChildren.length - 2; i >= 0; i--) {
+        if (
+          selectedSet.has(newChildren[i]!.id) &&
+          !selectedSet.has(newChildren[i + 1]!.id)
+        ) {
+          const tmp = newChildren[i]!;
+          newChildren[i] = newChildren[i + 1]!;
+          newChildren[i + 1] = tmp;
+          changed = true;
+        }
+      }
+      if (!changed) return;
+    } else {
+      for (let i = 1; i < newChildren.length; i++) {
+        if (
+          selectedSet.has(newChildren[i]!.id) &&
+          !selectedSet.has(newChildren[i - 1]!.id)
+        ) {
+          const tmp = newChildren[i]!;
+          newChildren[i] = newChildren[i - 1]!;
+          newChildren[i - 1] = tmp;
+          changed = true;
+        }
+      }
+      if (!changed) return;
+    }
+
+    const prevPages = getPages(document);
+    const nextPage = replaceChildrenInPage(page, parent.id, newChildren);
+    const nextPages = prevPages.map((pg) =>
+      pg.id === page.id ? nextPage : pg,
+    );
+
+    const desc =
+      mode === "front" || mode === "forward"
+        ? m.shared_ui_bring_elements_to_front()
+        : m.shared_ui_send_elements_to_back();
+
+    executeCommand({
+      type: "reorder",
+      description: desc,
+      descriptionAr: desc,
+      execute: (doc) => ({ ...doc, pages: nextPages, root: nextPages[0] }),
+      undo: (doc) => ({ ...doc, pages: prevPages, root: prevPages[0] }),
+    } as EditorCommand);
+  }
+
   // ── Cleanup ──────────────────────────────────────────────
 
   function destroy(): void {
@@ -938,75 +1165,158 @@ export function createEditorStore(initialDoc: TemplateDocument) {
     duplicateSelected,
     commitLiveMove,
 
-    // Layer ordering
+    // Layer ordering & grouping
     bringToFront() {
-      if (selectedIds.length === 0 || !activePage) return;
-      const page = activePage;
-      const newChildren = [...page.children];
-
-      const movedNodes: TemplateNode[] = [];
-      for (const id of selectedIds) {
-        const idx = newChildren.findIndex((c) => c.id === id);
-        if (idx >= 0) {
-          movedNodes.push(newChildren[idx]!);
-          newChildren.splice(idx, 1);
-        }
-      }
-
-      if (movedNodes.length === 0) return;
-      // Push all selected nodes to the end (top)
-      newChildren.push(...movedNodes);
-
-      executeCommand({
-        type: "reorder",
-        description: m.shared_ui_bring_elements_to_front(),
-        descriptionAr: m.shared_ui_bring_elements_to_front(),
-        execute: (doc) => {
-          const p = getPages(doc).find((pg) => pg.id === page.id);
-          if (p) (p as any).children = newChildren;
-          return { ...doc };
-        },
-        undo: (doc) => {
-          const p = getPages(doc).find((pg) => pg.id === page.id);
-          if (p) (p as any).children = [...page.children];
-          return { ...doc };
-        },
-      } as EditorCommand);
+      reorderSelectedInParent("front");
+    },
+    bringForward() {
+      reorderSelectedInParent("forward");
+    },
+    sendBackward() {
+      reorderSelectedInParent("backward");
     },
     sendToBack() {
-      if (selectedIds.length === 0 || !activePage) return;
+      reorderSelectedInParent("back");
+    },
+    groupSelected() {
+      if (selectedIds.length < 2 || !activePage) return;
       const page = activePage;
-      const newChildren = [...page.children];
+      const layouts = buildPageBoundsMap(page, document.meta.pageSetup);
+      const beforeIds = new Set<string>();
+      collectNodeIds(page, beforeIds);
+      const nextDoc = groupNodes(document, selectedIds, layouts);
+      const nextPage = getPages(nextDoc).find((pg) => pg.id === page.id);
+      if (!nextPage) return;
+      let createdGroupId: string | null = null;
+      const afterIds = new Set<string>();
+      collectNodeIds(nextPage, afterIds);
+      for (const id of afterIds) {
+        if (!beforeIds.has(id)) {
+          createdGroupId = id;
+          break;
+        }
+      }
+      if (!createdGroupId) return;
+      const prevSelection = [...selectedIds];
+      const prevDoc = document;
+      executeCommand({
+        type: "group",
+        description: m.template_action_group(),
+        descriptionAr: m.template_action_group(),
+        execute: () => nextDoc,
+        undo: () => {
+          selectedIds = prevSelection;
+          return prevDoc;
+        },
+      } as EditorCommand);
+      selectedIds = [createdGroupId];
+    },
+    ungroupSelected() {
+      if (selectedIds.length !== 1 || !activePage) return;
+      const groupId = selectedIds[0]!;
+      const target = findNode(document, groupId);
+      if (!target || !isContainerNode(target)) return;
+      const childIds = target.children.map((c) => c.id);
+      const page = activePage;
+      const layouts = buildPageBoundsMap(page, document.meta.pageSetup);
+      const nextDoc = ungroupNode(document, groupId, layouts);
+      const prevDoc = document;
+      executeCommand({
+        type: "ungroup",
+        description: m.template_action_ungroup(),
+        descriptionAr: m.template_action_ungroup(),
+        execute: () => nextDoc,
+        undo: () => {
+          selectedIds = [groupId];
+          return prevDoc;
+        },
+      } as EditorCommand);
+      selectedIds = childIds;
+    },
+    moveLayer(
+      sourceId: string,
+      targetId: string,
+      placement: "before" | "after" | "inside",
+    ) {
+      if (!activePage || sourceId === targetId) return;
+      const page = activePage;
+      const sourceNode = findNode(document, sourceId);
+      const targetNode = findNode(document, targetId);
+      if (!sourceNode || !targetNode) return;
+      if (isDescendantNode(sourceNode, targetId)) return;
 
-      const movedNodes: TemplateNode[] = [];
-      for (const id of [...selectedIds].reverse()) {
-        // Reverse to preserve relative order
-        const idx = newChildren.findIndex((c) => c.id === id);
-        if (idx >= 0) {
-          movedNodes.unshift(newChildren[idx]!);
-          newChildren.splice(idx, 1);
+      const sourceLoc = findParentInPage(page, sourceId);
+      if (!sourceLoc) return;
+
+      const destParentId =
+        placement === "inside" && isContainerNode(targetNode)
+          ? targetNode.id
+          : findParentInPage(page, targetId)?.parent.id;
+      if (!destParentId) return;
+
+      // Preserve visual position on canvas when moving across parents
+      let movedNode = sourceNode;
+      if (sourceLoc.parent.id !== destParentId) {
+        const absSource = getAbsolutePosMm(
+          page,
+          sourceId,
+          document.meta.pageSetup,
+        );
+        const absDestParent =
+          destParentId === page.id
+            ? { x: 0, y: 0 }
+            : getAbsolutePosMm(page, destParentId, document.meta.pageSetup);
+        if (absSource && absDestParent) {
+          movedNode = setNodePositionMm(
+            sourceNode,
+            Math.round((absSource.x - absDestParent.x) * 100) / 100,
+            Math.round((absSource.y - absDestParent.y) * 100) / 100,
+          );
         }
       }
 
-      if (movedNodes.length === 0) return;
-      // Unshift all selected nodes to the start (bottom)
-      newChildren.unshift(...movedNodes);
+      // 1. Remove from source parent
+      let nextPage = replaceChildrenInPage(
+        page,
+        sourceLoc.parent.id,
+        sourceLoc.parent.children.filter((c) => c.id !== sourceId),
+      );
+
+      // 2. Insert into destination parent
+      const destParent =
+        destParentId === nextPage.id
+          ? nextPage
+          : (findNodeInPage(nextPage, destParentId) as any);
+      if (!destParent || !Array.isArray(destParent.children)) return;
+
+      const destChildren = [...destParent.children];
+      if (placement === "inside") {
+        // Put on top of container's stack (end of children array)
+        destChildren.push(movedNode);
+      } else {
+        const targetIdx = destChildren.findIndex((c) => c.id === targetId);
+        if (targetIdx === -1) return;
+        // LayersPanel displays children in reverse order (top = highest index):
+        // "before" (above in panel) = higher z-index = targetIdx + 1
+        // "after" (below in panel) = lower z-index = targetIdx
+        const insertIdx = placement === "before" ? targetIdx + 1 : targetIdx;
+        destChildren.splice(insertIdx, 0, movedNode);
+      }
+
+      nextPage = replaceChildrenInPage(nextPage, destParentId, destChildren);
+      const prevPages = getPages(document);
+      const nextPages = prevPages.map((pg) =>
+        pg.id === page.id ? nextPage : pg,
+      );
 
       executeCommand({
         type: "reorder",
-        description: m.shared_ui_send_elements_to_back(),
-        descriptionAr: m.shared_ui_send_elements_to_back(),
-        execute: (doc) => {
-          const p = getPages(doc).find((pg) => pg.id === page.id);
-          if (p) (p as any).children = newChildren;
-          return { ...doc };
-        },
-        undo: (doc) => {
-          const p = getPages(doc).find((pg) => pg.id === page.id);
-          if (p) (p as any).children = [...page.children];
-          return { ...doc };
-        },
+        description: m.shared_ui_move_element(),
+        descriptionAr: m.shared_ui_move_element(),
+        execute: (doc) => ({ ...doc, pages: nextPages, root: nextPages[0] }),
+        undo: (doc) => ({ ...doc, pages: prevPages, root: prevPages[0] }),
       } as EditorCommand);
+      selectedIds = [sourceId];
     },
 
     // Viewport

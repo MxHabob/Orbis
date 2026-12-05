@@ -24,6 +24,8 @@ import TeacherSelect, {
 } from "$lib/features/academics/components/teacher-select.svelte";
 import { createAllEmployeesQuery } from "$lib/features/employees/queries";
 import { FormController } from "$lib/shared/forms/form-controller.svelte";
+import { BilingualNameFields } from "@orbis/ui/bilingual-name-fields";
+import { suggestLocalTranslation } from "$lib/shared/translation/local-engine";
 
 let {
   open = $bindable(false),
@@ -477,28 +479,23 @@ async function handleSubmit() {
           {/if}
         {:else}
           <div class="flex flex-col gap-4">
-            <FormField id="new-sub-name-ar" label={m.operations_ui_subject_name_arabic()} error={form.errors.subject_name_ar?.[0]} required>
-              {#snippet children()}
-                <Input
-                  id="new-sub-name-ar"
-                  bind:value={newSubjectNameAr}
-                  placeholder={m.operations_ui_subject_name_example()}
-                  class="h-9 text-sm"
-                  disabled={isSaving}
-                />
-              {/snippet}
-            </FormField>
-            <FormField id="new-sub-name-en" label={m.operations_ui_subject_name_english()}>
-              {#snippet children()}
-                <Input
-                  id="new-sub-name-en"
-                  bind:value={newSubjectName}
-                  placeholder="e.g. Mathematics"
-                  class="h-9 text-sm"
-                  disabled={isSaving}
-                />
-              {/snippet}
-            </FormField>
+            <BilingualNameFields
+              arId="new-sub-name-ar"
+              enId="new-sub-name-en"
+              arLabel={m.operations_ui_subject_name_arabic()}
+              enLabel={m.operations_ui_subject_name_english()}
+              bind:arValue={newSubjectNameAr}
+              bind:enValue={newSubjectName}
+              arPlaceholder={m.operations_ui_subject_name_example()}
+              enPlaceholder="e.g. Mathematics"
+              arError={form.errors.subject_name_ar?.[0]}
+              arRequired
+              kind="label"
+              requestSuggestion={suggestLocalTranslation}
+              disabled={isSaving}
+              loadingMessage={m.bilingual_entry_loading()}
+              failureMessage={m.bilingual_entry_failure()}
+            />
             <FormField id="new-sub-code" label={m.operations_ui_subject_code()} error={form.errors.subject_code?.[0]} required>
               {#snippet children()}
                 <Input
