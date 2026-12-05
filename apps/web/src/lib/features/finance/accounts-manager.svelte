@@ -52,6 +52,8 @@ import {
   SelectTrigger,
 } from "@orbis/ui/select";
 import { accountFilterFields } from "$lib/core/filter-configs";
+import { BilingualNameFields } from "@orbis/ui/bilingual-name-fields";
+import { suggestLocalTranslation } from "$lib/shared/translation/local-engine";
 import {
   createAccountsQuery,
   createCurrenciesQuery,
@@ -722,30 +724,37 @@ async function exportAccountsCsv() {
                   {/if}
                 </div>
 
-                <div class="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2">
-                  <div>
-                    <Label for="chart-name-ar" class="mb-1 block text-xs">{m.finance_ui_account_name_arabic()}</Label>
+                <BilingualNameFields
+                  arId="chart-name-ar"
+                  enId="chart-name-en"
+                  arLabel={m.finance_ui_account_name_arabic()}
+                  enLabel={m.finance_ui_account_name_english()}
+                  bind:arValue={formNameAr}
+                  bind:enValue={formNameEn}
+                  arPlaceholder={m.finance_ui_account_name_ar_placeholder()}
+                  enPlaceholder={m.finance_ui_account_name_en_placeholder()}
+                  kind="label"
+                  requestSuggestion={suggestLocalTranslation}
+                  disabled={isSubmitting}
+                  loadingMessage={m.bilingual_entry_loading()}
+                  failureMessage={m.bilingual_entry_failure()}
+                >
+                  {#snippet arControl(ctrl)}
                     <Input
                       type="text"
-                      id="chart-name-ar"
+                      id={ctrl.id}
+                      dir="rtl"
                       bind:ref={nameField}
                       bind:value={formNameAr}
-                      placeholder={m.finance_ui_account_name_ar_placeholder()}
+                      oninput={(e) => ctrl.onInput(e.currentTarget.value)}
+                      onblur={ctrl.onBlur}
+                      placeholder={ctrl.placeholder}
+                      disabled={ctrl.disabled}
                       class="h-8 text-xs bg-background border-border/60"
+                      autocomplete="off"
                     />
-                  </div>
-
-                  <div>
-                    <Label for="chart-name-en" class="mb-1 block text-xs">{m.finance_ui_account_name_english()}</Label>
-                    <Input
-                      type="text"
-                      id="chart-name-en"
-                      bind:value={formNameEn}
-                      placeholder={m.finance_ui_account_name_en_placeholder()}
-                      class="h-8 text-xs font-mono bg-background border-border/60"
-                    />
-                  </div>
-                </div>
+                  {/snippet}
+                </BilingualNameFields>
 
                 <!-- Row 3: رقم الحساب + نوع المستوى (رئيسي / فرعي) -->
                 <div class="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2">

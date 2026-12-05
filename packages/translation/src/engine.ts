@@ -2,7 +2,6 @@ import { normalizeTerm } from "./normalize";
 import {
   defaultNameDictionary,
   suggestNameTransliteration,
-  suggestPhoneticTransliteration,
 } from "./transliteration";
 import type {
   DictionaryEntry,

@@ -328,6 +328,27 @@ function handleKeydown(e: KeyboardEvent) {
   } else if (isCtrl && e.code === "KeyD" && !isInputFocused) {
     e.preventDefault();
     store.duplicateSelected();
+  } else if (isCtrl && e.code === "KeyG" && !isInputFocused) {
+    e.preventDefault();
+    if (e.shiftKey) {
+      store.ungroupSelected();
+    } else {
+      store.groupSelected();
+    }
+  } else if (isCtrl && e.code === "BracketRight" && !isInputFocused) {
+    e.preventDefault();
+    if (e.shiftKey) {
+      store.bringToFront();
+    } else {
+      store.bringForward();
+    }
+  } else if (isCtrl && e.code === "BracketLeft" && !isInputFocused) {
+    e.preventDefault();
+    if (e.shiftKey) {
+      store.sendToBack();
+    } else {
+      store.sendBackward();
+    }
   } else if (isCtrl && e.code === "KeyA" && !isInputFocused) {
     e.preventDefault();
     store.selectAll();

@@ -92,15 +92,12 @@ function groupNodesInParent(
         // Offset child position relative to the group
         const childBounds = layouts.get(child.id);
         if (childBounds && hasAbsolutePosition(child)) {
-          const offsetChild = {
-            ...child,
-            position: {
-              ...(child as any).position,
+          groupChildren.push(
+            withUpdatedPosition(child, {
               x: childBounds.x - groupBounds.x,
               y: childBounds.y - groupBounds.y,
-            },
-          };
-          groupChildren.push(offsetChild);
+            }),
+          );
         } else {
           groupChildren.push(child);
         }
@@ -170,15 +167,11 @@ function ungroupInParent(
     const promotedChildren: TemplateNode[] = group.children.map((child) => {
       // Convert child's relative position to absolute in parent
       if (groupBounds && hasAbsolutePosition(child)) {
-        const childPos = (child as any).position;
-        return {
-          ...child,
-          position: {
-            ...childPos,
-            x: childPos.x + groupBounds.x,
-            y: childPos.y + groupBounds.y,
-          },
-        };
+        const childPos = getPositionObject(child)!;
+        return withUpdatedPosition(child, {
+          x: (Number(childPos.x) || 0) + groupBounds.x,
+          y: (Number(childPos.y) || 0) + groupBounds.y,
+        });
       }
       return child;
     });
@@ -201,6 +194,51 @@ function ungroupInParent(
 
 // ── Helpers ──────────────────────────────────────────────────
 
+function getPositionObject(node: TemplateNode): Record<string, any> | null {
+  if (
+    "props" in node &&
+    node.props &&
+    "position" in node.props &&
+    (node.props as any).position
+  ) {
+    return (node.props as any).position;
+  }
+  if ("position" in node && (node as any).position != null) {
+    return (node as any).position;
+  }
+  return null;
+}
+
 function hasAbsolutePosition(node: TemplateNode): boolean {
-  return "position" in node && (node as any).position != null;
+  return getPositionObject(node) != null;
+}
+
+function withUpdatedPosition(
+  node: TemplateNode,
+  patch: { x: number; y: number },
+): TemplateNode {
+  if (
+    "props" in node &&
+    node.props &&
+    "position" in node.props &&
+    (node.props as any).position
+  ) {
+    return {
+      ...node,
+      props: {
+        ...(node.props as any),
+        position: {
+          ...(node.props as any).position,
+          ...patch,
+        },
+      },
+    } as TemplateNode;
+  }
+  return {
+    ...node,
+    position: {
+      ...(node as any).position,
+      ...patch,
+    },
+  } as unknown as TemplateNode;
 }

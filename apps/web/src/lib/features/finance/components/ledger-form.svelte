@@ -24,6 +24,8 @@ import {
 } from "@orbis/schemas";
 import { FormController } from "$lib/shared/forms/form-controller.svelte";
 import { FormField } from "@orbis/ui";
+import { BilingualNameFields } from "@orbis/ui/bilingual-name-fields";
+import { suggestLocalTranslation } from "$lib/shared/translation/local-engine";
 import {
   ArrowPath,
   BookOpen,
@@ -440,32 +442,23 @@ async function handleSubmit(e: SubmitEvent) {
       <!-- Treasury Form Content -->
       <div class="flex flex-col gap-4 animate-in fade-in-50 duration-150">
         <!-- Treasury Names -->
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <FormField id="tr_name_ar" label={m.common_ledger_name_ar()} required={!trNameEn}>
-            {#snippet children()}
-            <Input
-              id="tr_name_ar"
-              type="text"
-              bind:value={trNameAr}
-              placeholder={m.common_ledger_name_ar()}
-              required={!trNameEn}
-              disabled={isSubmitting}
-            />
-            {/snippet}
-          </FormField>
-          <FormField id="tr_name_en" label={m.common_ledger_name_en()} required={!trNameAr}>
-            {#snippet children()}
-            <Input
-              id="tr_name_en"
-              type="text"
-              bind:value={trNameEn}
-              placeholder={m.common_ledger_name_en()}
-              required={!trNameAr}
-              disabled={isSubmitting}
-            />
-            {/snippet}
-          </FormField>
-        </div>
+        <BilingualNameFields
+          arId="tr_name_ar"
+          enId="tr_name_en"
+          arLabel={m.common_ledger_name_ar()}
+          enLabel={m.common_ledger_name_en()}
+          bind:arValue={trNameAr}
+          bind:enValue={trNameEn}
+          arPlaceholder={m.common_ledger_name_ar()}
+          enPlaceholder={m.common_ledger_name_en()}
+          arRequired={!trNameEn}
+          enRequired={!trNameAr}
+          kind="label"
+          requestSuggestion={suggestLocalTranslation}
+          disabled={isSubmitting}
+          loadingMessage={m.bilingual_entry_loading()}
+          failureMessage={m.bilingual_entry_failure()}
+        />
 
         <!-- Treasury Type -->
         <FormField label={m.common_ledger_label_cash_account_type()} required>
@@ -514,32 +507,23 @@ async function handleSubmit(e: SubmitEvent) {
         </FormField>
 
         <!-- Entity Names -->
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <FormField id="en_name_ar" label={m.common_ledger_name_ar()} required={!enNameEn}>
-            {#snippet children()}
-            <Input
-              id="en_name_ar"
-              type="text"
-              bind:value={enNameAr}
-              placeholder={m.common_ledger_entity_name_ar_placeholder()}
-              required={!enNameEn}
-              disabled={isSubmitting}
-            />
-            {/snippet}
-          </FormField>
-          <FormField id="en_name_en" label={m.common_ledger_name_en()} required={!enNameAr}>
-            {#snippet children()}
-            <Input
-              id="en_name_en"
-              type="text"
-              bind:value={enNameEn}
-              placeholder={m.common_ledger_entity_name_en_placeholder()}
-              required={!enNameAr}
-              disabled={isSubmitting}
-            />
-            {/snippet}
-          </FormField>
-        </div>
+        <BilingualNameFields
+          arId="en_name_ar"
+          enId="en_name_en"
+          arLabel={m.common_ledger_name_ar()}
+          enLabel={m.common_ledger_name_en()}
+          bind:arValue={enNameAr}
+          bind:enValue={enNameEn}
+          arPlaceholder={m.common_ledger_entity_name_ar_placeholder()}
+          enPlaceholder={m.common_ledger_entity_name_en_placeholder()}
+          arRequired={!enNameEn}
+          enRequired={!enNameAr}
+          kind="label"
+          requestSuggestion={suggestLocalTranslation}
+          disabled={isSubmitting}
+          loadingMessage={m.bilingual_entry_loading()}
+          failureMessage={m.bilingual_entry_failure()}
+        />
 
       </div>
     {/if}

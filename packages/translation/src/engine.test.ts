@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { academicDictionaryPack } from "./dictionaries/academic";
 import { createTranslationEngine } from "./engine";
+import { suggestPhoneticTransliteration } from "./transliteration";
 import type { DictionaryPack } from "./types";
 
 describe("offline translation engine", () => {
@@ -332,5 +333,31 @@ describe("offline translation engine", () => {
 
     samples.sort((left, right) => left - right);
     expect(samples[94]!).toBeLessThan(10);
+  });
+});
+
+describe("optional phonetic spelling", () => {
+  test("returns approximate spelling in either direction for unknown labels", () => {
+    expect(suggestPhoneticTransliteration("زيـد ٢", "ar")).toMatchObject({
+      status: "suggestion",
+      text: "zyd ٢",
+      approximate: true,
+    });
+    expect(suggestPhoneticTransliteration("Orbis", "en")).toMatchObject({
+      status: "suggestion",
+      text: "وربيس",
+      approximate: true,
+    });
+  });
+
+  test("rejects mixed input and output that still has untranslated letters", () => {
+    expect(suggestPhoneticTransliteration("مدرسة Orbis", "ar")).toEqual({
+      status: "unavailable",
+      reason: "unsupported-script",
+    });
+    expect(suggestPhoneticTransliteration("ژاله", "ar")).toEqual({
+      status: "unavailable",
+      reason: "unsupported-script",
+    });
   });
 });
