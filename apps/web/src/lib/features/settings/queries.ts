@@ -179,6 +179,9 @@ export function createCreateOrgUnitMutation() {
       queryClient.invalidateQueries({
         queryKey: queryKeys.org.all,
       });
+      queryClient.invalidateQueries({
+        queryKey: queryKeys.student.all,
+      });
     },
   }));
 }
@@ -209,6 +212,9 @@ export function createDeleteOrgUnitMutation() {
       queryClient.invalidateQueries({
         queryKey: queryKeys.org.all,
       });
+      queryClient.invalidateQueries({
+        queryKey: queryKeys.student.all,
+      });
     },
   }));
 }
@@ -232,6 +238,9 @@ export function createUpdateOrgSettingsMutation() {
     onSuccess: () => {
       queryClient.invalidateQueries({
         queryKey: queryKeys.org.all,
+      });
+      queryClient.invalidateQueries({
+        queryKey: queryKeys.student.all,
       });
     },
   }));

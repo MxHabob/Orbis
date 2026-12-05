@@ -19,7 +19,9 @@ import {
 } from "@orbis/icons";
 import MainViewport from "$lib/shell/main-viewport.svelte";
 import SidebarNav from "$lib/shell/sidebar-nav.svelte";
+import PermissionGate from "$lib/shell/permission-gate.svelte";
 import ArchivedBanner from "$lib/features/academics/archived-banner.svelte";
+import { MODULE_PERMISSIONS } from "$lib/core/iam/route-permissions";
 import type { Snippet } from "svelte";
 import type { LayoutData } from "./$types";
 
@@ -104,26 +106,28 @@ const navGroups = $derived([
 </script>
 
 <div class="h-full w-full bg-background overflow-hidden">
-  <MainViewport name="academics-workspace" leftWidth={{ default: 240, min: 200 }}>
-    {#snippet left()}
-      <div class="flex flex-col h-full">
-        <div class="flex-1 overflow-y-auto">
-          <SidebarNav
-            groups={navGroups}
-            {basePath}
-            title={m.academics_layout_panel_title()}
-          />
+  <PermissionGate anyOf={MODULE_PERMISSIONS.academics}>
+    <MainViewport name="academics-workspace" leftWidth={{ default: 240, min: 200 }}>
+      {#snippet left()}
+        <div class="flex flex-col h-full">
+          <div class="flex-1 overflow-y-auto">
+            <SidebarNav
+              groups={navGroups}
+              {basePath}
+              title={m.academics_layout_panel_title()}
+            />
+          </div>
         </div>
-      </div>
-    {/snippet}
+      {/snippet}
 
-    {#snippet middle()}
-      <div class="h-full w-full flex flex-col overflow-hidden">
-        <ArchivedBanner />
-        <div class="min-h-0 flex-1 overflow-hidden">
-          {@render children()}
+      {#snippet middle()}
+        <div class="h-full w-full flex flex-col overflow-hidden">
+          <ArchivedBanner />
+          <div class="min-h-0 flex-1 overflow-hidden">
+            {@render children()}
+          </div>
         </div>
-      </div>
-    {/snippet}
-  </MainViewport>
+      {/snippet}
+    </MainViewport>
+  </PermissionGate>
 </div>

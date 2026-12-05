@@ -122,6 +122,18 @@ impl NotificationRequest {
 }
 
 #[async_trait]
+pub trait OcrGatewayPort: Send + Sync {
+    /// Extract text from an image or scanned document using the tenant's active OCR integration.
+    /// Returns `Ok(None)` if no OCR integration is configured/enabled for the tenant.
+    async fn extract_text(
+        &self,
+        ctx: &RequestContext,
+        bytes: &[u8],
+        mime_type: &str,
+    ) -> Result<Option<String>, DomainError>;
+}
+
+#[async_trait]
 pub trait SchedulingSolverPort: Send + Sync {
     async fn submit_timetable(
         &self,

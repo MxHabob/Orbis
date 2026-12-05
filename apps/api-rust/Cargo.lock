@@ -2383,9 +2383,10 @@ dependencies = [
 
 [[package]]
 name = "orbis-app"
-version = "1.2.15"
+version = "1.2.16"
 dependencies = [
  "async-trait",
+ "base64 0.23.1",
  "chrono",
  "chrono-tz",
  "hex",
@@ -2479,7 +2480,7 @@ dependencies = [
 
 [[package]]
 name = "orbis-server"
-version = "1.2.15"
+version = "1.2.16"
 dependencies = [
  "aes-gcm",
  "axum",

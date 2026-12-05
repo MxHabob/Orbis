@@ -127,14 +127,14 @@ const subtitle = $derived.by(() => {
       />
     </button>
 
-    <h1 class="text-[34px] sm:text-[38px] font-serif leading-tight text-foreground tracking-tight">
-      {greeting}{#if firstName}, <span class="text-muted-foreground font-sans font-medium">{firstName}</span>{/if}
+    <h1 class="text-[34px] sm:text-[38px] font-serif leading-tight text-foreground tracking-tight rtl:font-sans rtl:font-semibold rtl:tracking-normal">
+      {greeting}{#if firstName}, <span class="text-foreground font-sans font-medium">{firstName}</span>{/if}
     </h1>
   </div>
 
   <!-- Modern Chat / Copilot style conversational subtitle -->
   {#if showSubtitle}
-    <p class="text-xs sm:text-sm text-muted-foreground max-w-md mx-auto leading-relaxed mt-0.5">
+    <p class="text-sm font-medium text-muted-foreground max-w-md mx-auto leading-relaxed mt-0.5">
       {subtitle}
     </p>
   {/if}

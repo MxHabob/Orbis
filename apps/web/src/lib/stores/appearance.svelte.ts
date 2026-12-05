@@ -1,5 +1,6 @@
-export type FontSize = "default" | "large" | "larger";
+export type FontSize = "default" | "comfortable" | "large" | "larger";
 export type FontWeight = "default" | "medium" | "bold";
+export type ContrastPreference = "normal" | "enhanced" | "high";
 export type MotionPreference = "system" | "reduce" | "full";
 export type ToastPosition =
   | "top-left"
@@ -12,8 +13,9 @@ export type ToastPosition =
 interface AppearancePreferences {
   fontSize: FontSize;
   fontWeight: FontWeight;
-  highContrast: boolean;
+  contrast: ContrastPreference;
   motion: MotionPreference;
+  strongFocus: boolean;
   toastPosition: ToastPosition;
 }
 
@@ -22,17 +24,27 @@ const STORAGE_KEY = "orbis_appearance_preferences";
 const DEFAULTS: AppearancePreferences = {
   fontSize: "default",
   fontWeight: "default",
-  highContrast: false,
+  contrast: "normal",
   motion: "system",
+  strongFocus: false,
   toastPosition: "top-center",
 };
 
 function isFontSize(value: unknown): value is FontSize {
-  return value === "default" || value === "large" || value === "larger";
+  return (
+    value === "default" ||
+    value === "comfortable" ||
+    value === "large" ||
+    value === "larger"
+  );
 }
 
 function isFontWeight(value: unknown): value is FontWeight {
   return value === "default" || value === "medium" || value === "bold";
+}
+
+function isContrast(value: unknown): value is ContrastPreference {
+  return value === "normal" || value === "enhanced" || value === "high";
 }
 
 function isMotionPreference(value: unknown): value is MotionPreference {
@@ -53,8 +65,9 @@ function isToastPosition(value: unknown): value is ToastPosition {
 class AppearanceStore {
   fontSize = $state<FontSize>(DEFAULTS.fontSize);
   fontWeight = $state<FontWeight>(DEFAULTS.fontWeight);
-  highContrast = $state(DEFAULTS.highContrast);
+  contrast = $state<ContrastPreference>(DEFAULTS.contrast);
   motion = $state<MotionPreference>(DEFAULTS.motion);
+  strongFocus = $state(DEFAULTS.strongFocus);
   toastPosition = $state<ToastPosition>(DEFAULTS.toastPosition);
 
   constructor() {
@@ -71,8 +84,8 @@ class AppearanceStore {
     this.persist();
   }
 
-  setHighContrast(value: boolean) {
-    this.highContrast = value;
+  setContrast(value: ContrastPreference) {
+    this.contrast = value;
     this.persist();
   }
 
@@ -81,16 +94,34 @@ class AppearanceStore {
     this.persist();
   }
 
+  setStrongFocus(value: boolean) {
+    this.strongFocus = value;
+    this.persist();
+  }
+
   setToastPosition(value: ToastPosition) {
     this.toastPosition = value;
     this.persist();
   }
 
-  reset() {
+  /** Apply the reading preset in a single preference update. */
+  applyReadingPreset() {
+    this.fontSize = "large";
+    this.fontWeight = "medium";
+    if (this.contrast === "normal") this.contrast = "enhanced";
+    this.persist();
+  }
+
+  resetAccessibility() {
     this.fontSize = DEFAULTS.fontSize;
     this.fontWeight = DEFAULTS.fontWeight;
-    this.highContrast = DEFAULTS.highContrast;
+    this.contrast = DEFAULTS.contrast;
     this.motion = DEFAULTS.motion;
+    this.strongFocus = DEFAULTS.strongFocus;
+    this.persist();
+  }
+
+  resetVisual() {
     this.toastPosition = DEFAULTS.toastPosition;
     this.persist();
   }
@@ -103,16 +134,23 @@ class AppearanceStore {
       if (saved) {
         const parsed: unknown = JSON.parse(saved);
         if (typeof parsed === "object" && parsed !== null) {
-          const preferences = parsed as Partial<AppearancePreferences>;
+          const preferences = parsed as Partial<AppearancePreferences> & {
+            highContrast?: unknown;
+          };
           if (isFontSize(preferences.fontSize))
             this.fontSize = preferences.fontSize;
           if (isFontWeight(preferences.fontWeight))
             this.fontWeight = preferences.fontWeight;
-          if (typeof preferences.highContrast === "boolean") {
-            this.highContrast = preferences.highContrast;
+          if (isContrast(preferences.contrast)) {
+            this.contrast = preferences.contrast;
+          } else if (preferences.highContrast === true) {
+            this.contrast = "high";
           }
           if (isMotionPreference(preferences.motion)) {
             this.motion = preferences.motion;
+          }
+          if (typeof preferences.strongFocus === "boolean") {
+            this.strongFocus = preferences.strongFocus;
           }
           if (isToastPosition(preferences.toastPosition)) {
             this.toastPosition = preferences.toastPosition;
@@ -136,8 +174,9 @@ class AppearanceStore {
         JSON.stringify({
           fontSize: this.fontSize,
           fontWeight: this.fontWeight,
-          highContrast: this.highContrast,
+          contrast: this.contrast,
           motion: this.motion,
+          strongFocus: this.strongFocus,
           toastPosition: this.toastPosition,
         } satisfies AppearancePreferences),
       );
@@ -152,8 +191,9 @@ class AppearanceStore {
     const root = document.documentElement;
     root.dataset.fontSize = this.fontSize;
     root.dataset.fontWeight = this.fontWeight;
-    root.dataset.contrast = this.highContrast ? "high" : "normal";
+    root.dataset.contrast = this.contrast;
     root.dataset.motion = this.motion;
+    root.dataset.focusIndicator = this.strongFocus ? "strong" : "normal";
   }
 }
 

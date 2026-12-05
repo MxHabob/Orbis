@@ -4,7 +4,7 @@ import AppearanceSettings from "$lib/features/settings/appearance-settings.svelt
 </script>
 
 <svelte:head>
-  <title>{m.appearance_title()} | Orbis</title>
+  <title>{m.appearance_visual_title()} | Orbis</title>
 </svelte:head>
 
 <AppearanceSettings />

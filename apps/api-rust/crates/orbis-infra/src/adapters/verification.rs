@@ -263,6 +263,13 @@ pub async fn verify_integration_connection(
             .await
     } else if category.eq_ignore_ascii_case("surveillance") {
         verify_camera_connection(provider_name, settings, secrets).await
+    } else if category.eq_ignore_ascii_case("ai-service")
+        && (provider_name.eq_ignore_ascii_case("ocr-service")
+            || provider_name.eq_ignore_ascii_case("ocr_service"))
+    {
+        integration_resolver
+            .check_ocr_connection(settings, secrets)
+            .await
     } else if category.eq_ignore_ascii_case("ai-provider")
         && provider_name.eq_ignore_ascii_case("orbis_ai")
     {
@@ -287,6 +294,13 @@ pub async fn verify_integration_connection(
     } else if category.eq_ignore_ascii_case("communication") {
         notification_adapter
             .check_connection(ctx.tenant_id, provider_name, category, settings, secrets)
+            .await
+    } else if category.eq_ignore_ascii_case("ai-service")
+        && (provider_name.eq_ignore_ascii_case("ocr-service")
+            || provider_name.eq_ignore_ascii_case("ocr_service"))
+    {
+        integration_resolver
+            .check_ocr_connection(settings, secrets)
             .await
     } else if category.eq_ignore_ascii_case("ai-provider")
         || category.eq_ignore_ascii_case("ai")

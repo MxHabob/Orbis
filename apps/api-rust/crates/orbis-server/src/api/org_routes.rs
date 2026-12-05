@@ -1243,16 +1243,11 @@ pub struct ActivateLicenseRequest {
 }
 
 async fn get_system_license(
-    ctx: AuthContext,
+    _ctx: AuthContext,
     State(state): State<AppState>,
 ) -> Result<Json<ApiResponse<orbis_domain::entities::license::LicenseStateDto>>, ApiError> {
-    state
-        .permission_checker
-        .check(
-            &ctx,
-            orbis_domain::iam::permission::Permission::OrganizationRead,
-        )
-        .await?;
+    // Any authenticated user needs the operational license state for UI gating;
+    // mutating actions (activate, trial, refresh, deactivate) still require OrganizationWrite.
     Ok(ApiResponse::ok(state.license_runtime.current_state_dto()))
 }
 

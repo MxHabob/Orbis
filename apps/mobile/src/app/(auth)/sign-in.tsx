@@ -134,7 +134,7 @@ export default function SignInScreen() {
   return (
     <View className="flex-1 bg-background">
       <Image
-        source={require("../../../assets/dreamy-historic-campus.png")}
+        source={require("../../../assets/dreamy-historic-campus.webp")}
         style={StyleSheet.absoluteFill}
         contentFit="cover"
       />

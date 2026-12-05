@@ -20,21 +20,28 @@ import {
 } from "@orbis/icons";
 import MainViewport from "$lib/shell/main-viewport.svelte";
 import SidebarNav from "$lib/shell/sidebar-nav.svelte";
+import PermissionGate from "$lib/shell/permission-gate.svelte";
 import ArchivedBanner from "$lib/features/academics/archived-banner.svelte";
+import { effectiveContext } from "$lib/stores";
+import { MODULE_PERMISSIONS } from "$lib/core/iam/route-permissions";
 import type { Snippet } from "svelte";
 
 let { data, children }: { data: { orgId: string }; children: Snippet } =
   $props();
 
 let sidebarStatsReady = $state(false);
+const canViewFinance = $derived(
+  effectiveContext.permissionsLoaded &&
+    effectiveContext.hasAnyPermission(...MODULE_PERMISSIONS.finance),
+);
 const feesQuery = createStudentFeesQuery(
   () => data.orgId,
   undefined,
-  () => sidebarStatsReady,
+  () => sidebarStatsReady && canViewFinance,
 );
 const treasuriesQuery = createCashAccountsQuery(
   () => data.orgId,
-  () => sidebarStatsReady,
+  () => sidebarStatsReady && canViewFinance,
 );
 const unpaidFeesCount = $derived(
   (feesQuery.data ?? []).filter(
@@ -112,22 +119,24 @@ const navGroups = $derived([
 </script>
 
 <div class="h-full w-full bg-background overflow-hidden">
-  <MainViewport name="finance-workspace" leftWidth={{ default: 240, min: 200 }}>
-    {#snippet left()}
-      <SidebarNav
-        groups={navGroups}
-        {basePath}
-        title={m.finance_layout_panel_title()}
-      />
-    {/snippet}
+  <PermissionGate anyOf={MODULE_PERMISSIONS.finance}>
+    <MainViewport name="finance-workspace" leftWidth={{ default: 240, min: 200 }}>
+      {#snippet left()}
+        <SidebarNav
+          groups={navGroups}
+          {basePath}
+          title={m.finance_layout_panel_title()}
+        />
+      {/snippet}
 
-    {#snippet middle()}
-      <div class="h-full w-full flex flex-col overflow-hidden">
-        <ArchivedBanner />
-        <div class="flex-1 overflow-hidden">
-          {@render children()}
+      {#snippet middle()}
+        <div class="h-full w-full flex flex-col overflow-hidden">
+          <ArchivedBanner />
+          <div class="flex-1 overflow-hidden">
+            {@render children()}
+          </div>
         </div>
-      </div>
-    {/snippet}
-  </MainViewport>
+      {/snippet}
+    </MainViewport>
+  </PermissionGate>
 </div>

@@ -26,6 +26,7 @@ import {
   AccordionTrigger,
 } from "@orbis/ui/accordion";
 import { toast } from "@orbis/ui";
+import { orgContext } from "$lib/stores/org-context.svelte";
 import { BilingualNameFields } from "@orbis/ui/bilingual-name-fields";
 import { suggestLocalTranslation } from "$lib/shared/translation/local-engine";
 
@@ -230,6 +231,7 @@ async function handleSubmit() {
     const request = {
       ...payload,
       default_amount: String(payload.default_amount),
+      currency: template?.currency || orgContext.baseCurrency || undefined,
       applicable_levels: applicableLevels,
     };
     if (template?.id) {

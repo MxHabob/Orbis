@@ -1,5 +1,6 @@
 import * as m from "$lib/paraglide/messages";
 import type {
+  AiAttachment,
   AiToolResult,
   AiProposedAction,
   AiStoredSession,
@@ -29,6 +30,7 @@ export interface AiChatMessage {
   id: string;
   role: "user" | "assistant" | "system" | "tool";
   content: string;
+  attachments?: AiAttachment[];
   timestamp: number;
   isError?: boolean;
   executedTools?: AiToolResult[];
@@ -81,13 +83,14 @@ export async function loadFileSessions(
       createdAt: s.created_at,
       updatedAt: s.updated_at,
       context: (s.context as Record<string, unknown> | null) ?? null,
-      messages: s.messages.map((m) => ({
-        id: m.id,
-        role: m.role as any,
-        content: m.content,
-        timestamp: m.timestamp,
-        executedTools: m.executed_tools || undefined,
-        proposedActions: m.proposed_actions as any,
+      messages: s.messages.map((msg) => ({
+        id: msg.id,
+        role: msg.role as any,
+        content: msg.content,
+        attachments: msg.attachments,
+        timestamp: msg.timestamp,
+        executedTools: msg.executed_tools || undefined,
+        proposedActions: msg.proposed_actions as any,
       })),
     }));
   } catch (e) {
@@ -107,13 +110,14 @@ export async function saveFileSession(
       created_at: session.createdAt,
       updated_at: session.updatedAt,
       context: session.context || null,
-      messages: session.messages.map((m) => ({
-        id: m.id,
-        role: m.role,
-        content: m.content,
-        timestamp: m.timestamp,
-        executed_tools: m.executedTools,
-        proposed_actions: m.proposedActions?.map(
+      messages: session.messages.map((msg) => ({
+        id: msg.id,
+        role: msg.role,
+        content: msg.content,
+        attachments: msg.attachments,
+        timestamp: msg.timestamp,
+        executed_tools: msg.executedTools,
+        proposed_actions: msg.proposedActions?.map(
           ({ reportChecking: _reportChecking, ...action }) => action,
         ),
       })),

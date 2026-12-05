@@ -126,6 +126,9 @@ export const nodes = [`,
       strictPort: true,
       shortcuts: false,
       host: tauriDevHost || "127.0.0.1",
+      fs: {
+        allow: ["../.."],
+      },
       // Local HMR shares the Vite server port.
       hmr: remoteDevHost
         ? {

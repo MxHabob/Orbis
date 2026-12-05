@@ -47,6 +47,7 @@ function isActive(itemPath: string): boolean {
     {#each items as item (item.path)}
       <a
         href={localizeHref(item.path ? `${basePath}/${item.path}` : basePath)}
+        aria-current={isActive(item.path) ? "page" : undefined}
         class="text-xs font-semibold pb-2 border-b-2 transition-all duration-150
         flex items-center gap-1.5 h-full px-1 cursor-pointer shrink-0
         {isActive(item.path)

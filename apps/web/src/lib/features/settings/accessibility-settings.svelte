@@ -1,0 +1,172 @@
+<!-- @component Personal accessibility settings and a live reading sample. -->
+<script lang="ts">
+import * as m from "$lib/paraglide/messages";
+import { Badge } from "@orbis/ui/badge";
+import { Button } from "@orbis/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@orbis/ui/card";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+} from "@orbis/ui/select";
+import { Switch } from "@orbis/ui/switch";
+import SettingsRow from "$lib/shared/components/settings-row.svelte";
+import { appearanceStore } from "$lib/stores/appearance.svelte";
+
+type Option = { value: string; label: string; select: () => void };
+
+const sizes = $derived(
+  (
+    [
+      { value: "default", label: m.appearance_font_size_default() },
+      { value: "comfortable", label: m.appearance_font_size_comfortable() },
+      { value: "large", label: m.appearance_font_size_large() },
+      { value: "larger", label: m.appearance_font_size_larger() },
+    ] as const
+  ).map(({ value, label }) => ({
+    value,
+    label,
+    select: () => appearanceStore.setFontSize(value),
+  })),
+);
+
+const weights = $derived(
+  (
+    [
+      { value: "default", label: m.appearance_font_weight_default() },
+      { value: "medium", label: m.appearance_font_weight_medium() },
+      { value: "bold", label: m.appearance_font_weight_bold() },
+    ] as const
+  ).map(({ value, label }) => ({
+    value,
+    label,
+    select: () => appearanceStore.setFontWeight(value),
+  })),
+);
+
+const contrasts = $derived(
+  (
+    [
+      { value: "normal", label: m.appearance_contrast_normal() },
+      { value: "enhanced", label: m.appearance_contrast_enhanced() },
+      { value: "high", label: m.appearance_high_contrast_label() },
+    ] as const
+  ).map(({ value, label }) => ({
+    value,
+    label,
+    select: () => appearanceStore.setContrast(value),
+  })),
+);
+
+const motions = $derived(
+  (
+    [
+      { value: "system", label: m.appearance_motion_system() },
+      { value: "reduce", label: m.appearance_motion_reduce() },
+      { value: "full", label: m.appearance_motion_full() },
+    ] as const
+  ).map(({ value, label }) => ({
+    value,
+    label,
+    select: () => appearanceStore.setMotion(value),
+  })),
+);
+
+const upcomingFeatures = $derived([
+  {
+    key: "screen_reader",
+    title: m.accessibility_screen_reader_title(),
+    description: m.accessibility_screen_reader_description(),
+  },
+  {
+    key: "keyboard",
+    title: m.accessibility_keyboard_title(),
+    description: m.accessibility_keyboard_description(),
+  },
+  {
+    key: "zoom",
+    title: m.accessibility_zoom_title(),
+    description: m.accessibility_zoom_description(),
+  },
+  {
+    key: "form_guidance",
+    title: m.accessibility_form_guidance_title(),
+    description: m.accessibility_form_guidance_description(),
+  },
+  {
+    key: "visual_alerts",
+    title: m.accessibility_visual_alerts_title(),
+    description: m.accessibility_visual_alerts_description(),
+  },
+]);
+</script>
+
+{#snippet select(id: string, current: string, options: Option[])}
+  <Select type="single" value={current} onValueChange={(value) => options.find((option) => option.value === value)?.select()}>
+    <SelectTrigger {id} class="w-full">{options.find((option) => option.value === current)?.label}</SelectTrigger>
+    <SelectContent>
+      {#each options as option (option.value)}
+        <SelectItem value={option.value}>{option.label}</SelectItem>
+      {/each}
+    </SelectContent>
+  </Select>
+{/snippet}
+
+<div class="flex w-full min-w-0 flex-col gap-6">
+  <Card>
+    <CardHeader class="flex-wrap">
+      <CardTitle>{m.appearance_accessibility_title()}</CardTitle>
+      <div class="flex flex-wrap gap-2">
+        <Button variant="secondary" size="sm" onclick={() => appearanceStore.applyReadingPreset()}
+          disabled={appearanceStore.fontSize === "large" && appearanceStore.fontWeight === "medium" && appearanceStore.contrast !== "normal"}>
+          {m.appearance_reading_preset()}
+        </Button>
+        <Button variant="outline" size="sm" onclick={() => appearanceStore.resetAccessibility()}>
+          {m.appearance_reset()}
+        </Button>
+      </div>
+    </CardHeader>
+    <CardContent>
+      <SettingsRow title={m.appearance_font_size_label()} labelFor="accessibility-size">
+        {@render select("accessibility-size", appearanceStore.fontSize, sizes)}
+      </SettingsRow>
+      <SettingsRow title={m.appearance_font_weight_label()} labelFor="accessibility-weight">
+        {@render select("accessibility-weight", appearanceStore.fontWeight, weights)}
+      </SettingsRow>
+      <SettingsRow title={m.appearance_contrast_title()} labelFor="accessibility-contrast">
+        {@render select("accessibility-contrast", appearanceStore.contrast, contrasts)}
+      </SettingsRow>
+      <div class="px-4 py-4 sm:px-6">
+        <div class="rounded-md border border-border bg-muted/40 px-3 py-2.5">
+          <p class="text-xs text-muted-foreground">{m.appearance_live_preview()}</p>
+          <p class="text-sm font-normal">{m.appearance_preview_student_name()}</p>
+        </div>
+      </div>
+    </CardContent>
+  </Card>
+
+  <Card>
+    <CardHeader><CardTitle>{m.appearance_accessibility_interaction()}</CardTitle></CardHeader>
+    <CardContent>
+      <SettingsRow title={m.appearance_motion_label()} labelFor="accessibility-motion">
+        {@render select("accessibility-motion", appearanceStore.motion, motions)}
+      </SettingsRow>
+      <SettingsRow title={m.appearance_focus_label()} description={m.appearance_focus_description()} labelFor="accessibility-focus" last>
+        <Switch id="accessibility-focus" dir="ltr" checked={appearanceStore.strongFocus}
+          onCheckedChange={(value) => appearanceStore.setStrongFocus(value)} />
+      </SettingsRow>
+    </CardContent>
+  </Card>
+  <Card>
+    <CardHeader>
+      <CardTitle>{m.accessibility_upcoming_title()}</CardTitle>
+      <Badge variant="outline">{m.accessibility_coming_soon()}</Badge>
+    </CardHeader>
+    <CardContent>
+      {#each upcomingFeatures as feature, index (feature.key)}
+        <SettingsRow title={feature.title} description={feature.description} last={index === upcomingFeatures.length - 1} />
+      {/each}
+    </CardContent>
+  </Card>
+</div>

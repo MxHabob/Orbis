@@ -91,7 +91,7 @@ const resolvedGroups = $derived(groups || [{ items }]);
     {#each resolvedGroups as group, groupIdx (group.title ?? groupIdx)}
       <div class="flex flex-col gap-1 w-full">
         {#if group.title}
-          <span class="text-[10px] font-bold text-muted-foreground uppercase tracking-wider px-3.5 py-1 text-start">
+          <span class="text-xs font-semibold text-muted-foreground uppercase tracking-wider rtl:tracking-normal px-3.5 py-1 text-start">
             {group.title}
           </span>
         {/if}
@@ -105,14 +105,14 @@ const resolvedGroups = $derived(groups || [{ items }]);
             class="w-full justify-start! px-3.5 rounded-lg text-start transition-all duration-150 cursor-pointer border
               {item.isActive ?? isActive(item.path ?? '')
               ? 'bg-primary/5 text-primary border-primary/20 font-medium'
-              : 'text-muted-foreground/90 hover:bg-accent/50 hover:text-foreground border-transparent'}"
+              : 'text-foreground hover:bg-accent/50 border-transparent'}"
           >
             <span class="truncate">{item.label}</span>
 
             {#if item.badge != null}
               <div class="grow"></div>
               <span
-                class="text-[9px] px-1.5 py-0.5 rounded-md font-mono bg-muted/80 text-muted-foreground border border-border/40 font-bold"
+                class="shrink-0 text-xs px-1.5 py-0.5 rounded-md tabular-nums bg-muted/80 text-muted-foreground border border-border/40 font-bold"
               >
                 {item.badge}
               </span>

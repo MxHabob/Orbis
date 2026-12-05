@@ -40,7 +40,7 @@ pub struct StudentRepoImpl {
 
 fn person_name_sort_expr(ar_col: person::Column, en_col: person::Column) -> SimpleExpr {
     Expr::cust_with_exprs(
-        "LOWER(COALESCE(NULLIF(TRIM($1), ''), NULLIF(TRIM($2), ''), ''))",
+        "LOWER(COALESCE(NULLIF(TRIM(?), ''), NULLIF(TRIM(?), ''), ''))",
         [
             Expr::col((person::Entity, ar_col)).into(),
             Expr::col((person::Entity, en_col)).into(),
@@ -50,7 +50,7 @@ fn person_name_sort_expr(ar_col: person::Column, en_col: person::Column) -> Simp
 
 fn student_number_length_expr() -> SimpleExpr {
     Expr::cust_with_exprs(
-        "LENGTH($1)",
+        "LENGTH(?)",
         [Expr::col((student::Entity, student::Column::StudentNumber)).into()],
     )
 }
@@ -1780,6 +1780,108 @@ mod tests {
                 .await
                 .unwrap(),
             1
+        );
+    }
+
+    #[tokio::test]
+    async fn list_respects_gender_and_name_sort_criteria() {
+        let db = Database::connect("sqlite::memory:").await.unwrap();
+        db.execute_unprepared("PRAGMA foreign_keys = OFF;")
+            .await
+            .unwrap();
+        let schema = Schema::new(db.get_database_backend());
+        for statement in [
+            schema
+                .create_table_from_entity(PersonEntity)
+                .if_not_exists()
+                .to_owned(),
+            schema
+                .create_table_from_entity(StudentEntity)
+                .if_not_exists()
+                .to_owned(),
+        ] {
+            db.execute(db.get_database_backend().build(&statement))
+                .await
+                .unwrap();
+        }
+        let org_id = Uuid::new_v4();
+        let now = chrono::Utc::now();
+
+        for (num, gender, first_ar, first_en) in [
+            ("STD-2026-0551", "male", "معاذ", "Moath"),
+            ("STD-2026-0561", "male", "يوسف", "Youssef"),
+            ("STD-2026-0795", "male", "حمزه", "Hamza"),
+            ("STD-2026-0800", "female", "أمل", "Amal"),
+        ] {
+            let person_id = Uuid::new_v4();
+            person::ActiveModel {
+                id: Set(person_id),
+                org_id: Set(Some(org_id)),
+                first_name: Set(first_en.into()),
+                last_name: Set("Test".into()),
+                first_name_ar: Set(Some(first_ar.into())),
+                last_name_ar: Set(Some("اختبار".into())),
+                gender: Set(Some(gender.into())),
+                created_at: Set(now),
+                updated_at: Set(now),
+                ..Default::default()
+            }
+            .insert(&db)
+            .await
+            .unwrap();
+
+            student::ActiveModel {
+                id: Set(Uuid::new_v4()),
+                org_id: Set(org_id),
+                person_id: Set(person_id),
+                student_number: Set(num.into()),
+                status: Set("active".into()),
+                standing: Set("good".into()),
+                admitted_at: Set(now),
+                is_deleted: Set(false),
+                created_at: Set(now),
+                updated_at: Set(now),
+                ..Default::default()
+            }
+            .insert(&db)
+            .await
+            .unwrap();
+        }
+
+        let repository = StudentRepoImpl { db };
+        let res = StudentRepository::list(
+            &repository,
+            org_id,
+            StudentFilter {
+                sort_criteria: Some(vec![
+                    StudentSortCriterion {
+                        field: StudentSortField::Gender,
+                        direction: StudentSortDirection::Desc,
+                    },
+                    StudentSortCriterion {
+                        field: StudentSortField::Name,
+                        direction: StudentSortDirection::Desc,
+                    },
+                ]),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+
+        let numbers: Vec<&str> = res
+            .items
+            .iter()
+            .map(|d| d.student.student_number.as_str())
+            .collect();
+        assert_eq!(
+            numbers,
+            vec![
+                "STD-2026-0561", // male, يوسف
+                "STD-2026-0551", // male, معاذ
+                "STD-2026-0795", // male, حمزه
+                "STD-2026-0800", // female, أمل
+            ]
         );
     }
 }

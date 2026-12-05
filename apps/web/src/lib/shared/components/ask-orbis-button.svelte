@@ -68,7 +68,7 @@ function askOrbis() {
         </Button>
       {/snippet}
     </TooltipTrigger>
-    <TooltipContent side="top" sideOffset={6} class="text-[9px] font-light text-muted-foreground max-w-[200px] text-center leading-normal">
+    <TooltipContent side="top" sideOffset={6} class="text-xs font-medium text-muted-foreground max-w-[200px] text-center leading-normal">
       {label}
     </TooltipContent>
   </Tooltip>

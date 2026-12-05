@@ -15,6 +15,7 @@ import StudentTable from "$lib/features/students/student-table.svelte";
 import StudentTransferDialog from "$lib/features/students/student-transfer-dialog.svelte";
 import { toast } from "@orbis/ui";
 import { confirmStore, tabsStore } from "$lib/stores";
+import { getStudyModeOptions } from "./study-mode";
 import { getRouteTitle } from "$lib/shell/route-titles";
 import { extractErrorMessage } from "$lib/api";
 import { goto } from "$app/navigation";
@@ -40,6 +41,18 @@ const initialEnrollmentStatus = page.url.searchParams.get("enrollmentStatus");
 let enrollmentStatusFilter = $state<"all" | "pending_approval">(
   initialEnrollmentStatus === "pending_approval" ? "pending_approval" : "all",
 );
+let studyModeFilter = $state<string>("all");
+
+const studentStudyModeById = $derived.by(() => {
+  const map = new Map<string, string>();
+  for (const e of enrollments) {
+    if (!e.study_mode) continue;
+    if (e.status === "active" || !map.has(e.student_id)) {
+      map.set(e.student_id, e.study_mode);
+    }
+  }
+  return map;
+});
 
 const pendingStudentIds = $derived(
   new Set(
@@ -50,12 +63,18 @@ const pendingStudentIds = $derived(
 );
 
 const students = $derived.by(() => {
+  let list = allStudents;
   if (enrollmentStatusFilter === "pending_approval") {
-    return allStudents.filter((row) =>
-      pendingStudentIds.has(row.student?.id ?? ""),
-    );
+    list = list.filter((row) => pendingStudentIds.has(row.student?.id ?? ""));
   }
-  return allStudents;
+  if (studyModeFilter !== "all") {
+    list = list.filter((row) => {
+      const id = row.student?.id ?? "";
+      const mode = studentStudyModeById.get(id) ?? row.enrollment?.study_mode;
+      return mode === studyModeFilter;
+    });
+  }
+  return list;
 });
 const isArabic = $derived(getLocale() === "ar");
 
@@ -183,6 +202,25 @@ async function deleteSelectedStudents() {
             ]
           },
           {
+            title: m.bulk_entry_localized_study_mode(),
+            items: [
+              {
+                label: m.common_filter_all(),
+                isActive: studyModeFilter === "all",
+                onclick: () => {
+                  studyModeFilter = "all";
+                },
+              },
+              ...getStudyModeOptions().map((opt) => ({
+                label: opt.label,
+                isActive: studyModeFilter === opt.value,
+                onclick: () => {
+                  studyModeFilter = opt.value;
+                },
+              })),
+            ],
+          },
+          {
             title: m.common_filter_classes(),
             items: [
               {
@@ -240,9 +278,10 @@ async function deleteSelectedStudents() {
               bind:selectedIds={selectedStudentIds}
               search={directory.search}
               onsearchchange={directory.updateSearch}
-              hasDirectoryFilters={directory.hasActiveFilters || enrollmentStatusFilter !== "all"}
+              hasDirectoryFilters={directory.hasActiveFilters || enrollmentStatusFilter !== "all" || studyModeFilter !== "all"}
               onClearDirectoryFilters={() => {
                 enrollmentStatusFilter = "all";
+                studyModeFilter = "all";
                 directory.clearFilters();
               }}
               hasMore={directory.hasMore}

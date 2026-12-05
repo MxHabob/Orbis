@@ -563,7 +563,9 @@ impl AppState {
                 report_service.clone(),
                 organization_service.clone(),
             )
-            .with_autopilot_service(autopilot_service.clone()),
+            .with_autopilot_service(autopilot_service.clone())
+            .with_file_storage_service(file_storage_service.clone())
+            .with_ocr_gateway(integration_resolver.clone()),
         );
 
         let group_repo =

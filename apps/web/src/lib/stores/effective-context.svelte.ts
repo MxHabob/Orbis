@@ -39,6 +39,7 @@ class EffectiveContextStore {
     localStorage.getItem("orbis_selected_dependent_id") || null,
   );
   userPermissions = $state<Set<string>>(new Set());
+  permissionsLoaded = $state<boolean>(false);
 
   // ── Derived ─────────────────────────────────────────────────
   currentUser = $derived<UserDto | null>(authStore.user);
@@ -137,6 +138,7 @@ class EffectiveContextStore {
 
   setPermissions(perms: string[]) {
     this.userPermissions = new Set(perms);
+    this.permissionsLoaded = true;
   }
 
   /** Checks if the user has a specific permission */
@@ -145,6 +147,33 @@ class EffectiveContextStore {
       return true;
     }
     return this.userPermissions.has(permission);
+  }
+
+  /** Checks if the user has at least one of the specified permissions */
+  hasAnyPermission(...permissions: string[]): boolean {
+    if (permissions.length === 0) return true;
+    if (this.userPermissions.has("*")) {
+      return true;
+    }
+    for (const perm of permissions) {
+      if (this.userPermissions.has(perm)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** Checks if the user has all of the specified permissions */
+  hasAllPermissions(...permissions: string[]): boolean {
+    if (this.userPermissions.has("*")) {
+      return true;
+    }
+    for (const perm of permissions) {
+      if (!this.userPermissions.has(perm)) {
+        return false;
+      }
+    }
+    return true;
   }
 
   /** Check if a resource belongs to the current effective scope */

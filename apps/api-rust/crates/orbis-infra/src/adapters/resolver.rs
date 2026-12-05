@@ -1,7 +1,8 @@
 use async_trait::async_trait;
+use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64_STANDARD};
 use orbis_app::context::RequestContext;
 use orbis_app::ports::gateways::{
-    LlmGatewayPort, PaymentGatewayPort, SchedulingSolverPort, SurveillancePort,
+    LlmGatewayPort, OcrGatewayPort, PaymentGatewayPort, SchedulingSolverPort, SurveillancePort,
 };
 use orbis_app::ports::repositories::IntegrationRepository;
 use orbis_domain::entities::solver::{
@@ -26,6 +27,81 @@ pub struct IntegrationResolver {
 impl IntegrationResolver {
     pub fn new(integration_repo: Arc<dyn IntegrationRepository>) -> Self {
         Self { integration_repo }
+    }
+
+    pub async fn check_ocr_connection(
+        &self,
+        settings: &serde_json::Value,
+        secrets: &std::collections::HashMap<String, String>,
+    ) -> Result<(), DomainError> {
+        let provider = settings
+            .get("provider")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("tesseract");
+        let api_key = secrets
+            .get("api_key")
+            .map(String::as_str)
+            .map(str::trim)
+            .unwrap_or_default();
+
+        match provider {
+            "google-vision" => {
+                if api_key.is_empty() {
+                    return Err(DomainError::Validation(
+                        "Google Vision OCR integration requires an API key".into(),
+                    ));
+                }
+                Ok(())
+            }
+            "azure-vision" => {
+                let endpoint = settings
+                    .get("endpoint")
+                    .or_else(|| settings.get("api_url"))
+                    .and_then(|v| v.as_str())
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .ok_or_else(|| {
+                        DomainError::Validation(
+                            "Azure Computer Vision OCR integration requires a Service Endpoint URL"
+                                .into(),
+                        )
+                    })?;
+                if !endpoint.starts_with("https://") && !endpoint.starts_with("http://") {
+                    return Err(DomainError::Validation(
+                        "Azure Computer Vision endpoint URL must start with http:// or https://"
+                            .into(),
+                    ));
+                }
+                if api_key.is_empty() {
+                    return Err(DomainError::Validation(
+                        "Azure Computer Vision OCR integration requires an API key".into(),
+                    ));
+                }
+                Ok(())
+            }
+            "tesseract" => {
+                let output = tokio::process::Command::new("tesseract")
+                    .arg("--version")
+                    .output()
+                    .await
+                    .map_err(|e| {
+                        DomainError::Validation(format!(
+                            "Local Tesseract OCR binary is not available on this host: {e}"
+                        ))
+                    })?;
+                if !output.status.success() {
+                    return Err(DomainError::Validation(
+                        "Local Tesseract OCR binary failed health check".into(),
+                    ));
+                }
+                Ok(())
+            }
+            other => Err(DomainError::Validation(format!(
+                "Unsupported OCR provider: {other}"
+            ))),
+        }
     }
 
     pub async fn check_llm_connection(
@@ -631,5 +707,186 @@ impl SchedulingSolverPort for IntegrationResolver {
     ) -> Result<ExamSolveJobStatus, DomainError> {
         let solver = self.resolve_solver_adapter(ctx).await?;
         solver.status_exam(job_id).await
+    }
+}
+
+#[async_trait]
+impl OcrGatewayPort for IntegrationResolver {
+    async fn extract_text(
+        &self,
+        ctx: &RequestContext,
+        bytes: &[u8],
+        _mime_type: &str,
+    ) -> Result<Option<String>, DomainError> {
+        let configs = self
+            .integration_repo
+            .find_configs_by_org(ctx.tenant_id)
+            .await?;
+        let Some(config) = configs.into_iter().find(|c| {
+            c.is_enabled && (c.provider_name == "ocr-service" || c.provider_name.contains("ocr"))
+        }) else {
+            return Ok(None);
+        };
+
+        let provider = config
+            .settings
+            .as_ref()
+            .and_then(|s| s.get("provider"))
+            .and_then(|v| v.as_str())
+            .unwrap_or("tesseract");
+
+        let secrets = self
+            .integration_repo
+            .get_secrets_by_config(config.id)
+            .await?;
+        let api_key = secrets
+            .into_iter()
+            .find(|s| s.key_name == "api_key")
+            .map(|s| s.secret_key)
+            .unwrap_or_default();
+
+        match provider {
+            "google-vision" => {
+                if api_key.trim().is_empty() {
+                    return Err(DomainError::Validation(
+                        "Google Vision OCR integration is missing an API key".into(),
+                    ));
+                }
+                let client = reqwest::Client::builder()
+                    .timeout(std::time::Duration::from_secs(30))
+                    .build()
+                    .map_err(|e| DomainError::Internal(format!("HTTP client error: {e}")))?;
+                let payload = serde_json::json!({
+                    "requests": [{
+                        "image": { "content": BASE64_STANDARD.encode(bytes) },
+                        "features": [{ "type": "DOCUMENT_TEXT_DETECTION" }]
+                    }]
+                });
+                let resp = client
+                    .post("https://vision.googleapis.com/v1/images:annotate")
+                    .query(&[("key", api_key.trim())])
+                    .json(&payload)
+                    .send()
+                    .await
+                    .map_err(|e| {
+                        DomainError::Validation(format!("Google Vision OCR error: {e}"))
+                    })?;
+                if !resp.status().is_success() {
+                    let status = resp.status();
+                    let body = resp.text().await.unwrap_or_default();
+                    return Err(DomainError::Validation(format!(
+                        "Google Vision OCR failed ({status}): {body}"
+                    )));
+                }
+                let body: serde_json::Value = resp.json().await.map_err(|e| {
+                    DomainError::Validation(format!("Google Vision parse error: {e}"))
+                })?;
+                let text = body["responses"][0]["fullTextAnnotation"]["text"]
+                    .as_str()
+                    .or_else(|| body["responses"][0]["textAnnotations"][0]["description"].as_str())
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_owned);
+                Ok(text)
+            }
+            "azure-vision" => {
+                let endpoint = config
+                    .settings
+                    .as_ref()
+                    .and_then(|s| s.get("endpoint").or_else(|| s.get("api_url")))
+                    .and_then(|v| v.as_str())
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .ok_or_else(|| {
+                        DomainError::Validation(
+                            "Azure Computer Vision OCR integration requires an endpoint URL".into(),
+                        )
+                    })?;
+                if api_key.trim().is_empty() {
+                    return Err(DomainError::Validation(
+                        "Azure Computer Vision OCR integration is missing an API key".into(),
+                    ));
+                }
+                let url = format!(
+                    "{}/computervision/imageanalysis:analyze?api-version=2024-02-01&features=read",
+                    endpoint.trim_end_matches('/')
+                );
+                let client = reqwest::Client::builder()
+                    .timeout(std::time::Duration::from_secs(30))
+                    .build()
+                    .map_err(|e| DomainError::Internal(format!("HTTP client error: {e}")))?;
+                let resp = client
+                    .post(&url)
+                    .header("Ocp-Apim-Subscription-Key", api_key.trim())
+                    .header("Content-Type", "application/octet-stream")
+                    .body(bytes.to_vec())
+                    .send()
+                    .await
+                    .map_err(|e| DomainError::Validation(format!("Azure Vision OCR error: {e}")))?;
+                if !resp.status().is_success() {
+                    let status = resp.status();
+                    let body = resp.text().await.unwrap_or_default();
+                    return Err(DomainError::Validation(format!(
+                        "Azure Vision OCR failed ({status}): {body}"
+                    )));
+                }
+                let body: serde_json::Value = resp.json().await.map_err(|e| {
+                    DomainError::Validation(format!("Azure Vision parse error: {e}"))
+                })?;
+                let lines: Vec<&str> = body["readResult"]["blocks"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .flat_map(|b| b["lines"].as_array().into_iter().flatten())
+                    .filter_map(|l| l["text"].as_str())
+                    .collect();
+                if lines.is_empty() {
+                    Ok(None)
+                } else {
+                    Ok(Some(lines.join("\n")))
+                }
+            }
+            _ => {
+                // Local Tesseract CLI fallback if installed on host.
+                let language = config
+                    .settings
+                    .as_ref()
+                    .and_then(|s| s.get("language"))
+                    .and_then(|v| v.as_str())
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or("ara+eng");
+                use tokio::io::AsyncWriteExt;
+                let mut child = match tokio::process::Command::new("tesseract")
+                    .args(["stdin", "stdout", "-l", language])
+                    .stdin(std::process::Stdio::piped())
+                    .stdout(std::process::Stdio::piped())
+                    .stderr(std::process::Stdio::piped())
+                    .spawn()
+                {
+                    Ok(child) => child,
+                    Err(e) => {
+                        tracing::warn!("Tesseract OCR binary unavailable: {e}");
+                        return Ok(None);
+                    }
+                };
+                if let Some(mut stdin) = child.stdin.take() {
+                    let _ = stdin.write_all(bytes).await;
+                }
+                let output = child
+                    .wait_with_output()
+                    .await
+                    .map_err(|e| DomainError::Internal(format!("Tesseract OCR error: {e}")))?;
+                if !output.status.success() {
+                    return Ok(None);
+                }
+                let text = String::from_utf8_lossy(&output.stdout).trim().to_string();
+                if text.is_empty() {
+                    Ok(None)
+                } else {
+                    Ok(Some(text))
+                }
+            }
+        }
     }
 }

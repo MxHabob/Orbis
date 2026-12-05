@@ -168,6 +168,7 @@ jobs:
             echo "::error::The signed Android release APK was not generated."
             exit 1
           fi
+          echo "APK size: $(du -h "$apk" | cut -f1)"
           apksigner="$ANDROID_HOME/build-tools/$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort -V | tail -n 1)/apksigner"
           "$apksigner" verify --verbose "$apk"
 

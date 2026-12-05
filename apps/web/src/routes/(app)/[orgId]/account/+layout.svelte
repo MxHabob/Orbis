@@ -20,7 +20,11 @@ const menuItems = $derived([
   },
   {
     path: "appearance",
-    label: m.appearance_nav_label(),
+    label: m.appearance_visual_title(),
+  },
+  {
+    path: "accessibility",
+    label: m.appearance_accessibility_title(),
   },
 ]);
 </script>

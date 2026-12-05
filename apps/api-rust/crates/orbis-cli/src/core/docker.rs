@@ -6,6 +6,16 @@ pub const CONFIG_VOLUME: &str = "orbis_server_config";
 pub const LICENSE_VOLUME: &str = "orbis_license_data";
 pub const POSTGRES_VOLUME: &str = "orbis_postgres_data";
 
+pub fn is_docker_installed() -> bool {
+    Command::new("docker")
+        .arg("--version")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false)
+}
+
 pub fn is_docker_available() -> bool {
     Command::new("docker")
         .args(["info", "--format", "{{.ServerVersion}}"])
@@ -14,6 +24,140 @@ pub fn is_docker_available() -> bool {
         .status()
         .map(|s| s.success())
         .unwrap_or(false)
+}
+
+/// Ensures Docker is installed and its daemon is running, prompting the user
+/// step-by-step to install or start Docker when missing or stopped.
+pub fn ensure_docker_ready_interactive() -> Result<bool> {
+    use crate::ui::{output, prompts};
+
+    if is_docker_available() {
+        return Ok(true);
+    }
+
+    if !is_docker_installed() {
+        output::print_warning("Docker is not installed on this machine.");
+        let install =
+            prompts::prompt_confirm("Would you like Orbis CLI to install Docker now?", true)?;
+        if !install {
+            return Ok(false);
+        }
+
+        #[cfg(target_os = "windows")]
+        {
+            output::print_step("Installing Docker Desktop via winget...");
+            let status = Command::new("winget")
+                .args([
+                    "install",
+                    "-e",
+                    "--id",
+                    "Docker.DockerDesktop",
+                    "--accept-package-agreements",
+                    "--accept-source-agreements",
+                ])
+                .status()
+                .context("Failed to launch winget. Install Docker Desktop from https://docs.docker.com/desktop/install/windows-install/")?;
+            if !status.success() {
+                return Err(anyhow!(
+                    "Docker Desktop installation did not complete. Please install it manually and re-run `orbis`."
+                ));
+            }
+            output::print_success("Docker Desktop installed.");
+        }
+
+        #[cfg(target_os = "linux")]
+        {
+            output::print_step("Installing Docker Engine via get.docker.com...");
+            let status = Command::new("sh")
+                .args(["-c", "curl -fsSL https://get.docker.com | sh"])
+                .status()
+                .context("Failed to run Docker install script")?;
+            if !status.success() {
+                return Err(anyhow!(
+                    "Docker installation failed. Install Docker Engine manually and re-run `orbis`."
+                ));
+            }
+            output::print_success("Docker Engine installed.");
+        }
+
+        #[cfg(target_os = "macos")]
+        {
+            output::print_step("Installing Docker Desktop via Homebrew...");
+            let status = Command::new("brew")
+                .args(["install", "--cask", "docker"])
+                .status()
+                .context("Failed to run `brew install --cask docker`")?;
+            if !status.success() {
+                return Err(anyhow!("Docker Desktop installation failed."));
+            }
+        }
+    }
+
+    if !is_docker_available() {
+        output::print_warning("Docker is installed, but the Docker daemon is not running.");
+        let start_now =
+            prompts::prompt_confirm("Start Docker now and wait until it is ready?", true)?;
+        if !start_now {
+            return Ok(false);
+        }
+
+        #[cfg(target_os = "windows")]
+        {
+            let mut started = false;
+            let mut candidates = Vec::new();
+            if let Ok(pf) = std::env::var("ProgramFiles") {
+                candidates.push(
+                    std::path::PathBuf::from(pf)
+                        .join("Docker")
+                        .join("Docker")
+                        .join("Docker Desktop.exe"),
+                );
+            }
+            if let Ok(local_app_data) = std::env::var("LOCALAPPDATA") {
+                candidates.push(
+                    std::path::PathBuf::from(local_app_data)
+                        .join("Docker")
+                        .join("Docker")
+                        .join("Docker Desktop.exe"),
+                );
+            }
+            for exe in candidates {
+                if exe.exists() {
+                    let _ = Command::new(&exe).spawn();
+                    started = true;
+                    break;
+                }
+            }
+            if !started {
+                output::print_info("Please launch Docker Desktop from the Start Menu.");
+            }
+        }
+
+        #[cfg(target_os = "linux")]
+        {
+            let _ = Command::new("systemctl").args(["start", "docker"]).status();
+        }
+
+        #[cfg(target_os = "macos")]
+        {
+            let _ = Command::new("open").args(["-a", "Docker"]).status();
+        }
+
+        output::print_progress_pending("Waiting for Docker daemon to become ready (up to 60s)...");
+        for _ in 0..30 {
+            std::thread::sleep(std::time::Duration::from_secs(2));
+            if is_docker_available() {
+                output::print_progress_ok("Docker daemon is ready");
+                return Ok(true);
+            }
+        }
+
+        return Err(anyhow!(
+            "Docker daemon did not become ready in time. Please finish starting Docker and try again."
+        ));
+    }
+
+    Ok(true)
 }
 
 fn run_docker(args: &[&str]) -> Result<String> {
@@ -344,6 +488,73 @@ pub fn pull_image(image: &str) -> Result<()> {
         .context("Failed to pull docker image")?;
     if !status.success() {
         return Err(anyhow!("Failed to pull image {image}"));
+    }
+    Ok(())
+}
+
+pub fn image_exists(image: &str) -> bool {
+    Command::new("docker")
+        .args(["image", "inspect", image])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false)
+}
+
+pub fn start_or_recreate_web(
+    container: &str,
+    image: &str,
+    network: &str,
+    bind_host: &str,
+    port: u16,
+    api_upstream: &str,
+    recreate: bool,
+) -> Result<()> {
+    ensure_network(network)?;
+
+    if recreate && container_exists(container) {
+        let _ = run_docker(&["rm", "-f", container]);
+    }
+
+    if !container_exists(container) {
+        let port_map = format!("{bind_host}:{port}:80");
+        let upstream_env = format!("ORBIS_API_UPSTREAM={api_upstream}");
+        run_docker(&[
+            "run",
+            "-d",
+            "--name",
+            container,
+            "--network",
+            network,
+            "--restart",
+            "unless-stopped",
+            "--add-host",
+            "host.docker.internal:host-gateway",
+            "-p",
+            &port_map,
+            "-e",
+            &upstream_env,
+            image,
+        ])?;
+    } else if !container_running(container) {
+        run_docker(&["start", container])?;
+    } else {
+        run_docker(&["restart", container])?;
+    }
+    Ok(())
+}
+
+pub fn stop_web(container: &str) -> Result<()> {
+    if container_running(container) {
+        run_docker(&["stop", container])?;
+    }
+    Ok(())
+}
+
+pub fn restart_web(container: &str) -> Result<()> {
+    if container_exists(container) {
+        run_docker(&["restart", container])?;
     }
     Ok(())
 }

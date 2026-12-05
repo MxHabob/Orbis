@@ -41,6 +41,11 @@ pub enum Commands {
         #[command(subcommand)]
         action: Option<commands::license::LicenseCommand>,
     },
+    /// Manage Orbis Web UI on Docker (enable, disable, start, stop, restart, upgrade, status)
+    Web {
+        #[command(subcommand)]
+        action: Option<commands::start::WebCommand>,
+    },
     /// Show API URLs, endpoints, LAN/Mobile connection guide, and Desktop link status
     Info,
     /// Run comprehensive diagnostics on API, database, and license
@@ -71,6 +76,7 @@ enum MenuChoice {
     License,
     Doctor,
     Backup,
+    Web,
     LaunchDesktop,
     ResetDatabase,
     ResetPassword,
@@ -98,6 +104,7 @@ async fn handle_command(command: &Commands) -> Result<()> {
         }
         Commands::Upgrade { image } => commands::start::upgrade(image.clone()).await,
         Commands::License { action } => commands::license::execute(action.clone()).await,
+        Commands::Web { action } => commands::start::web(action.clone()).await,
         Commands::Doctor => commands::doctor::execute().await,
         Commands::Backup => commands::backup::execute().await,
         Commands::Restore { file } => commands::backup::restore(file).await,
@@ -127,6 +134,7 @@ fn build_menu(has_state: bool, status: &core::database::SystemStatus) -> Vec<Men
         push("Manage License", MenuChoice::License);
         push("Run Diagnostics (Doctor)", MenuChoice::Doctor);
         push("Backup Database", MenuChoice::Backup);
+        push("Manage Web UI (Docker)", MenuChoice::Web);
         push("Launch Desktop App", MenuChoice::LaunchDesktop);
         push("Reset Admin Password", MenuChoice::ResetPassword);
         push("Reconfigure Environment (Init)", MenuChoice::Init);
@@ -166,6 +174,7 @@ async fn handle_reset_database() {
 
 #[tokio::main]
 async fn main() -> Result<()> {
+    ui::output::init_terminal();
     tracing_subscriber::fmt::init();
     let cli = Cli::parse();
 
@@ -208,6 +217,7 @@ async fn main() -> Result<()> {
             MenuChoice::License => commands::license::execute(None).await,
             MenuChoice::Doctor => commands::doctor::execute().await,
             MenuChoice::Backup => commands::backup::execute().await,
+            MenuChoice::Web => commands::start::web(None).await,
             MenuChoice::LaunchDesktop => commands::start::launch_desktop(),
             MenuChoice::ResetPassword => commands::reset_password::execute(None, false).await,
             MenuChoice::ResetDatabase => {

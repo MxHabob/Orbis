@@ -123,6 +123,10 @@ const appSpecificSummaries: Record<string, { en: string; ar: string }> = {
     en: "Orbis validates your Mulverse API key using its connection endpoint without sending a model inference request.",
     ar: "يتحقق أوربيس من مفتاح Mulverse عبر نقطة فحص الاتصال دون إرسال طلب لتشغيل النموذج.",
   },
+  "ocr-service": {
+    en: "Choose Tesseract (local), Google Vision, or Azure Computer Vision. Orbis verifies the local Tesseract binary or required cloud credentials before saving, and automatically connects OCR to Ask Orbis document and grade-sheet analysis.",
+    ar: "اختر محرك Tesseract المحلي أو Google Vision أو Azure Computer Vision. يتحقق أوربيس من توفر Tesseract محلياً أو من صحة بيانات الاعتماد السحابية قبل الحفظ، ويربط الخدمة تلقائياً بتحليل الوثائق وكشوف الدرجات في اسأل أوربيس.",
+  },
   "hikvision-camera": {
     en: "Orbis verifies Hikvision ISAPI and the RTSP stream URL you provide. It manages the local relay automatically while live view is open.",
     ar: "يتحقق Orbis من واجهة Hikvision ISAPI ومن عنوان بث RTSP الذي تدخله، ويدير وسيط البث المحلي تلقائياً أثناء فتح العرض المباشر.",

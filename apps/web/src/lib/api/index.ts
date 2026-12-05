@@ -90,7 +90,13 @@ export function getApiClient(): OrbisApiClient {
   if (isDesktopApp) {
     return configureApiClient("local");
   } else {
-    const baseUrl = import.meta.env?.VITE_API_URL ?? "http://localhost:3000";
+    const configured = import.meta.env?.VITE_API_URL;
+    const baseUrl =
+      configured === "same-origin" || configured === "/"
+        ? typeof window !== "undefined"
+          ? window.location.origin
+          : "http://localhost:3000"
+        : configured || "http://localhost:3000";
     return configureApiClient("api", baseUrl);
   }
 }

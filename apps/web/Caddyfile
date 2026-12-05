@@ -1,0 +1,31 @@
+:80 {
+	encode zstd gzip
+
+	# Immutable hashed SvelteKit assets
+	@immutable path /_app/immutable/*
+	header @immutable Cache-Control "public, max-age=31536000, immutable"
+
+	# Never cache SPA entry HTML so upgrades take effect immediately
+	@html path /index.html /
+	header @html Cache-Control "no-cache, no-store, must-revalidate"
+
+	# Same-origin reverse proxy to Orbis API (eliminates LAN CORS issues & supports SSE)
+	handle /api/* {
+		reverse_proxy {$ORBIS_API_UPSTREAM:orbis-api:3000} {
+			flush_interval -1
+			header_up Host {host}
+			header_up X-Real-IP {remote_host}
+			header_up X-Forwarded-For {remote_host}
+			header_up X-Forwarded-Proto {scheme}
+		}
+	}
+
+	# Static SPA with fallback to /index.html
+	handle {
+		root * /srv
+		try_files {path} /index.html
+		file_server {
+			precompressed zstd br gzip
+		}
+	}
+}
