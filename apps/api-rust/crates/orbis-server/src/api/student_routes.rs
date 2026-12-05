@@ -562,13 +562,17 @@ fn parse_study_mode(mode_str: Option<&str>) -> StudyMode {
         .filter(|s| !s.is_empty())
         .map(str::to_lowercase);
     match normalized.as_deref() {
-        Some("homeschooled" | "homeschool" | "منازل" | "تعليم منزلي") => StudyMode::Homeschooled,
+        Some("homeschooled" | "homeschool" | "منازل" | "تعليم منزلي") => {
+            StudyMode::Homeschooled
+        }
         Some("auditor" | "مستمع") => StudyMode::Auditor,
         Some("visiting" | "زائر") => StudyMode::Visiting,
         Some("distance_learning" | "distance" | "عن بعد" | "تعليم عن بعد") => {
             StudyMode::DistanceLearning
         }
-        Some("part_time" | "parttime" | "جزئي" | "جزءي" | "دوام جزئي") => StudyMode::PartTime,
+        Some("part_time" | "parttime" | "جزئي" | "جزءي" | "دوام جزئي") => {
+            StudyMode::PartTime
+        }
         Some("exchange" | "تبادل") => StudyMode::Exchange,
         Some("special_needs" | "احتياجات خاصة" | "ذوي الاحتياجات الخاصة") => {
             StudyMode::SpecialNeeds

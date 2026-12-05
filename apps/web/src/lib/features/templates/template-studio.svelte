@@ -413,8 +413,7 @@ function handleKeydown(e: KeyboardEvent) {
       for (const id of store.selectedIds) {
         const node = findNode(store.document, id);
         if (!node || node.locked) continue;
-        const pos =
-          (node as any).position ?? (node as any).props?.position;
+        const pos = (node as any).position ?? (node as any).props?.position;
         if (!pos) continue;
         updates.push({
           id: node.id,

@@ -1504,7 +1504,6 @@ pub async fn batch_print(
     Ok(([(header::CONTENT_TYPE, "application/pdf")], pdf.bytes))
 }
 
-
 fn validate_batch_template(template: &ReportTemplate, org_id: Uuid) -> Result<(), ApiError> {
     if template.org_id != org_id || template.deleted_at.is_some() {
         return Err(ApiError::not_found("Print template not found"));

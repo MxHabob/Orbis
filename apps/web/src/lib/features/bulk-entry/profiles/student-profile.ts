@@ -29,7 +29,9 @@ import type {
 } from "../types";
 
 function normalizeBulkStudyMode(value: unknown): string {
-  const raw = String(value ?? "").trim().toLowerCase();
+  const raw = String(value ?? "")
+    .trim()
+    .toLowerCase();
   if (!raw) return "regular";
   if (
     raw === "homeschooled" ||
@@ -66,7 +68,8 @@ function normalizeBulkStudyMode(value: unknown): string {
   ) {
     return "special_needs";
   }
-  if (raw === "regular" || raw === "انتظام" || raw === "نظامي") return "regular";
+  if (raw === "regular" || raw === "انتظام" || raw === "نظامي")
+    return "regular";
   return raw;
 }
 

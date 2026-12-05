@@ -76,7 +76,9 @@ export const excelStyles = {
     };
   },
 
-  maxScoreCell: (variant: "component" | "subtotal" | "grandTotal"): CellStyle => {
+  maxScoreCell: (
+    variant: "component" | "subtotal" | "grandTotal",
+  ): CellStyle => {
     const fg =
       variant === "grandTotal"
         ? "A7F3D0"

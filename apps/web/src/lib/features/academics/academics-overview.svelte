@@ -3,12 +3,7 @@ import * as m from "$lib/paraglide/messages";
 import { l } from "$lib/core/i18n";
 import { Button } from "@orbis/ui/button";
 import { Skeleton } from "@orbis/ui/skeleton";
-import {
-  Card,
-  CardHeader,
-  CardTitle,
-  CardContent,
-} from "@orbis/ui/card";
+import { Card, CardHeader, CardTitle, CardContent } from "@orbis/ui/card";
 import { localizeHref } from "$lib/paraglide/runtime";
 import { onDestroy } from "svelte";
 import { quadOut } from "svelte/easing";
@@ -60,15 +55,23 @@ const totalStudentsCount = $derived(
   Number(summary?.total_enrolled_students ?? 0),
 );
 const totalCapacity = $derived(
-  sectionItems.reduce((acc, item) => acc + Number(item.section.capacity || 0), 0),
+  sectionItems.reduce(
+    (acc, item) => acc + Number(item.section.capacity || 0),
+    0,
+  ),
 );
 const occupancyRate = $derived(
-  totalCapacity > 0 ? Math.round((totalStudentsCount / totalCapacity) * 100) : 0,
+  totalCapacity > 0
+    ? Math.round((totalStudentsCount / totalCapacity) * 100)
+    : 0,
 );
 const totalSubjectsCount = $derived(
   subjects.length > 0
     ? subjects.length
-    : sectionItems.reduce((acc, item) => acc + Number(item.subject_count || 0), 0),
+    : sectionItems.reduce(
+        (acc, item) => acc + Number(item.subject_count || 0),
+        0,
+      ),
 );
 
 const currentYear = $derived(
@@ -127,7 +130,8 @@ const isLoading = $derived(
 // Only show full-page error if all core academic endpoints fail
 const error = $derived.by(() => {
   if (yearsQuery.isError && summaryQuery.isError && periodsQuery.isError) {
-    const queryError = yearsQuery.error || summaryQuery.error || periodsQuery.error;
+    const queryError =
+      yearsQuery.error || summaryQuery.error || periodsQuery.error;
     return queryError ? extractErrorMessage(queryError) : null;
   }
   return null;
@@ -153,13 +157,28 @@ const isGradeEntryOpen = $derived(
 );
 
 const quickLinks = $derived([
-  { path: `/${orgId}/academics/sections`, label: m.common_search_group_classes() },
-  { path: `/${orgId}/academics/assignments`, label: m.academics_nav_assignments() },
-  { path: `/${orgId}/academics/schedule`, label: m.common_exams_detail_schedule() },
+  {
+    path: `/${orgId}/academics/sections`,
+    label: m.common_search_group_classes(),
+  },
+  {
+    path: `/${orgId}/academics/assignments`,
+    label: m.academics_nav_assignments(),
+  },
+  {
+    path: `/${orgId}/academics/schedule`,
+    label: m.common_exams_detail_schedule(),
+  },
   { path: `/${orgId}/academics/grades`, label: m.common_breadcrumb_grades() },
   { path: `/${orgId}/academics/attendance`, label: m.common_nav_attendance() },
-  { path: `/${orgId}/academics/promotion`, label: m.academics_overview_card_promotion_title() },
-  { path: `/${orgId}/academics/exams`, label: m.academics_overview_card_exams_title() },
+  {
+    path: `/${orgId}/academics/promotion`,
+    label: m.academics_overview_card_promotion_title(),
+  },
+  {
+    path: `/${orgId}/academics/exams`,
+    label: m.academics_overview_card_exams_title(),
+  },
 ]);
 
 type TickerInsight = {

@@ -1054,6 +1054,9 @@ export function createEditorStore(initialDoc: TemplateDocument) {
     get selectedIds() {
       return selectedIds;
     },
+    get activeGroupId() {
+      return activeGroupId;
+    },
     get selectedNode() {
       return selectedNode;
     },
@@ -1300,6 +1303,18 @@ export function createEditorStore(initialDoc: TemplateDocument) {
     },
     enterGroup(groupId: string) {
       activeGroupId = groupId;
+    },
+    getEnclosingGroupId(nodeId: string): string | null {
+      if (!activePage) return null;
+      const loc = findParentInPage(activePage, nodeId);
+      if (
+        loc &&
+        loc.parent.type === "Frame" &&
+        (loc.parent.name === "Group" || loc.parent.id.startsWith("group_"))
+      ) {
+        return loc.parent.id;
+      }
+      return null;
     },
     getAncestorOffsetMm,
     moveLayer(

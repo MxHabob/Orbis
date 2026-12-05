@@ -171,8 +171,10 @@ function ungroupInParent(
       if (groupBounds && hasAbsolutePosition(child)) {
         const childPos = getPositionObject(child)!;
         return withUpdatedPosition(child, {
-          x: Math.round(((Number(childPos.x) || 0) + groupBounds.x) * 100) / 100,
-          y: Math.round(((Number(childPos.y) || 0) + groupBounds.y) * 100) / 100,
+          x:
+            Math.round(((Number(childPos.x) || 0) + groupBounds.x) * 100) / 100,
+          y:
+            Math.round(((Number(childPos.y) || 0) + groupBounds.y) * 100) / 100,
         });
       }
       return child;

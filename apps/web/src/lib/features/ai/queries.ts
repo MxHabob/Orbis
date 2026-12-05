@@ -211,7 +211,10 @@ export function createConnectedAiProvidersQuery(
 ) {
   const getOrgId = typeof orgId === "function" ? orgId : () => orgId;
   return createQuery(() => ({
-    queryKey: [...queryKeys.integration.list(getOrgId()), "ai-providers"] as const,
+    queryKey: [
+      ...queryKeys.integration.list(getOrgId()),
+      "ai-providers",
+    ] as const,
     queryFn: async () => {
       const integrations = await api.listIntegrations();
       return integrations.filter((item) => {

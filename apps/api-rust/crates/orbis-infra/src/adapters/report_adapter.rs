@@ -903,7 +903,12 @@ pub async fn resolve_template_image_assets(
         img: &docforge_engine::model::nodes::ImageNode,
         assets: &HashMap<String, docforge_engine::model::document::AssetReference>,
     ) -> Option<Uuid> {
-        if img.props.src.as_deref().is_some_and(|s| s.starts_with("data:")) {
+        if img
+            .props
+            .src
+            .as_deref()
+            .is_some_and(|s| s.starts_with("data:"))
+        {
             return None;
         }
         if let Some(id) = img
@@ -1107,11 +1112,16 @@ pub async fn resolve_context_image_urls(
                     continue;
                 };
                 if let Some(data_uri) = cache.get(&doc_id) {
-                    sub.insert(field.to_string(), serde_json::Value::String(data_uri.clone()));
+                    sub.insert(
+                        field.to_string(),
+                        serde_json::Value::String(data_uri.clone()),
+                    );
                     continue;
                 }
                 if let Ok((doc_meta, bytes)) = storage.download_file_bytes(ctx, doc_id).await {
-                    let mime = doc_meta.mime_type.unwrap_or_else(|| "image/png".to_string());
+                    let mime = doc_meta
+                        .mime_type
+                        .unwrap_or_else(|| "image/png".to_string());
                     if mime.starts_with("image/") && !bytes.is_empty() {
                         let data_uri =
                             format!("data:{};base64,{}", mime, BASE64_STANDARD.encode(&bytes));
@@ -1138,12 +1148,13 @@ impl DocumentRenderer for PdfRenderer {
         _master: Option<&ReportTemplate>,
     ) -> Result<ExportResult, DomainError> {
         let (doc, context_val) = if let Some(template) = template {
-            let mut doc = serde_json::from_str::<docforge_engine::model::document::TemplateDocument>(
-                &template.document_json,
-            )
-            .map_err(|error| {
-                DomainError::Validation(format!("Invalid DocForge report template: {error}"))
-            })?;
+            let mut doc =
+                serde_json::from_str::<docforge_engine::model::document::TemplateDocument>(
+                    &template.document_json,
+                )
+                .map_err(|error| {
+                    DomainError::Validation(format!("Invalid DocForge report template: {error}"))
+                })?;
             if let Some(ref storage) = self.file_storage_service {
                 let sys_ctx = orbis_app::context::RequestContext {
                     tenant_id: dataset.org.id,
@@ -1201,8 +1212,12 @@ impl DocumentRenderer for PdfRenderer {
                     source: orbis_app::context::ActionSource::System,
                     org_unit_path: None,
                 };
-                resolve_context_image_urls(&sys_ctx, storage, std::slice::from_mut(&mut context_val))
-                    .await;
+                resolve_context_image_urls(
+                    &sys_ctx,
+                    storage,
+                    std::slice::from_mut(&mut context_val),
+                )
+                .await;
             }
 
             (doc, context_val)

@@ -356,7 +356,10 @@ export function buildGradeWorkbook(
         sheet,
         r,
         1,
-        excelStyles.dataCell(index, { align: "center", arabic: context.arabic }),
+        excelStyles.dataCell(index, {
+          align: "center",
+          arabic: context.arabic,
+        }),
       );
       for (let offset = 0; offset < layout.length; offset++) {
         const c = identityFields.length + offset;

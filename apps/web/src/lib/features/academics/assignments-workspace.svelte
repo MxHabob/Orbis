@@ -366,7 +366,9 @@ const filterGroups = $derived<SearchableMultiFilterGroup[]>([
 const filteredAssignments = $derived.by(() => {
   const query = searchQuery.trim().toLocaleLowerCase();
   const classSet = new Set(
-    selectedClassId !== "all" ? [selectedClassId, ...selectedClassIds] : selectedClassIds,
+    selectedClassId !== "all"
+      ? [selectedClassId, ...selectedClassIds]
+      : selectedClassIds,
   );
   const subjectSet = new Set(selectedSubjectIds);
   const teacherSet = new Set(selectedTeacherIds);
@@ -381,8 +383,10 @@ const filteredAssignments = $derived.by(() => {
     if (
       teacherSet.size > 0 &&
       (!item.instructor_id || !teacherSet.has(item.instructor_id)) &&
-      (!item.assistant_instructor_id || !teacherSet.has(item.assistant_instructor_id)) &&
-      (!item.substitute_instructor_id || !teacherSet.has(item.substitute_instructor_id))
+      (!item.assistant_instructor_id ||
+        !teacherSet.has(item.assistant_instructor_id)) &&
+      (!item.substitute_instructor_id ||
+        !teacherSet.has(item.substitute_instructor_id))
     ) {
       return false;
     }
