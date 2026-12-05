@@ -19,6 +19,9 @@ import { createAllEmployeesQuery } from "$lib/features/employees/queries";
 import * as m from "$lib/paraglide/messages";
 import { localizeHref } from "$lib/paraglide/runtime";
 import SearchableSelect from "$lib/shared/components/searchable-select.svelte";
+import SearchableMultiFilter, {
+  type SearchableMultiFilterGroup,
+} from "$lib/shared/components/searchable-multi-filter.svelte";
 import SplitActionMenu, {
   type SplitActionItem,
 } from "$lib/shared/components/split-action-menu.svelte";
@@ -32,11 +35,9 @@ import {
   Refresh,
   Search,
   Trash,
-  User,
   UserBadgeCheck,
   UserMinus,
   UserPlus,
-  Users,
   XMark,
 } from "@orbis/icons";
 import { toast } from "@orbis/ui";
@@ -62,9 +63,7 @@ import { Input } from "@orbis/ui/input";
 import { Skeleton } from "@orbis/ui/skeleton";
 import AssignmentList from "./components/assignment-list.svelte";
 import BulkAssignDialog from "./components/bulk-assign-dialog.svelte";
-import ClassSelect from "./components/class-select.svelte";
 import SectionSubjectSheet from "./components/class-subject-sheet.svelte";
-import SubjectSelect from "./components/subject-select.svelte";
 import {
   getTeacherDisplayName,
   getTeacherSubtitle,
@@ -112,13 +111,35 @@ $effect(() => {
 });
 
 // Filters & local selection state
-let selectedSubjectFilter = $state<string>("all");
-let selectedTeacherFilter = $state<string | null>(null);
+let selectedFilterValues = $state<string[]>([]);
 let statusFilter = $state<StatusFilter>("all");
 let searchQuery = $state("");
 let selectedAssignmentIds = $state<Set<string>>(new Set());
 let quickBulkTeacherId = $state<string | null>(null);
 let isBulkWorking = $state(false);
+
+const selectedClassIds = $derived(
+  selectedFilterValues
+    .filter((v) => v.startsWith("class:"))
+    .map((v) => v.slice(6)),
+);
+const selectedSubjectIds = $derived(
+  selectedFilterValues
+    .filter((v) => v.startsWith("subject:"))
+    .map((v) => v.slice(8)),
+);
+const selectedTeacherIds = $derived(
+  selectedFilterValues
+    .filter((v) => v.startsWith("teacher:"))
+    .map((v) => v.slice(8)),
+);
+
+function toggleTeacherFilter(teacherId: string) {
+  const token = `teacher:${teacherId}`;
+  selectedFilterValues = selectedFilterValues.includes(token)
+    ? selectedFilterValues.filter((v) => v !== token)
+    : [...selectedFilterValues, token];
+}
 
 // Sheet & dialogs
 let isAssignmentSheetOpen = $state(false);
@@ -315,23 +336,53 @@ const searchTextById = $derived.by(() => {
   return map;
 });
 
+const filterGroups = $derived<SearchableMultiFilterGroup[]>([
+  {
+    id: "classes",
+    label: m.common_search_group_classes(),
+    options: allClasses.map((c) => ({
+      value: `class:${c.id}`,
+      label: l(c.name_ar, c.name) || c.code || c.id,
+    })),
+  },
+  {
+    id: "subjects",
+    label: m.common_search_group_subjects(),
+    options: subjects.map((s) => ({
+      value: `subject:${s.id}`,
+      label: l(s.name_ar, s.name) || s.name || s.code || s.id,
+    })),
+  },
+  {
+    id: "teachers",
+    label: m.academics_overview_kpi_total_teachers(),
+    options: teachers.map((t) => ({
+      value: `teacher:${t.id}`,
+      label: getTeacherDisplayName(t),
+    })),
+  },
+]);
+
 const filteredAssignments = $derived.by(() => {
   const query = searchQuery.trim().toLocaleLowerCase();
+  const classSet = new Set(
+    selectedClassId !== "all" ? [selectedClassId, ...selectedClassIds] : selectedClassIds,
+  );
+  const subjectSet = new Set(selectedSubjectIds);
+  const teacherSet = new Set(selectedTeacherIds);
+
   return orderedAssignments.filter((item) => {
-    if (selectedClassId !== "all" && item.section_id !== selectedClassId) {
+    if (classSet.size > 0 && !classSet.has(item.section_id)) {
+      return false;
+    }
+    if (subjectSet.size > 0 && !subjectSet.has(item.subject_id)) {
       return false;
     }
     if (
-      selectedSubjectFilter !== "all" &&
-      item.subject_id !== selectedSubjectFilter
-    ) {
-      return false;
-    }
-    if (
-      selectedTeacherFilter &&
-      item.instructor_id !== selectedTeacherFilter &&
-      item.assistant_instructor_id !== selectedTeacherFilter &&
-      item.substitute_instructor_id !== selectedTeacherFilter
+      teacherSet.size > 0 &&
+      (!item.instructor_id || !teacherSet.has(item.instructor_id)) &&
+      (!item.assistant_instructor_id || !teacherSet.has(item.assistant_instructor_id)) &&
+      (!item.substitute_instructor_id || !teacherSet.has(item.substitute_instructor_id))
     ) {
       return false;
     }
@@ -358,8 +409,7 @@ const allVisibleSelected = $derived(
 
 const hasActiveFilters = $derived(
   selectedClassId !== "all" ||
-    selectedSubjectFilter !== "all" ||
-    Boolean(selectedTeacherFilter) ||
+    selectedFilterValues.length > 0 ||
     statusFilter !== "all" ||
     searchQuery.trim().length > 0,
 );
@@ -476,8 +526,7 @@ function handlePeriodSelect(value: string | null) {
 
 function clearAllFilters() {
   selectedClassId = "all";
-  selectedSubjectFilter = "all";
-  selectedTeacherFilter = null;
+  selectedFilterValues = [];
   statusFilter = "all";
   searchQuery = "";
 }
@@ -716,7 +765,7 @@ async function handleCopyPeriod() {
     : 'h-full min-h-0 overflow-y-auto overscroll-contain p-3 @lg/workspace:p-6 gap-5 [scrollbar-gutter:stable]'}"
   data-testid="assignments-workspace"
 >
-  <!-- KPI Summary Strip -->
+  <!-- Compact KPI Summary Strip -->
   {#if isLoading}
     <div class="grid grid-cols-2 gap-3 lg:grid-cols-4" aria-busy="true">
       {#each Array(4) as _, i (i)}
@@ -727,32 +776,40 @@ async function handleCopyPeriod() {
       {/each}
     </div>
   {:else}
+    {@const coveragePct = activeAssignments.length > 0 ? Math.round((assignedCount / activeAssignments.length) * 100) : 0}
     <div class="grid grid-cols-2 gap-3 lg:grid-cols-4">
-      <Card class="flex flex-row items-center justify-between gap-2 p-3.5">
-        <div class="min-w-0">
-          <p class="truncate text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
-            {m.academics_studio_filter_all()}
-          </p>
-          <p class="mt-1 font-mono text-2xl font-black text-foreground">
+      <Card class="flex flex-col justify-between gap-2 p-4">
+        <span class="text-xs font-medium text-muted-foreground">
+          {m.academics_studio_filter_all()}
+        </span>
+        <div class="flex items-baseline justify-between gap-2">
+          <span class="font-mono text-2xl font-bold text-foreground leading-none">
             {activeAssignments.length}
-          </p>
+          </span>
+          <span class="font-mono text-xs text-muted-foreground">
+            {coveragePct}%
+          </span>
         </div>
-        <div class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-          <BookOpen size={16} />
+        <div class="h-1.5 w-full rounded-full bg-muted overflow-hidden">
+          <div
+            class="h-full rounded-full bg-primary transition-all duration-300"
+            style:width="{coveragePct}%"
+          ></div>
         </div>
       </Card>
 
-      <Card class="flex flex-row items-center justify-between gap-2 p-3.5">
-        <div class="min-w-0">
-          <p class="truncate text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
-            {m.academics_studio_active_teachers_count()}
-          </p>
-          <p class="mt-1 font-mono text-2xl font-black text-success">
-            {assignedCount}
-          </p>
-        </div>
-        <div class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-success/10 text-success">
-          <UserBadgeCheck size={16} />
+      <Card class="flex flex-col justify-between gap-2 p-4">
+        <span class="text-xs font-medium text-muted-foreground">
+          {m.academics_studio_active_teachers_count()}
+        </span>
+        <span class="font-mono text-2xl font-bold text-success leading-none">
+          {assignedCount}
+        </span>
+        <div class="h-1.5 w-full rounded-full bg-muted overflow-hidden">
+          <div
+            class="h-full rounded-full bg-emerald-500 transition-all duration-300"
+            style:width="{coveragePct}%"
+          ></div>
         </div>
       </Card>
 
@@ -764,71 +821,69 @@ async function handleCopyPeriod() {
         }
       >
         <Card
-          class="flex h-full flex-row items-center justify-between gap-2 p-3.5 transition-colors {statusFilter === 'unassigned'
+          class="flex h-full flex-col justify-between gap-2 p-4 transition-colors {statusFilter === 'unassigned'
             ? 'border-warning/60 bg-warning/5'
             : 'hover:border-primary/40'}"
         >
-          <div class="min-w-0">
-            <p class="truncate text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
-              {m.academics_studio_filter_unassigned()}
-            </p>
-            <p
-              class="mt-1 font-mono text-2xl font-black {unassignedCount > 0
-                ? 'text-warning'
-                : 'text-foreground'}"
-            >
-              {unassignedCount}
-            </p>
-          </div>
-          <div class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-warning/10 text-warning">
-            <UserMinus size={16} />
+          <span class="text-xs font-medium text-muted-foreground">
+            {m.academics_studio_filter_unassigned()}
+          </span>
+          <span
+            class="font-mono text-2xl font-bold leading-none {unassignedCount > 0
+              ? 'text-warning'
+              : 'text-foreground'}"
+          >
+            {unassignedCount}
+          </span>
+          <div class="h-1.5 w-full rounded-full bg-muted overflow-hidden">
+            <div
+              class="h-full rounded-full {unassignedCount > 0 ? 'bg-amber-500' : 'bg-muted-foreground/30'} transition-all duration-300"
+              style:width="{activeAssignments.length > 0 ? Math.round((unassignedCount / activeAssignments.length) * 100) : 0}%"
+            ></div>
           </div>
         </Card>
       </button>
 
-      <Card class="flex flex-row items-center justify-between gap-2 p-3.5">
-        <div class="min-w-0">
-          <p class="truncate text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
-            {m.academics_studio_total_hours()}
-          </p>
-          <div class="mt-1 flex items-baseline gap-1.5">
-            <span class="font-mono text-2xl font-black text-foreground">
-              {totalWeeklyHours}
-            </span>
-            <span class="font-mono text-[11px] text-muted-foreground">
-              ({totalScheduledLessons})
-            </span>
-          </div>
+      <Card class="flex flex-col justify-between gap-2 p-4">
+        <span class="text-xs font-medium text-muted-foreground">
+          {m.academics_studio_total_hours()}
+        </span>
+        <div class="flex items-baseline gap-1.5">
+          <span class="font-mono text-2xl font-bold text-foreground leading-none">
+            {totalWeeklyHours}
+          </span>
+          <span class="font-mono text-xs text-muted-foreground">
+            ({totalScheduledLessons})
+          </span>
         </div>
-        <div class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
-          <Calendar size={16} />
+        <div class="h-1.5 w-full rounded-full bg-muted overflow-hidden">
+          <div
+            class="h-full rounded-full bg-chart-2 transition-all duration-300"
+            style:width="{totalWeeklyHours > 0 ? Math.min(100, Math.round((totalScheduledLessons / totalWeeklyHours) * 100)) : 0}%"
+          ></div>
         </div>
       </Card>
     </div>
   {/if}
 
-  <!-- Main Workspace Card -->
-  <Card class="flex shrink-0 flex-col overflow-hidden">
+  <!-- Split Workspace: Main Assignments Table + Live Teacher Workload Rail -->
+  <div class="grid grid-cols-1 {!embedded && teacherWorkloadEntries.length > 0 ? 'xl:grid-cols-12' : ''} gap-4 items-start">
+  <Card class="flex shrink-0 flex-col overflow-hidden {!embedded && teacherWorkloadEntries.length > 0 ? 'xl:col-span-9' : ''}">
     <CardHeader class="flex flex-row items-center justify-between gap-3 border-b border-border/60 px-4 py-3 shrink-0">
-      <div class="flex min-w-0 items-center gap-2.5">
-        <div class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-          <UserBadgeCheck size={16} />
-        </div>
-        <div class="flex min-w-0 flex-wrap items-center gap-2">
-          <CardTitle class="text-xs font-bold uppercase tracking-wider text-foreground">
-            {embedded ? m.academics_studio_quotas() : m.academics_assignments_title()}
-          </CardTitle>
-          {#if !embedded && (activeYear || activePeriod)}
-            <Badge variant="outline" class="text-[11px] font-normal">
-              {[
-                l(activeYear?.name_ar, activeYear?.name),
-                l(activePeriod?.name_ar, activePeriod?.name),
-              ]
-                .filter(Boolean)
-                .join(" · ")}
-            </Badge>
-          {/if}
-        </div>
+      <div class="flex min-w-0 flex-wrap items-center gap-2">
+        <CardTitle class="text-sm font-semibold text-foreground">
+          {embedded ? m.academics_studio_quotas() : m.academics_assignments_title()}
+        </CardTitle>
+        {#if !embedded && (activeYear || activePeriod)}
+          <Badge variant="outline" class="text-[11px] font-normal">
+            {[
+              l(activeYear?.name_ar, activeYear?.name),
+              l(activePeriod?.name_ar, activePeriod?.name),
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          </Badge>
+        {/if}
       </div>
 
       <CardAction class="flex items-center gap-1.5">
@@ -844,62 +899,10 @@ async function handleCopyPeriod() {
     </CardHeader>
 
     <CardContent class="flex flex-col gap-4 p-4">
-      <!-- Filters Toolbar -->
+      <!-- Compact Nested Filters Toolbar -->
       <div class="space-y-2.5">
-        <div class="grid grid-cols-1 gap-2 sm:grid-cols-2 {embedded ? 'lg:grid-cols-5' : 'lg:grid-cols-6'}">
-          {#if !embedded}
-            <SearchableSelect
-              items={years}
-              value={effectiveYearId || null}
-              size="sm"
-              placeholder={m.academics_studio_academic_year()}
-              getItemValue={(y) => y.id}
-              getItemLabel={(y) => l(y.name_ar, y.name) || y.id}
-              onchange={handleYearSelect}
-            />
-
-            <SearchableSelect
-              items={periodsForYear}
-              value={effectivePeriodId || null}
-              size="sm"
-              placeholder={m.academics_studio_select_period()}
-              getItemValue={(p) => p.id}
-              getItemLabel={(p) => l(p.name_ar, p.name) || p.id}
-              onchange={handlePeriodSelect}
-            />
-          {/if}
-
-          <ClassSelect
-            bind:value={selectedClassId}
-            {orgId}
-            showAllOption
-            class="h-8 text-xs"
-            onchange={(val) => (selectedClassId = val ?? "all")}
-          />
-
-          <SubjectSelect
-            bind:value={selectedSubjectFilter}
-            {orgId}
-            showAllOption
-            class="h-8 text-xs"
-            onchange={(val) => (selectedSubjectFilter = val ?? "all")}
-          />
-
-          <SearchableSelect
-            items={teachers}
-            bind:value={selectedTeacherFilter}
-            size="sm"
-            placeholder={m.common_cs_form_all_teachers()}
-            searchPlaceholder={m.shared_ui_search()}
-            emptyText={m.common_cs_form_no_teachers()}
-            showAllOption
-            allOptionLabel={m.common_cs_form_all_teachers()}
-            getItemValue={(t) => String(t?.id ?? "")}
-            getItemLabel={getTeacherDisplayName}
-            getItemSubtitle={getTeacherSubtitle}
-          />
-
-          <div class="relative {embedded ? 'lg:col-span-2' : ''}">
+        <div class="flex flex-wrap items-center gap-2">
+          <div class="relative flex-1 min-w-[200px]">
             <Search
               size={13}
               class="pointer-events-none absolute start-2.5 top-1/2 -translate-y-1/2 text-muted-foreground"
@@ -920,6 +923,38 @@ async function handleCopyPeriod() {
               </button>
             {/if}
           </div>
+
+          <SearchableMultiFilter
+            groups={filterGroups}
+            bind:selectedValues={selectedFilterValues}
+            placeholder={m.reports_metrics_filters()}
+          />
+
+          {#if !embedded}
+            <div class="w-40">
+              <SearchableSelect
+                items={years}
+                value={effectiveYearId || null}
+                size="sm"
+                placeholder={m.academics_studio_academic_year()}
+                getItemValue={(y) => y.id}
+                getItemLabel={(y) => l(y.name_ar, y.name) || y.id}
+                onchange={handleYearSelect}
+              />
+            </div>
+
+            <div class="w-40">
+              <SearchableSelect
+                items={periodsForYear}
+                value={effectivePeriodId || null}
+                size="sm"
+                placeholder={m.academics_studio_select_period()}
+                getItemValue={(p) => p.id}
+                getItemLabel={(p) => l(p.name_ar, p.name) || p.id}
+                onchange={handlePeriodSelect}
+              />
+            </div>
+          {/if}
         </div>
 
         <div class="flex flex-wrap items-center justify-between gap-2">
@@ -1161,38 +1196,30 @@ async function handleCopyPeriod() {
         />
       {/if}
 
-      <!-- Compact Teacher Workload Strip -->
-      {#if teacherWorkloadEntries.length > 0}
+      <!-- Compact Teacher Workload Strip (only in embedded mode; standalone uses side rail) -->
+      {#if embedded && teacherWorkloadEntries.length > 0}
         <div class="space-y-2.5 border-t border-border/60 pt-4">
           <div class="flex items-center justify-between gap-2">
-            <div class="flex items-center gap-2">
-              <Users size={14} class="text-primary" />
-              <span class="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
-                {m.academics_studio_teacher_loads()}
-              </span>
-            </div>
+            <span class="text-xs font-semibold text-muted-foreground">
+              {m.academics_studio_teacher_loads()}
+            </span>
             <Badge variant="secondary" class="font-mono text-[10px]">
               {teacherWorkloadEntries.length}
             </Badge>
           </div>
           <div class="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
             {#each teacherWorkloadEntries as entry (entry.teacherId)}
-              {@const isSelected = selectedTeacherFilter === entry.teacherId}
+              {@const isSelected = selectedTeacherIds.includes(entry.teacherId)}
               <button
                 type="button"
-                class="flex min-h-10 items-center justify-between gap-2 rounded-lg border px-3 py-1.5 text-start transition-colors cursor-pointer {isSelected
+                class="flex min-h-10 items-center justify-between gap-2 rounded-md border px-3 py-1.5 text-start transition-colors cursor-pointer {isSelected
                   ? 'border-primary bg-primary/10'
                   : 'border-border bg-card hover:bg-muted/40'}"
-                onclick={() =>
-                  (selectedTeacherFilter = isSelected ? null : entry.teacherId)
-                }
+                onclick={() => toggleTeacherFilter(entry.teacherId)}
               >
-                <div class="flex min-w-0 items-center gap-2">
-                  <User size={13} class="shrink-0 text-muted-foreground" />
-                  <span class="truncate text-xs font-medium text-foreground">
-                    {getTeacherName(entry.teacherId)}
-                  </span>
-                </div>
+                <span class="truncate text-xs font-medium text-foreground">
+                  {getTeacherName(entry.teacherId)}
+                </span>
                 <div class="flex shrink-0 items-center gap-1.5">
                   <Badge variant="outline" class="font-mono text-[10px]">
                     {entry.courses}
@@ -1208,6 +1235,55 @@ async function handleCopyPeriod() {
       {/if}
     </CardContent>
   </Card>
+
+  <!-- Live Teacher Workload Side Rail (Standalone Mode) -->
+  {#if !embedded && teacherWorkloadEntries.length > 0}
+    {@const maxTeacherHours = Math.max(...teacherWorkloadEntries.map((e) => e.hours), 1)}
+    <Card class="xl:col-span-3 flex flex-col overflow-hidden xl:sticky xl:top-0">
+      <CardHeader class="flex flex-row items-center justify-between border-b border-border/60 px-4 py-3">
+        <CardTitle class="text-xs font-semibold text-foreground">
+          {m.academics_studio_teacher_loads()}
+        </CardTitle>
+        <Badge variant="secondary" class="font-mono text-[10px]">
+          {teacherWorkloadEntries.length}
+        </Badge>
+      </CardHeader>
+      <CardContent class="p-3 flex flex-col gap-2 max-h-[620px] overflow-y-auto scrollbar-hide">
+        {#each teacherWorkloadEntries as entry (entry.teacherId)}
+          {@const isSelected = selectedTeacherIds.includes(entry.teacherId)}
+          {@const loadPct = Math.min(100, Math.round((entry.hours / maxTeacherHours) * 100))}
+          <button
+            type="button"
+            class="flex flex-col gap-2 rounded-md border p-3 text-start transition-colors cursor-pointer {isSelected
+              ? 'border-primary bg-primary/10'
+              : 'border-border/70 bg-background/40 hover:border-primary/40 hover:bg-muted/30'}"
+            onclick={() => toggleTeacherFilter(entry.teacherId)}
+          >
+            <div class="flex items-center justify-between gap-2 w-full">
+              <span class="truncate text-xs font-semibold text-foreground">
+                {getTeacherName(entry.teacherId)}
+              </span>
+              <span class="font-mono text-[11px] font-medium text-foreground shrink-0">
+                {entry.hours} {m.academics_studio_hours()}
+              </span>
+            </div>
+            <div class="flex items-center gap-2 w-full">
+              <div class="h-1.5 flex-1 rounded-full bg-muted overflow-hidden">
+                <div
+                  class="h-full rounded-full transition-all duration-300 {entry.hours > 24 ? 'bg-amber-500' : 'bg-primary'}"
+                  style:width="{loadPct}%"
+                ></div>
+              </div>
+              <span class="font-mono text-[10px] text-muted-foreground shrink-0">
+                {entry.courses}
+              </span>
+            </div>
+          </button>
+        {/each}
+      </CardContent>
+    </Card>
+  {/if}
+  </div>
 
   <!-- Assignment Sheet -->
   <SectionSubjectSheet

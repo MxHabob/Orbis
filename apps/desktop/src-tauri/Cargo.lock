@@ -4302,6 +4302,7 @@ version = "1.2.16"
 dependencies = [
  "aes-gcm",
  "axum",
+ "base64 0.23.1",
  "chrono",
  "docforge-engine",
  "hex",

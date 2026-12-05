@@ -15,6 +15,7 @@ import {
   ArchiveBox,
   CheckCircle,
   Clipboard,
+  ClockRotateRight,
   DocumentPage,
   Pencil,
   Plus,
@@ -23,6 +24,7 @@ import {
 } from "@orbis/icons";
 
 import { l } from "$lib/core/i18n";
+import TemplateVersionsSheet from "./template-versions-sheet.svelte";
 
 interface Props {
   templates: any[];
@@ -49,6 +51,14 @@ let {
   onduplicate,
   oncreatenew,
 }: Props = $props();
+
+let isVersionsOpen = $state(false);
+let versionsTarget = $state<{
+  id: string;
+  name: string;
+  version: number;
+  publishedVersion: number | null;
+} | null>(null);
 
 function localizeDocType(docType: string | undefined): string {
   const key = (docType ?? "").toUpperCase();
@@ -182,7 +192,24 @@ function getPageCount(template: any): number {
             {/if}
             <Badge variant="secondary" class="h-5 px-1.5 text-[10px] bg-muted/50 font-normal hover:bg-muted/50">{template.entityType ?? template.entity_type}</Badge>
             <Badge variant="secondary" class="h-5 px-1.5 text-[10px] bg-muted/50 font-normal hover:bg-muted/50">{template.pageSize ?? template.page_size}</Badge>
-            <span class="text-[10px] text-muted-foreground/50 font-mono ms-auto">v{template.version}</span>
+            <button
+              type="button"
+              class="ms-auto inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-mono text-muted-foreground hover:bg-muted hover:text-foreground transition-colors cursor-pointer"
+              title={m.template_versions_title()}
+              onclick={(e: MouseEvent) => {
+                e.stopPropagation();
+                versionsTarget = {
+                  id: template.id,
+                  name: String(l(template.name_ar, template.name) || template.name || ""),
+                  version: Number(template.version) || 1,
+                  publishedVersion: template.published_version ?? template.publishedVersion ?? null,
+                };
+                isVersionsOpen = true;
+              }}
+            >
+              <ClockRotateRight size={10} />
+              <span>v{template.version}</span>
+            </button>
           </div>
         </CardContent>
 
@@ -271,4 +298,14 @@ function getPageCount(template: any): number {
       </Card>
     {/each}
   </div>
+{/if}
+
+{#if versionsTarget}
+  <TemplateVersionsSheet
+    bind:open={isVersionsOpen}
+    templateId={versionsTarget.id}
+    templateName={versionsTarget.name}
+    currentVersion={versionsTarget.version}
+    publishedVersion={versionsTarget.publishedVersion}
+  />
 {/if}

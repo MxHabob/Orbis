@@ -6,8 +6,9 @@ Dedicated page for viewing a specific branch with inner tabs (overview, classes,
 import * as m from "$lib/paraglide/messages";
 import { page } from "$app/state";
 import { goto } from "$app/navigation";
-import { onMount } from "svelte";
+import { untrack } from "svelte";
 import { api, type OrgUnitDto, extractErrorMessage } from "$lib/api";
+import { tabsStore } from "$lib/stores";
 import { toast } from "@orbis/ui";
 
 import BranchDetailsView from "$lib/features/settings/components/branch-details-view.svelte";
@@ -19,21 +20,41 @@ let branchId = $derived((page.params.branchId as string) || "");
 let branch = $state<OrgUnitDto | null>(null);
 let isLoading = $state(true);
 let isEditSheetOpen = $state(false);
+let activeRequestId = 0;
 
-async function loadBranch() {
-  if (!branchId) return;
+async function loadBranch(targetBranchId = branchId) {
+  if (!targetBranchId) return;
+  const requestId = ++activeRequestId;
   isLoading = true;
+  branch = null;
   try {
-    branch = await api.getOrgUnit(branchId);
+    const data = await api.getOrgUnit(targetBranchId);
+    if (requestId !== activeRequestId) return;
+    branch = data;
   } catch (err) {
+    if (requestId !== activeRequestId) return;
     toast.error(extractErrorMessage(err));
   } finally {
-    isLoading = false;
+    if (requestId === activeRequestId) {
+      isLoading = false;
+    }
   }
 }
 
-onMount(() => {
-  loadBranch();
+$effect(() => {
+  const id = branchId;
+  if (!id) return;
+  untrack(() => {
+    void loadBranch(id);
+  });
+});
+
+$effect(() => {
+  const title = branch?.name_ar || branch?.name;
+  if (orgId && branchId && title) {
+    const targetPath = `/${orgId}/settings/branches/${branchId}`;
+    untrack(() => tabsStore.setRouteTitle(orgId, targetPath, title));
+  }
 });
 
 function handleBack() {

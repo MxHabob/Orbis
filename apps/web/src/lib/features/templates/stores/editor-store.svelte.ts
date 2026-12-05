@@ -77,6 +77,7 @@ export function createEditorStore(initialDoc: TemplateDocument) {
 
   // ── Selection ────────────────────────────────────────────
   let selectedIds = $state<string[]>([]);
+  let activeGroupId = $state<string | null>(null);
   let activePageIndex = $state(0);
   let editingNodeId = $state<string | null>(null);
 
@@ -209,35 +210,47 @@ export function createEditorStore(initialDoc: TemplateDocument) {
 
   // ── Selection ────────────────────────────────────────────
 
-  function select(id: string, addToSelection = false): void {
+  function select(id: string, addToSelection = false, direct = false): void {
+    let targetId = id;
+    if (!direct && activePage) {
+      let loc = findParentInPage(activePage, targetId);
+      while (
+        loc &&
+        loc.parent.type === "Frame" &&
+        (loc.parent.name === "Group" || loc.parent.id.startsWith("group_")) &&
+        activeGroupId !== loc.parent.id
+      ) {
+        targetId = loc.parent.id;
+        loc = findParentInPage(activePage, targetId);
+      }
+    }
     if (addToSelection) {
-      if (selectedIds.includes(id)) {
-        selectedIds = selectedIds.filter((sid) => sid !== id);
+      if (selectedIds.includes(targetId)) {
+        selectedIds = selectedIds.filter((sid) => sid !== targetId);
       } else {
-        selectedIds = [...selectedIds, id];
+        selectedIds = [...selectedIds, targetId];
       }
     } else {
-      selectedIds = [id];
+      selectedIds = [targetId];
+      if (activeGroupId && activePage) {
+        const loc = findParentInPage(activePage, targetId);
+        if (!loc || loc.parent.id !== activeGroupId) {
+          activeGroupId = null;
+        }
+      }
     }
   }
 
   function selectAll(): void {
-    if (!activePage) return;
-    const ids: string[] = [];
-    function collect(node: TemplateNode) {
-      if (node.type !== "Page") ids.push(node.id);
-      if ("children" in node && Array.isArray((node as any).children)) {
-        for (const child of (node as any).children) {
-          collect(child);
-        }
-      }
-    }
-    collect(activePage);
-    selectedIds = ids;
+    if (!activePage || !Array.isArray((activePage as any).children)) return;
+    selectedIds = ((activePage as any).children as TemplateNode[])
+      .filter((node) => node.type !== "Page" && !node.locked)
+      .map((node) => node.id);
   }
 
   function clearSelection(): void {
     selectedIds = [];
+    activeGroupId = null;
   }
 
   // ── Page Management ──────────────────────────────────────
@@ -771,7 +784,7 @@ export function createEditorStore(initialDoc: TemplateDocument) {
     node: TemplateNode,
     setup: PageSetup,
   ): BoundingBox {
-    const pos = (node as any)?.props?.position ?? (node as any)?.position ?? {};
+    const pos = (node as any)?.position ?? (node as any)?.props?.position ?? {};
     const x = Number(pos.x) || 0;
     const y = Number(pos.y) || 0;
     const width =
@@ -790,14 +803,38 @@ export function createEditorStore(initialDoc: TemplateDocument) {
     setup: PageSetup,
   ): Map<string, BoundingBox> {
     const map = new Map<string, BoundingBox>();
-    const walk = (n: TemplateNode) => {
-      map.set(n.id, getNodePositionMm(n, setup));
+    const walk = (n: TemplateNode, offsetX = 0, offsetY = 0) => {
+      const local = getNodePositionMm(n, setup);
+      const absBox: BoundingBox = {
+        x: local.x + offsetX,
+        y: local.y + offsetY,
+        width: local.width,
+        height: local.height,
+      };
+      map.set(n.id, absBox);
       if (isContainerNode(n)) {
-        for (const child of n.children) walk(child);
+        for (const child of n.children) walk(child, absBox.x, absBox.y);
       }
     };
-    for (const child of page.children) walk(child);
+    for (const child of page.children) walk(child, 0, 0);
     return map;
+  }
+
+  function getAncestorOffsetMm(nodeId: string): { x: number; y: number } {
+    if (!activePage) return { x: 0, y: 0 };
+    let offsetX = 0;
+    let offsetY = 0;
+    let loc = findParentInPage(activePage, nodeId);
+    while (loc && loc.parent.type !== "Page") {
+      const pPos =
+        (loc.parent as any)?.position ?? (loc.parent as any)?.props?.position;
+      if (pPos) {
+        offsetX += Number(pPos.x) || 0;
+        offsetY += Number(pPos.y) || 0;
+      }
+      loc = findParentInPage(activePage, loc.parent.id);
+    }
+    return { x: offsetX, y: offsetY };
   }
 
   function collectNodeIds(node: TemplateNode, out: Set<string>): void {
@@ -1181,10 +1218,15 @@ export function createEditorStore(initialDoc: TemplateDocument) {
     groupSelected() {
       if (selectedIds.length < 2 || !activePage) return;
       const page = activePage;
+      const targetIds = [...new Set(selectedIds)].filter((id) => {
+        const n = findNode(document, id);
+        return n && n.type !== "Page" && !n.locked;
+      });
+      if (targetIds.length < 2) return;
       const layouts = buildPageBoundsMap(page, document.meta.pageSetup);
       const beforeIds = new Set<string>();
       collectNodeIds(page, beforeIds);
-      const nextDoc = groupNodes(document, selectedIds, layouts);
+      const nextDoc = groupNodes(document, targetIds, layouts);
       const nextPage = getPages(nextDoc).find((pg) => pg.id === page.id);
       if (!nextPage) return;
       let createdGroupId: string | null = null;
@@ -1199,40 +1241,67 @@ export function createEditorStore(initialDoc: TemplateDocument) {
       if (!createdGroupId) return;
       const prevSelection = [...selectedIds];
       const prevDoc = document;
+      const newGroupId = createdGroupId;
       executeCommand({
         type: "group",
         description: m.template_action_group(),
         descriptionAr: m.template_action_group(),
-        execute: () => nextDoc,
+        execute: () => {
+          selectedIds = [newGroupId];
+          activeGroupId = null;
+          return nextDoc;
+        },
         undo: () => {
           selectedIds = prevSelection;
+          activeGroupId = null;
           return prevDoc;
         },
       } as EditorCommand);
-      selectedIds = [createdGroupId];
     },
     ungroupSelected() {
       if (selectedIds.length !== 1 || !activePage) return;
-      const groupId = selectedIds[0]!;
-      const target = findNode(document, groupId);
-      if (!target || !isContainerNode(target)) return;
-      const childIds = target.children.map((c) => c.id);
       const page = activePage;
+      let groupId = selectedIds[0]!;
+      let target = findNode(document, groupId);
+      if (!target) return;
+      if (!isContainerNode(target)) {
+        const loc = findParentInPage(page, groupId);
+        if (
+          loc &&
+          loc.parent.type === "Frame" &&
+          (loc.parent.name === "Group" || loc.parent.id.startsWith("group_"))
+        ) {
+          groupId = loc.parent.id;
+          target = loc.parent;
+        } else {
+          return;
+        }
+      }
+      const childIds = target.children.map((c) => c.id);
       const layouts = buildPageBoundsMap(page, document.meta.pageSetup);
       const nextDoc = ungroupNode(document, groupId, layouts);
       const prevDoc = document;
+      const resolvedGroupId = groupId;
       executeCommand({
         type: "ungroup",
         description: m.template_action_ungroup(),
         descriptionAr: m.template_action_ungroup(),
-        execute: () => nextDoc,
+        execute: () => {
+          selectedIds = childIds;
+          activeGroupId = null;
+          return nextDoc;
+        },
         undo: () => {
-          selectedIds = [groupId];
+          selectedIds = [resolvedGroupId];
+          activeGroupId = null;
           return prevDoc;
         },
       } as EditorCommand);
-      selectedIds = childIds;
     },
+    enterGroup(groupId: string) {
+      activeGroupId = groupId;
+    },
+    getAncestorOffsetMm,
     moveLayer(
       sourceId: string,
       targetId: string,

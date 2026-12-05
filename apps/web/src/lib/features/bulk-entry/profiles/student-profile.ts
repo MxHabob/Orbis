@@ -28,6 +28,48 @@ import type {
   ChunkProgress,
 } from "../types";
 
+function normalizeBulkStudyMode(value: unknown): string {
+  const raw = String(value ?? "").trim().toLowerCase();
+  if (!raw) return "regular";
+  if (
+    raw === "homeschooled" ||
+    raw === "homeschool" ||
+    raw === "منازل" ||
+    raw === "تعليم منزلي"
+  ) {
+    return "homeschooled";
+  }
+  if (
+    raw === "part_time" ||
+    raw === "parttime" ||
+    raw === "جزئي" ||
+    raw === "جزءي" ||
+    raw === "دوام جزئي"
+  ) {
+    return "part_time";
+  }
+  if (
+    raw === "distance_learning" ||
+    raw === "distance" ||
+    raw === "عن بعد" ||
+    raw === "تعليم عن بعد"
+  ) {
+    return "distance_learning";
+  }
+  if (raw === "auditor" || raw === "مستمع") return "auditor";
+  if (raw === "visiting" || raw === "زائر") return "visiting";
+  if (raw === "exchange" || raw === "تبادل") return "exchange";
+  if (
+    raw === "special_needs" ||
+    raw === "احتياجات خاصة" ||
+    raw === "ذوي الاحتياجات الخاصة"
+  ) {
+    return "special_needs";
+  }
+  if (raw === "regular" || raw === "انتظام" || raw === "نظامي") return "regular";
+  return raw;
+}
+
 export interface StudentRowData {
   rowNumber?: number;
   full_name_ar: string;
@@ -847,7 +889,7 @@ export const studentImportProfile: BulkImportProfile<
             effectiveContext.currentPeriodId ||
             (typeof classPeriodId === "string" ? classPeriodId : undefined),
           initial_section_id: matchedClass?.id || undefined,
-          study_mode: row.study_mode?.trim() || "regular",
+          study_mode: normalizeBulkStudyMode(row.study_mode),
         },
         guardian_name: row.guardian_name?.trim() || undefined,
         guardian_phone: row.guardian_phone?.trim() || undefined,

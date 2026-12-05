@@ -557,14 +557,22 @@ pub struct BulkTransferClassesResponse {
 // ── Helpers ──────────────────────────────────────────────────────
 
 fn parse_study_mode(mode_str: Option<&str>) -> StudyMode {
-    match mode_str {
-        Some("homeschooled") | Some("homeschool") => StudyMode::Homeschooled,
-        Some("auditor") => StudyMode::Auditor,
-        Some("visiting") => StudyMode::Visiting,
-        Some("distance_learning") => StudyMode::DistanceLearning,
-        Some("part_time") => StudyMode::PartTime,
-        Some("exchange") => StudyMode::Exchange,
-        Some("special_needs") => StudyMode::SpecialNeeds,
+    let normalized = mode_str
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_lowercase);
+    match normalized.as_deref() {
+        Some("homeschooled" | "homeschool" | "منازل" | "تعليم منزلي") => StudyMode::Homeschooled,
+        Some("auditor" | "مستمع") => StudyMode::Auditor,
+        Some("visiting" | "زائر") => StudyMode::Visiting,
+        Some("distance_learning" | "distance" | "عن بعد" | "تعليم عن بعد") => {
+            StudyMode::DistanceLearning
+        }
+        Some("part_time" | "parttime" | "جزئي" | "جزءي" | "دوام جزئي") => StudyMode::PartTime,
+        Some("exchange" | "تبادل") => StudyMode::Exchange,
+        Some("special_needs" | "احتياجات خاصة" | "ذوي الاحتياجات الخاصة") => {
+            StudyMode::SpecialNeeds
+        }
         _ => StudyMode::Regular,
     }
 }

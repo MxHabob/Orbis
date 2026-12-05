@@ -33,18 +33,37 @@ pub fn decode_data_uri(src: &str) -> Result<Option<(String, Vec<u8>)>, DocforgeE
     let mime = metadata
         .strip_prefix("data:")
         .and_then(|value| value.strip_suffix(";base64"))
-        .ok_or_else(|| DocforgeError::Render("Image data URI must use base64 encoding".into()))?;
-    if !matches!(mime, "image/png" | "image/jpeg") {
+        .ok_or_else(|| DocforgeError::Render("Image data URI must use base64 encoding".into()))?
+        .to_ascii_lowercase();
+    if !mime.starts_with("image/") {
         return Err(DocforgeError::Render(format!(
             "Unsupported embedded image type: {mime}"
         )));
     }
 
     let bytes = STANDARD
-        .decode(encoded)
+        .decode(encoded.trim())
         .map_err(|error| DocforgeError::Render(format!("Invalid image data URI: {error}")))?;
-    decode_image(&bytes)?;
-    Ok(Some((mime.to_string(), bytes)))
+    if matches!(mime.as_str(), "image/png" | "image/jpeg" | "image/jpg") {
+        decode_image(&bytes)?;
+        let normalized_mime = if mime == "image/jpg" {
+            "image/jpeg".to_string()
+        } else {
+            mime
+        };
+        Ok(Some((normalized_mime, bytes)))
+    } else {
+        // Convert WebP/GIF/BMP/etc. into PNG bytes so krilla can embed them cleanly.
+        let img = image::load_from_memory(&bytes)
+            .map_err(|e| DocforgeError::Render(format!("Image decode error: {e}")))?;
+        let mut png_bytes = Vec::new();
+        img.write_to(
+            &mut std::io::Cursor::new(&mut png_bytes),
+            image::ImageFormat::Png,
+        )
+        .map_err(|e| DocforgeError::Render(format!("Image PNG encode error: {e}")))?;
+        Ok(Some(("image/png".to_string(), png_bytes)))
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

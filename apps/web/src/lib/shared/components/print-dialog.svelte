@@ -137,23 +137,34 @@ const templatesQuery = createQuery(() => ({
     status: "published",
   }),
   queryFn: async () => {
+    if (entityType.startsWith("finance") && documentType) {
+      const list = await api.listTemplates({
+        entityType,
+        documentType,
+        status: "published",
+      });
+      return Array.isArray(list) ? list : [];
+    }
+
     let list = await api.listTemplates({
       entityType,
-      documentType,
       status: "published",
     });
-    if (entityType.startsWith("finance") && documentType)
-      return Array.isArray(list) ? list : [];
-    if ((!list || list.length === 0) && documentType) {
-      list = await api.listTemplates({ documentType, status: "published" });
-    }
-    if (!list || list.length === 0) {
-      list = await api.listTemplates({ entityType, status: "published" });
-    }
     if (!list || list.length === 0) {
       list = await api.listTemplates({ status: "published" });
     }
-    return Array.isArray(list) ? list : [];
+    const items = Array.isArray(list) ? [...list] : [];
+    if (documentType) {
+      items.sort((a, b) => {
+        const aMatch = a.document_type === documentType ? 1 : 0;
+        const bMatch = b.document_type === documentType ? 1 : 0;
+        if (aMatch !== bMatch) return bMatch - aMatch;
+        const aDef = a.is_default ? 1 : 0;
+        const bDef = b.is_default ? 1 : 0;
+        return bDef - aDef;
+      });
+    }
+    return items;
   },
   enabled: Boolean(open && entityType && orgId),
   staleTime: 60_000,

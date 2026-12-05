@@ -19,6 +19,7 @@ import {
   ArrowLeft,
   Bold,
   Component,
+  ClockRotateRight,
   Eye,
   FloppyDisk,
   Grid,
@@ -57,6 +58,8 @@ let {
   onback,
   onsave,
   onpreview,
+  onversions,
+  templateVersion = 1,
   onrename,
   isSaving = false,
   isPreviewLoading = false,
@@ -68,6 +71,8 @@ let {
   onback?: () => void;
   onsave: () => void;
   onpreview: () => void;
+  onversions?: () => void;
+  templateVersion?: number;
   onrename?: (newName: string) => void;
   isSaving?: boolean;
   isPreviewLoading?: boolean;
@@ -544,6 +549,12 @@ function handleAlign(
 
     <div class="ctx-divider"></div>
 
+    {#if onversions}
+      <Button variant="outline" size="sm" onclick={onversions} title={m.template_versions_title()}>
+        <ClockRotateRight size={13} class="me-1" />
+        <span class="font-mono text-xs">v{templateVersion}</span>
+      </Button>
+    {/if}
     <Button variant="outline" size="sm" onclick={onpreview} disabled={isPreviewLoading} aria-busy={isPreviewLoading}>
       <Eye size={13} class="me-1" />
       {isPreviewLoading ? m.common_print_multi_up_preview_loading() : m.template_btn_preview()}

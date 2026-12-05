@@ -211,7 +211,7 @@ export function createConnectedAiProvidersQuery(
 ) {
   const getOrgId = typeof orgId === "function" ? orgId : () => orgId;
   return createQuery(() => ({
-    queryKey: queryKeys.integration.list(getOrgId()),
+    queryKey: [...queryKeys.integration.list(getOrgId()), "ai-providers"] as const,
     queryFn: async () => {
       const integrations = await api.listIntegrations();
       return integrations.filter((item) => {
@@ -221,8 +221,7 @@ export function createConnectedAiProvidersQuery(
           cat === "llm" ||
           cat === "ai-provider" ||
           cat === "ai_provider" ||
-          cat === "ai-gateway" ||
-          cat === "ai-service"
+          cat === "ai-gateway"
         );
       });
     },

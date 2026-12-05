@@ -83,9 +83,9 @@ const className = $derived(() => {
 		<DropdownMenuTrigger>
 			{#snippet child({ props }: { props: any })}
 				<Button {...props} variant="outline" class="gap-2 px-2.5 h-8 text-xs font-medium bg-background border-border hover:bg-muted/40 cursor-pointer">
-					<AdjustmentsHorizontal size={13} class="text-[#666]" />
+					<AdjustmentsHorizontal size={13} class="text-muted-foreground" />
 					<span>{m.reports_metrics_filters()}</span>
-					<ChevronDown size={12} class="text-[#666] opacity-60" />
+					<ChevronDown size={12} class="text-muted-foreground opacity-60" />
 				</Button>
 			{/snippet}
 		</DropdownMenuTrigger>

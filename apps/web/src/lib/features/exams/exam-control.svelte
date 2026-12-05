@@ -356,14 +356,10 @@ async function exportWorkbook() {
       },
       [{ ...scope, className: (arabic && section.name_ar) || section.name }],
     );
-    if (
-      await downloadGradeWorkbook(
-        workbook,
-        "orbis-grades-" + section.id.slice(0, 8) + ".xlsx",
-      )
-    ) {
-      toast.success(m.common_action_export());
-    }
+    await downloadGradeWorkbook(
+      workbook,
+      "orbis-grades-" + section.id.slice(0, 8) + ".xlsx",
+    );
   } catch (error) {
     toast.error(extractErrorMessage(error));
   } finally {

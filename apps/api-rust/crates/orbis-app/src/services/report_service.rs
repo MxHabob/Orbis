@@ -1030,6 +1030,25 @@ impl ReportService {
             ));
         }
 
+        let existing_versions = self.template_repo.find_versions(template.id).await?;
+        let latest = existing_versions.iter().max_by_key(|v| v.version);
+
+        let needs_snapshot = match latest {
+            None => true,
+            Some(prev) => {
+                prev.document_json != template.document_json
+                    || prev.page_size.as_deref() != Some(template.page_size.as_str())
+                    || prev.orientation.as_deref() != Some(template.orientation.as_str())
+                    || prev.margins_json.as_deref() != Some(template.margins_json.as_str())
+            }
+        };
+
+        if let Some(prev) = latest {
+            if needs_snapshot {
+                template.version = prev.version.max(template.version) + 1;
+            }
+        }
+
         template.status = TemplateStatus::Published;
         template.published_version = Some(template.version);
         template.published_at = Some(Utc::now());
@@ -1037,11 +1056,12 @@ impl ReportService {
         template.updated_at = Utc::now();
 
         self.template_repo.save(&template).await?;
-        if self
-            .template_repo
-            .find_version(template.id, template.version)
-            .await?
-            .is_none()
+        if needs_snapshot
+            || self
+                .template_repo
+                .find_version(template.id, template.version)
+                .await?
+                .is_none()
         {
             let version_snapshot = ReportTemplateVersion {
                 id: Uuid::new_v4(),
@@ -1053,7 +1073,7 @@ impl ReportService {
                 page_height_mm: template.page_height_mm,
                 orientation: Some(template.orientation.clone()),
                 margins_json: Some(template.margins_json.clone()),
-                change_summary: Some("Published".to_string()),
+                change_summary: Some(format!("Published v{}", template.version)),
                 created_by: ctx.actor.id().unwrap_or(template.created_by),
                 created_at: Utc::now(),
             };

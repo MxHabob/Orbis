@@ -10,15 +10,18 @@ import { TemplateEditorSkeleton } from "$lib/shared/components/skeletons";
 import {
   createDocument,
   deserializeDocument,
+  findNode,
   serializeDocument,
   type TemplateDocument,
 } from "@docforge/core";
 import { toast } from "@orbis/ui";
 import { Button } from "@orbis/ui/button";
-import { onMount } from "svelte";
+import { tabsStore } from "$lib/stores";
+import { onMount, untrack } from "svelte";
 import CanvasContextMenu from "./canvas/canvas-context-menu.svelte";
 import CanvasRoot from "./canvas/canvas-root.svelte";
 import ContextToolbar from "./layout/context-toolbar.svelte";
+import TemplateVersionsSheet from "./components/template-versions-sheet.svelte";
 import FlyoutPanel from "./layout/flyout-panel.svelte";
 import SideRail from "./layout/side-rail.svelte";
 import StatusBar from "./layout/status-bar.svelte";
@@ -33,10 +36,19 @@ let { orgId, templateId }: { orgId: string; templateId: string } = $props();
 
 // State
 let templateRecord = $state<TemplateDto | null>(null);
+const templateTitle = $derived(
+  templateRecord
+    ? l(
+        templateRecord.name_ar ?? (templateRecord as any).nameAr,
+        templateRecord.name,
+      )
+    : "",
+);
 let isSaving = $state(false);
 let isPreviewLoading = $state(false);
 let previewPdfUrl = $state<string | null>(null);
 let isPropertiesOpen = $state(false);
+let isVersionsOpen = $state(false);
 let contextMenuVisible = $state(false);
 let contextMenuX = $state(0);
 let contextMenuY = $state(0);
@@ -76,6 +88,14 @@ let isLoading = $state(true);
 let error = $state<string | null>(null);
 let unregisterTemplateAiEditor: (() => void) | null = null;
 let mounted = false;
+
+$effect(() => {
+  if (orgId && templateId && templateTitle) {
+    const targetPath = `/${orgId}/templates/${templateId}`;
+    const nextTitle = templateTitle;
+    untrack(() => tabsStore.setRouteTitle(orgId, targetPath, nextTitle));
+  }
+});
 
 $effect(() => {
   if (store.selectedIds.length > 0) {
@@ -382,24 +402,28 @@ function handleKeydown(e: KeyboardEvent) {
     ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.code) &&
     !isInputFocused
   ) {
-    if (store.selectedIds.length > 0 && store.selectedNode) {
+    if (store.selectedIds.length > 0) {
       e.preventDefault();
       const nudge = e.shiftKey ? 5 : 0.5;
-      const pos =
-        (store.selectedNode as any).props?.position ??
-        (store.selectedNode as any).position;
-      if (pos) {
-        const dx =
-          e.code === "ArrowLeft" ? -nudge : e.code === "ArrowRight" ? nudge : 0;
-        const dy =
-          e.code === "ArrowUp" ? -nudge : e.code === "ArrowDown" ? nudge : 0;
-        store.moveNodes([
-          {
-            id: store.selectedNode.id,
-            x: Math.round((pos.x + dx) * 10) / 10,
-            y: Math.round((pos.y + dy) * 10) / 10,
-          },
-        ]);
+      const dx =
+        e.code === "ArrowLeft" ? -nudge : e.code === "ArrowRight" ? nudge : 0;
+      const dy =
+        e.code === "ArrowUp" ? -nudge : e.code === "ArrowDown" ? nudge : 0;
+      const updates: { id: string; x: number; y: number }[] = [];
+      for (const id of store.selectedIds) {
+        const node = findNode(store.document, id);
+        if (!node || node.locked) continue;
+        const pos =
+          (node as any).position ?? (node as any).props?.position;
+        if (!pos) continue;
+        updates.push({
+          id: node.id,
+          x: Math.round(((pos.x ?? 0) + dx) * 10) / 10,
+          y: Math.round(((pos.y ?? 0) + dy) * 10) / 10,
+        });
+      }
+      if (updates.length > 0) {
+        store.moveNodes(updates);
       }
     }
   }
@@ -443,6 +467,14 @@ onMount(() => {
 });
 </script>
 
+<svelte:head>
+  <title>
+    {templateTitle
+      ? `${templateTitle} - Orbis`
+      : `${m.settings_nav_templates()} - Orbis`}
+  </title>
+</svelte:head>
+
 <div class="editor-root">
   {#if isLoading}
     <TemplateEditorSkeleton />
@@ -463,6 +495,8 @@ onMount(() => {
           onback={goBack}
           onsave={() => void saveTemplate()}
           onpreview={generatePreview}
+          onversions={() => (isVersionsOpen = true)}
+          templateVersion={templateRecord?.version ?? 1}
           onrename={(name) => {
             const value = name.trim();
             if (value && templateRecord && value !== l(templateRecord.name_ar, templateRecord.name)) void saveTemplate(value);
@@ -519,6 +553,26 @@ onMount(() => {
     visible={contextMenuVisible}
     onclose={() => contextMenuVisible = false}
   />
+
+  {#if templateRecord}
+    <TemplateVersionsSheet
+      bind:open={isVersionsOpen}
+      templateId={templateRecord.id}
+      templateName={String(l(templateRecord.name_ar, templateRecord.name) || templateRecord.name || "")}
+      currentVersion={templateRecord.version}
+      publishedVersion={templateRecord.published_version ?? null}
+      onreverted={(updated) => {
+        templateRecord = updated;
+        try {
+          const parsed = JSON.parse(updated.document_json);
+          store.loadDocument(parsed);
+        } catch {}
+      }}
+      onpublished={(updated) => {
+        templateRecord = updated;
+      }}
+    />
+  {/if}
 </div>
 
 <style>

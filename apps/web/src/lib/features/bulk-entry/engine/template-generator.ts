@@ -44,8 +44,11 @@ const referenceLabels = {
 
 export async function buildTemplateWorkbook(
   options: GenerateTemplateOptions,
-): Promise<import("xlsx").WorkBook> {
-  const XLSX = await import("xlsx");
+): Promise<import("xlsx-js-style").WorkBook> {
+  const XLSX = await import("xlsx-js-style");
+  const { excelStyles, setCellStyle } = await import(
+    "$lib/shared/utils/excel-styles"
+  );
   const { profile, refData, orgName, academicCalendar } = options;
   const arabic = getLocale() === "ar";
   const workbook = XLSX.utils.book_new();
@@ -78,6 +81,7 @@ export async function buildTemplateWorkbook(
   dataSheet["!rows"] = [{ hpt: 27 }];
   dataSheet["!autofilter"] = { ref: dataSheet["!ref"]! };
   columns.forEach((column, index) => {
+    setCellStyle(dataSheet, 0, index, excelStyles.tableHeader(arabic));
     const note =
       (arabic ? column.descriptionAr : column.descriptionEn) || column.format;
     if (note)
@@ -215,6 +219,8 @@ export async function buildTemplateWorkbook(
     ]),
   ]);
   guide["!cols"] = [{ wch: 44 }, { wch: 36 }, { wch: 72 }];
+  setCellStyle(guide, 0, 0, excelStyles.titleBanner(arabic));
+  guide["!rows"] = [{ hpt: 28 }];
   XLSX.utils.book_append_sheet(
     workbook,
     guide,
@@ -224,7 +230,7 @@ export async function buildTemplateWorkbook(
 }
 
 export async function downloadExcelTemplate(options: GenerateTemplateOptions) {
-  const XLSX = await import("xlsx");
+  const XLSX = await import("xlsx-js-style");
   const { downloadSpreadsheet } = await import("./workbook-download");
   const workbook = await buildTemplateWorkbook(options);
   const bytes = XLSX.write(workbook, {

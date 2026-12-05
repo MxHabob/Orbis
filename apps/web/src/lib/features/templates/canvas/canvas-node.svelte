@@ -95,6 +95,12 @@ function focusEditable(element: HTMLDivElement) {
 }
 
 function handleDoubleClick(e: MouseEvent) {
+  if (node.type === "Frame" && "children" in node && (node as any).children?.length > 0) {
+    e.stopPropagation();
+    store.enterGroup(node.id);
+    store.select((node as any).children[0].id, false, true);
+    return;
+  }
   if (node.type !== "Text") return;
   e.stopPropagation();
   if (isEditing) return;
@@ -578,6 +584,8 @@ function getTotalDisplayText(col: any): string {
         />
       {:else if isSelected}
         <rect width={w} height={h} fill="transparent" stroke="#3b82f6" stroke-width="1" stroke-dasharray="4,2" opacity="0.4" vector-effect="non-scaling-stroke" />
+      {:else}
+        <rect width={w} height={h} fill="transparent" />
       {/if}
 
       <!-- Render children recursively -->

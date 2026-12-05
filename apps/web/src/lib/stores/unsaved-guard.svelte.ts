@@ -15,7 +15,7 @@
 //   - Shows a confirmation dialog via confirmStore.prompt()
 //   - Cleans up when the component is destroyed
 
-import { beforeNavigate } from "$app/navigation";
+import { beforeNavigate, goto } from "$app/navigation";
 import { onMount, onDestroy } from "svelte";
 import { confirmStore } from "./confirm.svelte";
 
@@ -78,8 +78,11 @@ export function useUnsavedGuard(options: UnsavedGuardOptions = {}) {
       isDirty = false;
       // Re-trigger the navigation now that we've cleared dirty state
       if (navigation.to?.url) {
-        // Use window.location for guaranteed navigation after cancel
-        window.location.href = navigation.to.url.href;
+        if (navigation.type === "leave" || navigation.to.route.id === null) {
+          window.location.href = navigation.to.url.href;
+        } else {
+          void goto(navigation.to.url);
+        }
       }
     }
   });

@@ -39,10 +39,11 @@ const selectionRects = $derived(
     .map((id) => {
       const node = findNode(store.document, id);
       if (!node) return null;
-      const pos = (node as any).props?.position ?? (node as any).position;
+      const pos = (node as any).position ?? (node as any).props?.position;
       if (!pos) return null;
-      const x = mmToPx(pos.x ?? 0, vp.dpi, vp.zoom);
-      const y = mmToPx(pos.y ?? 0, vp.dpi, vp.zoom);
+      const offset = store.getAncestorOffsetMm(id);
+      const x = mmToPx((pos.x ?? 0) + offset.x, vp.dpi, vp.zoom);
+      const y = mmToPx((pos.y ?? 0) + offset.y, vp.dpi, vp.zoom);
 
       let w: number;
       if (typeof pos.width === "string" && pos.width.endsWith("%")) {
@@ -139,7 +140,8 @@ function startDrag(e: MouseEvent, nodeId: string, handle: string) {
   dragOrigPositions.clear();
   for (const id of store.selectedIds) {
     const node = findNode(store.document, id);
-    const position = (node as any)?.props?.position ?? (node as any)?.position;
+    if (!node || node.locked) continue;
+    const position = (node as any).position ?? (node as any).props?.position;
     if (position) {
       dragOrigPositions.set(id, {
         x: position.x ?? 0,
@@ -191,8 +193,8 @@ function onDragMove(e: MouseEvent) {
         pageBounds,
         3,
       );
-      finalX = snapResult.x;
-      finalY = snapResult.y;
+      finalX = Math.round(snapResult.x * 10) / 10;
+      finalY = Math.round(snapResult.y * 10) / 10;
       activeSnapLines = snapResult.snapLines;
     } else {
       activeSnapLines = [];
@@ -201,10 +203,15 @@ function onDragMove(e: MouseEvent) {
     const deltaX = finalX - draggedOrigX;
     const deltaY = finalY - draggedOrigY;
 
+    const dragOffset = store.getAncestorOffsetMm(dragNodeId);
     const updates = [];
     for (const id of store.selectedIds) {
       if (id === dragNodeId) {
-        updates.push({ id, x: finalX, y: finalY });
+        updates.push({
+          id,
+          x: Math.round((finalX - dragOffset.x) * 10) / 10,
+          y: Math.round((finalY - dragOffset.y) * 10) / 10,
+        });
       } else {
         const origPos = dragOrigPositions.get(id);
         if (origPos) {

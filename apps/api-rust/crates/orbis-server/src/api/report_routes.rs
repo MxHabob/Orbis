@@ -635,8 +635,8 @@ pub async fn revert_template_version(
     security(("bearer" = []))
 )]
 pub async fn preview_template(
-    State(_state): State<AppState>,
-    _auth: AuthContext,
+    State(state): State<AppState>,
+    auth: AuthContext,
     Json(req): Json<PreviewTemplateRequest>,
 ) -> Result<impl IntoResponse, ApiError> {
     use docforge_engine::layout::engine::LayoutEngine;
@@ -644,13 +644,27 @@ pub async fn preview_template(
     use docforge_engine::render::font_cache::FontCache;
     use docforge_engine::render::pdf_renderer::{PdfRenderConfig, render_to_pdf};
 
-    let doc: TemplateDocument = serde_json::from_str(&req.document_json)
+    let mut doc: TemplateDocument = serde_json::from_str(&req.document_json)
         .map_err(|e| ApiError::bad_request(format!("Invalid template JSON: {}", e)))?;
+    let mut context_data = req.context_data;
+
+    orbis_infra::adapters::report_adapter::resolve_template_image_assets(
+        &auth.0,
+        &state.file_storage_service,
+        &mut doc,
+    )
+    .await;
+    orbis_infra::adapters::report_adapter::resolve_context_image_urls(
+        &auth.0,
+        &state.file_storage_service,
+        std::slice::from_mut(&mut context_data),
+    )
+    .await;
 
     let fonts = FontCache::with_system_fonts();
     let layout_engine = LayoutEngine::new(&fonts);
     let layout = layout_engine
-        .layout(&doc, &req.context_data)
+        .layout(&doc, &context_data)
         .map_err(|e| ApiError::bad_request(format!("Layout error: {}", e)))?;
 
     let config = PdfRenderConfig {
@@ -1446,6 +1460,17 @@ pub async fn batch_print(
 
     let document_json = document_json
         .ok_or_else(|| ApiError::bad_request("A template or report code is required"))?;
+    let mut parsed_doc: docforge_engine::model::document::TemplateDocument =
+        serde_json::from_str(&document_json)
+            .map_err(|error| ApiError::bad_request(format!("Invalid template JSON: {error}")))?;
+    orbis_infra::adapters::report_adapter::resolve_template_image_assets(
+        &ctx,
+        &state.file_storage_service,
+        &mut parsed_doc,
+    )
+    .await;
+    let document_json = serde_json::to_string(&parsed_doc)
+        .map_err(|error| ApiError::internal(format!("Failed to serialize template: {error}")))?;
     let contexts = contexts
         .filter(|contexts| !contexts.is_empty())
         .ok_or_else(|| ApiError::bad_request("At least one data context is required"))?;
@@ -1462,6 +1487,12 @@ pub async fn batch_print(
     )
     .await
     .map_err(ApiError::bad_request)?;
+    orbis_infra::adapters::report_adapter::resolve_context_image_urls(
+        &ctx,
+        &state.file_storage_service,
+        &mut contexts,
+    )
+    .await;
     let pdf = docforge_engine::render::multi_up_renderer::render_multi_up(
         &document_json,
         &contexts,
@@ -1472,6 +1503,7 @@ pub async fn batch_print(
 
     Ok(([(header::CONTENT_TYPE, "application/pdf")], pdf.bytes))
 }
+
 
 fn validate_batch_template(template: &ReportTemplate, org_id: Uuid) -> Result<(), ApiError> {
     if template.org_id != org_id || template.deleted_at.is_some() {
@@ -1489,6 +1521,9 @@ async fn published_template_document(
     state: &AppState,
     template: &ReportTemplate,
 ) -> Result<String, ApiError> {
+    if !template.document_json.trim().is_empty() {
+        return Ok(template.document_json.clone());
+    }
     if let Some(version) = template.published_version {
         if let Some(found) = state
             .report_template_repo
@@ -1499,9 +1534,6 @@ async fn published_template_document(
             if !found.document_json.trim().is_empty() {
                 return Ok(found.document_json);
             }
-        }
-        if !template.document_json.trim().is_empty() {
-            return Ok(template.document_json.clone());
         }
         return Err(ApiError::not_found("Published template version not found"));
     }
