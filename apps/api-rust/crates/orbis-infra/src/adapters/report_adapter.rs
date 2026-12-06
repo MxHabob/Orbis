@@ -531,7 +531,7 @@ mod xlsx_tests {
 
     #[tokio::test]
     async fn pdf_renderer_exports_real_pdf_without_a_bound_template() {
-        let result = PdfRenderer
+        let result = PdfRenderer::default()
             .render(&empty_dataset(), &ReportLocale::En, None, None)
             .await
             .expect("default DocForge PDF");
@@ -856,7 +856,283 @@ fn docforge_org_context(org_context: &OrgReportContext) -> Result<serde_json::Va
 }
 
 /// Renders a published DocForge template or the built-in tabular document.
-pub struct PdfRenderer;
+#[derive(Default)]
+pub struct PdfRenderer {
+    pub file_storage_service: Option<std::sync::Arc<orbis_app::services::FileStorageService>>,
+}
+
+impl PdfRenderer {
+    pub fn with_storage(
+        file_storage_service: std::sync::Arc<orbis_app::services::FileStorageService>,
+    ) -> Self {
+        Self {
+            file_storage_service: Some(file_storage_service),
+        }
+    }
+}
+
+fn extract_storage_uuid_from_src(src: &str) -> Option<Uuid> {
+    let trimmed = src.trim();
+    if trimmed.is_empty() || trimmed.starts_with("data:") {
+        return None;
+    }
+    if let Ok(id) = Uuid::parse_str(trimmed) {
+        return Some(id);
+    }
+    // Match /api/v1/storage/documents/{uuid}/... or /api/v1/storage/files/{uuid}
+    for segment in trimmed.split(&['/', '?', '#'][..]) {
+        if let Ok(id) = Uuid::parse_str(segment) {
+            return Some(id);
+        }
+    }
+    None
+}
+
+/// Resolve `asset_ref` and storage URL `src` references inside a `TemplateDocument`
+/// into inline base64 data URIs so `docforge-engine` can embed them in PDFs.
+pub async fn resolve_template_image_assets(
+    ctx: &orbis_app::context::RequestContext,
+    storage: &orbis_app::services::FileStorageService,
+    doc: &mut docforge_engine::model::document::TemplateDocument,
+) {
+    use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64_STANDARD};
+    use docforge_engine::model::nodes::TemplateNode;
+    use std::collections::{HashMap, HashSet};
+
+    fn resolve_node_doc_id(
+        img: &docforge_engine::model::nodes::ImageNode,
+        assets: &HashMap<String, docforge_engine::model::document::AssetReference>,
+    ) -> Option<Uuid> {
+        if img
+            .props
+            .src
+            .as_deref()
+            .is_some_and(|s| s.starts_with("data:"))
+        {
+            return None;
+        }
+        if let Some(id) = img
+            .props
+            .asset_ref
+            .as_deref()
+            .and_then(|r| assets.get(r).map(|a| a.asset_id.as_str()).or(Some(r)))
+            .and_then(|s| Uuid::parse_str(s.trim()).ok())
+        {
+            return Some(id);
+        }
+        img.props
+            .src
+            .as_deref()
+            .and_then(extract_storage_uuid_from_src)
+    }
+
+    fn collect_asset_refs(
+        node: &TemplateNode,
+        assets: &HashMap<String, docforge_engine::model::document::AssetReference>,
+        out: &mut Vec<Uuid>,
+    ) {
+        match node {
+            TemplateNode::Image(img) => {
+                if let Some(id) = resolve_node_doc_id(img, assets) {
+                    out.push(id);
+                }
+            }
+            TemplateNode::Page(n) => {
+                for child in &n.children {
+                    collect_asset_refs(child, assets, out);
+                }
+            }
+            TemplateNode::Frame(n) => {
+                for child in &n.children {
+                    collect_asset_refs(child, assets, out);
+                }
+            }
+            TemplateNode::Grid(n) => {
+                for child in &n.children {
+                    collect_asset_refs(child, assets, out);
+                }
+            }
+            TemplateNode::Repeater(n) => {
+                for child in &n.children {
+                    collect_asset_refs(child, assets, out);
+                }
+            }
+            TemplateNode::Conditional(n) => {
+                for child in &n.children {
+                    collect_asset_refs(child, assets, out);
+                }
+                if let Some(ref else_children) = n.else_children {
+                    for child in else_children {
+                        collect_asset_refs(child, assets, out);
+                    }
+                }
+            }
+            TemplateNode::Header(n) => {
+                for child in &n.children {
+                    collect_asset_refs(child, assets, out);
+                }
+            }
+            TemplateNode::Footer(n) => {
+                for child in &n.children {
+                    collect_asset_refs(child, assets, out);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn apply_resolved_assets(
+        node: &mut TemplateNode,
+        assets: &HashMap<String, docforge_engine::model::document::AssetReference>,
+        resolved: &HashMap<Uuid, String>,
+    ) {
+        match node {
+            TemplateNode::Image(img) => {
+                if let Some(id) = resolve_node_doc_id(img, assets) {
+                    if let Some(data_uri) = resolved.get(&id) {
+                        img.props.src = Some(data_uri.clone());
+                    }
+                }
+            }
+            TemplateNode::Page(n) => {
+                for child in &mut n.children {
+                    apply_resolved_assets(child, assets, resolved);
+                }
+            }
+            TemplateNode::Frame(n) => {
+                for child in &mut n.children {
+                    apply_resolved_assets(child, assets, resolved);
+                }
+            }
+            TemplateNode::Grid(n) => {
+                for child in &mut n.children {
+                    apply_resolved_assets(child, assets, resolved);
+                }
+            }
+            TemplateNode::Repeater(n) => {
+                for child in &mut n.children {
+                    apply_resolved_assets(child, assets, resolved);
+                }
+            }
+            TemplateNode::Conditional(n) => {
+                for child in &mut n.children {
+                    apply_resolved_assets(child, assets, resolved);
+                }
+                if let Some(ref mut else_children) = n.else_children {
+                    for child in else_children {
+                        apply_resolved_assets(child, assets, resolved);
+                    }
+                }
+            }
+            TemplateNode::Header(n) => {
+                for child in &mut n.children {
+                    apply_resolved_assets(child, assets, resolved);
+                }
+            }
+            TemplateNode::Footer(n) => {
+                for child in &mut n.children {
+                    apply_resolved_assets(child, assets, resolved);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    let mut needed_ids = Vec::new();
+    collect_asset_refs(&doc.root, &doc.assets, &mut needed_ids);
+    for page in &doc.pages {
+        for child in &page.children {
+            collect_asset_refs(child, &doc.assets, &mut needed_ids);
+        }
+    }
+
+    if needed_ids.is_empty() {
+        return;
+    }
+
+    let unique_ids: HashSet<Uuid> = needed_ids.into_iter().collect();
+    let mut resolved: HashMap<Uuid, String> = HashMap::with_capacity(unique_ids.len());
+    for id in unique_ids {
+        if let Ok((doc_meta, bytes)) = storage.download_file_bytes(ctx, id).await {
+            let mime = doc_meta
+                .mime_type
+                .unwrap_or_else(|| "image/png".to_string());
+            if mime.starts_with("image/") && !bytes.is_empty() {
+                resolved.insert(
+                    id,
+                    format!("data:{};base64,{}", mime, BASE64_STANDARD.encode(&bytes)),
+                );
+            }
+        }
+    }
+
+    if resolved.is_empty() {
+        return;
+    }
+
+    apply_resolved_assets(&mut doc.root, &doc.assets, &resolved);
+    for page in &mut doc.pages {
+        for child in &mut page.children {
+            apply_resolved_assets(child, &doc.assets, &resolved);
+        }
+    }
+}
+
+/// Resolve storage document UUIDs / URLs in report/print context objects (e.g. `org.logo_url`,
+/// `student.avatarUrl`) into inline base64 data URIs for `docforge-engine`.
+pub async fn resolve_context_image_urls(
+    ctx: &orbis_app::context::RequestContext,
+    storage: &orbis_app::services::FileStorageService,
+    contexts: &mut [serde_json::Value],
+) {
+    use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64_STANDARD};
+    use std::collections::HashMap;
+
+    let mut cache: HashMap<Uuid, String> = HashMap::new();
+    for item in contexts.iter_mut() {
+        let Some(obj) = item.as_object_mut() else {
+            continue;
+        };
+        for key in ["org", "$org", "student"] {
+            let Some(sub) = obj.get_mut(key).and_then(|v| v.as_object_mut()) else {
+                continue;
+            };
+            for field in [
+                "logo_url",
+                "logoUrl",
+                "photo_url",
+                "photoUrl",
+                "avatar_url",
+                "avatarUrl",
+            ] {
+                let Some(val) = sub.get(field).and_then(|v| v.as_str()) else {
+                    continue;
+                };
+                let Some(doc_id) = extract_storage_uuid_from_src(val) else {
+                    continue;
+                };
+                if let Some(data_uri) = cache.get(&doc_id) {
+                    sub.insert(
+                        field.to_string(),
+                        serde_json::Value::String(data_uri.clone()),
+                    );
+                    continue;
+                }
+                if let Ok((doc_meta, bytes)) = storage.download_file_bytes(ctx, doc_id).await {
+                    let mime = doc_meta
+                        .mime_type
+                        .unwrap_or_else(|| "image/png".to_string());
+                    if mime.starts_with("image/") && !bytes.is_empty() {
+                        let data_uri =
+                            format!("data:{};base64,{}", mime, BASE64_STANDARD.encode(&bytes));
+                        cache.insert(doc_id, data_uri.clone());
+                        sub.insert(field.to_string(), serde_json::Value::String(data_uri));
+                    }
+                }
+            }
+        }
+    }
+}
 
 #[async_trait]
 impl DocumentRenderer for PdfRenderer {
@@ -872,12 +1148,23 @@ impl DocumentRenderer for PdfRenderer {
         _master: Option<&ReportTemplate>,
     ) -> Result<ExportResult, DomainError> {
         let (doc, context_val) = if let Some(template) = template {
-            let doc = serde_json::from_str::<docforge_engine::model::document::TemplateDocument>(
-                &template.document_json,
-            )
-            .map_err(|error| {
-                DomainError::Validation(format!("Invalid DocForge report template: {error}"))
-            })?;
+            let mut doc =
+                serde_json::from_str::<docforge_engine::model::document::TemplateDocument>(
+                    &template.document_json,
+                )
+                .map_err(|error| {
+                    DomainError::Validation(format!("Invalid DocForge report template: {error}"))
+                })?;
+            if let Some(ref storage) = self.file_storage_service {
+                let sys_ctx = orbis_app::context::RequestContext {
+                    tenant_id: dataset.org.id,
+                    actor: orbis_domain::iam::actor::Actor::System,
+                    request_id: Uuid::new_v4().to_string(),
+                    source: orbis_app::context::ActionSource::System,
+                    org_unit_path: None,
+                };
+                resolve_template_image_assets(&sys_ctx, storage, &mut doc).await;
+            }
             let mut ctx_obj = serde_json::Map::new();
             let branding = docforge_org_context(&dataset.org)?;
             ctx_obj.insert("org".into(), branding.clone());
@@ -916,7 +1203,22 @@ impl DocumentRenderer for PdfRenderer {
                 }
             }
 
-            let context_val = serde_json::Value::Object(ctx_obj);
+            let mut context_val = serde_json::Value::Object(ctx_obj);
+            if let Some(ref storage) = self.file_storage_service {
+                let sys_ctx = orbis_app::context::RequestContext {
+                    tenant_id: dataset.org.id,
+                    actor: orbis_domain::iam::actor::Actor::System,
+                    request_id: Uuid::new_v4().to_string(),
+                    source: orbis_app::context::ActionSource::System,
+                    org_unit_path: None,
+                };
+                resolve_context_image_urls(
+                    &sys_ctx,
+                    storage,
+                    std::slice::from_mut(&mut context_val),
+                )
+                .await;
+            }
 
             (doc, context_val)
         } else {

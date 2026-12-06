@@ -1,6 +1,7 @@
-﻿import * as XLSX from "xlsx";
+﻿import * as XLSX from "xlsx-js-style";
 import type { RecordGradeItemRequest } from "$lib/api";
 import * as m from "$lib/paraglide/messages";
+import { excelStyles, setCellStyle } from "$lib/shared/utils/excel-styles";
 import {
   gradeStatus,
   makeGradeItem,
@@ -179,6 +180,9 @@ export function buildGradeWorkbook(
       });
     }
     merges.push({ s: { r: 0, c: 0 }, e: { r: 0, c: Math.max(3, col) } });
+    merges.push({ s: { r: 1, c: 0 }, e: { r: 1, c: 1 } });
+    merges.push({ s: { r: 2, c: 0 }, e: { r: 3, c: 0 } });
+    merges.push({ s: { r: 2, c: 1 }, e: { r: 3, c: 1 } });
     // Start the heading at the first visible (student name) column.
     const snapshotFields = fieldsInSnapshotOrder(scope.subjects);
     const headers = [
@@ -201,7 +205,7 @@ export function buildGradeWorkbook(
         "",
         ...layout.map((column) => column.label),
       ],
-      ["", "", "", "", ...layout.map((column) => column.maximum)],
+      ["", "", "", "", "", ...layout.map((column) => column.maximum)],
       [...identityFields, ...layout.map((column) => column.key)],
     ];
     const values = scope.rows.map((row) => [
@@ -218,24 +222,83 @@ export function buildGradeWorkbook(
       ...layout.map((column) => row[column.key] ?? ""),
     ]);
     const sheet = XLSX.utils.aoa_to_sheet([...headers, ...values]);
+    const maxNameLen = scope.rows.reduce(
+      (max, row) => Math.max(max, studentText(row, context.arabic).length),
+      18,
+    );
     sheet["!rows"] = [
-      { hpt: 25 },
-      { hpt: 22 },
-      { hpt: 21 },
-      {},
+      { hpt: 30 },
+      { hpt: 24 },
+      { hpt: 24 },
+      { hpt: 20 },
       { hidden: true },
+      ...values.map(() => ({ hpt: 20 })),
     ];
     sheet["!cols"] = [
-      { wch: 29 },
+      { wch: Math.max(30, Math.min(48, maxNameLen + 6)) },
       { wch: 18 },
       { hidden: true },
       { hidden: true },
       { hidden: true },
       ...layout.map((column) => ({
-        wch: Math.max(13, Math.min(22, column.label.length + 4)),
+        wch: Math.max(13, Math.min(22, column.label.length + 5)),
       })),
     ];
     sheet["!merges"] = merges;
+    const lastCol = subtotalColumns.length ? col : Math.max(1, col - 1);
+    const subtotalSet = new Set(subtotalColumns);
+    const grandTotalCol = subtotalColumns.length ? col : -1;
+
+    // Style title banner (row 0)
+    for (let c = 0; c <= lastCol; c++) {
+      if (c >= 2 && c < identityFields.length) continue;
+      setCellStyle(sheet, 0, c, excelStyles.titleBanner(context.arabic));
+    }
+    // Style identity columns in rows 1..3
+    for (const c of [0, 1]) {
+      setCellStyle(sheet, 1, c, excelStyles.identityHeader(context.arabic));
+      setCellStyle(sheet, 2, c, excelStyles.identityHeader(context.arabic));
+      setCellStyle(sheet, 3, c, excelStyles.identityHeader(context.arabic));
+    }
+    // Style subject group headers (row 1)
+    let groupCol = identityFields.length;
+    subjects.forEach((subject, subjectIdx) => {
+      const groupEnd = groupCol + subject.components.length;
+      for (let c = groupCol; c <= groupEnd; c++) {
+        setCellStyle(
+          sheet,
+          1,
+          c,
+          excelStyles.subjectGroup(subjectIdx, context.arabic),
+        );
+      }
+      groupCol = groupEnd + 1;
+    });
+    if (grandTotalCol >= 0) {
+      setCellStyle(
+        sheet,
+        1,
+        grandTotalCol,
+        excelStyles.componentHeader("grandTotal", context.arabic),
+      );
+    }
+    // Style component headers (row 2) & max scores (row 3)
+    for (let offset = 0; offset < layout.length; offset++) {
+      const c = identityFields.length + offset;
+      const variant =
+        c === grandTotalCol
+          ? "grandTotal"
+          : subtotalSet.has(c)
+            ? "subtotal"
+            : "component";
+      setCellStyle(
+        sheet,
+        2,
+        c,
+        excelStyles.componentHeader(variant, context.arabic),
+      );
+      setCellStyle(sheet, 3, c, excelStyles.maxScoreCell(variant));
+    }
     let start = identityFields.length;
     for (const subject of subjects) {
       const end = start + subject.components.length;
@@ -277,6 +340,48 @@ export function buildGradeWorkbook(
         };
       }
     }
+    // Style student data rows (zebra striping, borders, alignment, and total highlights)
+    for (let index = 0; index < values.length; index++) {
+      const r = firstStudentRow + index;
+      setCellStyle(
+        sheet,
+        r,
+        0,
+        excelStyles.dataCell(index, {
+          align: context.arabic ? "right" : "left",
+          arabic: context.arabic,
+        }),
+      );
+      setCellStyle(
+        sheet,
+        r,
+        1,
+        excelStyles.dataCell(index, {
+          align: "center",
+          arabic: context.arabic,
+        }),
+      );
+      for (let offset = 0; offset < layout.length; offset++) {
+        const c = identityFields.length + offset;
+        const variant =
+          c === grandTotalCol
+            ? "grandTotal"
+            : subtotalSet.has(c)
+              ? "subtotal"
+              : "default";
+        setCellStyle(
+          sheet,
+          r,
+          c,
+          excelStyles.dataCell(index, {
+            align: "center",
+            bold: variant !== "default",
+            variant,
+            arabic: context.arabic,
+          }),
+        );
+      }
+    }
     XLSX.utils.book_append_sheet(workbook, sheet, name);
     manifest.push([
       name,
@@ -291,6 +396,28 @@ export function buildGradeWorkbook(
     [m.exams_workbook_guide_scope()],
   ]);
   guide["!cols"] = [{ wch: 100 }];
+  guide["!rows"] = [{ hpt: 28 }, { hpt: 24 }, { hpt: 24 }];
+  setCellStyle(guide, 0, 0, excelStyles.titleBanner(context.arabic));
+  setCellStyle(
+    guide,
+    1,
+    0,
+    excelStyles.dataCell(0, {
+      align: context.arabic ? "right" : "left",
+      arabic: context.arabic,
+      wrapText: true,
+    }),
+  );
+  setCellStyle(
+    guide,
+    2,
+    0,
+    excelStyles.dataCell(1, {
+      align: context.arabic ? "right" : "left",
+      arabic: context.arabic,
+      wrapText: true,
+    }),
+  );
   XLSX.utils.book_append_sheet(workbook, guide, m.exams_workbook_guide());
   XLSX.utils.book_append_sheet(
     workbook,

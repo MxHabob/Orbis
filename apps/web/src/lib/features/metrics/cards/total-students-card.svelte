@@ -28,7 +28,7 @@ let isLoading = $state(true);
 async function loadData() {
   isLoading = true;
   try {
-    const params: any = {};
+    const params: any = { page_size: 500 };
     if (selectedClass !== "all") params.class_id = selectedClass;
     if (selectedTerm !== "all") params.period_id = selectedTerm;
 
@@ -51,14 +51,13 @@ async function loadData() {
       data = months.map(({ label, key, dateObj }) => {
         // Count how many enrollments were active during this month
         const activeCount = enrollments.filter((e) => {
-          const enrollDate = e.enrollment_date
-            ? new Date(e.enrollment_date)
-            : null;
+          const rawDate = e.enrollment_date || (e as any).created_at;
+          const enrollDate = rawDate ? new Date(rawDate) : null;
           const withdrawDate = e.withdrawal_date
             ? new Date(e.withdrawal_date)
             : null;
 
-          if (!enrollDate) return false;
+          if (!enrollDate || Number.isNaN(enrollDate.getTime())) return false;
           // Must be enrolled before/during this month
           if (
             enrollDate >

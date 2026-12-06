@@ -238,7 +238,7 @@ function matches(node: TemplateNode): boolean {
                 if ((event.target as HTMLElement).closest(".collapse-toggle")) {
                   toggleCollapse(node.id);
                 } else {
-                  store.select(node.id, event.shiftKey || event.ctrlKey || event.metaKey);
+                  store.select(node.id, event.shiftKey || event.ctrlKey || event.metaKey, true);
                 }
               }}
               onkeydown={(event) => {

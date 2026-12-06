@@ -5,6 +5,7 @@ export interface OpenTab {
   id: string;
   path: string;
   title: string;
+  hasCustomTitle?: boolean;
 }
 
 const MAX_TABS = 10;
@@ -110,18 +111,38 @@ class TabsStore {
       const first = this.tabs[0];
       first.path = normalizedPath;
       first.title = safeTitle;
+      first.hasCustomTitle = false;
       this.activeTabId = first.id;
       this.persist(orgId);
       return;
     }
 
     const current = this.tabs[activeIndex];
-    if (current.path !== normalizedPath || current.title !== safeTitle) {
+    const pathChanged = current.path !== normalizedPath;
+    const shouldUpdateTitle =
+      pathChanged || (!current.hasCustomTitle && current.title !== safeTitle);
+    if (pathChanged || shouldUpdateTitle) {
       this.tabs[activeIndex] = {
         ...current,
         path: normalizedPath,
         title: safeTitle,
+        hasCustomTitle: pathChanged ? false : current.hasCustomTitle,
       };
+      this.persist(orgId);
+    }
+  }
+
+  setRouteTitle(orgId: string, path: string, title: string) {
+    if (!orgId || !path || !title) return;
+    let changed = false;
+    const nextTabs = this.tabs.map((tab) => {
+      if (tab.path !== path) return tab;
+      if (tab.title === title && tab.hasCustomTitle) return tab;
+      changed = true;
+      return { ...tab, title, hasCustomTitle: true };
+    });
+    if (changed) {
+      this.tabs = nextTabs;
       this.persist(orgId);
     }
   }

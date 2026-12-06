@@ -8,6 +8,7 @@ import { l } from "$lib/core/i18n/locale";
 import {
   api,
   extractErrorMessage,
+  queryKeys,
   type AssessmentComponent,
   type AssessmentSchemeDto,
 } from "$lib/api";
@@ -309,7 +310,9 @@ async function handleSaveScheme(payload: AssessmentSchemeInput) {
       toast.success(m.settings_ui_assessment_scheme_created());
       activeSchemeId = created.id;
     }
-    await queryClient.invalidateQueries({ queryKey: ["assessment-schemes"] });
+    await queryClient.invalidateQueries({
+      queryKey: queryKeys.assessment.schemes(),
+    });
     showCreateDialog = false;
     editingScheme = null;
   } catch (err: unknown) {
@@ -393,7 +396,9 @@ async function handleSaveComponent(payload: AssessmentComponentInput) {
       current.push(newComp);
     }
     await saveSchemeComponents(current);
-    await queryClient.invalidateQueries({ queryKey: ["assessment-schemes"] });
+    await queryClient.invalidateQueries({
+      queryKey: queryKeys.assessment.schemes(),
+    });
     toast.success(
       editingComponentId
         ? m.settings_ui_assessment_component_updated()
@@ -414,7 +419,9 @@ async function handleDeleteScheme(id: string) {
     await api.deleteAssessmentScheme(id);
     toast.success(m.settings_ui_assessment_scheme_deleted());
     if (activeSchemeId === id) activeSchemeId = null;
-    await queryClient.invalidateQueries({ queryKey: ["assessment-schemes"] });
+    await queryClient.invalidateQueries({
+      queryKey: queryKeys.assessment.schemes(),
+    });
   } catch (err: unknown) {
     toast.error(extractErrorMessage(err));
   }
@@ -425,7 +432,9 @@ async function handleDeleteComponent(id: string) {
   try {
     const updated = schemeComponents.filter((c) => c.id !== id);
     await saveSchemeComponents(updated);
-    await queryClient.invalidateQueries({ queryKey: ["assessment-schemes"] });
+    await queryClient.invalidateQueries({
+      queryKey: queryKeys.assessment.schemes(),
+    });
     toast.success(m.settings_ui_assessment_component_deleted());
   } catch (err: unknown) {
     toast.error(extractErrorMessage(err));

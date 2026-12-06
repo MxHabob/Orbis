@@ -75,7 +75,7 @@ function getNodePosition() {
 function handleClick(e: MouseEvent) {
   e.stopPropagation();
   if (isEditing) return;
-  store.select(node.id, e.ctrlKey || e.metaKey);
+  store.select(node.id, e.ctrlKey || e.metaKey, e.altKey);
 }
 
 // ── Inline Text Editing ──────────────────────────────────────
@@ -95,6 +95,23 @@ function focusEditable(element: HTMLDivElement) {
 }
 
 function handleDoubleClick(e: MouseEvent) {
+  const enclosingGroupId = store.getEnclosingGroupId(node.id);
+  if (enclosingGroupId && store.activeGroupId !== enclosingGroupId) {
+    e.stopPropagation();
+    store.enterGroup(enclosingGroupId);
+    store.select(node.id, false, true);
+    return;
+  }
+  if (
+    node.type === "Frame" &&
+    "children" in node &&
+    (node as any).children?.length > 0
+  ) {
+    e.stopPropagation();
+    store.enterGroup(node.id);
+    store.select((node as any).children[0].id, false, true);
+    return;
+  }
   if (node.type !== "Text") return;
   e.stopPropagation();
   if (isEditing) return;
@@ -446,7 +463,7 @@ function getTotalDisplayText(col: any): string {
 
     {:else if node.type === "Spacer"}
       <!-- Spacer (invisible but selectable) -->
-      <rect width={w} height={h} fill="transparent" stroke={isSelected ? "#3b82f6" : "transparent"} stroke-width="1" stroke-dasharray="2,2" />
+      <rect width={w} height={h} fill="transparent" />
 
     {:else if node.type === "Barcode"}
       <!-- Barcode placeholder -->
@@ -576,8 +593,8 @@ function getTotalDisplayText(col: any): string {
           stroke={nodeProps.borderColor || "transparent"}
           stroke-width={nodeProps.borderWidth || 0}
         />
-      {:else if isSelected}
-        <rect width={w} height={h} fill="transparent" stroke="#3b82f6" stroke-width="1" stroke-dasharray="4,2" opacity="0.4" vector-effect="non-scaling-stroke" />
+      {:else}
+        <rect width={w} height={h} fill="transparent" />
       {/if}
 
       <!-- Render children recursively -->
@@ -615,20 +632,6 @@ function getTotalDisplayText(col: any): string {
       <text x={w / 2} y={h / 2} text-anchor="middle" dominant-baseline="central" fill="#92400e" font-size="9">
         {node.type}
       </text>
-    {/if}
-
-    <!-- Subtle non-scaling selection highlight border -->
-    {#if isSelected}
-      <rect
-        width={w}
-        height={h}
-        fill="none"
-        stroke="#3b82f6"
-        stroke-width="1.5"
-        vector-effect="non-scaling-stroke"
-        rx="1"
-        pointer-events="none"
-      />
     {/if}
   </g>
 {/if}

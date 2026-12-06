@@ -54,8 +54,8 @@ const nodeProps = $derived(
   node && "props" in node ? (node as any).props || {} : {},
 );
 const pos = $derived(
-  nodeProps.position ||
-    (node as any)?.position || { x: 0, y: 0, width: 50, height: 20 },
+  (node as any)?.position ||
+    nodeProps.position || { x: 0, y: 0, width: 50, height: 20 },
 );
 
 function updateProp(key: string, value: unknown) {
@@ -157,12 +157,10 @@ function updateTableStyle(key: string, value: unknown) {
 
 function updatePosition(key: string, val: number | string) {
   if (!node) return;
-  const currentPos = { ...pos, [key]: val };
-  if ("props" in node) {
-    store.updateSelectedProps({ props: { position: currentPos } });
-  } else {
-    store.updateSelectedProps({ position: currentPos });
-  }
+  const roundedVal =
+    typeof val === "number" ? Math.round(val * 100) / 100 : val;
+  const currentPos = { ...pos, [key]: roundedVal };
+  store.updateSelectedProps({ position: currentPos });
 }
 
 const columns = $derived<any[]>(nodeProps.columns || []);

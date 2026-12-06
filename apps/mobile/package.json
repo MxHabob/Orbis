@@ -1,7 +1,7 @@
 {
   "name": "@orbis/mobile",
   "main": "expo-router/entry",
-  "version": "1.2.16",
+  "version": "1.2.17",
   "dependencies": {
     "@docforge/core": "workspace:*",
     "@orbis/avatar-engine": "workspace:*",

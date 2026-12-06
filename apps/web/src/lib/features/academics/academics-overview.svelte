@@ -1,32 +1,23 @@
 <script lang="ts">
 import * as m from "$lib/paraglide/messages";
+import { l } from "$lib/core/i18n";
 import { Button } from "@orbis/ui/button";
 import { Skeleton } from "@orbis/ui/skeleton";
-import { Badge } from "@orbis/ui/badge";
-import {
-  Card,
-  CardHeader,
-  CardTitle,
-  CardDescription,
-  CardAction,
-  CardContent,
-  CardFooter,
-} from "@orbis/ui/card";
-import {
-  ArrowRight,
-  BookOpen,
-  Calendar,
-  ChartBar,
-  Info,
-  InfoCircle,
-  Sparkles,
-  TaskList,
-  UserBadgeCheck,
-} from "@orbis/icons";
+import { Card, CardHeader, CardTitle, CardContent } from "@orbis/ui/card";
 import { localizeHref } from "$lib/paraglide/runtime";
+import { onDestroy } from "svelte";
+import { quadOut } from "svelte/easing";
+import { fly } from "svelte/transition";
+import {
+  Avatar,
+  AvatarController,
+  type AvatarHat,
+  pickNextAvatarHat,
+} from "@orbis/avatar-engine";
 
 import {
-  createSectionsQuery,
+  createSectionsSummaryQuery,
+  createSubjectsQuery,
   createPeriodsQuery,
   createacademicCalendarsQuery,
   createTeachersQuery,
@@ -34,27 +25,55 @@ import {
 import { createprogressionJobsQuery } from "$lib/features/academics/promotion-queries";
 import { academicContext, licenseStore } from "$lib/stores";
 import { createExamSessionsQuery } from "$lib/features/exams/queries";
-import { extractErrorMessage } from "$lib/api";
+import { extractErrorMessage, type SectionSummaryItemDto } from "$lib/api";
 
 let { orgId }: { orgId: string } = $props();
 
-// TanStack Queries
+// Queries
 const yearsQuery = createacademicCalendarsQuery(() => orgId);
-const sectionsQuery = createSectionsQuery(() => orgId);
+const summaryQuery = createSectionsSummaryQuery(
+  () => orgId,
+  () => academicContext.effectivePeriodId || undefined,
+);
+const subjectsQuery = createSubjectsQuery(() => orgId);
 const periodsQuery = createPeriodsQuery(() => orgId);
 const progressionJobsQuery = createprogressionJobsQuery(() => orgId);
 const teachersQuery = createTeachersQuery(() => orgId);
 
-// Derived Data
+// Derived Data (gracefully defaults when a user role lacks permission for an endpoint)
 const years = $derived(yearsQuery.data ?? academicContext.allYears ?? []);
-const sections = $derived(sectionsQuery.data ?? []);
+const summary = $derived(summaryQuery.data);
+const sectionItems = $derived<SectionSummaryItemDto[]>(summary?.items ?? []);
+const subjects = $derived(subjectsQuery.data ?? []);
 const periods = $derived(periodsQuery.data ?? []);
 const progressionJobs = $derived(progressionJobsQuery.data ?? []);
+const hasTeachersAccess = $derived(!teachersQuery.isError);
 const teachersCount = $derived(
   teachersQuery.data?.total_count ?? teachersQuery.data?.items.length ?? 0,
 );
+const totalStudentsCount = $derived(
+  Number(summary?.total_enrolled_students ?? 0),
+);
+const totalCapacity = $derived(
+  sectionItems.reduce(
+    (acc, item) => acc + Number(item.section.capacity || 0),
+    0,
+  ),
+);
+const occupancyRate = $derived(
+  totalCapacity > 0
+    ? Math.round((totalStudentsCount / totalCapacity) * 100)
+    : 0,
+);
+const totalSubjectsCount = $derived(
+  subjects.length > 0
+    ? subjects.length
+    : sectionItems.reduce(
+        (acc, item) => acc + Number(item.subject_count || 0),
+        0,
+      ),
+);
 
-// Find active year: check query data first, then academicContext, then fallback to first available
 const currentYear = $derived(
   years.find((y) => y.status === "active" || y.is_active) ??
     academicContext.currentYear ??
@@ -63,13 +82,11 @@ const currentYear = $derived(
 );
 
 const activeYearName = $derived(
-  currentYear?.name_ar ||
-    currentYear?.name ||
+  l(currentYear?.name_ar, currentYear?.name) ||
     academicContext.yearLabelAr ||
     "",
 );
 
-// Keep academicContext synced with the resolved active year
 $effect(() => {
   if (currentYear && !academicContext.currentYear) {
     academicContext.currentYear = currentYear;
@@ -77,14 +94,12 @@ $effect(() => {
   }
 });
 
-// Ensure global academicContext is resolved on mount if not ready
 $effect(() => {
   if (orgId && !academicContext.isInitialized) {
     void academicContext.resolveContext(orgId);
   }
 });
 
-// Find active period / term
 const activePeriod = $derived(
   periods.find(
     (c) =>
@@ -95,7 +110,9 @@ const activePeriod = $derived(
 );
 
 const activePeriodId = $derived(activePeriod ? String(activePeriod.id) : "");
-const activePeriodName = $derived(activePeriod ? activePeriod.name : null);
+const activePeriodName = $derived(
+  activePeriod ? l(activePeriod.name_ar, activePeriod.name) : null,
+);
 
 const canViewExams = $derived(licenseStore.isFeatureEnabled("exam_tools"));
 const examSessionsQuery = createExamSessionsQuery(() =>
@@ -105,27 +122,25 @@ const examSessions = $derived(examSessionsQuery.data ?? []);
 
 const isLoading = $derived(
   yearsQuery.isLoading ||
-    sectionsQuery.isLoading ||
-    periodsQuery.isLoading ||
-    progressionJobsQuery.isLoading ||
-    teachersQuery.isLoading ||
-    (canViewExams && examSessionsQuery.isLoading),
+    summaryQuery.isLoading ||
+    subjectsQuery.isLoading ||
+    periodsQuery.isLoading,
 );
 
+// Only show full-page error if all core academic endpoints fail
 const error = $derived.by(() => {
-  const queryError =
-    yearsQuery.error ||
-    sectionsQuery.error ||
-    periodsQuery.error ||
-    progressionJobsQuery.error ||
-    teachersQuery.error ||
-    (canViewExams ? examSessionsQuery.error : null);
-  return queryError ? extractErrorMessage(queryError) : null;
+  if (yearsQuery.isError && summaryQuery.isError && periodsQuery.isError) {
+    const queryError =
+      yearsQuery.error || summaryQuery.error || periodsQuery.error;
+    return queryError ? extractErrorMessage(queryError) : null;
+  }
+  return null;
 });
 
 function refetchAll() {
   yearsQuery.refetch();
-  sectionsQuery.refetch();
+  summaryQuery.refetch();
+  subjectsQuery.refetch();
   periodsQuery.refetch();
   progressionJobsQuery.refetch();
   teachersQuery.refetch();
@@ -133,7 +148,6 @@ function refetchAll() {
   academicContext.resolveContext(orgId);
 }
 
-// Grade entry status (based on active period/term)
 const isGradeEntryOpen = $derived(
   activePeriod
     ? activePeriod.status === "grade_submission" ||
@@ -142,378 +156,459 @@ const isGradeEntryOpen = $derived(
     : false,
 );
 
-// Dynamic counters for KPIs
-const kpiStats = $derived([
-  {
-    label: m.common_search_group_classes(),
-    value: sections.length,
-  },
-  {
-    label: m.academics_overview_kpi_total_teachers(),
-    value: teachersCount,
-  },
-]);
-
-// Navigation directories configuration mapping to active sub-routes
-const directoryItems = $derived([
+const quickLinks = $derived([
   {
     path: `/${orgId}/academics/sections`,
-    title: m.common_search_group_classes(),
-    desc: m.academics_overview_card_classes_desc(),
-    icon: BookOpen,
-    badge: String(sections.length),
+    label: m.common_search_group_classes(),
   },
   {
     path: `/${orgId}/academics/assignments`,
-    title: m.academics_nav_assignments(),
-    desc: m.academics_assignments_desc(),
-    icon: UserBadgeCheck,
-    badge: m.academics_assignments_overview_badge(),
+    label: m.academics_nav_assignments(),
   },
   {
     path: `/${orgId}/academics/schedule`,
-    title: m.common_exams_detail_schedule(),
-    desc: m.academics_overview_card_schedule_desc(),
-    icon: Calendar,
-    badge: m.academics_overview_card_schedule_badge(),
+    label: m.common_exams_detail_schedule(),
   },
+  { path: `/${orgId}/academics/grades`, label: m.common_breadcrumb_grades() },
+  { path: `/${orgId}/academics/attendance`, label: m.common_nav_attendance() },
   {
     path: `/${orgId}/academics/promotion`,
-    title: m.academics_overview_card_promotion_title(),
-    desc: m.academics_overview_card_promotion_desc(),
-    icon: ChartBar,
-    badge: m.common_promo_wizard_title(),
+    label: m.academics_overview_card_promotion_title(),
   },
   {
     path: `/${orgId}/academics/exams`,
-    title: m.academics_overview_card_exams_title(),
-    desc: m.academics_overview_card_exams_desc(),
-    icon: TaskList,
-    badge: m.academics_overview_card_exams_badge(),
+    label: m.academics_overview_card_exams_title(),
   },
 ]);
 
-// Diagnostic Advisor Alerts
-const advisorInsights = $derived.by(() => {
-  const insights = [];
+type TickerInsight = {
+  id: string;
+  text: string;
+  href: string;
+  variant: "warning" | "success" | "neutral";
+};
 
-  // 1. Grade Entry Insight
+const tickerInsights = $derived.by<TickerInsight[]>(() => {
+  const items: TickerInsight[] = [];
+
   if (activePeriodName) {
-    insights.push({
+    items.push({
       id: "grade-entry",
       text: isGradeEntryOpen
-        ? m.academics_overview_insight_grades_open({
-            period: activePeriodName,
-          })
+        ? m.academics_overview_insight_grades_open({ period: activePeriodName })
         : m.academics_overview_insight_grades_closed(),
-      variant: isGradeEntryOpen ? ("warning" as const) : ("neutral" as const),
-      icon: UserBadgeCheck,
+      href: `/${orgId}/academics/grades`,
+      variant: isGradeEntryOpen ? "warning" : "neutral",
     });
   }
 
-  // 2. Schedule Insight
-  insights.push({
+  items.push({
     id: "schedule",
     text:
-      sections.length > 0
+      sectionItems.length > 0
         ? m.academics_overview_insight_schedule_ok()
         : m.academics_overview_insight_schedule_warn(),
-    variant: sections.length > 0 ? ("success" as const) : ("warning" as const),
-    icon: Calendar,
+    href: `/${orgId}/academics/schedule`,
+    variant: sectionItems.length > 0 ? "success" : "warning",
   });
 
-  // 3. Student Promotion Insight
-  const activePromoJob = progressionJobs.find(
-    (job) =>
-      job.status === "dry_run" ||
-      job.status === "promoting" ||
-      job.status === "pending",
-  );
-  if (activePromoJob) {
-    if (activePromoJob.status === "promoting") {
-      insights.push({
+  if (!progressionJobsQuery.isError) {
+    const activePromoJob = progressionJobs.find(
+      (job) =>
+        job.status === "dry_run" ||
+        job.status === "promoting" ||
+        job.status === "pending",
+    );
+    if (activePromoJob) {
+      items.push({
         id: "promotion",
-        text: m.academics_overview_insight_promo_running(),
-        variant: "warning" as const,
-        icon: ChartBar,
+        text:
+          activePromoJob.status === "promoting"
+            ? m.academics_overview_insight_promo_running()
+            : m.academics_overview_insight_promo_ready({
+                promoted: activePromoJob.promoted_count ?? 0,
+                retained: activePromoJob.retained_count ?? 0,
+              }),
+        href: `/${orgId}/academics/promotion`,
+        variant: activePromoJob.status === "promoting" ? "warning" : "success",
       });
     } else {
-      insights.push({
+      items.push({
         id: "promotion",
-        text: m.academics_overview_insight_promo_ready({
-          promoted: activePromoJob.promoted_count ?? 0,
-          retained: activePromoJob.retained_count ?? 0,
-        }),
-        variant: "success" as const,
-        icon: ChartBar,
+        text: m.academics_overview_insight_promo_none(),
+        href: `/${orgId}/academics/promotion`,
+        variant: "neutral",
       });
     }
-  } else {
-    insights.push({
-      id: "promotion",
-      text: m.academics_overview_insight_promo_none(),
-      variant: "neutral" as const,
-      icon: ChartBar,
-    });
   }
 
-  // Exam data is optional on this overview and must not fail the free plan.
-  if (canViewExams) {
+  if (canViewExams && !examSessionsQuery.isError) {
     const activeExamSession = examSessions.find(
       (s: any) => s.status === "active" || s.status === "running",
     );
-    if (activeExamSession) {
-      insights.push({
-        id: "exams-active",
-        text: m.academics_overview_insight_exams_active({
-          session: activeExamSession.name || "",
-        }),
-        variant: "success" as const,
-        icon: TaskList,
-      });
-    } else {
-      insights.push({
-        id: "exams-none",
-        text: m.academics_overview_insight_exams_none(),
-        variant: "neutral" as const,
-        icon: TaskList,
-      });
-    }
+    items.push({
+      id: activeExamSession ? "exams-active" : "exams-none",
+      text: activeExamSession
+        ? m.academics_overview_insight_exams_active({
+            session: activeExamSession.name || "",
+          })
+        : m.academics_overview_insight_exams_none(),
+      href: `/${orgId}/academics/exams`,
+      variant: activeExamSession ? "success" : "neutral",
+    });
   }
 
-  return insights;
+  return items;
+});
+
+const avatarController = new AvatarController();
+let currentHat = $state<AvatarHat>(pickNextAvatarHat());
+
+function handleAvatarClick() {
+  currentHat = pickNextAvatarHat(currentHat);
+  avatarController.tapReaction();
+  if (tickerInsights.length > 1) {
+    goToInsight((tickerIndex + 1) % tickerInsights.length);
+  }
+}
+
+onDestroy(() => {
+  avatarController.destroy();
+});
+
+const TICK_DURATION = 5000;
+let tickerIndex = $state(0);
+let tickerProgress = $state(0);
+let isTickerHovered = $state(false);
+let tickerStart = $state(Date.now());
+let rafId = 0;
+
+function tick() {
+  if (!isTickerHovered && tickerInsights.length > 1) {
+    const elapsed = Date.now() - tickerStart;
+    tickerProgress = Math.min(elapsed / TICK_DURATION, 1);
+    if (elapsed >= TICK_DURATION) {
+      tickerIndex = (tickerIndex + 1) % tickerInsights.length;
+      tickerStart = Date.now();
+      tickerProgress = 0;
+    }
+  }
+  rafId = requestAnimationFrame(tick);
+}
+
+function goToInsight(i: number) {
+  tickerIndex = i;
+  tickerStart = Date.now();
+  tickerProgress = 0;
+}
+
+$effect(() => {
+  if (tickerInsights.length > 1 && !rafId) {
+    tickerStart = Date.now();
+    rafId = requestAnimationFrame(tick);
+  }
+  return () => {
+    if (rafId) cancelAnimationFrame(rafId);
+    rafId = 0;
+  };
 });
 </script>
 
-<div
-  class="h-full w-full overflow-y-auto bg-background/30 scrollbar-hide p-6 select-none font-sans flex flex-col gap-6"
->
-  <!-- Sleek Header with Active Year Indicator -->
-  <div class="flex items-center justify-between border-b border-border/40 pb-4">
-    <div class="flex flex-col text-start">
-      <h2 class="text-base font-bold text-foreground">
-        {m.common_nav_academics()}
-      </h2>
-      <p class="text-xs text-muted-foreground">
-        {m.shared_ui_academic_overview_subtitle()}
-      </p>
-    </div>
-
-    <!-- Active Academic Year Pills -->
-    <div class="flex items-center gap-2">
-      {#if activeYearName}
-        <Badge
-          variant="outline"
-          class="text-[9px] px-2 py-0.5 font-bold flex items-center gap-1.5 border-border/60 bg-card"
-        >
-          <Calendar size={10} class="text-primary" />
-          <span>{activeYearName}</span>
-        </Badge>
-      {:else}
-        <Badge
-          variant="outline"
-          class="text-[9px] px-2 py-0.5 text-muted-foreground border-dashed"
-        >
-          {m.academics_overview_no_active_year()}
-        </Badge>
-      {/if}
-
-      {#if activePeriodName}
-        <Badge
-          variant="outline"
-          class="text-[9px] px-2 py-0.5 font-bold flex items-center gap-1.5 border-border/60 bg-card"
-        >
-          <span
-            class="h-1.5 w-1.5 rounded-full {isGradeEntryOpen
-              ? 'bg-emerald-500 animate-pulse'
-              : 'bg-rose-500'}"
-          ></span>
-          <span>{activePeriodName}</span>
-        </Badge>
-      {/if}
-    </div>
-  </div>
-
+<div class="flex h-full w-full flex-col justify-between gap-5 overflow-y-auto p-6 scrollbar-hide font-sans text-start select-none">
   {#if isLoading}
-    <!-- Split Grid Loading Skeleton -->
-    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start w-full">
-      <!-- Left Directory List Skeleton -->
-      <div class="lg:col-span-7 xl:col-span-8 flex flex-col gap-3">
-        <Skeleton class="h-4 w-32 mb-2 rounded" />
-        {#each Array(5) as _}
-          <div
-            class="flex items-center justify-between p-3.5 border-b border-border/30"
-          >
-            <div class="flex items-center gap-3 w-full">
-              <Skeleton class="h-8.5 w-8.5 rounded-lg" />
-              <div class="flex flex-col gap-1.5 w-2/3">
-                <Skeleton class="h-3 w-28 rounded" />
-                <Skeleton class="h-2.5 w-full rounded" />
-              </div>
-            </div>
-            <Skeleton class="h-4 w-12 rounded" />
-          </div>
+    <div class="flex flex-col gap-5">
+      <div class="flex flex-col items-center gap-3 py-2">
+        <Skeleton class="h-20 w-20 rounded-full" />
+        <Skeleton class="h-6 w-72 rounded-md" />
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+        {#each Array(3) as _}
+          <Skeleton class="h-40 w-full rounded-md" />
         {/each}
       </div>
-
-      <!-- Right Diagnostics Sidebar Skeleton -->
-      <div class="lg:col-span-5 xl:col-span-4">
-        <Skeleton class="h-72 w-full rounded-xl" />
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <Skeleton class="h-60 rounded-md" />
+        <Skeleton class="h-60 rounded-md" />
       </div>
     </div>
   {:else if error}
-    <div
-      class="flex flex-col items-center justify-center py-16 text-destructive border border-destructive/20 bg-destructive/5 rounded-xl gap-2"
-    >
-      <InfoCircle size={24} />
-      <h3 class="font-semibold text-xs">{m.common_error_load_overview()}</h3>
-      <p class="text-[10px] text-muted-foreground">
-        {extractErrorMessage(error)}
-      </p>
-      <Button
-        variant="outline"
-        onclick={refetchAll}
-        class="text-[10px] mt-2 h-8"
-      >
+    <div class="flex flex-col items-center justify-center py-14 text-destructive border border-destructive/20 bg-destructive/5 rounded-md gap-2">
+      <span class="text-sm font-medium">{m.common_error_load_overview()}</span>
+      <span class="text-xs text-muted-foreground">{extractErrorMessage(error)}</span>
+      <Button variant="outline" size="sm" onclick={refetchAll} class="mt-2">
         {m.common_retry()}
       </Button>
     </div>
   {:else}
-    <!-- Main Content Split Grid -->
-    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start w-full">
-      <!-- 1. LEFT COLUMN: Directory Index List Card -->
-      <Card class="lg:col-span-7 xl:col-span-8 flex flex-col overflow-hidden">
-        <CardHeader class="py-3 px-4">
-          <CardTitle class="text-xs font-bold uppercase tracking-wider text-foreground">
-            {m.academics_overview_sections_title()}
-          </CardTitle>
-          <CardDescription class="text-[10px]">
-            {m.shared_ui_academic_operations_description()}
-          </CardDescription>
-        </CardHeader>
-
-        <CardContent class="p-0 divide-y divide-border/40">
-          {#each directoryItems as item (item.path)}
-            <a
-              href={localizeHref(item.path)}
-              class="group flex items-center justify-between p-3.5 hover:bg-muted/40 transition-colors duration-150 select-none cursor-pointer"
+    <div class="flex flex-col gap-5">
+      <!-- Top Row: Larger Containerless Avatar + Animated Status Beside Responsive KPI Cards -->
+      <div class="flex flex-col lg:flex-row items-stretch gap-5">
+        {#if tickerInsights.length > 0}
+          {@const current = tickerInsights[tickerIndex % tickerInsights.length]}
+          <div
+            role="region"
+            aria-label={m.academics_overview_sidebar_title()}
+            class="flex items-center justify-start gap-4 py-2 lg:w-[330px] xl:w-[370px] shrink-0"
+            onmouseenter={() => (isTickerHovered = true)}
+            onmouseleave={() => {
+              isTickerHovered = false;
+              tickerStart = Date.now();
+            }}
+          >
+            <button
+              type="button"
+              onclick={handleAvatarClick}
+              class="cursor-pointer focus:outline-none transition-transform duration-150 ease-out hover:-translate-y-1 active:translate-y-0 shrink-0"
+              aria-label="Interactive Avatar"
             >
-              <div class="flex items-center gap-3.5 min-w-0 text-start">
-                <div
-                  class="h-8.5 w-8.5 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0 group-hover:bg-primary group-hover:text-primary-foreground transition-colors duration-150"
-                >
-                  <item.icon size={16} />
+              <Avatar
+                controller={avatarController}
+                hat={currentHat}
+                width="112px"
+                height="112px"
+              />
+            </button>
+
+            <div class="flex flex-col items-start gap-2.5 min-w-0 flex-1">
+              <div class="relative h-12 w-full overflow-hidden flex items-center justify-start">
+                {#key tickerIndex}
+                  <a
+                    href={localizeHref(current.href)}
+                    in:fly={{ y: 5, opacity: 0, duration: 160, easing: quadOut }}
+                    out:fly={{ y: -5, opacity: 0, duration: 160, easing: quadOut }}
+                    class="absolute inset-0 flex items-center justify-start gap-2.5 text-sm sm:text-base font-medium text-foreground/90 hover:text-primary transition-colors leading-snug"
+                  >
+                    <span
+                      class="h-2 w-2 rounded-full shrink-0 {current.variant === 'warning'
+                        ? 'bg-amber-500'
+                        : current.variant === 'success'
+                          ? 'bg-emerald-500'
+                          : 'bg-muted-foreground/40'}"
+                    ></span>
+                    <span class="line-clamp-2">{current.text}</span>
+                  </a>
+                {/key}
+              </div>
+
+              {#if tickerInsights.length > 1}
+                <div class="flex items-center justify-start gap-1.5">
+                  {#each tickerInsights as insight, i (insight.id)}
+                    <button
+                      type="button"
+                      class="cursor-pointer py-1.5 -my-1.5 focus:outline-none"
+                      aria-label={insight.text}
+                      onclick={() => {
+                        goToInsight(i);
+                        avatarController.tapReaction();
+                      }}
+                      onmouseenter={() => goToInsight(i)}
+                    >
+                      <div class="relative h-[2px] w-4 rounded-full bg-primary/15 overflow-hidden">
+                        <div
+                          class="absolute inset-0 bg-primary/60 rounded-full origin-left rtl:origin-right"
+                          style="transform: scaleX({i === tickerIndex ? tickerProgress : 0});"
+                        ></div>
+                      </div>
+                    </button>
+                  {/each}
                 </div>
-                <div class="flex flex-col min-w-0">
-                  <span
-                    class="text-xs font-bold text-foreground group-hover:text-primary transition-colors duration-150"
-                  >
-                    {item.title}
-                  </span>
-                  <span
-                    class="text-[10px] text-muted-foreground leading-normal truncate mt-0.5 max-w-sm sm:max-w-md md:max-w-lg"
-                  >
-                    {item.desc}
-                  </span>
-                </div>
-              </div>
-
-              <div class="flex items-center gap-2.5 shrink-0">
-                {#if item.badge}
-                  <span
-                    class="text-[9px] font-mono font-medium text-muted-foreground bg-muted/60 border border-border/40 px-2 py-0.5 rounded select-none"
-                  >
-                    {item.badge}
-                  </span>
-                {/if}
-                <ArrowRight
-                  size={13}
-                  class="text-muted-foreground/40 opacity-0 group-hover:opacity-100 transition-opacity duration-150 rtl:rotate-180"
-                />
-              </div>
-            </a>
-          {/each}
-        </CardContent>
-      </Card>
-
-      <!-- 2. RIGHT COLUMN: Academic Health & Diagnostics Card -->
-      <Card class="lg:col-span-5 xl:col-span-4 flex flex-col select-none text-start overflow-hidden">
-        <CardHeader class="py-3 px-4">
-          <CardTitle class="text-xs font-bold uppercase tracking-wider text-foreground">
-            {m.academics_overview_sidebar_title()}
-          </CardTitle>
-          <CardDescription class="text-[10px]">
-            {m.shared_ui_academic_ai_insights_description()}
-          </CardDescription>
-        </CardHeader>
-
-        <CardContent class="p-4 space-y-4">
-          <!-- Sidebar Section: KPI Summary -->
-          <div class="grid grid-cols-2 gap-3 pb-3 border-b border-border/40">
-            {#each kpiStats as stat}
-              <div class="flex flex-col p-2 rounded-lg bg-card border border-border/40 text-start">
-                <span class="text-[9px] text-muted-foreground font-semibold">
-                  {stat.label}
-                </span>
-                <span class="text-base font-bold text-foreground font-mono mt-0.5 leading-none">
-                  {stat.value}
-                </span>
-              </div>
-            {/each}
-          </div>
-
-          <!-- Sidebar Section: Orbis AI Advisor System Diagnostics -->
-          <div class="flex flex-col gap-2.5">
-            <div class="flex items-center gap-1.5 text-foreground font-bold text-[11px]">
-              <Sparkles size={13} class="text-primary animate-pulse" />
-              <span>{m.academics_overview_advisor_title()}</span>
+              {/if}
             </div>
+          </div>
+        {/if}
 
-            <div class="flex flex-col gap-2">
-              {#each advisorInsights as insight (insight.id)}
-                <div
-                  class="flex items-start gap-2.5 p-2 rounded-lg bg-muted/30 border border-border/30 text-[10px] leading-relaxed text-muted-foreground"
-                >
-                  <div class="shrink-0 mt-0.5">
-                    {#if insight.variant === "warning"}
-                      <span class="relative flex h-2 w-2">
-                        <span
-                          class="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75"
-                        ></span>
-                        <span
-                          class="relative inline-flex rounded-full h-2 w-2 bg-amber-500"
-                        ></span>
-                      </span>
-                    {:else if insight.variant === "success"}
-                      <span
-                        class="inline-flex rounded-full h-2 w-2 bg-emerald-500"
-                      ></span>
-                    {:else}
-                      <span
-                        class="inline-flex rounded-full h-2 w-2 bg-muted-foreground/40"
-                      ></span>
+        <!-- KPI Cards Beside Avatar (2 cols on smaller/laptop screens, 3 cols on 2xl) -->
+        <div class="flex-1 grid grid-cols-1 sm:grid-cols-2 {hasTeachersAccess ? '2xl:grid-cols-3' : ''} gap-4">
+          <Card class="flex flex-col justify-between">
+            <CardContent class="p-5 flex flex-col justify-between gap-4 h-full">
+              <div class="flex items-baseline justify-between gap-2">
+                <span class="text-sm font-medium text-muted-foreground">{m.common_word_students()}</span>
+                <span class="text-sm font-mono text-muted-foreground">{occupancyRate}%</span>
+              </div>
+              <div class="text-3xl sm:text-4xl font-bold font-mono text-foreground leading-none">
+                {totalStudentsCount}{#if totalCapacity > 0}<span class="text-sm font-normal text-muted-foreground"> / {totalCapacity}</span>{/if}
+              </div>
+              {#if sectionItems.length > 0 && totalStudentsCount > 0}
+                <div class="flex h-2 w-full overflow-hidden rounded-full bg-muted gap-0.5">
+                  {#each sectionItems as item (item.section.id)}
+                    {@const count = Number(item.active_students || 0)}
+                    {#if count > 0}
+                      <a
+                        href={localizeHref(`/${orgId}/academics/sections/${item.section.id}`)}
+                        title="{l(item.section.name_ar, item.section.name)}: {count}"
+                        class="h-full transition-opacity hover:opacity-80"
+                        style:width="{Math.max(4, Math.round((count / totalStudentsCount) * 100))}%"
+                        style:background-color={item.section.color || "var(--primary)"}
+                      ></a>
                     {/if}
-                  </div>
-
-                  <div class="flex flex-col min-w-0">
-                    <span class="text-foreground/90 font-medium">
-                      {insight.text}
-                    </span>
-                  </div>
+                  {/each}
                 </div>
-              {/each}
-            </div>
-          </div>
-        </CardContent>
+              {:else}
+                <div class="h-2 w-full rounded-full bg-muted"></div>
+              {/if}
+            </CardContent>
+          </Card>
 
-        <!-- System Information Footer -->
-        <CardFooter class="border-t border-border/40 py-2.5 px-4 flex items-center gap-2 text-[9px] text-muted-foreground">
-          <Info size={11} />
-          <div class="flex items-center gap-1.5">
-            <span>{activeYearName || m.common_nav_academics()}{#if activePeriodName} • {activePeriodName}{/if}</span>
-          </div>
-        </CardFooter>
-      </Card>
+          <Card class="flex flex-col justify-between">
+            <CardContent class="p-5 flex flex-col justify-between gap-4 h-full">
+              <div class="flex items-baseline justify-between gap-2">
+                <span class="text-sm font-medium text-muted-foreground">{m.common_search_group_classes()}</span>
+                <span class="text-sm font-mono text-muted-foreground">{totalSubjectsCount} {m.common_search_group_subjects()}</span>
+              </div>
+              <div class="text-3xl sm:text-4xl font-bold font-mono text-foreground leading-none">
+                {sectionItems.length}
+              </div>
+              {#if sectionItems.length > 0}
+                <div class="flex h-2 w-full overflow-hidden rounded-full bg-muted gap-0.5">
+                  {#each sectionItems as item (item.section.id)}
+                    <a
+                      href={localizeHref(`/${orgId}/academics/sections/${item.section.id}`)}
+                      title={l(item.section.name_ar, item.section.name)}
+                      class="h-full flex-1 transition-opacity hover:opacity-80"
+                      style:background-color={item.section.color || "var(--primary)"}
+                    ></a>
+                  {/each}
+                </div>
+              {:else}
+                <div class="h-2 w-full rounded-full bg-muted"></div>
+              {/if}
+            </CardContent>
+          </Card>
+
+          {#if hasTeachersAccess}
+            <Card class="flex flex-col justify-between sm:col-span-2 2xl:col-span-1">
+              <CardContent class="p-5 flex flex-col justify-between gap-4 h-full">
+                <div class="flex items-baseline justify-between gap-2">
+                  <span class="text-sm font-medium text-muted-foreground">{m.academics_overview_kpi_total_teachers()}</span>
+                  <span class="text-xs font-mono text-muted-foreground truncate max-w-[120px]">{activeYearName}</span>
+                </div>
+                <div class="text-3xl sm:text-4xl font-bold font-mono text-foreground leading-none">
+                  {teachersCount}
+                </div>
+                <div class="h-2 w-full rounded-full bg-muted overflow-hidden">
+                  <div class="h-full rounded-full bg-primary/70" style:width="{teachersCount > 0 ? '100%' : '0%'}"></div>
+                </div>
+              </CardContent>
+            </Card>
+          {/if}
+        </div>
+      </div>
+
+      <!-- Second Row: System Cards (All Sections Colored + Subjects Catalog) -->
+      <div class="grid grid-cols-1 {subjects.length > 0 || !subjectsQuery.isError ? 'lg:grid-cols-2' : ''} gap-4">
+        <Card class="flex flex-col min-h-[240px]">
+          <CardHeader class="flex flex-row items-center justify-between py-4 px-5 border-b border-border/40">
+            <CardTitle class="text-sm font-semibold text-foreground">{m.common_search_group_classes()}</CardTitle>
+            <a
+              href={localizeHref(`/${orgId}/academics/sections`)}
+              class="text-xs font-mono text-muted-foreground hover:text-primary transition-colors"
+            >
+              {sectionItems.length}
+            </a>
+          </CardHeader>
+
+          <CardContent class="p-5 flex-1 flex flex-col">
+            {#if sectionItems.length === 0}
+              <div class="flex-1 flex items-center justify-center text-sm text-muted-foreground">
+                {m.academics_overview_insight_schedule_warn()}
+              </div>
+            {:else}
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3.5 max-h-[240px] overflow-y-auto scrollbar-hide">
+                {#each sectionItems as item (item.section.id)}
+                  {@const sec = item.section}
+                  {@const secName = l(sec.name_ar, sec.name) || sec.code || "—"}
+                  {@const studentsCount = Number(item.active_students || 0)}
+                  {@const capacity = Number(sec.capacity || 0)}
+                  {@const fillPct = capacity > 0 ? Math.min(100, Math.round((studentsCount / capacity) * 100)) : 0}
+
+                  <a
+                    href={localizeHref(`/${orgId}/academics/sections/${sec.id}`)}
+                    class="group flex flex-col gap-1.5 min-w-0 hover:opacity-90 transition-opacity"
+                  >
+                    <div class="flex items-center justify-between gap-2">
+                      <div class="flex items-center gap-2 min-w-0">
+                        <span
+                          class="h-2.5 w-2.5 rounded-full shrink-0"
+                          style:background-color={sec.color || "var(--primary)"}
+                        ></span>
+                        <span class="text-sm font-medium text-foreground group-hover:text-primary truncate transition-colors">
+                          {secName}
+                        </span>
+                      </div>
+                      <span class="text-xs font-mono text-muted-foreground shrink-0">
+                        {studentsCount}{#if capacity > 0}/{capacity}{/if}
+                      </span>
+                    </div>
+                    <div class="h-1.5 w-full rounded-full bg-muted overflow-hidden">
+                      <div
+                        class="h-full rounded-full transition-all"
+                        style:width="{capacity > 0 ? fillPct : 100}%"
+                        style:background-color={sec.color || "var(--primary)"}
+                      ></div>
+                    </div>
+                  </a>
+                {/each}
+              </div>
+            {/if}
+          </CardContent>
+        </Card>
+
+        {#if subjects.length > 0 || !subjectsQuery.isError}
+          <Card class="flex flex-col min-h-[240px]">
+            <CardHeader class="flex flex-row items-center justify-between py-4 px-5 border-b border-border/40">
+              <CardTitle class="text-sm font-semibold text-foreground">{m.common_search_group_subjects()}</CardTitle>
+              <a
+                href={localizeHref(`/${orgId}/settings/subjects`)}
+                class="text-xs font-mono text-muted-foreground hover:text-primary transition-colors"
+              >
+                {subjects.length}
+              </a>
+            </CardHeader>
+
+            <CardContent class="p-5 flex-1 flex flex-col">
+              {#if subjects.length === 0}
+                <div class="flex-1 flex items-center justify-center text-sm text-muted-foreground">
+                  —
+                </div>
+              {:else}
+                <div class="flex flex-wrap content-start gap-2.5 max-h-[240px] overflow-y-auto scrollbar-hide">
+                  {#each subjects as sub (sub.id)}
+                    {@const subName = l(sub.name_ar, sub.name) || sub.name || sub.code || "—"}
+                    {@const subColor = (sub as any).color as string | undefined}
+                    <div
+                      class="inline-flex items-center gap-2 rounded-md border border-border/70 bg-background/50 px-3 py-2 text-sm"
+                      style={subColor ? `border-inline-start: 3px solid ${subColor};` : ""}
+                    >
+                      {#if subColor}
+                        <span
+                          class="h-2 w-2 rounded-full shrink-0"
+                          style:background-color={subColor}
+                        ></span>
+                      {/if}
+                      <span class="font-medium text-foreground">{subName}</span>
+                      {#if sub.code}
+                        <span class="font-mono text-xs text-muted-foreground">{sub.code}</span>
+                      {/if}
+                    </div>
+                  {/each}
+                </div>
+              {/if}
+            </CardContent>
+          </Card>
+        {/if}
+      </div>
+    </div>
+
+    <!-- Bottom Centered Action Dock -->
+    <div class="flex flex-wrap items-center justify-center gap-2 pt-2">
+      {#each quickLinks as item (item.path)}
+        <a
+          href={localizeHref(item.path)}
+          class="inline-flex items-center rounded-md border border-border bg-card px-4 py-2 text-xs sm:text-sm font-medium text-muted-foreground hover:border-primary/50 hover:text-foreground transition-colors"
+        >
+          {item.label}
+        </a>
+      {/each}
     </div>
   {/if}
 </div>

@@ -152,21 +152,27 @@ export class MoveNodeCommand implements EditorCommand {
   execute(doc: TemplateDocument): TemplateDocument {
     const node = findNode(doc, this.nodeId);
     const position =
-      (node as any)?.props?.position ?? (node as any)?.position ?? {};
+      (node as any)?.position ?? (node as any)?.props?.position ?? {};
     this.prevX = position.x ?? 0;
     this.prevY = position.y ?? 0;
-    const nextPosition = { ...position, x: this.newX, y: this.newY };
+    const nextPosition = {
+      ...position,
+      x: Math.round(this.newX * 100) / 100,
+      y: Math.round(this.newY * 100) / 100,
+    };
+    const hasLegacyPropsPos = Boolean((node as any)?.props?.position);
     return updateNodeProps(doc, this.nodeId, {
-      props: { position: nextPosition },
+      position: nextPosition,
+      ...(hasLegacyPropsPos ? { props: { position: undefined } } : {}),
     } as any);
   }
 
   undo(doc: TemplateDocument): TemplateDocument {
     const node = findNode(doc, this.nodeId);
     const position =
-      (node as any)?.props?.position ?? (node as any)?.position ?? {};
+      (node as any)?.position ?? (node as any)?.props?.position ?? {};
     return updateNodeProps(doc, this.nodeId, {
-      props: { position: { ...position, x: this.prevX, y: this.prevY } },
+      position: { ...position, x: this.prevX, y: this.prevY },
     } as any);
   }
 
@@ -197,26 +203,36 @@ export class ResizeNodeCommand implements EditorCommand {
   execute(doc: TemplateDocument): TemplateDocument {
     const node = findNode(doc, this.nodeId);
     const currentPosition =
-      (node as any)?.props?.position ?? (node as any)?.position ?? {};
+      (node as any)?.position ?? (node as any)?.props?.position ?? {};
     this.prevWidth = currentPosition.width;
     this.prevHeight = currentPosition.height;
     const pos = { ...currentPosition };
-    pos.width = this.newWidth;
-    if (this.newHeight !== undefined) pos.height = this.newHeight;
+    pos.width =
+      typeof this.newWidth === "number"
+        ? Math.round(this.newWidth * 100) / 100
+        : this.newWidth;
+    if (this.newHeight !== undefined) {
+      pos.height =
+        typeof this.newHeight === "number"
+          ? Math.round(this.newHeight * 100) / 100
+          : this.newHeight;
+    }
+    const hasLegacyPropsPos = Boolean((node as any)?.props?.position);
     return updateNodeProps(doc, this.nodeId, {
-      props: { position: pos },
+      position: pos,
+      ...(hasLegacyPropsPos ? { props: { position: undefined } } : {}),
     } as any);
   }
 
   undo(doc: TemplateDocument): TemplateDocument {
     const node = findNode(doc, this.nodeId);
     const pos = {
-      ...((node as any)?.props?.position ?? (node as any)?.position ?? {}),
+      ...((node as any)?.position ?? (node as any)?.props?.position ?? {}),
     };
     pos.width = this.prevWidth;
     pos.height = this.prevHeight;
     return updateNodeProps(doc, this.nodeId, {
-      props: { position: pos },
+      position: pos,
     } as any);
   }
 }

@@ -18,7 +18,10 @@ export interface ExportDatasetOptions {
 }
 
 export async function exportCorrectedDataset(options: ExportDatasetOptions) {
-  const XLSX = await import("xlsx");
+  const XLSX = await import("xlsx-js-style");
+  const { excelStyles, setCellStyle } = await import(
+    "$lib/shared/utils/excel-styles"
+  );
   const {
     profile,
     rows,
@@ -73,6 +76,23 @@ export async function exportCorrectedDataset(options: ExportDatasetOptions) {
         : Math.min(36, Math.max(18, header.length + 6)),
   }));
   ws["!autofilter"] = { ref: ws["!ref"]! };
+  ws["!rows"] = [{ hpt: 27 }, ...rows.map(() => ({ hpt: 20 }))];
+  for (let c = 0; c < headers.length; c++) {
+    setCellStyle(ws, 0, c, excelStyles.tableHeader(arabic));
+  }
+  for (let r = 0; r < rows.length; r++) {
+    for (let c = 0; c < headers.length; c++) {
+      setCellStyle(
+        ws,
+        r + 1,
+        c,
+        excelStyles.dataCell(r, {
+          align: arabic ? "right" : "left",
+          arabic,
+        }),
+      );
+    }
+  }
   XLSX.utils.book_append_sheet(wb, ws, m.bulk_entry_export_sheet());
 
   const rawBytes = XLSX.write(wb, {

@@ -83,6 +83,9 @@ export function createUpdateTemplateMutation() {
       queryClient.invalidateQueries({
         queryKey: queryKeys.report.template(data.id),
       });
+      queryClient.invalidateQueries({
+        queryKey: queryKeys.report.templateVersions(data.id),
+      });
       queryClient.invalidateQueries({ queryKey: queryKeys.report.all });
     },
   }));
@@ -96,6 +99,27 @@ export function createPublishTemplateMutation() {
     onSuccess: (data) => {
       queryClient.invalidateQueries({
         queryKey: queryKeys.report.template(data.id),
+      });
+      queryClient.invalidateQueries({
+        queryKey: queryKeys.report.templateVersions(data.id),
+      });
+      queryClient.invalidateQueries({ queryKey: queryKeys.report.all });
+    },
+  }));
+}
+
+/** Mutation for reverting a template to a previous version */
+export function createRevertTemplateVersionMutation() {
+  const queryClient = useQueryClient();
+  return createMutation(() => ({
+    mutationFn: ({ id, version }: { id: string; version: number }) =>
+      api.revertTemplateVersion(id, version),
+    onSuccess: (data) => {
+      queryClient.invalidateQueries({
+        queryKey: queryKeys.report.template(data.id),
+      });
+      queryClient.invalidateQueries({
+        queryKey: queryKeys.report.templateVersions(data.id),
       });
       queryClient.invalidateQueries({ queryKey: queryKeys.report.all });
     },

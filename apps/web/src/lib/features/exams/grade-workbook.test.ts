@@ -1,5 +1,5 @@
 ﻿import { expect, test } from "bun:test";
-import * as XLSX from "xlsx";
+import * as XLSX from "xlsx-js-style";
 import type { GradeDto } from "$lib/api";
 import {
   buildGradeWorkbook,
@@ -90,6 +90,9 @@ test("each section round-trips with its own enrollment, and blank cells leave gr
   );
 
   expect(decoded.Workbook?.Sheets?.at(-1)?.Hidden).toBe(2);
+  const firstSheet = decoded.Sheets[decoded.SheetNames[0]!]!;
+  expect(firstSheet["F4"]?.v).toBe(20);
+  expect(firstSheet["G4"]?.v).toBe(20);
   expect(result.errors).toEqual([]);
   expect(
     result.sheets.map((sheet) => [sheet.classId, sheet.rows[0]?.student_name]),

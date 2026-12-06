@@ -36,23 +36,25 @@ export function groupNodes(
 
   const groupId = generateNodeId("group");
 
-  // Create the group Frame
+  const round2 = (v: number) => Math.round(v * 100) / 100;
+
+  // Create the group Frame with root `position` matching @docforge/core
   const groupFrame: FrameNode = {
     type: "Frame",
     id: groupId,
     name: "Group",
     children: [],
     positionMode: "absolute",
+    position: {
+      x: round2(combinedBounds.x),
+      y: round2(combinedBounds.y),
+      width: round2(combinedBounds.width),
+      height: round2(combinedBounds.height),
+    },
     props: {
-      position: {
-        x: combinedBounds.x,
-        y: combinedBounds.y,
-        width: combinedBounds.width,
-        height: combinedBounds.height,
-      },
       layout: "vertical",
     },
-  };
+  } as unknown as FrameNode;
 
   // Process pages: find the parent containing all nodeIds and replace
   const newPages = getPages(doc).map((page) => {
@@ -94,8 +96,8 @@ function groupNodesInParent(
         if (childBounds && hasAbsolutePosition(child)) {
           groupChildren.push(
             withUpdatedPosition(child, {
-              x: childBounds.x - groupBounds.x,
-              y: childBounds.y - groupBounds.y,
+              x: Math.round((childBounds.x - groupBounds.x) * 100) / 100,
+              y: Math.round((childBounds.y - groupBounds.y) * 100) / 100,
             }),
           );
         } else {
@@ -169,8 +171,10 @@ function ungroupInParent(
       if (groupBounds && hasAbsolutePosition(child)) {
         const childPos = getPositionObject(child)!;
         return withUpdatedPosition(child, {
-          x: (Number(childPos.x) || 0) + groupBounds.x,
-          y: (Number(childPos.y) || 0) + groupBounds.y,
+          x:
+            Math.round(((Number(childPos.x) || 0) + groupBounds.x) * 100) / 100,
+          y:
+            Math.round(((Number(childPos.y) || 0) + groupBounds.y) * 100) / 100,
         });
       }
       return child;
@@ -195,6 +199,9 @@ function ungroupInParent(
 // ── Helpers ──────────────────────────────────────────────────
 
 function getPositionObject(node: TemplateNode): Record<string, any> | null {
+  if ("position" in node && (node as any).position != null) {
+    return (node as any).position;
+  }
   if (
     "props" in node &&
     node.props &&
@@ -202,9 +209,6 @@ function getPositionObject(node: TemplateNode): Record<string, any> | null {
     (node.props as any).position
   ) {
     return (node.props as any).position;
-  }
-  if ("position" in node && (node as any).position != null) {
-    return (node as any).position;
   }
   return null;
 }
@@ -217,28 +221,18 @@ function withUpdatedPosition(
   node: TemplateNode,
   patch: { x: number; y: number },
 ): TemplateNode {
-  if (
-    "props" in node &&
-    node.props &&
-    "position" in node.props &&
-    (node.props as any).position
-  ) {
-    return {
-      ...node,
-      props: {
-        ...(node.props as any),
-        position: {
-          ...(node.props as any).position,
-          ...patch,
-        },
-      },
-    } as TemplateNode;
+  const basePos = getPositionObject(node) ?? {};
+  const nextPos = { ...basePos, ...patch };
+  const nextProps =
+    "props" in node && node.props && typeof node.props === "object"
+      ? { ...(node.props as any) }
+      : undefined;
+  if (nextProps && "position" in nextProps) {
+    delete nextProps.position;
   }
   return {
     ...node,
-    position: {
-      ...(node as any).position,
-      ...patch,
-    },
+    ...(nextProps !== undefined ? { props: nextProps } : {}),
+    position: nextPos,
   } as unknown as TemplateNode;
 }

@@ -272,15 +272,6 @@ impl AppState {
         );
         let provider_registry = Arc::new(provider_registry);
 
-        let mut renderer_registry = InMemoryRendererRegistry::new();
-        renderer_registry.register_renderer(Box::new(DataOnlyRenderer));
-        renderer_registry.register_renderer(Box::new(JsonRenderer));
-        renderer_registry.register_renderer(Box::new(CsvRenderer));
-        renderer_registry.register_renderer(Box::new(XlsxRenderer));
-        renderer_registry.register_renderer(Box::new(HtmlRenderer));
-        renderer_registry.register_renderer(Box::new(PdfRenderer));
-        let renderer_registry = Arc::new(renderer_registry);
-
         let org_context_resolver = Arc::new(DbOrgContextResolver { db: db.clone() });
 
         let sequence_repo = Arc::new(
@@ -502,6 +493,17 @@ impl AppState {
             org_unit_repo.clone(),
             permission_checker.clone(),
         ));
+
+        let mut renderer_registry = InMemoryRendererRegistry::new();
+        renderer_registry.register_renderer(Box::new(DataOnlyRenderer));
+        renderer_registry.register_renderer(Box::new(JsonRenderer));
+        renderer_registry.register_renderer(Box::new(CsvRenderer));
+        renderer_registry.register_renderer(Box::new(XlsxRenderer));
+        renderer_registry.register_renderer(Box::new(HtmlRenderer));
+        renderer_registry.register_renderer(Box::new(PdfRenderer::with_storage(
+            file_storage_service.clone(),
+        )));
+        let renderer_registry = Arc::new(renderer_registry);
 
         let report_service = Arc::new(orbis_app::services::ReportService::new(
             report_definition_repo.clone(),

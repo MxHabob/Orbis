@@ -636,6 +636,83 @@ fn layout_absolute_node(
                 width: n.props.thickness.unwrap_or(1.0) as f32,
             })])
         }
+        EvaluatedNode::Frame(n) => {
+            let mut elements = Vec::new();
+            let mut in_flow_children = Vec::new();
+
+            for child in &n.children {
+                if let Some(child_pos) = get_absolute_position(child) {
+                    let child_elems = layout_absolute_node(child, &child_pos, x, y, w, h)?;
+                    elements.extend(child_elems);
+                } else {
+                    in_flow_children.push(child);
+                }
+            }
+
+            if !in_flow_children.is_empty() {
+                let mut taffy: taffy::TaffyTree<()> = taffy::TaffyTree::new();
+                let mut text_measure_registry: HashMap<taffy::prelude::NodeId, TextProps> =
+                    HashMap::new();
+                let mut child_ids = Vec::with_capacity(in_flow_children.len());
+                for child in &in_flow_children {
+                    child_ids.push(build_taffy_node(
+                        &mut taffy,
+                        child,
+                        &mut text_measure_registry,
+                    )?);
+                }
+                let mut container_style = taffy::style::Style {
+                    display: taffy::style::Display::Flex,
+                    flex_direction: if n.props.layout == "flex" {
+                        taffy::style::FlexDirection::Column
+                    } else {
+                        taffy::style::FlexDirection::Row
+                    },
+                    size: taffy::geometry::Size {
+                        width: taffy::style::Dimension::Length(w),
+                        height: taffy::style::Dimension::Length(h),
+                    },
+                    ..Default::default()
+                };
+                if let Some(gap) = n.props.gap {
+                    container_style.gap = taffy::geometry::Size {
+                        width: taffy::style::LengthPercentage::Length(mm_to_pt(gap)),
+                        height: taffy::style::LengthPercentage::Length(mm_to_pt(gap)),
+                    };
+                }
+                let root_id = taffy
+                    .new_with_children(container_style, &child_ids)
+                    .map_err(|e| {
+                        DocforgeError::Render(format!("Failed to create frame taffy root: {:?}", e))
+                    })?;
+                taffy
+                    .compute_layout(
+                        root_id,
+                        taffy::geometry::Size {
+                            width: taffy::style::AvailableSpace::Definite(w),
+                            height: taffy::style::AvailableSpace::Definite(h),
+                        },
+                    )
+                    .map_err(|e| {
+                        DocforgeError::Render(format!("Failed to compute frame layout: {:?}", e))
+                    })?;
+                for (i, &child_id) in child_ids.iter().enumerate() {
+                    if let Some(child_eval) = in_flow_children.get(i) {
+                        extract_positioned_elements(
+                            &taffy,
+                            child_id,
+                            child_eval,
+                            x,
+                            y,
+                            &mut elements,
+                        )?;
+                    }
+                }
+            }
+
+            Ok(elements)
+        }
+        EvaluatedNode::Spacer(_) | EvaluatedNode::PageBreak => Ok(vec![]),
         _ => Err(DocforgeError::Render(
             "Unsupported node type for absolute layout".to_string(),
         )),
@@ -1543,6 +1620,17 @@ fn build_taffy_node(
                 DocforgeError::Render(format!("Failed to create taffy frame node: {:?}", e))
             })
         }
+        EvaluatedNode::Image(n) => {
+            if let Some(iw) = n.props.width {
+                style.size.width = taffy::style::Dimension::Length(mm_to_pt(iw));
+            }
+            if let Some(ih) = n.props.height {
+                style.size.height = taffy::style::Dimension::Length(mm_to_pt(ih));
+            }
+            taffy.new_leaf(style).map_err(|e| {
+                DocforgeError::Render(format!("Failed to create taffy image node: {:?}", e))
+            })
+        }
         EvaluatedNode::Spacer(n) => {
             style.size.width = n
                 .props
@@ -1810,6 +1898,21 @@ fn extract_positioned_elements(
                     )?;
                 }
             }
+        }
+        EvaluatedNode::Image(n) => {
+            let (mime, data) = match n.props.src.as_deref() {
+                Some(src) => crate::render::image_loader::decode_data_uri(src)?
+                    .unwrap_or_else(|| ("image/png".to_string(), Vec::new())),
+                None => ("image/png".to_string(), Vec::new()),
+            };
+            elements.push(PositionedElement::Image(ImageElement {
+                x: abs_x,
+                y: abs_y,
+                width: w,
+                height: h,
+                data,
+                mime_type: mime,
+            }));
         }
         EvaluatedNode::Table(t) => {
             let table_elems = layout_table_elements(t, abs_x, abs_y, w, h)?;
@@ -2600,5 +2703,74 @@ mod tests {
             .collect();
         assert!(p2_texts.iter().any(|t| t.contains("Page 2 of 2")));
         assert!(p2_texts.iter().any(|t| t.contains("305")));
+    }
+
+    #[test]
+    fn test_absolute_grouped_frame_offsets_children() {
+        let doc_json = r#"{
+            "version": "2.0",
+            "meta": {
+                "name": "Group Test",
+                "documentType": "certificate",
+                "entityType": "student",
+                "pageSetup": {
+                    "size": "A4",
+                    "orientation": "portrait",
+                    "margins": { "top": 10, "bottom": 10, "left": 10, "right": 10 }
+                }
+            },
+            "root": {
+                "type": "Page",
+                "id": "p1",
+                "children": [
+                    {
+                        "type": "Frame",
+                        "id": "group-1",
+                        "position": { "x": 20, "y": 30, "width": 100, "height": 50 },
+                        "props": { "layout": "flex", "gap": 2 },
+                        "children": [
+                            {
+                                "type": "Text",
+                                "id": "child-text",
+                                "position": { "x": 5, "y": 8, "width": 40, "height": 10 },
+                                "props": { "content": "Grouped", "fontSize": 12, "fontFamily": "DejaVuSans" }
+                            },
+                            {
+                                "type": "Text",
+                                "id": "inflow-text",
+                                "props": { "content": "InFlow", "fontSize": 12, "fontFamily": "DejaVuSans" }
+                            }
+                        ]
+                    }
+                ]
+            }
+        }"#;
+
+        let doc: TemplateDocument = serde_json::from_str(doc_json).expect("valid template");
+        let fonts = FontCache::new("DejaVuSans");
+        let engine = LayoutEngine::new(&fonts);
+        let result = engine
+            .layout(&doc, &serde_json::json!({}))
+            .expect("grouped Frame absolute layout should succeed");
+
+        assert_eq!(result.pages.len(), 1);
+        let texts: Vec<&TextElement> = result.pages[0]
+            .elements
+            .iter()
+            .filter_map(|e| match e {
+                PositionedElement::Text(t) => Some(t),
+                _ => None,
+            })
+            .collect();
+
+        assert!(texts.iter().any(|t| t.content == "Grouped"));
+        assert!(texts.iter().any(|t| t.content == "InFlow"));
+
+        let grouped = texts.iter().find(|t| t.content == "Grouped").unwrap();
+        // frame(20mm) + child(5mm) = 25mm
+        let expected_x = mm_to_pt(25.0);
+        let expected_y = mm_to_pt(38.0); // 30 + 8
+        assert!((grouped.x - expected_x).abs() < 0.1);
+        assert!((grouped.y - expected_y).abs() < 0.1);
     }
 }

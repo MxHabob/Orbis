@@ -97,36 +97,27 @@ function getModelsForApp(app: OrbisApp): { label: string; value: string }[] {
   return getModelOptions(app.id);
 }
 
-// FILTER: ONLY connected apps in the organization
+// FILTER: ONLY connected AI provider apps in the organization
 const connectedAiApps = $derived.by(() => {
-  return connectedIntegrations.map((integration) => {
-    const app = findAppForProvider(integration.provider_name);
-    const resolvedApp: OrbisApp = app || {
-      id: integration.provider_name,
-      name: integration.provider_name,
-      name_ar: integration.provider_name,
-      category: "ai-provider" as const,
-      active: true,
-      icon: "Sparkles",
-      description: "",
-      short_description: "",
-      settings: [],
-      features: [],
-    };
-    const models = getModelsForApp(resolvedApp);
-    const configuredModel = readConfiguredModel(integration.settings);
-    if (
-      configuredModel &&
-      !models.some((model) => model.value === configuredModel)
-    ) {
-      models.push({ label: configuredModel, value: configuredModel });
-    }
-    return {
-      integration,
-      app: resolvedApp,
-      models,
-    };
-  });
+  return connectedIntegrations
+    .map((integration) => {
+      const app = findAppForProvider(integration.provider_name);
+      if (!app) return null;
+      const models = getModelsForApp(app);
+      const configuredModel = readConfiguredModel(integration.settings);
+      if (
+        configuredModel &&
+        !models.some((model) => model.value === configuredModel)
+      ) {
+        models.push({ label: configuredModel, value: configuredModel });
+      }
+      return {
+        integration,
+        app,
+        models,
+      };
+    })
+    .filter((entry): entry is NonNullable<typeof entry> => entry !== null);
 });
 
 async function loadProviderModels(appIds: string[]) {

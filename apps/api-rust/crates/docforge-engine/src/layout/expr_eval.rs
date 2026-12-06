@@ -171,7 +171,7 @@ pub fn evaluate_node_tree(node: &TemplateNode, context: &Value) -> Vec<Evaluated
         }
         TemplateNode::Frame(n) => {
             let mut props = n.props.clone();
-            props.position = n.position.clone().or(props.position);
+            props.position = props.position.or_else(|| n.position.clone());
             let mut children = Vec::new();
             for child in &n.children {
                 children.extend(evaluate_node_tree(child, context));
@@ -197,7 +197,7 @@ pub fn evaluate_node_tree(node: &TemplateNode, context: &Value) -> Vec<Evaluated
         }
         TemplateNode::Text(n) => {
             let mut props = n.props.clone();
-            props.position = n.position.clone().or(props.position);
+            props.position = props.position.or_else(|| n.position.clone());
             props.content = evaluate_expression(&props.content, context);
             vec![EvaluatedNode::Text(EvaluatedText {
                 id: n.id.clone(),
@@ -207,7 +207,7 @@ pub fn evaluate_node_tree(node: &TemplateNode, context: &Value) -> Vec<Evaluated
         }
         TemplateNode::Image(n) => {
             let mut props = n.props.clone();
-            props.position = n.position.clone().or(props.position);
+            props.position = props.position.or_else(|| n.position.clone());
             if let Some(expression) = props
                 .expression
                 .as_deref()
@@ -225,7 +225,7 @@ pub fn evaluate_node_tree(node: &TemplateNode, context: &Value) -> Vec<Evaluated
         }
         TemplateNode::Shape(n) => {
             let mut props = n.props.clone();
-            props.position = n.position.clone().or(props.position);
+            props.position = props.position.or_else(|| n.position.clone());
             resolve_brand_color(&mut props.fill, context);
             resolve_brand_color(&mut props.stroke, context);
             vec![EvaluatedNode::Shape(EvaluatedShape {
@@ -236,7 +236,7 @@ pub fn evaluate_node_tree(node: &TemplateNode, context: &Value) -> Vec<Evaluated
         }
         TemplateNode::Table(n) => {
             let mut props = n.props.clone().into_typed();
-            let position = n.position.clone().or_else(|| props.position.clone());
+            let position = props.position.clone().or_else(|| n.position.clone());
 
             // If props.columns_source is provided, resolve dynamic columns from context
             if let Some(ref cols_source) = props.columns_source {
@@ -270,7 +270,7 @@ pub fn evaluate_node_tree(node: &TemplateNode, context: &Value) -> Vec<Evaluated
         }
         TemplateNode::Barcode(n) => {
             let mut props = n.props.clone();
-            props.position = n.position.clone().or(props.position);
+            props.position = props.position.or_else(|| n.position.clone());
             props.data = evaluate_expression(&props.data, context);
             vec![EvaluatedNode::Barcode(EvaluatedBarcode {
                 id: n.id.clone(),
@@ -280,7 +280,7 @@ pub fn evaluate_node_tree(node: &TemplateNode, context: &Value) -> Vec<Evaluated
         }
         TemplateNode::QRCode(n) => {
             let mut props = n.props.clone();
-            props.position = n.position.clone().or(props.position);
+            props.position = props.position.or_else(|| n.position.clone());
             props.data = evaluate_expression(&props.data, context);
             vec![EvaluatedNode::QRCode(EvaluatedQRCode {
                 id: n.id.clone(),
@@ -290,7 +290,7 @@ pub fn evaluate_node_tree(node: &TemplateNode, context: &Value) -> Vec<Evaluated
         }
         TemplateNode::Separator(n) => {
             let mut props = n.props.clone();
-            props.position = n.position.clone().or(props.position);
+            props.position = props.position.or_else(|| n.position.clone());
             resolve_brand_color(&mut props.color, context);
             vec![EvaluatedNode::Separator(EvaluatedSeparator {
                 id: n.id.clone(),

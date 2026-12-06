@@ -13,5 +13,7 @@ const templateId = $derived(data?.templateId || page.params.templateId || "");
 </svelte:head>
 
 <div class="h-full w-full overflow-hidden">
-  <TemplateStudio {orgId} {templateId} />
+  {#key templateId}
+    <TemplateStudio {orgId} {templateId} />
+  {/key}
 </div>
