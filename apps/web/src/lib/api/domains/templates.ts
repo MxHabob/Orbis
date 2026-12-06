@@ -136,7 +136,12 @@ export function createTemplatesApi(transport: ApiTransport) {
           },
         }),
       );
-      return res instanceof Uint8Array ? res : new Uint8Array(res as any);
+      if (res instanceof Uint8Array) return res;
+      if (res instanceof ArrayBuffer) return new Uint8Array(res);
+      if (typeof Blob !== "undefined" && res instanceof Blob) {
+        return new Uint8Array(await res.arrayBuffer());
+      }
+      return new Uint8Array(res as any);
     },
 
     async validateTemplate(documentJson: string): Promise<ValidationResultDto> {

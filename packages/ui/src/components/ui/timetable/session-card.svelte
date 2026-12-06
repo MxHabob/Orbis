@@ -70,11 +70,13 @@ const teacherName = $derived(
     "",
 );
 
+const sectionRef = $derived(lesson.section_id || lesson.class_id || "");
 const className = $derived(
-  lesson.class_name ||
+  lesson.section_name ||
+    lesson.class_name ||
     lesson.className ||
-    (getClassName ? getClassName(lesson.class_id) : "") ||
-    lesson.class_id ||
+    (getClassName && sectionRef ? getClassName(sectionRef) : "") ||
+    sectionRef ||
     "",
 );
 

@@ -7,6 +7,8 @@ import ai.orbis.solver.domain.TimeSlot;
 import ai.orbis.solver.domain.Timetable;
 import ai.orbis.solver.dto.LessonAssignmentDto;
 import ai.orbis.solver.dto.PinnedLessonDto;
+import ai.orbis.solver.dto.SolverPreferencesDto;
+import ai.orbis.solver.dto.TeacherConstraintDto;
 import ai.orbis.solver.dto.TimeSlotDto;
 import ai.orbis.solver.dto.TimetableProblemDto;
 import ai.orbis.solver.mapper.ProblemMapper;
@@ -35,9 +37,12 @@ class TimetableSolverTest {
                 List.of(),
                 List.of(new LessonAssignmentDto(
                         "lesson-1", "section-subject-1", "section-1", "subject-1",
-                        "teacher-1", 0, null, null, null)),
+                        "teacher-1", 0, null, null, null, null, null, null)),
                 List.of(),
-                List.of());
+                List.of(),
+                List.of(),
+                List.of(),
+                new SolverPreferencesDto());
 
         Timetable timetable = ProblemMapper.INSTANCE.toTimetable(problem);
 
@@ -97,11 +102,14 @@ class TimetableSolverTest {
                 List.of(),
                 List.of(new LessonAssignmentDto(
                         "lesson-open", "section-subject-1", "section-1", "subject-1",
-                        "teacher-1", 0, null, null, null)),
+                        "teacher-1", 0, null, null, null, null, null, null)),
                 List.of(new PinnedLessonDto(
                         "lesson-pinned", "section-2", "teacher-2", "subject-2",
                         "section-subject-2", "slot-1", 7, null)),
-                List.of());
+                List.of(),
+                List.of(),
+                List.of(),
+                new SolverPreferencesDto());
         assertThrows(IllegalArgumentException.class,
                 () -> ProblemMapper.INSTANCE.validate(invalidPinnedDay));
     }
@@ -114,11 +122,14 @@ class TimetableSolverTest {
                 List.of(),
                 List.of(new LessonAssignmentDto(
                         "lesson-open", "section-subject-open", "section-open", "subject-open",
-                        "teacher-open", 0, null, null, null)),
+                        "teacher-open", 0, null, null, null, null, null, null)),
                 List.of(new PinnedLessonDto(
                         "lesson-pinned", "section-pinned", "teacher-pinned", "subject-pinned",
                         "section-subject-pinned", "slot-1", 7, null)),
-                List.of());
+                List.of(),
+                List.of(),
+                List.of(),
+                new SolverPreferencesDto());
         Timetable timetable = ProblemMapper.INSTANCE.toTimetable(problem);
 
         Timetable solution = solverFactory().buildSolver().solve(timetable);
@@ -241,6 +252,29 @@ class TimetableSolverTest {
         assertEquals(HardSoftScore.ofHard(-1), score(problem, solverFactory()));
     }
 
+    @Test
+    void enforcesTeacherAllowedDaysConstraintFromPreferences() {
+        TimetableProblemDto problem = new TimetableProblemDto(
+                "job", "org", "period", "full",
+                List.of(new TimeSlotDto("slot-1", 1, "08:00", "09:00", false, List.of(1, 2))),
+                List.of(),
+                List.of(new LessonAssignmentDto(
+                        "lesson-1", "section-subject-1", "section-1", "subject-1",
+                        "teacher-1", 0, null, null, null, null, null, null)),
+                List.of(),
+                List.of(),
+                List.of(new TeacherConstraintDto(
+                        "teacher-1", null, List.of(2), null, null, null, null, null, null, null)),
+                List.of(),
+                new SolverPreferencesDto());
+
+        Timetable timetable = ProblemMapper.INSTANCE.toTimetable(problem);
+        Timetable solution = solverFactory().buildSolver().solve(timetable);
+
+        assertEquals(HardSoftScore.ZERO, solution.getScore());
+        assertEquals(2, solution.getAssignments().get(0).getDayOfWeek());
+    }
+
     private static Timetable timetable(List<TimeSlot> slots, List<LessonAssignment> assignments) {
         Timetable timetable = new Timetable();
         timetable.setTimeSlots(slots);
@@ -254,8 +288,8 @@ class TimetableSolverTest {
                 "job", "org", "period", "full", slots, List.of(),
                 List.of(new LessonAssignmentDto(
                         "lesson-1", "section-subject-1", "section-1", "subject-1",
-                        "teacher-1", 0, null, null, null)),
-                List.of(), List.of());
+                        "teacher-1", 0, null, null, null, null, null, null)),
+                List.of(), List.of(), List.of(), List.of(), new SolverPreferencesDto());
     }
 
     private static SolverFactory<Timetable> solverFactory() {

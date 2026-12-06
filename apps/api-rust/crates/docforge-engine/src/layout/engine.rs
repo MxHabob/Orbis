@@ -475,6 +475,52 @@ fn get_absolute_position(node: &EvaluatedNode) -> Option<crate::model::document:
     }
 }
 
+fn build_image_element(
+    n: &crate::layout::expr_eval::EvaluatedImage,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+) -> Result<ImageElement, DocforgeError> {
+    let (mime, data) = match n.props.src.as_deref() {
+        Some(src) => crate::render::image_loader::decode_data_uri(src)?
+            .unwrap_or_else(|| ("image/png".to_string(), Vec::new())),
+        None => ("image/png".to_string(), Vec::new()),
+    };
+
+    let fit = n.props.fit.as_deref().unwrap_or("contain");
+    let mut draw_x = x;
+    let mut draw_y = y;
+    let mut draw_w = w;
+    let mut draw_h = h;
+
+    if !data.is_empty() && w > 0.0 && h > 0.0 && fit != "fill" {
+        if let Ok(reader) =
+            image::ImageReader::new(std::io::Cursor::new(&data)).with_guessed_format()
+        {
+            if let Ok((nat_w, nat_h)) = reader.into_dimensions() {
+                if nat_w > 0 && nat_h > 0 {
+                    let (fw, fh) =
+                        crate::render::image_loader::fit_dimensions(nat_w, nat_h, w, h, fit);
+                    draw_x = x + (w - fw) / 2.0;
+                    draw_y = y + (h - fh) / 2.0;
+                    draw_w = fw;
+                    draw_h = fh;
+                }
+            }
+        }
+    }
+
+    Ok(ImageElement {
+        x: draw_x,
+        y: draw_y,
+        width: draw_w,
+        height: draw_h,
+        data,
+        mime_type: mime,
+    })
+}
+
 fn parse_json_dimension(val: &Value, parent_size: f32) -> f32 {
     match val {
         Value::Number(n) => mm_to_pt(n.as_f64().unwrap_or(0.0)),
@@ -552,21 +598,9 @@ fn layout_absolute_node(
                 ),
             })])
         }
-        EvaluatedNode::Image(n) => {
-            let (mime, data) = match n.props.src.as_deref() {
-                Some(src) => crate::render::image_loader::decode_data_uri(src)?
-                    .unwrap_or_else(|| ("image/png".to_string(), Vec::new())),
-                None => ("image/png".to_string(), Vec::new()),
-            };
-            Ok(vec![PositionedElement::Image(ImageElement {
-                x,
-                y,
-                width: w,
-                height: h,
-                data,
-                mime_type: mime,
-            })])
-        }
+        EvaluatedNode::Image(n) => Ok(vec![PositionedElement::Image(build_image_element(
+            n, x, y, w, h,
+        )?)]),
         EvaluatedNode::Shape(n) => {
             let fill = n.props.fill.as_deref().and_then(Color::from_hex);
             let stroke = n.props.stroke.as_deref().and_then(Color::from_hex);
@@ -1900,19 +1934,9 @@ fn extract_positioned_elements(
             }
         }
         EvaluatedNode::Image(n) => {
-            let (mime, data) = match n.props.src.as_deref() {
-                Some(src) => crate::render::image_loader::decode_data_uri(src)?
-                    .unwrap_or_else(|| ("image/png".to_string(), Vec::new())),
-                None => ("image/png".to_string(), Vec::new()),
-            };
-            elements.push(PositionedElement::Image(ImageElement {
-                x: abs_x,
-                y: abs_y,
-                width: w,
-                height: h,
-                data,
-                mime_type: mime,
-            }));
+            elements.push(PositionedElement::Image(build_image_element(
+                n, abs_x, abs_y, w, h,
+            )?));
         }
         EvaluatedNode::Table(t) => {
             let table_elems = layout_table_elements(t, abs_x, abs_y, w, h)?;

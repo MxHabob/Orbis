@@ -37,7 +37,7 @@ object ExamProblemMapper {
                 id = dto.id
                 examSubjectId = dto.examSubjectId
                 subjectId = dto.subjectId
-                classId = dto.classId
+                classId = dto.sectionId
                 conflictGroupId = dto.conflictGroupId
                 isCore = dto.isCore ?: false
                 pinned = dto.pinned == true && dto.slotId != null && slotById.containsKey(dto.slotId)
@@ -53,10 +53,10 @@ object ExamProblemMapper {
 
         val unavailable = problem.unavailableSlots.mapIndexed { index, dto ->
             ExamUnavailableSlot().apply {
-                id = "${dto.date}-${dto.period ?: "*"}-${dto.classId ?: "*"}-$index"
+                id = "${dto.date}-${dto.period ?: "*"}-${dto.sectionId ?: "*"}-$index"
                 date = dto.date
                 period = dto.period
-                classId = dto.classId
+                classId = dto.sectionId
             }
         }
 
@@ -73,7 +73,7 @@ object ExamProblemMapper {
         id = entity.id,
         examSubjectId = entity.examSubjectId,
         subjectId = entity.subjectId,
-        classId = entity.classId,
+        sectionId = entity.classId,
         conflictGroupId = entity.conflictGroupId,
         isCore = entity.isCore,
         pinned = entity.pinned,

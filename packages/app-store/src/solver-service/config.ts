@@ -4,16 +4,16 @@ import type { OrbisApp } from "../types";
 const config: OrbisApp = {
   logo: Logo,
   id: "solver-service",
-  name: "Timetable & Schedule Solver",
-  name_ar: "محرك الجداول والجدولة الذكية",
+  name: "Orbis Scheduler",
+  name_ar: "مُجدول أوربس",
   category: "automation",
   active: true,
   icon: "CalendarRange",
   short_description:
-    "Automated timetable and exam schedule generation powered by the Timefold Solver engine.",
+    "Automated timetable and exam schedule generation powered by Orbis Scheduler (Timefold).",
   short_description_ar:
-    "توليد الجداول الدراسية وجداول الاختبارات تلقائياً باستخدام محرك Timefold المتقدم.",
-  description: `The Timetable & Schedule Solver provides automated scheduling optimization for school timetables and examination sessions.
+    "توليد الجداول الدراسية وجداول الاختبارات تلقائياً باستخدام مُجدول أوربس.",
+  description: `Orbis Scheduler provides automated scheduling optimization for school timetables and examination sessions.
 
 **Timefold Constraint Optimization & Zero-Resource Sidecar**
 - In Desktop mode, runs as an automated **Tauri Native Sidecar** requiring zero setup, zero Docker, and zero background resource consumption (launches on-demand and auto-sleeps when idle).
@@ -24,7 +24,7 @@ const config: OrbisApp = {
 - Teacher unavailability and preferred working day constraints.
 - Distribution of subject weekly hours and break slot avoidance.
 - Exam conflict group separation and daily exam limits.`,
-  description_ar: `يقوم محرك الجداول والجدولة الذكية بتوليد الجداول الدراسية وجداول الاختبارات تلقائياً عبر خدمة Timefold Solver المتخصصة.
+  description_ar: `يقوم مُجدول أوربس بتوليد الجداول الدراسية وجداول الاختبارات تلقائياً عبر خدمة Timefold Solver المتخصصة.
 
 **محرك Timefold مع إدارة الموارد الذكية (Zero-Resource Sidecar)**
 - في تطبيق الديسكتوب: يعمل تلقائياً كـ **Tauri Sidecar مدمج** بدون أي إعداد أو Docker، وبدون استهلاك موارد في الخلفية (يبدأ عند الطلب ويتوقف تلقائياً عند الخمول).

@@ -14,7 +14,7 @@ import * as m from "$lib/paraglide/messages";
 import { mmToPx, pxToMm } from "@docforge/core/canvas";
 import { findNode, getPages } from "@docforge/core";
 import type { SnapLine, BoundingBox } from "@docforge/core";
-import { calcSmartSnap } from "@docforge/core";
+import { calcSmartSnap, calcSmartResizeSnap } from "@docforge/core";
 import SnapLinesOverlay from "./snap-lines-overlay.svelte";
 
 let {
@@ -172,7 +172,7 @@ function onDragMove(e: MouseEvent) {
     let finalX = Math.round(rawX * 10) / 10;
     let finalY = Math.round(rawY * 10) / 10;
 
-    if (store.snapEnabled) {
+    if (store.snapEnabled && !e.altKey) {
       const pageSetup = store.document.meta.pageSetup;
       const pageBounds: BoundingBox = {
         x: pageSetup.margins.left,
@@ -186,12 +186,15 @@ function onDragMove(e: MouseEvent) {
           pageSetup.margins.top -
           pageSetup.margins.bottom,
       };
+      const thresholdMm = Math.max(0.8, Math.min(4, 2.5 / vp.zoom));
+      const gridMm = store.gridVisible ? store.gridSize : undefined;
 
       const snapResult = calcSmartSnap(
         { x: rawX, y: rawY, width: rawW, height: rawH },
         dragOtherBounds,
         pageBounds,
-        3,
+        thresholdMm,
+        gridMm,
       );
       finalX = Math.round(snapResult.x * 10) / 10;
       finalY = Math.round(snapResult.y * 10) / 10;
@@ -251,22 +254,52 @@ function onDragMove(e: MouseEvent) {
       }
     }
 
-    const wMm = Math.max(
-      5,
-      Math.round(pxToMm(newW, vp.dpi, vp.zoom) * 10) / 10,
-    );
-    const hMm = Math.max(
-      5,
-      Math.round(pxToMm(newH, vp.dpi, vp.zoom) * 10) / 10,
-    );
+    let wMm = Math.max(5, Math.round(pxToMm(newW, vp.dpi, vp.zoom) * 10) / 10);
+    let hMm = Math.max(5, Math.round(pxToMm(newH, vp.dpi, vp.zoom) * 10) / 10);
+    let xMm = Math.round(pxToMm(newX, vp.dpi, vp.zoom) * 10) / 10;
+    let yMm = Math.round(pxToMm(newY, vp.dpi, vp.zoom) * 10) / 10;
+
+    if (store.snapEnabled && !e.altKey && !e.shiftKey) {
+      const pageSetup = store.document.meta.pageSetup;
+      const pageBounds: BoundingBox = {
+        x: pageSetup.margins.left,
+        y: pageSetup.margins.top,
+        width:
+          getPageW(pageSetup) -
+          pageSetup.margins.left -
+          pageSetup.margins.right,
+        height:
+          getPageH(pageSetup) -
+          pageSetup.margins.top -
+          pageSetup.margins.bottom,
+      };
+      const thresholdMm = Math.max(0.8, Math.min(4, 2.5 / vp.zoom));
+      const gridMm = store.gridVisible ? store.gridSize : undefined;
+      const snapped = calcSmartResizeSnap(
+        { x: xMm, y: yMm, width: wMm, height: hMm },
+        dragHandle,
+        dragOtherBounds,
+        pageBounds,
+        thresholdMm,
+        gridMm,
+      );
+      xMm = snapped.x;
+      yMm = snapped.y;
+      wMm = snapped.width;
+      hMm = snapped.height;
+      activeSnapLines = snapped.snapLines;
+    } else {
+      activeSnapLines = [];
+    }
 
     store.resizeSelected(wMm, hMm);
     if (dragHandle.includes("left") || dragHandle.includes("top")) {
+      const dragOffset = store.getAncestorOffsetMm(dragNodeId);
       store.moveNodes([
         {
           id: dragNodeId,
-          x: Math.round(pxToMm(newX, vp.dpi, vp.zoom) * 10) / 10,
-          y: Math.round(pxToMm(newY, vp.dpi, vp.zoom) * 10) / 10,
+          x: Math.round((xMm - dragOffset.x) * 10) / 10,
+          y: Math.round((yMm - dragOffset.y) * 10) / 10,
         },
       ]);
     }
@@ -491,42 +524,44 @@ function collectOtherNodeBounds(excludeIds: Set<string>): BoundingBox[] {
   const pageSetup = store.document.meta.pageSetup;
   const pageWidth = getPageW(pageSetup);
   const pageHeight = getPageH(pageSetup);
-  for (const child of page.children) {
-    if (excludeIds.has(child.id)) continue;
-    const pos =
-      ("props" in child
-        ? (
-            child.props as {
-              position?: {
-                x?: number;
-                y?: number;
-                width?: number | string;
-                height?: number | string;
-              };
-            }
-          ).position
-        : undefined) ??
-      (
-        child as {
-          position?: {
-            x?: number;
-            y?: number;
-            width?: number | string;
-            height?: number | string;
-          };
-        }
-      ).position;
-    if (!pos) continue;
-
+  const pushChildBounds = (child: any, offsetX = 0, offsetY = 0) => {
+    if (excludeIds.has(child.id)) return;
+    const pos = child.position ?? child.props?.position;
+    if (!pos) return;
     const width =
       typeof pos.width === "string" && pos.width.endsWith("%")
         ? (Number.parseFloat(pos.width) / 100) * pageWidth
         : Number(pos.width) || 50;
     const height =
-      typeof pos.height === "string" && pos.height.endsWith("%")
-        ? (Number.parseFloat(pos.height) / 100) * pageHeight
-        : Number(pos.height) || 20;
-    bounds.push({ x: pos.x ?? 0, y: pos.y ?? 0, width, height });
+      pos.height == null
+        ? 20
+        : typeof pos.height === "string" && pos.height.endsWith("%")
+          ? (Number.parseFloat(pos.height) / 100) * pageHeight
+          : Number(pos.height) || 20;
+    bounds.push({
+      x: (Number(pos.x) || 0) + offsetX,
+      y: (Number(pos.y) || 0) + offsetY,
+      width,
+      height,
+    });
+  };
+
+  for (const child of page.children) {
+    if (
+      store.activeGroupId &&
+      child.id === store.activeGroupId &&
+      "children" in child &&
+      Array.isArray((child as any).children)
+    ) {
+      const gPos = (child as any).position ?? (child as any).props?.position;
+      const gx = Number(gPos?.x) || 0;
+      const gy = Number(gPos?.y) || 0;
+      for (const grandChild of (child as any).children) {
+        pushChildBounds(grandChild, gx, gy);
+      }
+      continue;
+    }
+    pushChildBounds(child, 0, 0);
   }
   return bounds;
 }
@@ -657,7 +692,57 @@ function getHandles(r: { x: number; y: number; w: number; h: number }) {
         onmousedown={(e) => startDrag(e, rect.id, "move")}
         ondblclick={(e) => {
           const node = findNode(store.document, rect.id);
-          if (node?.type === "Text" && store.editingNodeId !== rect.id) {
+          if (!node) return;
+          if (
+            node.type === "Frame" &&
+            "children" in node &&
+            Array.isArray((node as any).children) &&
+            (node as any).children.length > 0
+          ) {
+            e.preventDefault();
+            e.stopPropagation();
+            const children = (node as any).children as any[];
+            let targetChild = children[0];
+
+            const svgEl = (e.currentTarget as SVGElement).closest("svg");
+            const gEl = svgEl?.querySelector("g.page-transform");
+            const baseRect = (gEl ?? svgEl)?.getBoundingClientRect();
+            if (baseRect) {
+              const localX = pxToMm(
+                e.clientX - baseRect.left - rect.x,
+                vp.dpi,
+                vp.zoom,
+              );
+              const localY = pxToMm(
+                e.clientY - baseRect.top - rect.y,
+                vp.dpi,
+                vp.zoom,
+              );
+              for (let i = children.length - 1; i >= 0; i--) {
+                const c = children[i];
+                const cp = c.position ?? c.props?.position;
+                if (!cp) continue;
+                const cx = Number(cp.x) || 0;
+                const cy = Number(cp.y) || 0;
+                const cw = Number(cp.width) || 50;
+                const ch = Number(cp.height) || 20;
+                if (
+                  localX >= cx &&
+                  localX <= cx + cw &&
+                  localY >= cy &&
+                  localY <= cy + ch
+                ) {
+                  targetChild = c;
+                  break;
+                }
+              }
+            }
+
+            store.enterGroup(node.id);
+            store.select(targetChild.id, false, true);
+            return;
+          }
+          if (node.type === "Text" && store.editingNodeId !== rect.id) {
             e.preventDefault();
             store.editingNodeId = rect.id;
           }

@@ -1304,6 +1304,195 @@ export function createEditorStore(initialDoc: TemplateDocument) {
     enterGroup(groupId: string) {
       activeGroupId = groupId;
     },
+    applyFrameLayout(frameId: string, propUpdates: Record<string, unknown>) {
+      const frame = findNode(document, frameId);
+      if (!frame || frame.type !== "Frame" || !isContainerNode(frame)) return;
+      const children = frame.children;
+      const currentProps = ("props" in frame ? (frame.props as any) : {}) || {};
+      const nextProps = { ...currentProps, ...propUpdates, freeLayout: false };
+
+      const cmds: EditorCommand[] = [
+        new UpdatePropsCommand(
+          frameId,
+          { ...propUpdates, freeLayout: false },
+          frame.name,
+        ),
+      ];
+
+      if (children.length > 0) {
+        const round1 = (v: number) => Math.round(v * 10) / 10;
+        const setup = document.meta.pageSetup;
+        const framePos = (frame as any).position ??
+          currentProps.position ?? { x: 0, y: 0, width: 80, height: 30 };
+        let frameW = Number(framePos.width) || 80;
+        let frameH = Number(framePos.height) || 30;
+
+        const isHoriz = nextProps.layout === "horizontal";
+        const gap = Math.max(0, Number(nextProps.gap) || 0);
+        const padObj =
+          typeof nextProps.padding === "number"
+            ? {
+                top: nextProps.padding,
+                right: nextProps.padding,
+                bottom: nextProps.padding,
+                left: nextProps.padding,
+              }
+            : nextProps.padding || { top: 0, right: 0, bottom: 0, left: 0 };
+        const padTop = Math.max(0, Number(padObj.top) || 0);
+        const padRight = Math.max(0, Number(padObj.right) || 0);
+        const padBottom = Math.max(0, Number(padObj.bottom) || 0);
+        const padLeft = Math.max(0, Number(padObj.left) || 0);
+
+        const items = children.map((child) => {
+          const box = getNodePositionMm(child, setup);
+          return {
+            id: child.id,
+            w: box.width,
+            h: box.height,
+          };
+        });
+
+        let innerW = Math.max(10, frameW - padLeft - padRight);
+        let innerH = Math.max(10, frameH - padTop - padBottom);
+        const wrap = nextProps.wrap === true;
+        const alignment = (nextProps.alignment as string) || "start";
+        const crossAlign = (nextProps.crossAlignment as string) || "stretch";
+
+        // Partition into lines (single line when !wrap, multi-line when wrap)
+        const lines: Array<typeof items> = [];
+        if (!wrap) {
+          lines.push(items);
+          const totalMain = items.reduce(
+            (s, it) => s + (isHoriz ? it.w : it.h),
+            0,
+          );
+          const totalGaps = Math.max(0, items.length - 1) * gap;
+          const maxCross = Math.max(
+            ...items.map((it) => (isHoriz ? it.h : it.w)),
+            0,
+          );
+          if (isHoriz) {
+            if (totalMain + totalGaps > innerW) {
+              innerW = totalMain + totalGaps;
+              frameW = round1(innerW + padLeft + padRight);
+            }
+            if (maxCross > innerH) {
+              innerH = maxCross;
+              frameH = round1(innerH + padTop + padBottom);
+            }
+          } else {
+            if (totalMain + totalGaps > innerH) {
+              innerH = totalMain + totalGaps;
+              frameH = round1(innerH + padTop + padBottom);
+            }
+            if (maxCross > innerW) {
+              innerW = maxCross;
+              frameW = round1(innerW + padLeft + padRight);
+            }
+          }
+        } else {
+          const maxLineMain = isHoriz ? innerW : innerH;
+          let currentLine: typeof items = [];
+          let currentMain = 0;
+          for (const it of items) {
+            const mSize = isHoriz ? it.w : it.h;
+            const needed =
+              currentLine.length > 0 ? currentMain + gap + mSize : mSize;
+            if (currentLine.length > 0 && needed > maxLineMain) {
+              lines.push(currentLine);
+              currentLine = [it];
+              currentMain = mSize;
+            } else {
+              currentLine.push(it);
+              currentMain = needed;
+            }
+          }
+          if (currentLine.length > 0) lines.push(currentLine);
+
+          const totalCrossNeeded =
+            lines.reduce(
+              (sum, ln) =>
+                sum + Math.max(...ln.map((it) => (isHoriz ? it.h : it.w)), 0),
+              0,
+            ) +
+            Math.max(0, lines.length - 1) * gap;
+          if (isHoriz && totalCrossNeeded > innerH) {
+            innerH = totalCrossNeeded;
+            frameH = round1(innerH + padTop + padBottom);
+          } else if (!isHoriz && totalCrossNeeded > innerW) {
+            innerW = totalCrossNeeded;
+            frameW = round1(innerW + padLeft + padRight);
+          }
+        }
+
+        if (
+          frameW !== Number(framePos.width) ||
+          frameH !== Number(framePos.height)
+        ) {
+          cmds.push(new ResizeNodeCommand(frameId, frameW, frameH));
+        }
+
+        const availMain = isHoriz ? innerW : innerH;
+        let crossCursor = 0;
+        for (const line of lines) {
+          const lineMain = line.reduce(
+            (s, it) => s + (isHoriz ? it.w : it.h),
+            0,
+          );
+          const lineGaps = Math.max(0, line.length - 1) * gap;
+          const freeSpace = Math.max(0, availMain - lineMain - lineGaps);
+          const lineCross =
+            lines.length === 1
+              ? isHoriz
+                ? innerH
+                : innerW
+              : Math.max(...line.map((it) => (isHoriz ? it.h : it.w)), 0);
+
+          let mainCursor = 0;
+          let stepGap = gap;
+          if (alignment === "center") {
+            mainCursor = freeSpace / 2;
+          } else if (alignment === "end") {
+            mainCursor = freeSpace;
+          } else if (alignment === "space-between" && line.length > 1) {
+            stepGap = gap + freeSpace / (line.length - 1);
+          } else if (alignment === "space-around" && line.length > 0) {
+            const around = freeSpace / line.length;
+            mainCursor = around / 2;
+            stepGap = gap + around;
+          }
+
+          for (const it of line) {
+            const mSize = isHoriz ? it.w : it.h;
+            const cSize = isHoriz ? it.h : it.w;
+            let cOffset = 0;
+            if (crossAlign === "center") {
+              cOffset = (lineCross - cSize) / 2;
+            } else if (crossAlign === "end") {
+              cOffset = lineCross - cSize;
+            }
+
+            const targetX = round1(
+              padLeft + (isHoriz ? mainCursor : crossCursor + cOffset),
+            );
+            const targetY = round1(
+              padTop + (isHoriz ? crossCursor + cOffset : mainCursor),
+            );
+            cmds.push(new MoveNodeCommand(it.id, targetX, targetY));
+            mainCursor += mSize + stepGap;
+          }
+          crossCursor += lineCross + gap;
+        }
+      }
+
+      executeCommand(
+        new BatchCommand(
+          cmds,
+          m.template_action_group(),
+          m.template_action_group(),
+        ),
+      );
+    },
     getEnclosingGroupId(nodeId: string): string | null {
       if (!activePage) return null;
       const loc = findParentInPage(activePage, nodeId);

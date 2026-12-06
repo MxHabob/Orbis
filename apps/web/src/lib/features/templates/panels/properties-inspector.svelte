@@ -63,6 +63,15 @@ function updateProp(key: string, value: unknown) {
   store.updateSelectedProps({ [key]: value });
 }
 
+function updateFrameLayoutProp(key: string, value: unknown) {
+  if (!node) return;
+  if (node.type === "Frame") {
+    store.applyFrameLayout(node.id, { [key]: value });
+  } else {
+    store.updateSelectedProps({ [key]: value, freeLayout: false });
+  }
+}
+
 function updateShapePaint(property: "fill" | "stroke", value: string) {
   if (!node) return;
   const alias = property === "fill" ? "fillColor" : "strokeColor";
@@ -1193,7 +1202,7 @@ function applyYemeniCertificateColumnsPreset() {
                       { value: "vertical", label: m.template_orientation_vert() },
                       { value: "horizontal", label: m.template_orientation_horz() },
                     ]}
-                    onchange={(value) => updateProp("layout", value)}
+                    onchange={(value) => updateFrameLayoutProp("layout", value)}
                   />
                 </div>
                 <div class="space-y-1">
@@ -1207,7 +1216,7 @@ function applyYemeniCertificateColumnsPreset() {
                       { value: "space-between", label: m.template_inspector_distribute() },
                       { value: "space-around", label: m.template_inspector_equal_spacing() },
                     ]}
-                    onchange={(value) => updateProp("alignment", value)}
+                    onchange={(value) => updateFrameLayoutProp("alignment", value)}
                   />
                 </div>
                 <div class="space-y-1">
@@ -1220,13 +1229,13 @@ function applyYemeniCertificateColumnsPreset() {
                       { value: "end", label: m.template_inspector_end() },
                       { value: "stretch", label: m.template_inspector_stretch() },
                     ]}
-                    onchange={(value) => updateProp("crossAlignment", value)}
+                    onchange={(value) => updateFrameLayoutProp("crossAlignment", value)}
                   />
                 </div>
                 <div class="flex items-center gap-2 text-xs">
                   <Checkbox
                     checked={nodeProps.wrap === true}
-                    onCheckedChange={(checked) => updateProp("wrap", checked === true)}
+                    onCheckedChange={(checked) => updateFrameLayoutProp("wrap", checked === true)}
                     aria-label={m.template_inspector_wrap_items()}
                   />
                   <span>{m.template_inspector_wrap_items()}</span>
@@ -1237,13 +1246,13 @@ function applyYemeniCertificateColumnsPreset() {
               <div class="space-y-1"><Label class="property-label">{m.template_inspector_optional_rows()}</Label><Input value={(nodeProps.rows || []).join(", ")} onchange={(e) => updateProp("rows", (e.target as HTMLInputElement).value.split(",").map((part) => part.trim()).filter(Boolean))} class="h-8 text-xs font-mono" /></div>
             {/if}
             <div class="grid grid-cols-2 gap-2">
-              <div class="space-y-1"><Label class="property-label">{m.template_inspector_item_spacing()}</Label><Input type="number" min="0" value={nodeProps.gap ?? 0} onchange={(e) => updateProp("gap", Number((e.target as HTMLInputElement).value))} class="h-8 text-xs" /></div>
+              <div class="space-y-1"><Label class="property-label">{m.template_inspector_item_spacing()}</Label><Input type="number" min="0" value={nodeProps.gap ?? 0} onchange={(e) => updateFrameLayoutProp("gap", Number((e.target as HTMLInputElement).value))} class="h-8 text-xs" /></div>
               <div class="space-y-1"><Label class="property-label">{m.template_inspector_border_width()}</Label><Input type="number" min="0" value={nodeProps.borderWidth ?? 0} onchange={(e) => updateProp("borderWidth", Number((e.target as HTMLInputElement).value))} class="h-8 text-xs" /></div>
               {#if node.type === "Grid"}
-                <div class="space-y-1"><Label class="property-label">{m.template_inspector_column_gap()}</Label><Input type="number" min="0" value={nodeProps.columnGap ?? nodeProps.gap ?? 0} onchange={(e) => updateProp("columnGap", Number((e.target as HTMLInputElement).value))} class="h-8 text-xs" /></div>
-                <div class="space-y-1"><Label class="property-label">{m.template_inspector_row_gap()}</Label><Input type="number" min="0" value={nodeProps.rowGap ?? nodeProps.gap ?? 0} onchange={(e) => updateProp("rowGap", Number((e.target as HTMLInputElement).value))} class="h-8 text-xs" /></div>
+                <div class="space-y-1"><Label class="property-label">{m.template_inspector_column_gap()}</Label><Input type="number" min="0" value={nodeProps.columnGap ?? nodeProps.gap ?? 0} onchange={(e) => updateFrameLayoutProp("columnGap", Number((e.target as HTMLInputElement).value))} class="h-8 text-xs" /></div>
+                <div class="space-y-1"><Label class="property-label">{m.template_inspector_row_gap()}</Label><Input type="number" min="0" value={nodeProps.rowGap ?? nodeProps.gap ?? 0} onchange={(e) => updateFrameLayoutProp("rowGap", Number((e.target as HTMLInputElement).value))} class="h-8 text-xs" /></div>
               {/if}
-              <div class="space-y-1"><Label class="property-label">{m.template_inspector_inner_padding()}</Label><Input type="number" min="0" value={typeof nodeProps.padding === "number" ? nodeProps.padding : nodeProps.padding?.top ?? 0} onchange={(e) => { const value = Number((e.target as HTMLInputElement).value); updateProp("padding", { top: value, right: value, bottom: value, left: value }); }} class="h-8 text-xs" /></div>
+              <div class="space-y-1"><Label class="property-label">{m.template_inspector_inner_padding()}</Label><Input type="number" min="0" value={typeof nodeProps.padding === "number" ? nodeProps.padding : nodeProps.padding?.top ?? 0} onchange={(e) => { const value = Number((e.target as HTMLInputElement).value); updateFrameLayoutProp("padding", { top: value, right: value, bottom: value, left: value }); }} class="h-8 text-xs" /></div>
             </div>
             <div class="grid grid-cols-2 gap-3">
               <div class="space-y-1"><Label class="property-label">{m.template_inspector_background_color()}</Label><ColorPicker value={nodeProps.backgroundColor || "transparent"} allowNone onchange={(c) => updateProp("backgroundColor", c)} /></div>

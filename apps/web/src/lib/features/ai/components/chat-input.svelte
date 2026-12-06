@@ -321,7 +321,7 @@ function handleCommandSelect(prompt: string) {
       onpaste={handlePaste}
       placeholder={m.ai_ui_chat_input_placeholder()}
       rows="1"
-      class="w-full min-h-[28px] max-h-28 resize-none overflow-y-auto text-[13px] leading-snug px-1 py-0.5 [field-sizing:content] appearance-none shadow-none focus:shadow-none focus-visible:shadow-none !outline-none ring-0 focus:!outline-none focus:ring-0 focus-visible:!outline-none focus-visible:ring-0 border-0 bg-transparent text-card-foreground placeholder:text-muted-foreground/60 scrollbar-thin"
+      class="ai-chat-textarea w-full min-h-[28px] max-h-28 resize-none overflow-y-auto text-[13px] leading-snug px-1 py-0.5 [field-sizing:content] appearance-none shadow-none focus:shadow-none focus-visible:shadow-none !outline-none ring-0 focus:!outline-none focus:ring-0 focus-visible:!outline-none focus-visible:ring-0 border-0 bg-transparent text-card-foreground placeholder:text-muted-foreground/60 scrollbar-thin"
     ></textarea>
 
     <!-- Bottom Actions Toolbar -->
@@ -372,3 +372,14 @@ function handleCommandSelect(prompt: string) {
     </div>
   </form>
 </div>
+
+<style>
+  :global(html[data-focus-indicator="strong"]) .ai-chat-textarea:focus,
+  :global(html[data-focus-indicator="strong"]) .ai-chat-textarea:focus-visible,
+  .ai-chat-textarea:focus,
+  .ai-chat-textarea:focus-visible {
+    outline: none !important;
+    outline-offset: 0 !important;
+    box-shadow: none !important;
+  }
+</style>

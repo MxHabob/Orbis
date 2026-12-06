@@ -538,13 +538,20 @@ function clearAllFilters() {
 async function invalidateAssignments() {
   await Promise.all([
     queryClient.invalidateQueries({
-      queryKey: ["all-class-subjects-matrix", orgId],
+      queryKey: ["all-class-subjects-matrix"],
+      refetchType: "all",
     }),
     queryClient.invalidateQueries({
-      queryKey: ["class-subjects", orgId],
+      queryKey: ["class-subjects"],
+      refetchType: "all",
     }),
     queryClient.invalidateQueries({
-      queryKey: ["period-schedule", orgId, effectivePeriodId],
+      queryKey: ["period-schedule"],
+      refetchType: "all",
+    }),
+    queryClient.invalidateQueries({
+      queryKey: queryKeys.scheduling.all,
+      refetchType: "all",
     }),
   ]);
 }

@@ -21,6 +21,7 @@ import { onMount, untrack } from "svelte";
 import CanvasContextMenu from "./canvas/canvas-context-menu.svelte";
 import CanvasRoot from "./canvas/canvas-root.svelte";
 import ContextToolbar from "./layout/context-toolbar.svelte";
+import TemplateShareMenu from "./components/template-share-menu.svelte";
 import TemplateVersionsSheet from "./components/template-versions-sheet.svelte";
 import FlyoutPanel from "./layout/flyout-panel.svelte";
 import SideRail from "./layout/side-rail.svelte";
@@ -502,7 +503,17 @@ onMount(() => {
           }}
           {isSaving}
           {isPreviewLoading}
-        />
+        >
+          {#snippet shareAction()}
+            <TemplateShareMenu
+              {orgId}
+              {templateId}
+              {templateRecord}
+              {templateTitle}
+              {store}
+            />
+          {/snippet}
+        </ContextToolbar>
     <div class="editor-main">
       {#if store.editorMode === "design"}
         <SideRail {store} onopen={() => {

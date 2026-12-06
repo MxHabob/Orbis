@@ -21,7 +21,7 @@ data class TimetableProblemDto(
 )
 
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
-data class TeacherConstraintDto(
+data class TeacherConstraintDto @JvmOverloads constructor(
     val teacherId: String,
     val employmentType: String? = null,
     val allowedDays: List<Int>? = null,
@@ -35,7 +35,7 @@ data class TeacherConstraintDto(
 )
 
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
-data class EmploymentTypeRuleDto(
+data class EmploymentTypeRuleDto @JvmOverloads constructor(
     val employmentType: String,
     val allowedDays: List<Int>? = null,
     val minSlotNumber: Int? = null,
@@ -48,7 +48,7 @@ data class EmploymentTypeRuleDto(
 )
 
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
-data class SolverPreferencesDto(
+data class SolverPreferencesDto @JvmOverloads constructor(
     val minimizeTeacherGaps: Boolean = true,
     val minimizeSectionGaps: Boolean = true,
     val spreadSubjectAcrossDays: Boolean = true,
