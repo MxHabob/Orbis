@@ -2,7 +2,6 @@
 <solver xmlns="https://timefold.ai/xsd/solver"
         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
         xsi:schemaLocation="https://timefold.ai/xsd/solver https://timefold.ai/xsd/solver/solver.xsd">
-    <moveThreadCount>AUTO</moveThreadCount>
     <solutionClass>ai.orbis.solver.domain.Timetable</solutionClass>
     <entityClass>ai.orbis.solver.domain.LessonAssignment</entityClass>
     <scoreDirectorFactory>
