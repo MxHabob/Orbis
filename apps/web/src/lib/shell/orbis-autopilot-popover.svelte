@@ -12,9 +12,6 @@ import {
 } from "@orbis/ui/tooltip";
 import { Skeleton } from "@orbis/ui/skeleton";
 import { ChartBar, Refresh, Settings, Sparkles } from "@orbis/icons";
-import { systemStore } from "$lib/stores";
-import { goto } from "$app/navigation";
-import { localizeHref, getLocale } from "$lib/paraglide/runtime";
 
 import { formatDate } from "$lib/core/i18n";
 import {
@@ -26,11 +23,8 @@ import {
 import { toast } from "@orbis/ui";
 import { extractErrorMessage } from "$lib/api";
 import AutopilotSuggestions from "./autopilot-suggestions.svelte";
-import { onMount } from "svelte";
 
 let { orgId = "" }: { orgId?: string } = $props();
-
-const isArabic = $derived(getLocale().startsWith("ar"));
 
 // Autopilot Queries
 const configQuery = createAutopilotConfigQuery(() => orgId);
@@ -45,24 +39,15 @@ const diagnostics = $derived(diagnosticsQuery.data);
 // Mutations
 const runTickMutation = useRunAutopilotTick();
 
-// Onboarding & Readiness state
-const isOperational = $derived(systemStore.isOperational);
-const pendingSetupItems = $derived(systemStore.pendingSetupItems);
+// Diagnostics state
 const hasDiagnosticsWarning = $derived(
   diagnostics &&
     ((diagnostics.stuck_tasks?.length ?? 0) > 0 ||
       (diagnostics.overdue_tasks?.length ?? 0) > 0),
 );
 
-onMount(() => {
-  if (!systemStore.orgReadiness) {
-    systemStore.loadReadiness();
-  }
-});
-
 function handleOpenChange(open: boolean) {
   if (open) {
-    systemStore.loadReadiness();
     configQuery.refetch?.();
     tasksQuery.refetch?.();
     diagnosticsQuery.refetch?.();
@@ -180,10 +165,6 @@ async function handleRunTick() {
     toast.error(extractErrorMessage(e));
   }
 }
-
-function handleGoToOnboarding() {
-  goto(localizeHref(orgId ? `/${orgId}/onboarding` : "/onboarding"));
-}
 </script>
 
 <Popover onOpenChange={handleOpenChange}>
@@ -203,8 +184,6 @@ function handleGoToOnboarding() {
               
               {#if hasDiagnosticsWarning}
                 <span class="absolute -top-0.5 -inset-e-0.5 size-1.5 rounded-full bg-destructive border border-background animate-pulse"></span>
-              {:else if !isOperational}
-                <span class="absolute -top-0.5 -inset-e-0.5 size-1.5 rounded-full bg-amber-500 border border-background"></span>
               {:else if config?.enabled}
                 <span class="absolute -top-0.5 -inset-e-0.5 size-1.5 rounded-full bg-emerald-500 border border-background"></span>
               {:else}
@@ -231,11 +210,7 @@ function handleGoToOnboarding() {
       <div class="flex min-w-0 flex-1 items-center gap-2">
         <span class="truncate text-sm font-semibold text-foreground">{m.common_autopilot_popover_title()}</span>
         
-        {#if !isOperational}
-          <Badge variant="outline" class="text-[9px] h-4 px-1.5 font-bold uppercase border-amber-500/40 text-amber-600 dark:text-amber-400 bg-amber-500/10 shrink-0">
-            {m.ui_autopilot_setup_needed()}
-          </Badge>
-        {:else if !config}
+        {#if !config}
           <Skeleton class="h-4 w-12 rounded" />
         {:else if !config.enabled}
           <Badge variant="outline" class="text-[9px] h-4 px-1.5 font-bold uppercase text-muted-foreground shrink-0">
@@ -268,42 +243,6 @@ function handleGoToOnboarding() {
       </div>
     </div>
 
-    <!-- Onboarding Incomplete Notice -->
-    {#if !isOperational}
-      <div class="flex flex-col gap-2.5 border-b border-amber-500/20 bg-amber-500/5 p-3.5 text-start dark:bg-amber-500/10">
-        <div class="flex items-start gap-2.5">
-          <div class="flex min-w-0 flex-col gap-0.5">
-            <span class="text-xs font-bold text-amber-700 dark:text-amber-400">
-              {m.common_autopilot_popover_onboarding_title()}
-            </span>
-            <p class="text-[11px] leading-relaxed text-muted-foreground [overflow-wrap:anywhere]">
-              {m.common_autopilot_popover_onboarding_desc()}
-            </p>
-          </div>
-        </div>
-
-        {#if pendingSetupItems.length > 0}
-          <div class="flex flex-wrap gap-1.5 mt-0.5">
-            {#each pendingSetupItems as item}
-              <span class="inline-flex items-center gap-1.5 rounded-md border border-border bg-background px-2 py-0.5 text-[10px] font-medium text-foreground">
-                <span class="size-1.5 rounded-full bg-amber-500"></span>
-                {isArabic && item.label_ar ? item.label_ar : item.label}
-              </span>
-            {/each}
-          </div>
-        {/if}
-
-        <Button
-          size="sm"
-          variant="outline"
-          onclick={handleGoToOnboarding}
-          class="mt-1 flex h-7.5 w-full items-center justify-center gap-1.5 text-[11px] font-semibold text-amber-700 dark:border-amber-500/30 dark:text-amber-300 dark:hover:bg-amber-500/10"
-        >
-          <span>{m.common_autopilot_popover_onboarding_btn()}</span>
-        </Button>
-      </div>
-    {/if}
-
     <!-- Diagnostics Panel (Stuck / Overdue Alerts) -->
     {#if hasDiagnosticsWarning && diagnostics}
       <div class="flex items-center gap-1.5 border-b border-destructive/15 bg-destructive/5 px-4 py-2 text-[10px] text-destructive">
@@ -325,7 +264,7 @@ function handleGoToOnboarding() {
       <Button
         class="h-8.5 w-full cursor-pointer rounded-lg text-xs font-semibold shadow-xs flex items-center justify-center gap-1.5"
         onclick={handleRunTick}
-        disabled={runTickMutation.isPending || !isOperational}
+        disabled={runTickMutation.isPending}
       >
         {#if runTickMutation.isPending}<LoadingIndicator  size={13} />{:else}<Refresh size={13}   />{/if}
         {#if runTickMutation.isPending}

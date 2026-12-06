@@ -419,6 +419,90 @@ impl ManagedComponentManager {
         self.find_cached(component_id, target, Some(failed_version))
             .await
     }
+
+    pub async fn check_latest_version(
+        &self,
+        component_id: &str,
+        target: &str,
+    ) -> Result<Option<String>, String> {
+        validate_component_id(component_id)?;
+        let (Some(manifest_url), Some(public_key)) =
+            (self.manifest_url.as_ref(), self.public_key.as_ref())
+        else {
+            return Ok(None);
+        };
+        let response = self
+            .client
+            .get(manifest_url.clone())
+            .timeout(MANIFEST_FETCH_TIMEOUT)
+            .send()
+            .await
+            .map_err(|error| format!("Could not fetch the {component_id} manifest: {error}"))?;
+        if !response.status().is_success() {
+            return Err(format!(
+                "Could not fetch the {component_id} manifest (HTTP {}).",
+                response.status()
+            ));
+        }
+        let manifest_bytes = read_limited_response(response, MAX_MANIFEST_BYTES as u64)
+            .await
+            .map_err(|error| format!("Could not read the {component_id} manifest: {error}"))?;
+        let envelope = parse_signed_manifest(&manifest_bytes)?;
+        verify_signature(public_key, &envelope)?;
+        let manifest = parse_component_manifest(&envelope)?;
+        validate_component_manifest(&manifest, component_id, target, &self.application_version)?;
+        Ok(Some(manifest.version))
+    }
+
+    pub async fn cached_version(&self, component_id: &str, target: &str) -> Option<String> {
+        let public_key = self.public_key.as_ref()?;
+        let component_dir = self.root_dir.join(component_id);
+        let mut entries = tokio::fs::read_dir(&component_dir).await.ok()?;
+        let mut candidates = Vec::new();
+        while let Ok(Some(entry)) = entries.next_entry().await {
+            let version = entry.file_name().to_string_lossy().to_string();
+            if parse_version(&version).is_some()
+                && entry.file_type().await.is_ok_and(|kind| kind.is_dir())
+            {
+                candidates.push((version, entry.path()));
+            }
+        }
+        candidates.sort_by(|left, right| parse_version(&right.0).cmp(&parse_version(&left.0)));
+
+        for (version, version_dir) in candidates {
+            let manifest_path = version_dir.join("component-manifest.json");
+            let Ok(bytes) = tokio::fs::read(&manifest_path).await else {
+                continue;
+            };
+            if bytes.len() > MAX_MANIFEST_BYTES {
+                continue;
+            }
+            let Ok(envelope) = parse_signed_manifest(&bytes) else {
+                continue;
+            };
+            if verify_signature(public_key, &envelope).is_err() {
+                continue;
+            }
+            let Ok(manifest) = parse_component_manifest(&envelope) else {
+                continue;
+            };
+            if manifest.version != version {
+                continue;
+            }
+            let Ok(artifact) = validate_component_manifest(
+                &manifest,
+                component_id,
+                target,
+                &self.application_version,
+            ) else {
+                continue;
+            };
+            if version_dir.join(&artifact.file_name).exists() {
+                return Some(version);
+            }
+        }
+        None
+    }
 }
 
 fn validate_component_id(component_id: &str) -> Result<(), String> {

@@ -1,7 +1,7 @@
 <!--
   @component ClassCurriculum
   Feature component for Class Materials and Curriculum view.
-  Uses @orbis/svelte-grid directly inside a standardized Card container.
+  Clean subject cards grid with search, summary stats, and direct navigation to gradebook.
 -->
 <script lang="ts">
 import { LoadingIndicator } from "@orbis/ui";
@@ -13,24 +13,25 @@ import {
   type SubjectDto,
 } from "$lib/api";
 import { Button } from "@orbis/ui/button";
-import {
-  Card,
-  CardHeader,
-  CardTitle,
-  CardDescription,
-  CardAction,
-  CardContent,
-} from "@orbis/ui/card";
+import { Badge } from "@orbis/ui/badge";
+import { Input } from "@orbis/ui/input";
+import { Skeleton } from "@orbis/ui/skeleton";
+import { Card, CardContent } from "@orbis/ui/card";
 import { getLocale, localizeHref } from "$lib/paraglide/runtime";
 import * as m from "$lib/paraglide/messages";
 import { academicContext } from "$lib/stores";
-import {
-  OrbisGrid,
-  type OrbisColumnDef,
-  type GridActionEvent,
-} from "@orbis/svelte-grid";
 import { goto } from "$app/navigation";
-import { BookOpen, Plus, Refresh } from "@orbis/icons";
+import {
+  ArrowLeft,
+  ArrowRight,
+  BookOpen,
+  ClockRotateRight,
+  Pencil,
+  Plus,
+  Refresh,
+  Search,
+  User,
+} from "@orbis/icons";
 import { getTeacherDisplayName } from "$lib/features/academics/components/teacher-select.svelte";
 import { createAllEmployeesQuery } from "$lib/features/employees/queries";
 import SectionSubjectSheet from "$lib/features/academics/components/class-subject-sheet.svelte";
@@ -42,9 +43,11 @@ interface EnrichedSectionSubject extends SectionSubjectDto {
 
 let { orgId, classId }: { orgId: string; classId: string } = $props();
 
+const isArabic = $derived(getLocale() === "ar");
 const periodId = $derived(academicContext.effectivePeriodId);
 let showSubjectSheet = $state(false);
 let editingSubject = $state<SectionSubjectDto | null>(null);
+let searchQuery = $state("");
 
 const subjectsQuery = createQuery(() => ({
   queryKey: ["class-subjects-natural", classId, periodId],
@@ -65,6 +68,7 @@ const teachersQuery = createAllEmployeesQuery(
   () => orgId,
   () => ({ employee_type: "teacher", status: "active" }),
 );
+
 const teachersById = $derived(
   new Map((teachersQuery.data?.items ?? []).map((t: any) => [String(t.id), t])),
 );
@@ -76,183 +80,237 @@ const isLoading = $derived(subjectsQuery.isLoading);
 const error = $derived(subjectsQuery.error);
 
 function subjectName(subject: EnrichedSectionSubject): string {
+  return isArabic
+    ? subject.catalog?.name_ar || subject.catalog?.name || subject.subject_id
+    : subject.catalog?.name || subject.catalog?.name_ar || subject.subject_id;
+}
+
+function teacherName(subject: EnrichedSectionSubject): string {
   return (
-    subject.catalog?.name_ar || subject.catalog?.name || subject.subject_id
+    subject.teacher_name ||
+    getTeacherDisplayName(
+      subject.instructor_id
+        ? teachersById.get(String(subject.instructor_id))
+        : null,
+    ) ||
+    m.academics_studio_unassigned()
   );
 }
 
-const columns: OrbisColumnDef[] = [
-  {
-    id: "subject_name",
-    pin: "colPinStart",
-    prop: "subject_name",
-    header: m.common_search_group_subjects(),
-    name: m.common_search_group_subjects(),
-    width: 240,
-    size: 240,
-    cellClass: "font-semibold text-foreground",
-  },
-  {
-    id: "teacher_display",
-    prop: "teacher_display",
-    header: m.common_teacher(),
-    name: m.common_teacher(),
-    width: 220,
-    size: 220,
-    cellClass: "text-muted-foreground",
-  },
-  {
-    id: "weekly_hours",
-    prop: "weekly_hours",
-    header: m.common_hours_per_week(),
-    name: m.common_hours_per_week(),
-    width: 130,
-    size: 130,
-    align: "center",
-    cellClass: "font-mono font-medium",
-  },
-  {
-    id: "status",
-    prop: "status",
-    header: m.common_status(),
-    name: m.common_status(),
-    width: 110,
-    size: 110,
-    type: "badge",
-    align: "center",
-  },
-  {
-    id: "actions",
-    prop: "actions",
-    header: m.academics_studio_actions(),
-    name: m.academics_studio_actions(),
-    width: 96,
-    size: 96,
-    type: "action",
-    readonly: true,
-    sort: false,
-    meta: {
-      items: [{ id: "edit", icon: "Pencil", label: m.common_action_edit() }],
-    },
-  },
-];
-
-const gridSource = $derived(
-  subjects.map((subject) => ({
-    ...subject,
-    subject_name: subjectName(subject),
-    teacher_display:
-      subject.teacher_name ||
-      getTeacherDisplayName(
-        subject.instructor_id
-          ? teachersById.get(String(subject.instructor_id))
-          : null,
-      ) ||
-      m.academics_studio_unassigned(),
-    weekly_hours: subject.weekly_hours ?? "-",
-    status: subject.is_active === false ? "inactive" : "active",
-  })),
+const totalWeeklyHours = $derived(
+  subjects.reduce((sum, s) => sum + (Number(s.weekly_hours) || 0), 0),
 );
+
+const filteredSubjects = $derived.by(() => {
+  const q = searchQuery.trim().toLowerCase();
+  if (!q) return subjects;
+  return subjects.filter((s) => {
+    const name = subjectName(s).toLowerCase();
+    const code = (s.catalog?.code || "").toLowerCase();
+    const teacher = teacherName(s).toLowerCase();
+    return name.includes(q) || code.includes(q) || teacher.includes(q);
+  });
+});
 
 function openCreateSubjectSheet() {
   editingSubject = null;
   showSubjectSheet = true;
 }
 
-function handleGridAction(event: GridActionEvent) {
-  if (event.actionId === "edit" && event.row.id) {
-    editingSubject =
-      subjects.find((item) => String(item.id) === String(event.row.id)) ?? null;
-    if (editingSubject) {
-      showSubjectSheet = true;
-    }
-    return;
-  }
-  if (event.actionId === "dblclick" && event.row.id) {
-    goto(
-      localizeHref(
-        `/${orgId}/academics/sections/${classId}/curriculum/${event.row.id}`,
-      ),
-    );
-  }
+function openEditSubjectSheet(
+  event: MouseEvent,
+  subject: EnrichedSectionSubject,
+) {
+  event.preventDefault();
+  event.stopPropagation();
+  editingSubject = subject;
+  showSubjectSheet = true;
 }
 </script>
 
 <div class="flex flex-col gap-4 text-start h-full font-sans">
-  <Card class="flex-1 flex flex-col min-h-0 overflow-hidden">
-    <CardHeader class="py-3 px-4 flex flex-row items-center justify-between">
-      <div class="flex items-center gap-2.5">
-        <div class="w-8 h-8 rounded-lg bg-primary/10 flex items-center justify-center text-primary shrink-0">
-          <BookOpen class="w-4 h-4" />
-        </div>
-        <div class="flex flex-col text-start">
-          <CardTitle class="text-xs font-bold uppercase tracking-wider text-foreground">
-            {m.common_search_group_subjects()}
-          </CardTitle>
-          <CardDescription class="text-[10px]">
-            {m.shared_ui_class_curriculum_description()}
-          </CardDescription>
-        </div>
+  <!-- Compact Action & Filter Toolbar (no duplicate section header) -->
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <div class="flex flex-wrap items-center gap-2.5 flex-1 min-w-56">
+      <div class="relative w-full sm:w-64">
+        <Search
+          size={14}
+          class="absolute top-1/2 -translate-y-1/2 start-2.5 text-muted-foreground pointer-events-none"
+        />
+        <Input
+          bind:value={searchQuery}
+          placeholder={m.common_search_group_subjects()}
+          class="h-8 ps-8 text-xs bg-card"
+        />
       </div>
 
-      <CardAction>
-        <div class="flex items-center gap-2">
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            class="text-muted-foreground"
-            onclick={() => subjectsQuery.refetch()}
-          >
-            {#if isLoading}<LoadingIndicator  size={14} />{:else}<Refresh size={14}   />{/if}
-          </Button>
-
-          <Button
-            variant="outline"
-            size="sm"
-            class="h-8 gap-1.5 text-xs"
-            onclick={() =>
-              goto(localizeHref(`/${orgId}/academics/assignments?classId=${classId}`))}
-          >
-            {m.academics_nav_assignments()}
-          </Button>
-
-          <Button
-            variant="default"
-            size="sm"
-            class="h-8 gap-1.5 text-xs font-bold shadow-sm"
-            onclick={openCreateSubjectSheet}
-          >
-            <Plus size={14} />
-            {m.common_search_add()}
-          </Button>
-        </div>
-      </CardAction>
-    </CardHeader>
-
-    <CardContent class="p-0 flex-1 min-h-0 flex flex-col overflow-hidden">
-      {#if error}
-        <div class="flex flex-1 flex-col items-center justify-center py-16 text-destructive gap-2 font-sans p-6">
-          <h3 class="font-semibold text-xs">{m.common_error_occurred()}</h3>
-          <p class="text-[10px] text-muted-foreground">{extractErrorMessage(error)}</p>
-          <Button variant="outline" size="sm" class="h-8 mt-2 text-xs" onclick={() => subjectsQuery.refetch()}>
-            {m.common_retry()}
-          </Button>
-        </div>
-      {:else}
-        <div class="flex-1 min-h-0 w-full h-full">
-          <OrbisGrid
-            {columns}
-            source={gridSource}
-            loading={isLoading}
-            height="100%"
-            readonly
-            onaction={handleGridAction}
-            emptyTitle={m.common_empty_classes_desc()}
-          />
+      {#if !isLoading && subjects.length > 0}
+        <div class="hidden sm:flex items-center gap-2 text-[11px] text-muted-foreground bg-muted/40 border border-border/50 rounded-md px-2.5 h-8">
+          <span class="font-semibold text-foreground font-mono">{subjects.length}</span>
+          <span>{m.common_search_group_subjects()}</span>
+          {#if totalWeeklyHours > 0}
+            <span class="opacity-40">•</span>
+            <span class="font-semibold text-foreground font-mono">{totalWeeklyHours}</span>
+            <span>{m.common_hours_per_week()}</span>
+          {/if}
         </div>
       {/if}
-    </CardContent>
-  </Card>
+    </div>
+
+    <div class="flex items-center gap-2">
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        class="text-muted-foreground"
+        onclick={() => subjectsQuery.refetch()}
+        disabled={subjectsQuery.isFetching}
+      >
+        {#if subjectsQuery.isFetching}
+          <LoadingIndicator size={14} />
+        {:else}
+          <Refresh size={14} />
+        {/if}
+      </Button>
+
+      <Button
+        variant="outline"
+        size="sm"
+        class="h-8 gap-1.5 text-xs"
+        onclick={() =>
+          goto(localizeHref(`/${orgId}/academics/assignments?classId=${classId}`))}
+      >
+        {m.academics_nav_assignments()}
+      </Button>
+
+      <Button
+        variant="default"
+        size="sm"
+        class="h-8 gap-1.5 text-xs font-bold"
+        onclick={openCreateSubjectSheet}
+      >
+        <Plus size={14} />
+        {m.common_search_add()}
+      </Button>
+    </div>
+  </div>
+
+  <!-- Main Content -->
+  {#if error}
+    <Card class="flex-1 flex flex-col items-center justify-center py-16 text-destructive gap-2 p-6 rounded-md border-border/80 shadow-none">
+      <h3 class="font-semibold text-xs">{m.common_error_occurred()}</h3>
+      <p class="text-[11px] text-muted-foreground">{extractErrorMessage(error)}</p>
+      <Button variant="outline" size="sm" class="h-8 mt-2 text-xs" onclick={() => subjectsQuery.refetch()}>
+        {m.common_retry()}
+      </Button>
+    </Card>
+  {:else if isLoading}
+    <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+      {#each Array(6) as _, index (index)}
+        <Skeleton class="h-28 w-full rounded-md" />
+      {/each}
+    </div>
+  {:else if subjects.length === 0}
+    <Card class="flex-1 flex flex-col items-center justify-center py-16 text-center p-6 rounded-md border-dashed border-border/80 shadow-none">
+      <BookOpen size={28} class="text-muted-foreground/40 mb-3" />
+      <p class="text-xs font-semibold text-foreground">{m.ui_section_subjects_no_subjects_linked()}</p>
+      <p class="text-[11px] text-muted-foreground mt-1 max-w-sm">
+        {m.common_empty_classes_desc()}
+      </p>
+      <Button
+        variant="default"
+        size="sm"
+        class="mt-4 h-8 gap-1.5 text-xs font-semibold"
+        onclick={openCreateSubjectSheet}
+      >
+        <Plus size={14} />
+        {m.ui_section_subjects_link_new_subject()}
+      </Button>
+    </Card>
+  {:else if filteredSubjects.length === 0}
+    <Card class="flex-1 flex flex-col items-center justify-center py-12 text-center p-6 rounded-md border-border/80 shadow-none">
+      <Search size={24} class="text-muted-foreground/40 mb-2" />
+      <p class="text-xs font-semibold text-foreground">{m.common_empty_classes_desc()}</p>
+      <Button
+        variant="ghost"
+        size="sm"
+        class="mt-2 h-7 text-xs"
+        onclick={() => (searchQuery = "")}
+      >
+        {m.common_filter_clear()}
+      </Button>
+    </Card>
+  {:else}
+    <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3 content-start overflow-y-auto pb-4">
+      {#each filteredSubjects as subject (subject.id)}
+        {@const color = subject.catalog?.color}
+        <a
+          href={localizeHref(`/${orgId}/academics/sections/${classId}/curriculum/${subject.id}`)}
+          class="group block"
+        >
+          <Card class="relative overflow-hidden rounded-md border-border/80 bg-card shadow-none transition-colors hover:border-primary/40 hover:bg-muted/20 h-full">
+            <div
+              class="absolute top-0 bottom-0 start-0 w-1 {color ? '' : 'bg-primary'}"
+              style={color ? `background-color: ${color};` : undefined}
+            ></div>
+            <CardContent class="p-4 ps-5 flex flex-col justify-between gap-3 h-full">
+              <div class="flex items-start justify-between gap-2">
+                <div class="min-w-0">
+                  <div class="flex items-center gap-2">
+                    <h3 class="text-sm font-bold text-foreground truncate group-hover:text-primary transition-colors">
+                      {subjectName(subject)}
+                    </h3>
+                    {#if subject.is_active === false}
+                      <Badge variant="secondary" class="text-[10px] h-4 px-1.5">
+                        {m.operations_ui_inactive()}
+                      </Badge>
+                    {/if}
+                  </div>
+                  {#if subject.catalog?.code}
+                    <span class="text-[11px] font-mono text-muted-foreground mt-0.5 block">
+                      {subject.catalog.code}
+                    </span>
+                  {/if}
+                </div>
+
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
+                  class="text-muted-foreground/60 hover:text-foreground shrink-0"
+                  title={m.common_action_edit()}
+                  onclick={(e: MouseEvent) => openEditSubjectSheet(e, subject)}
+                >
+                  <Pencil size={13} />
+                </Button>
+              </div>
+
+              <div class="flex items-center justify-between gap-2 pt-2 border-t border-border/40 text-xs text-muted-foreground">
+                <div class="flex items-center gap-3 min-w-0">
+                  <span class="flex items-center gap-1.5 truncate">
+                    <User size={12} class="opacity-70 shrink-0" />
+                    <span class="truncate">{teacherName(subject)}</span>
+                  </span>
+                  {#if subject.weekly_hours}
+                    <span class="flex items-center gap-1 shrink-0 font-mono text-[11px]">
+                      <ClockRotateRight size={12} class="opacity-70" />
+                      {subject.weekly_hours} {m.ui_section_subjects_h()}
+                    </span>
+                  {/if}
+                </div>
+
+                <span class="text-muted-foreground/50 group-hover:text-primary transition-colors shrink-0">
+                  {#if isArabic}
+                    <ArrowLeft size={14} />
+                  {:else}
+                    <ArrowRight size={14} />
+                  {/if}
+                </span>
+              </div>
+            </CardContent>
+          </Card>
+        </a>
+      {/each}
+    </div>
+  {/if}
 
   <SectionSubjectSheet
     bind:open={showSubjectSheet}

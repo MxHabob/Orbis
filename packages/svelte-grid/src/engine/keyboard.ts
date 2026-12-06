@@ -31,7 +31,10 @@ const MOD = (e: Pick<KeyboardEvent, "ctrlKey" | "metaKey">) =>
   e.ctrlKey || e.metaKey;
 
 export function interpretKey(
-  e: Pick<KeyboardEvent, "key" | "shiftKey" | "ctrlKey" | "metaKey" | "altKey">,
+  e: Pick<
+    KeyboardEvent,
+    "key" | "shiftKey" | "ctrlKey" | "metaKey" | "altKey"
+  > & { code?: string },
   editing: boolean,
   rtl: boolean,
 ): KeyCommand {
@@ -68,27 +71,28 @@ export function interpretKey(
     return none;
   }
 
-  if (MOD(e) && e.key.toLowerCase() === "c")
-    return { action: "copy", rowDelta: 0, colDelta: 0, preventDefault: true };
-  if (MOD(e) && e.key.toLowerCase() === "x")
+  const key = e.key.toLowerCase();
+  if (MOD(e) && (key === "c" || e.code === "KeyC"))
+    return { action: "copy", rowDelta: 0, colDelta: 0, preventDefault: false };
+  if (MOD(e) && (key === "x" || e.code === "KeyX"))
     return { action: "cut", rowDelta: 0, colDelta: 0, preventDefault: true };
-  if (MOD(e) && e.key.toLowerCase() === "v")
+  if (MOD(e) && (key === "v" || e.code === "KeyV"))
     return { action: "paste", rowDelta: 0, colDelta: 0, preventDefault: true };
-  if (MOD(e) && e.key.toLowerCase() === "a")
+  if (MOD(e) && (key === "a" || e.code === "KeyA"))
     return {
       action: "selectAll",
       rowDelta: 0,
       colDelta: 0,
       preventDefault: true,
     };
-  if (MOD(e) && e.key.toLowerCase() === "d")
+  if (MOD(e) && (key === "d" || e.code === "KeyD"))
     return {
       action: "fillDown",
       rowDelta: 0,
       colDelta: 0,
       preventDefault: true,
     };
-  if (MOD(e) && e.key.toLowerCase() === "r")
+  if (MOD(e) && (key === "r" || e.code === "KeyR"))
     return {
       action: "fillRight",
       rowDelta: 0,

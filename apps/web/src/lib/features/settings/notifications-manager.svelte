@@ -2,78 +2,188 @@
 import * as m from "$lib/paraglide/messages";
 import { onMount } from "svelte";
 import { Button } from "@orbis/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@orbis/ui/card";
+import { Input } from "@orbis/ui/input";
+import { Skeleton } from "@orbis/ui/skeleton";
 import { Switch } from "@orbis/ui/switch";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-} from "@orbis/ui/select";
 import { toast } from "@orbis/ui";
 import {
+  api,
   extractErrorMessage,
   type IntegrationDto,
+  type NotificationPreferenceDto,
   type OrganizationSettingsDto,
 } from "$lib/api";
+import { isDesktopApp } from "$lib/api/runtime";
+import { createIntegrationsQuery } from "$lib/features/ai/queries";
+import SearchableSelect from "$lib/shared/components/searchable-select.svelte";
+import SettingsBottomBar from "$lib/shared/components/settings-bottom-bar.svelte";
+import SettingsRow from "$lib/shared/components/settings-row.svelte";
+import { AppNotification } from "@orbis/icons";
+import {
+  createMutation,
+  createQuery,
+  useQueryClient,
+} from "@tanstack/svelte-query";
 import {
   createOrgSettingsQuery,
   createUpdateOrgSettingsMutation,
 } from "./queries";
-import { createIntegrationsQuery } from "$lib/features/ai/queries";
-import SettingsBottomBar from "$lib/shared/components/settings-bottom-bar.svelte";
-import { AppNotification } from "@orbis/icons";
-import { isDesktopApp } from "$lib/api/runtime";
 
 let { orgId }: { orgId: string } = $props();
 
+const queryClient = useQueryClient();
 const settingsQuery = createOrgSettingsQuery(() => orgId);
 const integrationsQuery = createIntegrationsQuery(() => orgId);
 const updateSettingsMutation = createUpdateOrgSettingsMutation();
 
-const isSaving = $derived(updateSettingsMutation.isPending);
-const isLoading = $derived(settingsQuery.isPending);
+const prefsQuery = createQuery(() => ({
+  queryKey: ["notification-preferences"],
+  queryFn: () => api.getNotificationPreferences(),
+  staleTime: 60 * 1000,
+}));
+
+const updatePrefsMutation = createMutation(() => ({
+  mutationFn: (preferences: NotificationPreferenceDto[]) =>
+    api.updateNotificationPreferences(preferences),
+  onSuccess: () => {
+    void queryClient.invalidateQueries({
+      queryKey: ["notification-preferences"],
+    });
+  },
+}));
+
+const isSaving = $derived(
+  updateSettingsMutation.isPending || updatePrefsMutation.isPending,
+);
+const isLoading = $derived(settingsQuery.isPending || prefsQuery.isPending);
 const isLoadingIntegrations = $derived(integrationsQuery.isPending);
 const rawSettings = $derived(settingsQuery.data ?? null);
 const integrations = $derived(integrationsQuery.data ?? []);
 
+const NOTIFICATION_CHANNELS = ["email", "sms", "whatsapp"] as const;
+type NotificationChannel = (typeof NOTIFICATION_CHANNELS)[number];
+
+const CATEGORY_DEFS = [
+  {
+    key: "enrollment",
+    title: () => m.settings_notifications_enrollment(),
+    desc: () => m.settings_ui_notification_enrollment_description(),
+    defaultInApp: true,
+    defaultEmail: false,
+    defaultPush: false,
+  },
+  {
+    key: "grades",
+    title: () => m.settings_notifications_grades(),
+    desc: () => m.settings_ui_notification_grades_description(),
+    defaultInApp: true,
+    defaultEmail: false,
+    defaultPush: false,
+  },
+  {
+    key: "attendance",
+    title: () => m.common_promo_attendance(),
+    desc: () => m.settings_ui_notification_attendance_description(),
+    defaultInApp: true,
+    defaultEmail: false,
+    defaultPush: false,
+  },
+  {
+    key: "finance",
+    title: () => m.settings_notifications_finance(),
+    desc: () => m.settings_ui_notification_finance_description(),
+    defaultInApp: true,
+    defaultEmail: true,
+    defaultPush: false,
+  },
+  {
+    key: "behavior",
+    title: () => m.common_breadcrumb_behavior(),
+    desc: () => m.settings_ui_notification_behavior_description(),
+    defaultInApp: true,
+    defaultEmail: false,
+    defaultPush: false,
+  },
+  {
+    key: "system",
+    title: () => m.settings_notifications_system(),
+    desc: () => m.settings_ui_notification_system_description(),
+    defaultInApp: true,
+    defaultEmail: true,
+    defaultPush: false,
+  },
+] as const;
+
 let isSystemNotificationsEnabled = $state(false);
 let isUpdatingSystemNotifications = $state(false);
-let defaultIntegrationIds = $state<Record<string, string>>({});
-let initialSnapshot = $state("");
-let hydratedSettings = $state(false);
 
-// Backend notifications settings
+// Backend OrganizationSettings.notifications state
+let defaultIntegrationIds = $state<Record<string, string>>({});
 let notifyParentsOnAbsence = $state(true);
 let notifyParentsOnGradePublish = $state(true);
-function channelsForIntegration(integration: IntegrationDto): string[] {
+let financeReminderDaysInput = $state("7, 3, 1");
+
+// Backend UserNotificationPreference[] state
+let categoryPrefs = $state<NotificationPreferenceDto[]>(
+  CATEGORY_DEFS.map((c) => ({
+    category: c.key,
+    in_app_enabled: c.defaultInApp,
+    email_enabled: c.defaultEmail,
+    push_enabled: c.defaultPush,
+  })),
+);
+
+let initialOrgSnapshot = $state("");
+let initialPrefsSnapshot = $state("");
+let hydratedOrg = $state(false);
+let hydratedPrefs = $state(false);
+
+function channelsForIntegration(
+  integration: IntegrationDto,
+): NotificationChannel[] {
+  const cat = integration.category?.trim().toLowerCase();
+  const provider = integration.provider_name?.trim().toLowerCase() ?? "";
   const settings =
     typeof integration.settings === "object" && integration.settings !== null
       ? (integration.settings as Record<string, unknown>)
       : {};
-  const declaredChannels = settings.__notification_channels;
-  if (Array.isArray(declaredChannels)) {
-    return declaredChannels
-      .filter(
-        (channel): channel is string =>
-          typeof channel === "string" && channel.trim().length > 0,
-      )
-      .map((channel) => channel.trim().toLowerCase());
+  const declared = settings.__notification_channels;
+  if (Array.isArray(declared)) {
+    return declared
+      .filter((c): c is string => typeof c === "string")
+      .map((c) => c.trim().toLowerCase())
+      .filter((c): c is NotificationChannel =>
+        (NOTIFICATION_CHANNELS as readonly string[]).includes(c),
+      );
   }
-  return integration.category.trim().toLowerCase() === "communication"
-    ? []
-    : [integration.category.trim().toLowerCase()];
+  const matched: NotificationChannel[] = [];
+  if (
+    cat === "email" ||
+    ["smtp", "resend", "sendgrid", "mailgun", "postmark", "email"].includes(
+      provider,
+    )
+  ) {
+    matched.push("email");
+  }
+  if (
+    cat === "sms" ||
+    ["twilio", "unifonic", "yamamah", "sms"].includes(provider)
+  ) {
+    matched.push("sms");
+  }
+  if (
+    cat === "whatsapp" ||
+    ["whatsapp", "meta", "twilio_whatsapp"].includes(provider)
+  ) {
+    matched.push("whatsapp");
+  }
+  return matched;
 }
 
-const notificationChannels = $derived(
-  [
-    ...new Set([
-      ...integrations.flatMap(channelsForIntegration),
-      ...Object.keys(defaultIntegrationIds),
-    ]),
-  ].sort(),
-);
-
-function integrationsForChannel(channel: string): IntegrationDto[] {
+function integrationsForChannel(
+  channel: NotificationChannel,
+): IntegrationDto[] {
   return integrations.filter(
     (integration) =>
       integration.is_enabled &&
@@ -82,25 +192,18 @@ function integrationsForChannel(channel: string): IntegrationDto[] {
   );
 }
 
-function channelLabel(channel: string): string {
+function channelLabel(channel: NotificationChannel): string {
   if (channel === "email") return m.settings_ui_delivery_email_name();
   if (channel === "sms") return m.settings_ui_delivery_sms_name();
-  if (channel === "whatsapp") return m.settings_ui_delivery_whatsapp_name();
-  return channel;
+  return m.settings_ui_delivery_whatsapp_name();
 }
 
-function selectedProviderLabel(channel: string): string {
-  const selectedId = defaultIntegrationIds[channel];
-  return (
-    integrations.find((integration) => integration.id === selectedId)
-      ?.provider_name ??
-    (selectedId || m.settings_ui_notification_no_default())
-  );
-}
-
-function setDefaultIntegration(channel: string, integrationId?: string) {
+function setDefaultIntegration(
+  channel: NotificationChannel,
+  integrationId: string | null,
+) {
   const next = { ...defaultIntegrationIds };
-  if (!integrationId || integrationId === "none") {
+  if (!integrationId) {
     delete next[channel];
   } else {
     next[channel] = integrationId;
@@ -108,72 +211,106 @@ function setDefaultIntegration(channel: string, integrationId?: string) {
   defaultIntegrationIds = next;
 }
 
-// Preferences state (hybrid with local channel preferences)
-let prefs = $state({
-  inApp: {
-    enrollment: true,
-    grades: true,
-    attendance: true,
-    finance: true,
-    behavior: true,
-    system: true,
-  },
-  email: {
-    enrollment: false,
-    grades: false,
-    attendance: false,
-    finance: true,
-    behavior: false,
-    system: true,
-  },
-});
-
 onMount(() => {
   if (isDesktopApp) {
     isSystemNotificationsEnabled =
       localStorage.getItem("orbis_system_notifications_enabled") === "true";
   }
-
-  const saved = localStorage.getItem("orbis_notification_preferences");
-  if (saved) {
-    try {
-      prefs = JSON.parse(saved);
-    } catch (e) {
-      console.error("Failed to parse notifications preferences:", e);
-    }
-  }
 });
 
 $effect(() => {
-  if (!hydratedSettings && rawSettings) {
-    hydratedSettings = true;
-    if (rawSettings.notifications) {
-      notifyParentsOnAbsence =
-        rawSettings.notifications.notify_parents_on_absence ?? true;
+  if (!hydratedOrg && rawSettings) {
+    hydratedOrg = true;
+    const notif = rawSettings.notifications;
+    if (notif) {
+      notifyParentsOnAbsence = notif.notify_parents_on_absence ?? true;
       notifyParentsOnGradePublish =
-        rawSettings.notifications.notify_parents_on_grade_publish ?? true;
-      const nextDefaults: Record<string, string> = {
-        ...(rawSettings.notifications.default_integration_ids ?? {}),
-      };
-      for (const [channel, integrationId] of [
-        ["email", rawSettings.notifications.email_integration_id],
-        ["sms", rawSettings.notifications.sms_integration_id],
-        ["whatsapp", rawSettings.notifications.whatsapp_integration_id],
-      ] as const) {
-        if (integrationId && !nextDefaults[channel]) {
-          nextDefaults[channel] = integrationId;
+        notif.notify_parents_on_grade_publish ?? true;
+      financeReminderDaysInput = (
+        notif.finance_reminder_days ?? [7, 3, 1]
+      ).join(", ");
+
+      const nextDefaults: Record<string, string> = {};
+      for (const ch of NOTIFICATION_CHANNELS) {
+        const direct =
+          ch === "email"
+            ? notif.email_integration_id
+            : ch === "sms"
+              ? notif.sms_integration_id
+              : notif.whatsapp_integration_id;
+        const fromMap = notif.default_integration_ids?.[ch];
+        if (direct || fromMap) {
+          nextDefaults[ch] = String(direct || fromMap);
         }
       }
       defaultIntegrationIds = nextDefaults;
     }
-    initialSnapshot = JSON.stringify({
-      prefs,
+    initialOrgSnapshot = JSON.stringify({
+      defaultIntegrationIds,
       notifyParentsOnAbsence,
       notifyParentsOnGradePublish,
-      defaultIntegrationIds,
+      financeReminderDaysInput,
     });
   }
 });
+
+$effect(() => {
+  if (!hydratedPrefs && prefsQuery.isSuccess) {
+    hydratedPrefs = true;
+    const serverPrefs = prefsQuery.data ?? [];
+    categoryPrefs = CATEGORY_DEFS.map((def) => {
+      const existing = serverPrefs.find((p) => p.category === def.key);
+      return {
+        category: def.key,
+        in_app_enabled: existing ? existing.in_app_enabled : def.defaultInApp,
+        email_enabled: existing ? existing.email_enabled : def.defaultEmail,
+        push_enabled: existing ? existing.push_enabled : def.defaultPush,
+      };
+    });
+    initialPrefsSnapshot = JSON.stringify(categoryPrefs);
+  }
+});
+
+const currentOrgSnapshot = $derived(
+  JSON.stringify({
+    defaultIntegrationIds,
+    notifyParentsOnAbsence,
+    notifyParentsOnGradePublish,
+    financeReminderDaysInput,
+  }),
+);
+const currentPrefsSnapshot = $derived(JSON.stringify(categoryPrefs));
+
+const isOrgDirty = $derived(
+  Boolean(initialOrgSnapshot && currentOrgSnapshot !== initialOrgSnapshot),
+);
+const isPrefsDirty = $derived(
+  Boolean(
+    initialPrefsSnapshot && currentPrefsSnapshot !== initialPrefsSnapshot,
+  ),
+);
+const isDirty = $derived(isOrgDirty || isPrefsDirty);
+
+function handleReset() {
+  if (initialOrgSnapshot) {
+    try {
+      const parsed = JSON.parse(initialOrgSnapshot);
+      defaultIntegrationIds = parsed.defaultIntegrationIds;
+      notifyParentsOnAbsence = parsed.notifyParentsOnAbsence;
+      notifyParentsOnGradePublish = parsed.notifyParentsOnGradePublish;
+      financeReminderDaysInput = parsed.financeReminderDaysInput;
+    } catch {
+      // Ignore invalid snapshot
+    }
+  }
+  if (initialPrefsSnapshot) {
+    try {
+      categoryPrefs = JSON.parse(initialPrefsSnapshot);
+    } catch {
+      // Ignore invalid snapshot
+    }
+  }
+}
 
 async function toggleSystemNotifications() {
   if (!isDesktopApp || isUpdatingSystemNotifications) return;
@@ -209,39 +346,17 @@ async function toggleSystemNotifications() {
   }
 }
 
-const currentSnapshot = $derived(
-  JSON.stringify({
-    prefs,
-    notifyParentsOnAbsence,
-    notifyParentsOnGradePublish,
-    defaultIntegrationIds,
-  }),
-);
-const isDirty = $derived(
-  Boolean(initialSnapshot && currentSnapshot !== initialSnapshot),
-);
-
-function handleReset() {
-  if (!initialSnapshot) return;
-  try {
-    const parsed = JSON.parse(initialSnapshot);
-    prefs = parsed.prefs;
-    notifyParentsOnAbsence = parsed.notifyParentsOnAbsence;
-    notifyParentsOnGradePublish = parsed.notifyParentsOnGradePublish;
-    defaultIntegrationIds = parsed.defaultIntegrationIds;
-  } catch (e) {
-    console.error("Failed to reset notifications preferences:", e);
-  }
-}
-
 async function handleSave(e?: Event) {
   e?.preventDefault();
   try {
-    localStorage.setItem(
-      "orbis_notification_preferences",
-      JSON.stringify(prefs),
-    );
-    if (rawSettings) {
+    const parsedDays = financeReminderDaysInput
+      .split(",")
+      .map((s) => Number.parseInt(s.trim(), 10))
+      .filter((n) => Number.isFinite(n) && n >= 0);
+
+    const tasks: Promise<unknown>[] = [];
+
+    if (isOrgDirty && rawSettings) {
       const updatedSettings: OrganizationSettingsDto = {
         ...rawSettings,
         notifications: {
@@ -252,13 +367,19 @@ async function handleSave(e?: Event) {
           whatsapp_integration_id: defaultIntegrationIds.whatsapp ?? null,
           notify_parents_on_absence: notifyParentsOnAbsence,
           notify_parents_on_grade_publish: notifyParentsOnGradePublish,
-          finance_reminder_days: rawSettings.notifications
-            ?.finance_reminder_days ?? [7, 3, 1],
+          finance_reminder_days: parsedDays.length > 0 ? parsedDays : [7, 3, 1],
         },
       };
-      await updateSettingsMutation.mutateAsync(updatedSettings);
+      tasks.push(updateSettingsMutation.mutateAsync(updatedSettings));
     }
-    initialSnapshot = currentSnapshot;
+
+    if (isPrefsDirty) {
+      tasks.push(updatePrefsMutation.mutateAsync(categoryPrefs));
+    }
+
+    await Promise.all(tasks);
+    initialOrgSnapshot = currentOrgSnapshot;
+    initialPrefsSnapshot = currentPrefsSnapshot;
     toast.success(m.settings_general_save_success());
   } catch (err) {
     toast.error(extractErrorMessage(err));
@@ -266,201 +387,169 @@ async function handleSave(e?: Event) {
 }
 </script>
 
-<div class="h-full w-full overflow-y-auto p-6 pb-28 flex flex-col gap-6 scrollbar-hide">
-  <form onsubmit={handleSave} class="flex flex-col gap-10">
-    <section class="flex flex-col gap-3 text-start">
-      <div>
-        <h2 class="text-sm font-semibold text-foreground">
-          {m.settings_ui_notification_default_providers()}
-        </h2>
-        <p class="mt-1 text-[10px] text-muted-foreground">
-          {m.settings_ui_notification_default_providers_description()}
-        </p>
-      </div>
-      {#if isLoadingIntegrations}
-        <p class="text-xs text-muted-foreground">{m.common_loading()}</p>
-      {:else if notificationChannels.length === 0}
-        <p class="text-xs text-muted-foreground">
-          {m.settings_ui_delivery_channel_integrations_hint()}
-        </p>
-      {:else}
-        <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
-          {#each notificationChannels as channel (channel)}
-            <label class="flex flex-col gap-2 text-xs font-medium text-foreground">
-              {channelLabel(channel)}
-              <Select
-                type="single"
-                value={defaultIntegrationIds[channel] ?? "none"}
-                onValueChange={(value) => setDefaultIntegration(channel, value)}
-                disabled={isSaving}
-              >
-                <SelectTrigger class="h-9 w-full text-xs">
-                  {selectedProviderLabel(channel)}
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="none">{m.settings_ui_notification_no_default()}</SelectItem>
-                  {#each integrationsForChannel(channel) as integration (integration.id)}
-                    <SelectItem value={integration.id}>{integration.provider_name}</SelectItem>
-                  {/each}
-                </SelectContent>
-              </Select>
-            </label>
-          {/each}
-        </div>
-      {/if}
-    </section>
-    {#if isDesktopApp}
-      <section class="flex items-center justify-between gap-4 rounded-lg border border-border/60 p-4 text-start">
-        <div class="flex flex-col gap-1">
-          <h2 class="text-sm font-semibold text-foreground">
-            {m.settings_notifications_system_desktop()}
-          </h2>
-          <p class="text-xs text-muted-foreground">
-            {m.settings_notifications_system_desktop_description()}
-          </p>
-        </div>
-        <Button
-          variant={isSystemNotificationsEnabled ? "outline" : "lime"}
-          size="sm"
-          disabled={isUpdatingSystemNotifications}
-          onclick={toggleSystemNotifications}
-        >
-          {isSystemNotificationsEnabled
-            ? m.settings_notifications_system_disable()
-            : m.settings_notifications_system_enable()}
-        </Button>
-      </section>
-    {/if}
-    <div class="grid grid-cols-1 md:grid-cols-2 gap-10">
-      <!-- In-App Notifications -->
-      <div class="flex flex-col gap-6 text-start">
-        <div class="border-b border-border/60 pb-3 flex items-center gap-2">
-          <AppNotification size={16} class="text-primary" />
-          <h2 class="text-sm font-semibold text-foreground">{m.settings_notifications_in_app()}</h2>
-        </div>
-
-        <div class="flex flex-col gap-4">
-          <!-- Enrollment -->
-          <div class="flex items-center justify-between py-2 border-b border-border/20">
-            <div class="flex flex-col text-start">
-              <span class="text-xs font-semibold text-foreground">{m.settings_notifications_enrollment()}</span>
-              <span class="text-[10px] text-muted-foreground">{m.settings_ui_notification_enrollment_description()}</span>
-            </div>
-            <Switch bind:checked={prefs.inApp.enrollment} disabled={isSaving} />
-          </div>
-
-          <!-- Grades -->
-          <div class="flex items-center justify-between py-2 border-b border-border/20">
-            <div class="flex flex-col text-start">
-              <span class="text-xs font-semibold text-foreground">{m.settings_notifications_grades()}</span>
-              <span class="text-[10px] text-muted-foreground">{m.settings_ui_notification_grades_description()}</span>
-            </div>
-            <Switch bind:checked={prefs.inApp.grades} disabled={isSaving} />
-          </div>
-
-          <!-- Attendance -->
-          <div class="flex items-center justify-between py-2 border-b border-border/20">
-            <div class="flex flex-col text-start">
-              <span class="text-xs font-semibold text-foreground">{m.common_promo_attendance()}</span>
-              <span class="text-[10px] text-muted-foreground">{m.settings_ui_notification_attendance_description()}</span>
-            </div>
-            <Switch bind:checked={prefs.inApp.attendance} disabled={isSaving} />
-          </div>
-
-          <!-- Finance -->
-          <div class="flex items-center justify-between py-2 border-b border-border/20">
-            <div class="flex flex-col text-start">
-              <span class="text-xs font-semibold text-foreground">{m.settings_notifications_finance()}</span>
-              <span class="text-[10px] text-muted-foreground">{m.settings_ui_notification_finance_description()}</span>
-            </div>
-            <Switch bind:checked={prefs.inApp.finance} disabled={isSaving} />
-          </div>
-
-          <!-- Behavior -->
-          <div class="flex items-center justify-between py-2 border-b border-border/20">
-            <div class="flex flex-col text-start">
-              <span class="text-xs font-semibold text-foreground">{m.common_breadcrumb_behavior()}</span>
-              <span class="text-[10px] text-muted-foreground">{m.settings_ui_notification_behavior_description()}</span>
-            </div>
-            <Switch bind:checked={prefs.inApp.behavior} disabled={isSaving} />
-          </div>
-
-          <!-- System -->
-          <div class="flex items-center justify-between py-2">
-            <div class="flex flex-col text-start">
-              <span class="text-xs font-semibold text-foreground">{m.settings_notifications_system()}</span>
-              <span class="text-[10px] text-muted-foreground">{m.settings_ui_notification_system_description()}</span>
-            </div>
-            <Switch bind:checked={prefs.inApp.system} disabled={isSaving} />
-          </div>
-        </div>
-      </div>
-
-      <!-- Email Notifications -->
-      <div class="flex flex-col gap-6 text-start">
-        <div class="border-b border-border/60 pb-3 flex items-center gap-2">
-          <AppNotification size={16} class="text-primary" />
-          <h2 class="text-sm font-semibold text-foreground">{m.settings_notifications_email()}</h2>
-        </div>
-
-        <div class="flex flex-col gap-4">
-          <!-- Enrollment -->
-          <div class="flex items-center justify-between py-2 border-b border-border/20">
-            <div class="flex flex-col text-start">
-              <span class="text-xs font-semibold text-foreground">{m.settings_notifications_enrollment()}</span>
-              <span class="text-[10px] text-muted-foreground">{m.settings_ui_notification_enrollment_description()}</span>
-            </div>
-            <Switch bind:checked={prefs.email.enrollment} disabled={isSaving} />
-          </div>
-
-          <!-- Grades -->
-          <div class="flex items-center justify-between py-2 border-b border-border/20">
-            <div class="flex flex-col text-start">
-              <span class="text-xs font-semibold text-foreground">{m.settings_notifications_grades()}</span>
-              <span class="text-[10px] text-muted-foreground">{m.settings_ui_notification_grades_description()}</span>
-            </div>
-            <Switch bind:checked={prefs.email.grades} disabled={isSaving} />
-          </div>
-
-          <!-- Attendance -->
-          <div class="flex items-center justify-between py-2 border-b border-border/20">
-            <div class="flex flex-col text-start">
-              <span class="text-xs font-semibold text-foreground">{m.common_promo_attendance()}</span>
-              <span class="text-[10px] text-muted-foreground">{m.settings_ui_notification_attendance_description()}</span>
-            </div>
-            <Switch bind:checked={prefs.email.attendance} disabled={isSaving} />
-          </div>
-
-          <!-- Finance -->
-          <div class="flex items-center justify-between py-2 border-b border-border/20">
-            <div class="flex flex-col text-start">
-              <span class="text-xs font-semibold text-foreground">{m.settings_notifications_finance()}</span>
-              <span class="text-[10px] text-muted-foreground">{m.settings_ui_notification_finance_description()}</span>
-            </div>
-            <Switch bind:checked={prefs.email.finance} disabled={isSaving} />
-          </div>
-
-          <!-- Behavior -->
-          <div class="flex items-center justify-between py-2 border-b border-border/20">
-            <div class="flex flex-col text-start">
-              <span class="text-xs font-semibold text-foreground">{m.common_breadcrumb_behavior()}</span>
-              <span class="text-[10px] text-muted-foreground">{m.settings_ui_notification_behavior_description()}</span>
-            </div>
-            <Switch bind:checked={prefs.email.behavior} disabled={isSaving} />
-          </div>
-
-          <!-- System -->
-          <div class="flex items-center justify-between py-2">
-            <div class="flex flex-col text-start">
-              <span class="text-xs font-semibold text-foreground">{m.settings_notifications_system()}</span>
-              <span class="text-[10px] text-muted-foreground">{m.settings_ui_notification_system_description()}</span>
-            </div>
-            <Switch bind:checked={prefs.email.system} disabled={isSaving} />
-          </div>
-        </div>
-      </div>
+<div class="h-full w-full overflow-y-auto p-6 pb-28 flex flex-col gap-6 scrollbar-hide text-start">
+  {#if isLoading}
+    <div class="flex flex-col gap-5">
+      <Skeleton class="h-40 w-full rounded-md" />
+      <Skeleton class="h-44 w-full rounded-md" />
+      <Skeleton class="h-64 w-full rounded-md" />
     </div>
-  </form>
+  {:else}
+    <form onsubmit={handleSave} class="flex flex-col gap-6">
+      <!-- 1. Organization Automated Notification Settings (Backend: OrganizationSettings.notifications) -->
+      <Card>
+        <CardHeader class="py-3.5 px-6 border-b border-border/50">
+          <CardTitle class="text-sm font-semibold text-foreground">
+            {m.settings_notifications_org_title()}
+          </CardTitle>
+        </CardHeader>
+        <CardContent class="p-0">
+          <SettingsRow
+            title={m.settings_notifications_notify_absence()}
+            labelFor="notif-absence"
+          >
+            <Switch
+              id="notif-absence"
+              bind:checked={notifyParentsOnAbsence}
+              disabled={isSaving}
+            />
+          </SettingsRow>
+
+          <SettingsRow
+            title={m.settings_notifications_notify_grades()}
+            labelFor="notif-grades"
+          >
+            <Switch
+              id="notif-grades"
+              bind:checked={notifyParentsOnGradePublish}
+              disabled={isSaving}
+            />
+          </SettingsRow>
+
+          <SettingsRow
+            title={m.settings_notifications_finance_reminders()}
+            labelFor="notif-finance-days"
+            last={!isDesktopApp}
+          >
+            <Input
+              id="notif-finance-days"
+              type="text"
+              dir="ltr"
+              bind:value={financeReminderDaysInput}
+              disabled={isSaving}
+              placeholder="7, 3, 1"
+              class="h-9 w-full font-mono text-xs"
+            />
+          </SettingsRow>
+
+          {#if isDesktopApp}
+            <SettingsRow
+              title={m.settings_notifications_system_desktop()}
+              description={m.settings_notifications_system_desktop_description()}
+              last
+            >
+              <Button
+                type="button"
+                variant={isSystemNotificationsEnabled ? "outline" : "lime"}
+                size="sm"
+                disabled={isUpdatingSystemNotifications}
+                onclick={toggleSystemNotifications}
+              >
+                {isSystemNotificationsEnabled
+                  ? m.settings_notifications_system_disable()
+                  : m.settings_notifications_system_enable()}
+              </Button>
+            </SettingsRow>
+          {/if}
+        </CardContent>
+      </Card>
+
+      <!-- 2. Default Delivery Providers (email, sms, whatsapp only) -->
+      <Card>
+        <CardHeader class="py-3.5 px-6 border-b border-border/50">
+          <CardTitle class="text-sm font-semibold text-foreground">
+            {m.settings_ui_notification_default_providers()}
+          </CardTitle>
+        </CardHeader>
+        <CardContent class="p-0">
+          {#if isLoadingIntegrations}
+            <div class="p-6">
+              <Skeleton class="h-16 w-full rounded-md" />
+            </div>
+          {:else}
+            {#each NOTIFICATION_CHANNELS as channel, idx (channel)}
+              {@const channelItems = integrationsForChannel(channel)}
+              <SettingsRow
+                title={channelLabel(channel)}
+                labelFor={`channel-${channel}`}
+                last={idx === NOTIFICATION_CHANNELS.length - 1}
+              >
+                <SearchableSelect
+                  id={`channel-${channel}`}
+                  value={defaultIntegrationIds[channel] ?? null}
+                  items={channelItems}
+                  placeholder={m.settings_ui_notification_no_default()}
+                  emptyText={m.settings_ui_delivery_channel_integrations_hint()}
+                  allowClear
+                  quickClear
+                  disabled={isSaving}
+                  getItemValue={(item) => item.id}
+                  getItemLabel={(item) => item.provider_name}
+                  onchange={(val) => setDefaultIntegration(channel, val)}
+                />
+              </SettingsRow>
+            {/each}
+          {/if}
+        </CardContent>
+      </Card>
+
+      <!-- 3. User Notification Preferences (Backend: GET/PUT /api/v1/notifications/preferences) -->
+      <Card>
+        <CardHeader class="py-3.5 px-6 border-b border-border/50 flex flex-row items-center justify-between gap-4">
+          <div class="flex items-center gap-2">
+            <AppNotification size={16} class="text-primary" />
+            <CardTitle class="text-sm font-semibold text-foreground">
+              {m.settings_notifications_in_app()}
+            </CardTitle>
+          </div>
+          <div class="hidden sm:grid grid-cols-3 gap-6 text-[11px] font-semibold text-muted-foreground w-60 text-center shrink-0">
+            <span>{m.settings_notifications_in_app()}</span>
+            <span>{m.settings_notifications_email()}</span>
+            <span>{m.settings_notifications_push()}</span>
+          </div>
+        </CardHeader>
+        <CardContent class="p-0 divide-y divide-border/50">
+          {#each categoryPrefs as pref, idx (pref.category)}
+            {@const def = CATEGORY_DEFS[idx]}
+            <div class="px-6 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div class="flex flex-col gap-0.5 text-start min-w-0">
+                <span class="text-xs font-semibold text-foreground">{def.title()}</span>
+                <span class="text-[11px] text-muted-foreground">{def.desc()}</span>
+              </div>
+              <div class="grid grid-cols-3 gap-6 w-full sm:w-60 shrink-0 place-items-center">
+                <Switch
+                  bind:checked={pref.in_app_enabled}
+                  disabled={isSaving}
+                  aria-label={`${def.title()} - ${m.settings_notifications_in_app()}`}
+                />
+                <Switch
+                  bind:checked={pref.email_enabled}
+                  disabled={isSaving}
+                  aria-label={`${def.title()} - ${m.settings_notifications_email()}`}
+                />
+                <Switch
+                  bind:checked={pref.push_enabled}
+                  disabled={isSaving}
+                  aria-label={`${def.title()} - ${m.settings_notifications_push()}`}
+                />
+              </div>
+            </div>
+          {/each}
+        </CardContent>
+      </Card>
+    </form>
+  {/if}
+
   <SettingsBottomBar
     visible={isDirty}
     {isDirty}

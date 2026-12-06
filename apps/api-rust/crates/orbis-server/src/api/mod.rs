@@ -246,6 +246,7 @@ pub mod notification_routes;
 pub mod onboarding_routes;
 pub mod org_routes;
 pub mod override_routes;
+pub mod person_routes;
 pub mod progression_routes;
 pub mod report_routes;
 pub mod scheduling_routes;

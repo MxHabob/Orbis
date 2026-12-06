@@ -78,7 +78,7 @@ type NavigableOption =
 const CLEAR_SENTINEL = "__clear__";
 
 let {
-  value = $bindable<string | null>(null),
+  value = $bindable<string | null>(),
   items = [],
   placeholder = m.shared_ui_select_placeholder(),
   searchPlaceholder = m.shared_ui_search_placeholder(),

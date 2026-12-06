@@ -15,19 +15,13 @@ import {
 } from "$lib/api";
 import { Button } from "@orbis/ui/button";
 import { Card } from "@orbis/ui/card";
-import { Input } from "@orbis/ui/input";
 import { Switch } from "@orbis/ui/switch";
 import { Badge } from "@orbis/ui/badge";
 import { Skeleton } from "@orbis/ui/skeleton";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-} from "@orbis/ui/select";
 import { toast } from "@orbis/ui";
 import { formatDate, l } from "$lib/core/i18n";
-import { Lock, Pencil, UserGroup } from "@orbis/icons";
+import { Lock, Pencil, User, UserGroup } from "@orbis/icons";
+import PersonDetailsSheet from "$lib/shared/components/person-details-sheet.svelte";
 import { createUserQuery } from "$lib/features/settings/queries";
 import {
   createMutation,
@@ -39,8 +33,6 @@ import RoleSelect from "$lib/shared/components/role-select.svelte";
 import SettingsBottomBar from "$lib/shared/components/settings-bottom-bar.svelte";
 import SettingsRow from "$lib/shared/components/settings-row.svelte";
 import ManageUserGroupsSheet from "./components/manage-user-groups-sheet.svelte";
-import { BilingualNameFields } from "@orbis/ui/bilingual-name-fields";
-import { suggestLocalTranslation } from "$lib/shared/translation/local-engine";
 import { userAvatarDrafts } from "./user-avatar-draft.svelte";
 import { invalidateUserQueries, isUserActive } from "./user-detail";
 
@@ -85,16 +77,10 @@ const userAssignedGroups = $derived(userGroupsQuery.data ?? []);
 const userAssignedGroupIds = $derived(userAssignedGroups.map((g) => g.id));
 
 let groupsSheetOpen = $state(false);
+let personSheetOpen = $state(false);
 
-// Form fields
-let fullName = $state("");
-let nameAr = $state("");
+// Account-only Form fields (Person fields live in PersonDetailsSheet)
 let email = $state("");
-let phone = $state("");
-let nationalId = $state("");
-let gender = $state("");
-let birthDate = $state("");
-let address = $state("");
 let role = $state("staff");
 let isActiveState = $state(true);
 
@@ -102,14 +88,7 @@ let initializedUserId = $state<string | null>(null);
 $effect(() => {
   const fetched = user;
   if (!fetched || initializedUserId === userId) return;
-  fullName = fetched.full_name || "";
-  nameAr = fetched.full_name_ar || "";
   email = fetched.email || "";
-  phone = fetched.phone || "";
-  nationalId = fetched.national_id || "";
-  gender = fetched.gender || "";
-  birthDate = fetched.birth_date || "";
-  address = fetched.address || "";
   role = fetched.roles?.[0] || "staff";
   isActiveState = isUserActive(fetched);
   initializedUserId = userId;
@@ -118,13 +97,6 @@ $effect(() => {
 const isDirty = $derived.by(() => {
   if (!user) return false;
   return (
-    fullName !== (user.full_name || "") ||
-    nameAr !== (user.full_name_ar || "") ||
-    phone !== (user.phone || "") ||
-    nationalId !== (user.national_id || "") ||
-    gender !== (user.gender || "") ||
-    birthDate !== (user.birth_date || "") ||
-    address !== (user.address || "") ||
     role !== (user.roles?.[0] || "staff") ||
     isActiveState !== isUserActive(user) ||
     !!userAvatarDrafts[userId]
@@ -133,14 +105,7 @@ const isDirty = $derived.by(() => {
 
 function resetForm() {
   if (!user) return;
-  fullName = user.full_name || "";
-  nameAr = user.full_name_ar || "";
   email = user.email || "";
-  phone = user.phone || "";
-  nationalId = user.national_id || "";
-  gender = user.gender || "";
-  birthDate = user.birth_date || "";
-  address = user.address || "";
   role = user.roles?.[0] || "staff";
   isActiveState = isUserActive(user);
   userAvatarDrafts[userId] = null;
@@ -210,13 +175,6 @@ const saveProfileMutation = createMutation(() => ({
     const roleChanged = Boolean(role) && role !== initialRole;
 
     await api.updateUser(userId, {
-      full_name: fullName.trim() || undefined,
-      full_name_ar: nameAr.trim() || undefined,
-      phone: phone.trim() || undefined,
-      national_id: nationalId.trim() || undefined,
-      gender: gender || undefined,
-      birth_date: birthDate || undefined,
-      address: address.trim() || undefined,
       is_active: isActiveState,
       ...(roleChanged ? { roles: [role] } : {}),
       ...(avatarUrl ? { avatar_url: avatarUrl } : {}),
@@ -302,10 +260,22 @@ const unlockMutation = createMutation(() => ({
 
     <!-- Identity & Account -->
     <Card>
-      <div class="border-b border-border bg-muted/20 px-4 py-3 sm:px-6">
+      <div class="border-b border-border bg-muted/20 px-4 py-3 sm:px-6 flex items-center justify-between gap-2">
         <h2 class="text-xs font-semibold text-muted-foreground">
           {m.settings_user_detail_tab_profile()}
         </h2>
+        {#if user?.person_id}
+          <Button
+            type="button"
+            variant="outline"
+            size="xs"
+            class="h-7 gap-1.5 text-xs"
+            onclick={() => (personSheetOpen = true)}
+          >
+            <User size={13} />
+            <span>{m.common_form_student_info()}</span>
+          </Button>
+        {/if}
       </div>
 
       <SettingsRow
@@ -318,25 +288,6 @@ const unlockMutation = createMutation(() => ({
           disabled={isSaving}
           onCheckedChange={toggleAccountStatus}
         />
-      </SettingsRow>
-
-      <SettingsRow title={m.common_word_fullname()} required>
-        <div class="w-full">
-          <BilingualNameFields
-            arId="nameAr"
-            enId="fullName"
-            arLabel={m.ui_copy_full_name_arabic_4871e6bf()}
-            enLabel={m.common_word_fullname()}
-            bind:arValue={nameAr}
-            bind:enValue={fullName}
-            kind="person-name"
-            requestSuggestion={suggestLocalTranslation}
-            enRequired
-            disabled={isSaving}
-            loadingMessage={m.bilingual_entry_loading()}
-            failureMessage={m.bilingual_entry_failure()}
-          />
-        </div>
       </SettingsRow>
 
       <SettingsRow title={m.common_word_email()} labelFor="email">
@@ -353,80 +304,8 @@ const unlockMutation = createMutation(() => ({
         </div>
       </SettingsRow>
 
-      <SettingsRow title={m.employees_phone()} labelFor="phone">
-        <Input
-          id="phone"
-          type="tel"
-          bind:value={phone}
-          disabled={isSaving}
-          class="h-10 w-full"
-        />
-      </SettingsRow>
-
       <SettingsRow title="ID" labelFor="userId" last>
         <CopyableInput id="userId" label="ID" value={userId} />
-      </SettingsRow>
-    </Card>
-
-    <!-- Demographic Details -->
-    <Card>
-      <div class="border-b border-border bg-muted/20 px-4 py-3 sm:px-6">
-        <h2 class="text-xs font-semibold text-muted-foreground">
-          {m.employees_national_id()} &amp; {m.employees_address()}
-        </h2>
-      </div>
-
-      <SettingsRow title={m.employees_national_id()} labelFor="nationalId">
-        <Input
-          id="nationalId"
-          type="text"
-          bind:value={nationalId}
-          disabled={isSaving}
-          class="h-10 w-full"
-        />
-      </SettingsRow>
-
-      <SettingsRow title={m.employees_gender()}>
-        <Select
-          type="single"
-          value={gender}
-          disabled={isSaving}
-          onValueChange={(v) => (gender = v ?? "")}
-        >
-          <SelectTrigger class="h-10 w-full">
-            {#if gender === "male"}
-              {m.employees_gender_male()}
-            {:else if gender === "female"}
-              {m.employees_gender_female()}
-            {:else}
-              —
-            {/if}
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="male">{m.employees_gender_male()}</SelectItem>
-            <SelectItem value="female">{m.employees_gender_female()}</SelectItem>
-          </SelectContent>
-        </Select>
-      </SettingsRow>
-
-      <SettingsRow title={m.employees_birth_date()} labelFor="birthDate">
-        <Input
-          id="birthDate"
-          type="date"
-          bind:value={birthDate}
-          disabled={isSaving}
-          class="h-10 w-full"
-        />
-      </SettingsRow>
-
-      <SettingsRow title={m.employees_address()} labelFor="address" last>
-        <Input
-          id="address"
-          type="text"
-          bind:value={address}
-          disabled={isSaving}
-          class="h-10 w-full"
-        />
       </SettingsRow>
     </Card>
 
@@ -489,7 +368,7 @@ const unlockMutation = createMutation(() => ({
     bind:open={groupsSheetOpen}
     {orgId}
     {userId}
-    userName={user?.full_name || fullName}
+    userName={user?.full_name || user?.full_name_ar || email}
     assignedGroupIds={userAssignedGroupIds}
     onsaved={async () => {
       await Promise.all([
@@ -499,5 +378,11 @@ const unlockMutation = createMutation(() => ({
         groupsQuery.refetch(),
       ]);
     }}
+  />
+
+  <PersonDetailsSheet
+    bind:open={personSheetOpen}
+    personId={user?.person_id}
+    onSuccess={() => invalidateUserQueries(queryClient, orgId, userId)}
   />
 {/if}

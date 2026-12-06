@@ -12,6 +12,7 @@ import { Button } from "@orbis/ui/button";
 import { Input } from "@orbis/ui/input";
 import { Label } from "@orbis/ui/label";
 import { Checkbox } from "@orbis/ui/checkbox";
+import SearchableSelect from "$lib/shared/components/searchable-select.svelte";
 import {
   Select,
   SelectTrigger,
@@ -33,7 +34,6 @@ import {
 import { FormField } from "@orbis/ui";
 import { FormController } from "$lib/shared/forms/form-controller.svelte";
 import { createUsersQuery } from "$lib/features/settings/queries";
-import { debounce } from "$lib/shared/utils/debounce";
 import {
   Accordion,
   AccordionContent,
@@ -103,43 +103,40 @@ onMount(async () => {
         form.setField("nationalId", user.national_id ?? null);
       }
     } catch {
-      // User or person details fetched gracefully
+      try {
+        const person = await api.getPerson(editData.guardian_id);
+        if (person) {
+          form.setField(
+            "fullName",
+            person.full_name_ar || person.full_name || "",
+          );
+          form.setField("phone", person.phone ?? "");
+          form.setField("email", person.email ?? null);
+          form.setField("nationalId", person.national_id ?? null);
+        }
+      } catch {
+        // User or person details fetched gracefully
+      }
     }
   }
 });
 
-// Search functionality for selecting existing parent/contact users in organization
-let localSearch = $state("");
-let searchQuery = $state("");
-const updateSearch = debounce((q: string) => {
-  searchQuery = q.trim();
-}, 150);
-
+// Selectable parent/active users with valid person_id for guardian linking
 const usersQuery = createUsersQuery(() => orgId);
 const parentUsers = $derived(
   (usersQuery.data ?? []).filter(
-    (u: UserDto) => (u.roles ?? []).includes("parent") || u.status === "active",
+    (u: UserDto) =>
+      Boolean(u.person_id) &&
+      ((u.roles ?? []).includes("parent") || u.status === "active"),
   ),
-);
-
-const filteredUsers = $derived(
-  !searchQuery
-    ? []
-    : parentUsers.filter((u: UserDto) => {
-        const q = searchQuery.toLowerCase();
-        const name = (u.full_name ?? u.full_name_ar ?? "").toLowerCase();
-        const emailVal = (u.email ?? "").toLowerCase();
-        const phoneVal = (u.phone ?? "").toLowerCase();
-        return name.includes(q) || emailVal.includes(q) || phoneVal.includes(q);
-      }),
 );
 
 const relationships = $derived([
   { value: "father", label: m.common_guardians_relationship_father() },
   { value: "mother", label: m.common_guardians_relationship_mother() },
-  { value: "sibling", label: m.common_guardians_relationship_other() },
-  { value: "grandparent", label: m.common_guardians_relationship_other() },
-  { value: "uncle", label: m.common_guardians_relationship_other() },
+  { value: "sibling", label: m.common_guardians_relation_sibling() },
+  { value: "grandparent", label: m.common_guardians_relation_grandparent() },
+  { value: "uncle", label: m.common_guardians_relation_uncle() },
   { value: "other", label: m.common_guardians_relationship_other() },
 ]);
 
@@ -148,13 +145,11 @@ const selectedRelation = $derived(
 );
 
 function selectUser(u: UserDto) {
-  form.setField("guardianId", u.id);
+  form.setField("guardianId", u.person_id || u.id);
   form.setField("fullName", u.full_name ?? u.full_name_ar ?? "");
   form.setField("phone", u.phone ?? "");
   form.setField("email", u.email ?? null);
   form.setField("nationalId", u.national_id ?? null);
-  localSearch = "";
-  searchQuery = "";
 }
 
 function clearSelectedUser() {
@@ -228,52 +223,37 @@ async function handleSubmit(e: SubmitEvent) {
         <AccordionContent class="pt-6 space-y-6">
           <!-- User Search + Select (in create mode) -->
           {#if !isEditMode}
-            <div class="flex flex-col gap-3">
-              <Label class="text-xs font-semibold text-muted-foreground">{m.common_form_guardian_search_label()}</Label>
-              <Input
-                type="text"
+            <div class="flex flex-col gap-2">
+              <Label for="guardian-account-select" class="text-xs font-semibold text-muted-foreground">
+                {m.common_form_guardian_search_label()}
+              </Label>
+              <SearchableSelect
+                id="guardian-account-select"
+                value={form.values.guardianId || null}
+                items={parentUsers}
                 placeholder={m.common_form_guardian_search_placeholder()}
-                bind:value={localSearch}
-                oninput={() => updateSearch(localSearch)}
-                class="h-10 text-sm"
+                searchPlaceholder={m.common_form_guardian_search_placeholder()}
+                emptyText={m.common_switcher_no_results()}
+                allowClear
+                quickClear
+                getItemValue={(u) => u.person_id || u.id}
+                getItemLabel={(u) => u.full_name || u.full_name_ar || u.email || u.id}
+                getItemSubtitle={(u) => u.phone || u.email || undefined}
+                getItemSearchText={(u) =>
+                  [u.full_name, u.full_name_ar, u.phone, u.email]
+                    .filter(Boolean)
+                    .join(" ")}
+                onchange={(val) => {
+                  if (!val) {
+                    clearSelectedUser();
+                    return;
+                  }
+                  const found = parentUsers.find(
+                    (u: UserDto) => (u.person_id || u.id) === val,
+                  );
+                  if (found) selectUser(found);
+                }}
               />
-              
-              {#if !form.values.guardianId && searchQuery.length > 0}
-                <div class="rounded-lg border border-border/40 bg-card/50 overflow-hidden max-h-40 overflow-y-auto">
-                  {#if filteredUsers.length === 0}
-                    <div class="p-3 text-xs text-muted-foreground text-center">{m.common_switcher_no_results()}</div>
-                  {:else}
-                    {#each filteredUsers.slice(0, 10) as u (u.id)}
-                      <button
-                        type="button"
-                        class="w-full text-start px-3 py-2 text-xs hover:bg-accent/60 transition-colors flex items-center justify-between border-b border-border/30 last:border-b-0"
-                        onclick={() => selectUser(u)}
-                      >
-                        <span class="font-medium">{u.full_name || u.email || u.id}</span>
-                        {#if u.phone}
-                          <span class="text-[10px] text-muted-foreground font-mono">{u.phone}</span>
-                        {/if}
-                      </button>
-                    {/each}
-                  {/if}
-                </div>
-              {/if}
-
-              {#if form.values.guardianId}
-                <div class="flex items-center justify-between p-2 rounded bg-primary/10 border border-primary/20 text-xs">
-                  <span class="text-primary font-medium">
-                    ✓ {m.common_guardians_sheet_selected_label({ name: form.values.fullName || form.values.guardianId })}
-                  </span>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    class="h-5 px-1.5 text-[10px] text-destructive hover:bg-destructive/10"
-                    onclick={clearSelectedUser}
-                  >
-                    {m.common_guardians_sheet_clear_selection()}
-                  </Button>
-                </div>
-              {/if}
             </div>
           {/if}
 

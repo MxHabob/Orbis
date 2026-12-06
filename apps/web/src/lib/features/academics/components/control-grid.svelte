@@ -7,6 +7,7 @@ import { LoadingIndicator } from "@orbis/ui";
 import { Button } from "@orbis/ui/button";
 import {
   OrbisGrid,
+  type GridRow,
   type GridRowsChangeEvent,
   type OrbisColumnDef,
 } from "@orbis/svelte-grid";
@@ -16,7 +17,8 @@ import type { SheetRow, SheetSubject } from "../../exams/class-grade-sheet";
 
 interface Props {
   children?: Snippet;
-  workbookReview?: boolean;
+  gridRef?: ReturnType<typeof OrbisGrid> | null;
+  cellStyle?: (row: GridRow, column: OrbisColumnDef) => string;
   classId: string | null;
   periodId: string | null;
   subjectId: string | null;
@@ -44,6 +46,9 @@ interface Props {
   onExport: () => void;
   onImport: () => void;
   onRequestOverride?: () => void;
+  hideClassFilter?: boolean;
+  hideStudentFilter?: boolean;
+  readonlyMode?: boolean;
 }
 
 let {
@@ -51,8 +56,9 @@ let {
   periodId = $bindable(),
   subjectId = $bindable(),
   studentId = $bindable(),
+  gridRef = $bindable(null),
+  cellStyle,
   children,
-  workbookReview = false,
   periods,
   period,
   subjects,
@@ -76,6 +82,9 @@ let {
   onExport,
   onImport,
   onRequestOverride,
+  hideClassFilter = false,
+  hideStudentFilter = false,
+  readonlyMode = false,
 }: Props = $props();
 
 const arabic = $derived(getLocale() === "ar");
@@ -92,38 +101,43 @@ const configuredSubjects = $derived(
 const hasSheet = $derived(Boolean(configuredSubjects.length && rows.length));
 </script>
 
-<section class="flex h-full min-h-0 flex-col gap-3 overflow-hidden p-4" aria-label={m.academics_nav_grade_entry()}>
-  <div class="grid shrink-0 grid-cols-2 gap-3 xl:grid-cols-4">
+<section
+  class="flex h-full min-h-0 flex-col gap-3 overflow-hidden {hideClassFilter && hideStudentFilter ? 'p-0' : 'p-4'}"
+  aria-label={m.academics_nav_grade_entry()}
+>
+  <div class="grid shrink-0 gap-3 {hideClassFilter && hideStudentFilter ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-2 xl:grid-cols-4'}">
     <div class="flex min-w-0 flex-col gap-1.5">
       <label for="grade-sheet-period" class="text-xs font-medium">{m.common_lesson_label_period()}</label>
       <SearchableSelect
         id="grade-sheet-period"
         bind:value={periodId}
         items={periods}
-        disabled={busy || isDirty || workbookReview}
+        disabled={busy || isDirty}
         placeholder={m.common_lesson_label_period()}
         getItemValue={(item) => item.id}
         getItemLabel={periodLabel}
       />
     </div>
-    {#if !workbookReview}
+    {#if !hideClassFilter}
       <div class="flex min-w-0 flex-col gap-1.5">
         <label for="grade-sheet-class" class="text-xs font-medium">{m.exams_grade_sheet_class()}</label>
-        <ClassSelect id="grade-sheet-class" bind:value={classId} disabled={!periodId || busy || isDirty} class="w-full" />
+        <ClassSelect id="grade-sheet-class" bind:value={classId} disabled={!periodId || busy} class="w-full" />
       </div>
-      <div class="flex min-w-0 flex-col gap-1.5">
-        <label for="grade-sheet-subject" class="text-xs font-medium">{m.exams_grade_sheet_subject()}</label>
-        <SearchableSelect
-          id="grade-sheet-subject"
-          bind:value={subjectId}
-          items={configuredSubjects}
-          disabled={!hasSheet || busy}
-          showAllOption
-          allOptionLabel={m.shared_ui_all_subjects()}
-          getItemValue={(item) => item.id}
-          getItemLabel={(item) => (arabic && item.name_ar) || item.name}
-        />
-      </div>
+    {/if}
+    <div class="flex min-w-0 flex-col gap-1.5">
+      <label for="grade-sheet-subject" class="text-xs font-medium">{m.exams_grade_sheet_subject()}</label>
+      <SearchableSelect
+        id="grade-sheet-subject"
+        bind:value={subjectId}
+        items={configuredSubjects}
+        disabled={!hasSheet || busy}
+        showAllOption
+        allOptionLabel={m.shared_ui_all_subjects()}
+        getItemValue={(item) => item.id}
+        getItemLabel={(item) => (arabic && item.name_ar) || item.name}
+      />
+    </div>
+    {#if !hideStudentFilter}
       <div class="flex min-w-0 flex-col gap-1.5">
         <label for="grade-sheet-student" class="text-xs font-medium">{m.common_word_student()}</label>
         <SearchableSelect
@@ -140,7 +154,7 @@ const hasSheet = $derived(Boolean(configuredSubjects.length && rows.length));
     {/if}
   </div>
 
-  {#if period && !entryOpen && !isLoading}
+  {#if !readonlyMode && period && !entryOpen && !isLoading}
     <div class="flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted px-3 py-2 text-sm">
       <p>{period.is_locked ? m.common_control_period_locked_title() : m.common_control_entry_closed_title()}</p>
       {#if onRequestOverride}
@@ -151,17 +165,20 @@ const hasSheet = $derived(Boolean(configuredSubjects.length && rows.length));
     </div>
   {/if}
 
-  {@render children?.()}
-
-  {#if !workbookReview}
-    {#if hasSheet}
-      <div class="flex shrink-0 flex-wrap items-center gap-2">
+  {#if hasSheet || children}
+    <div class="flex shrink-0 flex-wrap items-center gap-2">
+      {#if hasSheet}
         <span class="me-auto text-xs text-muted-foreground" role="status">
           {isDirty ? m.common_unsaved_changes() : m.exams_grade_sheet_student_count({ count: visibleRows.length })}
         </span>
         <Button variant="outline" size="sm" onclick={onRefresh} disabled={busy}>
           {isDirty ? m.exams_grade_sheet_discard() : m.common_control_refresh()}
         </Button>
+      {:else}
+        <span class="me-auto"></span>
+      {/if}
+      {@render children?.()}
+      {#if !children && hasSheet}
         <Button variant="outline" size="sm" onclick={onExport} disabled={isExporting || busy}>
           {m.common_action_export()}
         </Button>
@@ -170,38 +187,43 @@ const hasSheet = $derived(Boolean(configuredSubjects.length && rows.length));
             {#if isImporting}<LoadingIndicator size={12} />{/if}
             {m.common_action_import()}
           </Button>
-          {#if subjectId && subjectId !== "all"}
-            <Button variant="outline" size="sm" onclick={onCalculate} disabled={busy || isDirty}>
-              {#if isCalculating}<LoadingIndicator size={12} />{/if}
-              {m.common_control_calculate_ranking()}
-            </Button>
-          {/if}
-          <Button variant="lime" size="sm" onclick={onSave} disabled={busy || !isDirty}>
-            {#if isSaving}<LoadingIndicator size={12} />{/if}
-            {m.common_action_save()}
+        {/if}
+      {/if}
+      {#if hasSheet && canEdit}
+        {#if subjectId && subjectId !== "all"}
+          <Button variant="outline" size="sm" onclick={onCalculate} disabled={busy || isDirty}>
+            {#if isCalculating}<LoadingIndicator size={12} />{/if}
+            {m.common_control_calculate_ranking()}
           </Button>
         {/if}
-      </div>
-    {/if}
+        <Button variant="lime" size="sm" onclick={onSave} disabled={busy || !isDirty}>
+          {#if isSaving}<LoadingIndicator size={12} />{/if}
+          {m.common_action_save()}
+        </Button>
+      {/if}
+    </div>
+  {/if}
 
-    <div class="min-h-0 flex-1 overflow-hidden rounded-lg border bg-card">
-      {#if hasSheet}
-        {#key `${classId}:${periodId}:${subjectId}:${studentId}`}
-          <OrbisGrid
-            {columns}
-            source={visibleRows}
-            rowIdKey="student_id"
-            height="100%"
-            rowSize={34}
-            headerRowSize={32}
-            rtl={arabic}
-            readonly={!canEdit || busy}
-            fixedRows
-            toolbar={false}
-            onrowschange={onRowsChange}
-          />
-        {/key}
-      {:else}
+  <div class="min-h-[420px] flex-1 overflow-hidden rounded-md border border-border/80 bg-card">
+    {#if hasSheet}
+      {#key `${classId}:${periodId}:${subjectId}:${studentId}`}
+        <OrbisGrid
+          bind:this={gridRef}
+          {columns}
+          source={visibleRows}
+          rowIdKey="student_id"
+          height="100%"
+          rowSize={34}
+          headerRowSize={32}
+          rtl={arabic}
+          readonly={!canEdit || busy}
+          fixedRows
+          toolbar={false}
+          {cellStyle}
+          onrowschange={onRowsChange}
+        />
+      {/key}
+    {:else}
         <div class="flex h-full flex-col items-center justify-center gap-3 p-6 text-center text-sm text-muted-foreground">
           {#if isLoading}
             <LoadingIndicator size={20} />
@@ -221,5 +243,4 @@ const hasSheet = $derived(Boolean(configuredSubjects.length && rows.length));
         </div>
       {/if}
     </div>
-  {/if}
 </section>

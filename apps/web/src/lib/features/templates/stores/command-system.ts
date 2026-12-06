@@ -193,6 +193,7 @@ export class ResizeNodeCommand implements EditorCommand {
   readonly descriptionAr = m.shared_ui_resize_element();
   private prevWidth: number | string = 0;
   private prevHeight: number | string | undefined = 0;
+  private prevChildPositions = new Map<string, Record<string, unknown>>();
 
   constructor(
     private nodeId: string,
@@ -218,10 +219,55 @@ export class ResizeNodeCommand implements EditorCommand {
           : this.newHeight;
     }
     const hasLegacyPropsPos = Boolean((node as any)?.props?.position);
-    return updateNodeProps(doc, this.nodeId, {
+    let nextDoc = updateNodeProps(doc, this.nodeId, {
       position: pos,
       ...(hasLegacyPropsPos ? { props: { position: undefined } } : {}),
     } as any);
+
+    // Scale Frame children proportionally when Frame width/height changes numerically
+    if (
+      node &&
+      node.type === "Frame" &&
+      "children" in node &&
+      Array.isArray((node as any).children) &&
+      typeof this.prevWidth === "number" &&
+      this.prevWidth > 0 &&
+      typeof pos.width === "number"
+    ) {
+      const scaleX = pos.width / this.prevWidth;
+      const prevH = typeof this.prevHeight === "number" ? this.prevHeight : 0;
+      const nextH = typeof pos.height === "number" ? pos.height : prevH;
+      const scaleY = prevH > 0 ? nextH / prevH : 1;
+
+      this.prevChildPositions.clear();
+      for (const child of (node as any).children as any[]) {
+        const cPos = child?.position ?? child?.props?.position;
+        if (!cPos) continue;
+        this.prevChildPositions.set(child.id, { ...cPos });
+        const nextChildPos: Record<string, unknown> = {
+          ...cPos,
+          x: Math.round((Number(cPos.x) || 0) * scaleX * 100) / 100,
+          y: Math.round((Number(cPos.y) || 0) * scaleY * 100) / 100,
+        };
+        if (typeof cPos.width === "number") {
+          nextChildPos.width = Math.max(
+            1,
+            Math.round(cPos.width * scaleX * 100) / 100,
+          );
+        }
+        if (typeof cPos.height === "number") {
+          nextChildPos.height = Math.max(
+            1,
+            Math.round(cPos.height * scaleY * 100) / 100,
+          );
+        }
+        nextDoc = updateNodeProps(nextDoc, child.id, {
+          position: nextChildPos,
+        } as any);
+      }
+    }
+
+    return nextDoc;
   }
 
   undo(doc: TemplateDocument): TemplateDocument {
@@ -231,9 +277,17 @@ export class ResizeNodeCommand implements EditorCommand {
     };
     pos.width = this.prevWidth;
     pos.height = this.prevHeight;
-    return updateNodeProps(doc, this.nodeId, {
+    let nextDoc = updateNodeProps(doc, this.nodeId, {
       position: pos,
     } as any);
+
+    for (const [childId, prevPos] of this.prevChildPositions.entries()) {
+      nextDoc = updateNodeProps(nextDoc, childId, {
+        position: prevPos,
+      } as any);
+    }
+
+    return nextDoc;
   }
 }
 

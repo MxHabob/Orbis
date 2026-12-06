@@ -6,13 +6,12 @@
 <script lang="ts">
 import * as Sheet from "@orbis/ui/sheet";
 import type { EmployeeDetailDto } from "$lib/api/types";
-import PersonAccountStatement from "$lib/features/finance/person-account-statement.svelte";
 import EmployeeForm from "./employee-form.svelte";
 
 interface Props {
   open: boolean;
   orgId: string;
-  mode?: "preview" | "create" | "edit";
+  mode?: "create" | "edit";
   employee?: EmployeeDetailDto | null;
   onSuccess?: (emp: EmployeeDetailDto) => void;
   onCancel?: () => void;
@@ -35,11 +34,6 @@ let {
     class="w-full h-full p-0 flex flex-col overflow-hidden"
   >
     {#if open}
-      {#if mode === "preview" && employee?.id}
-        <div class="px-4 pt-4">
-          <PersonAccountStatement entityType="employee" entityId={employee.id} />
-        </div>
-      {/if}
       <EmployeeForm
         {orgId}
         {mode}

@@ -24,7 +24,7 @@ interface Props {
 }
 
 let {
-  value = $bindable(""),
+  value = $bindable(),
   allowAll = false,
   allLabel = m.common_filter_all(),
   placeholder = m.common_select_role(),

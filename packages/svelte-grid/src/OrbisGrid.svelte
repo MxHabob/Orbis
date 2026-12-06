@@ -230,6 +230,10 @@ let menu = $state<{
   row: number;
   col: number;
 } | null>(null);
+type MarkColor = "yellow" | "green" | "blue" | "rose";
+let markedCells = $state<Map<string, MarkColor>>(new Map());
+let markedRows = $state<Map<string, MarkColor>>(new Map());
+let markedCols = $state<Map<string, MarkColor>>(new Map());
 let pasteBanner = $state<BulkResult | null>(null);
 let columnWidths = $state<Record<string, number>>({});
 let resizing = $state<{
@@ -981,6 +985,17 @@ function setActive(row: number, col: number, extend = false, reveal = true) {
   if (reveal) scrollActiveCellIntoView(r, c);
 }
 
+export function focusCell(rowId: string, colId: string): boolean {
+  const rowIndex = displayRows.findIndex(
+    (row, index) => rowKey(row, index) === rowId,
+  );
+  const colIndex = visibleCols.findIndex((col) => columnId(col) === colId);
+  if (rowIndex < 0 || colIndex < 0) return false;
+  setActive(rowIndex, colIndex, false, true);
+  root?.focus({ preventScroll: true });
+  return true;
+}
+
 function scrollActiveCellIntoView(row: number, col: number) {
   if (!bodyEl) return;
 
@@ -1604,16 +1619,17 @@ function runColumnMenu(id: string, col: OrbisColumnDef) {
 function onContext(row: number, col: number, e: MouseEvent) {
   e.preventDefault();
   setActive(row, col, e.shiftKey);
+  const range = selection.range ? normalizeRange(selection.range) : null;
   const hasSelection =
     selectedCount(selection, displayRows.length) > 1 ||
-    (selection.range &&
-      normalizeRange(selection.range).endRow !==
-        normalizeRange(selection.range).startRow);
+    (range !== null &&
+      (range.endRow !== range.startRow || range.endCol !== range.startCol));
   const items = contextMenuItems({
     context: "cell",
     hasSelection: !!hasSelection,
     canEdit: !readonly,
     filtered: (shouldRunClientQuery || usesServerQuery) && Boolean(filter),
+    arabic: rtl,
   }).filter(
     (item) =>
       (!fixedRows || (item.id !== "duplicate" && item.id !== "delete-row")) &&
@@ -1627,6 +1643,47 @@ function onContext(row: number, col: number, e: MouseEvent) {
     col,
     items,
   };
+}
+
+function applyMark(scope: "cell" | "row" | "column", color: MarkColor | null) {
+  const range = normalizeRange(currentRange());
+  if (scope === "cell") {
+    const next = new Map(markedCells);
+    for (let r = range.startRow; r <= range.endRow; r++) {
+      const row = displayRows[r];
+      if (!row) continue;
+      const rKey = rowKey(row, r);
+      for (let c = range.startCol; c <= range.endCol; c++) {
+        const col = visibleCols[c];
+        if (!col) continue;
+        const key = `${rKey}:${columnId(col)}`;
+        if (color) next.set(key, color);
+        else next.delete(key);
+      }
+    }
+    markedCells = next;
+  } else if (scope === "row") {
+    const next = new Map(markedRows);
+    for (let r = range.startRow; r <= range.endRow; r++) {
+      const row = displayRows[r];
+      if (!row) continue;
+      const rKey = rowKey(row, r);
+      if (color) next.set(rKey, color);
+      else next.delete(rKey);
+    }
+    markedRows = next;
+  } else if (scope === "column") {
+    const next = new Map(markedCols);
+    for (let c = range.startCol; c <= range.endCol; c++) {
+      const col = visibleCols[c];
+      if (!col) continue;
+      const cKey = columnId(col);
+      if (color) next.set(cKey, color);
+      else next.delete(cKey);
+    }
+    markedCols = next;
+  }
+  menu = null;
 }
 
 function runMenu(id: string, event: MouseEvent) {
@@ -1657,6 +1714,30 @@ function runMenu(id: string, event: MouseEvent) {
       break;
     case "paste":
       void pasteFromClipboard();
+      break;
+    case "fill-down":
+      if (!readonly) {
+        const selected = normalizeRange(currentRange());
+        const rows = fillDown(displayRows, visibleCols, selected);
+        updateDisplayedRows(
+          rows,
+          "fill-down",
+          selected.startRow,
+          Math.min(selected.endRow + 1, rows.length),
+        );
+      }
+      break;
+    case "fill-right":
+      if (!readonly) {
+        const selected = normalizeRange(currentRange());
+        const rows = fillRight(displayRows, visibleCols, selected);
+        updateDisplayedRows(
+          rows,
+          "fill-right",
+          selected.startRow,
+          Math.min(selected.endRow + 1, rows.length),
+        );
+      }
       break;
     case "edit":
       startEdit(active.row, active.col);
@@ -1815,6 +1896,11 @@ function cellClass(
     parts.push("is-ranged");
   }
   if (rowSelected) parts.push("is-row-selected");
+  const mark =
+    markedCells.get(`${rowKey(row, r)}:${columnId(col)}`) ??
+    markedRows.get(rowKey(row, r)) ??
+    markedCols.get(columnId(col));
+  if (mark) parts.push(`orbis-mark-${mark}`);
   if (cellStyle) {
     const extra = cellStyle(row, col);
     if (extra) parts.push(extra);
@@ -1897,6 +1983,13 @@ export function scrollToColumnProp(prop: string) {
   aria-rowcount={displayRows.length}
   aria-colcount={visibleCols.length}
   onkeydown={handleRootKeydown}
+  oncopy={(event) => {
+    if (!clipboard || editing || event.target !== root) return;
+    const matrix = extractMatrix(displayRows, visibleCols, currentRange());
+    const text = toTsv(matrix);
+    event.clipboardData?.setData("text/plain", text);
+    event.preventDefault();
+  }}
   onpaste={(event) => {
     if (!clipboard || readonly || editing || event.target !== root) return;
     const text = event.clipboardData?.getData("text/plain");
@@ -2122,6 +2215,8 @@ export function scrollToColumnProp(prop: string) {
     x={menu.x}
     y={menu.y}
     items={menu.items}
+    arabic={rtl}
     onRun={runMenu}
+    onMark={applyMark}
   />
 {/if}

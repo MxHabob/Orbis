@@ -18,6 +18,7 @@ const manifestVersion = "grade-workbook-2";
 const fieldRow = 4;
 const firstStudentRow = 5;
 const identityFields = [
+  "row_number",
   "student_name",
   "student_number",
   "student_id",
@@ -55,9 +56,20 @@ export interface GradeWorkbookChange {
   isNew: boolean;
 }
 
+export interface GradeWorkbookInvalidCell {
+  id: string;
+  classId: string;
+  studentId: string;
+  field: string;
+  rawValue: string | number;
+  message: string;
+}
+
 export interface GradeWorkbookPlan {
   sheets: GradeWorkbookSheet[];
   changes: GradeWorkbookChange[];
+  conflicts: GradeWorkbookChange[];
+  invalidCells: GradeWorkbookInvalidCell[];
   errors: string[];
 }
 
@@ -179,11 +191,12 @@ export function buildGradeWorkbook(
         ),
       });
     }
-    merges.push({ s: { r: 0, c: 0 }, e: { r: 0, c: Math.max(3, col) } });
-    merges.push({ s: { r: 1, c: 0 }, e: { r: 1, c: 1 } });
+    merges.push({ s: { r: 0, c: 0 }, e: { r: 0, c: Math.max(4, col) } });
+    merges.push({ s: { r: 1, c: 0 }, e: { r: 1, c: 2 } });
     merges.push({ s: { r: 2, c: 0 }, e: { r: 3, c: 0 } });
     merges.push({ s: { r: 2, c: 1 }, e: { r: 3, c: 1 } });
-    // Start the heading at the first visible (student name) column.
+    merges.push({ s: { r: 2, c: 2 }, e: { r: 3, c: 2 } });
+    // Start the heading at the first visible (# / student name) column.
     const snapshotFields = fieldsInSnapshotOrder(scope.subjects);
     const headers = [
       [
@@ -198,6 +211,7 @@ export function buildGradeWorkbook(
       ],
       groupLabels,
       [
+        "#",
         m.common_word_student(),
         m.exams_student_number_header(),
         "",
@@ -205,10 +219,11 @@ export function buildGradeWorkbook(
         "",
         ...layout.map((column) => column.label),
       ],
-      ["", "", "", "", "", ...layout.map((column) => column.maximum)],
+      ["", "", "", "", "", "", ...layout.map((column) => column.maximum)],
       [...identityFields, ...layout.map((column) => column.key)],
     ];
-    const values = scope.rows.map((row) => [
+    const values = scope.rows.map((row, index) => [
+      index + 1,
       studentText(row, context.arabic),
       row.student_number,
       row.student_id,
@@ -235,6 +250,7 @@ export function buildGradeWorkbook(
       ...values.map(() => ({ hpt: 20 })),
     ];
     sheet["!cols"] = [
+      { wch: 6 },
       { wch: Math.max(30, Math.min(48, maxNameLen + 6)) },
       { wch: 18 },
       { hidden: true },
@@ -251,11 +267,11 @@ export function buildGradeWorkbook(
 
     // Style title banner (row 0)
     for (let c = 0; c <= lastCol; c++) {
-      if (c >= 2 && c < identityFields.length) continue;
+      if (c >= 3 && c < identityFields.length) continue;
       setCellStyle(sheet, 0, c, excelStyles.titleBanner(context.arabic));
     }
     // Style identity columns in rows 1..3
-    for (const c of [0, 1]) {
+    for (const c of [0, 1, 2]) {
       setCellStyle(sheet, 1, c, excelStyles.identityHeader(context.arabic));
       setCellStyle(sheet, 2, c, excelStyles.identityHeader(context.arabic));
       setCellStyle(sheet, 3, c, excelStyles.identityHeader(context.arabic));
@@ -348,7 +364,7 @@ export function buildGradeWorkbook(
         r,
         0,
         excelStyles.dataCell(index, {
-          align: context.arabic ? "right" : "left",
+          align: "center",
           arabic: context.arabic,
         }),
       );
@@ -356,6 +372,15 @@ export function buildGradeWorkbook(
         sheet,
         r,
         1,
+        excelStyles.dataCell(index, {
+          align: context.arabic ? "right" : "left",
+          arabic: context.arabic,
+        }),
+      );
+      setCellStyle(
+        sheet,
+        r,
+        2,
         excelStyles.dataCell(index, {
           align: "center",
           arabic: context.arabic,
@@ -521,7 +546,13 @@ export async function reviewGradeWorkbook(
   loadSheet: (classId: string) => Promise<GradeWorkbookSheet>,
   arabic: boolean,
 ): Promise<GradeWorkbookPlan> {
-  const plan: GradeWorkbookPlan = { sheets: [], changes: [], errors: [] };
+  const plan: GradeWorkbookPlan = {
+    sheets: [],
+    changes: [],
+    conflicts: [],
+    invalidCells: [],
+    errors: [],
+  };
   for (const entry of readManifest(workbook, context)) {
     const scope = await loadSheet(entry.classId);
     plan.sheets.push(scope);
@@ -609,11 +640,16 @@ export async function reviewGradeWorkbook(
         const { subject, component } = components.get(field)!;
         const value = parseSheetScore(raw, component.max_score);
         if (value == null) {
-          addError(
-            m.exams_grade_sheet_score_range({ max: component.max_score }),
-            index,
-            col,
-          );
+          plan.invalidCells.push({
+            id: `${scope.classId}:${studentId}:${field}`,
+            classId: scope.classId,
+            studentId,
+            field,
+            rawValue: typeof raw === "number" ? raw : String(raw),
+            message: m.exams_grade_sheet_score_range({
+              max: component.max_score,
+            }),
+          });
           continue;
         }
         const saved = row.savedGrades[field];
@@ -627,15 +663,11 @@ export async function reviewGradeWorkbook(
           addError(m.exams_grade_sheet_historical(), index, col);
           continue;
         }
-        if (
-          !row.enrollment_id ||
-          canonicalScore(before) !== original ||
-          (saved?.updated_at ?? null) !== revision
-        ) {
-          addError(m.exams_workbook_grade_changed(), index, col);
+        if (!row.enrollment_id) {
+          addError(m.exams_workbook_missing_enrollment(), index, col);
           continue;
         }
-        plan.changes.push({
+        const change: GradeWorkbookChange = {
           id: `${scope.classId}:${studentId}:${field}`,
           classId: scope.classId,
           className: scope.className,
@@ -649,7 +681,15 @@ export async function reviewGradeWorkbook(
           revision,
           item: makeGradeItem(context.periodId, subject, component, row, value),
           isNew: !saved,
-        });
+        };
+        if (
+          canonicalScore(before) !== original ||
+          (saved?.updated_at ?? null) !== revision
+        ) {
+          plan.conflicts.push(change);
+          continue;
+        }
+        plan.changes.push(change);
       }
     }
   }

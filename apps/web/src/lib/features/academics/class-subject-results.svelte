@@ -7,9 +7,13 @@ import { extractErrorMessage, type GradeDto } from "$lib/api";
 import { academicContext } from "$lib/stores";
 import * as m from "$lib/paraglide/messages";
 import { getLocale } from "$lib/paraglide/runtime";
-import { createSectionSubjectGradesQuery } from "./queries";
+import {
+  createClassStudentsQuery,
+  createSectionSubjectGradesQuery,
+} from "./queries";
 
 let {
+  classId,
   SectionSubjectId,
 }: {
   orgId: string;
@@ -18,6 +22,25 @@ let {
 } = $props();
 
 const gradesQuery = createSectionSubjectGradesQuery(() => SectionSubjectId);
+const studentsQuery = createClassStudentsQuery(() => classId);
+
+const studentNames = $derived.by(() => {
+  const map = new Map<string, string>();
+  for (const s of studentsQuery.data ?? []) {
+    const id = String(s.student?.id ?? s.id ?? "");
+    if (!id) continue;
+    const name =
+      getLocale() === "ar"
+        ? s.person?.full_name_ar ||
+          s.person?.full_name ||
+          s.student?.student_number
+        : s.person?.full_name ||
+          s.person?.full_name_ar ||
+          s.student?.student_number;
+    if (name) map.set(id, name);
+  }
+  return map;
+});
 
 const periodNames = $derived(
   new Map(
@@ -30,7 +53,7 @@ const periodNames = $derived(
 
 const rows = $derived(
   (gradesQuery.data ?? []).map((grade: GradeDto) => ({
-    student_id: grade.student_id,
+    student_id: studentNames.get(String(grade.student_id)) ?? grade.student_id,
     period: periodNames.get(grade.period_id) ?? grade.period_id,
     component_id: grade.component_id ?? "—",
     score: Number(grade.score),
@@ -122,7 +145,7 @@ const columns = $derived<OrbisColumnDef[]>([
 ]);
 </script>
 
-<div class="h-full min-h-0 w-full font-sans">
+<div class="h-full min-h-0 w-full overflow-hidden rounded-md border border-border/80 bg-card font-sans">
   {#if gradesQuery.error}
     <div class="flex h-full flex-col items-center justify-center gap-2 p-6 text-center">
       <p class="text-xs font-semibold text-destructive">{m.common_load_error()}</p>
@@ -144,6 +167,7 @@ const columns = $derived<OrbisColumnDef[]>([
       {columns}
       source={rows}
       loading={gradesQuery.isLoading}
+      height="100%"
       rtl={getLocale() === "ar"}
       emptyTitle={m.academics_assessment_records_empty_title()}
       emptyDescription={m.academics_assessment_records_empty_description()}
@@ -151,14 +175,14 @@ const columns = $derived<OrbisColumnDef[]>([
     >
       {#snippet toolbarActions()}
         <Button
-          variant="outline"
-          size="sm"
-          class="h-8 gap-1.5 px-2.5 text-xs"
+          variant="ghost"
+          size="icon-sm"
+          class="h-8 w-8 text-muted-foreground"
           onclick={() => gradesQuery.refetch()}
           disabled={gradesQuery.isFetching}
+          title={m.common_retry()}
         >
-          {#if gradesQuery.isFetching}<LoadingIndicator size={12} />{:else}<Refresh size={12} />{/if}
-          <span>{m.common_retry()}</span>
+          {#if gradesQuery.isFetching}<LoadingIndicator size={14} />{:else}<Refresh size={14} />{/if}
         </Button>
       {/snippet}
     </OrbisGrid>

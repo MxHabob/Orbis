@@ -83,7 +83,22 @@ const config: OrbisApp = {
       placeholder: "https://solver.example.com",
       visibleWhen: { settingId: "mode", value: "remote" },
     },
+    {
+      id: "auto_download",
+      label: "Download and prepare scheduler automatically",
+      label_ar: "تنزيل وتجهيز المُجدول تلقائياً",
+      description:
+        "Downloads the embedded scheduler in the background if not installed yet.",
+      description_ar:
+        "تنزيل مُجدول أوربس المدمج في الخلفية إذا لم يكن مثبّتاً بعد.",
+      type: "switch",
+      required: false,
+      value: true,
+      visibleWhen: { settingId: "mode", value: "embedded" },
+    },
   ],
+  submit_label: "Install & Save",
+  submit_label_ar: "تثبيت وحفظ",
   adapter_name: "solver_service",
   provider_trait: "SchedulingSolverPort",
 };

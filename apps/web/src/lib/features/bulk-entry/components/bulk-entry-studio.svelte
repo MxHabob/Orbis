@@ -138,9 +138,7 @@ async function handleProfileChange(newProfileId: BulkProfileId) {
   handleReset();
   if (newProfileId === "grades" && orgContext.orgId) {
     await tick();
-    await goto(
-      localizeHref("/" + orgContext.orgId + "/settings/bulk-input/grades"),
-    );
+    await goto(localizeHref("/" + orgContext.orgId + "/academics/grades"));
     return;
   }
   selectedProfileId = newProfileId;

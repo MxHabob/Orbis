@@ -1,43 +1,30 @@
+<!--
+  @component StudentGrades
+  Single-student view-only grades matrix using loadClassGradeSheet + OrbisGrid.
+  Flips the ExamControl axes so Rows = Subjects and Columns = Assessment Components + Totals,
+  filling the screen cleanly with zero horizontal bloat.
+-->
 <script lang="ts">
-import {
-  api,
-  extractErrorMessage,
-  queryKeys,
-  type GradeDto,
-  type ReportDefinitionDto,
-  type SubjectAnnualResult,
-  type SubjectTermResult,
-} from "$lib/api";
-import {
-  formatDate,
-  formatDecimal,
-  formatNumber,
-  formatPercent,
-} from "$lib/core/i18n";
+import { api, extractErrorMessage, type AcademicPeriodDto } from "$lib/api";
+import { formatDecimal, formatNumber, formatPercent } from "$lib/core/i18n";
+import { loadClassGradeSheet } from "$lib/features/exams/class-grade-sheet";
+import { scoreToGradeLetter } from "$lib/features/exams/grade-helpers";
+import { createStudentQuery } from "$lib/features/students/queries";
+import PeriodSelect from "$lib/features/academics/components/period-select.svelte";
 import * as m from "$lib/paraglide/messages";
 import { getLocale } from "$lib/paraglide/runtime";
 import PdfReportViewer from "$lib/shared/components/pdf-report-viewer.svelte";
-import { academicContext, orgContext } from "$lib/stores";
-import {
-  AcademicCap,
-  BookOpen,
-  ChartBar,
-  DocumentChartBar,
-  InfoCircle,
-  Printer,
-  Refresh,
-} from "@orbis/icons";
+import PrintDialog from "$lib/shared/components/print-dialog.svelte";
+import SearchableSelect from "$lib/shared/components/searchable-select.svelte";
+import SplitActionMenu from "$lib/shared/components/split-action-menu.svelte";
+import { academicContext, authStore, uiStore } from "$lib/stores";
+import { AcademicCap, DocumentCheck, InfoCircle, Printer } from "@orbis/icons";
 import { OrbisGrid, type OrbisColumnDef } from "@orbis/svelte-grid";
 import { LoadingIndicator } from "@orbis/ui";
-import { Badge } from "@orbis/ui/badge";
 import { Button } from "@orbis/ui/button";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-} from "@orbis/ui/select";
+import { Label } from "@orbis/ui/label";
 import { createQuery } from "@tanstack/svelte-query";
+import { untrack } from "svelte";
 
 let {
   orgId,
@@ -50,962 +37,445 @@ let {
 } = $props();
 
 const isRtl = $derived(getLocale() === "ar");
-const instType = $derived(orgContext.institutionType);
+const periods = $derived(academicContext.allPeriods);
 
-type ViewTab = "records" | "term" | "annual" | "certificate";
-let activeTab = $state<ViewTab>("records");
-
-let selectedPeriodId = $state("all");
-let selectedTermPeriodId = $state(
-  academicContext.effectivePeriodId || academicContext.allPeriods[0]?.id || "",
+let selectedPeriodId = $state<string | null>(
+  untrack(
+    () =>
+      uiStore.getPreference(
+        { userId: authStore.userId, organizationId: orgId },
+        "exams.selectedPeriodId",
+        "",
+        (value): value is string => typeof value === "string",
+      ) ||
+      academicContext.effectivePeriodId ||
+      academicContext.allPeriods[0]?.id ||
+      null,
+  ),
 );
-let selectedCalendarId = $state(
-  academicContext.currentYear?.id || academicContext.allYears[0]?.id || "",
-);
-
-// Print modal state
+let selectedSubjectId = $state<string | null>("all");
 let showPrintDialog = $state(false);
-let printReportCode = $state("rep.academic.student-term-report-card");
-let printTitle = $state("");
+let showTemplatesDialog = $state(false);
+let pdfTemplateId = $state("rep.academic.student-term-report-card");
+let pdfReportTitle = $state(m.student_grades_term_report_print_title());
 
-// ── Dynamic Institution Labels ───────────────────────────────
-const labels = $derived.by(() => {
-  if (instType === "university") {
-    return {
-      course: m.student_grades_uni_course(),
-      coursework: m.student_grades_uni_coursework(),
-      finalExam: m.student_grades_uni_final_exam(),
-      termTotal: m.student_grades_uni_total(),
-      termTab: m.student_grades_uni_tab_semester(),
-      annualTab: m.student_grades_uni_tab_cumulative(),
-      certTab: m.student_grades_uni_tab_documents(),
-      term1: m.student_grades_uni_semester_1(),
-      term2: m.student_grades_uni_semester_2(),
-      credits: m.student_grades_uni_credits(),
-      gpa: m.student_grades_uni_term_gpa(),
-      cumGpa: m.student_grades_uni_cgpa(),
-    };
-  }
-  if (instType === "institute") {
-    return {
-      course: m.student_grades_inst_module(),
-      coursework: m.student_grades_inst_theory(),
-      finalExam: m.student_grades_inst_practical(),
-      termTotal: m.student_grades_total(),
-      termTab: m.student_grades_inst_tab_modules(),
-      annualTab: m.student_grades_inst_tab_summary(),
-      certTab: m.student_grades_certificates_tab(),
-      term1: m.student_grades_inst_phase_1(),
-      term2: m.student_grades_inst_phase_2(),
-      credits: m.student_grades_inst_units(),
-      gpa: m.student_grades_inst_average(),
-      cumGpa: m.student_grades_inst_overall_avg(),
-    };
-  }
-  return {
-    course: m.student_grades_subject(),
-    coursework: m.student_grades_school_coursework(),
-    finalExam: m.student_grades_school_term_exam(),
-    termTotal: m.student_grades_total(),
-    termTab: m.student_grades_tab_term_report(),
-    annualTab: m.student_grades_tab_annual_results(),
-    certTab: m.student_grades_certificates_tab(),
-    term1: m.student_grades_school_term_1(),
-    term2: m.student_grades_school_term_2(),
-    credits: m.student_grades_school_credits(),
-    gpa: m.student_grades_school_gpa(),
-    cumGpa: m.student_grades_school_cum_gpa(),
-  };
-});
-
-import { createAssessmentSchemesQuery } from "$lib/features/academics/queries-assessment";
-const settingsQuery = createQuery(() => ({
-  queryKey: queryKeys.org.settings(orgId),
-  queryFn: () => api.getSettings(),
-  enabled: !!orgId,
-  staleTime: 5 * 60 * 1000,
-}));
-
-const passingThreshold = $derived(
-  Number(settingsQuery.data?.academic?.passing_threshold_percentage ?? 50),
-);
-
-const subjectsQuery = createQuery(() => ({
-  queryKey: queryKeys.academic.subjects(orgId),
-  queryFn: () => api.listSubjects(),
-  enabled: !!orgId && activeTab === "records",
-  staleTime: 5 * 60 * 1000,
-}));
-
-const sectionSubjectsQuery = createQuery(() => ({
-  queryKey: queryKeys.academic.SectionSubjects(
-    classId ?? "",
-    academicContext.effectivePeriodId || "",
-  ),
-  queryFn: () =>
-    api.listSectionSubjects(
-      classId ?? "",
-      academicContext.effectivePeriodId || "",
-    ),
-  enabled: !!orgId && !!classId && activeTab === "records",
-  staleTime: 5 * 60 * 1000,
-}));
-
-const schemesQuery = createAssessmentSchemesQuery(() => orgId);
-
-const reportDefsQuery = createQuery(() => ({
-  queryKey: ["report-definitions", "student-certificates", orgId],
-  queryFn: () => api.listReportDefinitions(),
-  enabled: !!orgId && activeTab === "certificate",
-  staleTime: 5 * 60 * 1000,
-}));
-
-import {
-  createStudentAnnualResultsQuery,
-  createStudentCertificateResultsQuery,
-  createStudentGradesQuery,
-  createStudentTermResultsQuery,
-} from "./queries";
-
-// ── Data Queries ─────────────────────────────────────────────
-const gradesQuery = createStudentGradesQuery(
-  () => orgId,
-  () => studentId,
-  () => activeTab === "records",
-);
-
-const termReportQuery = createStudentTermResultsQuery(
-  () => orgId,
-  () => studentId,
-  () => selectedTermPeriodId,
-  () => classId,
-  () => activeTab === "term",
-);
-
-const annualReportQuery = createStudentAnnualResultsQuery(
-  () => orgId,
-  () => studentId,
-  () => selectedCalendarId,
-  () => classId,
-  () => activeTab === "annual",
-);
-
-const certificateReportQuery = createStudentCertificateResultsQuery(
-  () => orgId,
-  () => studentId,
-  () => selectedCalendarId,
-  () => classId,
-  () => activeTab === "certificate",
-);
-
-// ── Lookup Maps ──────────────────────────────────────────────
-const periodNames = $derived(
-  new Map(
-    academicContext.allPeriods.map((p) => [
-      p.id,
-      isRtl ? p.name_ar || p.name : p.name,
-    ]),
-  ),
-);
-
-const yearNames = $derived(
-  new Map(
-    academicContext.allYears.map((y) => [
-      y.id,
-      isRtl ? y.name_ar || y.name : y.name,
-    ]),
-  ),
-);
-
-const subjectById = $derived(
-  new Map((subjectsQuery.data ?? []).map((s) => [s.id, s])),
-);
-
-const offeringNameById = $derived.by(() => {
-  const map = new Map<string, string>();
-  for (const ss of sectionSubjectsQuery.data ?? []) {
-    const subj = subjectById.get(ss.subject_id);
-    if (subj) {
-      map.set(ss.id, isRtl ? subj.name_ar || subj.name : subj.name);
-    }
-  }
-  return map;
-});
-
-const componentNameByCode = $derived.by(() => {
-  const map = new Map<string, string>();
-  for (const scheme of schemesQuery.data ?? []) {
-    for (const comp of scheme.components ?? []) {
-      if (comp.code && !map.has(comp.code)) {
-        map.set(comp.code, isRtl ? comp.nameAr || comp.name : comp.name);
-      }
-    }
-  }
-  return map;
-});
-
-const studentDocuments = $derived.by((): ReportDefinitionDto[] => {
-  const all = reportDefsQuery.data ?? [];
-  return all.filter(
-    (def) =>
-      def.is_active &&
-      (def.code.includes("certificate") ||
-        def.code.includes("transcript") ||
-        def.code.includes("term-report-card")),
-  );
-});
-
-// ── Helpers ──────────────────────────────────────────────────
-function getStatusInfo(status?: string | null) {
-  const s = String(status || "").toLowerCase();
-  if (s.includes("honor") || s === "passed_with_honors") {
-    return {
-      label: m.student_grades_status_honors(),
-      badgeClass:
-        "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20",
-    };
-  }
-  if (s.includes("pass") || s === "passed") {
-    return {
-      label: m.student_grades_status_passed(),
-      badgeClass:
-        "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20",
-    };
-  }
-  if (
-    s.includes("conditional") ||
-    s.includes("makeup") ||
-    s.includes("second")
-  ) {
-    return {
-      label: m.student_grades_status_conditional_retake(),
-      badgeClass:
-        "bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20",
-    };
-  }
-  if (s.includes("fail") || s === "failed") {
-    return {
-      label: m.student_grades_status_failed(),
-      badgeClass: "bg-destructive/10 text-destructive border-destructive/20",
-    };
-  }
-  if (s.includes("incomplete")) {
-    return {
-      label: m.student_grades_status_incomplete(),
-      badgeClass:
-        "bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20",
-    };
-  }
-  return {
-    label: m.student_grades_status_pending(),
-    badgeClass: "bg-muted text-muted-foreground border-border",
-  };
-}
-
-function getLetterDisplay(report: object) {
-  const r = report as {
-    overall_letter_grade?: string | null;
-    overall_letter_grade_ar?: string | null;
-  };
-  return isRtl
-    ? r.overall_letter_grade_ar || r.overall_letter_grade || "—"
-    : r.overall_letter_grade || r.overall_letter_grade_ar || "—";
-}
-
-function maxLabel(max: number | string | null | undefined) {
-  const n = Number(max ?? 0);
-  return n > 0 ? ` (${formatNumber(n)})` : "";
-}
-
-function openPrint(reportCode: string, title: string) {
-  printReportCode = reportCode;
-  printTitle = title;
+function openPdfReport(templateId: string, title: string) {
+  pdfTemplateId = templateId;
+  pdfReportTitle = title;
   showPrintDialog = true;
 }
 
-// ── Raw Records Grid ─────────────────────────────────────────
-const filteredGrades = $derived(
-  (gradesQuery.data ?? []).filter(
-    (g) => selectedPeriodId === "all" || g.period_id === selectedPeriodId,
-  ),
+$effect(() => {
+  if (selectedPeriodId) {
+    uiStore.setPreference(
+      { userId: authStore.userId, organizationId: orgId },
+      "exams.selectedPeriodId",
+      selectedPeriodId,
+    );
+  }
+});
+
+function periodLabel(item: AcademicPeriodDto): string {
+  const parent = periods.find((p) => p.id === item.parent_id);
+  const name = (isRtl && item.name_ar) || item.name;
+  return parent
+    ? ((isRtl && parent.name_ar) || parent.name) + " / " + name
+    : name;
+}
+
+const studentQuery = createStudentQuery(() => studentId);
+const actualStudentId = $derived(studentQuery.data?.student?.id || studentId);
+const yearId = $derived(academicContext.currentYear?.id || "");
+const studentDisplayName = $derived.by(() => {
+  const p = studentQuery.data?.person;
+  if (!p) return actualStudentId;
+  return isRtl
+    ? p.full_name_ar || p.display_name || p.full_name || actualStudentId
+    : p.full_name || p.display_name || p.full_name_ar || actualStudentId;
+});
+
+const printActions = $derived([
+  {
+    id: "multi-templates",
+    label: m.common_print_templates(),
+    icon: Printer,
+    onSelect: () => (showTemplatesDialog = true),
+  },
+  {
+    id: "term-report",
+    label: m.student_grades_print_term_report(),
+    icon: DocumentCheck,
+    onSelect: () =>
+      openPdfReport(
+        "rep.academic.student-term-report-card",
+        m.student_grades_term_report_print_title(),
+      ),
+  },
+  {
+    id: "academic-cert",
+    label: m.student_layout_print_official_academic_certificate(),
+    icon: AcademicCap,
+    onSelect: () =>
+      openPdfReport(
+        "academic.student-certificate-yemeni",
+        m.student_grades_certificate_print_title(),
+      ),
+  },
+  {
+    id: "enrollment-cert",
+    label: m.ui_copy_print_enrollment_certificate_d360ef39(),
+    icon: Printer,
+    onSelect: () =>
+      openPdfReport(
+        "administration.enrollment-certificate",
+        m.shared_ui_student_enrollment_certificate_title(),
+      ),
+  },
+]);
+
+const enrollmentsQuery = createQuery(() => ({
+  queryKey: ["student-enrollments", studentId],
+  queryFn: () =>
+    api.listEnrollments({
+      student_id: studentId,
+      page_size: 100,
+    }),
+  enabled: !!studentId && !studentQuery.data?.enrollment,
+  staleTime: 2 * 60 * 1000,
+}));
+
+const effectiveSectionId = $derived.by(() => {
+  if (classId) return classId;
+  if (studentQuery.data?.enrollment?.section_id) {
+    return studentQuery.data.enrollment.section_id;
+  }
+  const list = enrollmentsQuery.data ?? [];
+  const active =
+    list.find(
+      (e) =>
+        e.period_id === selectedPeriodId &&
+        (e.status === "active" || e.status === "pending_approval"),
+    ) ??
+    list.find(
+      (e) => e.status === "active" || e.status === "pending_approval",
+    ) ??
+    list[0];
+  return active?.section_id ?? "";
+});
+
+const sheetQuery = createQuery(() => ({
+  queryKey: [
+    "student-grade-sheet",
+    orgId,
+    effectiveSectionId,
+    selectedPeriodId ?? "",
+  ],
+  queryFn: () =>
+    loadClassGradeSheet(effectiveSectionId, selectedPeriodId!, periods),
+  enabled: !!effectiveSectionId && !!selectedPeriodId,
+  staleTime: 2 * 60 * 1000,
+}));
+
+const configuredSubjects = $derived(
+  (sheetQuery.data?.subjects ?? []).filter((s) => s.components.length > 0),
 );
 
-const recordRows = $derived(
-  filteredGrades.map((grade: GradeDto) => {
-    const score = Number(grade.score);
-    const max = Number(grade.max_score);
-    const pct = max > 0 ? (score / max) * 100 : 0;
-    const compLabel =
-      (grade.component_code && componentNameByCode.get(grade.component_code)) ||
-      grade.component_code ||
-      (grade.is_final ? labels.finalExam : null) ||
-      grade.notes ||
-      "—";
+const studentRow = $derived(
+  (sheetQuery.data?.rows ?? []).find((r) => r.student_id === studentId),
+);
 
-    return {
-      id: grade.id,
-      subject:
-        offeringNameById.get(grade.section_subject_id) ??
-        grade.section_subject_id,
-      period: periodNames.get(grade.period_id) ?? grade.period_id,
-      component: compLabel,
-      score,
-      maximum: max,
-      percentage: Number(pct.toFixed(1)),
-      letter_grade: grade.letter_grade ?? "—",
-      record_state: grade.is_absent
-        ? m.student_grades_state_absent()
-        : grade.is_exempt
-          ? m.student_grades_state_exempt()
-          : grade.is_excused
-            ? m.student_grades_state_excused()
-            : grade.is_final
-              ? m.student_grades_state_final()
-              : m.student_grades_state_recorded(),
-      updated_at: formatDate(grade.updated_at, "datetime"),
+// Unique assessment component definitions across all subjects
+const uniqueComponents = $derived.by(() => {
+  const map = new Map<string, { code: string; label: string }>();
+  for (const subj of configuredSubjects) {
+    for (const comp of subj.components) {
+      if (!map.has(comp.code)) {
+        map.set(comp.code, {
+          code: comp.code,
+          label: isRtl ? comp.name_ar || comp.name : comp.name,
+        });
+      }
+    }
+  }
+  return Array.from(map.values());
+});
+
+// Flip matrix: Rows = Subjects, Columns = Components + Totals
+const subjectRows = $derived.by(() => {
+  return configuredSubjects.map((subj) => {
+    const row: Record<string, unknown> = {
+      id: subj.id,
+      subject_id: subj.id,
+      subject: isRtl ? subj.name_ar || subj.name : subj.name,
     };
-  }),
+
+    let total = 0;
+    let maxScore = 0;
+    let hasAnyScore = false;
+
+    for (const comp of uniqueComponents) {
+      row[`comp_${comp.code}`] = "—";
+    }
+
+    for (const comp of subj.components) {
+      const val = studentRow?.[comp.field];
+      maxScore += Number(comp.max_score || 0);
+      if (typeof val === "number" && Number.isFinite(val)) {
+        row[`comp_${comp.code}`] = Number(val.toFixed(1));
+        total += val;
+        hasAnyScore = true;
+      } else if (typeof val === "string" && val.trim() !== "") {
+        row[`comp_${comp.code}`] = val;
+        hasAnyScore = true;
+      } else {
+        row[`comp_${comp.code}`] = "—";
+      }
+    }
+
+    const pct = maxScore > 0 ? (total / maxScore) * 100 : 0;
+    row.total = hasAnyScore ? Number(total.toFixed(1)) : "—";
+    row.max_score = Number(maxScore.toFixed(1));
+    row.percentage = hasAnyScore ? Number(pct.toFixed(1)) : "—";
+    row.letter_grade = hasAnyScore ? scoreToGradeLetter(pct) : "—";
+    row.status = !hasAnyScore ? "—" : pct >= 50 ? "passed" : "failed";
+    return row;
+  });
+});
+
+const visibleRows = $derived(
+  !selectedSubjectId || selectedSubjectId === "all"
+    ? subjectRows
+    : subjectRows.filter((r) => r.subject_id === selectedSubjectId),
 );
 
-const recordColumns = $derived<OrbisColumnDef[]>([
+const summaryTotals = $derived.by(() => {
+  let total = 0;
+  let max = 0;
+  for (const r of visibleRows) {
+    if (typeof r.total === "number") total += r.total;
+    if (typeof r.max_score === "number") max += r.max_score;
+  }
+  const pct = max > 0 ? (total / max) * 100 : 0;
+  return { total, max, pct };
+});
+
+const columns = $derived<OrbisColumnDef[]>([
   {
     id: "subject",
     prop: "subject",
-    header: labels.course,
-    name: labels.course,
-    width: 210,
-    size: 210,
-    pin: "left",
+    header: m.student_grades_subject(),
+    name: m.student_grades_subject(),
+    width: 200,
+    size: 200,
+    pin: "colPinStart",
+    cellClass: "font-semibold text-foreground",
   },
+  ...uniqueComponents.map(
+    (comp): OrbisColumnDef => ({
+      id: `comp_${comp.code}`,
+      prop: `comp_${comp.code}`,
+      header: comp.label,
+      name: comp.label,
+      width: 105,
+      size: 105,
+      align: "end",
+      cellClass: "font-mono",
+    }),
+  ),
   {
-    id: "period",
-    prop: "period",
-    header: m.student_grades_period(),
-    name: m.student_grades_period(),
-    width: 150,
-    size: 150,
-  },
-  {
-    id: "component",
-    prop: "component",
-    header: m.student_grades_assessment_component(),
-    name: m.student_grades_assessment_component(),
-    width: 170,
-    size: 170,
-  },
-  {
-    id: "score",
-    prop: "score",
-    header: m.student_grades_score(),
-    name: m.student_grades_score(),
-    width: 90,
-    size: 90,
+    id: "total",
+    prop: "total",
+    header: m.student_grades_total(),
+    name: m.student_grades_total(),
+    width: 105,
+    size: 105,
     align: "end",
     type: "number",
+    aggregate: "sum",
+    cellClass: "font-mono font-bold text-foreground",
   },
   {
-    id: "maximum",
-    prop: "maximum",
+    id: "max_score",
+    prop: "max_score",
     header: m.student_grades_maximum_score(),
     name: m.student_grades_maximum_score(),
-    width: 95,
-    size: 95,
+    width: 110,
+    size: 110,
     align: "end",
     type: "number",
+    aggregate: "sum",
+    cellClass: "font-mono text-muted-foreground",
   },
   {
     id: "percentage",
     prop: "percentage",
     header: m.student_grades_percentage(),
     name: m.student_grades_percentage(),
-    width: 100,
-    size: 100,
+    width: 95,
+    size: 95,
     align: "end",
-    type: "number",
+    cellClass: "font-mono",
   },
   {
     id: "letter_grade",
     prop: "letter_grade",
     header: m.student_grades_grade(),
     name: m.student_grades_grade(),
-    width: 90,
-    size: 90,
+    width: 85,
+    size: 85,
+    align: "center",
   },
   {
-    id: "record_state",
-    prop: "record_state",
-    header: m.student_grades_record_state(),
-    name: m.student_grades_record_state(),
-    width: 110,
-    size: 110,
-  },
-  {
-    id: "updated_at",
-    prop: "updated_at",
-    header: m.student_grades_last_updated(),
-    name: m.student_grades_last_updated(),
-    width: 165,
-    size: 165,
+    id: "status",
+    prop: "status",
+    header: m.student_grades_status(),
+    name: m.student_grades_status(),
+    width: 105,
+    size: 105,
+    type: "badge",
+    align: "center",
   },
 ]);
 
-const showCredits = $derived(
-  orgContext.isUniversity ||
-    (termReportQuery.data?.subjects ?? []).some(
-      (s) => Number(s.credit_hours) !== 1,
-    ) ||
-    (annualReportQuery.data?.subjects ?? []).some(
-      (s) => Number(s.credit_hours) !== 1,
-    ),
+const isLoading = $derived(
+  studentQuery.isLoading || enrollmentsQuery.isLoading || sheetQuery.isLoading,
 );
+const isBusy = $derived(sheetQuery.isFetching);
+const printParameters = $derived<Record<string, unknown>>({
+  student_id: actualStudentId,
+  enrollment_id: studentId,
+  class_id: effectiveSectionId || undefined,
+  mode: selectedPeriodId ? "period" : "annual",
+  period_id: selectedPeriodId || undefined,
+  year_id: yearId || undefined,
+  calendar_id: yearId || undefined,
+  student_ids: [actualStudentId],
+  locale: getLocale(),
+});
 </script>
 
-<div class="flex flex-col gap-5 text-xs text-start font-sans print:p-0">
-  <!-- ── Clean Header Navigation & Context Controls ─────────── -->
-  <div class="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3">
-    <nav class="flex items-center gap-1">
-      {#each [
-        { id: "records" as const, label: m.student_grades_tab_assessment_records(), icon: BookOpen },
-        { id: "term" as const, label: labels.termTab, icon: DocumentChartBar },
-        { id: "annual" as const, label: labels.annualTab, icon: ChartBar },
-        { id: "certificate" as const, label: labels.certTab, icon: AcademicCap },
-      ] as tab (tab.id)}
-        {@const Icon = tab.icon}
-        <button
-          type="button"
-          onclick={() => (activeTab = tab.id)}
-          class={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
-            activeTab === tab.id
-              ? "bg-secondary text-foreground font-semibold"
-              : "text-muted-foreground hover:bg-muted/50 hover:text-foreground"
-          }`}
-        >
-          <Icon size={13} class={activeTab === tab.id ? "text-primary" : ""} />
-          <span>{tab.label}</span>
-        </button>
-      {/each}
-    </nav>
+<section
+  class="flex h-full min-h-[calc(100vh-19rem)] flex-col gap-3 overflow-hidden font-sans text-start"
+  aria-label={m.students_detail_tab_grades()}
+>
+  <!-- Filters -->
+  <div class="grid shrink-0 grid-cols-1 gap-3 sm:grid-cols-2">
+    <div class="flex min-w-0 flex-col gap-1.5">
+      <Label for="student-grades-period" class="text-xs font-medium">
+        {m.common_lesson_label_period()}
+      </Label>
+      <PeriodSelect
+        {orgId}
+        id="student-grades-period"
+        bind:value={selectedPeriodId}
+        items={periods}
+        disabled={isBusy}
+        placeholder={m.student_grades_select_term()}
+        class="w-full"
+      />
+    </div>
 
-    <!-- Right Contextual Filters & Actions -->
-    <div class="flex flex-wrap items-center gap-2 print:hidden">
-      {#if activeTab === "term"}
-        <Select
-          type="single"
-          value={selectedTermPeriodId}
-          onValueChange={(val) => {
-            if (val) selectedTermPeriodId = val;
-          }}
-        >
-          <SelectTrigger class="h-8 min-w-44 text-xs">
-            {periodNames.get(selectedTermPeriodId) ??
-              m.student_grades_select_term()}
-          </SelectTrigger>
-          <SelectContent class="text-xs">
-            {#each academicContext.allPeriods as period (period.id)}
-              <SelectItem value={period.id}>
-                {isRtl ? period.name_ar || period.name : period.name}
-              </SelectItem>
-            {/each}
-          </SelectContent>
-        </Select>
-
-        <Button
-          variant="outline"
-          size="sm"
-          class="h-8 gap-1.5 text-xs"
-          onclick={() =>
-            openPrint(
-              "rep.academic.student-term-report-card",
-              m.student_grades_term_report_print_title(),
-            )}
-        >
-          <Printer size={13} />
-          <span>{m.student_grades_print_term_report()}</span>
-        </Button>
-      {:else if activeTab === "annual" || activeTab === "certificate"}
-        <Select
-          type="single"
-          value={selectedCalendarId}
-          onValueChange={(val) => {
-            if (val) selectedCalendarId = val;
-          }}
-        >
-          <SelectTrigger class="h-8 min-w-40 text-xs">
-            {yearNames.get(selectedCalendarId) ??
-              m.student_grades_select_academic_year()}
-          </SelectTrigger>
-          <SelectContent class="text-xs">
-            {#each academicContext.allYears as year (year.id)}
-              <SelectItem value={year.id}>
-                {isRtl ? year.name_ar || year.name : year.name}
-              </SelectItem>
-            {/each}
-          </SelectContent>
-        </Select>
-      {/if}
+    <div class="flex min-w-0 flex-col gap-1.5">
+      <Label for="student-grades-subject" class="text-xs font-medium">
+        {m.exams_grade_sheet_subject()}
+      </Label>
+      <SearchableSelect
+        id="student-grades-subject"
+        bind:value={selectedSubjectId}
+        items={subjectRows.map((r) => ({ id: String(r.subject_id), label: String(r.subject) }))}
+        disabled={subjectRows.length === 0}
+        showAllOption
+        allOptionLabel={m.shared_ui_all_subjects()}
+        getItemValue={(item) => item.id}
+        getItemLabel={(item) => item.label}
+      />
     </div>
   </div>
 
-  <!-- ═══════════════════════════════════════════════════════════ -->
-  <!-- TAB 1: DETAILED ASSESSMENT RECORDS                          -->
-  <!-- ═══════════════════════════════════════════════════════════ -->
-  {#if activeTab === "records"}
-    {#if gradesQuery.error}
-      <div class="flex min-h-56 flex-col items-center justify-center gap-2 rounded-md border border-destructive/20 bg-destructive/5 p-6 text-center text-destructive">
+  <!-- Summary & Actions Strip -->
+  <div class="flex shrink-0 flex-wrap items-center gap-2">
+    <div class="me-auto flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
+      <span>
+        {m.common_search_group_subjects()}:
+        <strong class="font-mono text-foreground">{formatNumber(visibleRows.length)}</strong>
+      </span>
+      {#if summaryTotals.max > 0}
+        <span class="opacity-35">•</span>
+        <span>
+          {m.student_grades_total_score()}:
+          <strong class="font-mono text-foreground">
+            {formatDecimal(summaryTotals.total, 1)} / {formatNumber(summaryTotals.max)}
+          </strong>
+        </span>
+        <span class="opacity-35">•</span>
+        <span>
+          {m.student_grades_percentage()}:
+          <strong class="font-mono text-foreground">{formatPercent(summaryTotals.pct)}</strong>
+        </span>
+      {/if}
+    </div>
+
+    <Button
+      variant="outline"
+      size="sm"
+      class="h-8 text-xs"
+      onclick={() => void sheetQuery.refetch()}
+      disabled={isBusy || !effectiveSectionId || !selectedPeriodId}
+    >
+      {#if isBusy}<LoadingIndicator size={12} />{/if}
+      {m.common_control_refresh()}
+    </Button>
+
+    <SplitActionMenu
+      label={m.common_print_templates()}
+      menuLabel={m.operations_ui_actions()}
+      icon={Printer}
+      variant="outline"
+      actions={printActions}
+      onprimary={() => (showTemplatesDialog = true)}
+    />
+  </div>
+
+  <!-- Subject-as-Rows Matrix (View-Only) -->
+  <div class="min-h-[420px] flex-1 overflow-hidden rounded-md border border-border/80 bg-card">
+    {#if sheetQuery.error}
+      <div class="flex h-full min-h-56 flex-col items-center justify-center gap-2 p-6 text-center text-destructive">
         <InfoCircle class="h-6 w-6 opacity-80" />
         <p class="text-xs font-semibold">{m.common_load_error()}</p>
-        <p class="text-[11px] text-muted-foreground">
-          {extractErrorMessage(gradesQuery.error)}
-        </p>
-        <Button
-          variant="outline"
-          size="sm"
-          class="mt-1 h-8 gap-1.5 text-xs"
-          onclick={() => gradesQuery.refetch()}
-        >
-          <Refresh size={13} />
+        <p class="text-[11px] text-muted-foreground">{extractErrorMessage(sheetQuery.error)}</p>
+        <Button variant="outline" size="sm" class="mt-1 h-8 text-xs" onclick={() => void sheetQuery.refetch()}>
           {m.common_retry()}
         </Button>
       </div>
     {:else}
-      <div class={recordRows.length === 0 ? "h-64 w-full" : "h-115 w-full"}>
-        <OrbisGrid
-          columns={recordColumns}
-          source={recordRows}
-          loading={gradesQuery.isLoading}
-          clientQuery
-          rtl={isRtl}
-          emptyTitle={m.academics_grades_empty_title()}
-          emptyDescription={m.academics_grades_empty_subtitle()}
-          readonly
-        >
-          {#snippet toolbarActions()}
-            <div class="flex items-center gap-2 print:hidden">
-              <Select
-                type="single"
-                value={selectedPeriodId}
-                onValueChange={(value) => {
-                  if (value) selectedPeriodId = value;
-                }}
-              >
-                <SelectTrigger class="h-8 min-w-40 text-xs">
-                  {selectedPeriodId === "all"
-                    ? m.student_grades_all_periods()
-                    : periodNames.get(selectedPeriodId) ??
-                      m.student_grades_select_period()}
-                </SelectTrigger>
-                <SelectContent class="text-xs">
-                  <SelectItem value="all">
-                    {m.student_grades_all_periods()}
-                  </SelectItem>
-                  {#each academicContext.allPeriods as period (period.id)}
-                    <SelectItem value={period.id}>
-                      {isRtl ? period.name_ar || period.name : period.name}
-                    </SelectItem>
-                  {/each}
-                </SelectContent>
-              </Select>
-
-              <Button
-                variant="ghost"
-                size="icon"
-                class="h-8 w-8"
-                onclick={() => gradesQuery.refetch()}
-                disabled={gradesQuery.isFetching}
-                title={m.common_retry()}
-              >
-                {#if gradesQuery.isFetching}
-                  <LoadingIndicator size={13} />
-                {:else}
-                  <Refresh size={13} />
-                {/if}
-              </Button>
-            </div>
-          {/snippet}
-        </OrbisGrid>
-      </div>
+      <OrbisGrid
+        {columns}
+        source={visibleRows}
+        loading={isLoading}
+        height="100%"
+        rowSize={36}
+        headerRowSize={34}
+        rtl={isRtl}
+        clientQuery
+        readonly
+        emptyTitle={m.academics_grades_empty_title()}
+        emptyDescription={m.academics_grades_empty_subtitle()}
+      />
     {/if}
-
-  <!-- ═══════════════════════════════════════════════════════════ -->
-  <!-- TAB 2: TERM / SEMESTER / MODULE REPORT                      -->
-  <!-- ═══════════════════════════════════════════════════════════ -->
-  {:else if activeTab === "term"}
-    {#if termReportQuery.isLoading}
-      <div class="flex min-h-56 flex-col items-center justify-center gap-2 rounded-md border border-border bg-card p-8">
-        <LoadingIndicator size={22} />
-        <span class="text-xs text-muted-foreground">{m.common_loading_data()}</span>
-      </div>
-    {:else if termReportQuery.error}
-      <div class="flex min-h-56 flex-col items-center justify-center gap-2 rounded-md border border-destructive/20 bg-destructive/5 p-8 text-center text-destructive">
-        <InfoCircle class="h-6 w-6 opacity-80" />
-        <p class="text-xs font-semibold">{m.common_load_error()}</p>
-        <p class="text-[11px] text-muted-foreground">
-          {extractErrorMessage(termReportQuery.error)}
-        </p>
-      </div>
-    {:else if !termReportQuery.data || termReportQuery.data.subjects.length === 0}
-      <div class="flex min-h-56 flex-col items-center justify-center gap-1 rounded-md border border-border bg-card p-8 text-center">
-        <p class="text-xs font-semibold text-foreground">{m.academics_grades_empty_title()}</p>
-        <p class="text-[11px] text-muted-foreground">{m.academics_grades_empty_subtitle()}</p>
-      </div>
-    {:else}
-      {@const report = termReportQuery.data}
-      {@const statusInfo = getStatusInfo(report.status)}
-      {@const sample = report.subjects[0]}
-
-      <!-- Unified Summary Strip -->
-      <div class="grid grid-cols-2 divide-y divide-border rounded-md border border-border bg-card sm:grid-cols-4 sm:divide-x sm:divide-y-0 rtl:sm:divide-x-reverse">
-        <div class="flex flex-col gap-1 px-4 py-3">
-          <span class="text-[11px] text-muted-foreground">{m.student_grades_total_score()}</span>
-          <span class="text-sm font-semibold tabular-nums text-foreground">
-            {formatDecimal(Number(report.total_score), 1)}
-            <span class="text-xs font-normal text-muted-foreground">/ {formatNumber(Number(report.max_possible_score))}</span>
-          </span>
-        </div>
-
-        <div class="flex flex-col gap-1 px-4 py-3">
-          <span class="text-[11px] text-muted-foreground">{m.student_grades_percentage()}</span>
-          <span class="text-sm font-semibold tabular-nums text-foreground">
-            {formatPercent(Number(report.overall_percentage))}
-          </span>
-        </div>
-
-        <div class="flex flex-col gap-1 px-4 py-3">
-          <span class="text-[11px] text-muted-foreground">
-            {report.gpa != null ? labels.gpa : m.student_grades_appreciation_label()}
-          </span>
-          <span class="text-sm font-semibold tabular-nums text-foreground">
-            {report.gpa != null ? formatDecimal(Number(report.gpa), 2) : getLetterDisplay(report)}
-          </span>
-        </div>
-
-        <div class="flex flex-col gap-1 px-4 py-3">
-          <span class="text-[11px] text-muted-foreground">{m.student_grades_academic_decision()}</span>
-          <div class="flex items-center gap-2">
-            <Badge variant="outline" class={`text-[10px] font-semibold ${statusInfo.badgeClass}`}>
-              {statusInfo.label}
-            </Badge>
-            {#if report.rank_in_class}
-              <span class="text-[11px] tabular-nums text-muted-foreground">
-                #{formatNumber(report.rank_in_class)}
-              </span>
-            {/if}
-          </div>
-        </div>
-      </div>
-
-      <!-- Clean Subject Results Table -->
-      <div class="overflow-x-auto rounded-md border border-border bg-card">
-        <table class="w-full text-xs text-start">
-          <thead class="border-b border-border bg-muted/30 text-[11px] font-medium text-muted-foreground">
-            <tr>
-              <th class="px-4 py-2.5 text-start">{labels.course}</th>
-              {#if showCredits}
-                <th class="px-3 py-2.5 text-center">{labels.credits}</th>
-              {/if}
-              <th class="px-3 py-2.5 text-center">
-                {labels.coursework}{maxLabel(sample?.monthly_contribution_max)}
-              </th>
-              <th class="px-3 py-2.5 text-center">
-                {labels.finalExam}{maxLabel(sample?.term_final_exam_max)}
-              </th>
-              <th class="px-3 py-2.5 text-center font-semibold text-foreground">
-                {labels.termTotal}{maxLabel(sample?.term_max)}
-              </th>
-              <th class="px-3 py-2.5 text-center">{m.student_grades_percentage()}</th>
-              <th class="px-3 py-2.5 text-center">{m.student_grades_grade()}</th>
-              <th class="px-3 py-2.5 text-center">{m.student_grades_status()}</th>
-            </tr>
-          </thead>
-          <tbody class="divide-y divide-border/60">
-            {#each report.subjects as subj (subj.subject_id)}
-              {@const subjStatus = getStatusInfo(subj.status)}
-              <tr class="transition-colors hover:bg-muted/20">
-                <td class="px-4 py-2.5 font-medium text-foreground">
-                  {isRtl ? subj.subject_name_ar || subj.subject_name : subj.subject_name}
-                </td>
-                {#if showCredits}
-                  <td class="px-3 py-2.5 text-center tabular-nums text-muted-foreground">
-                    {formatNumber(Number(subj.credit_hours))}
-                  </td>
-                {/if}
-                <td class="px-3 py-2.5 text-center tabular-nums text-muted-foreground">
-                  {formatDecimal(Number(subj.monthly_contribution), 1)}
-                </td>
-                <td class="px-3 py-2.5 text-center tabular-nums text-muted-foreground">
-                  {subj.term_final_exam != null ? formatDecimal(Number(subj.term_final_exam), 1) : "—"}
-                </td>
-                <td class="px-3 py-2.5 text-center font-semibold tabular-nums text-foreground">
-                  {formatDecimal(Number(subj.term_total), 1)}
-                </td>
-                <td class="px-3 py-2.5 text-center tabular-nums text-muted-foreground">
-                  {formatPercent(Number(subj.percentage))}
-                </td>
-                <td class="px-3 py-2.5 text-center font-medium text-foreground">
-                  {subj.letter_grade ?? "—"}
-                </td>
-                <td class="px-3 py-2.5 text-center">
-                  <Badge variant="outline" class={`text-[10px] font-medium ${subjStatus.badgeClass}`}>
-                    {subjStatus.label}
-                  </Badge>
-                </td>
-              </tr>
-            {/each}
-          </tbody>
-        </table>
-      </div>
-    {/if}
-
-  <!-- ═══════════════════════════════════════════════════════════ -->
-  <!-- TAB 3: ANNUAL / CUMULATIVE RESULTS                          -->
-  <!-- ═══════════════════════════════════════════════════════════ -->
-  {:else if activeTab === "annual"}
-    {#if annualReportQuery.isLoading}
-      <div class="flex min-h-56 flex-col items-center justify-center gap-2 rounded-md border border-border bg-card p-8">
-        <LoadingIndicator size={22} />
-        <span class="text-xs text-muted-foreground">{m.common_loading_data()}</span>
-      </div>
-    {:else if annualReportQuery.error}
-      <div class="flex min-h-56 flex-col items-center justify-center gap-2 rounded-md border border-destructive/20 bg-destructive/5 p-8 text-center text-destructive">
-        <InfoCircle class="h-6 w-6 opacity-80" />
-        <p class="text-xs font-semibold">{m.common_load_error()}</p>
-        <p class="text-[11px] text-muted-foreground">
-          {extractErrorMessage(annualReportQuery.error)}
-        </p>
-      </div>
-    {:else if !annualReportQuery.data || annualReportQuery.data.subjects.length === 0}
-      <div class="flex min-h-56 flex-col items-center justify-center gap-1 rounded-md border border-border bg-card p-8 text-center">
-        <p class="text-xs font-semibold text-foreground">{m.academics_grades_empty_title()}</p>
-        <p class="text-[11px] text-muted-foreground">{m.academics_grades_empty_subtitle()}</p>
-      </div>
-    {:else}
-      {@const report = annualReportQuery.data}
-      {@const statusInfo = getStatusInfo(report.status)}
-      {@const sample = report.subjects[0]}
-
-      <!-- Unified Summary Strip -->
-      <div class="grid grid-cols-2 divide-y divide-border rounded-md border border-border bg-card sm:grid-cols-4 sm:divide-x sm:divide-y-0 rtl:sm:divide-x-reverse">
-        <div class="flex flex-col gap-1 px-4 py-3">
-          <span class="text-[11px] text-muted-foreground">{m.student_grades_annual_total()}</span>
-          <span class="text-sm font-semibold tabular-nums text-foreground">
-            {formatDecimal(Number(report.total_score), 1)}
-            <span class="text-xs font-normal text-muted-foreground">/ {formatNumber(Number(report.max_possible_score))}</span>
-          </span>
-        </div>
-
-        <div class="flex flex-col gap-1 px-4 py-3">
-          <span class="text-[11px] text-muted-foreground">{m.student_grades_annual_percentage()}</span>
-          <span class="text-sm font-semibold tabular-nums text-foreground">
-            {formatPercent(Number(report.overall_percentage))}
-          </span>
-        </div>
-
-        <div class="flex flex-col gap-1 px-4 py-3">
-          <span class="text-[11px] text-muted-foreground">
-            {report.cumulative_gpa != null ? labels.cumGpa : m.student_grades_appreciation_label()}
-          </span>
-          <span class="text-sm font-semibold tabular-nums text-foreground">
-            {report.cumulative_gpa != null ? formatDecimal(Number(report.cumulative_gpa), 2) : getLetterDisplay(report)}
-          </span>
-        </div>
-
-        <div class="flex flex-col gap-1 px-4 py-3">
-          <span class="text-[11px] text-muted-foreground">{m.student_grades_promotion_status()}</span>
-          <div class="flex items-center gap-2">
-            <Badge variant="outline" class={`text-[10px] font-semibold ${statusInfo.badgeClass}`}>
-              {statusInfo.label}
-            </Badge>
-            {#if report.rank_in_class}
-              <span class="text-[11px] tabular-nums text-muted-foreground">
-                #{formatNumber(report.rank_in_class)}
-              </span>
-            {/if}
-          </div>
-        </div>
-      </div>
-
-      <!-- Clean Annual Table -->
-      <div class="overflow-x-auto rounded-md border border-border bg-card">
-        <table class="w-full text-xs text-start">
-          <thead class="border-b border-border bg-muted/30 text-[11px] font-medium text-muted-foreground">
-            <tr>
-              <th class="px-4 py-2.5 text-start">{labels.course}</th>
-              {#if showCredits}
-                <th class="px-3 py-2.5 text-center">{labels.credits}</th>
-              {/if}
-              <th class="px-3 py-2.5 text-center">
-                {labels.term1}{maxLabel(sample?.term_1_result?.term_max)}
-              </th>
-              <th class="px-3 py-2.5 text-center">
-                {labels.term2}{maxLabel(sample?.term_2_result?.term_max)}
-              </th>
-              <th class="px-3 py-2.5 text-center font-semibold text-foreground">
-                {m.student_grades_annual_total()}{maxLabel(sample?.annual_max)}
-              </th>
-              <th class="px-3 py-2.5 text-center">{m.student_grades_percentage()}</th>
-              <th class="px-3 py-2.5 text-center">{m.student_grades_grade()}</th>
-              <th class="px-3 py-2.5 text-center">{m.student_grades_status()}</th>
-            </tr>
-          </thead>
-          <tbody class="divide-y divide-border/60">
-            {#each report.subjects as subj (subj.subject_id)}
-              {@const subjStatus = getStatusInfo(subj.status)}
-              <tr class="transition-colors hover:bg-muted/20">
-                <td class="px-4 py-2.5 font-medium text-foreground">
-                  {isRtl ? subj.subject_name_ar || subj.subject_name : subj.subject_name}
-                </td>
-                {#if showCredits}
-                  <td class="px-3 py-2.5 text-center tabular-nums text-muted-foreground">
-                    {formatNumber(Number(subj.credit_hours))}
-                  </td>
-                {/if}
-                <td class="px-3 py-2.5 text-center tabular-nums text-muted-foreground">
-                  {subj.term_1_result ? formatDecimal(Number(subj.term_1_result.term_total), 1) : "—"}
-                </td>
-                <td class="px-3 py-2.5 text-center tabular-nums text-muted-foreground">
-                  {subj.term_2_result ? formatDecimal(Number(subj.term_2_result.term_total), 1) : "—"}
-                </td>
-                <td class="px-3 py-2.5 text-center font-semibold tabular-nums text-foreground">
-                  {formatDecimal(Number(subj.annual_total), 1)}
-                </td>
-                <td class="px-3 py-2.5 text-center tabular-nums text-muted-foreground">
-                  {formatPercent(Number(subj.percentage))}
-                </td>
-                <td class="px-3 py-2.5 text-center font-medium text-foreground">
-                  {subj.letter_grade ?? "—"}
-                </td>
-                <td class="px-3 py-2.5 text-center">
-                  <Badge variant="outline" class={`text-[10px] font-medium ${subjStatus.badgeClass}`}>
-                    {subjStatus.label}
-                  </Badge>
-                </td>
-              </tr>
-            {/each}
-          </tbody>
-        </table>
-      </div>
-    {/if}
-
-  <!-- ═══════════════════════════════════════════════════════════ -->
-  <!-- TAB 4: CERTIFICATES & OFFICIAL DOCUMENTS                    -->
-  <!-- ═══════════════════════════════════════════════════════════ -->
-  {:else if activeTab === "certificate"}
-    <div class="flex flex-col gap-5">
-      <!-- Available Official Documents List -->
-      <div class="overflow-hidden rounded-md border border-border bg-card">
-        <div class="border-b border-border bg-muted/30 px-4 py-2.5">
-          <h3 class="text-xs font-semibold text-foreground">
-            {m.student_grades_official_documents_heading()}
-          </h3>
-        </div>
-
-        {#if reportDefsQuery.isLoading}
-          <div class="flex items-center justify-center gap-2 p-6">
-            <LoadingIndicator size={16} />
-            <span class="text-xs text-muted-foreground">{m.common_loading_data()}</span>
-          </div>
-        {:else if studentDocuments.length === 0}
-          <div class="p-6 text-center text-xs text-muted-foreground">
-            {m.student_grades_no_certificate_templates()}
-          </div>
-        {:else}
-          <div class="divide-y divide-border/60">
-            {#each studentDocuments as doc (doc.code)}
-              {@const docTitle = isRtl ? doc.name_ar || doc.name : doc.name}
-              {@const docDesc = isRtl ? doc.description_ar || doc.description : doc.description}
-              <div class="flex flex-wrap items-center justify-between gap-3 px-4 py-3 transition-colors hover:bg-muted/20">
-                <div class="min-w-0 flex-1">
-                  <p class="text-xs font-medium text-foreground">{docTitle}</p>
-                  {#if docDesc}
-                    <p class="mt-0.5 truncate text-[11px] text-muted-foreground">{docDesc}</p>
-                  {/if}
-                </div>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  class="h-8 gap-1.5 text-xs"
-                  onclick={() => openPrint(doc.code, docTitle)}
-                >
-                  <Printer size={13} />
-                  <span>{m.student_grades_preview_and_print()}</span>
-                </Button>
-              </div>
-            {/each}
-          </div>
-        {/if}
-      </div>
-
-      <!-- Certificate Results Summary (only shown when subjects exist) -->
-      {#if certificateReportQuery.data && certificateReportQuery.data.subjects.length > 0}
-        {@const certReport = certificateReportQuery.data}
-        {@const sample = certReport.subjects[0]}
-        <div class="overflow-x-auto rounded-md border border-border bg-card">
-          <table class="w-full text-xs text-start">
-            <thead class="border-b border-border bg-muted/30 text-[11px] font-medium text-muted-foreground">
-              <tr>
-                <th class="px-4 py-2.5 text-start">{labels.course}</th>
-                <th class="px-3 py-2.5 text-center">
-                  {labels.finalExam}{maxLabel(sample?.term_final_exam_max)}
-                </th>
-                <th class="px-3 py-2.5 text-center">
-                  {m.student_grades_cumulative()}{maxLabel(sample?.monthly_contribution_max)}
-                </th>
-                <th class="px-3 py-2.5 text-center font-semibold text-foreground">
-                  {labels.termTotal}{maxLabel(sample?.term_max)}
-                </th>
-                <th class="px-3 py-2.5 text-center">
-                  {m.student_grades_min_pass()}
-                </th>
-                <th class="px-3 py-2.5 text-center">{m.student_grades_percentage()}</th>
-                <th class="px-3 py-2.5 text-center">{m.student_grades_status()}</th>
-              </tr>
-            </thead>
-            <tbody class="divide-y divide-border/60">
-              {#each certReport.subjects as subj (subj.subject_id)}
-                {@const subjStatus = getStatusInfo(subj.status)}
-                <tr class="transition-colors hover:bg-muted/20">
-                  <td class="px-4 py-2.5 font-medium text-foreground">
-                    {isRtl ? subj.subject_name_ar || subj.subject_name : subj.subject_name}
-                  </td>
-                  <td class="px-3 py-2.5 text-center tabular-nums text-muted-foreground">
-                    {subj.term_final_exam != null ? formatDecimal(Number(subj.term_final_exam), 1) : "—"}
-                  </td>
-                  <td class="px-3 py-2.5 text-center tabular-nums text-muted-foreground">
-                    {formatDecimal(Number(subj.monthly_contribution), 1)}
-                  </td>
-                  <td class="px-3 py-2.5 text-center font-semibold tabular-nums text-foreground">
-                    {formatDecimal(Number(subj.term_total), 1)}
-                  </td>
-                  <td class="px-3 py-2.5 text-center tabular-nums text-muted-foreground">
-                    {formatDecimal((Number(subj.term_max) * passingThreshold) / 100, 1)}
-                  </td>
-                  <td class="px-3 py-2.5 text-center tabular-nums text-muted-foreground">
-                    {formatPercent(Number(subj.percentage))}
-                  </td>
-                  <td class="px-3 py-2.5 text-center">
-                    <Badge variant="outline" class={`text-[10px] font-medium ${subjStatus.badgeClass}`}>
-                      {subjStatus.label}
-                    </Badge>
-                  </td>
-                </tr>
-              {/each}
-            </tbody>
-          </table>
-        </div>
-      {/if}
-    </div>
-  {/if}
-</div>
+  </div>
+</section>
 
 <PdfReportViewer
   bind:open={showPrintDialog}
-  templateId={printReportCode}
-  parameters={{
-    student_id: studentId,
-    calendar_id: selectedCalendarId,
-    year_id: selectedCalendarId,
-    period_id: selectedTermPeriodId,
-    class_id: classId,
-  }}
-  reportTitle={printTitle}
+  templateId={pdfTemplateId}
+  parameters={printParameters}
+  reportTitle={pdfReportTitle}
+/>
+
+<PrintDialog
+  bind:open={showTemplatesDialog}
+  entityType="student"
+  entityIds={[actualStudentId]}
+  entityLabels={[studentDisplayName]}
+  parameters={printParameters}
 />

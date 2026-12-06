@@ -38,6 +38,12 @@ const enrollments = $derived(directory.enrollmentsQuery.data ?? []);
 const classes = $derived(directory.classesQuery.data ?? []);
 
 const initialEnrollmentStatus = page.url.searchParams.get("enrollmentStatus");
+const initialSectionId =
+  page.url.searchParams.get("sectionId") ||
+  page.url.searchParams.get("classId");
+if (initialSectionId && !directory.selectedClassId) {
+  directory.setClassFilter(initialSectionId);
+}
 let enrollmentStatusFilter = $state<"all" | "pending_approval">(
   initialEnrollmentStatus === "pending_approval" ? "pending_approval" : "all",
 );

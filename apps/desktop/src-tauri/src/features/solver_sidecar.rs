@@ -26,6 +26,7 @@ pub struct SidecarStatus {
     pub pid: Option<u32>,
     pub active_jobs: usize,
     pub idle_seconds: i64,
+    pub version: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -41,6 +42,9 @@ pub enum SolverSetupState {
 pub struct SolverSetupStatus {
     pub state: SolverSetupState,
     pub error: Option<String>,
+    pub version: Option<String>,
+    pub latest_version: Option<String>,
+    pub update_available: bool,
 }
 
 pub struct SolverSidecarManager {
@@ -53,6 +57,7 @@ pub struct SolverSidecarManager {
     idle_timeout_secs: i64,
     http_client: reqwest::Client,
     components: ManagedComponentManager,
+    active_version: Arc<Mutex<Option<String>>>,
     setup_status: Mutex<SolverSetupStatus>,
 }
 
@@ -79,9 +84,13 @@ impl SolverSidecarManager {
             idle_timeout_secs: DEFAULT_IDLE_TIMEOUT_SECS,
             http_client,
             components,
+            active_version: Arc::new(Mutex::new(None)),
             setup_status: Mutex::new(SolverSetupStatus {
                 state: SolverSetupState::Idle,
                 error: None,
+                version: None,
+                latest_version: None,
+                update_available: false,
             }),
         };
         manager.start_idle_watchdog();
@@ -92,16 +101,68 @@ impl SolverSidecarManager {
         &self.endpoint_url
     }
 
+    pub async fn installed_version(&self) -> Option<String> {
+        if let Some(version) = self.active_version.lock().await.clone() {
+            return Some(version);
+        }
+        if find_development_binary().is_some() {
+            return Some("development".to_string());
+        }
+        let target = solver_target()?;
+        self.components.cached_version(COMPONENT_ID, target).await
+    }
+
     pub async fn setup_status(&self) -> SolverSetupStatus {
-        self.setup_status.lock().await.clone()
+        let mut status = self.setup_status.lock().await.clone();
+        if status.version.is_none() {
+            status.version = self.installed_version().await;
+        }
+        status
+    }
+
+    pub async fn check_for_update(&self, app: &tauri::AppHandle) -> SolverSetupStatus {
+        let installed = self.installed_version().await;
+        if installed.as_deref() == Some("development") {
+            return self.setup_status().await;
+        }
+        let Some(target) = solver_target() else {
+            return self.setup_status().await;
+        };
+        let latest = self
+            .components
+            .check_latest_version(COMPONENT_ID, target)
+            .await
+            .ok()
+            .flatten();
+        let update_available = match (installed.as_deref(), latest.as_deref()) {
+            (Some(curr), Some(next)) => curr != next,
+            _ => false,
+        };
+        let mut status = self.setup_status.lock().await;
+        if status.version.is_none() {
+            status.version = installed;
+        }
+        status.latest_version = latest;
+        status.update_available = update_available;
+        let snapshot = status.clone();
+        drop(status);
+        emit_setup_status(app, &snapshot);
+        snapshot
     }
 
     pub async fn start_setup(self: &Arc<Self>, app: tauri::AppHandle) -> SolverSetupStatus {
         let mut status = self.setup_status.lock().await;
-        if matches!(
-            status.state,
-            SolverSetupState::Preparing | SolverSetupState::Ready
-        ) {
+        let is_updating = status.update_available;
+        if !is_updating
+            && matches!(
+                status.state,
+                SolverSetupState::Preparing | SolverSetupState::Ready
+            )
+        {
+            if status.version.is_none() {
+                drop(status);
+                return self.setup_status().await;
+            }
             return status.clone();
         }
 
@@ -113,17 +174,39 @@ impl SolverSidecarManager {
 
         let manager = Arc::clone(self);
         tauri::async_runtime::spawn(async move {
+            if is_updating {
+                manager.stop().await;
+            }
+            if find_development_binary().is_none()
+                && let Some(target) = solver_target()
+            {
+                let missing_latest = manager.setup_status.lock().await.latest_version.is_none();
+                if missing_latest
+                    && let Ok(Some(latest)) = manager
+                        .components
+                        .check_latest_version(COMPONENT_ID, target)
+                        .await
+                {
+                    let mut status = manager.setup_status.lock().await;
+                    status.latest_version = Some(latest);
+                    emit_setup_status(&app, &status);
+                }
+            }
             let result = manager.ensure_running().await;
+            let version = manager.installed_version().await;
             let mut status = manager.setup_status.lock().await;
             match result {
                 Ok(()) => {
                     status.state = SolverSetupState::Ready;
                     status.error = None;
+                    status.version = version;
+                    status.update_available = false;
                 }
                 Err(error) => {
                     warn!(%error, "Could not prepare the scheduling engine");
                     status.state = SolverSetupState::Failed;
                     status.error = Some(error);
+                    status.version = version;
                 }
             }
             emit_setup_status(&app, &status);
@@ -266,6 +349,7 @@ impl SolverSidecarManager {
         match self.start_process(&executable_path).await {
             Ok(child) => {
                 *child_guard = Some(child);
+                *self.active_version.lock().await = Some(version);
                 Ok(())
             }
             Err(start_error) if version != "development" => {
@@ -285,6 +369,7 @@ impl SolverSidecarManager {
                 );
                 let child = self.start_process(&previous.executable_path).await?;
                 *child_guard = Some(child);
+                *self.active_version.lock().await = Some(previous.version);
                 Ok(())
             }
             Err(error) => Err(error),
@@ -352,6 +437,7 @@ impl SolverSidecarManager {
 
         let idle_seconds =
             (chrono::Utc::now().timestamp() - self.last_activity.load(Ordering::Relaxed)).max(0);
+        let version = self.installed_version().await;
         SidecarStatus {
             is_running,
             is_healthy,
@@ -359,6 +445,7 @@ impl SolverSidecarManager {
             pid,
             active_jobs: self.active_jobs.load(Ordering::Relaxed),
             idle_seconds,
+            version,
         }
     }
 

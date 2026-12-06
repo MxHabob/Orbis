@@ -201,7 +201,7 @@ const rtl = $derived(getLocale() === "ar");
   </StudentSectionState>
 {:else}
   <div class="flex flex-col gap-6 text-xs text-start font-sans">
-    <Card class="p-4">
+    <Card class="p-4 rounded-md border-border/80 shadow-none">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <h3 class="text-xs font-semibold text-foreground">
           {m.academics_behavior_ai_title()}
@@ -235,7 +235,7 @@ const rtl = $derived(getLocale() === "ar");
       <h3 class="text-xs font-semibold text-foreground">
         {m.academics_behavior_records_title()}
       </h3>
-      <div class="h-[380px] w-full">
+      <div class="h-[380px] w-full overflow-hidden rounded-md border border-border/80 bg-card">
         <OrbisGrid
           {columns}
           source={gridSource}

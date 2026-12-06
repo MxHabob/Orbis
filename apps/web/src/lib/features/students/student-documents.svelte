@@ -184,8 +184,8 @@ async function handleDeleteDocument(id: string) {
   onchange={handleFilesPicked}
 />
 
-<div class="flex h-full w-full flex-col overflow-hidden bg-background text-foreground text-start">
-  <header class="flex items-center justify-between">
+<div class="flex w-full flex-col gap-4 text-foreground text-start">
+  <header class="flex flex-wrap items-center justify-between gap-2">
     <div class="relative min-w-0 flex-1">
       <Search class="pointer-events-none absolute inset-s-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
       <Input
@@ -224,7 +224,7 @@ async function handleDeleteDocument(id: string) {
     </Button>
   </header>
 
-  <main class="flex-1 overflow-y-auto p-4">
+  <div class="w-full">
     {#if isLoading}
       <ArchiveLoading />
     {:else if queryError}
@@ -271,7 +271,7 @@ async function handleDeleteDocument(id: string) {
         {/each}
       </div>
     {/if}
-  </main>
+  </div>
 </div>
 
 <ArchivePreviewSheet

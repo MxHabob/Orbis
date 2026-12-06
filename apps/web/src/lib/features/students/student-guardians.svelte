@@ -17,7 +17,8 @@ import { toast } from "@orbis/ui";
 import { Button } from "@orbis/ui/button";
 import { Skeleton } from "@orbis/ui/skeleton";
 import { Badge } from "@orbis/ui/badge";
-import { Pencil, Plus, Trash, Users } from "@orbis/icons";
+import { Pencil, Plus, Trash, User, Users } from "@orbis/icons";
+import PersonDetailsSheet from "$lib/shared/components/person-details-sheet.svelte";
 import SplitActionMenu from "$lib/shared/components/split-action-menu.svelte";
 import StudentSectionState from "$lib/features/students/components/student-section-state.svelte";
 import {
@@ -50,7 +51,26 @@ const guardiansQuery = createQuery(() => ({
       links.map(async (link) => {
         try {
           const u = await api.getUser(link.guardian_id);
-          if (u) userMap[link.guardian_id] = u;
+          if (u) {
+            userMap[link.guardian_id] = u;
+            return;
+          }
+        } catch {
+          // Fallback to person lookup when guardian_id is a person_id
+        }
+        try {
+          const p = await api.getPerson(link.guardian_id);
+          if (p) {
+            userMap[link.guardian_id] = {
+              id: p.id,
+              person_id: p.id,
+              full_name: p.full_name_ar || p.full_name,
+              full_name_ar: p.full_name_ar ?? undefined,
+              phone: p.phone ?? undefined,
+              email: p.email ?? "",
+              national_id: p.national_id ?? undefined,
+            } as UserDto;
+          }
         } catch {}
       }),
     );
@@ -65,6 +85,8 @@ const guardianUsers = $derived(guardiansQuery.data?.userMap ?? {});
 const isLoading = $derived(guardiansQuery.isLoading);
 let sheetOpen = $state(false);
 let editTarget = $state<GuardianDto | null>(null);
+let personSheetOpen = $state(false);
+let selectedPersonId = $state<string | null>(null);
 
 function getGuardianUser(link: GuardianDto): UserDto | null {
   return guardianUsers[link.guardian_id] ?? null;
@@ -107,7 +129,7 @@ async function handleDelete(link: GuardianDto) {
 </script>
 
 <div class="flex flex-col gap-4">
-  <div class="flex items-center justify-between">
+  <div class="flex flex-wrap items-center justify-between gap-3">
     <div>
       <h2 class="text-sm font-bold text-foreground">{m.common_guardians_tab()}</h2>
       <p class="text-[11px] text-muted-foreground">{m.common_guardians_desc()}</p>
@@ -121,7 +143,7 @@ async function handleDelete(link: GuardianDto) {
   {#if isLoading}
     <div class="flex flex-col gap-3">
       {#each Array(3) as _, i (i)}
-        <Skeleton class="h-20 w-full rounded-xl" />
+        <Skeleton class="h-20 w-full rounded-md" />
       {/each}
     </div>
   {:else if guardians.length === 0}
@@ -138,7 +160,7 @@ async function handleDelete(link: GuardianDto) {
       {/snippet}
     </StudentSectionState>
   {:else}
-    <div class="grid grid-cols-1 gap-6">
+    <div class="grid grid-cols-1 gap-4">
       {#each guardians as link, index (link.id)}
         {@const user = getGuardianUser(link)}
         <Card class="w-full">
@@ -152,6 +174,19 @@ async function handleDelete(link: GuardianDto) {
                 menuLabel={m.operations_ui_actions()}
                 icon={Pencil}
                 actions={[
+                  ...(user?.person_id
+                    ? [
+                        {
+                          id: "person-details",
+                          label: m.common_form_student_info(),
+                          icon: User,
+                          onSelect: () => {
+                            selectedPersonId = user.person_id;
+                            personSheetOpen = true;
+                          },
+                        },
+                      ]
+                    : []),
                   {
                     id: "unlink",
                     label: m.common_action_unlink(),
@@ -254,5 +289,11 @@ async function handleDelete(link: GuardianDto) {
   {orgId}
   {studentId}
   editData={editTarget}
+  onSuccess={() => queryClient.invalidateQueries({ queryKey: queryKeys.student.guardians(studentId) })}
+/>
+
+<PersonDetailsSheet
+  bind:open={personSheetOpen}
+  personId={selectedPersonId}
   onSuccess={() => queryClient.invalidateQueries({ queryKey: queryKeys.student.guardians(studentId) })}
 />

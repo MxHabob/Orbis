@@ -777,6 +777,17 @@ export function createAcademicsApi(transport: ApiTransport) {
       );
     },
 
+    async checkSolverUpdate(): Promise<SolverSetupStatusDto> {
+      if (isDesktopApp && transport.mode === "ipc") {
+        return transport.invokeDesktop<SolverSetupStatusDto>(
+          "solver_check_for_update",
+        );
+      }
+      throw new Error(
+        "The timetable solver is only available in local desktop mode.",
+      );
+    },
+
     async submitTimetable(problem: TimetableProblem): Promise<void> {
       if (isDesktopApp && transport.mode === "ipc") {
         await transport.invokeDesktop<void>("solver_submit_timetable", {

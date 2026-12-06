@@ -315,7 +315,18 @@ class OperationStore {
     resolveTitle: (jobType: string) => string,
   ) {
     let changed = false;
-    const next = [...this.operations];
+    const activeIds = new Set(activeJobs.map((j) => j.id));
+    const next = this.operations.filter((op) => {
+      if (
+        op.kind === "background-job" &&
+        op.jobId &&
+        !activeIds.has(op.jobId)
+      ) {
+        changed = true;
+        return false;
+      }
+      return true;
+    });
 
     for (const job of activeJobs) {
       if (job.status !== "running" && this.dismissedJobIds.has(job.id)) {

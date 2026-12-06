@@ -1,6 +1,8 @@
 <script lang="ts">
 import { createQuery } from "@tanstack/svelte-query";
 import { Button } from "@orbis/ui/button";
+import { Label } from "@orbis/ui/label";
+import ClassSelect from "$lib/features/academics/components/class-select.svelte";
 import {
   OrbisGrid,
   selectionColumn,
@@ -366,13 +368,17 @@ async function submit() {
         <p class="text-sm text-muted-foreground">{m.exams_bulk_subjects_loading()}</p>
       {:else}
         <div class="flex flex-wrap items-center gap-2">
-          <label for="bulk-exam-section" class="text-sm font-medium">{m.exams_bulk_subjects_col_section()}</label>
-          <select id="bulk-exam-section" class="h-9 min-w-48 rounded-md border border-border bg-background px-3 text-sm" bind:value={sectionFilter}>
-            <option value="">{m.exams_bulk_subjects_all_sections()}</option>
-            {#each [...sectionById.values()].filter((section) => section.is_active) as section (section.id)}
-              <option value={section.id}>{(ar ? section.name_ar : section.name) || section.name}</option>
-            {/each}
-          </select>
+          <Label for="bulk-exam-section" class="text-sm font-medium">{m.exams_bulk_subjects_col_section()}</Label>
+          <ClassSelect
+            {orgId}
+            id="bulk-exam-section"
+            items={[...sectionById.values()].filter((section) => section.is_active)}
+            showAllOption
+            allOptionLabel={m.exams_bulk_subjects_all_sections()}
+            value={sectionFilter || null}
+            onchange={(v) => (sectionFilter = v ?? "")}
+            class="min-w-48"
+          />
           <Button variant="ghost" size="sm" onclick={() => entries = {}} disabled={!selectedRows.length || isSaving}>{m.exams_bulk_subjects_clear_selection()}</Button>
           <span class="ms-auto text-xs text-muted-foreground">{m.exams_bulk_subjects_selected_count({ count: selectedRows.length })}</span>
         </div>

@@ -120,6 +120,10 @@ export interface OrbisApp {
   // ── Configuration ─────────────────────────────────────────────
   /** Settings schema — auto-generates the connect form */
   settings: AppSetting[];
+  /** Optional custom submit button label (English) */
+  submit_label?: string;
+  /** Optional custom submit button label (Arabic) */
+  submit_label_ar?: string;
 
   // ── Backend mapping ───────────────────────────────────────────
   /**

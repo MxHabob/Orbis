@@ -16,8 +16,10 @@ import {
   createShowInFolderToastAction,
   downloadBlob,
 } from "$lib/shared/utils/download";
+import { buildExportFilename } from "$lib/shared/utils/export";
 
 import * as m from "$lib/paraglide/messages";
+import { getLocale } from "$lib/paraglide/runtime";
 
 interface Props {
   open: boolean;
@@ -53,7 +55,14 @@ async function handleExport() {
     });
     const openFile = downloadBlob(
       blob,
-      `report_${definitionId}_${new Date().toISOString()}.${selectedFormat}`,
+      buildExportFilename(
+        [
+          m.export_filename_report(),
+          definitionId,
+          new Date().toISOString().slice(0, 10),
+        ],
+        selectedFormat.toLowerCase(),
+      ),
     );
     toast.success(m.ui_copy_report_exported_successfully_566e1620(), {
       action: openFile ? createShowInFolderToastAction(openFile) : undefined,

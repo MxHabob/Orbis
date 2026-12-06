@@ -487,6 +487,7 @@
   "settings_student_sort_gender": "الجنس",
   "settings_student_sort_name": "اسم الطالب",
   "settings_student_sort_none": "دون معيار إضافي",
+  "settings_student_sort_section": "الشعبة",
   "settings_student_sort_status": "حالة الطالب",
   "settings_student_sort_student_number": "رقم الطالب",
   "settings_student_sort_tab": "ترتيب الطلاب",
@@ -679,7 +680,6 @@
   "settings_ui_notification_attendance_description": "إشعار المستخدمين بأحداث وسجلات الحضور.",
   "settings_ui_notification_behavior_description": "إشعار المستخدمين بأحداث سلوك الطلاب.",
   "settings_ui_notification_default_providers": "مزودو الإشعارات الافتراضيون",
-  "settings_ui_notification_default_providers_description": "اختر التكامل الافتراضي لكل قناة إرسال في المؤسسة. تستخدم الخدمات هذه الإعدادات عند إرسال الإشعارات.",
   "settings_ui_notification_enrollment_description": "إشعار المستخدمين بتغييرات التسجيل.",
   "settings_ui_notification_finance_description": "إشعار المستخدمين بالرسوم والمدفوعات والأنشطة المالية.",
   "settings_ui_notification_grades_description": "إشعار المستخدمين بالدرجات ونتائج التقييم.",
@@ -810,5 +810,10 @@
   "ui_system_support_send_report": "فتح البريد للدعم",
   "ui_system_support_sending": "جارٍ فتح البريد...",
   "ui_system_support_subject_title": "عنوان المشكلة / الموضوع",
-  "ui_system_support_support_diagnostic_assistance": "الدعم والتشخيص"
+  "ui_system_support_support_diagnostic_assistance": "الدعم والتشخيص",
+  "settings_notifications_org_title": "إشعارات المؤسسة التلقائية",
+  "settings_notifications_notify_absence": "إشعار أولياء الأمور عند الغياب",
+  "settings_notifications_notify_grades": "إشعار أولياء الأمور عند نشر الدرجات",
+  "settings_notifications_finance_reminders": "أيام تذكير الرسوم قبل الاستحقاق",
+  "settings_notifications_push": "الإشعارات الفورية"
 }

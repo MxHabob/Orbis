@@ -35,12 +35,19 @@ import {
 import PaymentMethodField from "./components/payment-method-field.svelte";
 import AccountSearchInput from "$lib/features/finance/components/account-search-input.svelte";
 import PrintDialog from "$lib/shared/components/print-dialog.svelte";
+import { Search, XMark } from "@orbis/icons";
 import { Button } from "@orbis/ui/button";
 import { Input } from "@orbis/ui/input";
 import { Checkbox } from "@orbis/ui/checkbox";
 import { Skeleton } from "@orbis/ui/skeleton";
 import { Label } from "@orbis/ui/label";
-import { Grid as Table, Body, Cell, Head, Header, Row } from "@orbis/ui/table";
+import {
+  OrbisGrid,
+  selectionColumn,
+  type GridActionEvent,
+  type OrbisColumnDef,
+  type SelectionSnapshot,
+} from "@orbis/svelte-grid";
 let { orgId }: { orgId: string } = $props();
 
 // ── State ─────────────────────────────────────────────────────────────
@@ -112,13 +119,133 @@ const activeStudentFees = $derived(
     .sort((first, second) => first.due_date.localeCompare(second.due_date)),
 );
 
+const todayDateKey = formatDateKey(new Date());
 const recentPaymentsQuery = createPaymentsQuery(
   () => orgId,
-  () => (selectedStudent ? { student_id: selectedStudent.id } : undefined),
-  () => Boolean(selectedStudent?.id),
-  5,
+  () => ({
+    from_date: todayDateKey,
+    to_date: todayDateKey,
+    ...(selectedStudent ? { student_id: selectedStudent.id } : {}),
+  }),
+  () => Boolean(orgId),
+  50,
 );
 const activeStudentPayments = $derived(recentPaymentsQuery.data ?? []);
+let selectedReceipt = $state<PaymentDto | null>(null);
+
+const receiptRows = $derived(
+  activeStudentPayments.map((payment, index) => ({
+    ...payment,
+    __idx: index + 1,
+    receipt_display: payment.receipt_number || payment.id.slice(0, 8),
+    payer_display:
+      payment.payer_name ||
+      (selectedStudent ? studentName(selectedStudent) : "—"),
+    date_display: formatDate(payment.paid_at || payment.created_at),
+    method_display: paymentMethodLabel(payment.method),
+    amount_formatted: formatCurrency(
+      Number(payment.amount),
+      payment.currency_code ?? undefined,
+    ),
+    currency_display: payment.currency_code || "—",
+  })),
+);
+
+const receiptColumns: OrbisColumnDef[] = [
+  selectionColumn(),
+  {
+    id: "__idx",
+    prop: "__idx",
+    header: "#",
+    name: "#",
+    width: 48,
+    size: 48,
+    readonly: true,
+    align: "center",
+  },
+  {
+    pin: "colPinStart",
+    id: "receipt_display",
+    prop: "receipt_display",
+    header: m.finance_ui_voucher_number(),
+    name: m.finance_ui_voucher_number(),
+    width: 110,
+    size: 110,
+    readonly: true,
+    sortable: true,
+    cellClass: "font-mono font-bold",
+  },
+  {
+    id: "date_display",
+    prop: "date_display",
+    header: m.finance_ui_date(),
+    name: m.finance_ui_date(),
+    width: 110,
+    size: 110,
+    readonly: true,
+    sortable: true,
+    align: "center",
+  },
+  {
+    id: "payer_display",
+    prop: "payer_display",
+    header: m.finance_ui_pos_student(),
+    name: m.finance_ui_pos_student(),
+    width: 200,
+    size: 200,
+    readonly: true,
+    cellClass: "font-medium",
+  },
+  {
+    id: "method_display",
+    prop: "method_display",
+    header: m.finance_ui_payment_method(),
+    name: m.finance_ui_payment_method(),
+    width: 110,
+    size: 110,
+    readonly: true,
+  },
+  {
+    id: "amount_formatted",
+    prop: "amount_formatted",
+    header: m.finance_ui_received_amount(),
+    name: m.finance_ui_received_amount(),
+    width: 140,
+    size: 140,
+    readonly: true,
+    sortable: true,
+    align: "end",
+    cellClass: "font-mono font-bold text-emerald-600 dark:text-emerald-400",
+  },
+  {
+    id: "currency_display",
+    prop: "currency_display",
+    header: m.finance_ui_currency(),
+    name: m.finance_ui_currency(),
+    width: 80,
+    size: 80,
+    readonly: true,
+    align: "center",
+  },
+];
+
+function handleReceiptSelection(selection: SelectionSnapshot) {
+  const targetId =
+    selection.active ??
+    (selection.ids.size === 1 ? [...selection.ids][0] : null);
+  if (!targetId) {
+    selectedReceipt = null;
+    return;
+  }
+  selectedReceipt =
+    activeStudentPayments.find((payment) => payment.id === targetId) ?? null;
+}
+
+function handleReceiptAction(event: GridActionEvent) {
+  if (event.actionId !== "dblclick") return;
+  const row = activeStudentPayments.find((item) => item.id === event.row.id);
+  if (row) selectedReceipt = row;
+}
 
 const processPaymentMutation = createProcessPaymentMutation(() => orgId);
 let isPreparingPayment = $state(false);
@@ -397,24 +524,60 @@ function handlePrintReceipt(
 
 function handleSearchKeyDown(event: KeyboardEvent) {
   const { key } = event;
-  if (key === "Escape" && searchQuery) {
-    event.preventDefault();
-    event.stopPropagation();
-    handleSearchInput("");
+  if (key === "Escape") {
+    if (searchQuery) {
+      event.preventDefault();
+      event.stopPropagation();
+      handleSearchInput("");
+      return;
+    }
+    if (isSearchFocused) {
+      event.preventDefault();
+      isSearchFocused = false;
+      return;
+    }
   }
   if (!searchedStudents.length) return;
   if (key === "ArrowDown" || key === "ArrowUp") {
     event.preventDefault();
+    if (!isSearchFocused) {
+      isSearchFocused = true;
+    }
     const step = key === "ArrowDown" ? 1 : -1;
     highlightedIndex =
-      (highlightedIndex + step + searchedStudents.length) %
-      searchedStudents.length;
-    document
-      .getElementById(`${searchOptionsId}-${highlightedIndex}`)
-      ?.scrollIntoView({ block: "nearest" });
+      highlightedIndex < 0
+        ? key === "ArrowDown"
+          ? 0
+          : searchedStudents.length - 1
+        : (highlightedIndex + step + searchedStudents.length) %
+          searchedStudents.length;
+    void tick().then(() => {
+      document
+        .getElementById(`${searchOptionsId}-${highlightedIndex}`)
+        ?.scrollIntoView({ block: "nearest" });
+    });
+  } else if (key === "Home") {
+    event.preventDefault();
+    isSearchFocused = true;
+    highlightedIndex = 0;
+    void tick().then(() => {
+      document
+        .getElementById(`${searchOptionsId}-0`)
+        ?.scrollIntoView({ block: "nearest" });
+    });
+  } else if (key === "End") {
+    event.preventDefault();
+    isSearchFocused = true;
+    highlightedIndex = searchedStudents.length - 1;
+    void tick().then(() => {
+      document
+        .getElementById(`${searchOptionsId}-${highlightedIndex}`)
+        ?.scrollIntoView({ block: "nearest" });
+    });
   } else if (key === "Enter" && highlightedIndex >= 0) {
     event.preventDefault();
-    selectStudent(searchedStudents[highlightedIndex]);
+    const target = searchedStudents[highlightedIndex];
+    if (target) selectStudent(target);
   }
 }
 
@@ -443,42 +606,77 @@ const rtl = $derived(getLocale() === "ar");
     <section aria-label={m.finance_ui_pos_student_search_placeholder()} class="min-w-0 space-y-4 p-4 @min-[52rem]/pos:overflow-y-auto">
       <div class="relative space-y-1.5">
         <Label for="pos-student-search">{m.finance_ui_pos_student()}</Label>
-        <Input
-          id="pos-student-search"
-          bind:ref={searchInputEl}
-          type="text"
-          role="combobox"
-          aria-autocomplete="list"
-          aria-expanded={isSearchFocused && searchedStudents.length > 0}
-          aria-controls={isSearchFocused && searchedStudents.length ? searchOptionsId : undefined}
-          aria-activedescendant={isSearchFocused && highlightedIndex >= 0 ? `${searchOptionsId}-${highlightedIndex}` : undefined}
-          autocomplete="off"
-          value={searchQuery}
-          disabled={isSubmittingPayment}
-          placeholder={m.finance_ui_pos_student_search_placeholder()}
-          oninput={(event) => handleSearchInput(event.currentTarget.value)}
-          onfocus={() => { isSearchFocused = true; }}
-          onblur={() => { isSearchFocused = false; }}
-          onkeydown={handleSearchKeyDown}
-          class="h-10"
-        />
+        <div class="relative">
+          <Search
+            size={15}
+            class="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-muted-foreground"
+            aria-hidden="true"
+          />
+          <Input
+            id="pos-student-search"
+            bind:ref={searchInputEl}
+            type="text"
+            role="combobox"
+            aria-autocomplete="list"
+            aria-expanded={isSearchFocused && searchedStudents.length > 0}
+            aria-controls={isSearchFocused && searchedStudents.length ? searchOptionsId : undefined}
+            aria-activedescendant={isSearchFocused && highlightedIndex >= 0 ? `${searchOptionsId}-${highlightedIndex}` : undefined}
+            autocomplete="off"
+            value={searchQuery}
+            disabled={isSubmittingPayment}
+            placeholder={m.finance_ui_pos_student_search_placeholder()}
+            oninput={(event) => handleSearchInput(event.currentTarget.value)}
+            onfocus={() => { isSearchFocused = true; }}
+            onblur={() => { isSearchFocused = false; }}
+            onkeydown={handleSearchKeyDown}
+            class="h-10 ps-9 pe-9 transition-colors"
+          />
+          {#if isSearchingStudents}
+            <span
+              class="pointer-events-none absolute end-3 top-1/2 size-3.5 -translate-y-1/2 animate-spin rounded-full border-2 border-muted-foreground/40 border-t-primary"
+              aria-hidden="true"
+            ></span>
+          {:else if searchQuery}
+            <button
+              type="button"
+              tabindex={-1}
+              aria-label={m.common_action_close()}
+              class="absolute end-2 top-1/2 flex size-6 -translate-y-1/2 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              onmousedown={(event) => event.preventDefault()}
+              onclick={() => {
+                handleSearchInput("");
+                searchInputEl?.focus();
+              }}
+            >
+              <XMark size={14} />
+            </button>
+          {/if}
+        </div>
         {#if isSearchFocused && searchedStudents.length}
-          <div id={searchOptionsId} role="listbox" aria-label={m.finance_ui_pos_student()} class="absolute inset-x-0 top-full z-10 max-h-60 overflow-auto rounded-md border bg-popover p-1 text-popover-foreground shadow-md">
+          <div
+            id={searchOptionsId}
+            role="listbox"
+            aria-label={m.finance_ui_pos_student()}
+            class="absolute inset-x-0 top-full z-20 mt-1.5 max-h-64 overflow-y-auto rounded-lg border border-border/80 bg-popover p-1 text-popover-foreground shadow-lg"
+          >
             {#each searchedStudents as student, index (student.id)}
-              <Button
+              {@const isHighlighted = highlightedIndex === index}
+              <button
                 id={`${searchOptionsId}-${index}`}
                 role="option"
-                aria-selected={highlightedIndex === index}
+                aria-selected={isHighlighted}
                 tabindex={-1}
                 type="button"
-                variant={highlightedIndex === index ? "secondary" : "ghost"}
-                class="h-auto min-h-9 w-full justify-between gap-3 whitespace-normal text-start"
+                class="flex w-full items-center justify-between gap-3 rounded-md px-3 py-2 text-start text-sm transition-colors duration-100 {isHighlighted
+                  ? 'bg-accent text-accent-foreground'
+                  : 'text-foreground hover:bg-accent/60'}"
+                onmouseenter={() => { highlightedIndex = index; }}
                 onmousedown={(event) => event.preventDefault()}
                 onclick={() => selectStudent(student)}
               >
-                <span>{studentName(student)}</span>
-                <bdi class="shrink-0 text-xs tabular-nums text-muted-foreground">{student.student_number}</bdi>
-              </Button>
+                <span class="min-w-0 flex-1 truncate font-medium">{studentName(student)}</span>
+                <bdi class="shrink-0 font-mono text-xs tabular-nums text-muted-foreground">{student.student_number}</bdi>
+              </button>
             {/each}
           </div>
         {:else if isSearchingStudents}
@@ -540,51 +738,119 @@ const rtl = $derived(getLocale() === "ar");
             </div>
           {/if}
         </div>
-
-        <details class="rounded-md border" open>
-          <summary class="cursor-pointer px-3 py-2.5 text-sm font-semibold">{m.finance_ui_student_previous_receipts()}</summary>
-          {#if recentPaymentsQuery.isError}
-            <div class="flex items-center gap-2 border-t px-3 py-2 text-sm text-destructive" role="alert">
-              {m.finance_overview_error()}
-              <Button variant="ghost" size="sm" disabled={recentPaymentsQuery.isFetching} onclick={() => recentPaymentsQuery.refetch()}>{m.common_retry()}</Button>
-            </div>
-          {:else if recentPaymentsQuery.isLoading}
-            <Skeleton class="m-3 h-8" />
-          {:else if activeStudentPayments.length}
-            <div class="border-t">
-              <Table>
-                <Header>
-                  <Row>
-                    <Head>{m.finance_ui_voucher_number()}</Head>
-                    <Head>{m.finance_ui_date()}</Head>
-                    <Head class="text-end">{m.finance_ui_amount()}</Head>
-                    <Head><span class="sr-only">{m.finance_ui_print()}</span></Head>
-                  </Row>
-                </Header>
-                <Body>
-                  {#each activeStudentPayments as payment (payment.id)}
-                    <Row>
-                      <Cell>
-                        <bdi>{payment.receipt_number || payment.id.slice(0, 8)}</bdi>
-                        <span class="block text-xs text-muted-foreground">{paymentMethodLabel(payment.method)}</span>
-                      </Cell>
-                      <Cell>{formatDate(payment.paid_at)}</Cell>
-                      <Cell class="text-end tabular-nums"><bdi>{formatCurrency(Number(payment.amount), payment.currency_code ?? undefined)}</bdi></Cell>
-                      <Cell class="text-end">
-                        <Button type="button" variant="ghost" size="sm" disabled={isSubmittingPayment} onclick={() => handlePrintReceipt(payment)}>{m.finance_ui_print()}</Button>
-                      </Cell>
-                    </Row>
-                  {/each}
-                </Body>
-              </Table>
-            </div>
-          {:else}
-            <p class="border-t px-3 py-2 text-sm text-muted-foreground">{m.finance_ui_pos_no_receipts()}</p>
-          {/if}
-        </details>
       {/if}
+
+      <div class="space-y-2">
+        <div class="flex items-center justify-between gap-2">
+          <h2 class="text-sm font-semibold">
+            {m.finance_ui_student_previous_receipts()}
+          </h2>
+          {#if selectedReceipt}
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onclick={() => (selectedReceipt = null)}
+            >
+              {m.finance_ui_receipt_create_heading()}
+            </Button>
+          {/if}
+        </div>
+        {#if recentPaymentsQuery.isError}
+          <div class="flex items-center gap-2 rounded-md border px-3 py-2 text-sm text-destructive" role="alert">
+            {m.finance_overview_error()}
+            <Button variant="ghost" size="sm" disabled={recentPaymentsQuery.isFetching} onclick={() => recentPaymentsQuery.refetch()}>{m.common_retry()}</Button>
+          </div>
+        {:else}
+          <div class="h-80 min-h-[18rem] overflow-hidden rounded-md border">
+            <OrbisGrid
+              columns={receiptColumns}
+              source={receiptRows}
+              loading={recentPaymentsQuery.isLoading && !recentPaymentsQuery.data}
+              rtl={rtl}
+              readonly
+              onselection={handleReceiptSelection}
+              onaction={handleReceiptAction}
+              emptyTitle={m.finance_ui_pos_no_receipts()}
+            />
+          </div>
+        {/if}
+      </div>
     </section>
 
+    {#if selectedReceipt}
+      <aside
+        aria-label={m.finance_ui_record_details()}
+        class="flex min-w-0 min-h-0 flex-col border-t bg-card @min-[52rem]/pos:border-s @min-[52rem]/pos:border-t-0"
+      >
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2">
+          <h2 class="text-sm font-semibold">{m.finance_ui_record_details()}</h2>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onclick={() => (selectedReceipt = null)}
+          >
+            {m.finance_ui_receipt_create_heading()}
+          </Button>
+        </div>
+
+        <div class="min-w-0 flex-1 space-y-4 px-4 py-4 @min-[52rem]/pos:overflow-y-auto">
+          <div class="rounded-lg border bg-muted/20 p-3.5">
+            <p class="text-xs text-muted-foreground">{m.finance_ui_voucher_number()}</p>
+            <p class="mt-0.5 font-mono text-base font-semibold">
+              <bdi>{selectedReceipt.receipt_number || selectedReceipt.id.slice(0, 8)}</bdi>
+            </p>
+            <p class="mt-2 text-xs text-muted-foreground">{m.finance_ui_amount()}</p>
+            <p class="mt-0.5 text-2xl font-bold tabular-nums text-primary">
+              <bdi>{formatCurrency(Number(selectedReceipt.amount), selectedReceipt.currency_code ?? undefined)}</bdi>
+            </p>
+          </div>
+
+          <dl class="divide-y rounded-lg border text-sm">
+            <div class="flex items-center justify-between gap-3 px-3 py-2.5">
+              <dt class="text-muted-foreground">{m.finance_ui_pos_student()}</dt>
+              <dd class="min-w-0 truncate font-medium">
+                {selectedReceipt.payer_name || (selectedStudent ? studentName(selectedStudent) : "—")}
+              </dd>
+            </div>
+            <div class="flex items-center justify-between gap-3 px-3 py-2.5">
+              <dt class="text-muted-foreground">{m.finance_ui_date()}</dt>
+              <dd class="tabular-nums">
+                {formatDate(selectedReceipt.paid_at || selectedReceipt.created_at)}
+              </dd>
+            </div>
+            <div class="flex items-center justify-between gap-3 px-3 py-2.5">
+              <dt class="text-muted-foreground">{m.finance_ui_payment_method()}</dt>
+              <dd>{paymentMethodLabel(selectedReceipt.method)}</dd>
+            </div>
+            {#if selectedReceipt.reference}
+              <div class="flex items-start justify-between gap-3 px-3 py-2.5">
+                <dt class="shrink-0 text-muted-foreground">{m.finance_ui_description_notes()}</dt>
+                <dd class="min-w-0 break-words text-end">{selectedReceipt.reference}</dd>
+              </div>
+            {/if}
+          </dl>
+        </div>
+
+        <footer class="flex shrink-0 flex-wrap items-center gap-2 border-t px-4 py-3">
+          <Button
+            type="button"
+            class="flex-1"
+            onclick={() => selectedReceipt && handlePrintReceipt(selectedReceipt)}
+          >
+            {m.finance_ui_print()}
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            onclick={() => (selectedReceipt = null)}
+          >
+            {m.common_action_close()}
+          </Button>
+        </footer>
+      </aside>
+    {:else}
     <form onsubmit={handlePaymentSubmit} aria-busy={isSubmittingPayment} class="flex min-w-0 min-h-0 flex-col border-t bg-card @min-[52rem]/pos:border-s @min-[52rem]/pos:border-t-0">
       <div class="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2">
         <h2 class="text-sm font-semibold">{m.finance_ui_receipt_create_heading()}</h2>
@@ -703,5 +969,6 @@ const rtl = $derived(getLocale() === "ar");
         {/if}
       </div>
     </form>
+    {/if}
   </div>
 </div>

@@ -9,6 +9,7 @@ import {
   useQueryClient,
 } from "@tanstack/svelte-query";
 import * as m from "$lib/paraglide/messages";
+import { getLocale } from "$lib/paraglide/runtime";
 import {
   api,
   extractErrorMessage,
@@ -20,6 +21,7 @@ import {
   type RegisterStudentInput,
   type UpdateStudentStatusInput,
   type UpdateStudentProfileInput,
+  type UpdatePersonInput,
   type ChangeStudyModeInput,
   type TransferClassInput,
   type EnrollStudentRequest,
@@ -28,7 +30,7 @@ import {
   type UploadDocumentRequest,
 } from "$lib/api";
 import { studentsStore } from "./store.svelte";
-import { exportToCsv } from "$lib/shared/utils/export";
+import { buildExportFilename, exportToExcel } from "$lib/shared/utils/export";
 import { formatDate } from "$lib/core/i18n";
 import { toast } from "@orbis/ui";
 import { academicContext } from "$lib/stores";
@@ -163,39 +165,50 @@ export function createStudentDirectoryQuery(orgId: () => string) {
           classItem.name,
         ]),
       );
-      exportToCsv(`Students_Roster_${orgId()}`, dataset, [
+      await exportToExcel(
+        buildExportFilename([m.export_filename_students_roster()]),
+        dataset,
+        [
+          {
+            header: m.operations_ui_student_number(),
+            accessor: (student) => student.student?.student_number || "—",
+            align: "center",
+          },
+          {
+            header: m.operations_ui_student_name(),
+            accessor: (student) =>
+              (student.person?.first_name && student.person?.last_name
+                ? `${student.person.first_name} ${student.person.last_name}`
+                : "") ||
+              student.person?.full_name ||
+              m.operations_ui_student_fallback(),
+          },
+          {
+            header: m.operations_ui_class(),
+            accessor: (student) =>
+              classNames.get(student.enrollment?.section_id ?? "") ||
+              student.enrollment?.section_id ||
+              "—",
+          },
+          {
+            header: m.operations_ui_status(),
+            accessor: (student) => student.student?.status || "active",
+            align: "center",
+          },
+          {
+            header: m.operations_ui_admission_date(),
+            accessor: (student) =>
+              student.student?.admitted_at
+                ? formatDate(student.student.admitted_at, "date")
+                : "—",
+            align: "center",
+          },
+        ],
         {
-          header: m.operations_ui_student_number(),
-          accessor: (student) => student.student?.student_number || "—",
+          title: m.export_title_students_roster(),
+          sheetName: m.export_sheet_students(),
         },
-        {
-          header: m.operations_ui_student_name(),
-          accessor: (student) =>
-            (student.person?.first_name && student.person?.last_name
-              ? `${student.person.first_name} ${student.person.last_name}`
-              : "") ||
-            student.person?.full_name ||
-            m.operations_ui_student_fallback(),
-        },
-        {
-          header: m.operations_ui_class(),
-          accessor: (student) =>
-            classNames.get(student.enrollment?.section_id ?? "") ||
-            student.enrollment?.section_id ||
-            "—",
-        },
-        {
-          header: m.operations_ui_status(),
-          accessor: (student) => student.student?.status || "active",
-        },
-        {
-          header: m.operations_ui_admission_date(),
-          accessor: (student) =>
-            student.student?.admitted_at
-              ? formatDate(student.student.admitted_at, "date")
-              : "—",
-        },
-      ]);
+      );
       toast.success(m.operations_ui_student_export_success());
     } catch (error) {
       toast.error(extractErrorMessage(error));
@@ -684,5 +697,34 @@ export function createStudentCertificateResultsQuery(
         classId() || undefined,
       ),
     enabled: !!orgId() && !!studentId() && !!calendarId() && enabled(),
+  }));
+}
+
+/** Query an authoritative Person record by ID. */
+export function createPersonQuery(
+  personId: () => string | null | undefined,
+  enabled: () => boolean = () => true,
+) {
+  return createQuery(() => ({
+    queryKey: ["person-detail", personId() ?? ""],
+    queryFn: () => api.getPerson(String(personId())),
+    enabled: !!personId() && enabled(),
+    staleTime: 60 * 1000,
+  }));
+}
+
+/** Mutation to update an authoritative Person record and invalidate related caches. */
+export function createUpdatePersonMutation() {
+  const queryClient = useQueryClient();
+  return createMutation(() => ({
+    mutationFn: ({ id, data }: { id: string; data: UpdatePersonInput }) =>
+      api.updatePerson(id, data),
+    onSuccess: (_updated, variables) => {
+      queryClient.invalidateQueries({
+        queryKey: ["person-detail", variables.id],
+      });
+      queryClient.invalidateQueries({ queryKey: queryKeys.student.all });
+      queryClient.invalidateQueries({ queryKey: queryKeys.employee.all });
+    },
   }));
 }

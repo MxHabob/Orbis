@@ -7,7 +7,6 @@ export * from "./promotion-queries";
 export { default as AcademicsOverview } from "./academics-overview.svelte";
 export { default as ClassesDirectory } from "./classes-directory.svelte";
 export { default as ClassDetails } from "./class-details.svelte";
-export { default as ClassStudents } from "./class-students.svelte";
 export { default as ClassCurriculum } from "./class-curriculum.svelte";
 export { default as SectionSubjectDetails } from "./class-subject-details.svelte";
 export { default as SectionSubjectResults } from "./class-subject-results.svelte";
@@ -56,7 +55,6 @@ export { default as TimeSlotManager } from "./components/time-slot-manager.svelt
 // Section aliases aligned with unified domain model
 export { default as SectionsDirectory } from "./classes-directory.svelte";
 export { default as SectionDetails } from "./class-details.svelte";
-export { default as SectionStudents } from "./class-students.svelte";
 export { default as SectionCurriculum } from "./class-curriculum.svelte";
 export { default as SectionSelect } from "./components/class-select.svelte";
 export { default as SectionCreateSheet } from "./components/class-create-sheet.svelte";

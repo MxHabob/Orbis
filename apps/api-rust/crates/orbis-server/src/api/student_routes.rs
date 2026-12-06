@@ -13,12 +13,15 @@ use uuid::Uuid;
 use super::extractors::AuthContext;
 use super::{ApiError, ApiResponse};
 use crate::state::AppState;
+use orbis_app::ports::gateways::{NotificationPort, NotificationRequest};
+use orbis_app::services::notification_service::CreateNotificationInput;
 use orbis_domain::entities::audit::AuditEvent;
 use orbis_domain::entities::enrollment::{Enrollment, StudyMode};
 use orbis_domain::entities::settings::{
     StudentSortCriterion, StudentSortDirection, StudentSortField,
 };
 use orbis_domain::entities::student::{AcademicStanding, StudentDetail, StudentStatus};
+use orbis_domain::errors::DomainError;
 use orbis_domain::queries::filters::{
     EnrollmentFilter, PaginatedList, PaginationParams, StudentFilter,
 };
@@ -1492,6 +1495,126 @@ pub async fn bulk_transfer_classes(
     }))
 }
 
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct NotifyGuardianRequest {
+    pub channel: String,
+    pub recipient: String,
+    pub subject: Option<String>,
+    pub body: String,
+    pub integration_id: Option<Uuid>,
+    pub guardian_user_id: Option<Uuid>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct NotifyGuardianResponse {
+    pub status: String,
+    pub channel: String,
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/v1/students/{id}/notify-guardian",
+    params(("id" = Uuid, Path, description = "Student ID")),
+    request_body = NotifyGuardianRequest,
+    responses((status = 200, body = NotifyGuardianResponse)),
+    security(("bearer" = [])),
+    tag = "Student"
+)]
+pub async fn notify_guardian(
+    ctx: AuthContext,
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+    Json(p): Json<NotifyGuardianRequest>,
+) -> Result<Json<ApiResponse<NotifyGuardianResponse>>, ApiError> {
+    let detail = state
+        .student_service
+        .get_student(id)
+        .await?
+        .ok_or_else(|| DomainError::NotFound(format!("Student {id} not found")))?;
+    if detail.student.org_id != ctx.tenant_id {
+        return Err(DomainError::NotFound(format!("Student {id} not found")).into());
+    }
+
+    let body = p.body.trim().to_string();
+    if body.is_empty() {
+        return Err(DomainError::Validation("Notification message body is required".into()).into());
+    }
+
+    let channel = p.channel.trim().to_ascii_lowercase();
+    match channel.as_str() {
+        "in_app" => {
+            let user_id = p.guardian_user_id.ok_or_else(|| {
+                DomainError::Validation(
+                    "Guardian user account is required for in-app notification".into(),
+                )
+            })?;
+            let title = p
+                .subject
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or("School Contact Request")
+                .to_string();
+            state
+                .notification_service
+                .create(CreateNotificationInput {
+                    org_id: ctx.tenant_id,
+                    recipient_user_id: user_id,
+                    category: "student_contact".into(),
+                    priority: "high".into(),
+                    title: title.clone(),
+                    title_ar: Some(title),
+                    body: body.clone(),
+                    body_ar: Some(body),
+                    entity_type: Some("student".into()),
+                    entity_id: Some(id),
+                    action_route: Some(format!("/students/{id}")),
+                    source_event: "guardian.contact_requested".into(),
+                    correlation_id: format!("guardian-notify-{id}-{}", Uuid::new_v4()),
+                    expires_at: None,
+                })
+                .await?;
+        }
+        "whatsapp" | "sms" | "email" => {
+            let recipient = p.recipient.trim().to_string();
+            if recipient.is_empty() {
+                return Err(
+                    DomainError::Validation("Notification recipient is required".into()).into(),
+                );
+            }
+            state
+                .notification_adapter
+                .send(
+                    &ctx,
+                    &NotificationRequest {
+                        channel: channel.clone(),
+                        recipient,
+                        subject: p
+                            .subject
+                            .as_deref()
+                            .map(str::trim)
+                            .filter(|s| !s.is_empty())
+                            .map(str::to_string),
+                        body,
+                        integration_id: p.integration_id,
+                    },
+                )
+                .await?;
+        }
+        _ => {
+            return Err(DomainError::Validation(format!(
+                "Unsupported notification channel '{channel}'"
+            ))
+            .into());
+        }
+    }
+
+    Ok(ApiResponse::ok(NotifyGuardianResponse {
+        status: "sent".into(),
+        channel,
+    }))
+}
+
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route(
@@ -1550,5 +1673,9 @@ pub fn routes() -> Router<AppState> {
         .route(
             "/api/v1/student-guardians",
             post(assign_guardian).get(list_guardians),
+        )
+        .route(
+            "/api/v1/students/:id/notify-guardian",
+            post(notify_guardian),
         )
 }

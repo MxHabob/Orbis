@@ -37,3 +37,29 @@ export const userCreateInputSchema = z.object({
 });
 
 export type UserCreateInput = z.infer<typeof userCreateInputSchema>;
+
+export const personFormInputSchema = z.object({
+  nameAr: z.string().trim().min(1),
+  nameEn: z.string(),
+  displayName: z.string(),
+  gender: z.string(),
+  birthDate: z.string(),
+  nationalId: z.string(),
+  passportNumber: z.string(),
+  nationality: z.string(),
+  placeOfBirth: z.string(),
+  bloodType: z.string(),
+  maritalStatus: z.string(),
+  phone: z.string(),
+  email: z
+    .string()
+    .refine(
+      (v) => !v.trim() || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.trim()),
+      "Invalid email address",
+    ),
+  address: z.string(),
+  medicalNotes: z.string(),
+  specialNeedsNotes: z.string(),
+});
+
+export type PersonFormInput = z.infer<typeof personFormInputSchema>;

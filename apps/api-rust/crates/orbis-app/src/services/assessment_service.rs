@@ -315,6 +315,7 @@ fn compare_student_details(
                 StudentSortField::Gender => a_detail
                     .and_then(|d| d.person.gender.as_deref())
                     .cmp(&b_detail.and_then(|d| d.person.gender.as_deref())),
+                StudentSortField::Section => std::cmp::Ordering::Equal,
             };
         if cmp != std::cmp::Ordering::Equal {
             return match criterion.direction {

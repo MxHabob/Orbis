@@ -86,7 +86,9 @@ async function handleDisconnectClick() {
           size="sm"
           disabled={submitting || disconnecting}
         >
-          {submitting ? m.setup_connection_connecting() : m.ui_copy_save_connect_3d45edcd()}
+          {submitting
+            ? m.setup_connection_connecting()
+            : (l(app.submit_label_ar, app.submit_label) || m.ui_copy_save_connect_3d45edcd())}
         </Button>
         {#if connected && ondisconnect}
           <Button

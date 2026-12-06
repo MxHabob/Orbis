@@ -43,7 +43,7 @@ import {
   type GridActionEvent,
   type OrbisColumnDef,
 } from "@orbis/svelte-grid";
-import { exportToCsv } from "$lib/shared/utils/export";
+import { exportToExcel } from "$lib/shared/utils/export";
 
 type AttendanceStatus = "present" | "absent" | "late" | "excused";
 
@@ -554,7 +554,7 @@ async function handleSaveAttendance() {
   }
 }
 
-function handleExport() {
+async function handleExport() {
   const selectedClass = classes.find(
     (item) => String(item.id) === selectedClassId,
   );
@@ -562,7 +562,7 @@ function handleExport() {
     ? l(selectedClass.name_ar, selectedClass.name) || selectedClass.name
     : m.operations_ui_class_fallback();
 
-  exportToCsv(
+  await exportToExcel(
     m.operations_ui_attendance_export_filename({
       className,
       date: selectedDate,
@@ -572,6 +572,7 @@ function handleExport() {
       {
         header: m.operations_ui_student_number(),
         accessor: (row) => row.studentNumber,
+        align: "center",
       },
       {
         header: m.operations_ui_student_name(),

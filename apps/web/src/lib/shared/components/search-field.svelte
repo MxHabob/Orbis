@@ -10,7 +10,7 @@ import { Search } from "@orbis/icons";
 
 let {
   placeholder = "Search...",
-  value = $bindable(""),
+  value = $bindable(),
   class: className,
   oninput,
   onclear,

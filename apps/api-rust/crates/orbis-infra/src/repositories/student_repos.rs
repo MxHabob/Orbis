@@ -55,6 +55,16 @@ fn student_number_length_expr() -> SimpleExpr {
     )
 }
 
+fn student_section_sort_expr() -> SimpleExpr {
+    Expr::cust_with_exprs(
+        "COALESCE((SELECT COALESCE(NULLIF(TRIM(sec.name_ar), ''), NULLIF(TRIM(sec.name), ''), sec.code, '') FROM enrollments e JOIN sections sec ON sec.id = e.section_id WHERE e.student_id = ? AND e.org_id = ? AND e.status IN ('active', 'pending_approval') ORDER BY e.created_at DESC LIMIT 1), '')",
+        [
+            Expr::col((student::Entity, student::Column::Id)).into(),
+            Expr::col((student::Entity, student::Column::OrgId)).into(),
+        ],
+    )
+}
+
 #[async_trait]
 impl StudentRepository for StudentRepoImpl {
     async fn find_by_id(&self, id: Uuid) -> Result<Option<DomainStudent>, DomainError> {
@@ -330,6 +340,7 @@ impl StudentRepository for StudentRepoImpl {
                 StudentSortField::Status => query.order_by(student::Column::Status, order),
                 StudentSortField::BirthDate => query.order_by(person::Column::BirthDate, order),
                 StudentSortField::Gender => query.order_by(person::Column::Gender, order),
+                StudentSortField::Section => query.order_by(student_section_sort_expr(), order),
             };
         }
         if !sort_criteria

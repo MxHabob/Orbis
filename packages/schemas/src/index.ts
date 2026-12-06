@@ -67,5 +67,5 @@ export {
 } from "./students.js";
 export type { BuildingInput, TemplateInput } from "./templates.js";
 export { buildingInputSchema, templateInputSchema } from "./templates.js";
-export type { UserCreateInput } from "./users.js";
-export { userCreateInputSchema } from "./users.js";
+export type { PersonFormInput, UserCreateInput } from "./users.js";
+export { personFormInputSchema, userCreateInputSchema } from "./users.js";

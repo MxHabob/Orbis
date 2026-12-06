@@ -11,6 +11,7 @@
 <script lang="ts">
 import { LoadingIndicator } from "@orbis/ui";
 import * as m from "$lib/paraglide/messages";
+import PhoneInput from "$lib/shared/components/phone-input.svelte";
 import { l } from "$lib/core/i18n";
 import {
   api,
@@ -784,13 +785,10 @@ async function handleSubmit() {
 
               <FormField id="dt_phone" label={m.ui_copy_phone_number_d163a03d()}>
                 {#snippet children()}
-                <Input
+                <PhoneInput
                   id="dt_phone"
-                  type="tel"
-                  placeholder="+967 770 000 000"
                   bind:value={phone}
                   disabled={isSubmitting}
-                  class="h-9 text-xs font-mono"
                 />
                 {/snippet}
               </FormField>
