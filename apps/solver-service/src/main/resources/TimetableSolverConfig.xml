@@ -13,7 +13,7 @@
         <spentLimit>PT30S</spentLimit>
         <bestScoreLimit>0hard/0soft</bestScoreLimit>
         <termination>
-            <feasible>true</feasible>
+            <bestScoreFeasible>true</bestScoreFeasible>
             <unimprovedSpentLimit>PT5S</unimprovedSpentLimit>
         </termination>
     </termination>
