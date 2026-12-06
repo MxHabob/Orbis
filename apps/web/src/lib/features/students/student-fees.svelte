@@ -316,6 +316,7 @@ const rtl = $derived(getLocale() === "ar");
           value={formatCurrency(Number(summary.paid), summary.currency)}
           icon={CheckCircle}
           tone="success"
+          progress={Number(summary.due) > 0 ? Math.min(100, Math.round((Number(summary.paid) / Number(summary.due)) * 100)) : undefined}
         />
         <StudentMetricCard
           title={m.finance_fees_balance_due()}
@@ -346,7 +347,7 @@ const rtl = $derived(getLocale() === "ar");
       <h3 class="text-xs font-semibold text-foreground">
         {m.finance_fees_assigned_title()}
       </h3>
-      <div class="h-[320px] w-full">
+      <div class="h-[320px] w-full overflow-hidden rounded-md border border-border/80 bg-card">
         <OrbisGrid
           columns={feesCols}
           source={feesSource}
@@ -363,7 +364,7 @@ const rtl = $derived(getLocale() === "ar");
       <h3 class="text-xs font-semibold text-foreground">
         {m.finance_fees_payments_title()}
       </h3>
-      <div class="h-[320px] w-full">
+      <div class="h-[320px] w-full overflow-hidden rounded-md border border-border/80 bg-card">
         <OrbisGrid
           columns={paymentsCols}
           source={paymentsSource}

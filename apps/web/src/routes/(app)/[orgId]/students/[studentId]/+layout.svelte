@@ -16,6 +16,7 @@ import {
   createStudentQuery,
 } from "$lib/features/students/queries";
 import * as m from "$lib/paraglide/messages";
+import { getLocale } from "$lib/paraglide/runtime";
 import PdfReportViewer from "$lib/shared/components/pdf-report-viewer.svelte";
 import RelatedActions, {
   type ActionGroup,
@@ -45,6 +46,8 @@ import {
 import { toast } from "@orbis/ui";
 import { Badge } from "@orbis/ui/badge";
 import { Button } from "@orbis/ui/button";
+import { Label } from "@orbis/ui/label";
+import ClassSelect from "$lib/features/academics/components/class-select.svelte";
 import {
   Dialog,
   DialogContent,
@@ -58,6 +61,11 @@ import { useQueryClient } from "@tanstack/svelte-query";
 import type { Snippet } from "svelte";
 
 import SplitActionMenu from "$lib/shared/components/split-action-menu.svelte";
+import PersonDetailsSheet from "$lib/shared/components/person-details-sheet.svelte";
+import CallGuardianDialog from "$lib/features/students/components/call-guardian-dialog.svelte";
+
+let personSheetOpen = $state(false);
+let callGuardianOpen = $state(false);
 
 let { children }: { children: Snippet } = $props();
 const queryClient = useQueryClient();
@@ -371,18 +379,21 @@ const relatedFooterActions = $derived<FooterAction[]>(
           variant="outline"
           onprimary={handleAskOrbis}
           actions={[
+            ...(person?.id
+              ? [
+                  {
+                    id: "person-details",
+                    label: m.common_form_student_info(),
+                    icon: User,
+                    onSelect: () => (personSheetOpen = true),
+                  },
+                ]
+              : []),
             {
               id: "call-guardian",
               label: m.students_detail_call_guardian(),
               icon: Phone,
-              onSelect: () =>
-                toast.info(
-                  m.students_detail_call_guardian_toast({
-                    phone:
-                      person?.phone ||
-                      m.students_detail_phone_unavailable(),
-                  }),
-                ),
+              onSelect: () => (callGuardianOpen = true),
             },
             {
               id: "print-certificate",
@@ -638,19 +649,17 @@ const relatedFooterActions = $derived<FooterAction[]>(
     </DialogHeader>
 
     <div class="py-3 flex flex-col gap-2">
-      <label for="target-class-select" class="text-[11px] font-semibold text-foreground">
+      <Label for="target-class-select" class="text-[11px] font-semibold text-foreground">
         {m.shared_ui_target_academic_class()}
-      </label>
-      <select
+      </Label>
+      <ClassSelect
+        {orgId}
         id="target-class-select"
-        class="w-full border border-border rounded-md px-3 py-2 text-xs bg-background focus:outline-hidden focus:ring-1 focus:ring-ring"
-        bind:value={transferTargetClassId}
-      >
-        <option value="">{m.shared_ui_select_new_class()}</option>
-        {#each (classesQuery.data ?? []) as cls (cls.id)}
-          <option value={String(cls.id)}>{cls.name}</option>
-        {/each}
-      </select>
+        value={transferTargetClassId || null}
+        onchange={(v) => (transferTargetClassId = v ?? "")}
+        placeholder={m.shared_ui_select_new_class()}
+        class="w-full"
+      />
     </div>
 
     <DialogFooter class="gap-2 sm:gap-0">
@@ -682,7 +691,11 @@ const relatedFooterActions = $derived<FooterAction[]>(
   parameters={{
     student_id: actualStudentId,
     enrollment_id: studentId,
+    class_id: currentClass?.id,
     period_id: academicContext.effectivePeriodId,
+    year_id: academicContext.currentYear?.id,
+    calendar_id: academicContext.currentYear?.id,
+    locale: getLocale(),
   }}
   reportTitle={m.shared_ui_student_enrollment_certificate_title()}
 />
@@ -693,8 +706,31 @@ const relatedFooterActions = $derived<FooterAction[]>(
   templateId="academic.student-certificate-yemeni"
   parameters={{
     student_id: actualStudentId,
-    calendar_id: academicContext.currentYear,
+    enrollment_id: studentId,
+    class_id: currentClass?.id,
     period_id: academicContext.effectivePeriodId,
+    year_id: academicContext.currentYear?.id,
+    calendar_id: academicContext.currentYear?.id,
+    locale: getLocale(),
   }}
   reportTitle={m.student_grades_certificate_print_title()}
+/>
+
+<PersonDetailsSheet
+  bind:open={personSheetOpen}
+  personId={person?.id}
+  onSuccess={() =>
+    queryClient.invalidateQueries({ queryKey: queryKeys.student.detail(studentId) })
+  }
+/>
+
+<CallGuardianDialog
+  bind:open={callGuardianOpen}
+  {orgId}
+  studentId={actualStudentId}
+  studentName={studentFullName}
+  studentPhone={person?.phone}
+  bloodType={person?.blood_type}
+  medicalNotes={person?.medical_notes}
+  specialNeedsNotes={person?.special_needs_notes}
 />

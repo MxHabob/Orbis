@@ -58,6 +58,9 @@ fn student_sort_clause(
             StudentSortField::Status => vec![format!("{student_alias}.status")],
             StudentSortField::BirthDate => vec!["p.birth_date".to_string()],
             StudentSortField::Gender => vec!["p.gender".to_string()],
+            StudentSortField::Section => vec![format!(
+                "COALESCE((SELECT COALESCE(NULLIF(TRIM(sec.name_ar), ''), NULLIF(TRIM(sec.name), ''), sec.code, '') FROM enrollments e JOIN sections sec ON sec.id = e.section_id WHERE e.student_id = {student_alias}.id AND e.org_id = {student_alias}.org_id AND e.status IN ('active', 'pending_approval') ORDER BY e.created_at DESC LIMIT 1), '')"
+            )],
         };
         clauses.extend(
             columns

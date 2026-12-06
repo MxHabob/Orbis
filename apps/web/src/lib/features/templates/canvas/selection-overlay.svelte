@@ -33,37 +33,73 @@ const vp = $derived(store.viewport);
 const HANDLE_SIZE = 8;
 const ROTATION_OFFSET = 14; // px above the element
 
+function resolveNodeRectPx(
+  node: any,
+  offsetMm: { x: number; y: number },
+): { x: number; y: number; w: number; h: number } | null {
+  const pos = node?.position ?? node?.props?.position;
+  if (!pos) return null;
+
+  const absXMm = (Number(pos.x) || 0) + offsetMm.x;
+  const absYMm = (Number(pos.y) || 0) + offsetMm.y;
+  const x = mmToPx(absXMm, vp.dpi, vp.zoom);
+  const y = mmToPx(absYMm, vp.dpi, vp.zoom);
+
+  let w: number;
+  if (typeof pos.width === "string" && pos.width.endsWith("%")) {
+    w = (parseFloat(pos.width) / 100) * pageSizePx.width;
+  } else {
+    w = mmToPx(Number(pos.width) || 50, vp.dpi, vp.zoom);
+  }
+
+  let h: number;
+  if (pos.height == null) {
+    h = mmToPx(20, vp.dpi, vp.zoom);
+  } else if (typeof pos.height === "string" && pos.height.endsWith("%")) {
+    h = (parseFloat(pos.height) / 100) * pageSizePx.height;
+  } else {
+    h = mmToPx(Number(pos.height) || 20, vp.dpi, vp.zoom);
+  }
+
+  // For Frame/Group containers, include visible children bounds so the selection
+  // box always wraps all grouped elements even if children extend beyond frame bounds.
+  if (
+    node.type === "Frame" &&
+    Array.isArray(node.children) &&
+    node.children.length > 0
+  ) {
+    let minX = x;
+    let minY = y;
+    let maxX = x + w;
+    let maxY = y + h;
+    for (const child of node.children) {
+      if (child?.visible === false) continue;
+      const childRect = resolveNodeRectPx(child, { x: absXMm, y: absYMm });
+      if (!childRect) continue;
+      minX = Math.min(minX, childRect.x);
+      minY = Math.min(minY, childRect.y);
+      maxX = Math.max(maxX, childRect.x + childRect.w);
+      maxY = Math.max(maxY, childRect.y + childRect.h);
+    }
+    return { x: minX, y: minY, w: maxX - minX, h: maxY - minY };
+  }
+
+  return { x, y, w, h };
+}
+
 // Compute selection bounds for each selected node
 const selectionRects = $derived(
   store.selectedIds
     .map((id) => {
       const node = findNode(store.document, id);
       if (!node) return null;
-      const pos = (node as any).position ?? (node as any).props?.position;
-      if (!pos) return null;
       const offset = store.getAncestorOffsetMm(id);
-      const x = mmToPx((pos.x ?? 0) + offset.x, vp.dpi, vp.zoom);
-      const y = mmToPx((pos.y ?? 0) + offset.y, vp.dpi, vp.zoom);
-
-      let w: number;
-      if (typeof pos.width === "string" && pos.width.endsWith("%")) {
-        w = (parseFloat(pos.width) / 100) * pageSizePx.width;
-      } else {
-        w = mmToPx(Number(pos.width) || 50, vp.dpi, vp.zoom);
-      }
-
-      let h: number;
-      if (pos.height == null) {
-        h = mmToPx(20, vp.dpi, vp.zoom);
-      } else if (typeof pos.height === "string" && pos.height.endsWith("%")) {
-        h = (parseFloat(pos.height) / 100) * pageSizePx.height;
-      } else {
-        h = mmToPx(Number(pos.height) || 20, vp.dpi, vp.zoom);
-      }
+      const rect = resolveNodeRectPx(node, offset);
+      if (!rect) return null;
 
       const rotation = (node as any).rotation ?? 0;
 
-      return { id, x, y, w, h, rotation };
+      return { id, ...rect, rotation };
     })
     .filter(Boolean) as {
     id: string;
@@ -135,6 +171,59 @@ function startDrag(e: MouseEvent, nodeId: string, handle: string) {
     dragOrigY = rect.y;
     dragOrigW = rect.w;
     dragOrigH = rect.h;
+
+    // If resizing a Frame whose stored bounds don't match its visual union bounds,
+    // sync the Frame's position/size to match the union bounds before scaling.
+    if (handle !== "move") {
+      const targetNode = findNode(store.document, nodeId);
+      if (targetNode?.type === "Frame") {
+        const pos =
+          (targetNode as any).position ?? (targetNode as any).props?.position;
+        const offset = store.getAncestorOffsetMm(nodeId);
+        const rectXMm = pxToMm(rect.x, vp.dpi, vp.zoom) - offset.x;
+        const rectYMm = pxToMm(rect.y, vp.dpi, vp.zoom) - offset.y;
+        const rectWMm = pxToMm(rect.w, vp.dpi, vp.zoom);
+        const rectHMm = pxToMm(rect.h, vp.dpi, vp.zoom);
+        const curW = Number(pos?.width) || 0;
+        const curH = Number(pos?.height) || 0;
+        const curX = Number(pos?.x) || 0;
+        const curY = Number(pos?.y) || 0;
+        if (
+          Math.abs(curW - rectWMm) > 0.2 ||
+          Math.abs(curH - rectHMm) > 0.2 ||
+          Math.abs(curX - rectXMm) > 0.2 ||
+          Math.abs(curY - rectYMm) > 0.2
+        ) {
+          const dxMm = curX - rectXMm;
+          const dyMm = curY - rectYMm;
+          if (
+            (Math.abs(dxMm) > 0.2 || Math.abs(dyMm) > 0.2) &&
+            Array.isArray((targetNode as any).children)
+          ) {
+            store.moveNodes(
+              (targetNode as any).children.map((c: any) => {
+                const cp = c.position ?? c.props?.position ?? {};
+                return {
+                  id: c.id,
+                  x: (Number(cp.x) || 0) + dxMm,
+                  y: (Number(cp.y) || 0) + dyMm,
+                };
+              }),
+            );
+            store.moveNodes([{ id: nodeId, x: rectXMm, y: rectYMm }]);
+          }
+          store.updateNodeProps(nodeId, {
+            position: {
+              ...pos,
+              x: rectXMm,
+              y: rectYMm,
+              width: rectWMm,
+              height: rectHMm,
+            },
+          } as any);
+        }
+      }
+    }
   }
 
   dragOrigPositions.clear();

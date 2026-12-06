@@ -5,6 +5,7 @@
 -->
 <script lang="ts">
 import * as m from "$lib/paraglide/messages";
+import PhoneInput from "$lib/shared/components/phone-input.svelte";
 import { Label } from "@orbis/ui/label";
 import { Input } from "@orbis/ui/input";
 import { Checkbox } from "@orbis/ui/checkbox";
@@ -13,6 +14,7 @@ import { FormField } from "@orbis/ui";
 
 import type { StudentFormState } from "../form-state.svelte";
 import DateOfBirthField from "../components/date-of-birth-field.svelte";
+import BloodTypeSelect from "$lib/shared/components/blood-type-select.svelte";
 import NationalitySelect from "$lib/shared/components/nationality-select.svelte";
 import AvatarUpload from "$lib/shared/components/avatar-upload.svelte";
 import { BilingualNameFields } from "@orbis/ui/bilingual-name-fields";
@@ -191,15 +193,12 @@ let { state }: { state: StudentFormState } = $props();
               </Label>
             </div>
             <div class="w-full min-w-0 flex flex-col gap-1.5">
-              <Input
+              <PhoneInput
                 id="phone"
-                type="tel"
-                dir="ltr"
-                aria-required={state.requiredFields.phone}
-                placeholder={m.common_form_student_phone_placeholder()}
-                class="h-9 w-full bg-background font-mono {state.duplicateWarnings.phone ? 'border-destructive focus-visible:ring-destructive' : ''}"
+                required={state.requiredFields.phone}
+                class={state.duplicateWarnings.phone ? "[&_input]:border-destructive" : ""}
                 bind:value={state.personal.phone}
-                oninput={() => state.triggerDuplicateCheck("phone", state.personal.phone)}
+                onchange={() => state.triggerDuplicateCheck("phone", state.personal.phone)}
               />
               {#if state.duplicateWarnings.phone}
                 <div class="flex items-center gap-1.5 text-[11px] text-destructive font-medium text-start">
@@ -249,12 +248,11 @@ let { state }: { state: StudentFormState } = $props();
               </Label>
             </div>
             <div class="w-full min-w-0">
-              <Input
+              <BloodTypeSelect
                 id="bloodType"
-                type="text"
-                placeholder={m.operations_ui_blood_type_example()}
-                class="h-9 w-full bg-background font-mono"
-                bind:value={state.personal.bloodType}
+                value={state.personal.bloodType || null}
+                onchange={(v) => (state.personal.bloodType = v ?? "")}
+                class="w-full"
               />
             </div>
           </div>

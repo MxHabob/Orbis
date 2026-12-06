@@ -12,6 +12,7 @@ import type { SectionSubjectDto, SubjectDto, UserDto } from "$lib/api/types";
 import { Button } from "@orbis/ui/button";
 import SecondaryMenu from "$lib/shell/secondary-menu.svelte";
 import * as m from "$lib/paraglide/messages";
+import { getLocale } from "$lib/paraglide/runtime";
 import { academicContext } from "$lib/stores";
 import AssessmentSchemeSheet from "$lib/features/assessment/assessment-scheme-sheet.svelte";
 import type { Snippet } from "svelte";
@@ -76,6 +77,14 @@ const teacherDisplayName = $derived.by(() => {
   return m.common_teacher();
 });
 
+const subjectDisplayName = $derived.by(() => {
+  if (!subjectInfo) return "";
+  const isArabic = getLocale() === "ar";
+  return isArabic
+    ? subjectInfo.catalog?.name_ar || subjectInfo.catalog?.name || ""
+    : subjectInfo.catalog?.name || subjectInfo.catalog?.name_ar || "";
+});
+
 const basePath = $derived(
   `/${orgId}/academics/sections/${sectionId}/curriculum/${SectionSubjectId}`,
 );
@@ -92,22 +101,28 @@ const menuItems = $derived([
 ]);
 </script>
 
-<div class="flex h-full w-full flex-col font-sans text-start gap-4">
+<div class="flex h-full w-full flex-col font-sans text-start gap-3">
   <!-- Sub-Toolbar: SecondaryMenu Tabs & Subject Action Controls -->
-  <div class="flex flex-wrap items-center justify-between gap-3 border-b border-border/40 pb-3 shrink-0">
+  <div class="flex flex-wrap items-center justify-between gap-3 border-b border-border/50 pb-2.5 shrink-0">
     <!-- Secondary Menu Tab Switcher -->
     <SecondaryMenu items={menuItems} {basePath} />
 
     <!-- Meta & Actions on the Right -->
     <div class="flex items-center gap-2">
       {#if subjectInfo}
-        <div class="hidden sm:flex items-center gap-2 px-2.5 py-1 rounded-md bg-muted/30 text-[11px] text-muted-foreground me-1">
-          <span class="font-medium text-foreground">{teacherDisplayName}</span>
+        <div class="hidden sm:flex items-center gap-2 px-2.5 py-1 rounded-md bg-muted/40 border border-border/50 text-[11px] text-muted-foreground">
+          {#if subjectDisplayName}
+            <span class="font-bold text-foreground">{subjectDisplayName}</span>
+            <span class="opacity-30">•</span>
+          {/if}
+          <span class="font-medium text-foreground/90">{teacherDisplayName}</span>
           {#if subjectInfo.weekly_hours}
             <span class="opacity-30">•</span>
-            <span>{subjectInfo.weekly_hours} {m.common_hours_per_week()}</span>
+            <span class="font-mono">{subjectInfo.weekly_hours} {m.ui_section_subjects_h()}</span>
           {/if}
         </div>
+
+
       {/if}
 
       <Button

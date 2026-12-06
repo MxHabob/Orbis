@@ -322,13 +322,15 @@ pub async fn list_active_jobs(
     Ok(models
         .into_iter()
         .filter(|model| {
-            matches!(model.status.as_str(), "pending" | "running" | "processing")
+            (matches!(model.status.as_str(), "pending" | "running" | "processing")
+                && model.progress < 100)
                 || model.updated_at.with_timezone(&Utc) >= cutoff
         })
         .map(|model| {
             let status = match model.status.as_str() {
-                "completed" | "succeeded" | "done" => "completed".to_string(),
+                "completed" | "succeeded" | "done" | "expired" => "completed".to_string(),
                 "failed" | "error" | "cancelled" => "failed".to_string(),
+                _ if model.progress >= 100 => "completed".to_string(),
                 _ => "running".to_string(),
             };
             let total = model

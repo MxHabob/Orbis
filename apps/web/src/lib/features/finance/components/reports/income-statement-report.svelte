@@ -129,7 +129,11 @@ const visibleRows = $derived(
 );
 
 function exportCurrentReport() {
-  exportReport("income_statement", visibleRows, statementColumns);
+  exportReport(
+    m.export_filename_income_statement(),
+    visibleRows,
+    statementColumns,
+  );
 }
 
 const rtl = $derived(getLocale() === "ar");

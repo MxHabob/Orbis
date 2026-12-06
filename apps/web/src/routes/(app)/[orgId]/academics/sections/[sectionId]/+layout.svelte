@@ -56,9 +56,6 @@ const classDisplayName = $derived.by(() => {
 });
 
 const currentPath = $derived(page.url.pathname);
-const isStudentsPage = $derived(
-  currentPath.endsWith("/students") || currentPath.endsWith("/students/"),
-);
 const isCurriculumListPage = $derived(
   (currentPath.endsWith("/curriculum") ||
     currentPath.endsWith("/curriculum/")) &&
@@ -70,7 +67,7 @@ const backHref = $derived.by(() => {
   if (SectionSubjectId) {
     return `/${orgId}/academics/sections/${sectionId}/curriculum`;
   }
-  if (isStudentsPage || isCurriculumListPage) {
+  if (isCurriculumListPage) {
     return `/${orgId}/academics/sections/${sectionId}`;
   }
   return `/${orgId}/academics/sections`;
@@ -80,7 +77,7 @@ const backLabel = $derived.by(() => {
   if (SectionSubjectId) {
     return m.common_search_group_classes();
   }
-  if (isStudentsPage || isCurriculumListPage) {
+  if (isCurriculumListPage) {
     return m.common_nav_dashboard();
   }
   return m.common_card_active_classes();
@@ -178,7 +175,7 @@ const classHeaderActions = $derived<SplitActionItem[]>([
     {:else if classData}
       <div class="flex items-center gap-2 min-w-0 flex-wrap">
         <!-- Root Class Name (Clickable link when in subpages) -->
-        {#if SectionSubjectId || isStudentsPage || isCurriculumListPage}
+        {#if SectionSubjectId || isCurriculumListPage}
           <a
             href={localizeHref(`/${orgId}/academics/sections/${sectionId}`)}
             class="text-base font-bold text-muted-foreground hover:text-primary transition-colors truncate shrink-0"
@@ -193,11 +190,7 @@ const classHeaderActions = $derived<SplitActionItem[]>([
         {/if}
 
         <!-- Subpage Context Title -->
-        {#if isStudentsPage}
-          <h1 class="text-base font-bold text-foreground truncate">
-            {m.academics_class_detail_tab_students()}
-          </h1>
-        {:else if isCurriculumListPage}
+        {#if isCurriculumListPage}
           <h1 class="text-base font-bold text-foreground truncate">
             {m.common_search_group_subjects()}
           </h1>

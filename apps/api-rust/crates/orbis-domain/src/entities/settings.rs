@@ -148,6 +148,7 @@ pub enum StudentSortField {
     Status,
     BirthDate,
     Gender,
+    Section,
 }
 
 impl StudentSortField {
@@ -160,6 +161,7 @@ impl StudentSortField {
             "status" => Some(Self::Status),
             "birth_date" => Some(Self::BirthDate),
             "gender" => Some(Self::Gender),
+            "section" => Some(Self::Section),
             _ => None,
         }
     }
@@ -173,6 +175,7 @@ impl StudentSortField {
             Self::Status => "status",
             Self::BirthDate => "birth_date",
             Self::Gender => "gender",
+            Self::Section => "section",
         }
     }
 }

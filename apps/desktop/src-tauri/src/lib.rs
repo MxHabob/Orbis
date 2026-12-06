@@ -252,6 +252,8 @@ pub fn run() {
 
             let reload_item =
                 MenuItem::with_id(app, "tray_reload", "Reload Window", true, None::<&str>)?;
+            let clear_cache_item =
+                MenuItem::with_id(app, "tray_clear_cache", "Clear Cache", true, None::<&str>)?;
             let check_updates_item = MenuItem::with_id(
                 app,
                 "check_updates",
@@ -263,7 +265,7 @@ pub fn run() {
                 app,
                 "Troubleshooting",
                 true,
-                &[&reload_item, &check_updates_item],
+                &[&reload_item, &clear_cache_item, &check_updates_item],
             )?;
 
             let exit_item = MenuItem::with_id(app, "exit", "Quit Orbis", true, None::<&str>)?;
@@ -310,6 +312,20 @@ pub fn run() {
                         "tray_reload" => {
                             if let Some(main_window) = app.get_webview_window("main") {
                                 let _ = main_window.eval("window.location.reload()");
+                            }
+                        }
+                        "tray_clear_cache" => {
+                            if let Ok(cache_dir) = app.path().app_cache_dir() {
+                                if cache_dir.exists() {
+                                    let _ = std::fs::remove_dir_all(&cache_dir);
+                                    let _ = std::fs::create_dir_all(&cache_dir);
+                                }
+                            }
+                            if let Some(main_window) = app.get_webview_window("main") {
+                                let _ = main_window.clear_all_browsing_data();
+                                let _ = main_window.eval(
+                                    "try { localStorage.clear(); sessionStorage.clear(); if (window.caches) { caches.keys().then(keys => Promise.all(keys.map(k => caches.delete(k)))).finally(() => window.location.reload()); } else { window.location.reload(); } } catch (_) { window.location.reload(); }"
+                                );
                             }
                         }
                         "check_updates" => {

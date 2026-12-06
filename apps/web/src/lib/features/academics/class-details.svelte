@@ -1,38 +1,33 @@
 <!--
   @component ClassDetails
-  Feature component for the Class Dashboard view.
-  Displays class quick actions, real attendance metrics, scheduled lessons,
-  class subject offerings, and pedagogical insights.
+  Out-of-the-box, zero-duplication Section Overview Command Workspace.
+  Features:
+  1. Dynamic animated status ticker (no avatar, no box)
+  2. Asymmetric Bento Row:
+     - Today's Attendance Pulse (live breakdown + direct action)
+     - SectionAiInsights (dedicated AI operational analysis component)
+  3. 70/30 Schedule & Section Subjects Workspace
+  4. RelatedActions Footer (complete section operations & batch print)
 -->
 <script lang="ts">
 import * as m from "$lib/paraglide/messages";
-import { Skeleton } from "@orbis/ui/skeleton";
+import { localizeHref } from "$lib/paraglide/runtime";
+import { quadOut } from "svelte/easing";
+import { fly } from "svelte/transition";
+import { AcademicCap, CheckSquare, Printer, Users } from "@orbis/icons";
 import { Button } from "@orbis/ui/button";
-import { MetricProgress } from "@orbis/ui";
-import {
-  AcademicCap,
-  AppNotification,
-  BookOpen,
-  Calendar,
-  ChartBar,
-  ChatBubble,
-  CheckCircle,
-  CheckSquare,
-  DocumentPage,
-  GlobeAlt,
-  InfoCircle,
-  Users,
-} from "@orbis/icons";
+import { Card, CardContent } from "@orbis/ui/card";
+import { Skeleton } from "@orbis/ui/skeleton";
 import { createOrganizationQuery } from "$lib/features/settings/queries";
 import { formatDateKey } from "$lib/core/i18n/format";
 import { academicContext } from "$lib/stores";
-import { toast } from "@orbis/ui";
 import { extractErrorMessage } from "$lib/api";
 
 import {
   createClassQuery,
   createClassStudentsQuery,
   createClassAttendanceQuery,
+  createSectionSubjectsQuery,
 } from "$lib/features/academics";
 
 import RelatedActions, {
@@ -41,44 +36,60 @@ import RelatedActions, {
 } from "$lib/shared/components/related-actions.svelte";
 import ClassScheduleWidget from "$lib/shared/components/class-schedule-widget.svelte";
 import SectionSubjectsWidget from "$lib/shared/components/class-subjects-widget.svelte";
-import ClassRecommendationsWidget from "$lib/shared/components/class-recommendations-widget.svelte";
-import QuickActionButton from "$lib/shared/components/quick-action-button.svelte";
+import SectionAiInsights from "$lib/features/academics/components/section-ai-insights.svelte";
+import PrintDialog from "$lib/shared/components/print-dialog.svelte";
 
 let { orgId, classId }: { orgId: string; classId: string } = $props();
 
-const periodId = $derived(academicContext.effectivePeriodId);
+const periodId = $derived(academicContext.effectivePeriodId || undefined);
 const organizationQuery = createOrganizationQuery(() => orgId);
 const timezone = $derived(organizationQuery.data?.timezone);
 const today = $derived(
   timezone ? formatDateKey(new Date(), timezone) : undefined,
 );
 
-// ── Feature Queries ──────────────────────────────────────────────────────────
+// Queries
 const classQuery = createClassQuery(() => classId);
 const studentsQuery = createClassStudentsQuery(() => classId);
 const attendanceQuery = createClassAttendanceQuery(
   () => classId,
   () => today,
 );
+const subjectsQuery = createSectionSubjectsQuery(
+  () => classId,
+  () => periodId,
+);
 
 const classData = $derived(classQuery.data);
 const students = $derived(studentsQuery.data ?? []);
 const attendanceRecords = $derived(attendanceQuery.data ?? []);
+const sectionSubjects = $derived(subjectsQuery.data ?? []);
 
-const classDisplayName = $derived.by(() => {
-  if (!classData) return "";
-  return classData.name_ar || classData.name;
-});
-
-const isLoading = $derived(classQuery.isLoading);
-const error = $derived(
-  classQuery.error ||
-    studentsQuery.error ||
-    organizationQuery.error ||
-    attendanceQuery.error,
+const unassignedSubjectsCount = $derived(
+  sectionSubjects.filter((s) => !s.instructor_id).length,
 );
 
-// Attendance Calculations based on real attendance records
+const studentIds = $derived(
+  students.map((s) => String(s.student?.id ?? s.id ?? "")).filter(Boolean),
+);
+const studentLabels = $derived(
+  students.map(
+    (s) =>
+      s.person?.full_name_ar ||
+      s.person?.full_name ||
+      s.student?.student_number ||
+      m.common_word_student(),
+  ),
+);
+
+let printDialogOpen = $state(false);
+
+const isLoading = $derived(classQuery.isLoading);
+const fatalError = $derived(
+  classQuery.error && !classData ? classQuery.error : null,
+);
+
+// Attendance calculations
 const totalAttendance = $derived(attendanceRecords.length);
 const presentCount = $derived(
   attendanceRecords.filter((r) => r.status === "present").length,
@@ -96,7 +107,6 @@ const excusedCount = $derived(
 const attendanceRate = $derived(
   totalAttendance > 0 ? Math.round((presentCount / totalAttendance) * 100) : 0,
 );
-
 const presentPct = $derived(
   totalAttendance > 0 ? (presentCount / totalAttendance) * 100 : 0,
 );
@@ -113,17 +123,121 @@ const excusedPct = $derived(
 function refetchAll() {
   classQuery.refetch();
   studentsQuery.refetch();
+  subjectsQuery.refetch();
   if (today) attendanceQuery.refetch();
   if (organizationQuery.isError) organizationQuery.refetch();
 }
 
-function handleNotifications() {
-  toast.success(m.common_notifications_enabled());
+// Dynamic animated section status ticker (no avatar, no container)
+type SectionInsight = {
+  id: string;
+  text: string;
+  href: string;
+  variant: "warning" | "success" | "neutral";
+};
+
+const tickerInsights = $derived.by<SectionInsight[]>(() => {
+  const items: SectionInsight[] = [];
+
+  if (totalAttendance > 0) {
+    items.push({
+      id: "attendance",
+      text: `${m.common_nav_attendance()}: ${attendanceRate}% (${presentCount}/${totalAttendance})`,
+      href: `/${orgId}/academics/attendance?classId=${classId}`,
+      variant: attendanceRate >= 85 ? "success" : "warning",
+    });
+  } else {
+    items.push({
+      id: "attendance-empty",
+      text: m.common_attendance_empty_title(),
+      href: `/${orgId}/academics/attendance?classId=${classId}`,
+      variant: "neutral",
+    });
+  }
+
+  if (unassignedSubjectsCount > 0) {
+    items.push({
+      id: "unassigned-subjects",
+      text: `${unassignedSubjectsCount} ${m.academics_studio_filter_unassigned()} — ${m.academics_nav_assignments()}`,
+      href: `/${orgId}/academics/assignments?classId=${classId}`,
+      variant: "warning",
+    });
+  } else if (sectionSubjects.length > 0) {
+    items.push({
+      id: "subjects-ready",
+      text: `${m.common_search_group_subjects()}: ${sectionSubjects.length} (${m.academics_nav_grade_entry()})`,
+      href: `/${orgId}/academics/grades?classId=${classId}`,
+      variant: "success",
+    });
+  }
+
+  return items;
+});
+
+const TICK_DURATION = 4800;
+let tickerIndex = $state(0);
+let tickerProgress = $state(0);
+let isTickerHovered = $state(false);
+let tickerStart = $state(Date.now());
+let rafId = 0;
+
+function tick() {
+  if (!isTickerHovered && tickerInsights.length > 1) {
+    const elapsed = Date.now() - tickerStart;
+    tickerProgress = Math.min(elapsed / TICK_DURATION, 1);
+    if (elapsed >= TICK_DURATION) {
+      tickerIndex = (tickerIndex + 1) % tickerInsights.length;
+      tickerStart = Date.now();
+      tickerProgress = 0;
+    }
+  }
+  rafId = requestAnimationFrame(tick);
 }
 
+function goToInsight(i: number) {
+  tickerIndex = i;
+  tickerStart = Date.now();
+  tickerProgress = 0;
+}
+
+$effect(() => {
+  if (tickerInsights.length > 1 && !rafId) {
+    tickerStart = Date.now();
+    rafId = requestAnimationFrame(tick);
+  }
+  return () => {
+    if (rafId) cancelAnimationFrame(rafId);
+    rafId = 0;
+  };
+});
+
+// Complete Section Operations in RelatedActions Footer
 const relatedActionGroups = $derived<ActionGroup[]>(
   classData
     ? [
+        {
+          id: "students_roster",
+          title: m.common_word_students(),
+          icon: Users,
+          defaultExpanded: true,
+          subLinks: [
+            {
+              id: "class_roster",
+              label: m.ui_copy_class_roster_students_7c634c5e(),
+              href: `/${orgId}/students?sectionId=${classId}`,
+            },
+            {
+              id: "class_transfer",
+              label: m.common_student_layout_transfer_class(),
+              href: `/${orgId}/students?sectionId=${classId}`,
+            },
+            {
+              id: "class_promotion",
+              label: m.common_promo_title(),
+              href: `/${orgId}/academics/promotion`,
+            },
+          ],
+        },
         {
           id: "academic_operations",
           title: m.ui_copy_academic_operations_d82a1c76(),
@@ -131,19 +245,14 @@ const relatedActionGroups = $derived<ActionGroup[]>(
           defaultExpanded: true,
           subLinks: [
             {
-              id: "class_roster",
-              label: m.ui_copy_class_roster_students_7c634c5e(),
-              href: `/${orgId}/academics/sections/${classId}/students`,
-            },
-            {
-              id: "class_transfer",
-              label: m.common_student_layout_transfer_class(),
-              href: `/${orgId}/academics/sections/${classId}/students`,
-            },
-            {
               id: "class_curriculum",
               label: m.ui_copy_curriculum_subjects_70041ea1(),
               href: `/${orgId}/academics/sections/${classId}/curriculum`,
+            },
+            {
+              id: "class_assignments",
+              label: m.academics_nav_assignments(),
+              href: `/${orgId}/academics/assignments?classId=${classId}`,
             },
             {
               id: "class_schedule",
@@ -164,117 +273,237 @@ const relatedActionGroups = $derived<ActionGroup[]>(
               href: `/${orgId}/academics/attendance?classId=${classId}`,
             },
             {
+              id: "grade_entry",
+              label: m.academics_nav_grade_entry(),
+              href: `/${orgId}/academics/grades?classId=${classId}`,
+            },
+            {
+              id: "results_review",
+              label: m.academics_nav_results_review(),
+              href: `/${orgId}/academics/results?classId=${classId}`,
+            },
+            {
               id: "grades_exams",
-              label: m.ui_copy_grades_assessment_entry_53bbff49(),
+              label: m.common_nav_exams(),
               href: `/${orgId}/academics/exams?classId=${classId}`,
+            },
+            {
+              id: "academic_reports",
+              label: m.common_nav_reports(),
+              href: `/${orgId}/academics/reports`,
             },
           ],
         },
       ]
     : [],
 );
+
+const relatedFooterActions = $derived<FooterAction[]>(
+  classData
+    ? [
+        {
+          id: "print_section_documents",
+          label: m.common_print_templates(),
+          icon: Printer,
+          disabled: studentIds.length === 0,
+          onclick: () => (printDialogOpen = true),
+        },
+      ]
+    : [],
+);
 </script>
 
-<div class="h-full w-full flex flex-col font-sans gap-4 pb-6 text-start">
+<div class="flex h-full w-full flex-col gap-4 overflow-y-auto scrollbar-hide pb-6 font-sans text-start select-none">
   {#if isLoading}
     <div class="space-y-4" aria-busy="true">
-      <div class="grid grid-cols-1 gap-3 md:grid-cols-3">
-        <Skeleton class="h-24 rounded-lg" />
-        <Skeleton class="h-24 rounded-lg" />
-        <Skeleton class="h-24 rounded-lg" />
+      <Skeleton class="h-6 w-64 rounded-md" />
+      <div class="grid grid-cols-1 gap-3 lg:grid-cols-12">
+        <Skeleton class="h-32 rounded-md lg:col-span-5" />
+        <Skeleton class="h-32 rounded-md lg:col-span-7" />
       </div>
       <div class="grid grid-cols-1 gap-4 lg:grid-cols-10">
-        <Skeleton class="h-80 rounded-lg lg:col-span-7" />
-        <div class="flex flex-col gap-4 lg:col-span-3">
-          <Skeleton class="h-48 rounded-lg" />
-          <Skeleton class="h-48 rounded-lg" />
-        </div>
+        <Skeleton class="h-80 rounded-md lg:col-span-7" />
+        <Skeleton class="h-80 rounded-md lg:col-span-3" />
       </div>
     </div>
-  {:else if error && !classData}
-    <div class="flex flex-col items-center justify-center py-16 text-destructive border border-destructive/20 bg-destructive/5 rounded-xl gap-2 font-sans">
-      <InfoCircle size={24} />
-      <h3 class="font-semibold text-xs">{m.academics_class_overview_load_failed()}</h3>
-      <p class="text-[10px] text-muted-foreground">{extractErrorMessage(error)}</p>
-      <Button variant="outline" onclick={refetchAll} class="text-[10px] mt-2 h-8">{m.common_retry()}</Button>
+  {:else if fatalError}
+    <div class="flex flex-col items-center justify-center py-14 text-destructive border border-destructive/20 bg-destructive/5 rounded-md gap-2">
+      <span class="text-sm font-medium">{m.academics_class_overview_load_failed()}</span>
+      <span class="text-xs text-muted-foreground">{extractErrorMessage(fatalError)}</span>
+      <Button variant="outline" size="sm" onclick={refetchAll} class="mt-2">
+        {m.common_retry()}
+      </Button>
     </div>
   {:else}
-    {#if error}
-      <div class="flex items-center justify-between gap-3 rounded-md border border-destructive/20 bg-destructive/5 px-3 py-2 text-xs text-destructive" role="alert">
-        <span>{m.academics_class_overview_load_failed()}: {extractErrorMessage(error)}</span>
-        <Button variant="outline" size="xs" onclick={refetchAll}>
-          {m.common_retry()}
-        </Button>
+    <!-- 1. Dynamic Animated Status Text (No Avatar, No Container) -->
+    {#if tickerInsights.length > 0}
+      {@const current = tickerInsights[tickerIndex % tickerInsights.length]}
+      <div
+        role="region"
+        aria-label={m.common_nav_dashboard()}
+        class="flex flex-wrap items-center justify-between gap-3 py-0.5"
+        onmouseenter={() => (isTickerHovered = true)}
+        onmouseleave={() => {
+          isTickerHovered = false;
+          tickerStart = Date.now();
+        }}
+      >
+        <div class="relative h-6 flex-1 min-w-[220px] overflow-hidden flex items-center">
+          {#key tickerIndex}
+            <a
+              href={localizeHref(current.href)}
+              in:fly={{ y: 4, opacity: 0, duration: 150, easing: quadOut }}
+              out:fly={{ y: -4, opacity: 0, duration: 150, easing: quadOut }}
+              class="absolute inset-0 flex items-center gap-2 text-sm font-medium text-foreground/90 hover:text-primary transition-colors"
+            >
+              <span
+                class="h-2 w-2 rounded-full shrink-0 {current.variant === 'warning'
+                  ? 'bg-amber-500'
+                  : current.variant === 'success'
+                    ? 'bg-emerald-500'
+                    : 'bg-muted-foreground/40'}"
+              ></span>
+              <span class="truncate">{current.text}</span>
+            </a>
+          {/key}
+        </div>
+
+        {#if tickerInsights.length > 1}
+          <div class="flex items-center gap-1.5 shrink-0">
+            {#each tickerInsights as insight, i (insight.id)}
+              <button
+                type="button"
+                class="cursor-pointer py-1.5 -my-1.5 focus:outline-none"
+                aria-label={insight.text}
+                onclick={() => goToInsight(i)}
+                onmouseenter={() => goToInsight(i)}
+              >
+                <div class="relative h-[2px] w-4 rounded-full bg-primary/15 overflow-hidden">
+                  <div
+                    class="absolute inset-0 bg-primary/60 rounded-full origin-left rtl:origin-right"
+                    style="transform: scaleX({i === tickerIndex ? tickerProgress : 0});"
+                  ></div>
+                </div>
+              </button>
+            {/each}
+          </div>
+        {/if}
       </div>
     {/if}
 
-    <div class="flex flex-col text-start gap-4">
-      <!-- Top Metrics Row using official @orbis/ui MetricProgress -->
-      <div class="grid grid-cols-1 gap-3 md:grid-cols-3">
-        <MetricProgress
-          card={true}
-          title={m.common_nav_attendance()}
-          subtitle={attendanceQuery.isPending
-            ? "—"
-            : totalAttendance > 0
-              ? `${attendanceRate}%`
-              : m.common_attendance_empty_title()}
-          displayValue={attendanceQuery.isPending
-            ? "—"
-            : totalAttendance > 0
-              ? `${attendanceRate}%`
-              : "—"}
-          icon={Users}
-          segments={totalAttendance > 0 ? [
-            { label: m.common_attendance_status_present(), value: presentPct, tone: "success" },
-            { label: m.common_attendance_status_absent(), value: absentPct, tone: "destructive" },
-            { label: m.common_attendance_status_late(), value: latePct, tone: "warning" },
-            { label: m.common_attendance_status_excused(), value: excusedPct, tone: "info" },
-          ] : []}
-        />
+    <!-- 2. Asymmetric Operational Row: Today's Attendance Pulse + Dedicated AI Analysis Component -->
+    <div class="grid grid-cols-1 gap-3 lg:grid-cols-12">
+      <!-- Left (5 cols): Today's Attendance Pulse -->
+      <Card class="lg:col-span-5 overflow-hidden rounded-md border-border/80 shadow-none">
+        <CardContent class="p-4 flex flex-col justify-between gap-3 h-full">
+          <div class="flex items-start justify-between gap-3">
+            <div>
+              <span class="text-xs font-medium text-muted-foreground">
+                {m.common_nav_attendance()}
+              </span>
+              <div class="mt-1 flex items-baseline gap-2">
+                <span class="text-2xl font-bold font-mono text-foreground leading-none">
+                  {attendanceQuery.isPending || totalAttendance === 0 ? "—" : `${attendanceRate}%`}
+                </span>
+                {#if totalAttendance > 0}
+                  <span class="text-xs font-mono text-muted-foreground">
+                    ({presentCount}/{totalAttendance})
+                  </span>
+                {/if}
+              </div>
+            </div>
 
-        <MetricProgress
-          card={true}
-          title={m.common_classes_enrolled_students()}
-          subtitle={studentsQuery.isPending
-            ? "—"
-            : `${students.length} ${m.common_word_student()}`}
-          displayValue={studentsQuery.isPending ? "—" : String(students.length)}
-          icon={Users}
-          segments={[]}
-        />
+            <Button
+              variant="outline"
+              size="sm"
+              class="h-7 px-2.5 text-xs font-semibold gap-1.5 shrink-0"
+              href={localizeHref(`/${orgId}/academics/attendance?classId=${classId}`)}
+            >
+              <CheckSquare size={13} />
+              <span>{m.ui_copy_daily_attendance_cc39a674()}</span>
+            </Button>
+          </div>
 
-        <MetricProgress
-          card={true}
-          title={m.academics_class_label_capacity()}
-          subtitle={classData?.capacity ? `${classData.capacity}` : "—"}
-          displayValue={studentsQuery.isPending || !classData?.capacity
-            ? "—"
-            : `${Math.round((students.length / classData.capacity) * 100)}%`}
-          icon={CheckCircle}
-          segments={[]}
+          <div class="flex h-1.5 w-full overflow-hidden rounded-full bg-muted gap-0.5">
+            {#if totalAttendance > 0}
+              {#if presentPct > 0}
+                <div class="h-full bg-emerald-500" style:width="{presentPct}%"></div>
+              {/if}
+              {#if latePct > 0}
+                <div class="h-full bg-amber-500" style:width="{latePct}%"></div>
+              {/if}
+              {#if excusedPct > 0}
+                <div class="h-full bg-sky-500" style:width="{excusedPct}%"></div>
+              {/if}
+              {#if absentPct > 0}
+                <div class="h-full bg-rose-500" style:width="{absentPct}%"></div>
+              {/if}
+            {/if}
+          </div>
+
+          {#if totalAttendance > 0}
+            <div class="flex flex-wrap items-center gap-3 text-[11px] text-muted-foreground">
+              <span class="flex items-center gap-1">
+                <span class="h-1.5 w-1.5 rounded-full bg-emerald-500"></span>
+                {m.common_attendance_status_present()}: <strong class="font-mono text-foreground">{presentCount}</strong>
+              </span>
+              <span class="flex items-center gap-1">
+                <span class="h-1.5 w-1.5 rounded-full bg-amber-500"></span>
+                {m.common_attendance_status_late()}: <strong class="font-mono text-foreground">{lateCount}</strong>
+              </span>
+              <span class="flex items-center gap-1">
+                <span class="h-1.5 w-1.5 rounded-full bg-sky-500"></span>
+                {m.common_attendance_status_excused()}: <strong class="font-mono text-foreground">{excusedCount}</strong>
+              </span>
+              <span class="flex items-center gap-1">
+                <span class="h-1.5 w-1.5 rounded-full bg-rose-500"></span>
+                {m.common_attendance_status_absent()}: <strong class="font-mono text-foreground">{absentCount}</strong>
+              </span>
+            </div>
+          {:else}
+            <p class="text-[11px] text-muted-foreground">
+              {m.common_attendance_empty_title()}
+            </p>
+          {/if}
+        </CardContent>
+      </Card>
+
+      <!-- Right (7 cols): Dedicated AI Operational Analysis Component -->
+      <div class="lg:col-span-7 min-w-0">
+        <SectionAiInsights
+          {orgId}
+          {classId}
+          {classData}
+          studentsCount={students.length}
+          {attendanceRecords}
+          {sectionSubjects}
+          isPending={studentsQuery.isPending || subjectsQuery.isPending}
         />
       </div>
-
-      <!-- Main Operational Workspace (70/30 Split) -->
-      <div class="grid grid-cols-1 gap-4 lg:grid-cols-10">
-        <!-- Left Column: Timetable Grid (70%) -->
-        <div class="lg:col-span-7 flex min-w-0 flex-col gap-4">
-          <ClassScheduleWidget {classId} {periodId} />
-        </div>
-
-        <!-- Right Column: Subjects & AI Insights (30%) -->
-        <div class="lg:col-span-3 flex min-w-0 flex-col gap-4">
-          <SectionSubjectsWidget {classId} {periodId} />
-          <ClassRecommendationsWidget {classId} {periodId} />
-        </div>
-      </div>
-
-      <!-- Contextual Related Actions (Full Width Footer) -->
-      <RelatedActions
-        title={m.ui_copy_related_support_bf36e16f()}
-        groups={relatedActionGroups}
-      />
     </div>
+
+    <!-- 3. Main Operational Workspace (70/30 Split) -->
+    <div class="grid grid-cols-1 gap-4 lg:grid-cols-10">
+      <div class="lg:col-span-7 flex min-w-0 flex-col gap-4">
+        <ClassScheduleWidget {classId} periodId={periodId ?? ""} />
+      </div>
+      <div class="lg:col-span-3 flex min-w-0 flex-col gap-4">
+        <SectionSubjectsWidget {classId} periodId={periodId ?? ""} />
+      </div>
+    </div>
+
+    <!-- 4. RelatedActions Footer (All Section Operations & Batch Print) -->
+    <RelatedActions
+      title={m.ui_copy_related_support_bf36e16f()}
+      groups={relatedActionGroups}
+      footerActions={relatedFooterActions}
+    />
   {/if}
 </div>
+
+<PrintDialog
+  bind:open={printDialogOpen}
+  entityType="student"
+  entityIds={studentIds}
+  entityLabels={studentLabels}
+/>

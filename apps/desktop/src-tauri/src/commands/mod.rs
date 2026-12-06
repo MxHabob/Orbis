@@ -117,6 +117,7 @@ fn build_handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'stati
         solver_cmds::solver_get_sidecar_status,
         solver_cmds::solver_get_setup_status,
         solver_cmds::solver_start_setup,
+        solver_cmds::solver_check_for_update,
         solver_cmds::solver_stop_sidecar,
         solver_cmds::solver_submit_timetable,
         solver_cmds::solver_get_timetable_status,

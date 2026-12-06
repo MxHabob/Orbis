@@ -46,6 +46,15 @@ pub async fn solver_start_setup(
 }
 
 #[tauri::command]
+pub async fn solver_check_for_update(
+    app: tauri::AppHandle,
+    backend: State<'_, BackendState>,
+) -> Result<ApiResponse<SolverSetupStatus>, String> {
+    let state = backend.get()?;
+    Ok(ok(state.solver_sidecar.check_for_update(&app).await))
+}
+
+#[tauri::command]
 pub async fn solver_stop_sidecar(
     backend: State<'_, BackendState>,
 ) -> Result<ApiResponse<SidecarStatus>, String> {

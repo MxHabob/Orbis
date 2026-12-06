@@ -4,7 +4,9 @@
 -->
 <script lang="ts">
 import * as m from "$lib/paraglide/messages";
-import { extractErrorMessage, type AttendanceDto } from "$lib/api";
+import { api, extractErrorMessage, type AttendanceDto } from "$lib/api";
+import { createQuery } from "@tanstack/svelte-query";
+import { academicContext } from "$lib/stores";
 import {
   Calendar,
   ClockRotateRight,
@@ -14,7 +16,10 @@ import {
 import { Button } from "@orbis/ui/button";
 import StudentMetricCard from "$lib/features/students/components/student-metric-card.svelte";
 import StudentSectionState from "$lib/features/students/components/student-section-state.svelte";
-import { createStudentAttendanceQuery } from "$lib/features/students/queries";
+import {
+  createStudentAttendanceQuery,
+  createStudentQuery,
+} from "$lib/features/students/queries";
 import { getLocale } from "$lib/paraglide/runtime";
 import { formatNumber, formatPercent } from "$lib/core/i18n";
 import { OrbisGrid, type OrbisColumnDef } from "@orbis/svelte-grid";
@@ -23,7 +28,65 @@ import { attendanceFilterFields } from "$lib/core/filter-configs";
 
 let { orgId, studentId }: { orgId: string; studentId: string } = $props();
 
+const studentQuery = createStudentQuery(() => studentId);
 const attendanceQuery = createStudentAttendanceQuery(() => studentId);
+const enrollmentsQuery = createQuery(() => ({
+  queryKey: ["student-enrollments", studentId],
+  queryFn: () =>
+    api.listEnrollments({
+      student_id: studentId,
+      page_size: 100,
+    }),
+  enabled: !!studentId && !studentQuery.data?.enrollment,
+  staleTime: 2 * 60 * 1000,
+}));
+
+const sectionId = $derived.by(() => {
+  if (studentQuery.data?.enrollment?.section_id) {
+    return studentQuery.data.enrollment.section_id;
+  }
+  const list = enrollmentsQuery.data ?? [];
+  const active =
+    list.find(
+      (e) =>
+        e.period_id === academicContext.effectivePeriodId &&
+        (e.status === "active" || e.status === "pending_approval"),
+    ) ??
+    list.find(
+      (e) => e.status === "active" || e.status === "pending_approval",
+    ) ??
+    list[0];
+  return active?.section_id ?? "";
+});
+
+const subjectsQuery = createQuery(() => ({
+  queryKey: ["subjects-catalog", orgId],
+  queryFn: () => api.listSubjects(),
+  staleTime: 10 * 60 * 1000,
+}));
+
+const sectionSubjectsQuery = createQuery(() => ({
+  queryKey: ["section-subjects-lookup", sectionId],
+  queryFn: () => api.listSectionSubjects(sectionId || undefined, undefined),
+  enabled: !!studentId && !studentQuery.isLoading,
+  staleTime: 5 * 60 * 1000,
+}));
+
+const offeringNameById = $derived.by(() => {
+  const bySubjectId = new Map(
+    (subjectsQuery.data ?? []).map((s) => [String(s.id), s]),
+  );
+  const map = new Map<string, string>();
+  const isAr = getLocale() === "ar";
+  for (const ss of sectionSubjectsQuery.data ?? []) {
+    const subj = bySubjectId.get(String(ss.subject_id));
+    if (subj) {
+      map.set(String(ss.id), isAr ? subj.name_ar || subj.name : subj.name);
+    }
+  }
+  return map;
+});
+
 const attendanceRecords = $derived<AttendanceDto[]>(attendanceQuery.data ?? []);
 const isLoading = $derived(attendanceQuery.isLoading);
 
@@ -67,7 +130,10 @@ const gridSource = $derived(
       .replace("غائب", "absent")
       .replace("متأخر", "late")
       .replace("معذور", "excused"),
-    subject_name: log.section_subject_id || "—",
+    subject_name: log.section_subject_id
+      ? (offeringNameById.get(String(log.section_subject_id)) ??
+        log.section_subject_id)
+      : "—",
     notes: log.notes || "—",
   })),
 );
@@ -176,6 +242,7 @@ const rtl = $derived(getLocale() === "ar");
         title={m.common_card_attendance_rate()}
         value={attendanceRecords.length ? formatPercent(attendanceRate) : "—"}
         icon={Calendar}
+        progress={attendanceRecords.length ? attendanceRate : undefined}
         loading={isLoading}
       />
     </div>
@@ -184,7 +251,7 @@ const rtl = $derived(getLocale() === "ar");
       <h3 class="text-xs font-semibold text-foreground">
         {m.academics_attendance_log_title()}
       </h3>
-      <div class="h-[400px] w-full">
+      <div class="h-[420px] w-full overflow-hidden rounded-md border border-border/80 bg-card">
         <OrbisGrid
           {columns}
           source={gridSource}

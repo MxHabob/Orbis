@@ -1,5 +1,6 @@
 <script lang="ts">
 import * as m from "$lib/paraglide/messages";
+import PhoneInput from "$lib/shared/components/phone-input.svelte";
 import { BilingualNameFields } from "@orbis/ui/bilingual-name-fields";
 import { Card, CardHeader, CardTitle, CardContent } from "@orbis/ui/card";
 import { Input } from "@orbis/ui/input";
@@ -86,12 +87,10 @@ let {
     <!-- Phone -->
     <SettingsRow title={m.employees_phone()} labelFor="account_phone">
       {#snippet children()}
-        <Input
+        <PhoneInput
           id="account_phone"
-          type="tel"
           bind:value={phone}
           disabled={isSavingDetails}
-          class="h-9 w-full bg-background"
         />
       {/snippet}
     </SettingsRow>

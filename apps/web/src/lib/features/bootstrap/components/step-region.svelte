@@ -1,5 +1,6 @@
 <script lang="ts">
 import * as m from "$lib/paraglide/messages";
+import PhoneInput from "$lib/shared/components/phone-input.svelte";
 import { COLOR_PRESETS, type OnboardingFormModel } from "../types";
 import {
   setupCurrencies,
@@ -265,7 +266,7 @@ const selectedLocaleManifest = $derived(
           <Label for="org-phone" class="text-xs font-medium text-foreground">
             {m.setup_bootstrap_organization_phone_optional()}
           </Label>
-          <Input id="org-phone" type="tel" bind:value={form.phone} autocomplete="tel" class="h-9 text-xs font-mono" />
+          <PhoneInput id="org-phone" bind:value={form.phone} preferredCountry={form.countryCode} />
         </div>
         <div class="space-y-1.5">
           <Label for="org-website" class="text-xs font-medium text-foreground">

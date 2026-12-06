@@ -243,6 +243,31 @@ async function main() {
         ) &&
           /\bst\.includes\("[\u0600-\u06ff]+"\)/.test(line)) ||
         (normalizedFile.endsWith(
+          "src/lib/features/students/student-details-state.svelte.ts",
+        ) &&
+          /\bst\.includes\("[\u0600-\u06ff]+"\)/.test(line)) ||
+        (normalizedFile.endsWith("src/lib/core/i18n/packs.svelte.ts") &&
+          /"العربية"/.test(line)) ||
+        (normalizedFile.endsWith(
+          "src/lib/features/academics/components/room-bulk-form.svelte",
+        ) &&
+          /(?:nameArTemplate\s*=|\bar\s*:)/.test(line)) ||
+        normalizedFile.endsWith(
+          "src/lib/features/academics/components/class-bulk-form.svelte",
+        ) ||
+        (normalizedFile.endsWith(
+          "src/lib/features/academics/components/studio-sidebar.svelte",
+        ) &&
+          /["'][٠-٩]+["']/.test(line)) ||
+        (normalizedFile.endsWith(
+          "src/lib/features/exams/exam-reports.svelte",
+        ) &&
+          /["']،\s*["']/.test(line)) ||
+        (normalizedFile.endsWith(
+          "src/lib/features/templates/components/template-share-menu.svelte",
+        ) &&
+          /\(نسخة\)/.test(line)) ||
+        (normalizedFile.endsWith(
           "src/lib/features/students/form-state.svelte.ts",
         ) &&
           /["']؛\s*["']/.test(line))

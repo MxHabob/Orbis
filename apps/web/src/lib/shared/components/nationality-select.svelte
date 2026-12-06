@@ -29,7 +29,7 @@ interface Props {
 }
 
 let {
-  value = $bindable(""),
+  value = $bindable(),
   placeholder = m.common_select_nationality(),
   disabled = false,
   required = false,
@@ -88,7 +88,7 @@ const effectivePreferredCountry = $derived(
 );
 
 $effect(() => {
-  if (autoSelectDefault && !value.trim() && effectivePreferredCountry) {
+  if (autoSelectDefault && !(value ?? "").trim() && effectivePreferredCountry) {
     const resolved = resolveNationalityForCountry(effectivePreferredCountry);
     if (resolved) {
       value = resolved;
@@ -140,7 +140,7 @@ const countryList = $derived.by<CountryItem[]>(() => {
 });
 
 const selectedValue = $derived.by(() => {
-  const key = value.trim().toLowerCase();
+  const key = (value ?? "").trim().toLowerCase();
   if (!key) return "";
 
   const selected = countryList.find((country) =>

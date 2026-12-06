@@ -2,6 +2,13 @@
 import { page } from "$app/state";
 import { Button } from "@orbis/ui/button";
 import { Input } from "@orbis/ui/input";
+import { Label } from "@orbis/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+} from "@orbis/ui/select";
 import { toast } from "@orbis/ui";
 import { api, extractErrorMessage, type PayrollItemInputDto } from "$lib/api";
 import { formatCurrency } from "$lib/core/i18n";
@@ -142,15 +149,30 @@ async function pay() {
               <p role="status">{m.finance_payroll_posted()} · {accrual.reference_number}</p>
               {#if canWrite}
                 <div class="flex flex-wrap items-end gap-3">
-                  <label class="grid gap-1 text-sm">
-                    {m.finance_layout_nav_cash_accounts()}
-                    <select class="h-9 rounded-md border bg-background px-2" bind:value={bankId}>
-                      <option value="">{m.finance_ui_account_statement_account_placeholder()}</option>
-                      {#each banks as bank (bank.id)}
-                        <option value={bank.id}>{bank.name_ar || bank.name}</option>
-                      {/each}
-                    </select>
-                  </label>
+                  <div class="grid gap-1 text-sm">
+                    <Label for="payroll-bank-select">{m.finance_layout_nav_cash_accounts()}</Label>
+                    <Select
+                      type="single"
+                      value={bankId}
+                      onValueChange={(v) => (bankId = v ?? "")}
+                    >
+                      <SelectTrigger id="payroll-bank-select" class="h-9 min-w-52 text-sm">
+                        {(() => {
+                          const found = banks.find((b) => b.id === bankId);
+                          return found
+                            ? found.name_ar || found.name
+                            : m.finance_ui_account_statement_account_placeholder();
+                        })()}
+                      </SelectTrigger>
+                      <SelectContent class="max-h-56 overflow-y-auto">
+                        {#each banks as bank (bank.id)}
+                          <SelectItem value={bank.id} class="text-sm">
+                            {bank.name_ar || bank.name}
+                          </SelectItem>
+                        {/each}
+                      </SelectContent>
+                    </Select>
+                  </div>
                   <Button onclick={pay} disabled={!bankId || payPayroll.isPending || !ledgerReady}>
                     {m.finance_payroll_disburse()}
                   </Button>

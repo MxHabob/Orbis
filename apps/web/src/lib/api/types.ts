@@ -438,6 +438,7 @@ export interface SolverSidecarStatusDto {
   pid: number | null;
   active_jobs: number;
   idle_seconds: number;
+  version?: string | null;
 }
 
 export type SolverSetupState = "idle" | "preparing" | "ready" | "failed";
@@ -445,6 +446,9 @@ export type SolverSetupState = "idle" | "preparing" | "ready" | "failed";
 export interface SolverSetupStatusDto {
   state: SolverSetupState;
   error: string | null;
+  version?: string | null;
+  latest_version?: string | null;
+  update_available?: boolean;
 }
 
 export interface PersonDto {
@@ -466,6 +470,7 @@ export interface PersonDto {
   place_of_birth?: string | null;
   nationality?: string | null;
   blood_type?: string | null;
+  marital_status?: string | null;
   medical_notes?: string | null;
   special_needs_notes?: string | null;
   phone?: string | null;
@@ -474,6 +479,30 @@ export interface PersonDto {
   avatar_url?: string | null;
   created_at: string;
   updated_at: string;
+}
+
+export interface UpdatePersonInput {
+  first_name?: string | null;
+  middle_name?: string | null;
+  last_name?: string | null;
+  first_name_ar?: string | null;
+  middle_name_ar?: string | null;
+  last_name_ar?: string | null;
+  display_name?: string | null;
+  national_id?: string | null;
+  passport_number?: string | null;
+  gender?: string | null;
+  birth_date?: string | null;
+  place_of_birth?: string | null;
+  nationality?: string | null;
+  blood_type?: string | null;
+  marital_status?: string | null;
+  medical_notes?: string | null;
+  special_needs_notes?: string | null;
+  phone?: string | null;
+  email?: string | null;
+  address?: string | null;
+  avatar_url?: string | null;
 }
 
 export interface StudentDetailDto {
@@ -2342,6 +2371,8 @@ export interface OrbisApiClient {
     filter?: StudentFilterParams,
   ): Promise<PaginatedList<StudentDetailDto>>;
   getStudent(id: string): Promise<StudentDetailDto>;
+  getPerson(id: string): Promise<PersonDto>;
+  updatePerson(id: string, req: UpdatePersonInput): Promise<PersonDto>;
   updateStudentStatus(req: UpdateStudentStatusInput): Promise<StudentDto>;
   updateStudentProfile(
     req: UpdateStudentProfileInput,
@@ -2359,6 +2390,17 @@ export interface OrbisApiClient {
   assessEnrollmentFees(id: string): Promise<AssessEnrollmentFeesResultDto>;
   assignGuardian(req: AssignGuardianRequest): Promise<GuardianDto>;
   listGuardians(studentId: string): Promise<GuardianDto[]>;
+  notifyGuardian(
+    studentId: string,
+    req: {
+      channel: string;
+      recipient: string;
+      subject?: string;
+      body: string;
+      integration_id?: string;
+      guardian_user_id?: string;
+    },
+  ): Promise<{ status: string; channel: string }>;
   removeGuardian(studentId: string, guardianId: string): Promise<boolean>;
   startBulkRegisterJob(
     items: BulkRegisterStudentCommandItem[],
@@ -2447,6 +2489,7 @@ export interface OrbisApiClient {
   getSolverSidecarStatus(): Promise<SolverSidecarStatusDto>;
   getSolverSetupStatus(): Promise<SolverSetupStatusDto>;
   startSolverSetup(): Promise<SolverSetupStatusDto>;
+  checkSolverUpdate(): Promise<SolverSetupStatusDto>;
   submitTimetable(problem: TimetableProblem): Promise<void>;
   getTimetableSolveStatus(jobId: string): Promise<TimetableSolveStatusDto>;
 

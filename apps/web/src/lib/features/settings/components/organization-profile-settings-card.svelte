@@ -1,6 +1,7 @@
 <!-- Margins standardized per UI fix (2026-11-30) -->
 <script lang="ts">
 import * as m from "$lib/paraglide/messages";
+import PhoneInput from "$lib/shared/components/phone-input.svelte";
 import { Card, CardContent, CardHeader, CardTitle } from "@orbis/ui/card";
 import { Input } from "@orbis/ui/input";
 import { Label } from "@orbis/ui/label";
@@ -122,7 +123,7 @@ let {
       <Label for="organization-phone" class="text-xs font-medium">
         {m.settings_general_phone()}
       </Label>
-      <Input id="organization-phone" type="tel" bind:value={phone} disabled={isSaving} class="h-9" />
+      <PhoneInput id="organization-phone" bind:value={phone} disabled={isSaving} />
     </div>
 
     <div class="flex flex-col gap-1.5">

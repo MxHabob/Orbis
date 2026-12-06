@@ -24,8 +24,8 @@ use api::{
     academic_routes, ai_routes, assessment_routes, autopilot_routes, bootstrap_routes,
     calendar_routes, document_routes, employee_routes, exam_routes, finance_routes, folder_routes,
     group_routes, iam_routes, integration_routes, mulverse_routes, notification_routes,
-    onboarding_routes, org_routes, override_routes, progression_routes, report_routes,
-    scheduling_routes, storage_routes, student_routes,
+    onboarding_routes, org_routes, override_routes, person_routes, progression_routes,
+    report_routes, scheduling_routes, storage_routes, student_routes,
 };
 
 // ── OpenAPI Spec ────────────────────────────────────────────────
@@ -188,6 +188,9 @@ use api::{
         api::employee_routes::restore_employee,
         api::employee_routes::provision_account,
         api::employee_routes::assign_groups,
+        // Persons
+        api::person_routes::get_person,
+        api::person_routes::update_person,
         // User Groups
         api::group_routes::create_group,
         api::group_routes::list_groups,
@@ -786,6 +789,8 @@ use api::{
             api::employee_routes::ProvisionEmployeeAccountRequest,
             api::employee_routes::AssignEmployeeGroupsRequest,
             api::employee_routes::PaginatedEmployeesDto,
+            api::person_routes::PersonDto,
+            api::person_routes::UpdatePersonRequest,
             // User Groups
             api::group_routes::GroupDetailDto,
             api::group_routes::GroupMemberInfoDto,
@@ -930,6 +935,7 @@ pub fn app_router(state: state::AppState) -> Router {
         .merge(academic_routes::routes())
         .merge(student_routes::routes())
         .merge(employee_routes::routes())
+        .merge(person_routes::routes())
         .merge(group_routes::routes())
         .merge(override_routes::routes())
         .merge(progression_routes::routes())

@@ -3,28 +3,12 @@ import * as m from "$lib/paraglide/messages";
 import { BookOpen } from "@orbis/icons";
 import { Card, CardContent, CardHeader, CardTitle } from "@orbis/ui/card";
 import { Label } from "@orbis/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-} from "@orbis/ui/select";
 import { ClassSelect } from "$lib/features/academics";
 import CapacityIndicator from "$lib/shared/components/capacity-indicator.svelte";
+import StudyModeSelect from "$lib/shared/components/study-mode-select.svelte";
 import type { StudentFormState } from "../form-state.svelte";
 
 let { state }: { state: StudentFormState } = $props();
-
-const studyModes: { value: StudentFormState["studyMode"]; label: string }[] = [
-  { value: "regular", label: m.operations_ui_study_mode_regular() },
-  { value: "part_time", label: m.operations_ui_study_mode_part_time() },
-  { value: "distance_learning", label: m.operations_ui_study_mode_distance() },
-  { value: "homeschooled", label: m.operations_ui_study_mode_homeschooled() },
-  { value: "auditor", label: m.operations_ui_study_mode_auditor() },
-  { value: "visiting", label: m.operations_ui_study_mode_visiting() },
-  { value: "exchange", label: m.operations_ui_study_mode_exchange() },
-  { value: "special_needs", label: m.operations_ui_study_mode_special_needs() },
-];
 </script>
 
 <Card class="gap-0">
@@ -68,25 +52,13 @@ const studyModes: { value: StudentFormState["studyMode"]; label: string }[] = [
       </div>
       <div class="flex flex-col gap-1.5 text-start w-full min-w-0">
         <Label for="student-study-mode" class="text-xs font-semibold text-foreground">{m.ui_copy_study_mode_enrollment_track_2468575d()}</Label>
-        <Select
-          type="single"
+        <StudyModeSelect
+          id="student-study-mode"
           value={state.studyMode}
-          onValueChange={(value) => {
-            const selected = studyModes.find((mode) => mode.value === value);
-            if (selected) state.studyMode = selected.value;
+          onchange={(v) => {
+            if (v) state.studyMode = v as StudentFormState["studyMode"];
           }}
-        >
-          <SelectTrigger id="student-study-mode" class="h-9 text-xs bg-background">
-            {studyModes.find((mode) => mode.value === state.studyMode)?.label ?? state.studyMode}
-          </SelectTrigger>
-          <SelectContent class="text-start max-h-64 overflow-y-auto" align="end">
-            {#each studyModes as mode (mode.value)}
-              <SelectItem value={mode.value} class="text-xs">
-                {mode.label}
-              </SelectItem>
-            {/each}
-          </SelectContent>
-        </Select>
+        />
       </div>
     </div>
   </CardContent>

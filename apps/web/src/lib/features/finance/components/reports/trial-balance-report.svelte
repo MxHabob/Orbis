@@ -180,7 +180,11 @@ const visibleRows = $derived.by(() => {
 });
 
 function exportCurrentReport() {
-  exportReport("trial_balance", visibleRows, trialColumns);
+  exportReport(
+    m.export_filename_trial_balance(),
+    visibleRows,
+    trialColumns,
+  );
 }
 
 const rtl = $derived(getLocale() === "ar");

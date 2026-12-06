@@ -5,6 +5,7 @@
 -->
 <script lang="ts">
 import * as m from "$lib/paraglide/messages";
+import PhoneInput from "$lib/shared/components/phone-input.svelte";
 import { Label } from "@orbis/ui/label";
 import { Input } from "@orbis/ui/input";
 import { Button } from "@orbis/ui/button";
@@ -130,7 +131,7 @@ let { state }: { state: StudentFormState } = $props();
               </Label>
             </div>
             <div class="w-full min-w-0">
-              <Input type="tel" bind:value={guardian.phone} class="h-9 w-full bg-background font-mono" placeholder="777000000" />
+              <PhoneInput bind:value={guardian.phone} />
             </div>
           </div>
 
@@ -198,7 +199,7 @@ let { state }: { state: StudentFormState } = $props();
               <Label class="text-xs font-semibold text-foreground">{m.ui_copy_work_phone_993d8321()}</Label>
             </div>
             <div class="w-full min-w-0">
-              <Input type="tel" bind:value={guardian.work_phone} class="h-9 w-full bg-background font-mono" placeholder="01-234567" />
+              <PhoneInput bind:value={guardian.work_phone} />
             </div>
           </div>
 

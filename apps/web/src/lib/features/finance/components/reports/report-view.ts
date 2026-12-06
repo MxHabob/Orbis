@@ -3,7 +3,7 @@ import type { AccountDto } from "$lib/api";
 import { formatCurrency, l } from "$lib/core/i18n";
 import { formatDateKey } from "$lib/core/i18n/format";
 import * as m from "$lib/paraglide/messages";
-import { exportToCsv } from "$lib/shared/utils/export";
+import { exportToExcel } from "$lib/shared/utils/export";
 import { normalizeArabic, normalizeDigits } from "$lib/shared/utils/search";
 import {
   accountBalance,
@@ -96,7 +96,7 @@ export function exportReport(
   rows: ReportRow[],
   columns: OrbisColumnDef[],
 ) {
-  return exportToCsv(
+  return exportToExcel(
     filename,
     rows,
     columns.flatMap((column) => {
@@ -113,9 +113,14 @@ export function exportReport(
               ? `'${value}`
               : value;
           },
+          align: column.align === "center" ? ("center" as const) : undefined,
         },
       ];
     }),
-    formatDateKey(new Date()),
+    {
+      title: filename.replace(/_/g, " "),
+      sheetName: filename,
+      dateStamp: formatDateKey(new Date()),
+    },
   );
 }

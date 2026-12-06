@@ -1247,8 +1247,37 @@ pub async fn download_report_file(
         .await
         .map_err(|e| ApiError::internal(format!("Failed to read report file: {}", e)))?;
 
+    let ext = std::path::Path::new(&file_path)
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("bin");
+    let safe_code: String = job
+        .report_code
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '-'
+            }
+        })
+        .collect();
+    let date_stamp = job.created_at.format("%Y-%m-%d");
+    let disposition = format!(
+        "attachment; filename=\"{}-{}.{}\"",
+        safe_code.trim_matches('-'),
+        date_stamp,
+        ext
+    );
+
     Ok((
-        [(header::CONTENT_TYPE, job.output_format.mime_type())],
+        [
+            (
+                header::CONTENT_TYPE,
+                job.output_format.mime_type().to_string(),
+            ),
+            (header::CONTENT_DISPOSITION, disposition),
+        ],
         bytes,
     ))
 }

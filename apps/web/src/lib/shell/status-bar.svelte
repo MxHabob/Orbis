@@ -231,7 +231,9 @@ const showUpdate = $derived.by(() => {
   return isVisible && dismissedUpdateVersion !== latestVersion;
 });
 const showSolverSetup = $derived(
-  !!solverSetup && ["preparing", "failed", "ready"].includes(solverSetup.state),
+  !!solverSetup &&
+    (["preparing", "failed", "ready"].includes(solverSetup.state) ||
+      !!solverSetup.update_available),
 );
 const hasOperations = $derived(
   visibleOperations.length > 0 ||
@@ -266,7 +268,11 @@ const operationLabel = $derived(
               ? m.ai_ui_solver_download_in_progress()
               : solverSetup?.state === "failed"
                 ? m.ai_ui_solver_download_failed()
-                : m.ai_ui_solver_download_ready()
+                : solverSetup?.update_available
+                  ? m.ai_ui_solver_update_available({
+                      version: solverSetup.latest_version ?? "",
+                    })
+                  : m.ai_ui_solver_download_ready()
             : m.ui_shell_status_no_operations())),
 );
 
@@ -434,6 +440,9 @@ onMount(() => {
     try {
       solverSetup = await api.getSolverSetupStatus();
       if (solverSetup.state === "ready") scheduleSolverReadyDismissal();
+      void api.checkSolverUpdate().then((updated) => {
+        if (!disposed) solverSetup = updated;
+      });
     } catch (error) {
       console.error("Failed to load solver setup status", error);
       solverSetup = { state: "failed", error: getErrorMessage(error) };
@@ -665,7 +674,7 @@ async function retrySolverSetup() {
             {/if}
             <span class="hidden truncate md:inline">
               {activeOperation
-                ? `${activeOperation.title} · ${activeOperation.total > 0 ? Math.round((activeOperation.processed / activeOperation.total) * 100) : 0}%`
+                ? `${activeOperation.title} · ${activeOperation.total > 0 ? Math.round((activeOperation.processed / activeOperation.total) * 100) : Math.round(activeOperation.progressPercent ?? 0)}%`
                 : visiblePromotionJob?.name ?? operationLabel}
             </span>
             {#if hasOperations}
@@ -991,8 +1000,25 @@ async function retrySolverSetup() {
                       ? m.ai_ui_solver_download_in_progress()
                       : solverSetup?.state === "failed"
                         ? m.ai_ui_solver_download_failed()
-                        : m.ai_ui_solver_download_ready()}
+                        : solverSetup?.update_available
+                          ? m.ai_ui_solver_update_available({
+                              version: solverSetup.latest_version ?? "",
+                            })
+                          : m.ai_ui_solver_download_ready()}
                   </p>
+                  {#if solverSetup?.state === "preparing" && solverSetup.latest_version}
+                    <p class="mt-0.5 text-[11px] font-mono text-muted-foreground">
+                      {m.ai_ui_solver_downloading_version({
+                        version: solverSetup.latest_version,
+                      })}
+                    </p>
+                  {:else if solverSetup?.version}
+                    <p class="mt-0.5 text-[11px] font-mono text-muted-foreground">
+                      {m.ai_ui_solver_installed_version({
+                        version: solverSetup.version,
+                      })}
+                    </p>
+                  {/if}
                   {#if solverSetup?.state === "preparing"}
                     <Progress
                       value={0}
@@ -1014,6 +1040,16 @@ async function retrySolverSetup() {
                     onclick={() => void retrySolverSetup()}
                   >
                     {m.common_retry()}
+                  </Button>
+                {:else if solverSetup?.update_available && solverSetup.state !== "preparing"}
+                  <Button
+                    variant="default"
+                    size="sm"
+                    class="h-6 shrink-0 px-2.5 text-xs font-semibold"
+                    disabled={isSolverActionRunning}
+                    onclick={() => void retrySolverSetup()}
+                  >
+                    {m.ai_ui_solver_update_action()}
                   </Button>
                 {:else if solverSetup?.state === "ready"}
                   <Button

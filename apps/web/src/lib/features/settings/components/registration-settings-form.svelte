@@ -567,6 +567,7 @@ const studentSortFields = [
   "created_at",
   "birth_date",
   "gender",
+  "section",
 ];
 
 function studentSortFieldLabel(field: string) {
@@ -583,6 +584,8 @@ function studentSortFieldLabel(field: string) {
       return m.settings_student_sort_birth_date();
     case "gender":
       return m.settings_student_sort_gender();
+    case "section":
+      return m.settings_student_sort_section();
     default:
       return m.settings_student_sort_student_number();
   }

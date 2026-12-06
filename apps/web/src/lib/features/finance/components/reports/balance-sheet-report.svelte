@@ -146,7 +146,11 @@ const balanceSheetSource = $derived.by(() => {
 const visibleRows = $derived(searchReportRows(balanceSheetSource, searchQuery));
 
 function exportCurrentReport() {
-  exportReport("balance_sheet", visibleRows, statementColumns);
+  exportReport(
+    m.export_filename_balance_sheet(),
+    visibleRows,
+    statementColumns,
+  );
 }
 
 const rtl = $derived(getLocale() === "ar");

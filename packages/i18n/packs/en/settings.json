@@ -487,6 +487,7 @@
   "settings_student_sort_gender": "Gender",
   "settings_student_sort_name": "Student name",
   "settings_student_sort_none": "No additional criterion",
+  "settings_student_sort_section": "Section",
   "settings_student_sort_status": "Student status",
   "settings_student_sort_student_number": "Student number",
   "settings_student_sort_tab": "Student order",
@@ -679,7 +680,6 @@
   "settings_ui_notification_attendance_description": "Notify users about attendance events and records.",
   "settings_ui_notification_behavior_description": "Notify users about student behavior events.",
   "settings_ui_notification_default_providers": "Default notification providers",
-  "settings_ui_notification_default_providers_description": "Choose the organization's default integration for each delivery channel. Services use these defaults when sending notifications.",
   "settings_ui_notification_enrollment_description": "Notify users about enrollment changes.",
   "settings_ui_notification_finance_description": "Notify users about fees, payments, and financial activity.",
   "settings_ui_notification_grades_description": "Notify users about grades and assessment results.",
@@ -810,5 +810,10 @@
   "ui_system_support_send_report": "Open email to support",
   "ui_system_support_sending": "Opening email...",
   "ui_system_support_subject_title": "Subject / Title",
-  "ui_system_support_support_diagnostic_assistance": "Support and diagnostics"
+  "ui_system_support_support_diagnostic_assistance": "Support and diagnostics",
+  "settings_notifications_org_title": "Organization Automated Notifications",
+  "settings_notifications_notify_absence": "Notify guardians on absence",
+  "settings_notifications_notify_grades": "Notify guardians on grade publish",
+  "settings_notifications_finance_reminders": "Fee reminder days before due",
+  "settings_notifications_push": "Push"
 }

@@ -594,59 +594,62 @@ async function handleSaveAll() {
 }
 </script>
 
-<div class="h-full min-h-0 w-full font-sans flex flex-col">
+<div class="h-full min-h-0 w-full font-sans flex flex-col gap-3">
   {#if selectedPeriod && !isGradeEntryOpen}
-    <div class="mx-3 mt-2 flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted p-3 text-sm">
-      <p>{isPeriodLocked ? m.common_control_period_locked_title() : m.common_control_entry_closed_title()}</p>
+    <div class="flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-md border border-border/70 bg-muted/40 px-3.5 py-2.5 text-xs">
+      <div class="flex flex-col gap-0.5">
+        <p class="font-semibold text-foreground">{isPeriodLocked ? m.common_control_period_locked_title() : m.common_control_entry_closed_title()}</p>
+        <p class="text-[11px] text-muted-foreground">{m.common_control_entry_closed_desc()}</p>
+      </div>
       {#if canRequestOverride}
-        <Button variant="outline" size="sm" onclick={() => periodOverrides.open(orgId, [gradePeriodOverride(selectedPeriodId, SectionSubjectId)])}>
+        <Button variant="outline" size="sm" class="h-7 text-xs" onclick={() => periodOverrides.open(orgId, [gradePeriodOverride(selectedPeriodId, SectionSubjectId)])}>
           {m.shared_ui_request_override()}
         </Button>
       {/if}
-      <p class="text-[10px] text-muted-foreground">{m.common_control_entry_closed_desc()}</p>
     </div>
   {/if}
 
-  {#if error}
-    <div class="flex h-full flex-col items-center justify-center gap-2 p-6 text-center text-destructive">
-      <p class="text-xs font-semibold">{m.common_load_error()}</p>
-      <p class="text-[10px] text-muted-foreground">{extractErrorMessage(error)}</p>
-      <Button variant="outline" size="sm" class="mt-2 h-8 text-xs" onclick={handleRefresh}>
-        {m.common_retry()}
-      </Button>
-    </div>
-  {:else if !gridColumns.length && !isMatrixLoading}
-    <div class="flex h-full flex-col items-center justify-center gap-2 p-8 text-center">
-      <p class="text-xs font-semibold text-foreground">{m.common_assessment_no_scheme()}</p>
-      <p class="max-w-sm text-[11px] text-muted-foreground">{m.common_assessment_configure_hint()}</p>
-    </div>
-  {:else}
-    <OrbisGrid
-      columns={gridColumns}
-      bind:source={gridSource}
-      loading={isMatrixLoading}
-      height="100%"
-      rtl={getLocale() === "ar"}
-      showAddRow={false}
-      readonly={!canEnterGrades}
-      oncelledit={handleCellEdit}
-      emptyTitle={m.common_students_empty_title()}
-    >
-      {#snippet toolbarActions()}
-        <Button
-          variant="outline"
-          size="sm"
-          class="h-8 gap-1.5 px-2.5 text-xs"
-          onclick={handleRefresh}
-          disabled={isMatrixLoading}
-          title={m.common_retry()}
-        >
-          {#if isMatrixLoading}<LoadingIndicator size={12} />{:else}<Refresh size={12} />{/if}
-          <span>{m.common_retry()}</span>
+  <div class="flex-1 min-h-0 overflow-hidden rounded-md border border-border/80 bg-card">
+    {#if error}
+      <div class="flex h-full flex-col items-center justify-center gap-2 p-6 text-center text-destructive">
+        <p class="text-xs font-semibold">{m.common_load_error()}</p>
+        <p class="text-[10px] text-muted-foreground">{extractErrorMessage(error)}</p>
+        <Button variant="outline" size="sm" class="mt-2 h-8 text-xs" onclick={handleRefresh}>
+          {m.common_retry()}
         </Button>
-      {/snippet}
-    </OrbisGrid>
-  {/if}
+      </div>
+    {:else if !gridColumns.length && !isMatrixLoading}
+      <div class="flex h-full flex-col items-center justify-center gap-2 p-8 text-center">
+        <p class="text-xs font-semibold text-foreground">{m.common_assessment_no_scheme()}</p>
+        <p class="max-w-sm text-[11px] text-muted-foreground">{m.common_assessment_configure_hint()}</p>
+      </div>
+    {:else}
+      <OrbisGrid
+        columns={gridColumns}
+        bind:source={gridSource}
+        loading={isMatrixLoading}
+        height="100%"
+        rtl={getLocale() === "ar"}
+        showAddRow={false}
+        readonly={!canEnterGrades}
+        oncelledit={handleCellEdit}
+        emptyTitle={m.common_students_empty_title()}
+      >
+        {#snippet toolbarActions()}
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            class="h-8 w-8 text-muted-foreground"
+            onclick={handleRefresh}
+            disabled={isMatrixLoading}
+            title={m.common_retry()}
+          >
+            {#if isMatrixLoading}<LoadingIndicator size={14} />{:else}<Refresh size={14} />{/if}
+          </Button>
+        {/snippet}
+      </OrbisGrid>
+    {/if}
+  </div>
 </div>
 
 <SettingsBottomBar

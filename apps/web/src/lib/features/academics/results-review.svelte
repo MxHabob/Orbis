@@ -420,6 +420,28 @@ const columns = $derived.by<OrbisColumnDef[]>(() => {
   return cols;
 });
 
+function formatResultStatus(status?: string | null): string {
+  switch ((status ?? "").trim().toLowerCase()) {
+    case "passed":
+      return m.student_grades_status_passed();
+    case "passed_with_honors":
+    case "honors":
+      return m.student_grades_status_honors();
+    case "failed":
+      return m.student_grades_status_failed();
+    case "conditional":
+    case "conditional_retake":
+    case "retake":
+      return m.student_grades_status_conditional_retake();
+    case "pending":
+      return m.student_grades_status_pending();
+    case "incomplete":
+      return m.student_grades_status_incomplete();
+    default:
+      return status || "—";
+  }
+}
+
 const gridSource = $derived(
   activeResults.map((r, i) => ({
     id: r.student_id,
@@ -437,7 +459,7 @@ const gridSource = $derived(
           ? Number(r.cumulative_gpa)
           : "—",
     rank_in_class: r.rank_in_class ?? "—",
-    status: r.status,
+    status: formatResultStatus(r.status),
   })),
 );
 

@@ -70,6 +70,7 @@ import {
   downloadBlob,
   revealDownloadedPath,
 } from "$lib/shared/utils/download";
+import { buildExportFilename } from "$lib/shared/utils/export";
 import {
   getSavedPrintActiveTab,
   getSavedPrintTemplateId,
@@ -653,7 +654,21 @@ async function savePdf() {
     return;
   }
 
-  const filename = `multi_up_${entityType}_${Date.now()}.pdf`;
+  const entityLabel =
+    entityType === "student"
+      ? m.export_entity_students()
+      : entityType === "employee"
+        ? m.export_entity_employees()
+        : entityType;
+  const filename = buildExportFilename(
+    [
+      m.export_filename_bulk_print(),
+      entityLabel,
+      selectedTemplate?.name,
+      new Date().toISOString().slice(0, 10),
+    ],
+    "pdf",
+  );
   try {
     if (!isDesktopApp) {
       downloadBlob(

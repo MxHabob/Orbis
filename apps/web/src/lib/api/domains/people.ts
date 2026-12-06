@@ -39,6 +39,8 @@ import { mapStudentDtoToDetail } from "../student-mapper";
 import type {
   EnrollmentDto,
   GuardianDto,
+  PersonDto,
+  UpdatePersonInput,
   EnrollStudentRequest,
   AssignGuardianRequest,
   StudentDto,
@@ -251,6 +253,22 @@ export function createPeopleApi(transport: ApiTransport) {
       );
     },
 
+    async getPerson(id: string): Promise<PersonDto> {
+      return transport.fetchApi<PersonDto>(
+        `/api/v1/persons/${encodeURIComponent(id)}`,
+      );
+    },
+
+    async updatePerson(id: string, req: UpdatePersonInput): Promise<PersonDto> {
+      return transport.fetchApi<PersonDto>(
+        `/api/v1/persons/${encodeURIComponent(id)}`,
+        {
+          method: "PATCH",
+          body: JSON.stringify(req),
+        },
+      );
+    },
+
     async listEnrollments(
       filter?: EnrollmentFilterParams,
     ): Promise<EnrollmentDto[]> {
@@ -310,6 +328,24 @@ export function createPeopleApi(transport: ApiTransport) {
           }),
         )) ?? []
       );
+    },
+
+    async notifyGuardian(
+      studentId: string,
+      req: {
+        channel: string;
+        recipient: string;
+        subject?: string;
+        body: string;
+        integration_id?: string;
+        guardian_user_id?: string;
+      },
+    ): Promise<{ status: string; channel: string }> {
+      return requestJson(`/api/v1/students/${studentId}/notify-guardian`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(req),
+      });
     },
 
     async removeGuardian(
