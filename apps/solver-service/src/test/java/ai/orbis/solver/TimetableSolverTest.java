@@ -213,6 +213,7 @@ class TimetableSolverTest {
         lesson1.setTimeSlot(first);
         lesson1.setDayOfWeek(1);
         LessonAssignment lesson2 = assignment("lesson-2", "section-1");
+        lesson2.setSectionSubjectId("section-1-subject-2");
         lesson2.setTeacherId("teacher-2");
         lesson2.setTimeSlot(overlapping);
         lesson2.setDayOfWeek(1);
