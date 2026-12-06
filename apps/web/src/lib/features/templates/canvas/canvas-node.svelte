@@ -583,19 +583,17 @@ function getTotalDisplayText(col: any): string {
       {/if}
 
     {:else if node.type === "Frame" || node.type === "Grid" || node.type === "Repeater" || node.type === "Conditional" || node.type === "Header" || node.type === "Footer"}
+      {@const frameBg = nodeProps.backgroundColor && nodeProps.backgroundColor !== "transparent" ? resolveTemplateColor(nodeProps.backgroundColor) : "transparent"}
+      {@const frameBorder = nodeProps.borderColor && nodeProps.borderColor !== "transparent" ? resolveTemplateColor(nodeProps.borderColor) : ((nodeProps.borderWidth ?? 0) > 0 ? "#cbd5e1" : "transparent")}
       <!-- Container: render border then children -->
-      {#if nodeProps.backgroundColor || nodeProps.borderColor}
-        <rect
-          width={w}
-          height={h}
-          rx={mmToPx(nodeProps.borderRadius ?? 0, dpi, 1)}
-          fill={nodeProps.backgroundColor || "transparent"}
-          stroke={nodeProps.borderColor || "transparent"}
-          stroke-width={nodeProps.borderWidth || 0}
-        />
-      {:else}
-        <rect width={w} height={h} fill="transparent" />
-      {/if}
+      <rect
+        width={w}
+        height={h}
+        rx={mmToPx(nodeProps.borderRadius ?? 0, dpi, 1)}
+        fill={frameBg}
+        stroke={frameBorder}
+        stroke-width={nodeProps.borderWidth || 0}
+      />
 
       <!-- Render children recursively -->
       {#if "children" in node && Array.isArray((node as any).children)}

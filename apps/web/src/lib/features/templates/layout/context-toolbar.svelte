@@ -1,6 +1,6 @@
 <script lang="ts">
 import * as m from "$lib/paraglide/messages";
-import { untrack } from "svelte";
+import { untrack, type Snippet } from "svelte";
 /**
  * ContextToolbar — Contextual top toolbar that changes based on selection.
  *
@@ -63,6 +63,7 @@ let {
   onrename,
   isSaving = false,
   isPreviewLoading = false,
+  shareAction,
 }: {
   store: EditorStore;
   templateName?: string;
@@ -76,6 +77,7 @@ let {
   onrename?: (newName: string) => void;
   isSaving?: boolean;
   isPreviewLoading?: boolean;
+  shareAction?: Snippet;
 } = $props();
 
 const FONT_FAMILIES = [
@@ -559,6 +561,9 @@ function handleAlign(
       <Eye size={13} class="me-1" />
       {isPreviewLoading ? m.common_print_multi_up_preview_loading() : m.template_btn_preview()}
     </Button>
+
+    {@render shareAction?.()}
+
     <Button size="sm" onclick={onsave} disabled={!store.isDirty || isSaving} aria-busy={isSaving}>
       <FloppyDisk size={13} class="me-1" />
       {isSaving ? m.common_state_saving() : m.template_btn_save()}

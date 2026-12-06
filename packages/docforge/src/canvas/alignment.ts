@@ -180,39 +180,24 @@ export interface SnapResult {
  * @param snapThresholdMm - Distance threshold for snapping (default: 3mm)
  * @returns Snapped position and active snap lines
  */
+interface SnapTarget {
+  pos: number;
+  type: SnapLine["type"];
+  spanStart: number;
+  spanEnd: number;
+}
+
 export function calcSmartSnap(
   movingBounds: BoundingBox,
   otherNodes: BoundingBox[],
   pageBounds: BoundingBox,
   snapThresholdMm = 3,
+  gridSizeMm?: number,
 ): SnapResult {
   const snapLines: SnapLine[] = [];
   let snappedX = movingBounds.x;
   let snappedY = movingBounds.y;
 
-  // Collect snap targets: edges and centers of other nodes + page bounds
-  const vTargets: number[] = []; // vertical lines (x positions)
-  const hTargets: number[] = []; // horizontal lines (y positions)
-
-  // Page edges
-  vTargets.push(
-    pageBounds.x,
-    pageBounds.x + pageBounds.width,
-    pageBounds.x + pageBounds.width / 2,
-  );
-  hTargets.push(
-    pageBounds.y,
-    pageBounds.y + pageBounds.height,
-    pageBounds.y + pageBounds.height / 2,
-  );
-
-  // Other nodes
-  for (const b of otherNodes) {
-    vTargets.push(b.x, b.x + b.width, b.x + b.width / 2);
-    hTargets.push(b.y, b.y + b.height, b.y + b.height / 2);
-  }
-
-  // Moving element reference points
   const movingLeft = movingBounds.x;
   const movingRight = movingBounds.x + movingBounds.width;
   const movingCenterX = movingBounds.x + movingBounds.width / 2;
@@ -220,51 +205,343 @@ export function calcSmartSnap(
   const movingBottom = movingBounds.y + movingBounds.height;
   const movingCenterY = movingBounds.y + movingBounds.height / 2;
 
-  // Find closest vertical snap
+  const vTargets: SnapTarget[] = [
+    {
+      pos: pageBounds.x,
+      type: "guide",
+      spanStart: pageBounds.y,
+      spanEnd: pageBounds.y + pageBounds.height,
+    },
+    {
+      pos: pageBounds.x + pageBounds.width,
+      type: "guide",
+      spanStart: pageBounds.y,
+      spanEnd: pageBounds.y + pageBounds.height,
+    },
+    {
+      pos: pageBounds.x + pageBounds.width / 2,
+      type: "center",
+      spanStart: pageBounds.y,
+      spanEnd: pageBounds.y + pageBounds.height,
+    },
+  ];
+
+  const hTargets: SnapTarget[] = [
+    {
+      pos: pageBounds.y,
+      type: "guide",
+      spanStart: pageBounds.x,
+      spanEnd: pageBounds.x + pageBounds.width,
+    },
+    {
+      pos: pageBounds.y + pageBounds.height,
+      type: "guide",
+      spanStart: pageBounds.x,
+      spanEnd: pageBounds.x + pageBounds.width,
+    },
+    {
+      pos: pageBounds.y + pageBounds.height / 2,
+      type: "center",
+      spanStart: pageBounds.x,
+      spanEnd: pageBounds.x + pageBounds.width,
+    },
+  ];
+
+  for (const b of otherNodes) {
+    const vStart = Math.min(movingTop, b.y) - 3;
+    const vEnd = Math.max(movingBottom, b.y + b.height) + 3;
+    vTargets.push(
+      { pos: b.x, type: "edge", spanStart: vStart, spanEnd: vEnd },
+      { pos: b.x + b.width, type: "edge", spanStart: vStart, spanEnd: vEnd },
+      {
+        pos: b.x + b.width / 2,
+        type: "center",
+        spanStart: vStart,
+        spanEnd: vEnd,
+      },
+    );
+
+    const hStart = Math.min(movingLeft, b.x) - 3;
+    const hEnd = Math.max(movingRight, b.x + b.width) + 3;
+    hTargets.push(
+      { pos: b.y, type: "edge", spanStart: hStart, spanEnd: hEnd },
+      { pos: b.y + b.height, type: "edge", spanStart: hStart, spanEnd: hEnd },
+      {
+        pos: b.y + b.height / 2,
+        type: "center",
+        spanStart: hStart,
+        spanEnd: hEnd,
+      },
+    );
+  }
+
+  // Find single closest vertical snap
   let bestVDist = snapThresholdMm;
+  let bestVLine: SnapLine | null = null;
+  const vRefs: Array<{ val: number; isCenter: boolean }> = [
+    { val: movingLeft, isCenter: false },
+    { val: movingRight, isCenter: false },
+    { val: movingCenterX, isCenter: true },
+  ];
   for (const target of vTargets) {
-    for (const ref of [movingLeft, movingRight, movingCenterX]) {
-      const dist = Math.abs(ref - target);
+    for (const ref of vRefs) {
+      const dist = Math.abs(ref.val - target.pos);
       if (dist < bestVDist) {
         bestVDist = dist;
-        snappedX = movingBounds.x + (target - ref);
-        // Clear previous V snap lines and add new one
-        const vLines = snapLines.filter((l) => l.axis === "horizontal");
-        snapLines.length = 0;
-        snapLines.push(...vLines);
-        snapLines.push({
+        snappedX = movingBounds.x + (target.pos - ref.val);
+        bestVLine = {
           axis: "vertical",
-          position: target,
-          start: Math.min(movingTop, pageBounds.y),
-          end: Math.max(movingBottom, pageBounds.y + pageBounds.height),
-          type: "edge",
-        });
+          position: target.pos,
+          start: target.spanStart,
+          end: target.spanEnd,
+          type: ref.isCenter ? "center" : target.type,
+        };
       }
     }
   }
 
-  // Find closest horizontal snap
+  if (!bestVLine && gridSizeMm && gridSizeMm > 0) {
+    const gridTarget = Math.round(movingLeft / gridSizeMm) * gridSizeMm;
+    const gridThresh = Math.min(snapThresholdMm * 0.6, gridSizeMm * 0.4);
+    if (Math.abs(movingLeft - gridTarget) < gridThresh) {
+      snappedX = gridTarget;
+      bestVLine = {
+        axis: "vertical",
+        position: gridTarget,
+        start: Math.min(movingTop, pageBounds.y),
+        end: Math.max(movingBottom, pageBounds.y + pageBounds.height),
+        type: "grid",
+      };
+    }
+  }
+
+  // Find single closest horizontal snap
   let bestHDist = snapThresholdMm;
+  let bestHLine: SnapLine | null = null;
+  const hRefs: Array<{ val: number; isCenter: boolean }> = [
+    { val: movingTop, isCenter: false },
+    { val: movingBottom, isCenter: false },
+    { val: movingCenterY, isCenter: true },
+  ];
   for (const target of hTargets) {
-    for (const ref of [movingTop, movingBottom, movingCenterY]) {
-      const dist = Math.abs(ref - target);
+    for (const ref of hRefs) {
+      const dist = Math.abs(ref.val - target.pos);
       if (dist < bestHDist) {
         bestHDist = dist;
-        snappedY = movingBounds.y + (target - ref);
-        snapLines.push({
+        snappedY = movingBounds.y + (target.pos - ref.val);
+        bestHLine = {
           axis: "horizontal",
-          position: target,
-          start: Math.min(movingLeft, pageBounds.x),
-          end: Math.max(movingRight, pageBounds.x + pageBounds.width),
-          type: "edge",
-        });
+          position: target.pos,
+          start: target.spanStart,
+          end: target.spanEnd,
+          type: ref.isCenter ? "center" : target.type,
+        };
+      }
+    }
+  }
+
+  if (!bestHLine && gridSizeMm && gridSizeMm > 0) {
+    const gridTarget = Math.round(movingTop / gridSizeMm) * gridSizeMm;
+    const gridThresh = Math.min(snapThresholdMm * 0.6, gridSizeMm * 0.4);
+    if (Math.abs(movingTop - gridTarget) < gridThresh) {
+      snappedY = gridTarget;
+      bestHLine = {
+        axis: "horizontal",
+        position: gridTarget,
+        start: Math.min(movingLeft, pageBounds.x),
+        end: Math.max(movingRight, pageBounds.x + pageBounds.width),
+        type: "grid",
+      };
+    }
+  }
+
+  if (bestVLine) snapLines.push(bestVLine);
+  if (bestHLine) snapLines.push(bestHLine);
+
+  return {
+    x: roundMm(snappedX),
+    y: roundMm(snappedY),
+    snapLines,
+  };
+}
+
+/** Snap active resize edges against other elements, page bounds, or grid. */
+export function calcSmartResizeSnap(
+  bounds: BoundingBox,
+  handle: string,
+  otherNodes: BoundingBox[],
+  pageBounds: BoundingBox,
+  snapThresholdMm = 3,
+  gridSizeMm?: number,
+): BoundingBox & { snapLines: SnapLine[] } {
+  let { x, y, width, height } = bounds;
+  const snapLines: SnapLine[] = [];
+  const minSize = 5;
+
+  const snapEdge = (
+    val: number,
+    targets: SnapTarget[],
+    axis: "vertical" | "horizontal",
+    fallbackStart: number,
+    fallbackEnd: number,
+  ): { snapped: number; line: SnapLine | null } => {
+    let bestDist = snapThresholdMm;
+    let snapped = val;
+    let line: SnapLine | null = null;
+    for (const t of targets) {
+      const d = Math.abs(val - t.pos);
+      if (d < bestDist) {
+        bestDist = d;
+        snapped = t.pos;
+        line = {
+          axis,
+          position: t.pos,
+          start: t.spanStart,
+          end: t.spanEnd,
+          type: t.type,
+        };
+      }
+    }
+    if (!line && gridSizeMm && gridSizeMm > 0) {
+      const gridTarget = Math.round(val / gridSizeMm) * gridSizeMm;
+      const gridThresh = Math.min(snapThresholdMm * 0.6, gridSizeMm * 0.4);
+      if (Math.abs(val - gridTarget) < gridThresh) {
+        snapped = gridTarget;
+        line = {
+          axis,
+          position: gridTarget,
+          start: fallbackStart,
+          end: fallbackEnd,
+          type: "grid",
+        };
+      }
+    }
+    return { snapped, line };
+  };
+
+  if (handle.includes("left") || handle.includes("right")) {
+    const vTargets: SnapTarget[] = [
+      {
+        pos: pageBounds.x,
+        type: "guide",
+        spanStart: pageBounds.y,
+        spanEnd: pageBounds.y + pageBounds.height,
+      },
+      {
+        pos: pageBounds.x + pageBounds.width,
+        type: "guide",
+        spanStart: pageBounds.y,
+        spanEnd: pageBounds.y + pageBounds.height,
+      },
+      {
+        pos: pageBounds.x + pageBounds.width / 2,
+        type: "center",
+        spanStart: pageBounds.y,
+        spanEnd: pageBounds.y + pageBounds.height,
+      },
+    ];
+    for (const b of otherNodes) {
+      const s = Math.min(y, b.y) - 3;
+      const e = Math.max(y + height, b.y + b.height) + 3;
+      vTargets.push(
+        { pos: b.x, type: "edge", spanStart: s, spanEnd: e },
+        { pos: b.x + b.width, type: "edge", spanStart: s, spanEnd: e },
+        { pos: b.x + b.width / 2, type: "center", spanStart: s, spanEnd: e },
+      );
+    }
+    if (handle.includes("right")) {
+      const res = snapEdge(
+        x + width,
+        vTargets,
+        "vertical",
+        pageBounds.y,
+        pageBounds.y + pageBounds.height,
+      );
+      if (res.line && res.snapped - x >= minSize) {
+        width = res.snapped - x;
+        snapLines.push(res.line);
+      }
+    } else if (handle.includes("left")) {
+      const rightEdge = x + width;
+      const res = snapEdge(
+        x,
+        vTargets,
+        "vertical",
+        pageBounds.y,
+        pageBounds.y + pageBounds.height,
+      );
+      if (res.line && rightEdge - res.snapped >= minSize) {
+        x = res.snapped;
+        width = rightEdge - x;
+        snapLines.push(res.line);
+      }
+    }
+  }
+
+  if (handle.includes("top") || handle.includes("bottom")) {
+    const hTargets: SnapTarget[] = [
+      {
+        pos: pageBounds.y,
+        type: "guide",
+        spanStart: pageBounds.x,
+        spanEnd: pageBounds.x + pageBounds.width,
+      },
+      {
+        pos: pageBounds.y + pageBounds.height,
+        type: "guide",
+        spanStart: pageBounds.x,
+        spanEnd: pageBounds.x + pageBounds.width,
+      },
+      {
+        pos: pageBounds.y + pageBounds.height / 2,
+        type: "center",
+        spanStart: pageBounds.x,
+        spanEnd: pageBounds.x + pageBounds.width,
+      },
+    ];
+    for (const b of otherNodes) {
+      const s = Math.min(x, b.x) - 3;
+      const e = Math.max(x + width, b.x + b.width) + 3;
+      hTargets.push(
+        { pos: b.y, type: "edge", spanStart: s, spanEnd: e },
+        { pos: b.y + b.height, type: "edge", spanStart: s, spanEnd: e },
+        { pos: b.y + b.height / 2, type: "center", spanStart: s, spanEnd: e },
+      );
+    }
+    if (handle.includes("bottom")) {
+      const res = snapEdge(
+        y + height,
+        hTargets,
+        "horizontal",
+        pageBounds.x,
+        pageBounds.x + pageBounds.width,
+      );
+      if (res.line && res.snapped - y >= minSize) {
+        height = res.snapped - y;
+        snapLines.push(res.line);
+      }
+    } else if (handle.includes("top")) {
+      const bottomEdge = y + height;
+      const res = snapEdge(
+        y,
+        hTargets,
+        "horizontal",
+        pageBounds.x,
+        pageBounds.x + pageBounds.width,
+      );
+      if (res.line && bottomEdge - res.snapped >= minSize) {
+        y = res.snapped;
+        height = bottomEdge - y;
+        snapLines.push(res.line);
       }
     }
   }
 
   return {
-    x: roundMm(snappedX),
-    y: roundMm(snappedY),
+    x: roundMm(x),
+    y: roundMm(y),
+    width: roundMm(Math.max(minSize, width)),
+    height: roundMm(Math.max(minSize, height)),
     snapLines,
   };
 }

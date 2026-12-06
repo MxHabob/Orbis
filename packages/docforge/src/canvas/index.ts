@@ -13,6 +13,7 @@ export {
   calcAlignment,
   calcDistribution,
   calcSmartSnap,
+  calcSmartResizeSnap,
 } from "./alignment";
 export { groupNodes, ungroupNode } from "./grouping";
 export type {

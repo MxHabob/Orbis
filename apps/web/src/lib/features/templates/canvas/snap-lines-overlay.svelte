@@ -23,12 +23,14 @@ let {
 
 // Color based on snap type
 function getSnapColor(line: SnapLine): string {
-  const type = (line as any).snapType || "edge";
+  const type = line.type || (line as any).snapType || "edge";
   switch (type) {
     case "center":
       return "#ec4899"; // pink — center alignment
-    case "page":
-      return "#22c55e"; // green — page boundary
+    case "guide":
+      return "#22c55e"; // green — page boundary / margin guide
+    case "grid":
+      return "#8b5cf6"; // violet — grid snap
     default:
       return "#06b6d4"; // cyan — edge alignment
   }

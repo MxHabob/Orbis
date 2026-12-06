@@ -53,7 +53,8 @@ export function groupNodes(
     },
     props: {
       layout: "vertical",
-    },
+      freeLayout: true,
+    } as any,
   } as unknown as FrameNode;
 
   // Process pages: find the parent containing all nodeIds and replace
