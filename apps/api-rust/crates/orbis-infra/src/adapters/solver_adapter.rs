@@ -300,4 +300,33 @@ mod tests {
         assert_eq!(problem.assignments[0].section_subject_id, "cs-1");
         assert_eq!(problem.assignments[0].section_id, "class-1");
     }
+
+    #[test]
+    fn test_exam_solve_job_status_uses_canonical_section_id() {
+        let status: ExamSolveJobStatus = serde_json::from_value(serde_json::json!({
+            "job_id": "exam-job-1",
+            "status": "completed",
+            "score": "0hard/0soft",
+            "best_solution": {
+                "job_id": "exam-job-1",
+                "score": "0hard/0soft",
+                "assignments": [{
+                    "id": "exam-assign-1",
+                    "exam_subject_id": "es-1",
+                    "subject_id": "sub-math",
+                    "section_id": "sec-1",
+                    "conflict_group_id": 2,
+                    "is_core": true,
+                    "pinned": false,
+                    "slot_id": "slot-1"
+                }]
+            }
+        }))
+        .expect("ExamSolveJobStatus must deserialize section_id from solver-service");
+
+        let solution = status.best_solution.expect("best_solution present");
+        assert_eq!(solution.assignments[0].section_id, "sec-1");
+        assert_eq!(solution.assignments[0].is_core, Some(true));
+        assert_eq!(solution.assignments[0].slot_id.as_deref(), Some("slot-1"));
+    }
 }

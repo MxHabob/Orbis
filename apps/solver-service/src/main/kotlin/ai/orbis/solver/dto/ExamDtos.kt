@@ -21,8 +21,8 @@ data class ExamProblemDto(
 data class ExamUnavailableSlotDto(
     val date: String,
     val period: String? = null,
-    @JsonAlias("section_id")
-    val classId: String? = null,
+    @JsonAlias("class_id")
+    val sectionId: String? = null,
 )
 
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
@@ -37,8 +37,8 @@ data class ExamAssignmentDto(
     val id: String,
     val examSubjectId: String,
     val subjectId: String,
-    @JsonAlias("section_id")
-    val classId: String,
+    @JsonAlias("class_id")
+    val sectionId: String,
     val conflictGroupId: Int? = null,
     val isCore: Boolean? = null,
     val pinned: Boolean? = null,
