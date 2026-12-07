@@ -1,7 +1,9 @@
 <!-- Margins standardized per UI fix (2026-11-30) -->
 <script lang="ts">
 import * as m from "$lib/paraglide/messages";
-import { formatDate } from "$lib/core/i18n";
+import { api, type RoleDto } from "$lib/api";
+import { formatDate, l } from "$lib/core/i18n";
+import { createQuery } from "@tanstack/svelte-query";
 import { Card } from "@orbis/ui/card";
 import { Button } from "@orbis/ui/button";
 import { Badge } from "@orbis/ui/badge";
@@ -38,6 +40,29 @@ let {
   onapprove: () => void;
   onreject: () => void;
 } = $props();
+
+const rolesQuery = createQuery<RoleDto[]>(() => ({
+  queryKey: ["roles"],
+  queryFn: () => api.listRoles(),
+  staleTime: 30 * 1000,
+}));
+
+const roleLabels = $derived.by(() => {
+  const map = new Map<string, string>();
+  for (const r of rolesQuery.data ?? []) {
+    const label = l(r.name_ar, r.name) || r.name || String(r.id || "");
+    if (r.id) map.set(String(r.id).toLowerCase(), label);
+  }
+  return map;
+});
+
+function formatApproverLabel(step: {
+  approver_name?: string | null;
+  approver_role: string;
+}): string {
+  if (step.approver_name) return step.approver_name;
+  return roleLabels.get(step.approver_role.toLowerCase()) || step.approver_role;
+}
 
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -207,7 +232,7 @@ const requesterDisplay = $derived(
             variant={statusBadgeVariant(step.status)}
             class="h-5 rounded-full px-2.5 text-[11px] font-medium"
           >
-            {step.approver_name || step.approver_role}
+            {formatApproverLabel(step)}
           </Badge>
           {#if index < request.approval_chain.length - 1}
             <ChevronRight size={12} class="text-muted-foreground rtl:rotate-180" />

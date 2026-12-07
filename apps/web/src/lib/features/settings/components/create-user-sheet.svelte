@@ -736,23 +736,26 @@ async function handleSubmit() {
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <FormField id="dt_username" label={m.ui_copy_username_handle_914729f0()} required>
                 {#snippet children()}
-                <div class="relative">
+                <div class="flex items-center gap-2">
                   <Input
                     id="dt_username"
                     type="text"
                     placeholder={m.settings_ui_username_example()}
                     bind:value={username}
                     disabled={isSubmitting}
-                    class="h-9 text-xs font-mono lowercase pe-16"
+                    class="h-9 text-xs font-mono lowercase flex-1"
                     required
                   />
-                  <button
+                  <Button
                     type="button"
-                    class="absolute inset-e-2.5 top-1/2 -translate-y-1/2 text-[11px] font-medium text-primary hover:underline cursor-pointer"
+                    variant="outline"
+                    size="sm"
+                    class="h-9 shrink-0 text-xs"
+                    disabled={isSubmitting}
                     onclick={generateSuggestedUsername}
                   >
                     {m.ui_copy_suggest_5645a4c7()}
-                  </button>
+                  </Button>
                 </div>
                 {/snippet}
               </FormField>
@@ -832,26 +835,29 @@ async function handleSubmit() {
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
                 <FormField id="dt_pass" label={m.settings_security_new_password()} required>
                   {#snippet children()}
-                  <div class="relative">
+                  <div class="flex items-center gap-2">
                     <Input
                       id="dt_pass"
                       type={showPassword ? "text" : "password"}
                       placeholder="••••••••••••"
                       bind:value={customPassword}
                       disabled={isSubmitting}
-                      class="h-9 pe-8 text-xs font-mono"
+                      class="h-9 text-xs font-mono flex-1"
                     />
-                    <button
+                    <Button
                       type="button"
-                      class="absolute inset-e-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground cursor-pointer"
+                      variant="outline"
+                      size="icon"
+                      class="h-9 w-9 shrink-0 text-muted-foreground hover:text-foreground cursor-pointer"
                       onclick={() => (showPassword = !showPassword)}
+                      aria-label={showPassword ? m.auth_login_hide_password() : m.auth_login_show_password()}
                     >
                       {#if showPassword}
-                        <EyeSlash size={13} />
+                        <EyeSlash size={15} strokeWidth={2} />
                       {:else}
-                        <Eye size={13} />
+                        <Eye size={15} strokeWidth={2} />
                       {/if}
-                    </button>
+                    </Button>
                   </div>
                   {/snippet}
                 </FormField>

@@ -290,7 +290,7 @@ export function createEmployeeDirectoryState(getOrgId: () => string) {
     },
     {
       id: "person_details",
-      label: m.employees_tab_personal(),
+      label: m.common_personal_info(),
       icon: "User",
     },
     {

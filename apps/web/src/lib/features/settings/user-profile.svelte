@@ -273,7 +273,7 @@ const unlockMutation = createMutation(() => ({
             onclick={() => (personSheetOpen = true)}
           >
             <User size={13} />
-            <span>{m.common_form_student_info()}</span>
+            <span>{m.common_personal_info()}</span>
           </Button>
         {/if}
       </div>

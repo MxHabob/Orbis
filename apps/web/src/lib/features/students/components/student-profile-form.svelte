@@ -35,7 +35,7 @@ let personSheetOpen = $state(false);
   <Card class="w-full rounded-md border-border/80 shadow-none">
     <CardHeader class="py-3 px-6 border-b border-border/50 flex flex-row items-center justify-between gap-2">
       <CardTitle class="text-[11px] font-bold text-muted-foreground uppercase tracking-wider text-start select-none">
-        {m.common_form_student_info()}
+        {m.common_personal_info()}
       </CardTitle>
       {#if details.person?.id}
         <CardAction>

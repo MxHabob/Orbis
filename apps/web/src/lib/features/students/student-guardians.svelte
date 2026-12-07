@@ -178,7 +178,7 @@ async function handleDelete(link: GuardianDto) {
                     ? [
                         {
                           id: "person-details",
-                          label: m.common_form_student_info(),
+                          label: m.common_personal_info(),
                           icon: User,
                           onSelect: () => {
                             selectedPersonId = user.person_id;
