@@ -1,4 +1,5 @@
 import type { MultiUpConfig } from "@docforge/core";
+import { preferencesService } from "$lib/core/preferences/preferences.svelte";
 
 // ═══════════════════════════════════════════════════════════════
 // Global Print Store (Svelte 5)
@@ -118,10 +119,19 @@ function readPrintPreferences(value: unknown): Partial<PrintPreferences> {
 }
 
 function loadPrintPreferences(): Partial<PrintPreferences> {
+  const fromPrefs = readPrintPreferences(
+    preferencesService.get("print.preferences"),
+  );
+  if (Object.keys(fromPrefs).length > 0) return fromPrefs;
   if (typeof localStorage === "undefined") return {};
   try {
     const saved = localStorage.getItem(PRINT_PREFERENCES_KEY);
-    return saved ? readPrintPreferences(JSON.parse(saved)) : {};
+    if (!saved) return {};
+    const parsed = readPrintPreferences(JSON.parse(saved));
+    if (Object.keys(parsed).length > 0) {
+      preferencesService.set("print.preferences", parsed);
+    }
+    return parsed;
   } catch (error) {
     console.error("Failed to restore print preferences:", error);
     return {};
@@ -145,34 +155,43 @@ export function savePrintPreferences(config: MultiUpConfig) {
   } = config;
   const preferences = readPrintPreferences(configPreferences);
   printState.preferences = preferences;
-
-  if (typeof localStorage === "undefined") return;
-  try {
-    localStorage.setItem(PRINT_PREFERENCES_KEY, JSON.stringify(preferences));
-  } catch (error) {
-    console.error("Failed to save print preferences:", error);
-  }
+  preferencesService.set("print.preferences", preferences);
 }
 
 function getTemplateScopeKey(entityType: string, documentType?: string) {
   return `${entityType}::${documentType ?? ""}`;
 }
 
+function loadSelectedTemplates(): Record<string, string> {
+  const fromPrefs = preferencesService.get("print.selectedTemplates");
+  if (Object.keys(fromPrefs).length > 0) return fromPrefs;
+  if (typeof localStorage === "undefined") return {};
+  try {
+    const raw = localStorage.getItem(PRINT_TEMPLATE_MAP_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    if (!isRecord(parsed)) return {};
+    const sanitized = Object.fromEntries(
+      Object.entries(parsed).filter(
+        ([, v]) => typeof v === "string" && v.trim(),
+      ),
+    ) as Record<string, string>;
+    if (Object.keys(sanitized).length > 0) {
+      preferencesService.set("print.selectedTemplates", sanitized);
+    }
+    return sanitized;
+  } catch {
+    return {};
+  }
+}
+
 export function getSavedPrintTemplateId(
   entityType: string,
   documentType?: string,
 ): string | null {
-  if (typeof localStorage === "undefined") return null;
-  try {
-    const raw = localStorage.getItem(PRINT_TEMPLATE_MAP_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    if (!isRecord(parsed)) return null;
-    const id = parsed[getTemplateScopeKey(entityType, documentType)];
-    return typeof id === "string" && id.trim() ? id : null;
-  } catch {
-    return null;
-  }
+  const map = loadSelectedTemplates();
+  const id = map[getTemplateScopeKey(entityType, documentType)];
+  return typeof id === "string" && id.trim() ? id : null;
 }
 
 export function saveSelectedPrintTemplateId(
@@ -180,36 +199,33 @@ export function saveSelectedPrintTemplateId(
   documentType: string | undefined,
   templateId: string,
 ) {
-  if (typeof localStorage === "undefined" || !templateId) return;
-  try {
-    const raw = localStorage.getItem(PRINT_TEMPLATE_MAP_KEY);
-    const parsed = raw ? JSON.parse(raw) : {};
-    const next = isRecord(parsed) ? { ...parsed } : {};
-    next[getTemplateScopeKey(entityType, documentType)] = templateId;
-    localStorage.setItem(PRINT_TEMPLATE_MAP_KEY, JSON.stringify(next));
-  } catch (error) {
-    console.error("Failed to save selected print template:", error);
-  }
+  if (!templateId) return;
+  const next = {
+    ...loadSelectedTemplates(),
+    [getTemplateScopeKey(entityType, documentType)]: templateId,
+  };
+  preferencesService.set("print.selectedTemplates", next);
 }
 
 export function getSavedPrintActiveTab(): "layout" | "preview" {
+  const fromPrefs = preferencesService.get("print.activeTab");
+  if (fromPrefs === "preview") return "preview";
   if (typeof localStorage === "undefined") return "layout";
   try {
     const tab = localStorage.getItem(PRINT_ACTIVE_TAB_KEY);
-    return tab === "preview" ? "preview" : "layout";
+    if (tab === "preview") {
+      preferencesService.set("print.activeTab", "preview");
+      return "preview";
+    }
+    return "layout";
   } catch {
     return "layout";
   }
 }
 
 export function savePrintActiveTab(tab: string) {
-  if (typeof localStorage === "undefined") return;
   if (tab !== "layout" && tab !== "preview") return;
-  try {
-    localStorage.setItem(PRINT_ACTIVE_TAB_KEY, tab);
-  } catch (error) {
-    console.error("Failed to save print active tab:", error);
-  }
+  preferencesService.set("print.activeTab", tab);
 }
 
 /**
@@ -227,6 +243,7 @@ export function openPrintDialog(
     contexts?: Record<string, unknown>[];
   },
 ) {
+  printState.preferences = loadPrintPreferences();
   printState.entityType = entityType;
   printState.documentType = options?.documentType;
   printState.entityIds = entityIds;

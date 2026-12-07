@@ -1053,6 +1053,7 @@ async fn list_entity_profile_presets(
 #[derive(Deserialize)]
 struct DashboardQuery {
     org_unit_id: Option<Uuid>,
+    period_id: Option<Uuid>,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -1094,7 +1095,10 @@ async fn get_dashboard_access(
 }
 
 #[utoipa::path(get, path = "/api/v1/organizations/current/dashboard",
-    params(("org_unit_id" = Option<Uuid>, Query, description = "Restrict metrics to an authorized unit and its descendants")),
+    params(
+        ("org_unit_id" = Option<Uuid>, Query, description = "Restrict metrics to an authorized unit and its descendants"),
+        ("period_id" = Option<Uuid>, Query, description = "Academic period ID (includes descendant sub-periods)"),
+    ),
     responses((status = 200, description = "Dashboard statistics", body = DashboardCountsDto)),
     security(("bearer" = [])), tag = "Organization")]
 async fn get_dashboard(
@@ -1104,7 +1108,7 @@ async fn get_dashboard(
 ) -> Result<Json<ApiResponse<DashboardCountsDto>>, ApiError> {
     let counts = state
         .organization_service
-        .get_dashboard_counts(&ctx, query.org_unit_id)
+        .get_dashboard_counts_for_period(&ctx, query.org_unit_id, query.period_id)
         .await?;
     Ok(ApiResponse::ok(DashboardCountsDto {
         total_students: counts.total_students,

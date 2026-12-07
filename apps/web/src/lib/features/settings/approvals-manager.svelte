@@ -37,6 +37,7 @@ import type {
   OverrideRequestDto,
 } from "$lib/api/types";
 import EmptyState from "$lib/shared/components/empty-state.svelte";
+import ApprovalPoliciesSheet from "./components/approval-policies-sheet.svelte";
 import OverrideRequestCard from "./components/override-request-card.svelte";
 
 type ApprovalTab = "pending" | "mine" | "history";
@@ -85,6 +86,12 @@ const canApprove = $derived(
     effectiveContext.hasPermission("workflow:manage") ||
     effectiveContext.hasPermission("*"),
 );
+const canManagePolicies = $derived(
+  effectiveContext.hasPermission("workflow:manage") ||
+    effectiveContext.hasPermission("org:settings") ||
+    effectiveContext.hasPermission("*"),
+);
+let policiesSheetOpen = $state(false);
 const requestedTab = $derived(
   !canReadAll && initialTab !== "mine" ? "mine" : initialTab,
 );
@@ -407,6 +414,17 @@ async function processDecision(
         </div>
 
         <div class="flex items-center gap-2 ms-auto w-full sm:w-auto">
+          {#if canManagePolicies}
+            <Button
+              variant="outline"
+              size="sm"
+              class="h-8 shrink-0 gap-1.5 text-xs"
+              onclick={() => { policiesSheetOpen = true; }}
+            >
+              <AdjustmentsHorizontal size={14} />
+              <span class="hidden sm:inline">{m.approvals_policies_button()}</span>
+            </Button>
+          {/if}
           <div class="relative flex-1 sm:w-64">
             <Search
               size={14}
@@ -607,3 +625,5 @@ async function processDecision(
     userName={recoveryProvisioning.username}
   />
 {/if}
+
+<ApprovalPoliciesSheet bind:open={policiesSheetOpen} {orgId} />

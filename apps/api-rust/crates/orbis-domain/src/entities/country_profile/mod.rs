@@ -187,6 +187,42 @@ impl CountryProfile {
             .find(|a| canonical_education_institution_type(&a.institution_type) == Some(normalized))
     }
 
+    /// Resolve country- & institution-specific workflow approval defaults for Day-1 bootstrap.
+    pub fn default_workflow_policies(
+        &self,
+        inst_type: &str,
+    ) -> super::settings::WorkflowApprovalSettings {
+        match self.country_code.as_str() {
+            "YE" => ye::default_workflow_policies(inst_type),
+            _ => ye::default_workflow_policies(inst_type),
+        }
+    }
+
+    /// Apply country- & institution-specific Day-1 operational defaults
+    /// (registration rules, student sorting, academic/enrollment flags, finance,
+    /// notifications, autopilot, and workflow policies).
+    pub fn apply_operational_defaults(
+        &self,
+        settings: &mut super::settings::OrganizationSettings,
+        inst_type: &str,
+        currency_override: Option<&str>,
+    ) {
+        match self.country_code.as_str() {
+            "YE" => ye::apply_operational_defaults(
+                &self.default_currency,
+                settings,
+                inst_type,
+                currency_override,
+            ),
+            _ => ye::apply_operational_defaults(
+                &self.default_currency,
+                settings,
+                inst_type,
+                currency_override,
+            ),
+        }
+    }
+
     /// Filter applicable education stages for an institution type under this country profile.
     pub fn stages_for(&self, inst_type: &str) -> Vec<&EducationStage> {
         let Some(normalized) = canonical_education_institution_type(inst_type) else {

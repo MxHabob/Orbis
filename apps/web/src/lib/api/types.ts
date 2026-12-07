@@ -1027,6 +1027,17 @@ export interface PromotionSettingsDto {
   level_progression_order: string[];
 }
 
+export interface WorkflowPolicyCatalogItemDto {
+  override_type: string;
+  risk_level: string;
+  default_unit_roles: string[];
+  default_org_roles: string[];
+  default_expires_days: number;
+  unit_roles: string[];
+  org_roles: string[];
+  expires_days?: number | null;
+}
+
 export interface WorkflowApprovalPolicyRuleDto {
   unit_roles: string[];
   org_roles: string[];
@@ -2294,7 +2305,10 @@ export interface OrbisApiClient {
   updateSettings(
     settings: OrganizationSettingsDto,
   ): Promise<OrganizationSettingsDto>;
-  getDashboard(orgUnitId?: string): Promise<DashboardCountsDto>;
+  getDashboard(
+    orgUnitId?: string,
+    periodId?: string,
+  ): Promise<DashboardCountsDto>;
   getDashboardAccess(): Promise<DashboardAccessDto>;
 
   // ── OrgUnits ────────────────────────────────────────────────
@@ -2624,6 +2638,7 @@ export interface OrbisApiClient {
   ): Promise<PaginatedList<OverrideRequestDto>>;
   getOverride(id: string): Promise<OverrideRequestDto>;
   getOverrideBulkActions(): Promise<BulkApprovalActionDto[]>;
+  getOverridePolicies(): Promise<WorkflowPolicyCatalogItemDto[]>;
   bulkApproveOverrides(req?: {
     override_type?: string;
     notes?: string;

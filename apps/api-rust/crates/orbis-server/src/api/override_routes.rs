@@ -488,12 +488,50 @@ pub async fn bulk_approve_overrides(
     }))
 }
 
+#[derive(Serialize, ToSchema)]
+pub struct WorkflowPolicyCatalogItemDto {
+    pub override_type: String,
+    pub risk_level: String,
+    pub default_unit_roles: Vec<String>,
+    pub default_org_roles: Vec<String>,
+    pub default_expires_days: i64,
+    pub unit_roles: Vec<String>,
+    pub org_roles: Vec<String>,
+    pub expires_days: Option<i64>,
+}
+
+#[utoipa::path(get, path = "/api/v1/overrides/policies",
+    responses((status = 200, body = Vec<WorkflowPolicyCatalogItemDto>)),
+    security(("bearer" = [])), tag = "Workflow")]
+pub async fn get_override_policies(
+    ctx: AuthContext,
+    State(state): State<AppState>,
+) -> Result<Json<ApiResponse<Vec<WorkflowPolicyCatalogItemDto>>>, ApiError> {
+    let items = state.workflow_service.get_policy_catalog(&ctx).await?;
+    Ok(ApiResponse::ok(
+        items
+            .into_iter()
+            .map(|item| WorkflowPolicyCatalogItemDto {
+                override_type: item.override_type,
+                risk_level: item.risk_level,
+                default_unit_roles: item.default_unit_roles,
+                default_org_roles: item.default_org_roles,
+                default_expires_days: item.default_expires_days,
+                unit_roles: item.unit_roles,
+                org_roles: item.org_roles,
+                expires_days: item.expires_days,
+            })
+            .collect(),
+    ))
+}
+
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route(
             "/api/v1/overrides",
             post(submit_override).get(list_overrides),
         )
+        .route("/api/v1/overrides/policies", get(get_override_policies))
         .route("/api/v1/overrides/bulk-actions", get(get_bulk_actions))
         .route(
             "/api/v1/overrides/bulk-approve",

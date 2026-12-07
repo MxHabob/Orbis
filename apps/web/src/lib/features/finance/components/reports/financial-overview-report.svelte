@@ -7,6 +7,7 @@
 import * as m from "$lib/paraglide/messages";
 import { createLedgerReport } from "./report-data.svelte";
 import { extractErrorMessage } from "$lib/api";
+import { formatCurrency } from "$lib/core/i18n/format";
 import { formatReportAmount } from "./report-view";
 import { balancesMatch } from "./ledger-report";
 import {
@@ -68,35 +69,35 @@ const overviewMetrics = $derived.by(() => {
       <!-- 1. Top 4 KPI Metrics Cards -->
       <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <Card class="p-4 shadow-sm hover:border-primary/40 transition-colors">
-          <MetricProgress variant="single" value={overviewMetrics.assets} showProgress={false} tone="primary">
+          <MetricProgress variant="single" value={overviewMetrics.assets} displayValue={formatCurrency(overviewMetrics.assets, overviewMetrics.currencyCode)} showProgress={false} tone="primary">
             {#snippet title()}{m.finance_ui_total_assets()}{/snippet}
-            {#snippet metadata()}{formatReportAmount(overviewMetrics.assets, overviewMetrics.currencyCode)}{/snippet}
+
           </MetricProgress>
         </Card>
 
         <Card class="p-4 shadow-sm hover:border-warning/40 transition-colors">
-          <MetricProgress variant="single" value={overviewMetrics.liabilities} showProgress={false} tone="warning">
+          <MetricProgress variant="single" value={overviewMetrics.liabilities} displayValue={formatCurrency(overviewMetrics.liabilities, overviewMetrics.currencyCode)} showProgress={false} tone="warning">
             {#snippet title()}{m.finance_ui_total_liabilities()}{/snippet}
-            {#snippet metadata()}{formatReportAmount(overviewMetrics.liabilities, overviewMetrics.currencyCode)}{/snippet}
+
           </MetricProgress>
         </Card>
 
         <Card class="p-4 shadow-sm hover:border-success/40 transition-colors">
-          <MetricProgress variant="single" value={overviewMetrics.equity} showProgress={false} tone="success">
+          <MetricProgress variant="single" value={overviewMetrics.equity} displayValue={formatCurrency(overviewMetrics.equity, overviewMetrics.currencyCode)} showProgress={false} tone="success">
             {#snippet title()}{m.finance_ui_equity()}{/snippet}
-            {#snippet metadata()}{formatReportAmount(overviewMetrics.equity, overviewMetrics.currencyCode)}{/snippet}
+
           </MetricProgress>
         </Card>
 
         <Card class="p-4 shadow-sm hover:border-emerald-500/40 transition-colors">
           <MetricProgress
             variant="single"
-            value={overviewMetrics.netIncome}
+            value={overviewMetrics.netIncome} displayValue={formatCurrency(overviewMetrics.netIncome, overviewMetrics.currencyCode)}
             showProgress={false}
             tone={overviewMetrics.netIncome >= 0 ? "success" : "warning"}
           >
             {#snippet title()}{m.finance_ui_net_profit_surplus()}{/snippet}
-            {#snippet metadata()}{formatReportAmount(overviewMetrics.netIncome, overviewMetrics.currencyCode)}{/snippet}
+
           </MetricProgress>
         </Card>
       </div>

@@ -5,6 +5,7 @@ import type {
   OrganizationSettingsDto,
   RoleDto,
   WorkflowApprovalPolicyRuleDto,
+  WorkflowPolicyCatalogItemDto,
 } from "$lib/api/types";
 import { l } from "$lib/core/i18n";
 import RoleSelect from "$lib/shared/components/role-select.svelte";
@@ -26,55 +27,26 @@ let {
 
 const queryClient = useQueryClient();
 
-const OVERRIDE_TYPES: Array<{
-  key: string;
-  label: () => string;
-  defaultUnit: string[];
-  defaultOrg: string[];
-}> = [
-  {
-    key: "admission_approval",
-    label: () => m.settings_ui_approval_admission(),
-    defaultUnit: ["principal"],
-    defaultOrg: ["org_admin"],
-  },
-  {
-    key: "capacity_override",
-    label: () => m.settings_ui_approval_capacity_override(),
-    defaultUnit: ["principal"],
-    defaultOrg: ["org_admin"],
-  },
-  {
-    key: "grade_change",
-    label: () => m.settings_ui_approval_locked_grade_change(),
-    defaultUnit: ["principal", "org_admin"],
-    defaultOrg: ["org_admin", "super_admin"],
-  },
-  {
-    key: "discount_override",
-    label: () => m.settings_ui_approval_discount_override(),
-    defaultUnit: ["principal", "org_admin"],
-    defaultOrg: ["org_admin", "super_admin"],
-  },
-  {
-    key: "late_enrollment",
-    label: () => m.settings_ui_approval_late_enrollment(),
-    defaultUnit: ["principal"],
-    defaultOrg: ["org_admin"],
-  },
-  {
-    key: "prerequisite_bypass",
-    label: () => m.settings_ui_approval_prerequisite_bypass(),
-    defaultUnit: ["principal"],
-    defaultOrg: ["org_admin"],
-  },
-  {
-    key: "password_recovery",
-    label: () => m.auth_recovery_approval(),
-    defaultUnit: ["org_admin"],
-    defaultOrg: ["org_admin"],
-  },
-];
+function getTypeLabel(type: string): string {
+  switch (type) {
+    case "password_recovery":
+      return m.auth_recovery_approval();
+    case "admission_approval":
+      return m.settings_ui_approval_admission();
+    case "capacity_override":
+      return m.settings_ui_approval_capacity_override();
+    case "grade_change":
+      return m.settings_ui_approval_locked_grade_change();
+    case "prerequisite_bypass":
+      return m.settings_ui_approval_prerequisite_bypass();
+    case "late_enrollment":
+      return m.settings_ui_approval_late_enrollment();
+    case "discount_override":
+      return m.settings_ui_approval_discount_override();
+    default:
+      return type.replace(/_/g, " ");
+  }
+}
 
 const rolesQuery = createQuery<RoleDto[]>(() => ({
   queryKey: ["roles"],
@@ -98,22 +70,26 @@ function roleLabel(roleId: string): string {
 let isLoading = $state(false);
 let isSaving = $state(false);
 let baseSettings = $state<OrganizationSettingsDto | null>(null);
+let catalog = $state<WorkflowPolicyCatalogItemDto[]>([]);
 let policies = $state<Record<string, WorkflowApprovalPolicyRuleDto>>({});
 
-async function loadSettings() {
+async function loadPolicies() {
   if (!orgId) return;
   isLoading = true;
   try {
-    const settings = await api.getSettings();
+    const [settings, items] = await Promise.all([
+      api.getSettings(),
+      api.getOverridePolicies(),
+    ]);
     baseSettings = settings;
-    const existing = settings.workflow?.policies ?? {};
+    catalog = items;
+
     const draft: Record<string, WorkflowApprovalPolicyRuleDto> = {};
-    for (const def of OVERRIDE_TYPES) {
-      const rule = existing[def.key];
-      draft[def.key] = {
-        unit_roles: [...(rule?.unit_roles ?? [])],
-        org_roles: [...(rule?.org_roles ?? [])],
-        expires_days: rule?.expires_days ?? null,
+    for (const item of items) {
+      draft[item.override_type] = {
+        unit_roles: [...item.unit_roles],
+        org_roles: [...item.org_roles],
+        expires_days: item.expires_days ?? null,
       };
     }
     policies = draft;
@@ -126,7 +102,7 @@ async function loadSettings() {
 
 $effect(() => {
   if (open) {
-    void loadSettings();
+    void loadPolicies();
   }
 });
 
@@ -251,14 +227,15 @@ async function handleSave() {
         </div>
       {:else}
         <div class="flex flex-col divide-y divide-border/60">
-          {#each OVERRIDE_TYPES as def (def.key)}
-            {@const rule = policies[def.key] ?? { unit_roles: [], org_roles: [], expires_days: null }}
+          {#each catalog as item (item.override_type)}
+            {@const key = item.override_type}
+            {@const rule = policies[key] ?? { unit_roles: [], org_roles: [], expires_days: null }}
             {@const hasCustom = rule.unit_roles.length > 0 || rule.org_roles.length > 0 || rule.expires_days != null}
             <div class="flex flex-col gap-3 py-4 first:pt-0">
               <div class="flex items-center justify-between gap-2">
                 <div class="flex items-center gap-2 min-w-0">
                   <h4 class="text-xs font-semibold text-foreground">
-                    {def.label()}
+                    {getTypeLabel(key)}
                   </h4>
                   {#if !hasCustom}
                     <Badge variant="outline" class="text-[10px]">
@@ -272,7 +249,7 @@ async function handleSave() {
                     variant="ghost"
                     size="xs"
                     class="h-7 text-[11px] text-muted-foreground hover:text-foreground"
-                    onclick={() => resetPolicy(def.key)}
+                    onclick={() => resetPolicy(key)}
                   >
                     {m.approvals_policies_reset()}
                   </Button>
@@ -286,7 +263,7 @@ async function handleSave() {
                 </span>
                 <div class="flex flex-wrap items-center gap-1.5">
                   {#if rule.unit_roles.length === 0}
-                    {#each def.defaultUnit as r (r)}
+                    {#each item.default_unit_roles as r (r)}
                       <Badge variant="secondary" class="text-[11px] opacity-70">
                         {roleLabel(r)}
                       </Badge>
@@ -299,8 +276,8 @@ async function handleSave() {
                         <button
                           type="button"
                           class="rounded-full p-0.5 hover:bg-background/20 cursor-pointer"
-                          aria-label={m.common_delete()}
-                          onclick={() => removeRole(def.key, "unit_roles", r)}
+                          aria-label={m.common_action_delete()}
+                          onclick={() => removeRole(key, "unit_roles", r)}
                         >
                           <XMark size={11} />
                         </button>
@@ -311,7 +288,7 @@ async function handleSave() {
                 <RoleSelect
                   size="sm"
                   placeholder={m.approvals_policies_add_role()}
-                  onchange={(val) => addRole(def.key, "unit_roles", val)}
+                  onchange={(val) => addRole(key, "unit_roles", val)}
                 />
               </div>
 
@@ -322,7 +299,7 @@ async function handleSave() {
                 </span>
                 <div class="flex flex-wrap items-center gap-1.5">
                   {#if rule.org_roles.length === 0}
-                    {#each def.defaultOrg as r (r)}
+                    {#each item.default_org_roles as r (r)}
                       <Badge variant="secondary" class="text-[11px] opacity-70">
                         {roleLabel(r)}
                       </Badge>
@@ -335,8 +312,8 @@ async function handleSave() {
                         <button
                           type="button"
                           class="rounded-full p-0.5 hover:bg-background/20 cursor-pointer"
-                          aria-label={m.common_delete()}
-                          onclick={() => removeRole(def.key, "org_roles", r)}
+                          aria-label={m.common_action_delete()}
+                          onclick={() => removeRole(key, "org_roles", r)}
                         >
                           <XMark size={11} />
                         </button>
@@ -347,7 +324,7 @@ async function handleSave() {
                 <RoleSelect
                   size="sm"
                   placeholder={m.approvals_policies_add_role()}
-                  onchange={(val) => addRole(def.key, "org_roles", val)}
+                  onchange={(val) => addRole(key, "org_roles", val)}
                 />
               </div>
 
@@ -360,9 +337,9 @@ async function handleSave() {
                   type="number"
                   min="1"
                   max="90"
-                  placeholder="14"
+                  placeholder={String(item.default_expires_days)}
                   value={rule.expires_days ?? ""}
-                  onchange={(e) => setExpiresDays(def.key, (e.currentTarget as HTMLInputElement).value)}
+                  onchange={(e) => setExpiresDays(key, (e.currentTarget as HTMLInputElement).value)}
                   class="h-8 w-24 text-xs font-mono"
                 />
               </div>
@@ -379,7 +356,7 @@ async function handleSave() {
         disabled={isSaving}
         onclick={() => { open = false; }}
       >
-        {m.common_cancel()}
+        {m.common_action_cancel()}
       </Button>
       <Button
         class="flex-1"
@@ -389,7 +366,7 @@ async function handleSave() {
         {#if isSaving}
           <LoadingIndicator size={14} />
         {/if}
-        {m.common_save()}
+        {m.common_action_save()}
       </Button>
     </Sheet.Footer>
   </Sheet.Content>

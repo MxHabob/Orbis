@@ -3,6 +3,8 @@
  */
 import { createQuery } from "@tanstack/svelte-query";
 import { api, queryKeys } from "$lib/api";
+import { academicContext } from "$lib/stores/academic-context.svelte";
+import { effectiveContext } from "$lib/stores/effective-context.svelte";
 
 import type { DashboardAccessDto, DashboardCountsDto } from "$lib/api/types";
 
@@ -36,9 +38,18 @@ export function createDashboardStatsQuery(
   const access = createDashboardAccessQuery(orgId, userId);
   const stats = createQuery<DashboardCountsDto>(() => {
     const branch = dashboardBranch(access.data, selectedBranch());
+    const periodId =
+      effectiveContext.currentPeriodId ||
+      academicContext.effectivePeriodId ||
+      undefined;
     return {
-      queryKey: [...queryKeys.org.dashboard(orgId()), userId(), branch ?? null],
-      queryFn: () => api.getDashboard(branch),
+      queryKey: [
+        ...queryKeys.org.dashboard(orgId()),
+        userId(),
+        branch ?? null,
+        periodId ?? null,
+      ],
+      queryFn: () => api.getDashboard(branch, periodId),
       enabled: !!orgId() && !!userId() && access.isSuccess,
       staleTime: 30_000,
     };

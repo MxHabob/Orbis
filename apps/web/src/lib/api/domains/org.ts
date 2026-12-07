@@ -62,13 +62,16 @@ export function createOrgApi(transport: ApiTransport) {
       ) as Promise<OrganizationSettingsDto>;
     },
 
-    async getDashboard(orgUnitId?: string): Promise<DashboardCountsDto> {
+    async getDashboard(
+      orgUnitId?: string,
+      periodId?: string,
+    ): Promise<DashboardCountsDto> {
       const path = "/api/v1/organizations/current/dashboard";
-      return transport.fetchApi(
-        orgUnitId
-          ? `${path}?${new URLSearchParams({ org_unit_id: orgUnitId })}`
-          : path,
-      );
+      const params = new URLSearchParams();
+      if (orgUnitId) params.set("org_unit_id", orgUnitId);
+      if (periodId) params.set("period_id", periodId);
+      const qs = params.toString();
+      return transport.fetchApi(qs ? `${path}?${qs}` : path);
     },
 
     async getDashboardAccess(): Promise<DashboardAccessDto> {

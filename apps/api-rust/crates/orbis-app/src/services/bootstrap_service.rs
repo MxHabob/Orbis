@@ -418,9 +418,6 @@ impl InstitutionBlueprintConfig {
         settings.enrollment.allow_late_enrollment = self.allow_late_enrollment;
     }
 }
-use orbis_domain::entities::admission::{
-    AdmissionPolicy, FormFieldConfig, NumberingSchema, YearFormat,
-};
 use orbis_domain::entities::group::Group;
 use orbis_domain::entities::identity::{IdentityProvider, UserIdentity};
 use orbis_domain::entities::organization::{InstitutionType, Organization};
@@ -1446,181 +1443,14 @@ impl BootstrapService {
         entity_profile.policy.subject_overrides = blueprint.subject_overrides.clone();
         settings.apply_entity_profile(entity_profile);
 
-        // 1. Academic Policies & Evaluation Defaults
-        settings.academic.enrollment_auto_close = true;
-        settings.academic.late_enrollment_approval = true;
-        settings.academic.grade_entry_auto_close = true;
-        settings.academic.allow_grade_edit_after_close = false;
-        settings.academic.grade_edit_approval = true;
-        settings.academic.auto_graduate_final_level = false;
-        settings.academic.exclude_withdrawn = true;
-
-        // 2. Enrollment Policies
-        settings.enrollment.registration_enabled = true;
-        settings.enrollment.require_admin_approval = true;
-        settings.enrollment.allow_waitlist = true;
-        settings.enrollment.sibling_priority_enabled = true;
-
-        // 3. Admission Configuration (Numbering Schema, Admission Policy, and Standard Form Fields)
-        let prefix = match institution_type {
-            InstitutionType::University => "UNI",
-            InstitutionType::Institute => "INS",
-            InstitutionType::General => "GEN",
-            _ => "STD",
-        };
-        settings.admission.numbering = NumberingSchema {
-            prefix: prefix.to_string(),
-            year_format: YearFormat::Full,
-            sequence_digits: 4,
-            separator: "-".to_string(),
-        };
-        settings.admission.policy = AdmissionPolicy {
-            requires_approval: true,
-            allow_no_guardian: false,
-            allow_duplicate_national_id: false,
-            prevent_duplicate_full_name: true,
-            auto_assign_fees: true,
-            max_class_capacity: settings.enrollment.max_class_size_default,
-            allow_late_enrollment: settings.enrollment.allow_late_enrollment,
-            allow_waitlist: true,
-            sibling_priority_enabled: true,
-        };
-        settings.admission.fields = vec![
-            FormFieldConfig {
-                key: "national_id".into(),
-                name_ar: "رقم الهوية / الإقامة".into(),
-                name_en: "National ID / Iqama".into(),
-                is_active: true,
-                is_required: true,
-                prevent_duplicate: true,
-                supports_duplicate: true,
-            },
-            FormFieldConfig {
-                key: "phone".into(),
-                name_ar: "رقم الهاتف".into(),
-                name_en: "Phone Number".into(),
-                is_active: true,
-                is_required: true,
-                prevent_duplicate: false,
-                supports_duplicate: true,
-            },
-            FormFieldConfig {
-                key: "email".into(),
-                name_ar: "البريد الإلكتروني".into(),
-                name_en: "Email Address".into(),
-                is_active: true,
-                is_required: false,
-                prevent_duplicate: false,
-                supports_duplicate: true,
-            },
-            FormFieldConfig {
-                key: "birth_date".into(),
-                name_ar: "تاريخ الميلاد".into(),
-                name_en: "Date of Birth".into(),
-                is_active: true,
-                is_required: true,
-                prevent_duplicate: false,
-                supports_duplicate: false,
-            },
-            FormFieldConfig {
-                key: "sex".into(),
-                name_ar: "الجنس".into(),
-                name_en: "Gender".into(),
-                is_active: true,
-                is_required: true,
-                prevent_duplicate: false,
-                supports_duplicate: false,
-            },
-            FormFieldConfig {
-                key: "nationality".into(),
-                name_ar: "الجنسية".into(),
-                name_en: "Nationality".into(),
-                is_active: true,
-                is_required: true,
-                prevent_duplicate: false,
-                supports_duplicate: false,
-            },
-            FormFieldConfig {
-                key: "address".into(),
-                name_ar: "العنوان السكني".into(),
-                name_en: "Residential Address".into(),
-                is_active: true,
-                is_required: false,
-                prevent_duplicate: false,
-                supports_duplicate: false,
-            },
-            FormFieldConfig {
-                key: "place_of_birth".into(),
-                name_ar: "مكان الميلاد".into(),
-                name_en: "Place of Birth".into(),
-                is_active: true,
-                is_required: false,
-                prevent_duplicate: false,
-                supports_duplicate: false,
-            },
-            FormFieldConfig {
-                key: "blood_type".into(),
-                name_ar: "فصيلة الدم".into(),
-                name_en: "Blood Type".into(),
-                is_active: true,
-                is_required: false,
-                prevent_duplicate: false,
-                supports_duplicate: false,
-            },
-            FormFieldConfig {
-                key: "emergency_contact".into(),
-                name_ar: "رقم الطوارئ".into(),
-                name_en: "Emergency Contact".into(),
-                is_active: true,
-                is_required: true,
-                prevent_duplicate: false,
-                supports_duplicate: false,
-            },
-            FormFieldConfig {
-                key: "medical_notes".into(),
-                name_ar: "ملاحظات طبية".into(),
-                name_en: "Medical Notes".into(),
-                is_active: true,
-                is_required: false,
-                prevent_duplicate: false,
-                supports_duplicate: false,
-            },
-            FormFieldConfig {
-                key: "previous_school".into(),
-                name_ar: "المدرسة / الجهة السابقة".into(),
-                name_en: "Previous School / Institution".into(),
-                is_active: true,
-                is_required: false,
-                prevent_duplicate: false,
-                supports_duplicate: false,
-            },
-        ];
-
-        // 4. Financial Policies
-        settings.finance.currency = req
-            .base_currency_code
-            .as_deref()
-            .unwrap_or(&country_profile.default_currency)
-            .to_uppercase();
-        // Country packs do not yet carry a verified tax policy. Never enable a
-        // jurisdiction's tax by guessing a global rate during bootstrap.
-        settings.finance.tax_rate = 0.0;
-        settings.finance.invoice_due_days = 14;
-        settings.finance.late_fee_type = "fixed".to_string();
-        settings.finance.late_fee_value = 0.0;
-        settings.finance.allow_partial_payments = true;
-
-        // 5. Notifications
-        settings.notifications.notify_parents_on_absence = true;
-        settings.notifications.notify_parents_on_grade_publish = true;
-        settings.notifications.finance_reminder_days = vec![7];
-
-        // 6. Autopilot Defaults
-        settings.autopilot.enabled = false;
-        settings.autopilot.mode = "assisted".to_string();
-        settings.autopilot.grace_days = 3;
-        settings.autopilot.notify_before_deadline_hours = 48;
-        settings.autopilot.max_retries = 3;
+        // Apply country- & institution-specific Day-1 operational defaults
+        // (registration rules, student sorting, academic/enrollment flags, finance,
+        // notifications, autopilot, and workflow policies).
+        country_profile.apply_operational_defaults(
+            &mut settings,
+            institution_type.as_str(),
+            req.base_currency_code.as_deref(),
+        );
 
         self.settings_repo
             .save_settings(&bootstrap_org_context(org_id), org_id, &settings)

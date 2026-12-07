@@ -1,25 +1,17 @@
 import type { OrbisColumnDef } from "@orbis/svelte-grid";
 import type { AccountDto } from "$lib/api";
-import { formatCurrency, l } from "$lib/core/i18n";
-import { formatDateKey } from "$lib/core/i18n/format";
+import { l } from "$lib/core/i18n";
+import { formatCurrency, formatDateKey } from "$lib/core/i18n/format";
 import * as m from "$lib/paraglide/messages";
 import { exportToExcel } from "$lib/shared/utils/export";
 import { normalizeArabic, normalizeDigits } from "$lib/shared/utils/search";
-import {
-  accountBalance,
-  currencyFractionDigits,
-  summarizeLedger,
-} from "./ledger-report";
+import { accountBalance, summarizeLedger } from "./ledger-report";
 
 type ReportRow = Record<string, unknown>;
 type LedgerSummary = ReturnType<typeof summarizeLedger>;
 
 export function formatReportAmount(amount: number, currency: string) {
-  const digits = currencyFractionDigits(currency);
-  return formatCurrency(amount, currency, {
-    minimumFractionDigits: digits,
-    maximumFractionDigits: digits,
-  });
+  return formatCurrency(amount, currency);
 }
 
 export function statementTotal(

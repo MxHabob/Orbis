@@ -83,6 +83,10 @@ export interface PreferenceValueMap {
   "schedule.timeSlotEnd": string;
   "ai.provider": string;
   "ai.model": string;
+  "print.preferences": Record<string, unknown>;
+  "print.selectedTemplates": Record<string, string>;
+  "print.activeTab": "layout" | "preview";
+  "metrics.chartLayout": unknown[];
 }
 
 export type PreferenceKey = keyof PreferenceValueMap;
@@ -580,5 +584,47 @@ export const PREFERENCE_DEFINITIONS: {
     schemaVersion: 1,
     defaultValue: "",
     validate: isString,
+  },
+  "print.preferences": {
+    key: "print.preferences",
+    scope: "user_org",
+    domain: "print",
+    storageKeyName: "preferences",
+    schemaVersion: 1,
+    defaultValue: {},
+    validate: (v): v is Record<string, unknown> =>
+      typeof v === "object" && v !== null && !Array.isArray(v),
+  },
+  "print.selectedTemplates": {
+    key: "print.selectedTemplates",
+    scope: "user_org",
+    domain: "print",
+    storageKeyName: "selected_templates",
+    schemaVersion: 1,
+    defaultValue: {},
+    validate: (v): v is Record<string, string> =>
+      typeof v === "object" &&
+      v !== null &&
+      !Array.isArray(v) &&
+      Object.values(v).every((item) => typeof item === "string"),
+  },
+  "print.activeTab": {
+    key: "print.activeTab",
+    scope: "user_org",
+    domain: "print",
+    storageKeyName: "active_tab",
+    schemaVersion: 1,
+    defaultValue: "layout",
+    validate: (v): v is "layout" | "preview" =>
+      v === "layout" || v === "preview",
+  },
+  "metrics.chartLayout": {
+    key: "metrics.chartLayout",
+    scope: "user_org",
+    domain: "metrics",
+    storageKeyName: "chart_layout",
+    schemaVersion: 1,
+    defaultValue: [],
+    validate: (v): v is unknown[] => Array.isArray(v),
   },
 };

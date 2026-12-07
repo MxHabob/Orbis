@@ -35,6 +35,18 @@ pub struct SubmitOverrideInput {
     pub reason: String,
 }
 
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct WorkflowPolicyCatalogItem {
+    pub override_type: String,
+    pub risk_level: String,
+    pub default_unit_roles: Vec<String>,
+    pub default_org_roles: Vec<String>,
+    pub default_expires_days: i64,
+    pub unit_roles: Vec<String>,
+    pub org_roles: Vec<String>,
+    pub expires_days: Option<i64>,
+}
+
 pub struct WorkflowService {
     override_repo: Arc<dyn OverrideRequestRepository>,
     org_unit_repo: Arc<dyn OrgUnitRepository>,
@@ -940,6 +952,48 @@ impl WorkflowService {
         self.visible(&access, request, Utc::now(), workflow_settings.as_ref())
             .await
     }
+
+    pub async fn get_policy_catalog(
+        &self,
+        ctx: &RequestContext,
+    ) -> Result<Vec<WorkflowPolicyCatalogItem>, DomainError> {
+        let _ = self.access(ctx, Permission::WorkflowRead).await?;
+        let workflow_settings = self.load_workflow_settings(ctx.tenant_id).await;
+        let kinds = [
+            OverrideType::AdmissionApproval,
+            OverrideType::CapacityOverride,
+            OverrideType::GradeChange,
+            OverrideType::DiscountOverride,
+            OverrideType::LateEnrollment,
+            OverrideType::PrerequisiteBypass,
+            OverrideType::PasswordRecovery,
+        ];
+        Ok(kinds
+            .into_iter()
+            .map(|kind| {
+                let key = kind.to_string();
+                let (risk, default_unit) = policy(kind, true);
+                let (_, default_org) = policy(kind, false);
+                let configured = workflow_settings
+                    .as_ref()
+                    .and_then(|ws| ws.policies.get(&key));
+                WorkflowPolicyCatalogItem {
+                    override_type: key,
+                    risk_level: format!("{risk:?}").to_lowercase(),
+                    default_unit_roles: default_unit.iter().map(|r| (*r).to_owned()).collect(),
+                    default_org_roles: default_org.iter().map(|r| (*r).to_owned()).collect(),
+                    default_expires_days: if kind == OverrideType::PasswordRecovery {
+                        1
+                    } else {
+                        REQUEST_VALID_DAYS
+                    },
+                    unit_roles: configured.map(|c| c.unit_roles.clone()).unwrap_or_default(),
+                    org_roles: configured.map(|c| c.org_roles.clone()).unwrap_or_default(),
+                    expires_days: configured.and_then(|c| c.expires_days),
+                }
+            })
+            .collect())
+    }
 }
 
 #[cfg(test)]
@@ -1062,10 +1116,7 @@ mod tests {
         assert_eq!(request.approval_chain.len(), 2);
         assert_eq!(request.approval_chain[0].approver_role, "registrar");
         assert_eq!(request.approval_chain[1].approver_role, "principal");
-        assert_eq!(
-            request.current_approver_role.as_deref(),
-            Some("registrar")
-        );
+        assert_eq!(request.current_approver_role.as_deref(), Some("registrar"));
         assert_eq!(request.expires_at, Some(now + Duration::days(5)));
 
         // Unconfigured type falls back to built-in default policy

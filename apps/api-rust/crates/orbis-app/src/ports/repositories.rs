@@ -1583,6 +1583,16 @@ pub trait DashboardRepository: Send + Sync {
         units: Option<&[Uuid]>,
         include_finance: bool,
     ) -> Result<DashboardCounts, DomainError>;
+
+    async fn get_counts_in_period(
+        &self,
+        org_id: Uuid,
+        units: Option<&[Uuid]>,
+        include_finance: bool,
+        _period_id: Option<Uuid>,
+    ) -> Result<DashboardCounts, DomainError> {
+        self.get_counts(org_id, units, include_finance).await
+    }
 }
 
 // =========================================================================

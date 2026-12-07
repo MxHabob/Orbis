@@ -1470,6 +1470,25 @@ export function createAcademicsApi(transport: ApiTransport) {
       );
     },
 
+    async getOverridePolicies(): Promise<
+      import("../types").WorkflowPolicyCatalogItemDto[]
+    > {
+      const url = `${transport.baseUrl}/api/v1/overrides/policies`;
+      const res = await transport.transportFetch(url, {
+        headers: transport.token
+          ? {
+              Authorization: `Bearer ${transport.token}`,
+              "Content-Type": "application/json",
+            }
+          : { "Content-Type": "application/json" },
+      });
+      if (!res.ok) return [];
+      const json = await res.json();
+      return (json.data ??
+        json ??
+        []) as import("../types").WorkflowPolicyCatalogItemDto[];
+    },
+
     async getOverrideBulkActions(): Promise<
       import("../types").BulkApprovalActionDto[]
     > {
