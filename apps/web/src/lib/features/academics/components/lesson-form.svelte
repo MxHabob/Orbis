@@ -36,7 +36,7 @@ import { FormField } from "@orbis/ui";
 type Props = {
   orgId: string;
   periodId: string;
-  classId: string;
+  sectionId: string;
   dayOfWeek: number;
   timeSlotId: string;
   timeSlots?: any[];
@@ -52,7 +52,7 @@ type Props = {
 let {
   orgId: _orgId,
   periodId,
-  classId,
+  sectionId,
   dayOfWeek,
   timeSlotId,
   timeSlots = [],
@@ -65,8 +65,8 @@ let {
   onCancel,
 }: Props = $props();
 
-let selectedClassId = $state(
-  untrack(() => String(lesson?.class_id || classId || "")),
+let selectedSectionId = $state(
+  untrack(() => String(lesson?.class_id || sectionId || "")),
 );
 let selectedSubjectId = $state(untrack(() => String(lesson?.subject_id || "")));
 let selectedTeacherId = $state(untrack(() => String(lesson?.teacher_id || "")));
@@ -97,7 +97,7 @@ const form = new FormController({
 const isEditing = $derived(Boolean(lesson?.id));
 const isSubmitting = $derived(form.isSubmitting);
 const SectionSubjectsQuery = createSectionSubjectsQuery(
-  () => selectedClassId,
+  () => selectedSectionId,
   () => periodId,
 );
 const SectionSubjects = $derived(SectionSubjectsQuery.data ?? []);
@@ -182,7 +182,7 @@ async function handleSubmit(event: SubmitEvent) {
   event.preventDefault();
   form.values = {
     period_id: periodId,
-    class_id: selectedClassId,
+    class_id: selectedSectionId,
     subject_id: selectedSubjectId,
     teacher_id: selectedTeacherId,
     time_slot_id: effectiveSelectedSlotId,
@@ -251,8 +251,8 @@ async function handleSubmit(event: SubmitEvent) {
         <AccordionContent class="space-y-3">
           <FormField id="lesson-class" label={m.common_lesson_class()} error={form.errors.class_id?.[0]} required>
             {#snippet children()}
-            <Select type="single" value={selectedClassId} onValueChange={(value: string | undefined) => (selectedClassId = value ?? "")} disabled={isEditing}>
-              <SelectTrigger id="lesson-class" class="h-9 w-full text-sm"><div class="flex items-center gap-1.5 truncate"><Users size={13} class="text-muted-foreground" /><span>{classes.find((item) => String(item.id) === selectedClassId) ? l(classes.find((item) => String(item.id) === selectedClassId).name_ar, classes.find((item) => String(item.id) === selectedClassId).name) : m.common_lesson_select_class()}</span></div></SelectTrigger>
+            <Select type="single" value={selectedSectionId} onValueChange={(value: string | undefined) => (selectedSectionId = value ?? "")} disabled={isEditing}>
+              <SelectTrigger id="lesson-class" class="h-9 w-full text-sm"><div class="flex items-center gap-1.5 truncate"><Users size={13} class="text-muted-foreground" /><span>{classes.find((item) => String(item.id) === selectedSectionId) ? l(classes.find((item) => String(item.id) === selectedSectionId).name_ar, classes.find((item) => String(item.id) === selectedSectionId).name) : m.common_lesson_select_class()}</span></div></SelectTrigger>
               <SelectContent>{#each classes as item (item.id)}<SelectItem value={String(item.id)}>{l(item.name_ar, item.name)}</SelectItem>{/each}</SelectContent>
             </Select>
             {/snippet}

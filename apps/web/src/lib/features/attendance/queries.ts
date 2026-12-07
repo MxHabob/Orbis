@@ -11,13 +11,13 @@ import { api, queryKeys, type MarkAttendanceRequest } from "$lib/api";
 
 /** List attendance records for a specific class and date */
 export function createAttendanceQuery(
-  classId: () => string,
+  sectionId: () => string,
   date: () => string,
 ) {
   return createQuery(() => ({
-    queryKey: queryKeys.assessment.attendance(classId(), date()),
-    queryFn: () => api.listAttendance(classId(), date()),
-    enabled: !!classId() && !!date(),
+    queryKey: queryKeys.assessment.attendance(sectionId(), date()),
+    queryFn: () => api.listAttendance(sectionId(), date()),
+    enabled: !!sectionId() && !!date(),
     staleTime: 60 * 1000,
   }));
 }

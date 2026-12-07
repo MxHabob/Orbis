@@ -1,72 +1,32 @@
 // ── UI Store ─────────────────────────────────────────────────────────
+// Manages ephemeral application chrome state (`showAskOrbis`, `showSearch`,
+// `focusMode`, dialogs) and delegates all persisted preferences to `preferencesService`.
 
 import { page } from "$app/state";
+import { preferencesService } from "$lib/core/preferences/preferences.svelte";
+import {
+  PREFERENCE_DEFINITIONS,
+  type PreferenceKey,
+  type PreferenceValueMap,
+} from "$lib/core/preferences/schema";
 
 export interface UiPreferenceScope {
   userId: string;
   organizationId: string;
 }
 
-export interface UiPreferenceValues {
-  "exams.selectedPeriodId": string;
-  "grades.selectedClassId": string;
-  "results.viewMode": "period" | "annual";
-  "results.selectedPeriodId": string;
-  "results.selectedYearId": string;
-  "results.selectedClassId": string;
-  "assignments.selectedYearId": string;
-  "assignments.selectedPeriodId": string;
-  "assignments.selectedClassId": string;
-  "calendar.selectedYearId": string;
-  "calendar.viewMode": "timeline" | "cards";
-  "exams.sessionType": "final" | "midterm" | "quiz" | "practical";
-  "exams.ai.preferredPeriod": "both" | "morning" | "afternoon";
-  "exams.ai.maxExamsPerDay": 1 | 2;
-  "exams.ai.defaultDurationMinutes": number;
-  "exams.ai.separateDivisions": boolean;
-  "exams.ai.separateGenders": boolean;
-  "exams.ai.balanceHalls": boolean;
-  "students.studyMode":
-    | "regular"
-    | "part_time"
-    | "distance_learning"
-    | "homeschooled"
-    | "auditor"
-    | "visiting"
-    | "exchange"
-    | "special_needs";
-  "students.classId": string;
-  "employees.employeeType": "teacher" | "admin" | "staff" | "other";
-  "employees.employmentType":
-    | "full_time"
-    | "part_time"
-    | "contract"
-    | "hourly"
-    | "volunteer";
-  "employees.workShift": "morning" | "evening" | "flexible";
-  "users.personaType": "employee" | "student" | "guardian" | "custom";
-  "schedule.timeSlotStart": string;
-  "schedule.timeSlotEnd": string;
-}
+export type UiPreferenceValues = PreferenceValueMap;
+type UiPreferenceKey = PreferenceKey;
 
 export interface TimeSlotRangePreference {
   startTime: string;
   endTime: string;
 }
 
-type UiPreferenceKey = keyof UiPreferenceValues;
-
 const DEFAULT_TIME_SLOT_RANGE: TimeSlotRangePreference = {
   startTime: "08:00",
   endTime: "08:45",
 };
-
-function getPreferenceStorageKey(
-  scope: UiPreferenceScope,
-  key: UiPreferenceKey,
-): string {
-  return `orbis:ui-preferences:v1:${encodeURIComponent(scope.userId)}:${encodeURIComponent(scope.organizationId)}:${key}`;
-}
 
 function isTimeOfDay(value: unknown): value is string {
   return typeof value === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(value);
@@ -78,14 +38,14 @@ function getMinutes(value: string): number {
 }
 
 class UIStore {
-  private aiProviderModels = $state<
-    Record<string, { provider: string; model: string }>
-  >({});
-
   globalLoading = $state(false);
   _showAskOrbis = $state(false);
   showUpgradeDialog = $state(false);
-  focusMode = $state(localStorage.getItem("orbis_focus_mode") === "true");
+  showActivationDialog = $state(false);
+  focusMode = $state(
+    typeof localStorage !== "undefined" &&
+      localStorage.getItem("orbis_focus_mode") === "true",
+  );
   showSearch = $state(false);
 
   get showAskOrbis() {
@@ -110,7 +70,9 @@ class UIStore {
 
   toggleFocusMode() {
     this.focusMode = !this.focusMode;
-    localStorage.setItem("orbis_focus_mode", String(this.focusMode));
+    if (typeof localStorage !== "undefined") {
+      localStorage.setItem("orbis_focus_mode", String(this.focusMode));
+    }
   }
 
   toggleUpgradeDialog() {
@@ -120,8 +82,6 @@ class UIStore {
   setUpgradeDialog(show: boolean) {
     this.showUpgradeDialog = show;
   }
-
-  showActivationDialog = $state(false);
 
   setActivationDialog(show: boolean) {
     this.showActivationDialog = show;
@@ -141,24 +101,14 @@ class UIStore {
     fallback: UiPreferenceValues[Key],
     isValid: (value: unknown) => value is UiPreferenceValues[Key],
   ): UiPreferenceValues[Key] {
-    if (
-      typeof localStorage === "undefined" ||
-      !scope.userId ||
-      !scope.organizationId
-    ) {
-      return fallback;
-    }
-
-    try {
-      const stored = localStorage.getItem(getPreferenceStorageKey(scope, key));
-      if (stored === null) return fallback;
-
-      const value: unknown = JSON.parse(stored);
+    if (key in PREFERENCE_DEFINITIONS) {
+      const value = preferencesService.get(key, {
+        userId: scope.userId,
+        orgId: scope.organizationId,
+      });
       return isValid(value) ? value : fallback;
-    } catch (error) {
-      console.error(`Failed to restore UI preference "${key}":`, error);
-      return fallback;
     }
+    return fallback;
   }
 
   setPreference<Key extends UiPreferenceKey>(
@@ -166,21 +116,11 @@ class UIStore {
     key: Key,
     value: UiPreferenceValues[Key],
   ): void {
-    if (
-      typeof localStorage === "undefined" ||
-      !scope.userId ||
-      !scope.organizationId
-    ) {
-      return;
-    }
-
-    try {
-      localStorage.setItem(
-        getPreferenceStorageKey(scope, key),
-        JSON.stringify(value),
-      );
-    } catch (error) {
-      console.error(`Failed to save UI preference "${key}":`, error);
+    if (key in PREFERENCE_DEFINITIONS) {
+      preferencesService.set(key, value, {
+        userId: scope.userId,
+        orgId: scope.organizationId,
+      });
     }
   }
 
@@ -222,22 +162,17 @@ class UIStore {
   }
 
   getAiProviderModel(orgId: string): { provider: string; model: string } {
-    const key = encodeURIComponent(orgId);
-    const preferences = this.aiProviderModels[key];
-    if (preferences) return preferences;
-
+    if (!orgId) return { provider: "", model: "" };
     return {
-      provider: localStorage.getItem(`orbis_ai_provider_${key}`) ?? "",
-      model: localStorage.getItem(`orbis_ai_model_${key}`) ?? "",
+      provider: preferencesService.get("ai.provider", { orgId }),
+      model: preferencesService.get("ai.model", { orgId }),
     };
   }
 
   setAiProviderModel(orgId: string, provider: string, model: string) {
     if (!orgId) return;
-    const key = encodeURIComponent(orgId);
-    this.aiProviderModels[key] = { provider, model };
-    localStorage.setItem(`orbis_ai_provider_${key}`, provider);
-    localStorage.setItem(`orbis_ai_model_${key}`, model);
+    preferencesService.set("ai.provider", provider, { orgId });
+    preferencesService.set("ai.model", model, { orgId });
   }
 }
 

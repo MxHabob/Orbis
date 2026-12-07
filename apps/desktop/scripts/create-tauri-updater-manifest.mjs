@@ -123,7 +123,9 @@ if (
   });
 
   if (target === "x86_64-unknown-linux-gnu") {
-    const endpoint = normalizeUpdaterEndpoint(process.env.TAURI_UPDATER_ENDPOINT);
+    const endpoint = normalizeUpdaterEndpoint(
+      process.env.TAURI_UPDATER_ENDPOINT,
+    );
     const latestUrl = new URL(endpoint);
     const productPath = latestUrl.pathname.replace(/\/latest\.json$/, "");
     const tag = process.env.RELEASE_TAG;

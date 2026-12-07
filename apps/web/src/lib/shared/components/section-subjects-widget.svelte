@@ -26,15 +26,15 @@ import { page } from "$app/state";
 import { createAllEmployeesQuery } from "$lib/features/employees/queries";
 import { getTeacherDisplayName } from "$lib/features/academics/components/teacher-select.svelte";
 
-let { classId, periodId }: { classId: string; periodId: string } = $props();
+let { sectionId, periodId }: { sectionId: string; periodId: string } = $props();
 
 const orgId = $derived(String(page.params.orgId || ""));
 const isArabic = $derived(getLocale() === "ar");
 
 const subjectsQuery = createQuery(() => ({
-  queryKey: ["class-subjects-widget", classId, periodId],
+  queryKey: ["class-subjects-widget", sectionId, periodId],
   queryFn: async () => {
-    const offerings = await api.listSectionSubjects(classId, periodId);
+    const offerings = await api.listSectionSubjects(sectionId, periodId);
     const catalog = await api.listSubjects();
     const byId = new Map(catalog.map((s: any) => [String(s.id), s]));
     return offerings.map((o: any) => ({
@@ -42,7 +42,7 @@ const subjectsQuery = createQuery(() => ({
       catalog: byId.get(String(o.subject_id)),
     }));
   },
-  enabled: !!classId && !!periodId,
+  enabled: !!sectionId && !!periodId,
   staleTime: 5 * 60 * 1000,
 }));
 
@@ -90,7 +90,7 @@ function teacherName(subject: any): string {
         size="xs"
         class="h-6 px-2 text-[11px] font-semibold text-primary hover:bg-primary/10 hover:text-primary gap-1"
         onclick={() =>
-          goto(localizeHref(`/${orgId}/academics/sections/${classId}/curriculum`))}
+          goto(localizeHref(`/${orgId}/academics/sections/${sectionId}/curriculum`))}
       >
         <Plus size={12} />
         {m.ui_section_subjects_link_subject()}
@@ -119,7 +119,7 @@ function teacherName(subject: any): string {
           size="sm"
           class="mt-3 h-7 text-xs font-semibold"
           onclick={() =>
-            goto(localizeHref(`/${orgId}/academics/sections/${classId}/curriculum`))}
+            goto(localizeHref(`/${orgId}/academics/sections/${sectionId}/curriculum`))}
         >
           <Plus size={12} class="me-1" />
           {m.ui_section_subjects_link_new_subject()}
@@ -130,7 +130,7 @@ function teacherName(subject: any): string {
         {#each subjects as subject (subject.id)}
           {@const color = subject.catalog?.color}
           <a
-            href={localizeHref(`/${orgId}/academics/sections/${classId}/curriculum/${subject.id}`)}
+            href={localizeHref(`/${orgId}/academics/sections/${sectionId}/curriculum/${subject.id}`)}
             class="group flex items-center justify-between gap-3 px-4 py-2.5 hover:bg-muted/40 transition-colors"
           >
             <div class="flex items-center gap-3 min-w-0">

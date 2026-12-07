@@ -109,12 +109,8 @@ impl ManagedComponentManager {
         component_id: &str,
         target: &str,
     ) -> Result<InstalledComponent, String> {
-        self.ensure_installed_with_progress(
-            component_id,
-            target,
-            None::<fn(u64, Option<u64>)>,
-        )
-        .await
+        self.ensure_installed_with_progress(component_id, target, None::<fn(u64, Option<u64>)>)
+            .await
     }
 
     pub async fn ensure_installed_with_progress<F>(
@@ -129,7 +125,8 @@ impl ManagedComponentManager {
         validate_component_id(component_id)?;
         let _guard = self.operation_lock.lock().await;
         let download_result = if self.manifest_url.is_some() && self.public_key.is_some() {
-            self.download_latest(component_id, target, on_progress).await
+            self.download_latest(component_id, target, on_progress)
+                .await
         } else {
             Err("The component update source and verification key are not configured.".to_string())
         };

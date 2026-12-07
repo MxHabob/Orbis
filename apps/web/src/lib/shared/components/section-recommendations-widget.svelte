@@ -6,13 +6,13 @@ import { Skeleton } from "@orbis/ui/skeleton";
 import { CheckCircle, Info, InfoCircle, Sparkles } from "@orbis/icons";
 import WorkspaceCard from "./workspace-card.svelte";
 
-let { classId, periodId }: { classId: string; periodId: string } = $props();
+let { sectionId, periodId }: { sectionId: string; periodId: string } = $props();
 
 // Fetch metrics to generate contextual recommendations
 const classMetricsQuery = createQuery(() => ({
-  queryKey: ["class-metrics", classId, periodId],
+  queryKey: ["class-metrics", sectionId, periodId],
   queryFn: () => api.listGrades().catch(() => []),
-  enabled: !!classId && !!periodId,
+  enabled: !!sectionId && !!periodId,
   staleTime: 5 * 60 * 1000,
 }));
 

@@ -1,11 +1,21 @@
 import { goto } from "$app/navigation";
 import { localizeHref } from "$lib/paraglide/runtime";
+import * as m from "$lib/paraglide/messages";
+import { confirmStore } from "./confirm.svelte";
 
 export interface OpenTab {
   id: string;
   path: string;
   title: string;
   hasCustomTitle?: boolean;
+  dirty?: boolean;
+}
+
+export interface TabGuardRegistration {
+  isDirty: () => boolean;
+  preserveDraftOnTabSwitch?: boolean;
+  confirmLeave: () => Promise<boolean>;
+  onDiscard?: () => void;
 }
 
 const MAX_TABS = 10;
@@ -23,7 +33,11 @@ class TabsStore {
   private closedStack: OpenTab[] = [];
   private openNewOnNextSync = false;
   private pendingNavPath: string | null = null;
+  private pendingNavKind: "new-tab" | "switch-tab" | "close-tab" | null = null;
   private hydratedOrgId = "";
+  private activeGuard: { tabId: string; guard: TabGuardRegistration } | null =
+    null;
+  private draftCleanupHandlers = new Map<string, () => void>();
 
   private persist(orgId: string) {
     if (typeof sessionStorage === "undefined" || !orgId) return;
@@ -66,8 +80,45 @@ class TabsStore {
     }
   }
 
+  isTabSwitchInProgress(): boolean {
+    return (
+      this.pendingNavKind === "new-tab" || this.pendingNavKind === "switch-tab"
+    );
+  }
+
+  registerGuard(tabId: string, guard: TabGuardRegistration): () => void {
+    this.activeGuard = { tabId, guard };
+    return () => {
+      if (
+        this.activeGuard?.tabId === tabId &&
+        this.activeGuard.guard === guard
+      ) {
+        this.activeGuard = null;
+      }
+    };
+  }
+
+  registerDraftCleanup(tabId: string, cleanup: () => void): () => void {
+    this.draftCleanupHandlers.set(tabId, cleanup);
+    return () => {
+      if (this.draftCleanupHandlers.get(tabId) === cleanup) {
+        this.draftCleanupHandlers.delete(tabId);
+      }
+    };
+  }
+
+  setTabDirty(orgId: string, tabId: string, dirty: boolean) {
+    if (!tabId) return;
+    const idx = this.tabs.findIndex((t) => t.id === tabId);
+    if (idx === -1) return;
+    if (Boolean(this.tabs[idx].dirty) === dirty) return;
+    this.tabs[idx] = { ...this.tabs[idx], dirty };
+    if (orgId) this.persist(orgId);
+  }
+
   markNextNavigationAsNewTab() {
     this.openNewOnNextSync = true;
+    this.pendingNavKind = "new-tab";
   }
 
   syncRoute(orgId: string, path: string, title: string) {
@@ -82,10 +133,12 @@ class TabsStore {
         return;
       }
       this.pendingNavPath = null;
+      this.pendingNavKind = null;
     }
 
     if (this.tabs.length === 0 || this.openNewOnNextSync) {
       this.openNewOnNextSync = false;
+      this.pendingNavKind = null;
       const existing = this.tabs.find((t) => t.path === normalizedPath);
       if (existing) {
         existing.title = safeTitle;
@@ -147,25 +200,69 @@ class TabsStore {
     }
   }
 
-  private navigateToTab(targetPath: string) {
+  private async canSwitchAwayFromActiveTab(): Promise<boolean> {
+    const reg = this.activeGuard;
+    if (!reg || reg.tabId !== this.activeTabId) return true;
+    if (!reg.guard.isDirty()) return true;
+    if (reg.guard.preserveDraftOnTabSwitch) return true;
+    return reg.guard.confirmLeave();
+  }
+
+  private async canCloseTab(orgId: string, tab: OpenTab): Promise<boolean> {
+    if (
+      tab.id === this.activeTabId &&
+      this.activeGuard?.tabId === tab.id &&
+      this.activeGuard.guard.isDirty()
+    ) {
+      return this.activeGuard.guard.confirmLeave();
+    }
+    if (!tab.dirty) return true;
+    const confirmed = await confirmStore.prompt({
+      title: m.common_unsaved_changes(),
+      description: m.common_unsaved_changes_desc(),
+      confirmText: m.common_unsaved_discard(),
+      cancelText: m.common_unsaved_stay(),
+      variant: "destructive",
+      requireHold: false,
+    });
+    if (confirmed) {
+      this.draftCleanupHandlers.get(tab.id)?.();
+      this.setTabDirty(orgId, tab.id, false);
+    }
+    return confirmed;
+  }
+
+  private navigateToTab(
+    targetPath: string,
+    kind: "new-tab" | "switch-tab" | "close-tab",
+  ) {
     this.pendingNavPath = targetPath;
+    this.pendingNavKind = kind;
     void goto(localizeHref(targetPath)).finally(() => {
       if (this.pendingNavPath === targetPath) {
         this.pendingNavPath = null;
+        this.pendingNavKind = null;
       }
     });
   }
 
-  openNewTab(orgId: string, path?: string, title = "Orbis", dedupe = false) {
+  async openNewTab(
+    orgId: string,
+    path?: string,
+    title = "Orbis",
+    dedupe = false,
+  ) {
     if (!orgId) return;
     const targetPath = path || `/${orgId}`;
     if (dedupe) {
       const existing = this.tabs.find((t) => t.path === targetPath);
       if (existing) {
-        this.activateTab(orgId, existing.id);
+        await this.activateTab(orgId, existing.id);
         return;
       }
     }
+
+    if (!(await this.canSwitchAwayFromActiveTab())) return;
 
     const tab: OpenTab = { id: createId(), path: targetPath, title };
     const next = [...this.tabs, tab];
@@ -173,22 +270,29 @@ class TabsStore {
       next.length > MAX_TABS ? next.slice(next.length - MAX_TABS) : next;
     this.activeTabId = tab.id;
     this.persist(orgId);
-    this.navigateToTab(targetPath);
+    this.navigateToTab(targetPath, "new-tab");
   }
 
-  activateTab(orgId: string, id: string) {
+  async activateTab(orgId: string, id: string) {
+    if (id === this.activeTabId) return;
     const tab = this.tabs.find((t) => t.id === id);
     if (!tab) return;
+    if (!(await this.canSwitchAwayFromActiveTab())) return;
     this.activeTabId = tab.id;
     this.persist(orgId);
-    this.navigateToTab(tab.path);
+    this.navigateToTab(tab.path, "switch-tab");
   }
 
-  closeTab(orgId: string, id: string) {
+  async closeTab(orgId: string, id: string) {
     const idx = this.tabs.findIndex((t) => t.id === id);
     if (idx === -1) return;
 
-    const removed = this.tabs[idx];
+    const target = this.tabs[idx];
+    if (!(await this.canCloseTab(orgId, target))) return;
+
+    const currentIdx = this.tabs.findIndex((t) => t.id === id);
+    if (currentIdx === -1) return;
+    const removed = this.tabs[currentIdx];
     this.closedStack.push(removed);
     if (this.closedStack.length > MAX_TABS) {
       this.closedStack.shift();
@@ -200,7 +304,7 @@ class TabsStore {
       this.tabs = [{ id: createId(), path: homePath, title: removed.title }];
       this.activeTabId = this.tabs[0].id;
       this.persist(orgId);
-      this.navigateToTab(homePath);
+      this.navigateToTab(homePath, "close-tab");
       return;
     }
 
@@ -208,10 +312,10 @@ class TabsStore {
     this.tabs = remaining;
 
     if (this.activeTabId === id) {
-      const fallback = remaining[Math.min(idx, remaining.length - 1)];
+      const fallback = remaining[Math.min(currentIdx, remaining.length - 1)];
       this.activeTabId = fallback.id;
       this.persist(orgId);
-      this.navigateToTab(fallback.path);
+      this.navigateToTab(fallback.path, "close-tab");
     } else {
       this.persist(orgId);
     }
@@ -230,10 +334,19 @@ class TabsStore {
     this.persist(orgId);
   }
 
-  reopenLastClosed(orgId: string) {
-    const last = this.closedStack.pop();
-    if (!last || !orgId) return;
-    this.openNewTab(orgId, last.path, last.title);
+  async reopenLastClosed(orgId: string) {
+    if (!orgId || this.closedStack.length === 0) return;
+    const last = this.closedStack[this.closedStack.length - 1];
+    if (!last) return;
+    if (!(await this.canSwitchAwayFromActiveTab())) return;
+    this.closedStack.pop();
+    const reopened: OpenTab = { ...last, id: createId(), dirty: false };
+    const next = [...this.tabs, reopened];
+    this.tabs =
+      next.length > MAX_TABS ? next.slice(next.length - MAX_TABS) : next;
+    this.activeTabId = reopened.id;
+    this.persist(orgId);
+    this.navigateToTab(reopened.path, "new-tab");
   }
 }
 

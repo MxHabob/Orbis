@@ -5,7 +5,7 @@
 -->
 <script lang="ts">
 import * as m from "$lib/paraglide/messages";
-import ClassSelect from "$lib/features/academics/components/class-select.svelte";
+import SectionSelect from "$lib/features/academics/components/section-select.svelte";
 import {
   Card,
   CardAction,
@@ -80,10 +80,10 @@ let personSheetOpen = $state(false);
           <span class="text-[10px] text-muted-foreground">{m.students_student_detail_row_class_desc()}</span>
         </div>
         <div class="w-full md:w-80 shrink-0">
-          <ClassSelect
+          <SectionSelect
             orgId={details.orgId}
-            value={details.classId || null}
-            onchange={(v) => (details.classId = v ?? "")}
+            value={details.sectionId || null}
+            onchange={(v) => (details.sectionId = v ?? "")}
             class="w-full"
           />
         </div>

@@ -11,7 +11,7 @@ import {
   type SheetRow,
   type SheetScore,
   type SheetSubject,
-} from "./class-grade-sheet";
+} from "./section-grade-sheet";
 
 const manifestName = "_Orbis";
 const manifestVersion = "grade-workbook-2";
@@ -32,8 +32,8 @@ interface GradeWorkbookContext {
 }
 
 export interface GradeWorkbookSheet {
-  classId: string;
-  className: string;
+  sectionId: string;
+  sectionName: string;
   rosterPeriodId: string;
   rows: SheetRow[];
   subjects: SheetSubject[];
@@ -42,8 +42,8 @@ export interface GradeWorkbookSheet {
 
 export interface GradeWorkbookChange {
   id: string;
-  classId: string;
-  className: string;
+  sectionId: string;
+  sectionName: string;
   studentId: string;
   student: string;
   subject: string;
@@ -58,7 +58,7 @@ export interface GradeWorkbookChange {
 
 export interface GradeWorkbookInvalidCell {
   id: string;
-  classId: string;
+  sectionId: string;
   studentId: string;
   field: string;
   rawValue: string | number;
@@ -75,7 +75,7 @@ export interface GradeWorkbookPlan {
 
 interface SheetManifest {
   name: string;
-  classId: string;
+  sectionId: string;
   rosterPeriodId: string;
   schema: string;
 }
@@ -144,7 +144,7 @@ export function buildGradeWorkbook(
   workbook.Workbook = { Views: [{ RTL: context.arabic }] };
   const manifest = [[manifestVersion, context.orgId, context.periodId]];
   for (const scope of scopes) {
-    const name = safeSheetName(scope.className, workbook.SheetNames.length);
+    const name = safeSheetName(scope.sectionName, workbook.SheetNames.length);
     const subjects = scope.subjects.filter(
       (subject) => subject.components.length,
     );
@@ -202,7 +202,7 @@ export function buildGradeWorkbook(
       [
         [
           context.orgName,
-          scope.className,
+          scope.sectionName,
           context.yearLabel,
           context.periodLabel,
         ]
@@ -410,7 +410,7 @@ export function buildGradeWorkbook(
     XLSX.utils.book_append_sheet(workbook, sheet, name);
     manifest.push([
       name,
-      scope.classId,
+      scope.sectionId,
       scope.rosterPeriodId,
       schemaOf(scope.subjects),
     ]);
@@ -498,23 +498,23 @@ function readManifest(
   ) {
     throw new Error(m.exams_grade_sheet_file_context());
   }
-  const classIds = new Set<string>();
+  const sectionIds = new Set<string>();
   const names = new Set<string>();
-  return entries.map(([name, classId, rosterPeriodId, schema]) => {
+  return entries.map(([name, sectionId, rosterPeriodId, schema]) => {
     if (
       !name ||
-      !classId ||
+      !sectionId ||
       !rosterPeriodId ||
       !schema ||
       names.has(name) ||
-      classIds.has(classId) ||
+      sectionIds.has(sectionId) ||
       !workbook.Sheets[name]
     ) {
       throw new Error(m.exams_grade_sheet_file_context());
     }
     names.add(name);
-    classIds.add(classId);
-    return { name, classId, rosterPeriodId, schema };
+    sectionIds.add(sectionId);
+    return { name, sectionId, rosterPeriodId, schema };
   });
 }
 
@@ -543,7 +543,7 @@ function readSnapshot(value: unknown): [SheetScore, string | null][] | null {
 export async function reviewGradeWorkbook(
   workbook: XLSX.WorkBook,
   context: GradeWorkbookContext,
-  loadSheet: (classId: string) => Promise<GradeWorkbookSheet>,
+  loadSheet: (sectionId: string) => Promise<GradeWorkbookSheet>,
   arabic: boolean,
 ): Promise<GradeWorkbookPlan> {
   const plan: GradeWorkbookPlan = {
@@ -554,7 +554,7 @@ export async function reviewGradeWorkbook(
     errors: [],
   };
   for (const entry of readManifest(workbook, context)) {
-    const scope = await loadSheet(entry.classId);
+    const scope = await loadSheet(entry.sectionId);
     plan.sheets.push(scope);
     const addError = (message: string, row?: number, col?: number) => {
       const address =
@@ -563,7 +563,7 @@ export async function reviewGradeWorkbook(
           : col === undefined
             ? ` · ${row + 1}`
             : ` · ${XLSX.utils.encode_cell({ r: row, c: col })}`;
-      plan.errors.push(`${scope.className}${address} — ${message}`);
+      plan.errors.push(`${scope.sectionName}${address} — ${message}`);
     };
     if (
       entry.rosterPeriodId !== scope.rosterPeriodId ||
@@ -641,8 +641,8 @@ export async function reviewGradeWorkbook(
         const value = parseSheetScore(raw, component.max_score);
         if (value == null) {
           plan.invalidCells.push({
-            id: `${scope.classId}:${studentId}:${field}`,
-            classId: scope.classId,
+            id: `${scope.sectionId}:${studentId}:${field}`,
+            sectionId: scope.sectionId,
             studentId,
             field,
             rawValue: typeof raw === "number" ? raw : String(raw),
@@ -668,9 +668,9 @@ export async function reviewGradeWorkbook(
           continue;
         }
         const change: GradeWorkbookChange = {
-          id: `${scope.classId}:${studentId}:${field}`,
-          classId: scope.classId,
-          className: scope.className,
+          id: `${scope.sectionId}:${studentId}:${field}`,
+          sectionId: scope.sectionId,
+          sectionName: scope.sectionName,
           studentId,
           student: studentText(row, arabic),
           subject: headerText(subject, arabic),

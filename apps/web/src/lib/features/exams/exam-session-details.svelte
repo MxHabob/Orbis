@@ -249,9 +249,9 @@ function getSubjectName(subjectId: string) {
   return sub ? sub.name_ar || sub.name : subjectId;
 }
 
-function getClassName(classId: string) {
-  const cls = classById.get(String(classId));
-  return cls ? cls.name_ar || cls.name : classId;
+function getClassName(sectionId: string) {
+  const cls = classById.get(String(sectionId));
+  return cls ? cls.name_ar || cls.name : sectionId;
 }
 
 function getSectionSubject(sectionSubjectId: string) {
@@ -1643,15 +1643,17 @@ async function handleToggleHall(room: any) {
 	onSuccess={loadSession}
 />
 
-<BulkSubjectAddSheet
-	bind:open={isBulkSubjectSheetOpen}
-	{orgId}
-	{sessionId}
-	periodId={session?.period_id || ""}
-	examStartDate={session?.start_date || ""}
-	examEndDate={session?.end_date || ""}
-	onSuccess={loadSession}
-/>
+{#if isBulkSubjectSheetOpen}
+	<BulkSubjectAddSheet
+		bind:open={isBulkSubjectSheetOpen}
+		{orgId}
+		{sessionId}
+		periodId={session?.period_id || ""}
+		examStartDate={session?.start_date || ""}
+		examEndDate={session?.end_date || ""}
+		onSuccess={loadSession}
+	/>
+{/if}
 
 <SessionCreateSheet
 	bind:open={isEditSheetOpen}

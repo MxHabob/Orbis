@@ -62,11 +62,11 @@ export class PersonalInfoState {
     this.registration.setField("gender", value);
   }
 
-  get classId() {
+  get sectionId() {
     return this.registration.values.class_id;
   }
 
-  set classId(value: string) {
+  set sectionId(value: string) {
     this.registration.setField("class_id", value);
   }
 
@@ -166,7 +166,7 @@ export class PersonalInfoState {
     }
 
     this.sex = p.gender || "";
-    this.classId = String(e?.section_id || "");
+    this.sectionId = String(e?.section_id || "");
     this.studentNumber = s.student_number || "";
     this.email = p.email || "";
     this.phone = p.phone || "";

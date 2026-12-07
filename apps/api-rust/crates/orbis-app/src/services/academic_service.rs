@@ -610,6 +610,15 @@ impl AcademicService {
             }
         }
 
+        for offering in self.section_subject_repo.find_by_section(id).await? {
+            if self.section_subject_repo.has_dependencies(offering.id).await? {
+                return Err(DomainError::Conflict(
+                    "Cannot delete a section with existing lessons, grades, attendance records, or exam schedules. Deactivate it instead."
+                        .into(),
+                ));
+            }
+        }
+
         let now = Utc::now();
         section.is_deleted = true;
         section.is_active = false;
@@ -631,6 +640,36 @@ impl AcademicService {
             .await;
 
         Ok(())
+    }
+
+    /// Restore a soft-deleted Section (Class)
+    pub async fn restore_section(
+        &self,
+        ctx: &RequestContext,
+        id: Uuid,
+    ) -> Result<Section, DomainError> {
+        self.permission_checker
+            .check(ctx, Permission::SectionDelete)
+            .await?;
+
+        let mut section = self
+            .section_repo
+            .find_by_id(id)
+            .await?
+            .filter(|s| s.org_id == ctx.tenant_id)
+            .ok_or_else(|| DomainError::NotFound(format!("Section {} not found", id)))?;
+
+        if !section.is_deleted {
+            return Ok(section);
+        }
+
+        section.is_deleted = false;
+        section.is_active = true;
+        section.deleted_at = None;
+        section.updated_at = Utc::now();
+
+        self.section_repo.save(&section).await?;
+        Ok(section)
     }
 
     /// Assign teaching of a subject to a Section (SectionSubject)

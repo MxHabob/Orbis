@@ -16,13 +16,13 @@ import {
   loadClassGradeSheet,
   loadGradeSheetReferences,
   withSheetTotals,
-} from "./class-grade-sheet";
+} from "./section-grade-sheet";
 import type { GradeWorkbookPlan } from "./grade-workbook";
 
 export function createBulkWorkbookState(options: {
   getOrgId: () => string;
   getPeriod: () => AcademicPeriodDto;
-  getCurrentClassId: () => string | null | undefined;
+  getCurrentSectionId: () => string | null | undefined;
   getBlocked: () => boolean;
   getCanEdit: () => boolean;
   onBusyChange: (busy: boolean) => void;
@@ -39,16 +39,16 @@ export function createBulkWorkbookState(options: {
     [label(section), section.code].filter(Boolean).join(" / ");
 
   let selectedIds = $state<string[]>([]);
-  let lastAutoClassId = "";
+  let lastAutoSectionId = "";
   let filter = $state("");
   let busy = $state(false);
   let sectionsPopoverOpen = $state(false);
 
   $effect(() => {
-    const currentClassId = options.getCurrentClassId();
-    if (currentClassId && currentClassId !== lastAutoClassId) {
-      selectedIds = Array.from(new Set([...selectedIds, currentClassId]));
-      lastAutoClassId = currentClassId;
+    const currentSectionId = options.getCurrentSectionId();
+    if (currentSectionId && currentSectionId !== lastAutoSectionId) {
+      selectedIds = Array.from(new Set([...selectedIds, currentSectionId]));
+      lastAutoSectionId = currentSectionId;
     }
   });
 
@@ -96,11 +96,11 @@ export function createBulkWorkbookState(options: {
       ]);
       const scopes = [];
       const empty: string[] = [];
-      for (const classId of selectedIds) {
-        const section = classes.data?.find((item) => item.id === classId);
+      for (const sectionId of selectedIds) {
+        const section = classes.data?.find((item) => item.id === sectionId);
         if (!section) continue;
         const scope = await loadClassGradeSheet(
-          classId,
+          sectionId,
           period.id,
           periods,
           references,
@@ -114,8 +114,8 @@ export function createBulkWorkbookState(options: {
         }
         scopes.push({
           ...scope,
-          classId,
-          className: sectionLabel(section),
+          sectionId,
+          sectionName: sectionLabel(section),
           rows: scope.rows.map((row) =>
             withSheetTotals(row, scope.subjects, []),
           ),
@@ -176,16 +176,16 @@ export function createBulkWorkbookState(options: {
     return reviewGradeWorkbook(
       workbook,
       { orgId, periodId: period.id },
-      async (classId) => {
-        const section = sections.get(classId);
+      async (sectionId) => {
+        const section = sections.get(sectionId);
         if (!section) throw new Error(m.exams_grade_sheet_file_context());
         const scope = await loadClassGradeSheet(
-          classId,
+          sectionId,
           period.id,
           periods,
           references,
         );
-        return { ...scope, classId, className: sectionLabel(section) };
+        return { ...scope, sectionId, sectionName: sectionLabel(section) };
       },
       arabic,
     );

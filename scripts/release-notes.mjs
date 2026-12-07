@@ -176,7 +176,11 @@ function parseReleaseMarkdownToEntry(version, markdown, mtimeIso) {
 
   const mapSectionType = (heading) => {
     const lower = heading.toLowerCase();
-    if (lower.includes("add") || lower.includes("feat") || lower.includes("new"))
+    if (
+      lower.includes("add") ||
+      lower.includes("feat") ||
+      lower.includes("new")
+    )
       return "feature";
     if (lower.includes("fix") || lower.includes("bug")) return "fix";
     if (lower.includes("break") || lower.includes("known")) return "known";

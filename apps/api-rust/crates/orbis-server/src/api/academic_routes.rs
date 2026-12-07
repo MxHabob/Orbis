@@ -729,6 +729,19 @@ async fn delete_section(
     Ok(ApiResponse::ok(true))
 }
 
+#[utoipa::path(post, path = "/api/v1/sections/{id}/restore",
+    params(("id" = Uuid, Path, description = "Section ID")),
+    responses((status = 200, body = SectionDto)),
+    security(("bearer" = [])), tag = "Academic")]
+async fn restore_section(
+    ctx: AuthContext,
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+) -> Result<Json<ApiResponse<SectionDto>>, ApiError> {
+    let section = state.academic_service.restore_section(&ctx, id).await?;
+    Ok(ApiResponse::ok(section_to_dto(section)))
+}
+
 #[utoipa::path(post, path = "/api/v1/section-subjects", request_body = AssignSectionSubjectRequest,
     responses((status = 201, body = SectionSubjectDto)),
     security(("bearer" = [])), tag = "Academic")]
@@ -940,6 +953,7 @@ pub fn routes() -> Router<AppState> {
             "/api/v1/sections/:id",
             get(get_section).put(update_section).delete(delete_section),
         )
+        .route("/api/v1/sections/:id/restore", post(restore_section))
         .route(
             "/api/v1/section-subjects",
             post(assign_section_subject).get(list_section_subjects),

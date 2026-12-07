@@ -23,12 +23,12 @@ import {
   CardHeader,
   CardTitle,
 } from "@orbis/ui/card";
-import ClassSelect from "./class-select.svelte";
+import SectionSelect from "./section-select.svelte";
 
 interface Props {
   orgId: string;
   classes: ClassDto[];
-  selectedClassId: string;
+  selectedSectionId: string;
   hasActivePeriod: boolean;
   timeSlots: TimeSlotDto[];
   weekdays: number[];
@@ -47,7 +47,7 @@ interface Props {
   getSubjectColor: (subjectId: string) => string;
   getTeacherName: (teacherId: string | null | undefined) => string;
   getRoomName: (roomId: string | null | undefined) => string;
-  onSelectClass: (classId: string) => void;
+  onSelectClass: (sectionId: string) => void;
   onOpenGenerator: () => void;
   onApplySolution: () => void | Promise<void>;
   onOpenSlots: () => void;
@@ -56,7 +56,7 @@ interface Props {
 let {
   orgId,
   classes,
-  selectedClassId,
+  selectedSectionId,
   hasActivePeriod,
   timeSlots,
   weekdays,
@@ -92,7 +92,7 @@ const sectionLessons = $derived(
   lessons
     .filter((lesson) => {
       const link = sectionSubjectById.get(lesson.section_subject_id);
-      return link?.section_id === selectedClassId;
+      return link?.section_id === selectedSectionId;
     })
     .map((lesson) => {
       const link = sectionSubjectById.get(lesson.section_subject_id);
@@ -113,7 +113,7 @@ const sectionDraftLessons = $derived(
         .filter((assignment) => {
           const link = sectionSubjectById.get(assignment.section_subject_id);
           return (
-            (assignment.section_id || link?.section_id) === selectedClassId
+            (assignment.section_id || link?.section_id) === selectedSectionId
           );
         })
         .map((assignment) => {
@@ -142,10 +142,10 @@ const sectionDraftLessons = $derived(
     </div>
     <CardAction>
       {#if classes.length > 0}
-        <ClassSelect
+        <SectionSelect
           {orgId}
           items={classes}
-          value={selectedClassId || null}
+          value={selectedSectionId || null}
           size="sm"
           class="h-8 w-52 bg-background text-xs"
           onchange={(val) => onSelectClass(val ?? "")}

@@ -12,7 +12,9 @@ const ACTION_TIMEOUT_MS = 25_000;
 function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const timer = setTimeout(() => {
-      reject(new Error("Request timed out while contacting the licensing service."));
+      reject(
+        new Error("Request timed out while contacting the licensing service."),
+      );
     }, timeoutMs);
 
     promise.then(

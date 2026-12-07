@@ -783,6 +783,24 @@ function applyYemeniCertificateColumnsPreset() {
               </div>
 
               <div class="space-y-1">
+                <span class="text-[11px] text-muted-foreground">{m.template_inspector_row_background()}</span>
+                <ColorPicker
+                  value={nodeProps.style?.rowBgColor || "#ffffff"}
+                  allowNone
+                  onchange={(c) => updateTableStyle("rowBgColor", c)}
+                />
+              </div>
+
+              <div class="space-y-1">
+                <span class="text-[11px] text-muted-foreground">{m.template_inspector_alt_row_background()}</span>
+                <ColorPicker
+                  value={nodeProps.style?.altRowBgColor || "#f8fafc"}
+                  allowNone
+                  onchange={(c) => updateTableStyle("altRowBgColor", c)}
+                />
+              </div>
+
+              <div class="space-y-1">
                 <span class="text-[11px] text-muted-foreground">{m.template_inspector_border_color()}</span>
                 <ColorPicker
                   value={nodeProps.style?.borderColor || "#475569"}
@@ -793,26 +811,103 @@ function applyYemeniCertificateColumnsPreset() {
 
               <div class="grid grid-cols-2 gap-2 text-xs">
                 <div>
-                  <span class="text-[11px] text-muted-foreground">{m.template_inspector_row_height()}</span>
+                  <span class="text-[11px] text-muted-foreground">{m.template_inspector_heading_font_size()}</span>
                   <Input
                     type="number"
-                    step="1"
-                    value={nodeProps.style?.rowHeight ?? 20}
-                    onchange={(e) => updateTableStyle("rowHeight", parseFloat((e.target as HTMLInputElement).value) || 20)}
+                    min="4"
+                    step="0.5"
+                    value={nodeProps.style?.headerFontSize ?? 9}
+                    onchange={(e) => {
+                      const v = parseFloat((e.target as HTMLInputElement).value);
+                      updateTableStyle("headerFontSize", Number.isFinite(v) && v > 0 ? v : 9);
+                    }}
                     class="h-7 text-xs"
                   />
                 </div>
                 <div>
-                  <span class="text-[11px] text-muted-foreground">{m.template_inspector_heading_font_size()}</span>
+                  <span class="text-[11px] text-muted-foreground">{m.template_inspector_content_font_size()}</span>
                   <Input
                     type="number"
+                    min="4"
                     step="0.5"
-                    value={nodeProps.style?.headerFontSize ?? 9}
-                    onchange={(e) => updateTableStyle("headerFontSize", parseFloat((e.target as HTMLInputElement).value) || 9)}
+                    value={nodeProps.style?.fontSize ?? 8.5}
+                    onchange={(e) => {
+                      const v = parseFloat((e.target as HTMLInputElement).value);
+                      updateTableStyle("fontSize", Number.isFinite(v) && v > 0 ? v : 8.5);
+                    }}
                     class="h-7 text-xs"
                   />
                 </div>
+                <div>
+                  <span class="text-[11px] text-muted-foreground">{m.template_inspector_heading_font_weight()}</span>
+                  <PropertySelect
+                    value={nodeProps.style?.headerFontWeight || "bold"}
+                    class="h-7"
+                    options={[
+                      { value: "bold", label: m.template_inspector_bold() },
+                      { value: "normal", label: m.template_inspector_normal() },
+                    ]}
+                    onchange={(value) => updateTableStyle("headerFontWeight", value)}
+                  />
                 </div>
+                <div>
+                  <span class="text-[11px] text-muted-foreground">{m.template_inspector_font_family_label()}</span>
+                  <PropertySelect
+                    value={nodeProps.style?.fontFamily || "Amiri"}
+                    class="h-7"
+                    options={[
+                      { value: "IBM Plex Sans Arabic", label: "IBM Plex Sans Arabic" },
+                      { value: "Amiri", label: m.template_inspector_amiri_arabic() },
+                      { value: "Rubik", label: "Rubik" },
+                      { value: "Tahoma", label: "Tahoma" },
+                      { value: "Arial", label: "Arial" },
+                    ]}
+                    onchange={(value) => updateTableStyle("fontFamily", value)}
+                  />
+                </div>
+                <div>
+                  <span class="text-[11px] text-muted-foreground">{m.template_inspector_row_height()}</span>
+                  <Input
+                    type="number"
+                    min="6"
+                    step="1"
+                    value={nodeProps.style?.rowHeight ?? 20}
+                    onchange={(e) => {
+                      const v = parseFloat((e.target as HTMLInputElement).value);
+                      updateTableStyle("rowHeight", Number.isFinite(v) && v > 0 ? v : 20);
+                    }}
+                    class="h-7 text-xs"
+                  />
+                </div>
+                <div>
+                  <span class="text-[11px] text-muted-foreground">{m.template_inspector_inner_padding()}</span>
+                  <Input
+                    type="number"
+                    min="0"
+                    step="0.5"
+                    value={nodeProps.style?.padding ?? 3.5}
+                    onchange={(e) => {
+                      const v = parseFloat((e.target as HTMLInputElement).value);
+                      updateTableStyle("padding", Number.isFinite(v) && v >= 0 ? v : 3.5);
+                    }}
+                    class="h-7 text-xs"
+                  />
+                </div>
+                <div>
+                  <span class="text-[11px] text-muted-foreground">{m.template_inspector_border_width()}</span>
+                  <Input
+                    type="number"
+                    min="0"
+                    step="0.25"
+                    value={nodeProps.style?.borderWidth ?? 0.75}
+                    onchange={(e) => {
+                      const v = parseFloat((e.target as HTMLInputElement).value);
+                      updateTableStyle("borderWidth", Number.isFinite(v) && v >= 0 ? v : 0.75);
+                    }}
+                    class="h-7 text-xs"
+                  />
+                </div>
+              </div>
               </div>
               </details>
             </div>

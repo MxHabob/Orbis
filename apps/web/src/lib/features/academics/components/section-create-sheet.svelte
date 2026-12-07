@@ -1,13 +1,13 @@
 <!--
-@component ClassCreateSheet
+@component SectionCreateSheet
 A slide-over Sheet component for creating (single or bulk) or editing an academic class/section.
 Uses the shared @orbis/ui/sheet component.
 -->
 <script lang="ts">
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@orbis/ui/sheet";
 import { Tabs, TabsList, TabsTrigger } from "@orbis/ui/tabs";
-import ClassForm from "./class-form.svelte";
-import ClassBulkForm from "./class-bulk-form.svelte";
+import SectionForm from "./section-form.svelte";
+import SectionBulkForm from "./section-bulk-form.svelte";
 import * as m from "$lib/paraglide/messages";
 import type { SectionDto } from "$lib/api";
 
@@ -46,7 +46,7 @@ const activeMode = $derived(isEdit ? "single" : mode);
 	>
 		{#if isEdit}
 			{#key section?.id ?? "__edit__"}
-				<ClassForm
+				<SectionForm
 					{orgId}
 					{section}
 					onSuccess={() => {
@@ -87,7 +87,7 @@ const activeMode = $derived(isEdit ? "single" : mode);
 
 			<div class="flex-1 min-h-0 overflow-hidden">
 				{#if activeMode === "bulk"}
-					<ClassBulkForm
+					<SectionBulkForm
 						{orgId}
 						showHeader={false}
 						onSuccess={() => {
@@ -97,7 +97,7 @@ const activeMode = $derived(isEdit ? "single" : mode);
 						onCancel={() => (open = false)}
 					/>
 				{:else}
-					<ClassForm
+					<SectionForm
 						{orgId}
 						showHeader={false}
 						onSuccess={() => {

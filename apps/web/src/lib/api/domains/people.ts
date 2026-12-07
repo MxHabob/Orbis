@@ -120,10 +120,10 @@ export function createPeopleApi(transport: ApiTransport) {
       filter?: StudentFilterParams,
     ): Promise<PaginatedList<StudentDetailDto>> {
       const query: any = { ...filter };
-      if (filter?.class_id || filter?.classId) {
-        query.section_id = filter.class_id || filter.classId;
+      if (filter?.class_id || filter?.sectionId) {
+        query.section_id = filter.class_id || filter.sectionId;
         delete query.class_id;
-        delete query.classId;
+        delete query.sectionId;
       }
       if (filter?.period_id || filter?.periodId) {
         query.period_id = filter.period_id || filter.periodId;
@@ -237,12 +237,12 @@ export function createPeopleApi(transport: ApiTransport) {
 
     async transferClass(req: TransferClassInput): Promise<EnrollmentDto> {
       const id = req.enrollment_id || req.enrollmentId || "";
-      const targetClassId = req.target_class_id || req.targetClassId || "";
+      const targetSectionId = req.target_class_id || req.targetSectionId || "";
       return transport.call(
         sdk_transferClass({
           client: transport.client,
           path: { id },
-          body: { target_section_id: targetClassId, reason: req.reason },
+          body: { target_section_id: targetSectionId, reason: req.reason },
         }),
       );
     },
@@ -275,7 +275,7 @@ export function createPeopleApi(transport: ApiTransport) {
       const query = filter
         ? {
             period_id: filter.period_id ?? filter.periodId,
-            section_id: filter.class_id ?? filter.classId,
+            section_id: filter.class_id ?? filter.sectionId,
             student_id: filter.student_id ?? filter.studentId,
             status: filter.status,
             page: filter.page,

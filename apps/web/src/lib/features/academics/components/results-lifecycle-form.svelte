@@ -26,7 +26,7 @@ type SnapshotSummary = {
 
 let {
   viewMode,
-  selectedClassId,
+  selectedSectionId,
   selectedPeriodId,
   selectedYearId,
   activeResultType,
@@ -36,7 +36,7 @@ let {
   onCancel,
 }: {
   viewMode: "period" | "annual";
-  selectedClassId: string;
+  selectedSectionId: string;
   selectedPeriodId: string;
   selectedYearId: string;
   activeResultType: string;
@@ -120,7 +120,7 @@ const isRevisionOpen = $derived(
   snapshotSummary?.state === "draft" && snapshotSummary.maxRevision > 1,
 );
 const canApproveClass = $derived(
-  Boolean(selectedClassId) && totalStudents > 0 && isDraftOrEmpty,
+  Boolean(selectedSectionId) && totalStudents > 0 && isDraftOrEmpty,
 );
 const canPublish = $derived(snapshotSummary?.state === "approved");
 const canOpenRevision = $derived(
@@ -129,7 +129,7 @@ const canOpenRevision = $derived(
 );
 
 async function handleApprove(closingRevision: boolean) {
-  if (!selectedClassId || isWorking) return;
+  if (!selectedSectionId || isWorking) return;
   const confirmed = await confirmStore.prompt({
     title: closingRevision
       ? m.academics_results_close_revision_dialog_title()
@@ -150,7 +150,7 @@ async function handleApprove(closingRevision: boolean) {
   isWorking = true;
   try {
     await api.approveResultSnapshots({
-      section_id: selectedClassId,
+      section_id: selectedSectionId,
       period_id:
         viewMode === "period" ? selectedPeriodId || undefined : undefined,
       calendar_id:
@@ -185,7 +185,7 @@ async function handlePublish() {
         viewMode === "period" ? selectedPeriodId || undefined : undefined,
       calendar_id:
         viewMode === "annual" ? selectedYearId || undefined : undefined,
-      section_id: selectedClassId || undefined,
+      section_id: selectedSectionId || undefined,
       result_type: activeResultType,
     });
     toast.success(m.academics_results_publish_success());
@@ -213,7 +213,7 @@ async function handleOpenRevision(e: SubmitEvent) {
         viewMode === "period" ? selectedPeriodId || undefined : undefined,
       calendar_id:
         viewMode === "annual" ? selectedYearId || undefined : undefined,
-      section_id: selectedClassId || undefined,
+      section_id: selectedSectionId || undefined,
       result_type: activeResultType,
       reason: trimmed,
     });

@@ -25,7 +25,7 @@ interface Props {
   effectiveActivePeriodId: string;
   classes: ClassDto[];
   subjects: SubjectDto[];
-  selectedClassId: string;
+  selectedSectionId: string;
   selectedSubjectIds: string[];
   unassignedCount: number;
   hasDraftSolution: boolean;
@@ -35,7 +35,7 @@ interface Props {
   teachersCount: number;
   onYearChange: (value: string | null | undefined) => void;
   onPeriodChange: (value: string | null | undefined) => void;
-  onSelectClass: (classId: string) => void;
+  onSelectClass: (sectionId: string) => void;
   onToggleSubject: (subjectId: string) => void;
   onBack: () => void;
 }
@@ -49,7 +49,7 @@ let {
   effectiveActivePeriodId,
   classes,
   subjects,
-  selectedClassId,
+  selectedSectionId,
   selectedSubjectIds,
   unassignedCount,
   hasDraftSolution,
@@ -142,9 +142,9 @@ let {
         <div class="flex flex-wrap gap-1.5">
           <Button
             type="button"
-            variant={selectedClassId === "all" ? "secondary" : "outline"}
+            variant={selectedSectionId === "all" ? "secondary" : "outline"}
             size="xs"
-            class="h-7 px-2.5 text-[11px] {selectedClassId === 'all'
+            class="h-7 px-2.5 text-[11px] {selectedSectionId === 'all'
               ? 'border-primary/25 bg-primary/10 text-primary hover:bg-primary/10'
               : 'hover:bg-card'}"
             onclick={() => onSelectClass("all")}
@@ -152,7 +152,7 @@ let {
             {m.academics_studio_all_sections()}
           </Button>
           {#each classes as cls (cls.id)}
-            {@const isSelected = selectedClassId === cls.id}
+            {@const isSelected = selectedSectionId === cls.id}
             <Button
               type="button"
               variant={isSelected ? "secondary" : "outline"}

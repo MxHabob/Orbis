@@ -721,7 +721,10 @@ impl AssessmentService {
     ) -> Result<(), DomainError> {
         if !allow_after_close {
             if let Some(snapshot_repo) = &self.result_snapshot_repo {
-                let is_locked = match self.section_student_ids(org_id, offering.section_id).await? {
+                let is_locked = match self
+                    .section_student_ids(org_id, offering.section_id)
+                    .await?
+                {
                     Some(learners) => {
                         let learner_vec: Vec<Uuid> = learners.into_iter().collect();
                         snapshot_repo

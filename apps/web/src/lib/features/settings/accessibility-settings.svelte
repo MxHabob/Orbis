@@ -13,6 +13,7 @@ import {
 import { Switch } from "@orbis/ui/switch";
 import SettingsRow from "$lib/shared/components/settings-row.svelte";
 import { appearanceStore } from "$lib/stores/appearance.svelte";
+import { speechEngine } from "$lib/core/a11y/speech-engine.svelte";
 
 type Option = { value: string; label: string; select: () => void };
 
@@ -70,6 +71,49 @@ const motions = $derived(
     value,
     label,
     select: () => appearanceStore.setMotion(value),
+  })),
+);
+
+const speechScopes = $derived(
+  (
+    [
+      { value: "tables_only", label: m.accessibility_speech_scope_tables() },
+      { value: "inputs_only", label: m.accessibility_speech_scope_inputs() },
+      { value: "all", label: m.accessibility_speech_scope_all() },
+      { value: "off", label: m.accessibility_speech_scope_off() },
+    ] as const
+  ).map(({ value, label }) => ({
+    value,
+    label,
+    select: () => speechEngine.setScope(value),
+  })),
+);
+
+const speechTableDetails = $derived(
+  (
+    [
+      { value: "value_only", label: m.accessibility_speech_detail_value() },
+      { value: "cell_and_value", label: m.accessibility_speech_detail_full() },
+    ] as const
+  ).map(({ value, label }) => ({
+    value,
+    label,
+    select: () => speechEngine.setTableDetail(value),
+  })),
+);
+
+const speechRates = $derived(
+  (
+    [
+      { value: "0.75", label: "0.75x", num: 0.75 },
+      { value: "1", label: "1.0x", num: 1 },
+      { value: "1.25", label: "1.25x", num: 1.25 },
+      { value: "1.5", label: "1.5x", num: 1.5 },
+    ] as const
+  ).map(({ value, label, num }) => ({
+    value,
+    label,
+    select: () => speechEngine.setRate(num),
   })),
 );
 
@@ -158,6 +202,98 @@ const upcomingFeatures = $derived([
       </SettingsRow>
     </CardContent>
   </Card>
+  <Card>
+    <CardHeader class="flex-wrap">
+      <CardTitle>{m.accessibility_speech_title()}</CardTitle>
+      <Button
+        variant="outline"
+        size="sm"
+        disabled={!speechEngine.isSupported}
+        onclick={() =>
+          speechEngine.speak("general", m.accessibility_speech_test_sample(), {
+            force: true,
+          })}
+      >
+        {m.accessibility_speech_test_btn()}
+      </Button>
+    </CardHeader>
+    <CardContent>
+      <SettingsRow
+        title={m.accessibility_speech_enabled_label()}
+        description={m.accessibility_speech_enabled_description()}
+        labelFor="accessibility-speech-enabled"
+      >
+        <Switch
+          id="accessibility-speech-enabled"
+          dir="ltr"
+          disabled={!speechEngine.isSupported}
+          checked={speechEngine.enabled}
+          onCheckedChange={(value) => speechEngine.setEnabled(value)}
+        />
+      </SettingsRow>
+      <SettingsRow
+        title={m.accessibility_speech_scope_label()}
+        labelFor="accessibility-speech-scope"
+      >
+        {@render select("accessibility-speech-scope", speechEngine.scope, speechScopes)}
+      </SettingsRow>
+      <SettingsRow
+        title={m.accessibility_speech_detail_label()}
+        labelFor="accessibility-speech-detail"
+      >
+        {@render select(
+          "accessibility-speech-detail",
+          speechEngine.tableDetail,
+          speechTableDetails,
+        )}
+      </SettingsRow>
+      <SettingsRow
+        title={m.accessibility_speech_on_edit_label()}
+        labelFor="accessibility-speech-edit"
+      >
+        <Switch
+          id="accessibility-speech-edit"
+          dir="ltr"
+          disabled={!speechEngine.isSupported || !speechEngine.enabled}
+          checked={speechEngine.readOnEditCommit}
+          onCheckedChange={(value) => speechEngine.setReadOnEditCommit(value)}
+        />
+      </SettingsRow>
+      <SettingsRow
+        title={m.accessibility_speech_on_focus_label()}
+        labelFor="accessibility-speech-focus"
+      >
+        <Switch
+          id="accessibility-speech-focus"
+          dir="ltr"
+          disabled={!speechEngine.isSupported || !speechEngine.enabled}
+          checked={speechEngine.readOnCellFocus}
+          onCheckedChange={(value) => speechEngine.setReadOnCellFocus(value)}
+        />
+      </SettingsRow>
+      <SettingsRow
+        title={m.accessibility_speech_rate_label()}
+        labelFor="accessibility-speech-rate"
+        last={speechEngine.isSupported && speechEngine.hasArabicVoice}
+      >
+        {@render select(
+          "accessibility-speech-rate",
+          String(speechEngine.rate),
+          speechRates,
+        )}
+      </SettingsRow>
+      {#if !speechEngine.isSupported}
+        <div class="px-4 py-3 text-xs text-muted-foreground sm:px-6">
+          {m.accessibility_speech_unsupported()}
+        </div>
+      {:else if !speechEngine.hasArabicVoice}
+        <div class="px-4 py-3 text-xs text-muted-foreground sm:px-6">
+          {m.accessibility_speech_no_arabic_voice()}
+        </div>
+      {/if}
+    </CardContent>
+  </Card>
+
   <Card>
     <CardHeader>
       <CardTitle>{m.accessibility_upcoming_title()}</CardTitle>

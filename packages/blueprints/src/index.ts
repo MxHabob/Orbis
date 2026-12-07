@@ -227,7 +227,7 @@ export const SCHOOL_BLUEPRINT: InstitutionBlueprint = {
           displayOrder: 1,
         },
         {
-          name: "classId",
+          name: "sectionId",
           labelEn: "Assigned Section / Class",
           labelAr: "الشعبة / الفصل الدراسي",
           type: "select",

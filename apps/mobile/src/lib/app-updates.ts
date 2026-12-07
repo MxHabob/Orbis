@@ -80,12 +80,15 @@ export async function checkForMobileAppUpdate(
       architecture: "arm64",
     });
 
-    const response = await fetch(`${MULVERSE_UPDATES_URL}?${params.toString()}`, {
-      headers: {
-        Accept: "application/json",
+    const response = await fetch(
+      `${MULVERSE_UPDATES_URL}?${params.toString()}`,
+      {
+        headers: {
+          Accept: "application/json",
+        },
+        signal: controller.signal,
       },
-      signal: controller.signal,
-    });
+    );
 
     if (!response.ok) {
       throw new Error(`Update check failed (${response.status}).`);

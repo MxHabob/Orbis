@@ -525,7 +525,7 @@ export interface StudentFilterParams {
   sort_by?: string;
   sort_dir?: string;
   periodId?: string;
-  classId?: string;
+  sectionId?: string;
   pageSize?: number;
   sortBy?: string;
   sortDir?: string;
@@ -542,7 +542,7 @@ export interface EnrollmentFilterParams {
   sort_by?: string;
   sort_dir?: string;
   periodId?: string;
-  classId?: string;
+  sectionId?: string;
   studentId?: string;
   studyMode?: string;
   pageSize?: number;
@@ -603,7 +603,7 @@ export interface RegisterStudentInput extends RegistrationFinanceInput {
   medicalNotes?: string;
   specialNeedsNotes?: string;
   initialPeriodId?: string;
-  initialClassId?: string;
+  initialSectionId?: string;
   studyMode?: string;
 }
 
@@ -759,7 +759,7 @@ export interface TransferClassInput {
   target_class_id: string;
   reason?: string;
   enrollmentId?: string;
-  targetClassId?: string;
+  targetSectionId?: string;
 }
 
 export interface ReportJobStatusDto {
@@ -2344,6 +2344,7 @@ export interface OrbisApiClient {
   getSectionsSummary(periodId?: string): Promise<SectionsSummaryDto>;
   getSection(id: string): Promise<SectionDto>;
   deleteSection(id: string): Promise<void>;
+  restoreSection(id: string): Promise<SectionDto>;
   assignSectionSubject(
     req: AssignSectionSubjectRequest,
   ): Promise<SectionSubjectDto>;
@@ -2360,7 +2361,7 @@ export interface OrbisApiClient {
     req: CopyPeriodSectionSubjectsRequest,
   ): Promise<CopyPeriodSectionSubjectsResponse>;
   listSectionSubjects(
-    classId?: string,
+    sectionId?: string,
     periodId?: string,
   ): Promise<SectionSubjectDto[]>;
   checkPrerequisites(
@@ -2485,7 +2486,7 @@ export interface OrbisApiClient {
       | {
           SectionSubjectId?: string;
           periodId?: string;
-          classId?: string;
+          sectionId?: string;
           teacherId?: string;
         },
     SectionSubjectId?: string,
@@ -2535,12 +2536,12 @@ export interface OrbisApiClient {
   getStudentTermResults(
     studentId: string,
     periodId: string,
-    classId?: string,
+    sectionId?: string,
   ): Promise<StudentTermReportCard>;
   getStudentAnnualResults(
     studentId: string,
     yearId: string,
-    classId?: string,
+    sectionId?: string,
   ): Promise<StudentAnnualReportCard>;
   getEntityProfile(): Promise<import("./entity-profile.types").EntityProfile>;
   updateEntityProfile(
@@ -2553,29 +2554,29 @@ export interface OrbisApiClient {
     import("./entity-profile.types").DocForgeDataSourceSchema[]
   >;
   getClassPeriodResults(
-    classId: string,
+    sectionId: string,
     periodId: string,
   ): Promise<import("./entity-profile.types").StudentPeriodReportCard[]>;
   getClassTermResults(
-    classId: string,
+    sectionId: string,
     periodId: string,
   ): Promise<StudentTermReportCard[]>;
   getClassAnnualResults(
-    classId: string,
+    sectionId: string,
     yearId: string,
   ): Promise<StudentAnnualReportCard[]>;
   getStudentCertificateResults(
     studentId: string,
     calendarId: string,
     certificateType: string,
-    classId?: string,
+    sectionId?: string,
   ): Promise<StudentCertificateReportCard>;
   markAttendance(req: MarkAttendanceRequest): Promise<AttendanceDto>;
   batchMarkAttendance(
     req: BatchMarkAttendanceRequest,
   ): Promise<BatchMarkAttendanceResponseDto>;
   deleteAttendance(id: string): Promise<void>;
-  listAttendance(classId: string, date: string): Promise<AttendanceDto[]>;
+  listAttendance(sectionId: string, date: string): Promise<AttendanceDto[]>;
   listStudentAttendance(studentId: string): Promise<AttendanceDto[]>;
   recordBehavior(req: RecordBehaviorRequest): Promise<BehaviorRecordDto>;
   deleteBehavior(id: string): Promise<void>;

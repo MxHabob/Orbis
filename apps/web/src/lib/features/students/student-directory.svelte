@@ -38,11 +38,9 @@ const enrollments = $derived(directory.enrollmentsQuery.data ?? []);
 const classes = $derived(directory.classesQuery.data ?? []);
 
 const initialEnrollmentStatus = page.url.searchParams.get("enrollmentStatus");
-const initialSectionId =
-  page.url.searchParams.get("sectionId") ||
-  page.url.searchParams.get("classId");
-if (initialSectionId && !directory.selectedClassId) {
-  directory.setClassFilter(initialSectionId);
+const initialSectionId = page.url.searchParams.get("sectionId");
+if (initialSectionId && !directory.selectedSectionId) {
+  directory.setSectionFilter(initialSectionId);
 }
 let enrollmentStatusFilter = $state<"all" | "pending_approval">(
   initialEnrollmentStatus === "pending_approval" ? "pending_approval" : "all",
@@ -231,14 +229,14 @@ async function deleteSelectedStudents() {
             items: [
               {
                 label: m.common_filter_all_classes(),
-                isActive: directory.selectedClassId === null,
-                onclick: () => directory.setClassFilter(null)
+                isActive: directory.selectedSectionId === null,
+                onclick: () => directory.setSectionFilter(null)
               },
               ...classes.map(c => ({
                 key: String(c.id),
                 label: String(l(c.name_ar, c.name) || c.name || c.id),
-                isActive: directory.selectedClassId === c.id,
-                onclick: () => directory.setClassFilter(String(c.id))
+                isActive: directory.selectedSectionId === c.id,
+                onclick: () => directory.setSectionFilter(String(c.id))
               }))
             ]
           }

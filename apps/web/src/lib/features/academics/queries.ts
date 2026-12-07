@@ -147,35 +147,35 @@ export function createSectionsSummaryQuery(
 }
 
 /** Single class by ID. */
-export function createClassQuery(classId: () => string | undefined) {
+export function createClassQuery(sectionId: () => string | undefined) {
   return createQuery<SectionDto>(() => ({
-    queryKey: queryKeys.academic.class(classId() ?? ""),
-    queryFn: () => api.getSection(classId()!),
-    enabled: !!classId(),
+    queryKey: queryKeys.academic.class(sectionId() ?? ""),
+    queryFn: () => api.getSection(sectionId()!),
+    enabled: !!sectionId(),
     staleTime: 5 * 60 * 1000,
   }));
 }
 
 /** Students enrolled in a specific class. */
-export function createClassStudentsQuery(classId: () => string | undefined) {
+export function createClassStudentsQuery(sectionId: () => string | undefined) {
   return createQuery<any[]>(() => ({
     queryKey: [
       ...queryKeys.student.all,
       "class-students",
-      classId() ?? "",
+      sectionId() ?? "",
       academicContext.effectivePeriodId,
     ],
     queryFn: async () => {
-      const sectionId = classId();
+      const targetSectionId = sectionId();
       const periodId = academicContext.effectivePeriodId;
-      if (!sectionId || !periodId) return [];
+      if (!targetSectionId || !periodId) return [];
 
       const students = [];
       let page = 1;
       let totalPages = 1;
       do {
         const result = await api.listStudents({
-          class_id: sectionId,
+          class_id: targetSectionId,
           period_id: periodId,
           page,
           page_size: 100,
@@ -186,20 +186,20 @@ export function createClassStudentsQuery(classId: () => string | undefined) {
       } while (page <= totalPages);
       return students;
     },
-    enabled: !!classId() && !!academicContext.effectivePeriodId,
+    enabled: !!sectionId() && !!academicContext.effectivePeriodId,
     staleTime: 3 * 60 * 1000,
   }));
 }
 
 /** Attendance records for a class on a specific date. */
 export function createClassAttendanceQuery(
-  classId: () => string | undefined,
+  sectionId: () => string | undefined,
   date: () => string | undefined,
 ) {
   return createQuery<AttendanceDto[]>(() => ({
-    queryKey: queryKeys.assessment.attendance(classId() ?? "", date() ?? ""),
-    queryFn: () => api.listAttendance(classId()!, date()!),
-    enabled: !!classId() && !!date(),
+    queryKey: queryKeys.assessment.attendance(sectionId() ?? "", date() ?? ""),
+    queryFn: () => api.listAttendance(sectionId()!, date()!),
+    enabled: !!sectionId() && !!date(),
     staleTime: 2 * 60 * 1000,
   }));
 }
@@ -226,16 +226,16 @@ export function createSubjectQuery(subjectId: () => string | undefined) {
 
 /** Class subjects / assignments for a specific class and period. */
 export function createSectionSubjectsQuery(
-  classId: () => string | undefined,
+  sectionId: () => string | undefined,
   periodId: () => string | undefined,
 ) {
   return createQuery<SectionSubjectDto[]>(() => ({
     queryKey: queryKeys.academic.SectionSubjects(
-      classId() ?? "",
+      sectionId() ?? "",
       periodId() ?? "",
     ),
-    queryFn: () => api.listSectionSubjects(classId()!, periodId()!),
-    enabled: !!classId() && !!periodId(),
+    queryFn: () => api.listSectionSubjects(sectionId()!, periodId()!),
+    enabled: !!sectionId() && !!periodId(),
     staleTime: 5 * 60 * 1000,
   }));
 }
@@ -291,12 +291,12 @@ export function createTimeSlotsQuery(periodId: () => string | undefined) {
 export function createClassScheduleQuery(
   orgId: () => string | undefined,
   periodId: () => string | undefined,
-  classId: () => string | undefined,
+  sectionId: () => string | undefined,
 ) {
   return createQuery<ScheduledLessonDto[]>(() => ({
     queryKey: queryKeys.scheduling.lessons({ periodId: periodId() }),
     queryFn: () => api.listScheduledLessons({ periodId: periodId() }),
-    enabled: !!orgId() && !!periodId() && !!classId(),
+    enabled: !!orgId() && !!periodId() && !!sectionId(),
     staleTime: 2 * 60 * 1000,
   }));
 }

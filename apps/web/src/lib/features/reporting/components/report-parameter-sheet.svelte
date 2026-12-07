@@ -32,7 +32,7 @@ interface Props {
   students?: StudentDetailDto[];
   selectedFormat: "PDF" | "HTML";
   selectedPeriodId: string;
-  selectedClassId: string;
+  selectedSectionId: string;
   selectedStudentId?: string;
   dateFrom: string;
   dateTo: string;
@@ -49,7 +49,7 @@ let {
   students = [],
   selectedFormat = $bindable<"PDF" | "HTML">("PDF"),
   selectedPeriodId = $bindable(""),
-  selectedClassId = $bindable(""),
+  selectedSectionId = $bindable(""),
   selectedStudentId = $bindable(""),
   dateFrom = $bindable(""),
   dateTo = $bindable(""),
@@ -125,11 +125,11 @@ const needsDateRange = $derived(
 
             <div class="space-y-1.5">
               <Label class="text-xs font-semibold">{m.operations_ui_filter_by_class_optional()}</Label>
-              <Select type="single" value={selectedClassId} onValueChange={(v) => (selectedClassId = v)}>
+              <Select type="single" value={selectedSectionId} onValueChange={(v) => (selectedSectionId = v)}>
                 <SelectTrigger class="h-9 text-xs">
                   <span>
-                    {classes.find((c) => String(c.id) === selectedClassId)
-                      ? l(classes.find((c) => String(c.id) === selectedClassId)?.name_ar, classes.find((c) => String(c.id) === selectedClassId)?.name)
+                    {classes.find((c) => String(c.id) === selectedSectionId)
+                      ? l(classes.find((c) => String(c.id) === selectedSectionId)?.name_ar, classes.find((c) => String(c.id) === selectedSectionId)?.name)
                       : m.operations_ui_all_classes_sections()}
                   </span>
                 </SelectTrigger>

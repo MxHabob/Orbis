@@ -318,7 +318,7 @@ export const teacherSubjectImportProfile: BulkImportProfile<
     const existingSectionSubjectAssignments = allAssignments.map(
       (assignment) => ({
         id: assignment.id,
-        classId: assignment.section_id,
+        sectionId: assignment.section_id,
         subjectId: assignment.subject_id,
         periodId: assignment.period_id,
         teacherId: assignment.instructor_id ?? "",
@@ -472,7 +472,8 @@ export const teacherSubjectImportProfile: BulkImportProfile<
       } else if (
         refData.existingSectionSubjectAssignments.some(
           (item) =>
-            assignmentKey(item.classId, item.subjectId, item.periodId) === key,
+            assignmentKey(item.sectionId, item.subjectId, item.periodId) ===
+            key,
         )
       ) {
         issues.push(
@@ -545,7 +546,7 @@ export const teacherSubjectImportProfile: BulkImportProfile<
     const pendingOps: Array<{
       rowNumber: number;
       existingId?: string;
-      classId: string;
+      sectionId: string;
       subjectId: string;
       periodId: string;
       teacherId: string | null;
@@ -662,7 +663,7 @@ export const teacherSubjectImportProfile: BulkImportProfile<
 
       const existing = refData.existingSectionSubjectAssignments.find(
         (item) =>
-          assignmentKey(item.classId, item.subjectId, item.periodId) === key,
+          assignmentKey(item.sectionId, item.subjectId, item.periodId) === key,
       );
 
       const weeklyHoursText = String(row.weekly_hours ?? "").trim();
@@ -681,7 +682,7 @@ export const teacherSubjectImportProfile: BulkImportProfile<
       pendingOps.push({
         rowNumber,
         existingId: existing?.id,
-        classId: classItem.id,
+        sectionId: classItem.id,
         subjectId: subjectItem.id,
         periodId: periodItem.id,
         teacherId: teacherId ?? null,
@@ -731,7 +732,7 @@ export const teacherSubjectImportProfile: BulkImportProfile<
               if (idx >= 0) {
                 refData.existingSectionSubjectAssignments[idx] = {
                   id: updated.id,
-                  classId: updated.section_id,
+                  sectionId: updated.section_id,
                   subjectId: updated.subject_id,
                   periodId: updated.period_id,
                   teacherId: updated.instructor_id ?? "",
@@ -745,7 +746,7 @@ export const teacherSubjectImportProfile: BulkImportProfile<
               }
             } else {
               const created = await api.assignSectionSubject({
-                section_id: op.classId,
+                section_id: op.sectionId,
                 subject_id: op.subjectId,
                 period_id: op.periodId,
                 instructor_id: op.teacherId,
@@ -755,7 +756,7 @@ export const teacherSubjectImportProfile: BulkImportProfile<
               });
               refData.existingSectionSubjectAssignments.push({
                 id: created.id,
-                classId: created.section_id,
+                sectionId: created.section_id,
                 subjectId: created.subject_id,
                 periodId: created.period_id,
                 teacherId: created.instructor_id ?? "",
@@ -835,8 +836,8 @@ function referenceSourceForField(
   }
 }
 
-function assignmentKey(classId: string, subjectId: string, periodId: string) {
-  return `${classId}:${subjectId}:${periodId}`;
+function assignmentKey(sectionId: string, subjectId: string, periodId: string) {
+  return `${sectionId}:${subjectId}:${periodId}`;
 }
 
 function issue(columnId: string, text: string): BulkCellIssue {

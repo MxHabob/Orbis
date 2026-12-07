@@ -21,6 +21,7 @@ export {
 export { Avatar, AvatarFallback, AvatarImage } from "./avatar/index.js";
 export { Badge } from "./badge/index.js";
 export { Button, buttonVariants } from "./button/index.js";
+export { HoldButton } from "./hold-button/index.js";
 export {
   Card,
   CardHeader,

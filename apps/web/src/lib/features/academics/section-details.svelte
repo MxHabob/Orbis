@@ -34,12 +34,12 @@ import RelatedActions, {
   type ActionGroup,
   type FooterAction,
 } from "$lib/shared/components/related-actions.svelte";
-import ClassScheduleWidget from "$lib/shared/components/class-schedule-widget.svelte";
-import SectionSubjectsWidget from "$lib/shared/components/class-subjects-widget.svelte";
+import SectionScheduleWidget from "$lib/shared/components/section-schedule-widget.svelte";
+import SectionSubjectsWidget from "$lib/shared/components/section-subjects-widget.svelte";
 import SectionAiInsights from "$lib/features/academics/components/section-ai-insights.svelte";
 import PrintDialog from "$lib/shared/components/print-dialog.svelte";
 
-let { orgId, classId }: { orgId: string; classId: string } = $props();
+let { orgId, sectionId }: { orgId: string; sectionId: string } = $props();
 
 const periodId = $derived(academicContext.effectivePeriodId || undefined);
 const organizationQuery = createOrganizationQuery(() => orgId);
@@ -49,14 +49,14 @@ const today = $derived(
 );
 
 // Queries
-const classQuery = createClassQuery(() => classId);
-const studentsQuery = createClassStudentsQuery(() => classId);
+const classQuery = createClassQuery(() => sectionId);
+const studentsQuery = createClassStudentsQuery(() => sectionId);
 const attendanceQuery = createClassAttendanceQuery(
-  () => classId,
+  () => sectionId,
   () => today,
 );
 const subjectsQuery = createSectionSubjectsQuery(
-  () => classId,
+  () => sectionId,
   () => periodId,
 );
 
@@ -143,14 +143,14 @@ const tickerInsights = $derived.by<SectionInsight[]>(() => {
     items.push({
       id: "attendance",
       text: `${m.common_nav_attendance()}: ${attendanceRate}% (${presentCount}/${totalAttendance})`,
-      href: `/${orgId}/academics/attendance?classId=${classId}`,
+      href: `/${orgId}/academics/attendance?sectionId=${sectionId}`,
       variant: attendanceRate >= 85 ? "success" : "warning",
     });
   } else {
     items.push({
       id: "attendance-empty",
       text: m.common_attendance_empty_title(),
-      href: `/${orgId}/academics/attendance?classId=${classId}`,
+      href: `/${orgId}/academics/attendance?sectionId=${sectionId}`,
       variant: "neutral",
     });
   }
@@ -159,14 +159,14 @@ const tickerInsights = $derived.by<SectionInsight[]>(() => {
     items.push({
       id: "unassigned-subjects",
       text: `${unassignedSubjectsCount} ${m.academics_studio_filter_unassigned()} — ${m.academics_nav_assignments()}`,
-      href: `/${orgId}/academics/assignments?classId=${classId}`,
+      href: `/${orgId}/academics/assignments?sectionId=${sectionId}`,
       variant: "warning",
     });
   } else if (sectionSubjects.length > 0) {
     items.push({
       id: "subjects-ready",
       text: `${m.common_search_group_subjects()}: ${sectionSubjects.length} (${m.academics_nav_grade_entry()})`,
-      href: `/${orgId}/academics/grades?classId=${classId}`,
+      href: `/${orgId}/academics/grades?sectionId=${sectionId}`,
       variant: "success",
     });
   }
@@ -224,12 +224,12 @@ const relatedActionGroups = $derived<ActionGroup[]>(
             {
               id: "class_roster",
               label: m.ui_copy_class_roster_students_7c634c5e(),
-              href: `/${orgId}/students?sectionId=${classId}`,
+              href: `/${orgId}/students?sectionId=${sectionId}`,
             },
             {
               id: "class_transfer",
               label: m.common_student_layout_transfer_class(),
-              href: `/${orgId}/students?sectionId=${classId}`,
+              href: `/${orgId}/students?sectionId=${sectionId}`,
             },
             {
               id: "class_promotion",
@@ -247,17 +247,17 @@ const relatedActionGroups = $derived<ActionGroup[]>(
             {
               id: "class_curriculum",
               label: m.ui_copy_curriculum_subjects_70041ea1(),
-              href: `/${orgId}/academics/sections/${classId}/curriculum`,
+              href: `/${orgId}/academics/sections/${sectionId}/curriculum`,
             },
             {
               id: "class_assignments",
               label: m.academics_nav_assignments(),
-              href: `/${orgId}/academics/assignments?classId=${classId}`,
+              href: `/${orgId}/academics/assignments?sectionId=${sectionId}`,
             },
             {
               id: "class_schedule",
               label: m.ui_copy_weekly_schedule_e30b8a34(),
-              href: `/${orgId}/academics/schedule?classId=${classId}`,
+              href: `/${orgId}/academics/schedule?sectionId=${sectionId}`,
             },
           ],
         },
@@ -270,22 +270,22 @@ const relatedActionGroups = $derived<ActionGroup[]>(
             {
               id: "daily_attendance",
               label: m.ui_copy_daily_attendance_cc39a674(),
-              href: `/${orgId}/academics/attendance?classId=${classId}`,
+              href: `/${orgId}/academics/attendance?sectionId=${sectionId}`,
             },
             {
               id: "grade_entry",
               label: m.academics_nav_grade_entry(),
-              href: `/${orgId}/academics/grades?classId=${classId}`,
+              href: `/${orgId}/academics/grades?sectionId=${sectionId}`,
             },
             {
               id: "results_review",
               label: m.academics_nav_results_review(),
-              href: `/${orgId}/academics/results?classId=${classId}`,
+              href: `/${orgId}/academics/results?sectionId=${sectionId}`,
             },
             {
               id: "grades_exams",
               label: m.common_nav_exams(),
-              href: `/${orgId}/academics/exams?classId=${classId}`,
+              href: `/${orgId}/academics/exams?sectionId=${sectionId}`,
             },
             {
               id: "academic_reports",
@@ -417,7 +417,7 @@ const relatedFooterActions = $derived<FooterAction[]>(
               variant="outline"
               size="sm"
               class="h-7 px-2.5 text-xs font-semibold gap-1.5 shrink-0"
-              href={localizeHref(`/${orgId}/academics/attendance?classId=${classId}`)}
+              href={localizeHref(`/${orgId}/academics/attendance?sectionId=${sectionId}`)}
             >
               <CheckSquare size={13} />
               <span>{m.ui_copy_daily_attendance_cc39a674()}</span>
@@ -472,7 +472,7 @@ const relatedFooterActions = $derived<FooterAction[]>(
       <div class="lg:col-span-7 min-w-0">
         <SectionAiInsights
           {orgId}
-          {classId}
+          {sectionId}
           {classData}
           studentsCount={students.length}
           {attendanceRecords}
@@ -485,10 +485,10 @@ const relatedFooterActions = $derived<FooterAction[]>(
     <!-- 3. Main Operational Workspace (70/30 Split) -->
     <div class="grid grid-cols-1 gap-4 lg:grid-cols-10">
       <div class="lg:col-span-7 flex min-w-0 flex-col gap-4">
-        <ClassScheduleWidget {classId} periodId={periodId ?? ""} />
+        <SectionScheduleWidget {sectionId} periodId={periodId ?? ""} />
       </div>
       <div class="lg:col-span-3 flex min-w-0 flex-col gap-4">
-        <SectionSubjectsWidget {classId} periodId={periodId ?? ""} />
+        <SectionSubjectsWidget {sectionId} periodId={periodId ?? ""} />
       </div>
     </div>
 

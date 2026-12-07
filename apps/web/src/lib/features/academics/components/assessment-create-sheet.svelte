@@ -11,14 +11,14 @@ import * as m from "$lib/paraglide/messages";
 
 let {
   open = $bindable(false),
-  classId,
+  sectionId,
   subjectId,
   periodId,
   month,
   onSuccess,
 }: {
   open: boolean;
-  classId: string;
+  sectionId: string;
   subjectId: string;
   periodId: string;
   month?: number;
@@ -32,7 +32,7 @@ let {
 		class="flex flex-col h-full overflow-hidden p-0 gap-0"
 	>
 		<AssessmentForm 
-			{classId} 
+			{sectionId} 
 			{subjectId} 
 			{periodId} 
 			defaultMonth={month}

@@ -46,7 +46,7 @@ import {
 import { z } from "zod";
 import { FormController } from "$lib/shared/forms/form-controller.svelte";
 import { createPeriodsQuery, createSectionsQuery } from "./queries";
-import ClassSelect from "./components/class-select.svelte";
+import SectionSelect from "./components/section-select.svelte";
 import PeriodSelect from "./components/period-select.svelte";
 import { l } from "$lib/core/i18n";
 
@@ -493,7 +493,7 @@ function changeItemDecision(index: number, value: string | undefined) {
                     required
                   >
                     {#snippet children()}
-                      <ClassSelect
+                      <SectionSelect
                         id={`promotion-section-${sourceSectionId}`}
                         {orgId}
                         items={targetSections}
@@ -614,7 +614,7 @@ function changeItemDecision(index: number, value: string | undefined) {
 
                   <div>
                     {#if item.decision === "promote" || item.decision === "retain"}
-                      <ClassSelect
+                      <SectionSelect
                         {orgId}
                         items={targetSections}
                         value={item.target_section_id || null}

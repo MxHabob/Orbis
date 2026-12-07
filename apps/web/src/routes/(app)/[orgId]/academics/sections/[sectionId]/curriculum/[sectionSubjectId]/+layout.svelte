@@ -24,8 +24,8 @@ const orgId = $derived(data.orgId || String(page.params.orgId || ""));
 const sectionId = $derived(
   data.sectionId || String(page.params.sectionId || ""),
 );
-const SectionSubjectId = $derived(
-  data.SectionSubjectId || String(page.params.classSubjectId || ""),
+const sectionSubjectId = $derived(
+  data.sectionSubjectId || String(page.params.sectionSubjectId || ""),
 );
 
 let showConfigSheet = $state(false);
@@ -37,14 +37,14 @@ export interface SectionSubjectWithCatalog extends SectionSubjectDto {
 
 // Subject Offering Details
 const subjectQuery = createQuery(() => ({
-  queryKey: ["subject-info-sub-layout", sectionId, SectionSubjectId],
+  queryKey: ["subject-info-sub-layout", sectionId, sectionSubjectId],
   queryFn: async (): Promise<SectionSubjectWithCatalog> => {
     const offerings = await api.listSectionSubjects(
       sectionId,
       academicContext.effectivePeriodId || "",
     );
     const offering = offerings.find(
-      (o: SectionSubjectDto) => String(o.id) === SectionSubjectId,
+      (o: SectionSubjectDto) => String(o.id) === sectionSubjectId,
     );
     if (!offering) throw new Error("Subject not found");
     const catalog = await api.listSubjects();
@@ -53,7 +53,7 @@ const subjectQuery = createQuery(() => ({
     );
     return { ...offering, catalog: catSub };
   },
-  enabled: !!sectionId && !!SectionSubjectId,
+  enabled: !!sectionId && !!sectionSubjectId,
 }));
 
 const usersQuery = createQuery(() => ({
@@ -86,7 +86,7 @@ const subjectDisplayName = $derived.by(() => {
 });
 
 const basePath = $derived(
-  `/${orgId}/academics/sections/${sectionId}/curriculum/${SectionSubjectId}`,
+  `/${orgId}/academics/sections/${sectionId}/curriculum/${sectionSubjectId}`,
 );
 
 const menuItems = $derived([
@@ -144,5 +144,5 @@ const menuItems = $derived([
 </div>
 
 {#if showConfigSheet}
-  <AssessmentSchemeSheet bind:open={showConfigSheet} {SectionSubjectId} periodId={academicContext.effectivePeriodId || ""} />
+  <AssessmentSchemeSheet bind:open={showConfigSheet} SectionSubjectId={sectionSubjectId} periodId={academicContext.effectivePeriodId || ""} />
 {/if}

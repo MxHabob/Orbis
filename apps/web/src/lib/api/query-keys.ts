@@ -73,11 +73,11 @@ export const queryKeys = {
         periodId ?? "active",
       ] as const,
     class: (id: string) => [...queryKeys.academic.all, "class", id] as const,
-    SectionSubjects: (classId: string, periodId: string) =>
+    SectionSubjects: (sectionId: string, periodId: string) =>
       [
         ...queryKeys.academic.all,
         "SectionSubjects",
-        { classId, periodId },
+        { sectionId, periodId },
       ] as const,
     prerequisites: (studentId: string, subjectId: string) =>
       [
@@ -205,8 +205,8 @@ export const queryKeys = {
       [...queryKeys.assessment.all, "scheme", id] as const,
     grades: (filter?: { studentId?: string; SectionSubjectId?: string }) =>
       [...queryKeys.assessment.all, "grades", filter ?? {}] as const,
-    attendance: (classId: string, date: string) =>
-      [...queryKeys.assessment.all, "attendance", { classId, date }] as const,
+    attendance: (sectionId: string, date: string) =>
+      [...queryKeys.assessment.all, "attendance", { sectionId, date }] as const,
     gpa: (studentId: string, periodId: string) =>
       [...queryKeys.assessment.all, "gpa", { studentId, periodId }] as const,
   },

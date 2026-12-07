@@ -12,14 +12,18 @@ import {
   type OrbisColumnDef,
 } from "@orbis/svelte-grid";
 import SearchableSelect from "$lib/shared/components/searchable-select.svelte";
-import ClassSelect from "./class-select.svelte";
-import type { SheetRow, SheetSubject } from "../../exams/class-grade-sheet";
+import SectionSelect from "./section-select.svelte";
+import type { SheetRow, SheetSubject } from "../../exams/section-grade-sheet";
+import {
+  handleGridActiveCellSpeech,
+  handleGridCellEditSpeech,
+} from "../../exams/grid-speech-adapter";
 
 interface Props {
   children?: Snippet;
   gridRef?: ReturnType<typeof OrbisGrid> | null;
   cellStyle?: (row: GridRow, column: OrbisColumnDef) => string;
-  classId: string | null;
+  sectionId: string | null;
   periodId: string | null;
   subjectId: string | null;
   studentId: string | null;
@@ -46,13 +50,14 @@ interface Props {
   onExport: () => void;
   onImport: () => void;
   onRequestOverride?: () => void;
+  hasPendingOverride?: boolean;
   hideClassFilter?: boolean;
   hideStudentFilter?: boolean;
   readonlyMode?: boolean;
 }
 
 let {
-  classId = $bindable(),
+  sectionId = $bindable(),
   periodId = $bindable(),
   subjectId = $bindable(),
   studentId = $bindable(),
@@ -82,6 +87,7 @@ let {
   onExport,
   onImport,
   onRequestOverride,
+  hasPendingOverride = false,
   hideClassFilter = false,
   hideStudentFilter = false,
   readonlyMode = false,
@@ -121,7 +127,7 @@ const hasSheet = $derived(Boolean(configuredSubjects.length && rows.length));
     {#if !hideClassFilter}
       <div class="flex min-w-0 flex-col gap-1.5">
         <label for="grade-sheet-class" class="text-xs font-medium">{m.exams_grade_sheet_class()}</label>
-        <ClassSelect id="grade-sheet-class" bind:value={classId} disabled={!periodId || busy} class="w-full" />
+        <SectionSelect id="grade-sheet-class" bind:value={sectionId} disabled={!periodId || busy} class="w-full" />
       </div>
     {/if}
     <div class="flex min-w-0 flex-col gap-1.5">
@@ -157,7 +163,11 @@ const hasSheet = $derived(Boolean(configuredSubjects.length && rows.length));
   {#if !readonlyMode && period && !entryOpen && !isLoading}
     <div class="flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted px-3 py-2 text-sm">
       <p>{period.is_locked ? m.common_control_period_locked_title() : m.common_control_entry_closed_title()}</p>
-      {#if onRequestOverride}
+      {#if hasPendingOverride}
+        <span class="inline-flex items-center rounded-md border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-xs font-medium text-amber-700 dark:text-amber-300">
+          {m.common_override_pending_badge()}
+        </span>
+      {:else if onRequestOverride}
         <Button variant="outline" size="sm" onclick={onRequestOverride} disabled={busy}>
           {m.shared_ui_request_override()}
         </Button>
@@ -206,7 +216,7 @@ const hasSheet = $derived(Boolean(configuredSubjects.length && rows.length));
 
   <div class="min-h-[420px] flex-1 overflow-hidden rounded-md border border-border/80 bg-card">
     {#if hasSheet}
-      {#key `${classId}:${periodId}:${subjectId}:${studentId}`}
+      {#key `${sectionId}:${periodId}:${subjectId}:${studentId}`}
         <OrbisGrid
           bind:this={gridRef}
           {columns}
@@ -221,6 +231,8 @@ const hasSheet = $derived(Boolean(configuredSubjects.length && rows.length));
           toolbar={false}
           {cellStyle}
           onrowschange={onRowsChange}
+          onactivecellchange={(ev) => handleGridActiveCellSpeech(ev)}
+          oncelledit={(ev) => handleGridCellEditSpeech(ev)}
         />
       {/key}
     {:else}
@@ -231,7 +243,7 @@ const hasSheet = $derived(Boolean(configuredSubjects.length && rows.length));
           {:else if loadError}
             <p role="alert">{m.exams_grade_sheet_load_error()}</p>
             <Button variant="outline" size="sm" onclick={onRefresh}>{m.common_action_retry()}</Button>
-          {:else if !classId || !periodId}
+          {:else if !sectionId || !periodId}
             <p>{m.exams_grade_sheet_choose_class()}</p>
           {:else if !subjects.length}
             <p>{m.common_control_no_subjects_for_class()}</p>

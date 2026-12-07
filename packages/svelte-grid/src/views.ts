@@ -13,12 +13,17 @@ export interface TableViewState {
   density?: number;
 }
 
-const keyFor = (tableId: string) => `orbis.table.views.${tableId}`;
+const keyFor = (tableId: string, scope?: string) =>
+  scope
+    ? `orbis:v2:${scope}:grid:${encodeURIComponent(tableId)}:views`
+    : `orbis.table.views.${tableId}`;
 
-export function loadViews(tableId: string): TableViewState[] {
+export function loadViews(tableId: string, scope?: string): TableViewState[] {
   if (typeof localStorage === "undefined") return [];
   try {
-    const raw = localStorage.getItem(keyFor(tableId));
+    const raw =
+      localStorage.getItem(keyFor(tableId, scope)) ??
+      (scope ? localStorage.getItem(keyFor(tableId)) : null);
     return raw ? (JSON.parse(raw) as TableViewState[]) : [];
   } catch {
     return [];
@@ -28,15 +33,24 @@ export function loadViews(tableId: string): TableViewState[] {
 export function saveView(
   tableId: string,
   view: TableViewState,
+  scope?: string,
 ): TableViewState[] {
-  const views = loadViews(tableId).filter((v) => v.id !== view.id);
+  const views = loadViews(tableId, scope).filter((v) => v.id !== view.id);
   views.push(view);
-  localStorage.setItem(keyFor(tableId), JSON.stringify(views));
+  if (typeof localStorage !== "undefined") {
+    localStorage.setItem(keyFor(tableId, scope), JSON.stringify(views));
+  }
   return views;
 }
 
-export function deleteView(tableId: string, viewId: string): TableViewState[] {
-  const views = loadViews(tableId).filter((v) => v.id !== viewId);
-  localStorage.setItem(keyFor(tableId), JSON.stringify(views));
+export function deleteView(
+  tableId: string,
+  viewId: string,
+  scope?: string,
+): TableViewState[] {
+  const views = loadViews(tableId, scope).filter((v) => v.id !== viewId);
+  if (typeof localStorage !== "undefined") {
+    localStorage.setItem(keyFor(tableId, scope), JSON.stringify(views));
+  }
   return views;
 }

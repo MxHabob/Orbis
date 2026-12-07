@@ -386,6 +386,7 @@ async function promptDeleteBranch(branch: OrgUnitDto) {
     ),
     confirmText: m.settings_currencies_btn_delete_confirm(),
     variant: "destructive",
+    requireHold: true,
   });
   if (!confirmed) return;
 

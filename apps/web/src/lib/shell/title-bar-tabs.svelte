@@ -182,9 +182,11 @@ onMount(() => {
     >
       <div class="flex items-center gap-1.5 min-w-0">
         <span
-          class="size-1.5 rounded-full shrink-0 transition-colors duration-150 {active
-            ? 'bg-primary'
-            : 'bg-transparent'}"
+          class="size-1.5 rounded-full shrink-0 transition-colors duration-150 {tab.dirty
+            ? 'bg-amber-500'
+            : active
+              ? 'bg-primary'
+              : 'bg-transparent'}"
         ></span>
         <span class="truncate text-[0.8125rem] leading-normal">{tab.title}</span>
       </div>

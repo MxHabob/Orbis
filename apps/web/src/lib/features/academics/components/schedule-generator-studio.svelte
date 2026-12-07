@@ -79,7 +79,7 @@ import { confirmStore } from "$lib/stores/confirm.svelte";
 import { academicContext } from "$lib/stores";
 import SettingsBottomBar from "$lib/shared/components/settings-bottom-bar.svelte";
 import AssignmentsWorkspace from "../assignments-workspace.svelte";
-import SectionSubjectSheet from "./class-subject-sheet.svelte";
+import SectionSubjectSheet from "./section-subject-sheet.svelte";
 import { createAllEmployeesQuery } from "$lib/features/employees/queries";
 import { getTeacherDisplayName } from "./teacher-select.svelte";
 import SolverGeneratorSheet from "./solver-generator-sheet.svelte";
@@ -99,7 +99,7 @@ let activeTab = $state<StudioTab>("overview");
 let isGeneratorSheetOpen = $state(false);
 let activeYearId = $state(page.url.searchParams.get("yearId") ?? "");
 let activePeriodId = $state(page.url.searchParams.get("periodId") ?? "");
-let selectedClassId = $state("all");
+let selectedSectionId = $state("all");
 let selectedSubjectIds = $state<string[]>([]);
 let isTimeSlotSheetOpen = $state(false);
 let isAssignmentSheetOpen = $state(false);
@@ -492,8 +492,8 @@ const weekdays = $derived.by(() => {
     .filter((day) => Number.isInteger(day) && day >= 1 && day <= 7)
     .sort((left, right) => (order.get(left) ?? 0) - (order.get(right) ?? 0));
 });
-const selectedScheduleClassId = $derived(
-  (selectedClassId !== "all" ? selectedClassId : "") ||
+const selectedScheduleSectionId = $derived(
+  (selectedSectionId !== "all" ? selectedSectionId : "") ||
     classesWithCurriculum[0]?.id ||
     "",
 );
@@ -508,7 +508,7 @@ const visibleSubjects = $derived(
 const visibleSectionSubjects = $derived(
   sectionSubjects.filter(
     (item) =>
-      (selectedClassId === "all" || item.section_id === selectedClassId) &&
+      (selectedSectionId === "all" || item.section_id === selectedSectionId) &&
       visibleSubjects.some((subject) => subject.id === item.subject_id),
   ),
 );
@@ -523,8 +523,8 @@ const visiblePlannerLessons = $derived(
     const item = sectionSubjectById.get(lesson.section_subject_id);
     return (
       item &&
-      (selectedClassId === "all" ||
-        item.section_id === selectedScheduleClassId) &&
+      (selectedSectionId === "all" ||
+        item.section_id === selectedScheduleSectionId) &&
       visibleSubjects.some((subject) => subject.id === item.subject_id)
     );
   }),
@@ -603,7 +603,7 @@ function overviewLessonsForDay(day: number) {
     const slot = timeSlotById.get(assignment.time_slot_id);
     const item = sectionSubjectById.get(assignment.section_subject_id);
     if (!slot || !item || slot.day_of_week !== day) return [];
-    if (selectedClassId !== "all" && item.section_id !== selectedClassId)
+    if (selectedSectionId !== "all" && item.section_id !== selectedSectionId)
       return [];
     if (!visibleSubjects.some((subject) => subject.id === item.subject_id))
       return [];
@@ -663,7 +663,7 @@ function dateRange(start: string, end: string): string {
 
 function handleYearChange(value: string | null | undefined) {
   activeYearId = value ?? "";
-  selectedClassId = "all";
+  selectedSectionId = "all";
   const yearPeriods = periods.filter(
     (period) => period.year_id === activeYearId,
   );
@@ -677,7 +677,7 @@ function handleYearChange(value: string | null | undefined) {
 
 function handlePeriodChange(value: string | null | undefined) {
   activePeriodId = value ?? "";
-  selectedClassId = "all";
+  selectedSectionId = "all";
   activeJobId = "";
   activeJobApplied = false;
 }
@@ -902,7 +902,7 @@ const pageError = $derived(
       {effectiveActivePeriodId}
       classes={classesWithCurriculum}
       {subjects}
-      {selectedClassId}
+      {selectedSectionId}
       {selectedSubjectIds}
       {unassignedCount}
       {hasDraftSolution}
@@ -912,7 +912,7 @@ const pageError = $derived(
       teachersCount={visiblePlannerTeachers.length}
       onYearChange={handleYearChange}
       onPeriodChange={handlePeriodChange}
-      onSelectClass={(classId) => (selectedClassId = classId)}
+      onSelectClass={(sectionId) => (selectedSectionId = sectionId)}
       onToggleSubject={toggleSubjectFilter}
       onBack={openSchedule}
     />
@@ -996,7 +996,7 @@ const pageError = $derived(
         <StudioScheduleGrid
           {orgId}
           classes={classesWithCurriculum}
-          selectedClassId={selectedScheduleClassId}
+          selectedSectionId={selectedScheduleSectionId}
           hasActivePeriod={Boolean(effectiveActivePeriodId)}
           {timeSlots}
           {weekdays}
@@ -1015,7 +1015,7 @@ const pageError = $derived(
           {getSubjectColor}
           {getTeacherName}
           {getRoomName}
-          onSelectClass={(classId) => (selectedClassId = classId || "all")}
+          onSelectClass={(sectionId) => (selectedSectionId = sectionId || "all")}
           onOpenGenerator={() => (isGeneratorSheetOpen = true)}
           onApplySolution={handleApplySolution}
           onOpenSlots={() => (isTimeSlotSheetOpen = true)}
@@ -1124,7 +1124,7 @@ const pageError = $derived(
   <SectionSubjectSheet
     bind:open={isAssignmentSheetOpen}
     {orgId}
-    classId={selectedClassId !== "all" ? selectedClassId : ""}
+    sectionId={selectedSectionId !== "all" ? selectedSectionId : ""}
     periodId={effectiveActivePeriodId}
     editData={editingAssignment}
     onSuccess={() => {

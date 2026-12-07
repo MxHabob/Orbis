@@ -2,6 +2,7 @@ export { default as OrbisGrid } from "./OrbisGrid.svelte";
 
 export type {
   ActionItem,
+  ActiveCellEvent,
   Align,
   AggregateFn,
   BulkCellError,

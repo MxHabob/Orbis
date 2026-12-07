@@ -52,7 +52,7 @@ let activePeriodId = $state<string>("");
 let viewMode = $state<"class" | "teacher" | "room" | "subject" | "matrix">(
   "class",
 );
-let selectedClassId = $state<string>("");
+let selectedSectionId = $state<string>("");
 let selectedTeacherId = $state<string>("");
 let selectedRoomId = $state<string>("");
 let selectedSubjectId = $state<string>("");
@@ -125,8 +125,8 @@ const teachers = $derived(teachersQuery.data?.items ?? []);
 
 // Auto-select the first available item for the active view mode so the timetable opens immediately
 $effect(() => {
-  if (viewMode === "class" && !selectedClassId && classes.length > 0) {
-    selectedClassId = String(classes[0].id);
+  if (viewMode === "class" && !selectedSectionId && classes.length > 0) {
+    selectedSectionId = String(classes[0].id);
   } else if (
     viewMode === "teacher" &&
     !selectedTeacherId &&
@@ -300,9 +300,9 @@ const conflictLessonIds = $derived.by(() => {
 // Filtered Lessons by View Mode
 const filteredLessons = $derived.by(() => {
   if (viewMode === "class") {
-    if (!selectedClassId) return [];
+    if (!selectedSectionId) return [];
     return scheduledLessons.filter(
-      (l) => String(l.section_id) === String(selectedClassId),
+      (l) => String(l.section_id) === String(selectedSectionId),
     );
   }
 
@@ -474,7 +474,7 @@ function openLessonAttendance(lesson: any) {
     String(date.getDate()).padStart(2, "0"),
   ].join("-");
   const params = new URLSearchParams({
-    classId: String(lesson.section_id),
+    sectionId: String(lesson.section_id),
     lessonId: String(lesson.id),
     date: dateValue,
   });
@@ -552,16 +552,16 @@ function handleDirectPrint() {
   let targetTitle = m.academics_schedule_master_title();
   let relevantLessons = scheduledLessons;
 
-  if (viewMode === "class" && selectedClassId) {
-    const cls = classes.find((c) => String(c.id) === String(selectedClassId));
-    targetId = String(selectedClassId);
+  if (viewMode === "class" && selectedSectionId) {
+    const cls = classes.find((c) => String(c.id) === String(selectedSectionId));
+    targetId = String(selectedSectionId);
     targetTitle = cls
       ? m.academics_schedule_print_class({
           name: l(cls.name_ar ?? undefined, cls.name) || cls.name,
         })
       : m.academics_schedule_print_class_fallback();
     relevantLessons = scheduledLessons.filter(
-      (l) => String(l.section_id) === String(selectedClassId),
+      (l) => String(l.section_id) === String(selectedSectionId),
     );
   } else if (viewMode === "teacher" && selectedTeacherId) {
     const teach = teachers.find(
@@ -680,7 +680,7 @@ function handleDirectPrint() {
     activePeriodId={effectiveActivePeriodId}
     {periods}
     bind:viewMode
-    bind:selectedClassId
+    bind:selectedSectionId
     bind:selectedTeacherId
     bind:selectedRoomId
     bind:selectedSubjectId
@@ -809,13 +809,13 @@ function handleDirectPrint() {
             onDayChange={(day) => (selectedMatrixDay = day)}
             onLessonClick={openEditLessonSheet}
             onCellClick={(clsId, slotId, day) => {
-              selectedClassId = clsId;
+              selectedSectionId = clsId;
               openNewLessonSheet(day, slotId);
             }}
           />
         {:else}
           {@const hasSelection =
-            (viewMode === "class" && !!selectedClassId) ||
+            (viewMode === "class" && !!selectedSectionId) ||
             (viewMode === "teacher" && !!selectedTeacherId) ||
             (viewMode === "room" && !!selectedRoomId) ||
             (viewMode === "subject" && !!selectedSubjectId)}
@@ -880,7 +880,7 @@ function handleDirectPrint() {
   bind:open={isLessonSheetOpen}
   {orgId}
   periodId={effectiveActivePeriodId}
-  classId={selectedClassId}
+  sectionId={selectedSectionId}
   dayOfWeek={activeCellDay}
   timeSlotId={activeCellSlotId}
   lesson={targetLesson}

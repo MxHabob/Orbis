@@ -30,18 +30,18 @@ const recordsQuery = createQuery(() => ({
 }));
 const periodsQuery = createPeriodsQuery(() => orgId);
 const enrollmentQuery = createQuery(() => {
-  const classId = selectedClass;
+  const sectionId = selectedClass;
   const termId = selectedTerm;
   return {
-    queryKey: ["behavior-summary-enrollment", orgId, classId, termId],
-    enabled: !!orgId && (classId !== "all" || termId !== "all"),
+    queryKey: ["behavior-summary-enrollment", orgId, sectionId, termId],
+    enabled: !!orgId && (sectionId !== "all" || termId !== "all"),
     queryFn: async () => {
       const students = new Set<string>();
       const enrollmentIds = new Set<string>();
       const pageSize = 100;
       for (let page = 1; ; page++) {
         const batch = await api.listEnrollments({
-          class_id: classId === "all" ? undefined : classId,
+          class_id: sectionId === "all" ? undefined : sectionId,
           period_id: termId === "all" ? undefined : termId,
           page,
           page_size: pageSize,

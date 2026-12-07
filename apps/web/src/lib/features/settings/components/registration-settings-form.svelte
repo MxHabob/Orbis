@@ -50,7 +50,7 @@ import {
 import { toast } from "@orbis/ui";
 import { l } from "$lib/core/i18n";
 import { api, type ClassDto, type DocumentRequirementDto } from "$lib/api";
-import { ClassSelect } from "$lib/features/academics";
+import { SectionSelect } from "$lib/features/academics";
 import SettingsBottomBar from "$lib/shared/components/settings-bottom-bar.svelte";
 import AddDocumentRequirementSheet from "./add-document-requirement-sheet.svelte";
 
@@ -1280,7 +1280,7 @@ async function handleFormSave() {
           <Funnel class="w-4 h-4 text-muted-foreground" />
           <span class="text-xs font-semibold text-muted-foreground">{m.ui_copy_filter_class_grade_a161d4ac()}</span>
           <div class="w-56">
-            <ClassSelect
+            <SectionSelect
               bind:value={selectedClassFilter}
               showAllOption={true}
               allOptionLabel={m.ui_copy_all_classes_grades_b92c9849()}

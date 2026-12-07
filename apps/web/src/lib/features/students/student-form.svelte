@@ -33,7 +33,7 @@ const form = untrack(() => new StudentFormState(orgId, studentId));
 const queryClient = useQueryClient();
 const classesQuery = createClassesQuery(() => orgId);
 let initialFormSnapshot = $state<string | null>(null);
-let initialClassId = $state("");
+let initialSectionId = $state("");
 const currentPeriod = $derived(
   academicContext.periods.find(
     (period) => period.id === effectiveContext.currentPeriodId,
@@ -45,19 +45,19 @@ $effect(() => {
   if (!classes) return;
 
   const contextualIds = [
-    effectiveContext.activeClassId,
-    academicContext.selectedClassId,
+    effectiveContext.activeSectionId,
+    academicContext.selectedSectionId,
   ];
-  const defaultClassId = untrack(() =>
+  const defaultSectionId = untrack(() =>
     form.applyClassOptions(classes, contextualIds),
   );
-  if (defaultClassId) initialClassId = defaultClassId;
+  if (defaultSectionId) initialSectionId = defaultSectionId;
 });
 
 async function initializeForm() {
   await form.init();
   if (!form.initializationFailed) {
-    initialClassId = form.personal.classId;
+    initialSectionId = form.personal.sectionId;
     initialFormSnapshot = getFormSnapshot();
   }
 }
@@ -135,11 +135,11 @@ const documentStats = $derived.by(() => {
   }
 
   const requirements = form.document.requirements.filter((item) => {
-    const selectedClassId = form.personal.classId;
+    const selectedSectionId = form.personal.sectionId;
     const selectedClassLevel = form.selectedClass?.level;
-    if (!item.target_id || !selectedClassId) return true;
+    if (!item.target_id || !selectedSectionId) return true;
     return (
-      item.target_id === selectedClassId ||
+      item.target_id === selectedSectionId ||
       item.target_id === selectedClassLevel
     );
   });
@@ -219,7 +219,7 @@ function getFormSnapshot(): string {
 
 const isFormDirty = $derived(
   initialFormSnapshot !== null &&
-    (form.personal.classId !== initialClassId ||
+    (form.personal.sectionId !== initialSectionId ||
       getFormSnapshot() !== initialFormSnapshot),
 );
 

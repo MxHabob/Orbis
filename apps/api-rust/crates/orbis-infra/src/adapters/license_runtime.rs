@@ -302,13 +302,14 @@ impl MulverseLicenseRuntime {
                 return None;
             }
 
-            let nonce_bytes = match base64::engine::general_purpose::STANDARD.decode(&envelope.nonce) {
-                Ok(bytes) if bytes.len() == 12 => bytes,
-                _ => {
-                    warn!("Encrypted license snapshot has an invalid nonce");
-                    return None;
-                }
-            };
+            let nonce_bytes =
+                match base64::engine::general_purpose::STANDARD.decode(&envelope.nonce) {
+                    Ok(bytes) if bytes.len() == 12 => bytes,
+                    _ => {
+                        warn!("Encrypted license snapshot has an invalid nonce");
+                        return None;
+                    }
+                };
             let ciphertext =
                 match base64::engine::general_purpose::STANDARD.decode(&envelope.ciphertext) {
                     Ok(bytes) => bytes,
@@ -1574,7 +1575,8 @@ mod tests {
     fn persisted_snapshot_is_encrypted_and_migrates_legacy_plaintext() {
         let (runtime, app_data_dir) = test_runtime();
         let mut snapshot = runtime.current_snapshot();
-        snapshot.signed_entitlement = Some(signed_entitlement(&snapshot.installation_id, Utc::now()));
+        snapshot.signed_entitlement =
+            Some(signed_entitlement(&snapshot.installation_id, Utc::now()));
         snapshot.state = LicenseState::Active;
 
         runtime

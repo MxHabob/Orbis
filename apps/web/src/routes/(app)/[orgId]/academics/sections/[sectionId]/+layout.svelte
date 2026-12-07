@@ -20,7 +20,7 @@ import { confirmStore } from "$lib/stores";
 import DetailPageHeader from "$lib/shell/detail-page-header.svelte";
 import SplitActionMenu from "$lib/shared/components/split-action-menu.svelte";
 import type { SplitActionItem } from "$lib/shared/components/split-action-menu.svelte";
-import ClassCreateSheet from "$lib/features/academics/components/class-create-sheet.svelte";
+import SectionCreateSheet from "$lib/features/academics/components/section-create-sheet.svelte";
 import CapacityIndicator from "$lib/shared/components/capacity-indicator.svelte";
 import {
   createClassQuery,
@@ -36,8 +36,8 @@ const sectionId = $derived(
   data.sectionId || String(page.params.sectionId || ""),
 );
 const orgId = $derived(data.orgId || String(page.params.orgId || ""));
-const SectionSubjectId = $derived(
-  page.params.classSubjectId ? String(page.params.classSubjectId) : null,
+const sectionSubjectId = $derived(
+  page.params.sectionSubjectId ? String(page.params.sectionSubjectId) : null,
 );
 
 // Class Info Query using consolidated feature query
@@ -59,12 +59,12 @@ const currentPath = $derived(page.url.pathname);
 const isCurriculumListPage = $derived(
   (currentPath.endsWith("/curriculum") ||
     currentPath.endsWith("/curriculum/")) &&
-    !SectionSubjectId,
+    !sectionSubjectId,
 );
 
 // Dynamic Back navigation
 const backHref = $derived.by(() => {
-  if (SectionSubjectId) {
+  if (sectionSubjectId) {
     return `/${orgId}/academics/sections/${sectionId}/curriculum`;
   }
   if (isCurriculumListPage) {
@@ -74,7 +74,7 @@ const backHref = $derived.by(() => {
 });
 
 const backLabel = $derived.by(() => {
-  if (SectionSubjectId) {
+  if (sectionSubjectId) {
     return m.common_search_group_classes();
   }
   if (isCurriculumListPage) {
@@ -114,6 +114,7 @@ async function handleDeleteSection() {
     description: m.academics_class_delete_confirm({ name: displayName }),
     confirmText: m.common_action_delete(),
     variant: "destructive",
+    requireHold: true,
   });
   if (!confirmed) return;
 
@@ -175,7 +176,7 @@ const classHeaderActions = $derived<SplitActionItem[]>([
     {:else if classData}
       <div class="flex items-center gap-2 min-w-0 flex-wrap">
         <!-- Root Class Name (Clickable link when in subpages) -->
-        {#if SectionSubjectId || isCurriculumListPage}
+        {#if sectionSubjectId || isCurriculumListPage}
           <a
             href={localizeHref(`/${orgId}/academics/sections/${sectionId}`)}
             class="text-base font-bold text-muted-foreground hover:text-primary transition-colors truncate shrink-0"
@@ -197,7 +198,7 @@ const classHeaderActions = $derived<SplitActionItem[]>([
         {/if}
 
         <!-- Class Capacity & Badges (shown on main dashboard) -->
-        {#if !SectionSubjectId}
+        {#if !sectionSubjectId}
           <Badge
             variant="secondary"
             class="text-[9px] py-0 px-1.5 h-4.5 rounded shrink-0 font-sans"
@@ -229,7 +230,7 @@ const classHeaderActions = $derived<SplitActionItem[]>([
     {/if}
   </DetailPageHeader>
 
-  <ClassCreateSheet
+  <SectionCreateSheet
     bind:open={isEditSheetOpen}
     {orgId}
     section={classData}

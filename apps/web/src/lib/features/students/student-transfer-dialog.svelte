@@ -28,24 +28,24 @@ let {
   studentIds,
   enrollments = [],
   classes = [],
-  excludedClassId,
+  excludedSectionId,
   onsuccess,
 }: {
   open: boolean;
   studentIds: Set<string>;
   enrollments?: EnrollmentDto[];
   classes?: SectionDto[];
-  excludedClassId?: string;
+  excludedSectionId?: string;
   onsuccess?: () => void;
 } = $props();
 
-let targetClassId = $state("");
+let targetSectionId = $state("");
 let isSubmitting = $state(false);
 
 const availableClasses = $derived(
   classes.filter(
     (item) =>
-      item.id !== excludedClassId &&
+      item.id !== excludedSectionId &&
       item.is_active &&
       (!academicContext.effectivePeriodId ||
         !item.period_id ||
@@ -54,7 +54,7 @@ const availableClasses = $derived(
 );
 
 async function submit() {
-  if (!targetClassId || studentIds.size === 0 || isSubmitting) return;
+  if (!targetSectionId || studentIds.size === 0 || isSubmitting) return;
 
   const enrollmentIds = enrollments
     .filter(
@@ -80,7 +80,7 @@ async function submit() {
     const result = await api.bulkTransferStudents(
       enrollmentIds.map((enrollment_id) => ({
         enrollment_id,
-        target_section_id: targetClassId,
+        target_section_id: targetSectionId,
       })),
       { atomic: true },
     );
@@ -94,7 +94,7 @@ async function submit() {
     }
     toast.success(m.common_form_success_update());
     open = false;
-    targetClassId = "";
+    targetSectionId = "";
     onsuccess?.();
   } catch (error) {
     operationStore.fail(operation.id);
@@ -122,14 +122,14 @@ async function submit() {
       </span>
       <Select
         type="single"
-        value={targetClassId}
-        onValueChange={(value) => (targetClassId = value)}
+        value={targetSectionId}
+        onValueChange={(value) => (targetSectionId = value)}
       >
         <SelectTrigger class="h-9 w-full">
-          {availableClasses.find((item) => item.id === targetClassId)
+          {availableClasses.find((item) => item.id === targetSectionId)
             ? l(
-                availableClasses.find((item) => item.id === targetClassId)?.name_ar,
-                availableClasses.find((item) => item.id === targetClassId)?.name ?? "",
+                availableClasses.find((item) => item.id === targetSectionId)?.name_ar,
+                availableClasses.find((item) => item.id === targetSectionId)?.name ?? "",
               )
             : m.common_filter_classes()}
         </SelectTrigger>
@@ -157,7 +157,7 @@ async function submit() {
       </Button>
       <Button
         variant="default"
-        disabled={!targetClassId || isSubmitting}
+        disabled={!targetSectionId || isSubmitting}
         onclick={submit}
       >
         {isSubmitting

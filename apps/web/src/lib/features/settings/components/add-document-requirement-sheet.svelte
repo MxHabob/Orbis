@@ -35,7 +35,7 @@ import {
 import { toast } from "@orbis/ui";
 
 import { api, type ClassDto, type DocumentRequirementDto } from "$lib/api";
-import { ClassSelect } from "$lib/features/academics";
+import { SectionSelect } from "$lib/features/academics";
 import { BilingualNameFields } from "@orbis/ui/bilingual-name-fields";
 import { suggestLocalTranslation } from "$lib/shared/translation/local-engine";
 
@@ -51,7 +51,7 @@ let {
 let nameAr = $state("");
 let nameEn = $state("");
 let code = $state("");
-let selectedClassId = $state<string>("all");
+let selectedSectionId = $state<string>("all");
 let condition = $state("all_students");
 let isMandatory = $state(true);
 let blocksEnrollment = $state(true);
@@ -62,7 +62,7 @@ function resetForm() {
   nameAr = "";
   nameEn = "";
   code = "";
-  selectedClassId = "all";
+  selectedSectionId = "all";
   condition = "all_students";
   isMandatory = true;
   blocksEnrollment = true;
@@ -102,8 +102,8 @@ async function handleSubmit(e?: Event) {
       name_en: nameEn.trim() || nameAr.trim(),
       is_mandatory: isMandatory,
       blocks_enrollment: blocksEnrollment,
-      target_type: selectedClassId !== "all" ? "grade_level" : "global",
-      target_id: selectedClassId !== "all" ? selectedClassId : undefined,
+      target_type: selectedSectionId !== "all" ? "grade_level" : "global",
+      target_id: selectedSectionId !== "all" ? selectedSectionId : undefined,
       condition,
     });
 
@@ -181,8 +181,8 @@ async function handleSubmit(e?: Event) {
           <Label class="text-xs font-semibold text-foreground">
             {m.ui_copy_target_class_grade_level_057499df()}
           </Label>
-          <ClassSelect
-            bind:value={selectedClassId}
+          <SectionSelect
+            bind:value={selectedSectionId}
             showAllOption={true}
             allOptionLabel={m.ui_copy_all_classes_grade_levels_cd709249()}
             placeholder={m.ui_copy_select_class_grade_2d561044()}

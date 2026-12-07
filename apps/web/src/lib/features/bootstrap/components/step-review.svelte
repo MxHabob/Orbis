@@ -83,7 +83,6 @@ const welcomeTitle = $derived(
     institutionType: institutionTypeLabel,
   }),
 );
-
 </script>
 
 {#if isSubmitting || isComplete}

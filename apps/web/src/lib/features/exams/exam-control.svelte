@@ -7,24 +7,18 @@ import { createExamControlState } from "./exam-control.svelte.ts";
 let {
   orgId,
   bulk = false,
-  fixedClassId,
-  fixedStudentId,
   hideClassFilter = false,
   hideStudentFilter = false,
   readonlyMode = false,
 }: {
   orgId: string;
   bulk?: boolean;
-  fixedClassId?: string | null;
-  fixedStudentId?: string | null;
   hideClassFilter?: boolean;
   hideStudentFilter?: boolean;
   readonlyMode?: boolean;
 } = $props();
 
 const state = createExamControlState(() => orgId, {
-  fixedClassId: () => fixedClassId,
-  fixedStudentId: () => fixedStudentId,
   readonly: () => readonlyMode,
 });
 let importInput: HTMLInputElement;
@@ -38,7 +32,7 @@ function onFileChange(event: Event) {
 </script>
 
 <ControlGrid
-  bind:classId={state.classId}
+  bind:sectionId={state.sectionId}
   bind:periodId={state.periodId}
   bind:subjectId={state.subjectId}
   bind:studentId={state.studentId}
@@ -67,17 +61,18 @@ function onFileChange(event: Event) {
   onExport={state.exportWorkbook}
   onImport={() => importInput?.click()}
   onRequestOverride={state.canRequestOverride ? state.requestGradeOverride : undefined}
+  hasPendingOverride={state.hasPendingOverride}
   {hideClassFilter}
   {hideStudentFilter}
   {readonlyMode}
 >
   {#snippet children()}
-    {#if (bulk || state.classId) && state.period}
+    {#if (bulk || state.sectionId) && state.period}
       {#key orgId + ":" + state.period.id}
         <BulkGradeWorkbooks
           {orgId}
           period={state.period}
-          currentClassId={state.classId}
+          currentSectionId={state.sectionId}
           blocked={state.busy || state.isExporting}
           canEdit={state.canWriteGrades}
           invalidCount={state.invalidCount}

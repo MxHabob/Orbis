@@ -147,6 +147,14 @@ export interface CellEditEvent {
   prop?: string;
 }
 
+export interface ActiveCellEvent {
+  row: GridRow;
+  column: OrbisColumnDef;
+  rowIndex: number;
+  colIndex: number;
+  value: unknown;
+}
+
 export interface GridActionEvent {
   actionId: string;
   row: GridRow;

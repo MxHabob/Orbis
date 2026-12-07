@@ -23,8 +23,8 @@ import {
   authStore,
   effectiveContext,
   orgContext,
-  uiStore,
 } from "$lib/stores";
+import { usePersistedPreference } from "$lib/core/preferences/persisted-state.svelte";
 import { Permissions } from "$lib/core/iam";
 import {
   createPeriodsQuery,
@@ -50,7 +50,7 @@ import {
   Users,
 } from "@orbis/icons";
 import PeriodSelect from "$lib/features/academics/components/period-select.svelte";
-import ClassSelect from "$lib/features/academics/components/class-select.svelte";
+import SectionSelect from "$lib/features/academics/components/section-select.svelte";
 import ResultsLifecycleSheet from "$lib/features/academics/components/results-lifecycle-sheet.svelte";
 import PrintDialog from "$lib/shared/components/print-dialog.svelte";
 import PdfReportViewer from "$lib/shared/components/pdf-report-viewer.svelte";
@@ -66,64 +66,31 @@ let { orgId }: { orgId: string } = $props();
 
 const isRtl = $derived(getLocale() === "ar");
 
-let viewMode = $state<"period" | "annual">("period");
-let selectedPeriodId = $state(academicContext.effectivePeriodId || "");
-let selectedYearId = $state(
-  academicContext.currentYear?.id || academicContext.allYears[0]?.id || "",
+const prefScope = () => ({ userId: authStore.userId, orgId });
+const viewModePref = usePersistedPreference("results.viewMode", prefScope, {
+  fallback: () => "period",
+});
+const periodPref = usePersistedPreference(
+  "results.selectedPeriodId",
+  prefScope,
+  { fallback: () => academicContext.effectivePeriodId || "" },
 );
-let selectedClassId = $state("");
-let restoredPrefsScopeKey = $state("");
-
-$effect(() => {
-  const userId = authStore.userId;
-  if (!userId || !orgId) return;
-  const scopeKey = `${userId}:${orgId}`;
-  if (restoredPrefsScopeKey === scopeKey) return;
-  restoredPrefsScopeKey = scopeKey;
-  const scope = { userId, organizationId: orgId };
-
-  viewMode = uiStore.getPreference(
-    scope,
-    "results.viewMode",
-    "period",
-    (v): v is "period" | "annual" => v === "period" || v === "annual",
-  );
-  const savedPeriod = uiStore.getPreference(
-    scope,
-    "results.selectedPeriodId",
-    "",
-    (v): v is string => typeof v === "string",
-  );
-  if (savedPeriod) selectedPeriodId = savedPeriod;
-
-  const savedYear = uiStore.getPreference(
-    scope,
-    "results.selectedYearId",
-    "",
-    (v): v is string => typeof v === "string",
-  );
-  if (savedYear) selectedYearId = savedYear;
-
-  const savedClass = uiStore.getPreference(
-    scope,
-    "results.selectedClassId",
-    "",
-    (v): v is string => typeof v === "string",
-  );
-  if (savedClass) selectedClassId = savedClass;
+const yearPref = usePersistedPreference("results.selectedYearId", prefScope, {
+  fallback: () =>
+    academicContext.currentYear?.id || academicContext.allYears[0]?.id || "",
 });
+const sectionPref = usePersistedPreference(
+  "results.selectedSectionId",
+  prefScope,
+  {
+    fallback: () => "",
+  },
+);
 
-$effect(() => {
-  const userId = authStore.userId;
-  if (!userId || !orgId || restoredPrefsScopeKey !== `${userId}:${orgId}`) {
-    return;
-  }
-  const scope = { userId, organizationId: orgId };
-  uiStore.setPreference(scope, "results.viewMode", viewMode);
-  uiStore.setPreference(scope, "results.selectedPeriodId", selectedPeriodId);
-  uiStore.setPreference(scope, "results.selectedYearId", selectedYearId);
-  uiStore.setPreference(scope, "results.selectedClassId", selectedClassId);
-});
+const viewMode = $derived(viewModePref.value);
+const selectedPeriodId = $derived(periodPref.value);
+const selectedYearId = $derived(yearPref.value);
+const selectedSectionId = $derived(sectionPref.value);
 
 let isLoadingResults = $state(false);
 let resultError = $state<string | null>(null);
@@ -149,7 +116,7 @@ const activeResultType = $derived(
 );
 
 const scopedSnapshots = $derived.by(() => {
-  if (!selectedClassId || activeResults.length === 0) {
+  if (!selectedSectionId || activeResults.length === 0) {
     return snapshots;
   }
   const classStudentIds = new Set(activeResults.map((r) => r.student_id));
@@ -269,7 +236,7 @@ const yearNames = $derived(
 let activeRequestId = 0;
 
 async function loadResults() {
-  if (!selectedClassId) return;
+  if (!selectedSectionId) return;
   if (viewMode === "period" && !selectedPeriodId) return;
   if (viewMode === "annual" && !selectedYearId) return;
 
@@ -281,7 +248,7 @@ async function loadResults() {
     if (viewMode === "period") {
       if (isMonthlyPeriod) {
         const data = await api.getClassPeriodResults(
-          selectedClassId,
+          selectedSectionId,
           selectedPeriodId,
         );
         if (requestId !== activeRequestId) return;
@@ -290,7 +257,7 @@ async function loadResults() {
         annualResults = [];
       } else {
         const data = await api.getClassTermResults(
-          selectedClassId,
+          selectedSectionId,
           selectedPeriodId,
         );
         if (requestId !== activeRequestId) return;
@@ -300,7 +267,7 @@ async function loadResults() {
       }
     } else {
       const data = await api.getClassAnnualResults(
-        selectedClassId,
+        selectedSectionId,
         selectedYearId,
       );
       if (requestId !== activeRequestId) return;
@@ -323,7 +290,7 @@ async function loadResults() {
 
 $effect(() => {
   if (
-    selectedClassId &&
+    selectedSectionId &&
     ((viewMode === "period" && selectedPeriodId) ||
       (viewMode === "annual" && selectedYearId))
   ) {
@@ -536,7 +503,7 @@ const targetStudentLabels = $derived(
 );
 
 const printParameters = $derived<Record<string, unknown>>({
-  class_id: selectedClassId,
+  class_id: selectedSectionId,
   mode: viewMode,
   period_id: viewMode === "period" ? selectedPeriodId : undefined,
   year_id: viewMode === "annual" ? selectedYearId : undefined,
@@ -564,7 +531,7 @@ function openClassPdfReport() {
       <div class="inline-flex rounded-md border border-border bg-muted/30 p-0.5">
         <button
           type="button"
-          onclick={() => (viewMode = "period")}
+          onclick={() => (viewModePref.value = "period")}
           class={`rounded px-3 py-1 text-xs font-medium transition-colors ${
             viewMode === "period"
               ? "bg-background text-foreground shadow-xs font-semibold"
@@ -575,7 +542,7 @@ function openClassPdfReport() {
         </button>
         <button
           type="button"
-          onclick={() => (viewMode = "annual")}
+          onclick={() => (viewModePref.value = "annual")}
           class={`rounded px-3 py-1 text-xs font-medium transition-colors ${
             viewMode === "annual"
               ? "bg-background text-foreground shadow-xs font-semibold"
@@ -589,7 +556,7 @@ function openClassPdfReport() {
       {#if viewMode === "period"}
         <div class="w-52 sm:w-56 shrink-0">
           <PeriodSelect
-            bind:value={selectedPeriodId}
+            bind:value={periodPref.value}
             placeholder={m.student_grades_select_period()}
             class="h-8 w-full text-xs"
           />
@@ -600,7 +567,7 @@ function openClassPdfReport() {
             type="single"
             value={selectedYearId}
             onValueChange={(val) => {
-              if (val) selectedYearId = val;
+              if (val) yearPref.value = val;
             }}
           >
             <SelectTrigger class="h-8 w-full text-xs">
@@ -619,8 +586,8 @@ function openClassPdfReport() {
       {/if}
 
       <div class="w-52 sm:w-56 shrink-0">
-        <ClassSelect
-          bind:value={selectedClassId}
+        <SectionSelect
+          bind:value={sectionPref.value}
           disabled={viewMode === "period" ? !selectedPeriodId : !selectedYearId}
           placeholder={m.common_control_select_class()}
           class="h-8 w-full text-xs"
@@ -653,7 +620,7 @@ function openClassPdfReport() {
         </Badge>
       {/if}
 
-      {#if canApproveResults && ((selectedClassId && activeResults.length > 0) || snapshotSummary)}
+      {#if canApproveResults && ((selectedSectionId && activeResults.length > 0) || snapshotSummary)}
         <Button
           variant={isRevisionOpen ? "default" : "outline"}
           size="sm"
@@ -670,7 +637,7 @@ function openClassPdfReport() {
         class="text-muted-foreground"
         title={m.common_control_refresh()}
         onclick={() => {
-          if (selectedClassId) void loadResults();
+          if (selectedSectionId) void loadResults();
           else void sectionsQuery.refetch();
           void loadSnapshots();
         }}
@@ -694,7 +661,7 @@ function openClassPdfReport() {
             : m.student_grades_select_academic_year()}
         </p>
       </Card>
-    {:else if !selectedClassId}
+    {:else if !selectedSectionId}
       <!-- Overview mode: show all sections immediately without N+1 calculation bottleneck -->
       {#if isLoading}
         <div class="grid min-h-0 flex-1 grid-cols-1 content-start gap-3 overflow-y-auto md:grid-cols-2 lg:grid-cols-3">
@@ -716,7 +683,7 @@ function openClassPdfReport() {
               type="button"
               class="text-start"
               onclick={() => {
-                selectedClassId = String(section.id);
+                sectionPref.value = String(section.id);
               }}
             >
               <Card class="cursor-pointer rounded-md border-border p-4 transition-colors hover:border-primary/40">
@@ -866,7 +833,7 @@ function openClassPdfReport() {
   bind:open={pdfViewerOpen}
   templateId={pdfReportCode}
   parameters={{
-    class_id: selectedClassId,
+    class_id: selectedSectionId,
     period_id: viewMode === "period" ? selectedPeriodId : undefined,
     year_id: selectedYearId,
     calendar_id: selectedYearId,
@@ -877,7 +844,7 @@ function openClassPdfReport() {
 <ResultsLifecycleSheet
   bind:open={isLifecycleSheetOpen}
   {viewMode}
-  {selectedClassId}
+  {selectedSectionId}
   {selectedPeriodId}
   {selectedYearId}
   {activeResultType}
@@ -885,7 +852,7 @@ function openClassPdfReport() {
   {snapshotSummary}
   onSuccess={async (reloadResults) => {
     await Promise.all([
-      reloadResults && selectedClassId ? loadResults() : Promise.resolve(),
+      reloadResults && selectedSectionId ? loadResults() : Promise.resolve(),
       loadSnapshots(),
     ]);
   }}

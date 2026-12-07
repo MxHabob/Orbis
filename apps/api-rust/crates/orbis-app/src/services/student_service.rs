@@ -2282,6 +2282,23 @@ impl StudentService {
             .await?;
 
         let mut student = self.find_student_in_org(student_id, ctx.tenant_id).await?;
+        if student.is_deleted {
+            return Ok(());
+        }
+
+        if !self.enrollment_repo.find_by_student(student_id).await?.is_empty() {
+            return Err(DomainError::Conflict(
+                "Cannot delete a student with existing enrollment records. Withdraw or deactivate the student instead."
+                    .into(),
+            ));
+        }
+
+        if !self.student_fee_repo.find_by_student(student_id).await?.is_empty() {
+            return Err(DomainError::Conflict(
+                "Cannot delete a student with existing financial fee records. Deactivate or withdraw the student instead."
+                    .into(),
+            ));
+        }
 
         student.is_deleted = true;
         student.deleted_at = Some(Utc::now());
