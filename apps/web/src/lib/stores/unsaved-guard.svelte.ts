@@ -119,10 +119,7 @@ export function useUnsavedGuard(options: UnsavedGuardOptions = {}) {
     if (!isDirty) return;
 
     // Allow switching/opening tabs seamlessly when draft preservation is enabled
-    if (
-      options.preserveDraftOnTabSwitch &&
-      tabsStore.isTabSwitchInProgress()
-    ) {
+    if (options.preserveDraftOnTabSwitch && tabsStore.isTabSwitchInProgress()) {
       return;
     }
 

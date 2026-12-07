@@ -11,7 +11,12 @@ import * as m from "$lib/paraglide/messages";
 import { getLocale } from "$lib/paraglide/runtime";
 import { buildExportFilename } from "$lib/shared/utils/export";
 import { periodOverrides } from "$lib/shared/utils/period-override.svelte";
-import { academicContext, authStore, effectiveContext, tabsStore } from "$lib/stores";
+import {
+  academicContext,
+  authStore,
+  effectiveContext,
+  tabsStore,
+} from "$lib/stores";
 import { usePersistedPreference } from "$lib/core/preferences/persisted-state.svelte";
 import { preferencesService } from "$lib/core/preferences/preferences.svelte";
 import { confirmStore } from "$lib/stores/confirm.svelte";
@@ -131,8 +136,16 @@ export function createExamControlState(
     return `${DRAFT_PREFIX}${targetSectionId}:${targetPeriodId}`;
   }
 
-  function clearDraftForScope(targetSectionId: string | null, targetPeriodId: string | null) {
-    if (typeof sessionStorage === "undefined" || !targetSectionId || !targetPeriodId) return;
+  function clearDraftForScope(
+    targetSectionId: string | null,
+    targetPeriodId: string | null,
+  ) {
+    if (
+      typeof sessionStorage === "undefined" ||
+      !targetSectionId ||
+      !targetPeriodId
+    )
+      return;
     try {
       sessionStorage.removeItem(draftKey(targetSectionId, targetPeriodId));
     } catch {
@@ -160,13 +173,19 @@ export function createExamControlState(
     currentRows: SheetRow[],
     sheetSubjects: SheetSubject[],
   ) {
-    if (typeof sessionStorage === "undefined" || !targetSectionId || !targetPeriodId) return;
+    if (
+      typeof sessionStorage === "undefined" ||
+      !targetSectionId ||
+      !targetPeriodId
+    )
+      return;
     const diffs: Record<string, Record<string, SheetScore>> = {};
     for (const row of currentRows) {
       for (const subject of sheetSubjects) {
         for (const component of subject.components) {
           if (component.historical) continue;
-          const value = (row[component.field] as SheetScore | undefined) ?? null;
+          const value =
+            (row[component.field] as SheetScore | undefined) ?? null;
           const saved = savedScore(row.savedGrades[component.field]);
           if (value !== saved) {
             (diffs[row.student_id] ??= {})[component.field] = value;
@@ -195,7 +214,9 @@ export function createExamControlState(
     if (typeof sessionStorage === "undefined") return baseRows;
     let diffs: Record<string, Record<string, SheetScore>> | null = null;
     try {
-      const raw = sessionStorage.getItem(draftKey(targetSectionId, targetPeriodId));
+      const raw = sessionStorage.getItem(
+        draftKey(targetSectionId, targetPeriodId),
+      );
       if (!raw) return baseRows;
       diffs = JSON.parse(raw) as Record<string, Record<string, SheetScore>>;
     } catch {
@@ -632,7 +653,7 @@ export function createExamControlState(
         const bulkResult = await api.bulkRecordGrades({ items: extraItems });
         bulkCount = bulkResult.count;
         clearDraftForTab();
-    stagedBySection = new Map();
+        stagedBySection = new Map();
       }
       for (const id of deleteIds) {
         try {
@@ -653,7 +674,11 @@ export function createExamControlState(
       );
     } catch (error) {
       syncSavedRows(recordedGrades, deletedSet);
-      if (!periodOverrides.handleError(getOrgId(), error, { draftPreserved: isDirty }))
+      if (
+        !periodOverrides.handleError(getOrgId(), error, {
+          draftPreserved: isDirty,
+        })
+      )
         toast.error(extractErrorMessage(error));
     } finally {
       isSaving = false;

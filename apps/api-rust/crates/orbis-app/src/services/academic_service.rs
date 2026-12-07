@@ -611,7 +611,11 @@ impl AcademicService {
         }
 
         for offering in self.section_subject_repo.find_by_section(id).await? {
-            if self.section_subject_repo.has_dependencies(offering.id).await? {
+            if self
+                .section_subject_repo
+                .has_dependencies(offering.id)
+                .await?
+            {
                 return Err(DomainError::Conflict(
                     "Cannot delete a section with existing lessons, grades, attendance records, or exam schedules. Deactivate it instead."
                         .into(),
