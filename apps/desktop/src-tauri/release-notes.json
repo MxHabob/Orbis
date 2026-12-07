@@ -5,15 +5,19 @@
       "version": "1.2.22",
       "releaseDate": "2026-12-07",
       "title": "Orbis v1.2.22",
-      "subtitle": "Discover what's new in this release.",
+      "subtitle": "Orbis v1.2.22 introduces configurable approval policy management in settings and enhances the workflow inbox and notification popover experience across the backend API and web interface.",
       "sections": [
         {
           "type": "feature",
           "title": "Added",
           "items": [
             {
-              "title": "Added",
-              "description": "update workflow inbox, approvals manager, and notifications (workflow)"
+              "title": "Approval Policies Management",
+              "description": "Added `ApprovalPoliciesSheet` (`approval-policies-sheet.svelte`), organization approval policy domain settings (`settings.rs`), and backend workflow/route support (`workflow_service.rs`, `org_routes.rs`) integrated with `approvals-manager.svelte`."
+            },
+            {
+              "title": "Workflow Inbox & Notifications",
+              "description": "Updated `workflow-inbox.svelte.ts`, `workflow/queries.ts`, and `notification-popover.svelte` with improved workflow query handling, localized labels (`ar`/`en`), and API type definitions."
             }
           ]
         }
