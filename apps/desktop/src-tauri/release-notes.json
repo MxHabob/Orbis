@@ -2,6 +2,24 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "1.2.22",
+      "releaseDate": "2026-12-07",
+      "title": "Orbis v1.2.22",
+      "subtitle": "Discover what's new in this release.",
+      "sections": [
+        {
+          "type": "feature",
+          "title": "Added",
+          "items": [
+            {
+              "title": "Added",
+              "description": "update workflow inbox, approvals manager, and notifications (workflow)"
+            }
+          ]
+        }
+      ]
+    },
+    {
       "version": "1.2.21",
       "releaseDate": "2026-12-07",
       "title": "Orbis v1.2.21",
