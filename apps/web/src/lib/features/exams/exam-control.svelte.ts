@@ -194,11 +194,20 @@ export function createExamControlState(
   );
 
   onMount(() => {
+    const scope = { userId: authStore.userId, organizationId: getOrgId() };
     classId =
-      options?.fixedClassId?.() || academicContext.selectedClassId || null;
+      options?.fixedClassId?.() ||
+      uiStore.getPreference(
+        scope,
+        "grades.selectedClassId",
+        "",
+        (value): value is string => typeof value === "string",
+      ) ||
+      academicContext.selectedClassId ||
+      null;
     periodId =
       uiStore.getPreference(
-        { userId: authStore.userId, organizationId: getOrgId() },
+        scope,
         "exams.selectedPeriodId",
         "",
         (value): value is string => typeof value === "string",
@@ -235,6 +244,11 @@ export function createExamControlState(
     untrack(() => {
       if (!options?.fixedClassId) {
         academicContext.selectedClassId = selectedClass ?? "";
+        uiStore.setPreference(
+          { userId: authStore.userId, organizationId: scope },
+          "grades.selectedClassId",
+          selectedClass ?? "",
+        );
       }
       if (hasPeriod && selectedPeriod) {
         uiStore.setPreference(

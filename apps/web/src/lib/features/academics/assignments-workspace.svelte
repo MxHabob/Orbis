@@ -25,7 +25,7 @@ import SearchableMultiFilter, {
 import SplitActionMenu, {
   type SplitActionItem,
 } from "$lib/shared/components/split-action-menu.svelte";
-import { academicContext } from "$lib/stores";
+import { academicContext, authStore, uiStore } from "$lib/stores";
 import { confirmStore } from "$lib/stores/confirm.svelte";
 import {
   AdjustmentsHorizontal,
@@ -97,17 +97,64 @@ let {
 
 const queryClient = useQueryClient();
 
-// Initialize from URL query parameters when standalone
-let initializedFromParams = false;
+// Initialize from URL query parameters or saved UI preferences when standalone
+let initializedScopeKey = $state("");
 $effect(() => {
-  if (embedded || initializedFromParams) return;
-  initializedFromParams = true;
+  if (embedded) return;
+  const userId = authStore.userId;
+  if (!userId || !orgId) return;
+  const scopeKey = `${userId}:${orgId}`;
+  if (initializedScopeKey === scopeKey) return;
+  initializedScopeKey = scopeKey;
+  const scope = { userId, organizationId: orgId };
+
   const qpYear = page.url.searchParams.get("yearId");
   const qpPeriod = page.url.searchParams.get("periodId");
   const qpClass = page.url.searchParams.get("classId");
-  if (qpYear && !selectedYearId) selectedYearId = qpYear;
-  if (qpPeriod && !selectedPeriodId) selectedPeriodId = qpPeriod;
-  if (qpClass && selectedClassId === "all") selectedClassId = qpClass;
+
+  const savedYear = uiStore.getPreference(
+    scope,
+    "assignments.selectedYearId",
+    "",
+    (v): v is string => typeof v === "string",
+  );
+  const savedPeriod = uiStore.getPreference(
+    scope,
+    "assignments.selectedPeriodId",
+    "",
+    (v): v is string => typeof v === "string",
+  );
+  const savedClass = uiStore.getPreference(
+    scope,
+    "assignments.selectedClassId",
+    "all",
+    (v): v is string => typeof v === "string",
+  );
+
+  if (qpYear) selectedYearId = qpYear;
+  else if (!selectedYearId && savedYear) selectedYearId = savedYear;
+
+  if (qpPeriod) selectedPeriodId = qpPeriod;
+  else if (!selectedPeriodId && savedPeriod) selectedPeriodId = savedPeriod;
+
+  if (qpClass) selectedClassId = qpClass;
+  else if (selectedClassId === "all" && savedClass) selectedClassId = savedClass;
+});
+
+$effect(() => {
+  if (embedded) return;
+  const userId = authStore.userId;
+  if (!userId || !orgId || initializedScopeKey !== `${userId}:${orgId}`) {
+    return;
+  }
+  const scope = { userId, organizationId: orgId };
+  uiStore.setPreference(scope, "assignments.selectedYearId", selectedYearId);
+  uiStore.setPreference(
+    scope,
+    "assignments.selectedPeriodId",
+    selectedPeriodId,
+  );
+  uiStore.setPreference(scope, "assignments.selectedClassId", selectedClassId);
 });
 
 // Filters & local selection state

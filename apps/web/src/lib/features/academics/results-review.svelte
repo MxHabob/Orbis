@@ -18,7 +18,13 @@ type StudentPeriodReportCard = Awaited<
 >[number];
 import { toast } from "@orbis/ui";
 import { formatDecimal, formatNumber, formatPercent } from "$lib/core/i18n";
-import { academicContext, effectiveContext, orgContext } from "$lib/stores";
+import {
+  academicContext,
+  authStore,
+  effectiveContext,
+  orgContext,
+  uiStore,
+} from "$lib/stores";
 import { Permissions } from "$lib/core/iam";
 import {
   createPeriodsQuery,
@@ -66,6 +72,58 @@ let selectedYearId = $state(
   academicContext.currentYear?.id || academicContext.allYears[0]?.id || "",
 );
 let selectedClassId = $state("");
+let restoredPrefsScopeKey = $state("");
+
+$effect(() => {
+  const userId = authStore.userId;
+  if (!userId || !orgId) return;
+  const scopeKey = `${userId}:${orgId}`;
+  if (restoredPrefsScopeKey === scopeKey) return;
+  restoredPrefsScopeKey = scopeKey;
+  const scope = { userId, organizationId: orgId };
+
+  viewMode = uiStore.getPreference(
+    scope,
+    "results.viewMode",
+    "period",
+    (v): v is "period" | "annual" => v === "period" || v === "annual",
+  );
+  const savedPeriod = uiStore.getPreference(
+    scope,
+    "results.selectedPeriodId",
+    "",
+    (v): v is string => typeof v === "string",
+  );
+  if (savedPeriod) selectedPeriodId = savedPeriod;
+
+  const savedYear = uiStore.getPreference(
+    scope,
+    "results.selectedYearId",
+    "",
+    (v): v is string => typeof v === "string",
+  );
+  if (savedYear) selectedYearId = savedYear;
+
+  const savedClass = uiStore.getPreference(
+    scope,
+    "results.selectedClassId",
+    "",
+    (v): v is string => typeof v === "string",
+  );
+  if (savedClass) selectedClassId = savedClass;
+});
+
+$effect(() => {
+  const userId = authStore.userId;
+  if (!userId || !orgId || restoredPrefsScopeKey !== `${userId}:${orgId}`) {
+    return;
+  }
+  const scope = { userId, organizationId: orgId };
+  uiStore.setPreference(scope, "results.viewMode", viewMode);
+  uiStore.setPreference(scope, "results.selectedPeriodId", selectedPeriodId);
+  uiStore.setPreference(scope, "results.selectedYearId", selectedYearId);
+  uiStore.setPreference(scope, "results.selectedClassId", selectedClassId);
+});
 
 let isLoadingResults = $state(false);
 let resultError = $state<string | null>(null);
