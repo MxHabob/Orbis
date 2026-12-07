@@ -424,6 +424,8 @@ pub struct OrganizationSettingsDto {
     pub autopilot: AutopilotSettingsDto,
     #[serde(default)]
     pub security: SecuritySettings,
+    #[serde(default)]
+    pub workflow: orbis_domain::entities::settings::WorkflowApprovalSettings,
 }
 
 #[derive(Serialize, Deserialize, ToSchema, Default)]
@@ -771,6 +773,7 @@ impl From<OrganizationSettings> for OrganizationSettingsDto {
                 allow_grade_edit_after_close: s.autopilot.allow_grade_edit_after_close,
             },
             security: s.security,
+            workflow: s.workflow,
         }
     }
 }
@@ -908,6 +911,7 @@ impl From<OrganizationSettingsDto> for OrganizationSettings {
                 allow_grade_edit_after_close: s.autopilot.allow_grade_edit_after_close,
             },
             security: s.security,
+            workflow: s.workflow,
         }
     }
 }

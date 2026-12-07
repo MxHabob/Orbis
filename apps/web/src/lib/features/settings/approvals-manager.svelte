@@ -329,7 +329,7 @@ async function processDecision(
 
   try {
     if (action === "approve") {
-      const billingWarning = await approveMutation.mutateAsync({
+      const { billingWarning } = await approveMutation.mutateAsync({
         request_id: request.id,
         notes: notes || undefined,
       });
@@ -344,7 +344,9 @@ async function processDecision(
     }
 
     actionNotes[request.id] = "";
+    if (selectedId === request.id) selectedId = null;
     workflowInbox.decrementApprovals();
+    void workflowInbox.loadMyOverrideRequests(userId, canReadAll);
   } catch (error: unknown) {
     toast.error(extractErrorMessage(error));
   } finally {

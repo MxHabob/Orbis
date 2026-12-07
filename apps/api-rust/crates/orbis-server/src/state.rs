@@ -488,11 +488,14 @@ impl AppState {
         );
         event_bus.set_notification_service(notification_service.clone());
 
-        let workflow_service = Arc::new(orbis_app::services::WorkflowService::new(
-            override_repo.clone(),
-            org_unit_repo.clone(),
-            permission_checker.clone(),
-        ));
+        let workflow_service = Arc::new(
+            orbis_app::services::WorkflowService::new(
+                override_repo.clone(),
+                org_unit_repo.clone(),
+                permission_checker.clone(),
+            )
+            .with_settings_repo(settings_repo.clone()),
+        );
 
         let mut renderer_registry = InMemoryRendererRegistry::new();
         renderer_registry.register_renderer(Box::new(DataOnlyRenderer));

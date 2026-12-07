@@ -72,6 +72,28 @@ pub struct OrganizationSettings {
     pub autopilot: AutopilotSettings,
     #[serde(default)]
     pub security: SecuritySettings,
+    #[serde(default)]
+    pub workflow: WorkflowApprovalSettings,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, utoipa::ToSchema)]
+#[serde(default)]
+pub struct WorkflowApprovalSettings {
+    /// Per-override-type approval chain rules (keyed by override_type string,
+    /// e.g. "admission_approval", "grade_change", "capacity_override").
+    /// Missing or empty entries fall back to the built-in system policy.
+    pub policies: std::collections::BTreeMap<String, WorkflowApprovalPolicyRule>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, utoipa::ToSchema)]
+#[serde(default)]
+pub struct WorkflowApprovalPolicyRule {
+    /// Ordered list of role IDs for branch/unit-scoped requests.
+    pub unit_roles: Vec<String>,
+    /// Ordered list of role IDs for organization-wide requests.
+    pub org_roles: Vec<String>,
+    /// Optional expiration window in days (1..=90).
+    pub expires_days: Option<i64>,
 }
 
 impl OrganizationSettings {

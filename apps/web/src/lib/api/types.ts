@@ -1027,9 +1027,20 @@ export interface PromotionSettingsDto {
   level_progression_order: string[];
 }
 
+export interface WorkflowApprovalPolicyRuleDto {
+  unit_roles: string[];
+  org_roles: string[];
+  expires_days?: number | null;
+}
+
+export interface WorkflowApprovalSettingsDto {
+  policies: Record<string, WorkflowApprovalPolicyRuleDto>;
+}
+
 export type OrganizationSettingsDto = SdkOrganizationSettingsDto & {
   promotion?: PromotionSettingsDto;
   security?: SecuritySettings;
+  workflow?: WorkflowApprovalSettingsDto;
 };
 
 export interface StudentProgressionItemDto {

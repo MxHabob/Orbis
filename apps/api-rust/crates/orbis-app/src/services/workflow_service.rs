@@ -3,6 +3,7 @@ use orbis_domain::entities::org_unit::OrgUnit;
 use orbis_domain::entities::override_request::{
     AcademicOverrideRequest, ApprovalStep, OverrideStatus, OverrideType, RiskLevel,
 };
+use orbis_domain::entities::settings::WorkflowApprovalSettings;
 use orbis_domain::errors::DomainError;
 use orbis_domain::events::DomainEvent;
 use orbis_domain::iam::actor::Actor;
@@ -15,7 +16,7 @@ use uuid::Uuid;
 use crate::context::RequestContext;
 use crate::ports::iam::{PermissionCheckerPort, PermissionScope};
 use crate::ports::repositories::{
-    OrgUnitRepository, OverrideRequestFilter, OverrideRequestRepository,
+    OrgUnitRepository, OverrideRequestFilter, OverrideRequestRepository, SettingsRepository,
 };
 
 const POLICY_VERSION: i32 = 1;
@@ -38,6 +39,7 @@ pub struct WorkflowService {
     override_repo: Arc<dyn OverrideRequestRepository>,
     org_unit_repo: Arc<dyn OrgUnitRepository>,
     permission_checker: Arc<dyn PermissionCheckerPort>,
+    settings_repo: Option<Arc<dyn SettingsRepository>>,
 }
 
 struct Access {
@@ -146,22 +148,81 @@ fn pending_step(order: usize, role: &str) -> ApprovalStep {
     }
 }
 
-fn apply_policy(request: &mut AcademicOverrideRequest, targets: &[Option<Uuid>]) {
-    let (risk, reviewers) = policy(request.override_type, targets.iter().all(Option::is_some));
-    request.risk_level = risk;
+fn resolve_custom_roles(
+    kind: OverrideType,
+    assigned_to_unit: bool,
+    workflow_settings: Option<&WorkflowApprovalSettings>,
+) -> Option<(Vec<String>, Option<i64>)> {
+    let key = kind.to_string();
+    let rule = workflow_settings?.policies.get(&key)?;
+    let raw = if assigned_to_unit {
+        &rule.unit_roles
+    } else {
+        &rule.org_roles
+    };
+    let mut seen = HashSet::new();
+    let roles: Vec<String> = raw
+        .iter()
+        .map(|r| r.trim())
+        .filter(|r| !r.is_empty())
+        .filter(|r| seen.insert((*r).to_owned()))
+        .map(str::to_owned)
+        .collect();
+    if roles.is_empty() {
+        None
+    } else {
+        Some((roles, rule.expires_days))
+    }
+}
+
+fn apply_policy(
+    request: &mut AcademicOverrideRequest,
+    targets: &[Option<Uuid>],
+    workflow_settings: Option<&WorkflowApprovalSettings>,
+) {
+    let assigned_to_unit = targets.iter().all(Option::is_some);
+    let (default_risk, default_reviewers) = policy(request.override_type, assigned_to_unit);
+    request.risk_level = default_risk;
+
+    let (reviewers, expires_days): (Vec<String>, Option<i64>) =
+        if let Some((custom_roles, custom_days)) =
+            resolve_custom_roles(request.override_type, assigned_to_unit, workflow_settings)
+        {
+            (custom_roles, custom_days)
+        } else {
+            (
+                default_reviewers.iter().map(|r| (*r).to_owned()).collect(),
+                None,
+            )
+        };
+
+    if let Some(days) = expires_days.filter(|d| (1..=90).contains(d)) {
+        request.expires_at = Some(request.created_at + Duration::days(days));
+    }
+
     request.approval_chain = reviewers
         .iter()
         .enumerate()
         .map(|(index, role)| pending_step(index + 1, role))
         .collect();
-    request.current_approver_role = reviewers.first().map(|role| (*role).to_owned());
+    request.current_approver_role = reviewers.first().cloned();
     request.approval_policy_version = Some(POLICY_VERSION);
 }
 
+#[cfg_attr(not(test), allow(dead_code))]
 fn prepare_pending(
     request: &mut AcademicOverrideRequest,
     targets: &[Option<Uuid>],
     now: DateTime<Utc>,
+) {
+    prepare_pending_with_settings(request, targets, now, None);
+}
+
+fn prepare_pending_with_settings(
+    request: &mut AcademicOverrideRequest,
+    targets: &[Option<Uuid>],
+    now: DateTime<Utc>,
+    workflow_settings: Option<&WorkflowApprovalSettings>,
 ) {
     if request.status != OverrideStatus::Pending {
         return;
@@ -177,7 +238,7 @@ fn prepare_pending(
     }
     if request.approval_policy_version != Some(POLICY_VERSION) {
         // Pending records submitted before the server policy receive a fresh review.
-        apply_policy(request, targets);
+        apply_policy(request, targets, workflow_settings);
     }
     let Some(index) = request
         .approval_chain
@@ -251,7 +312,18 @@ impl WorkflowService {
             override_repo,
             org_unit_repo,
             permission_checker,
+            settings_repo: None,
         }
+    }
+
+    pub fn with_settings_repo(mut self, settings_repo: Arc<dyn SettingsRepository>) -> Self {
+        self.settings_repo = Some(settings_repo);
+        self
+    }
+
+    async fn load_workflow_settings(&self, org_id: Uuid) -> Option<WorkflowApprovalSettings> {
+        let repo = self.settings_repo.as_ref()?;
+        repo.get_settings(org_id).await.ok().map(|s| s.workflow)
     }
 
     async fn access(
@@ -418,7 +490,8 @@ impl WorkflowService {
                 "Override target is outside your permission scope".into(),
             ));
         }
-        apply_policy(&mut request, &targets);
+        let workflow_settings = self.load_workflow_settings(ctx.tenant_id).await;
+        apply_policy(&mut request, &targets, workflow_settings.as_ref());
         self.override_repo
             .submit(
                 ctx,
@@ -468,7 +541,8 @@ impl WorkflowService {
             created_at: now,
             updated_at: now,
         };
-        apply_policy(&mut request, &[None]);
+        let workflow_settings = self.load_workflow_settings(user.org_id).await;
+        apply_policy(&mut request, &[None], workflow_settings.as_ref());
         self.override_repo
             .submit(
                 ctx,
@@ -568,7 +642,8 @@ impl WorkflowService {
             return Err(missing_request());
         }
         let now = Utc::now();
-        prepare_pending(&mut request, &targets, now);
+        let workflow_settings = self.load_workflow_settings(ctx.tenant_id).await;
+        prepare_pending_with_settings(&mut request, &targets, now, workflow_settings.as_ref());
         if request.status != OverrideStatus::Pending {
             return Err(DomainError::Conflict(
                 "The override is expired or already resolved".into(),
@@ -594,7 +669,7 @@ impl WorkflowService {
                 .role_scope(reviewer, ctx.tenant_id, "super_admin")
                 .await?;
         }
-        if step.approver_role != "principal"
+        if matches!(step.approver_role.as_str(), "org_admin" | "super_admin")
             && (role_scope != PermissionScope::Organization
                 || access.scope != PermissionScope::Organization)
         {
@@ -664,6 +739,7 @@ impl WorkflowService {
         access: &Access,
         mut request: AcademicOverrideRequest,
         now: DateTime<Utc>,
+        workflow_settings: Option<&WorkflowApprovalSettings>,
     ) -> Result<Option<AcademicOverrideRequest>, DomainError> {
         if access.scope == PermissionScope::Organization
             && request.status != OverrideStatus::Pending
@@ -678,12 +754,13 @@ impl WorkflowService {
         if !access.allows(&targets) {
             return Ok(None);
         }
-        prepare_pending(&mut request, &targets, now);
+        prepare_pending_with_settings(&mut request, &targets, now, workflow_settings);
         Ok(Some(request))
     }
 
     async fn filter_visible_override_requests(
         &self,
+        org_id: Uuid,
         requester: Uuid,
         access: Option<&Access>,
         requests: Vec<AcademicOverrideRequest>,
@@ -691,17 +768,24 @@ impl WorkflowService {
         status: Option<&str>,
         role: Option<&str>,
     ) -> Result<Vec<AcademicOverrideRequest>, DomainError> {
+        let workflow_settings = self.load_workflow_settings(org_id).await;
         let mut visible = Vec::new();
         for mut request in requests {
             let request = if request.requested_by == requester {
                 match self.targets(&request).await {
-                    Ok(targets) => prepare_pending(&mut request, &targets, now),
+                    Ok(targets) => prepare_pending_with_settings(
+                        &mut request,
+                        &targets,
+                        now,
+                        workflow_settings.as_ref(),
+                    ),
                     Err(DomainError::NotFound(_) | DomainError::Validation(_)) => {}
                     Err(error) => return Err(error),
                 }
                 Some(request)
             } else if let Some(access) = access {
-                self.visible(access, request, now).await?
+                self.visible(access, request, now, workflow_settings.as_ref())
+                    .await?
             } else {
                 None
             };
@@ -746,6 +830,7 @@ impl WorkflowService {
             .find_by_org(ctx.tenant_id, stored_status)
             .await?;
         self.filter_visible_override_requests(
+            ctx.tenant_id,
             requester,
             access.as_ref(),
             requests,
@@ -820,6 +905,7 @@ impl WorkflowService {
             .await?;
         let visible = self
             .filter_visible_override_requests(
+                ctx.tenant_id,
                 requester,
                 access.as_ref(),
                 requests.items,
@@ -850,7 +936,9 @@ impl WorkflowService {
         else {
             return Ok(None);
         };
-        self.visible(&access, request, Utc::now()).await
+        let workflow_settings = self.load_workflow_settings(ctx.tenant_id).await;
+        self.visible(&access, request, Utc::now(), workflow_settings.as_ref())
+            .await
     }
 }
 
@@ -942,5 +1030,56 @@ mod tests {
         );
         assert_eq!(request.status, OverrideStatus::Expired);
         assert!(request.current_approver_role.is_none());
+    }
+
+    #[test]
+    fn custom_workflow_policy_overrides_roles_and_falls_back_to_default() {
+        use orbis_domain::entities::settings::WorkflowApprovalPolicyRule;
+
+        let now = Utc::now();
+        let mut settings = WorkflowApprovalSettings::default();
+        settings.policies.insert(
+            "admission_approval".into(),
+            WorkflowApprovalPolicyRule {
+                unit_roles: vec!["registrar".into(), "principal".into(), "registrar".into()],
+                org_roles: vec!["org_admin".into()],
+                expires_days: Some(5),
+            },
+        );
+
+        let mut request: AcademicOverrideRequest = serde_json::from_value(serde_json::json!({
+            "id": Uuid::new_v4(), "org_id": Uuid::new_v4(),
+            "override_type": "admission_approval", "risk_level": "low",
+            "entity_type": "student", "entity_id": Uuid::new_v4(),
+            "reason": "New applicant", "requested_by": Uuid::new_v4(),
+            "status": "pending", "approval_chain": [], "created_at": now, "updated_at": now,
+            "metadata": {}
+        }))
+        .unwrap();
+
+        let unit_targets = vec![Some(Uuid::new_v4())];
+        apply_policy(&mut request, &unit_targets, Some(&settings));
+        assert_eq!(request.approval_chain.len(), 2);
+        assert_eq!(request.approval_chain[0].approver_role, "registrar");
+        assert_eq!(request.approval_chain[1].approver_role, "principal");
+        assert_eq!(
+            request.current_approver_role.as_deref(),
+            Some("registrar")
+        );
+        assert_eq!(request.expires_at, Some(now + Duration::days(5)));
+
+        // Unconfigured type falls back to built-in default policy
+        let mut fallback: AcademicOverrideRequest = serde_json::from_value(serde_json::json!({
+            "id": Uuid::new_v4(), "org_id": Uuid::new_v4(),
+            "override_type": "capacity_override", "risk_level": "low",
+            "entity_type": "student", "entity_id": Uuid::new_v4(),
+            "reason": "Capacity", "requested_by": Uuid::new_v4(),
+            "status": "pending", "approval_chain": [], "created_at": now, "updated_at": now,
+            "metadata": {}
+        }))
+        .unwrap();
+        apply_policy(&mut fallback, &unit_targets, Some(&settings));
+        assert_eq!(fallback.approval_chain.len(), 1);
+        assert_eq!(fallback.approval_chain[0].approver_role, "principal");
     }
 }
