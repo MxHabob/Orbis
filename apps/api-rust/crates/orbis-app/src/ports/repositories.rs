@@ -1985,4 +1985,16 @@ pub trait ResultSnapshotRepository: Send + Sync {
         org_id: Uuid,
         period_id: Uuid,
     ) -> Result<bool, DomainError>;
+
+    async fn has_locked_snapshot_for_period_and_learners(
+        &self,
+        org_id: Uuid,
+        period_id: Uuid,
+        learner_ids: &[Uuid],
+    ) -> Result<bool, DomainError> {
+        if learner_ids.is_empty() {
+            return Ok(false);
+        }
+        self.has_locked_snapshot_for_period(org_id, period_id).await
+    }
 }

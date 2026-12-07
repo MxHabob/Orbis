@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { normalizeUpdaterEndpoint } from "./prepare-tauri-updater-config.mjs";
 
 const expectedPlatforms = ["windows-x86_64", "darwin-aarch64", "linux-x86_64"];
+const optionalPlatforms = ["linux-x86_64-appimage", "linux-x86_64-deb"];
 const defaultRetainedReleaseCount = 3;
 const minRetainedReleaseCount = 2;
 const maxRetainedReleaseCount = 20;
@@ -16,6 +17,8 @@ const artifactPatterns = {
   "windows-x86_64": /-setup\.exe$/,
   "darwin-aarch64": /\.app\.tar\.gz$/,
   "linux-x86_64": /\.AppImage$/,
+  "linux-x86_64-appimage": /\.AppImage$/,
+  "linux-x86_64-deb": /\.deb$/,
 };
 const installerSpecs = [
   {
@@ -182,14 +185,18 @@ export function createR2UploadPlan({
       `Updater manifest version ${manifest.version} does not match ${tag}.`,
     );
   }
-  if (
-    Object.keys(manifest.platforms ?? {})
-      .sort()
-      .join(",") !== expectedPlatforms.slice().sort().join(",")
-  ) {
-    throw new Error(
-      `Updater manifest does not contain all expected platforms (${expectedPlatforms.join(", ")}).`,
-    );
+  const platformKeys = Object.keys(manifest.platforms ?? {});
+  for (const requiredPlatform of expectedPlatforms) {
+    if (!platformKeys.includes(requiredPlatform)) {
+      throw new Error(
+        `Updater manifest does not contain all expected platforms (${expectedPlatforms.join(", ")}).`,
+      );
+    }
+  }
+  for (const key of platformKeys) {
+    if (!expectedPlatforms.includes(key) && !optionalPlatforms.includes(key)) {
+      throw new Error(`Unexpected updater platform '${key}' in latest.json.`);
+    }
   }
 
   const productPath = endpoint.pathname.replace(/\/latest\.json$/, "");
@@ -198,7 +205,7 @@ export function createR2UploadPlan({
   const plan = [];
   const uploadedFiles = new Set();
 
-  for (const platform of expectedPlatforms) {
+  for (const platform of platformKeys) {
     const entry = manifest.platforms[platform];
     if (
       typeof entry?.url !== "string" ||
@@ -224,16 +231,18 @@ export function createR2UploadPlan({
     if (!fs.statSync(source, { throwIfNoEntry: false })?.isFile()) {
       throw new Error(`Updater bundle is missing: ${source}.`);
     }
-    const dest = `${destination}${productPath}/releases/${tag}/${filename}`;
-    assertIsolatedDestination(dest, bucket, productPath);
-    uploadedFiles.add(filename);
-    plan.push({
-      source,
-      destination: dest,
-      endpointUrl: s3Endpoint,
-      cacheControl: immutableCacheControl,
-      contentType: "application/octet-stream",
-    });
+    if (!uploadedFiles.has(filename)) {
+      const dest = `${destination}${productPath}/releases/${tag}/${filename}`;
+      assertIsolatedDestination(dest, bucket, productPath);
+      uploadedFiles.add(filename);
+      plan.push({
+        source,
+        destination: dest,
+        endpointUrl: s3Endpoint,
+        cacheControl: immutableCacheControl,
+        contentType: "application/octet-stream",
+      });
+    }
   }
 
   const packageEntries = fs

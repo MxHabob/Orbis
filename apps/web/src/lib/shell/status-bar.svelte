@@ -1020,11 +1020,24 @@ async function retrySolverSetup() {
                     </p>
                   {/if}
                   {#if solverSetup?.state === "preparing"}
-                    <Progress
-                      value={0}
-                      class="download-progress-indeterminate mt-1.5 h-1 w-full"
-                      aria-label={m.ai_ui_solver_download_in_progress()}
-                    />
+                    {#if solverSetup.progress_percent != null}
+                      <div class="mt-1.5 flex items-center gap-2">
+                        <Progress
+                          value={solverSetup.progress_percent}
+                          class="h-1 flex-1"
+                          aria-label={m.ai_ui_solver_download_in_progress()}
+                        />
+                        <span class="shrink-0 font-mono text-[10px] text-muted-foreground">
+                          {solverSetup.progress_percent}%
+                        </span>
+                      </div>
+                    {:else}
+                      <Progress
+                        value={0}
+                        class="download-progress-indeterminate mt-1.5 h-1 w-full"
+                        aria-label={m.ai_ui_solver_download_in_progress()}
+                      />
+                    {/if}
                   {:else if solverSetup?.state === "failed" && solverSetup.error}
                     <p class="mt-1 break-words text-xs text-destructive">
                       {solverSetup.error}

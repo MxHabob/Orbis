@@ -22,11 +22,9 @@ function safeImageUrl(value: string): string | null {
   const safeUrl = safeExternalUrl(value);
   if (!safeUrl) return null;
   const url = new URL(safeUrl);
-  const isGitHubImageHost =
-    url.hostname === "github.com" ||
-    url.hostname === "githubusercontent.com" ||
-    url.hostname.endsWith(".githubusercontent.com");
-  return isGitHubImageHost ? safeUrl : null;
+  const isTrustedImageHost =
+    url.hostname === "mulverse.com" || url.hostname.endsWith(".mulverse.com");
+  return isTrustedImageHost ? safeUrl : null;
 }
 
 const parser = new Marked({

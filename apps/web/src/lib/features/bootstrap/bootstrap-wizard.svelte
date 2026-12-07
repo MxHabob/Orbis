@@ -309,14 +309,6 @@ function enterWorkspace() {
   }
 }
 
-async function startTrialFromBootstrap(): Promise<boolean> {
-  return Boolean(await licenseStore.startTrial());
-}
-
-async function activateKeyFromBootstrap(productKey: string): Promise<boolean> {
-  return Boolean(await licenseStore.activateKey(productKey));
-}
-
 function finishMfaEnrollment() {
   isMfaEnrollmentOpen = false;
 }
@@ -360,15 +352,10 @@ function deferMfaEnrollment() {
       {isSubmitting}
       {isComplete}
       authenticationRequired={Boolean(postBootstrapError && !authStore.isAuthenticated)}
-      licenseError={licenseStore.error}
-      licenseLoading={licenseStore.isLoading}
-      licenseIsOperational={licenseStore.isOperational}
       warnings={bootstrapResult?.warnings ?? []}
       result={bootstrapResult}
       onLaunch={handleLaunchBootstrap}
       onEnterWorkspace={enterWorkspace}
-      onStartTrial={startTrialFromBootstrap}
-      onActivateKey={activateKeyFromBootstrap}
     />
   {/if}
 

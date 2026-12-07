@@ -249,4 +249,35 @@ impl ResultSnapshotRepository for PgResultSnapshotRepo {
         }
         Ok(false)
     }
+
+    async fn has_locked_snapshot_for_period_and_learners(
+        &self,
+        org_id: Uuid,
+        period_id: Uuid,
+        learner_ids: &[Uuid],
+    ) -> Result<bool, DomainError> {
+        if learner_ids.is_empty() {
+            return Ok(false);
+        }
+        let rows = ResultSnapshotEntity::find()
+            .filter(result_snapshot::Column::OrgId.eq(org_id))
+            .filter(result_snapshot::Column::PeriodId.eq(period_id))
+            .filter(result_snapshot::Column::LearnerId.is_in(learner_ids.iter().copied()))
+            .filter(result_snapshot::Column::State.ne("archived"))
+            .order_by_desc(result_snapshot::Column::Revision)
+            .order_by_desc(result_snapshot::Column::ProducedAt)
+            .all(&self.db)
+            .await
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+
+        let mut seen = std::collections::HashSet::<(Uuid, String)>::new();
+        for row in rows {
+            if seen.insert((row.learner_id, row.result_key))
+                && matches!(row.state.as_str(), "approved" | "published")
+            {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
 }

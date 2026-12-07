@@ -694,6 +694,23 @@ impl AssessmentService {
         Ok(matches_period)
     }
 
+    async fn section_student_ids(
+        &self,
+        org_id: Uuid,
+        section_id: Uuid,
+    ) -> Result<Option<HashSet<Uuid>>, DomainError> {
+        let Some(enrollment_repo) = &self.enrollment_repo else {
+            return Ok(None);
+        };
+        let enrollments = enrollment_repo.find_by_section(section_id).await?;
+        let ids = enrollments
+            .into_iter()
+            .filter(|e| e.org_id == org_id)
+            .map(|e| e.student_id)
+            .collect();
+        Ok(Some(ids))
+    }
+
     async fn validate_grade_period_or_override(
         &self,
         periods: &HashMap<Uuid, AcademicPeriod>,
@@ -704,9 +721,24 @@ impl AssessmentService {
     ) -> Result<(), DomainError> {
         if !allow_after_close {
             if let Some(snapshot_repo) = &self.result_snapshot_repo {
-                if snapshot_repo
-                    .has_locked_snapshot_for_period(org_id, grade_period_id)
-                    .await?
+                let is_locked = match self.section_student_ids(org_id, offering.section_id).await? {
+                    Some(learners) => {
+                        let learner_vec: Vec<Uuid> = learners.into_iter().collect();
+                        snapshot_repo
+                            .has_locked_snapshot_for_period_and_learners(
+                                org_id,
+                                grade_period_id,
+                                &learner_vec,
+                            )
+                            .await?
+                    }
+                    None => {
+                        snapshot_repo
+                            .has_locked_snapshot_for_period(org_id, grade_period_id)
+                            .await?
+                    }
+                };
+                if is_locked
                     && !self
                         .has_active_grade_override(org_id, grade_period_id, offering.id)
                         .await?
@@ -3563,6 +3595,18 @@ impl AssessmentService {
         )
         .await?;
 
+        if let Some(snapshot_repo) = &self.result_snapshot_repo {
+            let result_key = format!("term:{period_id}");
+            if let Some(snap) = snapshot_repo
+                .find_latest_for_learner_key(org_id, student_id, &result_key)
+                .await?
+                && snap.is_finalized()
+                && let Ok(card) = serde_json::from_value::<StudentTermReportCard>(snap.payload)
+            {
+                return Ok(card);
+            }
+        }
+
         let policy = self
             .resolve_policy_for_section(org_id, policy, section_id)
             .await?;
@@ -3941,6 +3985,18 @@ impl AssessmentService {
             Permission::GradeRead,
         )
         .await?;
+
+        if let Some(snapshot_repo) = &self.result_snapshot_repo {
+            let result_key = format!("annual:{calendar_id}");
+            if let Some(snap) = snapshot_repo
+                .find_latest_for_learner_key(org_id, student_id, &result_key)
+                .await?
+                && snap.is_finalized()
+                && let Ok(card) = serde_json::from_value::<StudentAnnualReportCard>(snap.payload)
+            {
+                return Ok(card);
+            }
+        }
 
         let policy = self
             .resolve_policy_for_section(org_id, policy, section_id)
@@ -5535,12 +5591,13 @@ impl AssessmentService {
         Ok(out)
     }
 
-    /// Publish approved snapshots in scope.
+    /// Publish approved snapshots in scope (optionally scoped to a section).
     pub async fn publish_scope_snapshots(
         &self,
         ctx: &RequestContext,
         period_id: Option<Uuid>,
         calendar_id: Option<Uuid>,
+        section_id: Option<Uuid>,
         result_type: &str,
     ) -> Result<u64, DomainError> {
         self.permission_checker
@@ -5549,11 +5606,20 @@ impl AssessmentService {
         let snapshot_repo = self.result_snapshot_repo.as_ref().ok_or_else(|| {
             DomainError::Internal("ResultSnapshotRepository is not configured".into())
         })?;
+        let section_students = match section_id {
+            Some(sid) => self.section_student_ids(ctx.tenant_id, sid).await?,
+            None => None,
+        };
         let mut snaps = snapshot_repo
             .find_latest_for_scope(ctx.tenant_id, period_id, calendar_id, result_type)
             .await?;
         let mut updated = 0u64;
         for snap in &mut snaps {
+            if let Some(ref allowed) = section_students
+                && !allowed.contains(&snap.learner_id)
+            {
+                continue;
+            }
             if snap.state == ResultLifecycleState::Approved {
                 snap.state = ResultLifecycleState::Published;
                 snapshot_repo.save(snap).await?;
@@ -5563,12 +5629,13 @@ impl AssessmentService {
         Ok(updated)
     }
 
-    /// Archive locked snapshots in scope and create draft revisions with a correction reason.
+    /// Archive locked snapshots in scope (optionally scoped to a section) and create draft revisions.
     pub async fn revise_scope_snapshots(
         &self,
         ctx: &RequestContext,
         period_id: Option<Uuid>,
         calendar_id: Option<Uuid>,
+        section_id: Option<Uuid>,
         result_type: &str,
         reason: String,
     ) -> Result<u64, DomainError> {
@@ -5583,11 +5650,20 @@ impl AssessmentService {
         let snapshot_repo = self.result_snapshot_repo.as_ref().ok_or_else(|| {
             DomainError::Internal("ResultSnapshotRepository is not configured".into())
         })?;
+        let section_students = match section_id {
+            Some(sid) => self.section_student_ids(ctx.tenant_id, sid).await?,
+            None => None,
+        };
         let mut snaps = snapshot_repo
             .find_latest_for_scope(ctx.tenant_id, period_id, calendar_id, result_type)
             .await?;
         let mut revised = 0u64;
         for snap in &mut snaps {
+            if let Some(ref allowed) = section_students
+                && !allowed.contains(&snap.learner_id)
+            {
+                continue;
+            }
             if snap.is_finalized() {
                 let mut next = snap
                     .new_revision(

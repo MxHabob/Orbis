@@ -225,6 +225,7 @@ export function createTemplatesApi(transport: ApiTransport) {
     async publishResultSnapshots(req: {
       period_id?: string;
       calendar_id?: string;
+      section_id?: string;
       result_type: string;
     }) {
       return transport.call(
@@ -238,6 +239,7 @@ export function createTemplatesApi(transport: ApiTransport) {
     async reviseResultSnapshots(req: {
       period_id?: string;
       calendar_id?: string;
+      section_id?: string;
       result_type: string;
       reason: string;
     }) {

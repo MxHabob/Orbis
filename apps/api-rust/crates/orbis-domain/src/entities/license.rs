@@ -250,13 +250,16 @@ struct LegacyEntitlementPayload<'a> {
     verification_interval_hours: Option<i32>,
 }
 
-/// A boolean entitlement entry from the Mulverse catalog.
+/// A boolean or valued entitlement entry from the Mulverse catalog.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct EntitlementItem {
     /// Canonical entitlement key (e.g. "students", "ai_grading", "multi_branch").
     pub key: String,
     /// Whether this capability is granted.
     pub granted: bool,
+    /// Optional tier/value payload signed by Mulverse (`EntitlementGrant::value`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<String>,
 }
 
 /// Alias for backwards compatibility.

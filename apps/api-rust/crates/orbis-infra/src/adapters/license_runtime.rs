@@ -10,6 +10,10 @@
 //!
 //! The runtime operates offline-first: network failures never cause license failures.
 
+use aes_gcm::{
+    Aes256Gcm, KeyInit, Nonce,
+    aead::{Aead, Payload},
+};
 use async_trait::async_trait;
 use base64::Engine;
 use chrono::Utc;
@@ -17,11 +21,14 @@ use ed25519_dalek::{Signature, Signer, Verifier, VerifyingKey};
 use orbis_app::ports::license::LicenseRuntime;
 use orbis_domain::entities::license::*;
 use orbis_domain::errors::DomainError;
+use rand::RngCore;
+use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::RwLock;
 use tokio::sync::Mutex;
 use tracing::{debug, error, info, warn};
 use uuid::Uuid;
+use zeroize::Zeroizing;
 
 use super::mulverse_client::MulverseClient;
 use super::mulverse_client::{
@@ -48,6 +55,30 @@ const BUILD_KEY_ID: Option<&str> = option_env!("MULVERSE_LICENSE_KEY_ID");
 // ═══════════════════════════════════════════════════════════════
 
 const LICENSE_SNAPSHOT_FILE: &str = "license_snapshot.json";
+const SNAPSHOT_ENVELOPE_VERSION: u32 = 1;
+const SNAPSHOT_ENVELOPE_ALG: &str = "AES-256-GCM";
+const SNAPSHOT_AAD: &[u8] = b"orbis-license-snapshot-v1";
+
+#[derive(Debug, Serialize, Deserialize)]
+struct EncryptedSnapshotEnvelope {
+    v: u32,
+    alg: String,
+    nonce: String,
+    ciphertext: String,
+}
+
+fn current_machine_label() -> Option<String> {
+    let platform_arch = format!("{}/{}", std::env::consts::OS, std::env::consts::ARCH);
+    match hostname::get()
+        .ok()
+        .and_then(|value| value.into_string().ok())
+        .map(|value| value.trim().to_owned())
+        .filter(|value| !value.is_empty())
+    {
+        Some(host) => Some(format!("{host} ({platform_arch})")),
+        None => Some(platform_arch),
+    }
+}
 
 enum TrialSyncError {
     Api(MulverseApiError),
@@ -135,6 +166,8 @@ pub struct MulverseLicenseRuntime {
     trial_policy: TrialPolicy,
     /// Public keys pinned into the application build (kid → base64 public key).
     trusted_keys: Vec<(String, String)>,
+    /// OS-keyring-backed 256-bit key for encrypting the persisted license snapshot.
+    snapshot_key: Zeroizing<[u8; 32]>,
     lifecycle_lock: Mutex<()>,
 }
 
@@ -176,6 +209,8 @@ impl MulverseLicenseRuntime {
             .unwrap_or(DEFAULT_KEY_ID);
         let trusted_keys = vec![(key_id.to_string(), public_key.to_string())];
 
+        let snapshot_key = trial_device_identity::load_or_create_snapshot_key(app_data_dir)?;
+
         Ok(Self {
             app_data_dir: app_data_dir.to_path_buf(),
             snapshot: RwLock::new(initial_snapshot),
@@ -183,11 +218,12 @@ impl MulverseLicenseRuntime {
             mulverse_client,
             trial_policy: TrialPolicy::default(),
             trusted_keys,
+            snapshot_key,
             lifecycle_lock: Mutex::new(()),
         })
     }
 
-    /// Persist the current snapshot to disk.
+    /// Persist the current snapshot to disk encrypted with AES-256-GCM.
     fn persist_snapshot(&self, snapshot: &LicenseSnapshot) -> Result<(), DomainError> {
         let path = self.app_data_dir.join(LICENSE_SNAPSHOT_FILE);
 
@@ -197,37 +233,132 @@ impl MulverseLicenseRuntime {
             })?;
         }
 
-        let json = serde_json::to_string_pretty(snapshot).map_err(|e| {
+        let plaintext = serde_json::to_vec(snapshot).map_err(|e| {
             DomainError::Internal(format!("Failed to serialize license snapshot: {e}"))
         })?;
 
-        std::fs::write(&path, json)
-            .map_err(|e| DomainError::Internal(format!("Failed to write license snapshot: {e}")))?;
+        let cipher = Aes256Gcm::new_from_slice(&*self.snapshot_key).map_err(|e| {
+            DomainError::Internal(format!("Failed to initialize snapshot cipher: {e}"))
+        })?;
+        let mut nonce_bytes = [0_u8; 12];
+        rand::rngs::OsRng.fill_bytes(&mut nonce_bytes);
+        let nonce = Nonce::from_slice(&nonce_bytes);
+        let ciphertext = cipher
+            .encrypt(
+                nonce,
+                Payload {
+                    msg: &plaintext,
+                    aad: SNAPSHOT_AAD,
+                },
+            )
+            .map_err(|e| {
+                DomainError::Internal(format!("Failed to encrypt license snapshot: {e}"))
+            })?;
 
-        debug!("License snapshot persisted to {:?}", path);
+        let envelope = EncryptedSnapshotEnvelope {
+            v: SNAPSHOT_ENVELOPE_VERSION,
+            alg: SNAPSHOT_ENVELOPE_ALG.to_owned(),
+            nonce: base64::engine::general_purpose::STANDARD.encode(nonce_bytes),
+            ciphertext: base64::engine::general_purpose::STANDARD.encode(ciphertext),
+        };
+        let encoded = serde_json::to_string(&envelope).map_err(|e| {
+            DomainError::Internal(format!("Failed to encode encrypted license snapshot: {e}"))
+        })?;
+
+        let tmp_path = path.with_extension("json.tmp");
+        std::fs::write(&tmp_path, encoded)
+            .map_err(|e| DomainError::Internal(format!("Failed to write license snapshot: {e}")))?;
+        std::fs::rename(&tmp_path, &path).map_err(|e| {
+            let _ = std::fs::remove_file(&tmp_path);
+            DomainError::Internal(format!("Failed to finalize license snapshot: {e}"))
+        })?;
+
+        debug!("Encrypted license snapshot persisted to {:?}", path);
         Ok(())
     }
 
-    /// Load the persisted snapshot from disk.
+    /// Load the persisted snapshot from disk (supports encrypted envelopes and legacy plaintext migration).
     fn load_persisted_snapshot(&self) -> Option<LicenseSnapshot> {
         let path = self.app_data_dir.join(LICENSE_SNAPSHOT_FILE);
         if !path.exists() {
             return None;
         }
 
-        match std::fs::read_to_string(&path) {
-            Ok(json) => match serde_json::from_str::<LicenseSnapshot>(&json) {
+        let raw = match std::fs::read_to_string(&path) {
+            Ok(raw) => raw,
+            Err(e) => {
+                warn!("Failed to read license snapshot: {e}");
+                return None;
+            }
+        };
+
+        if let Ok(envelope) = serde_json::from_str::<EncryptedSnapshotEnvelope>(&raw) {
+            if envelope.v != SNAPSHOT_ENVELOPE_VERSION || envelope.alg != SNAPSHOT_ENVELOPE_ALG {
+                warn!(
+                    version = envelope.v,
+                    alg = %envelope.alg,
+                    "Unsupported encrypted license snapshot format"
+                );
+                return None;
+            }
+
+            let nonce_bytes = match base64::engine::general_purpose::STANDARD.decode(&envelope.nonce) {
+                Ok(bytes) if bytes.len() == 12 => bytes,
+                _ => {
+                    warn!("Encrypted license snapshot has an invalid nonce");
+                    return None;
+                }
+            };
+            let ciphertext =
+                match base64::engine::general_purpose::STANDARD.decode(&envelope.ciphertext) {
+                    Ok(bytes) => bytes,
+                    Err(e) => {
+                        warn!("Encrypted license snapshot has invalid ciphertext encoding: {e}");
+                        return None;
+                    }
+                };
+            let cipher = match Aes256Gcm::new_from_slice(&*self.snapshot_key) {
+                Ok(cipher) => cipher,
+                Err(e) => {
+                    warn!("Failed to initialize snapshot cipher: {e}");
+                    return None;
+                }
+            };
+            let plaintext = match cipher.decrypt(
+                Nonce::from_slice(&nonce_bytes),
+                Payload {
+                    msg: &ciphertext,
+                    aad: SNAPSHOT_AAD,
+                },
+            ) {
+                Ok(plaintext) => plaintext,
+                Err(_) => {
+                    warn!(
+                        "Failed to decrypt license snapshot (corrupted or bound to another key store)"
+                    );
+                    return None;
+                }
+            };
+
+            return match serde_json::from_slice::<LicenseSnapshot>(&plaintext) {
                 Ok(snapshot) => {
-                    debug!("Loaded persisted license snapshot");
+                    debug!("Loaded and decrypted persisted license snapshot");
                     Some(snapshot)
                 }
                 Err(e) => {
-                    warn!("Failed to parse license snapshot: {e}");
+                    warn!("Failed to parse decrypted license snapshot: {e}");
                     None
                 }
-            },
+            };
+        }
+
+        match serde_json::from_str::<LicenseSnapshot>(&raw) {
+            Ok(snapshot) => {
+                info!("Loaded legacy plaintext license snapshot; it will be encrypted on save");
+                Some(snapshot)
+            }
             Err(e) => {
-                warn!("Failed to read license snapshot: {e}");
+                warn!("Failed to parse license snapshot: {e}");
                 None
             }
         }
@@ -455,9 +586,7 @@ impl MulverseLicenseRuntime {
                 },
                 platform: std::env::consts::OS.to_owned(),
                 app_version: self.app_version.clone(),
-                machine_label: hostname::get()
-                    .ok()
-                    .and_then(|value| value.into_string().ok()),
+                machine_label: current_machine_label(),
             })
             .await
             .map_err(TrialSyncError::Api)
@@ -650,7 +779,7 @@ impl LicenseRuntime for MulverseLicenseRuntime {
             installation_id: installation_id.clone(),
             platform: std::env::consts::OS.to_string(),
             app_version: self.app_version.clone(),
-            machine_label: hostname::get().ok().and_then(|h| h.into_string().ok()),
+            machine_label: current_machine_label(),
         };
 
         info!(
@@ -1438,6 +1567,54 @@ mod tests {
         runtime.evaluate_state(&mut snapshot);
 
         assert_eq!(snapshot.state, LicenseState::Pending);
+        cleanup_test_data(app_data_dir);
+    }
+
+    #[test]
+    fn persisted_snapshot_is_encrypted_and_migrates_legacy_plaintext() {
+        let (runtime, app_data_dir) = test_runtime();
+        let mut snapshot = runtime.current_snapshot();
+        snapshot.signed_entitlement = Some(signed_entitlement(&snapshot.installation_id, Utc::now()));
+        snapshot.state = LicenseState::Active;
+
+        runtime
+            .persist_snapshot(&snapshot)
+            .expect("snapshot should encrypt and persist");
+
+        let path = app_data_dir.join(LICENSE_SNAPSHOT_FILE);
+        let stored_raw = std::fs::read_to_string(&path).expect("encrypted file should exist");
+        assert!(
+            !stored_raw.contains("signed_entitlement"),
+            "persisted snapshot must not contain plaintext entitlement fields"
+        );
+        assert!(stored_raw.contains("AES-256-GCM"));
+
+        let loaded = runtime
+            .load_persisted_snapshot()
+            .expect("encrypted snapshot should decrypt cleanly");
+        assert_eq!(loaded.state, LicenseState::Active);
+        assert_eq!(loaded.signed_entitlement, snapshot.signed_entitlement);
+
+        // Tampering with ciphertext must fail gracefully without panicking.
+        let mut tampered: EncryptedSnapshotEnvelope =
+            serde_json::from_str(&stored_raw).expect("envelope should parse");
+        tampered.ciphertext = base64::engine::general_purpose::STANDARD.encode(b"tampered-bytes");
+        std::fs::write(
+            &path,
+            serde_json::to_string(&tampered).expect("tampered envelope should serialize"),
+        )
+        .expect("tampered file should write");
+        assert!(runtime.load_persisted_snapshot().is_none());
+
+        // Legacy plaintext snapshot should still load for transparent migration.
+        let legacy_json =
+            serde_json::to_string_pretty(&snapshot).expect("legacy snapshot should serialize");
+        std::fs::write(&path, legacy_json).expect("legacy file should write");
+        let migrated = runtime
+            .load_persisted_snapshot()
+            .expect("legacy plaintext snapshot should load");
+        assert_eq!(migrated.signed_entitlement, snapshot.signed_entitlement);
+
         cleanup_test_data(app_data_dir);
     }
 }

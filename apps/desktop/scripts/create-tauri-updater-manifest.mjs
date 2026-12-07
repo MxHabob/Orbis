@@ -121,6 +121,37 @@ if (
     signature: fs.readFileSync(signaturePath, "utf8"),
     notes: fs.readFileSync(releaseNotesPath, "utf8"),
   });
+
+  if (target === "x86_64-unknown-linux-gnu") {
+    const endpoint = normalizeUpdaterEndpoint(process.env.TAURI_UPDATER_ENDPOINT);
+    const latestUrl = new URL(endpoint);
+    const productPath = latestUrl.pathname.replace(/\/latest\.json$/, "");
+    const tag = process.env.RELEASE_TAG;
+
+    manifest.platforms["linux-x86_64-appimage"] = {
+      ...manifest.platforms["linux-x86_64"],
+    };
+
+    const debArtifactName = fs
+      .readdirSync(artifactDir, { withFileTypes: true })
+      .find((entry) => entry.isFile() && /\.deb$/.test(entry.name))?.name;
+    if (debArtifactName) {
+      const debSigPath = path.join(artifactDir, `${debArtifactName}.sig`);
+      if (fs.statSync(debSigPath, { throwIfNoEntry: false })?.isFile()) {
+        const debSig = fs.readFileSync(debSigPath, "utf8").trim();
+        if (debSig) {
+          manifest.platforms["linux-x86_64-deb"] = {
+            url: new URL(
+              `${productPath}/releases/${tag}/${encodeURIComponent(debArtifactName)}`,
+              latestUrl.origin,
+            ).toString(),
+            signature: debSig,
+          };
+        }
+      }
+    }
+  }
+
   fs.writeFileSync(
     path.join(artifactDir, "latest.json"),
     `${JSON.stringify(manifest, null, 2)}\n`,

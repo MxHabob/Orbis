@@ -303,19 +303,7 @@ onMount(() => {
 
     <!-- Bottom Action Row (Always present) -->
     <div class="flex items-center justify-between gap-2 pt-4 mt-2 border-t border-border/40">
-      <div>
-        {#if currentRelease?.html_url}
-          <Button
-            variant="ghost"
-            size="sm"
-            onclick={() => window.open(currentRelease.html_url, "_blank")}
-            class="inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer select-none text-muted-foreground hover:text-foreground"
-          >
-            <Sparkles size={13} />
-            <span>{m.ui_changelog_github_release()}</span>
-          </Button>
-        {/if}
-      </div>
+      <div></div>
 
       <div class="flex items-center gap-2">
         <Button

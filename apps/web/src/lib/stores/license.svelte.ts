@@ -6,6 +6,40 @@ import { api } from "$lib/api/client";
 import type { LicenseStateDto, LicenseState } from "$lib/api/types";
 import { extractErrorMessage } from "$lib/api";
 
+const LOAD_TIMEOUT_MS = 10_000;
+const ACTION_TIMEOUT_MS = 25_000;
+
+function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      reject(new Error("Request timed out while contacting the licensing service."));
+    }, timeoutMs);
+
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error) => {
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
+}
+
+function formatLicenseError(error: unknown): string {
+  const message = extractErrorMessage(error);
+  const lower = message.toLowerCase();
+  if (lower.includes("timed out") || lower.includes("abort")) {
+    return "Connection timed out. Please check your network and try again.";
+  }
+  if (lower.includes("failed to fetch") || lower.includes("networkerror")) {
+    return "Cannot reach the server. Your existing local license state remains preserved.";
+  }
+  return message;
+}
+
 class LicenseStore {
   // Core license state from the backend
   licenseState = $state<LicenseStateDto | null>(null);
@@ -57,13 +91,14 @@ class LicenseStore {
   private async runAction<T>(
     action: () => Promise<T>,
     onSuccess: (value: T) => void,
+    timeoutMs = ACTION_TIMEOUT_MS,
   ): Promise<T | null> {
     const actionId = ++this.latestActionId;
     this.error = null;
     this.pendingActions++;
     this.isLoading = true;
     try {
-      const value = await action();
+      const value = await withTimeout(action(), timeoutMs);
       if (actionId === this.latestActionId) {
         onSuccess(value);
         this.hasLoaded = true;
@@ -71,13 +106,17 @@ class LicenseStore {
       return value;
     } catch (error) {
       if (actionId === this.latestActionId) {
-        this.error = extractErrorMessage(error);
+        this.error = formatLicenseError(error);
       }
       return null;
     } finally {
-      this.pendingActions--;
+      this.pendingActions = Math.max(0, this.pendingActions - 1);
       this.isLoading = this.pendingActions > 0;
     }
+  }
+
+  clearError() {
+    this.error = null;
   }
 
   /**
@@ -85,9 +124,13 @@ class LicenseStore {
    * This is the primary initialization method — call during app startup.
    */
   async loadState(): Promise<LicenseStateDto | null> {
-    return this.runAction(api.licenseGetState, (state) => {
-      this.licenseState = state;
-    });
+    return this.runAction(
+      api.licenseGetState,
+      (state) => {
+        this.licenseState = state;
+      },
+      LOAD_TIMEOUT_MS,
+    );
   }
 
   /**

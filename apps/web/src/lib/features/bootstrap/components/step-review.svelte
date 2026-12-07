@@ -11,10 +11,9 @@ import type { BootstrapResult } from "$lib/api/types";
 import { getBlueprint } from "@orbis/blueprints";
 import { getLocale } from "$lib/paraglide/runtime";
 import { Button } from "@orbis/ui/button";
-import { Input } from "@orbis/ui/input";
 import { Card, CardContent } from "@orbis/ui/card";
 import StatusStage from "$lib/shared/components/status-stage.svelte";
-import { normalizeLicenseProductKey } from "$lib/utils/license";
+import LicenseActivationForm from "$lib/shell/license-activation-form.svelte";
 
 let {
   form,
@@ -23,13 +22,8 @@ let {
   authenticationRequired = false,
   warnings = [],
   result = null,
-  licenseError = null,
-  licenseLoading = false,
-  licenseIsOperational = false,
   onLaunch,
   onEnterWorkspace,
-  onStartTrial,
-  onActivateKey,
 }: {
   form: OnboardingFormModel;
   isSubmitting?: boolean;
@@ -37,17 +31,9 @@ let {
   authenticationRequired?: boolean;
   warnings?: string[];
   result?: BootstrapResult | null;
-  licenseError?: string | null;
-  licenseLoading?: boolean;
-  licenseIsOperational?: boolean;
   onLaunch: () => void;
   onEnterWorkspace: () => void;
-  onStartTrial: () => Promise<boolean>;
-  onActivateKey: (productKey: string) => Promise<boolean>;
 } = $props();
-
-let productKey = $state("");
-let productKeyError = $state<string | null>(null);
 const blueprint = $derived(getBlueprint(form.institutionType));
 const country = $derived(
   setupRegions.find((region) => region.code === form.countryCode),
@@ -98,18 +84,6 @@ const welcomeTitle = $derived(
   }),
 );
 
-async function submitProductKey() {
-  const key = productKey.trim();
-  if (!key || licenseLoading) return;
-  productKeyError = null;
-  const activationKey = normalizeLicenseProductKey(key);
-  if (!activationKey) {
-    productKeyError = m.license_invalid_key_format();
-    return;
-  }
-  const succeeded = await onActivateKey(activationKey);
-  if (succeeded) productKey = "";
-}
 </script>
 
 {#if isSubmitting || isComplete}
@@ -155,43 +129,7 @@ async function submitProductKey() {
           </p>
         </div>
 
-        {#if licenseIsOperational}
-          <p class="text-sm text-emerald-600 dark:text-emerald-400" role="status">
-            {m.license_activation_success()}
-          </p>
-        {/if}
-        <div class="flex flex-col gap-2">
-          <Input
-            bind:value={productKey}
-            aria-label={m.license_key_label()}
-            placeholder={m.license_key_placeholder()}
-            disabled={licenseLoading}
-            autocomplete="off"
-          />
-          <Button
-            type="button"
-            disabled={licenseLoading || !productKey.trim()}
-            onclick={() => void submitProductKey()}
-          >
-            {licenseLoading ? m.license_activating() : m.license_activate_btn()}
-          </Button>
-          {#if productKeyError}
-            <p class="text-sm text-destructive" role="alert">{productKeyError}</p>
-          {/if}
-          {#if licenseError}
-            <p class="text-sm text-destructive" role="alert">{licenseError}</p>
-          {/if}
-        </div>
-        {#if !licenseIsOperational}
-          <Button
-            type="button"
-            variant="outline"
-            disabled={licenseLoading}
-            onclick={onStartTrial}
-          >
-            {m.license_start_trial_btn()}
-          </Button>
-        {/if}
+        <LicenseActivationForm showPricingLink={false} />
       </div>
     {/if}
   </StatusStage>

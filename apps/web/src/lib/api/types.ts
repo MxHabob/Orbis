@@ -449,6 +449,9 @@ export interface SolverSetupStatusDto {
   version?: string | null;
   latest_version?: string | null;
   update_available?: boolean;
+  downloaded_bytes?: number | null;
+  total_bytes?: number | null;
+  progress_percent?: number | null;
 }
 
 export interface PersonDto {
@@ -2845,11 +2848,13 @@ export interface OrbisApiClient {
   publishResultSnapshots(req: {
     period_id?: string;
     calendar_id?: string;
+    section_id?: string;
     result_type: string;
   }): Promise<{ count: number }>;
   reviseResultSnapshots(req: {
     period_id?: string;
     calendar_id?: string;
+    section_id?: string;
     result_type: string;
     reason: string;
   }): Promise<{ count: number }>;

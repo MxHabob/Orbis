@@ -45,6 +45,9 @@ pub struct SolverSetupStatus {
     pub version: Option<String>,
     pub latest_version: Option<String>,
     pub update_available: bool,
+    pub downloaded_bytes: Option<u64>,
+    pub total_bytes: Option<u64>,
+    pub progress_percent: Option<u8>,
 }
 
 pub struct SolverSidecarManager {
@@ -91,6 +94,9 @@ impl SolverSidecarManager {
                 version: None,
                 latest_version: None,
                 update_available: false,
+                downloaded_bytes: None,
+                total_bytes: None,
+                progress_percent: None,
             }),
         };
         manager.start_idle_watchdog();
@@ -168,6 +174,9 @@ impl SolverSidecarManager {
 
         status.state = SolverSetupState::Preparing;
         status.error = None;
+        status.downloaded_bytes = Some(0);
+        status.total_bytes = None;
+        status.progress_percent = Some(0);
         let initial_status = status.clone();
         drop(status);
         emit_setup_status(&app, &initial_status);
@@ -192,7 +201,7 @@ impl SolverSidecarManager {
                     emit_setup_status(&app, &status);
                 }
             }
-            let result = manager.ensure_running().await;
+            let result = manager.ensure_running_with_app(Some(&app)).await;
             let version = manager.installed_version().await;
             let mut status = manager.setup_status.lock().await;
             match result {
@@ -201,12 +210,18 @@ impl SolverSidecarManager {
                     status.error = None;
                     status.version = version;
                     status.update_available = false;
+                    status.downloaded_bytes = None;
+                    status.total_bytes = None;
+                    status.progress_percent = Some(100);
                 }
                 Err(error) => {
                     warn!(%error, "Could not prepare the scheduling engine");
                     status.state = SolverSetupState::Failed;
                     status.error = Some(error);
                     status.version = version;
+                    status.downloaded_bytes = None;
+                    status.total_bytes = None;
+                    status.progress_percent = None;
                 }
             }
             emit_setup_status(&app, &status);
@@ -317,7 +332,14 @@ impl SolverSidecarManager {
         }
     }
 
-    pub async fn ensure_running(&self) -> Result<(), String> {
+    pub async fn ensure_running(self: &Arc<Self>) -> Result<(), String> {
+        self.ensure_running_with_app(None).await
+    }
+
+    pub async fn ensure_running_with_app(
+        self: &Arc<Self>,
+        app: Option<&tauri::AppHandle>,
+    ) -> Result<(), String> {
         self.mark_activity();
         if self.check_health().await {
             return Ok(());
@@ -340,9 +362,27 @@ impl SolverSidecarManager {
             let target = target.ok_or_else(|| {
                 "The scheduling engine is not available for this platform.".to_string()
             })?;
+            let app_handle = app.cloned();
+            let manager_ref = Arc::clone(self);
             let component = self
                 .components
-                .ensure_installed(COMPONENT_ID, target)
+                .ensure_installed_with_progress(
+                    COMPONENT_ID,
+                    target,
+                    Some(move |downloaded: u64, total: Option<u64>| {
+                        let percent = total
+                            .filter(|t| *t > 0)
+                            .map(|t| ((downloaded.saturating_mul(100)) / t).min(100) as u8);
+                        if let Ok(mut status) = manager_ref.setup_status.try_lock() {
+                            status.downloaded_bytes = Some(downloaded);
+                            status.total_bytes = total;
+                            status.progress_percent = percent;
+                            if let Some(app_ref) = app_handle.as_ref() {
+                                emit_setup_status(app_ref, &status);
+                            }
+                        }
+                    }),
+                )
                 .await?;
             (component.version, component.executable_path)
         };

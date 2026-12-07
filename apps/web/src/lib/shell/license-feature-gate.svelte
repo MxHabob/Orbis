@@ -56,7 +56,9 @@ const locked = $derived(
       (feature !== null && !licenseStore.isFeatureEnabled(feature))),
 );
 const canRenderChildren = $derived(
-  !requireOperational || (licenseReady && licenseStore.isOperational),
+  !locked &&
+    (!requireOperational || (licenseReady && licenseStore.isOperational)) &&
+    (feature === null || licenseReady),
 );
 const canManageLicense = $derived(
   effectiveContext.hasPermission("organization:write"),

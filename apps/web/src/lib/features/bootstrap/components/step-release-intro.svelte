@@ -50,7 +50,7 @@ function formatDate(value?: string) {
 
     <div class="space-y-5 p-6 sm:p-8">
       {#if isLoading}
-        <p class="animate-pulse text-sm text-muted-foreground">{m.ui_changelog_fetching_live_release_data_from_github()}</p>
+        <p class="animate-pulse text-sm text-muted-foreground">{m.ui_changelog_loading_release_changelog()}</p>
       {:else if latestRelease}
         {@const publishedDate = formatDate(latestRelease.published_at)}
         <div class="flex flex-wrap items-start justify-between gap-3">
@@ -68,14 +68,6 @@ function formatDate(value?: string) {
               {/if}
             </div>
           </div>
-          <a
-            href={latestRelease.html_url}
-            target="_blank"
-            rel="noreferrer"
-            class="text-xs text-primary underline underline-offset-4"
-          >
-            {m.ui_changelog_github_release()}
-          </a>
         </div>
 
         {#if latestRelease.body?.trim()}

@@ -770,6 +770,7 @@ pub struct ApproveSnapshotsRequest {
 pub struct PublishSnapshotsRequest {
     pub period_id: Option<Uuid>,
     pub calendar_id: Option<Uuid>,
+    pub section_id: Option<Uuid>,
     pub result_type: String,
 }
 
@@ -777,6 +778,7 @@ pub struct PublishSnapshotsRequest {
 pub struct ReviseSnapshotsRequest {
     pub period_id: Option<Uuid>,
     pub calendar_id: Option<Uuid>,
+    pub section_id: Option<Uuid>,
     pub result_type: String,
     pub reason: String,
 }
@@ -854,7 +856,13 @@ pub async fn publish_result_snapshots(
 ) -> Result<Json<ApiResponse<SnapshotMutationResponse>>, ApiError> {
     let count = state
         .assessment_service
-        .publish_scope_snapshots(&ctx.0, req.period_id, req.calendar_id, &req.result_type)
+        .publish_scope_snapshots(
+            &ctx.0,
+            req.period_id,
+            req.calendar_id,
+            req.section_id,
+            &req.result_type,
+        )
         .await?;
     Ok(ApiResponse::ok(SnapshotMutationResponse { count }))
 }
@@ -870,6 +878,7 @@ pub async fn revise_result_snapshots(
             &ctx.0,
             req.period_id,
             req.calendar_id,
+            req.section_id,
             &req.result_type,
             req.reason,
         )

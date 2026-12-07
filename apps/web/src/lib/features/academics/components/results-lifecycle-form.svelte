@@ -185,6 +185,7 @@ async function handlePublish() {
         viewMode === "period" ? selectedPeriodId || undefined : undefined,
       calendar_id:
         viewMode === "annual" ? selectedYearId || undefined : undefined,
+      section_id: selectedClassId || undefined,
       result_type: activeResultType,
     });
     toast.success(m.academics_results_publish_success());
@@ -212,6 +213,7 @@ async function handleOpenRevision(e: SubmitEvent) {
         viewMode === "period" ? selectedPeriodId || undefined : undefined,
       calendar_id:
         viewMode === "annual" ? selectedYearId || undefined : undefined,
+      section_id: selectedClassId || undefined,
       result_type: activeResultType,
       reason: trimmed,
     });
