@@ -71,6 +71,7 @@ fn model_to_domain(m: result_snapshot::Model) -> Result<ResultSnapshot, DomainEr
         input_references,
         payload,
         created_by: m.approved_by,
+        correction_reason: m.correction_reason,
         produced_at: m.produced_at.with_timezone(&Utc),
         approved_by: m.approved_by,
         approved_at: m.approved_at.map(|dt| dt.with_timezone(&Utc)),
@@ -100,7 +101,7 @@ fn domain_to_active(s: &ResultSnapshot) -> Result<result_snapshot::ActiveModel, 
         supersedes_snapshot_id: Set(s.supersedes_snapshot_id),
         input_references_json: Set(input_refs_json),
         payload_json: Set(payload_json),
-        correction_reason: Set(None),
+        correction_reason: Set(s.correction_reason.clone()),
         produced_at: Set(s.produced_at.into()),
         approved_by: Set(s.approved_by),
         approved_at: Set(s.approved_at.map(Into::into)),
@@ -173,6 +174,34 @@ impl ResultSnapshotRepository for PgResultSnapshotRepo {
             }
         }
         Ok(latest_by_key.into_values().collect())
+    }
+
+    async fn find_history_for_scope(
+        &self,
+        org_id: Uuid,
+        period_id: Option<Uuid>,
+        calendar_id: Option<Uuid>,
+        result_type: &str,
+    ) -> Result<Vec<ResultSnapshot>, DomainError> {
+        let mut query = ResultSnapshotEntity::find()
+            .filter(result_snapshot::Column::OrgId.eq(org_id))
+            .filter(result_snapshot::Column::ResultType.eq(result_type));
+
+        if let Some(pid) = period_id {
+            query = query.filter(result_snapshot::Column::PeriodId.eq(pid));
+        }
+        if let Some(cid) = calendar_id {
+            query = query.filter(result_snapshot::Column::CalendarId.eq(cid));
+        }
+
+        let rows = query
+            .order_by_desc(result_snapshot::Column::Revision)
+            .order_by_desc(result_snapshot::Column::ProducedAt)
+            .all(&self.db)
+            .await
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+
+        rows.into_iter().map(model_to_domain).collect()
     }
 
     async fn find_latest_for_learner_key(

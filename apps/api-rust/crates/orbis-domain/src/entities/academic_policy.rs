@@ -505,6 +505,7 @@ pub struct ResultSnapshot {
     pub approved_by: Option<Uuid>,
     pub approved_at: Option<DateTime<Utc>>,
     pub created_by: Option<Uuid>,
+    pub correction_reason: Option<String>,
     pub input_references: Vec<ResultInputReference>,
     pub payload: JsonValue,
 }
@@ -537,6 +538,7 @@ impl ResultSnapshot {
             approved_by: None,
             approved_at: None,
             created_by: None,
+            correction_reason: None,
             input_references: Vec::new(),
             payload,
         }
@@ -732,6 +734,7 @@ impl ResultSnapshot {
             approved_by: None,
             approved_at: None,
             created_by: self.created_by,
+            correction_reason: correction_reason.map(|s| s.to_string()),
             input_references: self.input_references.clone(),
             payload: next_payload,
         })
@@ -757,6 +760,7 @@ pub struct AcademicResultView {
     pub produced_at: DateTime<Utc>,
     pub approved_by: Option<Uuid>,
     pub approved_at: Option<DateTime<Utc>>,
+    pub correction_reason: Option<String>,
     pub payload: JsonValue,
 }
 
@@ -884,6 +888,7 @@ impl From<ResultSnapshot> for AcademicResultView {
             produced_at: snapshot.produced_at,
             approved_by: snapshot.approved_by,
             approved_at: snapshot.approved_at,
+            correction_reason: snapshot.correction_reason,
             payload: snapshot.payload,
         }
     }

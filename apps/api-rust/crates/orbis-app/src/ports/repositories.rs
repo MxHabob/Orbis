@@ -1965,6 +1965,14 @@ pub trait ResultSnapshotRepository: Send + Sync {
         result_type: &str,
     ) -> Result<Vec<orbis_domain::entities::academic_policy::ResultSnapshot>, DomainError>;
 
+    async fn find_history_for_scope(
+        &self,
+        org_id: Uuid,
+        period_id: Option<Uuid>,
+        calendar_id: Option<Uuid>,
+        result_type: &str,
+    ) -> Result<Vec<orbis_domain::entities::academic_policy::ResultSnapshot>, DomainError>;
+
     async fn find_latest_for_learner_key(
         &self,
         org_id: Uuid,

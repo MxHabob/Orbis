@@ -5357,10 +5357,30 @@ impl AssessmentService {
             )
         });
 
+        if let Some(snapshot_repo) = &self.result_snapshot_repo {
+            let locked = snapshot_repo
+                .find_latest_for_scope(org_id, Some(period_id), None, "term_report_card")
+                .await?;
+            let locked_by_learner: HashMap<Uuid, StudentPeriodReportCard> = locked
+                .into_iter()
+                .filter(|s| s.is_finalized())
+                .filter_map(|s| {
+                    serde_json::from_value::<StudentPeriodReportCard>(s.payload)
+                        .ok()
+                        .map(|card| (s.learner_id, card))
+                })
+                .collect();
+            for card in &mut cards {
+                if let Some(frozen) = locked_by_learner.get(&card.student_id) {
+                    *card = frozen.clone();
+                }
+            }
+        }
+
         Ok(cards)
     }
 
-    /// Freeze and approve term report card snapshots for a section & period.
+    /// Freeze and approve term or monthly report card snapshots for a section & period.
     pub async fn approve_class_term_snapshots(
         &self,
         ctx: &RequestContext,
@@ -5373,25 +5393,70 @@ impl AssessmentService {
         let snapshot_repo = self.result_snapshot_repo.as_ref().ok_or_else(|| {
             DomainError::Internal("ResultSnapshotRepository is not configured".into())
         })?;
-        let cards = self
-            .calculate_class_term_report_cards(ctx, ctx.tenant_id, section_id, period_id, None)
-            .await?;
+        let period = if let Some(pr) = &self.period_repo {
+            pr.find_by_id(period_id).await?
+        } else {
+            None
+        };
+        let is_monthly = period.as_ref().is_some_and(|p| {
+            p.period_type.is_sub_period()
+                || matches!(
+                    p.assessment_role(),
+                    Some("monthly_assessment" | "monthly_exam")
+                )
+        });
+        let entries: Vec<(Uuid, serde_json::Value)> = if is_monthly {
+            let cards = self
+                .calculate_class_period_report_cards(
+                    ctx,
+                    ctx.tenant_id,
+                    section_id,
+                    period_id,
+                    None,
+                )
+                .await?;
+            cards
+                .into_iter()
+                .map(|card| {
+                    let payload = serde_json::to_value(&card).map_err(|e| {
+                        DomainError::Internal(format!("Snapshot serialization failed: {e}"))
+                    })?;
+                    Ok((card.student_id, payload))
+                })
+                .collect::<Result<Vec<_>, DomainError>>()?
+        } else {
+            let cards = self
+                .calculate_class_term_report_cards(
+                    ctx,
+                    ctx.tenant_id,
+                    section_id,
+                    period_id,
+                    None,
+                )
+                .await?;
+            cards
+                .into_iter()
+                .map(|card| {
+                    let payload = serde_json::to_value(&card).map_err(|e| {
+                        DomainError::Internal(format!("Snapshot serialization failed: {e}"))
+                    })?;
+                    Ok((card.student_id, payload))
+                })
+                .collect::<Result<Vec<_>, DomainError>>()?
+        };
         let now = chrono::Utc::now();
         let actor_id = ctx.user_id().unwrap_or_default();
         let result_key = format!("term:{period_id}");
-        let mut out = Vec::with_capacity(cards.len());
+        let mut out = Vec::with_capacity(entries.len());
 
-        for card in cards {
+        for (student_id, payload) in entries {
             let existing = snapshot_repo
-                .find_latest_for_learner_key(ctx.tenant_id, card.student_id, &result_key)
+                .find_latest_for_learner_key(ctx.tenant_id, student_id, &result_key)
                 .await?;
             let revision = existing.as_ref().map_or(1, |s| s.revision + 1);
-            let payload = serde_json::to_value(&card).map_err(|e| {
-                DomainError::Internal(format!("Snapshot serialization failed: {e}"))
-            })?;
             let mut snap = ResultSnapshot::new(
                 ctx.tenant_id,
-                card.student_id,
+                student_id,
                 "term_report_card",
                 result_key.clone(),
                 1,
@@ -5403,9 +5468,13 @@ impl AssessmentService {
             snap.state = ResultLifecycleState::Approved;
             snap.approved_by = Some(actor_id);
             snap.approved_at = Some(now);
-            if let Some(prev) = existing {
+            if let Some(mut prev) = existing {
                 snap.parent_snapshot_id = Some(prev.id);
                 snap.supersedes_snapshot_id = Some(prev.id);
+                if prev.state != ResultLifecycleState::Archived {
+                    prev.state = ResultLifecycleState::Archived;
+                    snapshot_repo.save(&prev).await?;
+                }
             }
             out.push(snap);
         }
@@ -5457,9 +5526,13 @@ impl AssessmentService {
             snap.state = ResultLifecycleState::Approved;
             snap.approved_by = Some(actor_id);
             snap.approved_at = Some(now);
-            if let Some(prev) = existing {
+            if let Some(mut prev) = existing {
                 snap.parent_snapshot_id = Some(prev.id);
                 snap.supersedes_snapshot_id = Some(prev.id);
+                if prev.state != ResultLifecycleState::Archived {
+                    prev.state = ResultLifecycleState::Archived;
+                    snapshot_repo.save(&prev).await?;
+                }
             }
             out.push(snap);
         }
@@ -5555,6 +5628,25 @@ impl AssessmentService {
         };
         snapshot_repo
             .find_latest_for_scope(ctx.tenant_id, period_id, calendar_id, result_type)
+            .await
+    }
+
+    /// List full snapshot revision history (including archived revisions) for a scope.
+    pub async fn list_scope_snapshot_history(
+        &self,
+        ctx: &RequestContext,
+        period_id: Option<Uuid>,
+        calendar_id: Option<Uuid>,
+        result_type: &str,
+    ) -> Result<Vec<ResultSnapshot>, DomainError> {
+        self.permission_checker
+            .check(ctx, Permission::GradeRead)
+            .await?;
+        let Some(snapshot_repo) = &self.result_snapshot_repo else {
+            return Ok(Vec::new());
+        };
+        snapshot_repo
+            .find_history_for_scope(ctx.tenant_id, period_id, calendar_id, result_type)
             .await
     }
 

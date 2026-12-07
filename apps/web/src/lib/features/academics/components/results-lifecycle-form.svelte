@@ -5,8 +5,12 @@
 -->
 <script lang="ts">
 import * as m from "$lib/paraglide/messages";
-import { api, extractErrorMessage } from "$lib/api";
-import { formatNumber } from "$lib/core/i18n";
+import {
+  api,
+  extractErrorMessage,
+  type AcademicResultSnapshotDto,
+} from "$lib/api";
+import { formatDate, formatNumber } from "$lib/core/i18n";
 import { confirmStore } from "$lib/stores";
 import { toast } from "@orbis/ui";
 import { Badge } from "@orbis/ui/badge";
@@ -44,6 +48,70 @@ let {
 
 let isWorking = $state(false);
 let revisionReason = $state("");
+let historyRows = $state<AcademicResultSnapshotDto[]>([]);
+let isLoadingHistory = $state(false);
+
+const groupedHistory = $derived.by(() => {
+  const byRev = new Map<
+    number,
+    {
+      revision: number;
+      state: string;
+      producedAt: string;
+      reason: string | null;
+      count: number;
+    }
+  >();
+  for (const row of historyRows) {
+    const existing = byRev.get(row.revision);
+    if (!existing) {
+      byRev.set(row.revision, {
+        revision: row.revision,
+        state: String(row.state ?? "").toLowerCase(),
+        producedAt: row.produced_at,
+        reason: row.correction_reason ?? null,
+        count: 1,
+      });
+    } else {
+      existing.count += 1;
+      if (!existing.reason && row.correction_reason) {
+        existing.reason = row.correction_reason;
+      }
+      if (existing.state === "archived" && row.state !== "archived") {
+        existing.state = String(row.state ?? "").toLowerCase();
+      }
+    }
+  }
+  return [...byRev.values()].sort((a, b) => b.revision - a.revision);
+});
+
+async function loadHistory() {
+  if (viewMode === "period" && !selectedPeriodId) return;
+  if (viewMode === "annual" && !selectedYearId) return;
+  isLoadingHistory = true;
+  try {
+    historyRows = await api.listResultSnapshotHistory({
+      period_id:
+        viewMode === "period" ? selectedPeriodId || undefined : undefined,
+      calendar_id:
+        viewMode === "annual" ? selectedYearId || undefined : undefined,
+      result_type: activeResultType,
+    });
+  } catch {
+    historyRows = [];
+  } finally {
+    isLoadingHistory = false;
+  }
+}
+
+$effect(() => {
+  void viewMode;
+  void selectedPeriodId;
+  void selectedYearId;
+  void activeResultType;
+  void snapshotSummary;
+  void loadHistory();
+});
 
 const isDraftOrEmpty = $derived(
   !snapshotSummary || snapshotSummary.state === "draft",
@@ -292,6 +360,48 @@ async function handleOpenRevision(e: SubmitEvent) {
         </div>
       </div>
     {/if}
+    <!-- Revision History -->
+    <div class="flex flex-col gap-2.5 border-t border-border/40 pt-4">
+      <p class="text-sm font-medium text-foreground">
+        {m.academics_results_history_title()}
+      </p>
+      {#if isLoadingHistory}
+        <p class="text-xs text-muted-foreground">{m.common_control_loading()}</p>
+      {:else if groupedHistory.length === 0}
+        <p class="text-xs text-muted-foreground">
+          {m.academics_results_history_empty()}
+        </p>
+      {:else}
+        <div class="flex flex-col divide-y divide-border rounded-md border border-border">
+          {#each groupedHistory as item (item.revision)}
+            <div class="flex flex-col gap-1 px-3 py-2.5">
+              <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center gap-2">
+                  <span class="font-mono text-xs font-semibold text-foreground">
+                    v{item.revision}
+                  </span>
+                  <Badge variant="outline" class="text-[11px] font-medium">
+                    {item.state === "published"
+                      ? m.academics_results_state_published()
+                      : item.state === "approved"
+                        ? m.academics_results_state_approved()
+                        : item.state === "archived"
+                          ? m.academics_results_state_archived()
+                          : m.academics_results_state_draft()}
+                  </Badge>
+                </div>
+                <span class="text-[11px] text-muted-foreground">
+                  {formatDate(item.producedAt)}
+                </span>
+              </div>
+              {#if item.reason}
+                <p class="text-xs text-muted-foreground">{item.reason}</p>
+              {/if}
+            </div>
+          {/each}
+        </div>
+      {/if}
+    </div>
   </div>
 
   <div class="flex shrink-0 justify-end gap-2 border-t border-border/40 bg-background/50 px-6 py-3">

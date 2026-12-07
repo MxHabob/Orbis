@@ -188,6 +188,25 @@ export function createTemplatesApi(transport: ApiTransport) {
       );
     },
 
+    async listResultSnapshotHistory(query: {
+      period_id?: string;
+      calendar_id?: string;
+      result_type?: string;
+    }): Promise<AcademicResultSnapshotDto[]> {
+      const params = new URLSearchParams();
+      if (query.period_id) params.set("period_id", query.period_id);
+      if (query.calendar_id) params.set("calendar_id", query.calendar_id);
+      if (query.result_type) params.set("result_type", query.result_type);
+      const qs = params.toString();
+      return (
+        (await transport.call(
+          transport.client.get<{ 200: AcademicResultSnapshotDto[] }>({
+            url: `/api/v1/academic-results/snapshots/history${qs ? `?${qs}` : ""}`,
+          }),
+        )) ?? []
+      );
+    },
+
     async approveResultSnapshots(req: {
       section_id: string;
       period_id?: string;

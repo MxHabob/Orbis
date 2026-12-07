@@ -2209,6 +2209,7 @@ export interface AcademicResultSnapshotDto {
   produced_at: string;
   approved_by?: string | null;
   approved_at?: string | null;
+  correction_reason?: string | null;
   payload: Record<string, unknown>;
 }
 
@@ -2827,6 +2828,11 @@ export interface OrbisApiClient {
     reports_synced: number;
   }>;
   listResultSnapshots(query: {
+    period_id?: string;
+    calendar_id?: string;
+    result_type?: string;
+  }): Promise<AcademicResultSnapshotDto[]>;
+  listResultSnapshotHistory(query: {
     period_id?: string;
     calendar_id?: string;
     result_type?: string;
