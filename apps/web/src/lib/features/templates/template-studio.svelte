@@ -1,3 +1,7 @@
+<script module lang="ts">
+const tabDrafts = new Map<string, string>();
+</script>
+
 <script lang="ts">
 import { goto } from "$app/navigation";
 import { api } from "$lib/api/client";
@@ -17,7 +21,8 @@ import {
 import { toast } from "@orbis/ui";
 import { Button } from "@orbis/ui/button";
 import { tabsStore } from "$lib/stores";
-import { onMount, untrack } from "svelte";
+import { useUnsavedGuard } from "$lib/stores/unsaved-guard.svelte";
+import { onDestroy, onMount, untrack } from "svelte";
 import CanvasContextMenu from "./canvas/canvas-context-menu.svelte";
 import CanvasRoot from "./canvas/canvas-root.svelte";
 import ContextToolbar from "./layout/context-toolbar.svelte";
@@ -84,11 +89,39 @@ let store = createEditorStore({
   pages: [{ type: "Page", id: "page-root", children: [] }],
 });
 
-let propertiesWidth = $state(300);
+let propertiesWidth = $state(348);
 let isLoading = $state(true);
 let error = $state<string | null>(null);
 let unregisterTemplateAiEditor: (() => void) | null = null;
 let mounted = false;
+
+const boundTabId = tabsStore.activeTabId;
+const draftKey = $derived(boundTabId || templateId);
+
+function clearDraftForTab() {
+  tabDrafts.delete(draftKey);
+}
+
+if (boundTabId) {
+  const unregisterDraftCleanup = tabsStore.registerDraftCleanup(
+    boundTabId,
+    clearDraftForTab,
+  );
+  onDestroy(() => unregisterDraftCleanup());
+}
+
+const unsavedGuard = useUnsavedGuard({
+  preserveDraftOnTabSwitch: true,
+  onSave: () => saveTemplate(),
+  onDiscard: clearDraftForTab,
+});
+
+$effect(() => {
+  unsavedGuard.setDirty(store.isDirty);
+  if (!store.isDirty) {
+    clearDraftForTab();
+  }
+});
 
 $effect(() => {
   if (orgId && templateId && templateTitle) {
@@ -167,6 +200,14 @@ async function initEditor() {
 
     store.setSystemSchemas(templateBindingSchemas());
     store.loadDocument(doc);
+    const cachedDraft = tabDrafts.get(draftKey);
+    if (cachedDraft) {
+      try {
+        store.restoreDraft(deserializeDocument(cachedDraft));
+      } catch {
+        clearDraftForTab();
+      }
+    }
     unregisterTemplateAiEditor = registerTemplateAiEditor(store);
     isLoading = false;
   } catch (e: unknown) {
@@ -178,13 +219,13 @@ async function initEditor() {
   }
 }
 
-async function saveTemplate(newName?: string) {
-  if (!templateRecord || isSaving) return;
+async function saveTemplate(newName?: string): Promise<boolean> {
+  if (!templateRecord || isSaving) return false;
   const name = typeof newName === "string" ? newName.trim() : undefined;
   const arabic = getLocale() === "ar";
   const record = templateRecord;
   const renamed = !!name && name !== l(record.name_ar, record.name);
-  if (!renamed && !store.isDirty) return;
+  if (!renamed && !store.isDirty) return true;
 
   isSaving = true;
   const snapshot = JSON.stringify(store.document);
@@ -201,18 +242,21 @@ async function saveTemplate(newName?: string) {
       document_json: serializeDocument(document),
     };
     await api.updateTemplate(record.id, update);
-    if (!mounted) return;
+    if (!mounted) return false;
     templateRecord = {
       ...record,
       name: update.name ?? record.name,
       name_ar: update.name_ar,
     };
     store.markSaved(snapshot);
+    clearDraftForTab();
     toast.success(m.ui_copy_template_saved_successfully_299be978());
+    return true;
   } catch (e: unknown) {
     toast.error(
       e instanceof Error ? e.message : m.shared_ui_template_save_failed(),
     );
+    return false;
   } finally {
     isSaving = false;
   }
@@ -438,8 +482,13 @@ function handleContextMenu(e: MouseEvent) {
 
 async function goBack() {
   if (isSaving) return;
-  if (store.isDirty) await saveTemplate();
-  if (!store.isDirty) await goto(`/${orgId}/templates`);
+  await goto(`/${orgId}/templates`);
+}
+
+function handleBeforeUnload(e: BeforeUnloadEvent) {
+  if (!store.isDirty) return;
+  e.preventDefault();
+  e.returnValue = "";
 }
 
 function handleKeyup(e: KeyboardEvent) {
@@ -456,9 +505,14 @@ onMount(() => {
   void initEditor();
   window.addEventListener("keydown", handleKeydown);
   window.addEventListener("keyup", handleKeyup);
+  window.addEventListener("beforeunload", handleBeforeUnload);
   return () => {
+    if (store.isDirty) {
+      tabDrafts.set(draftKey, JSON.stringify(store.document));
+    }
     window.removeEventListener("keydown", handleKeydown);
     window.removeEventListener("keyup", handleKeyup);
+    window.removeEventListener("beforeunload", handleBeforeUnload);
     mounted = false;
     closePreview();
     unregisterTemplateAiEditor?.();

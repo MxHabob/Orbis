@@ -1,9 +1,9 @@
 use async_trait::async_trait;
 use sea_orm::sea_query::{Expr, Func};
 use sea_orm::{
-    ActiveModelTrait, ColumnTrait, Condition, DatabaseConnection, EntityTrait, IntoActiveModel,
-    JoinType, PaginatorTrait, QueryFilter, QueryOrder, QuerySelect, RelationTrait, Set,
-    TransactionTrait,
+    ActiveModelTrait, ColumnTrait, Condition, ConnectionTrait, DatabaseConnection, EntityTrait,
+    IntoActiveModel, JoinType, PaginatorTrait, QueryFilter, QueryOrder, QuerySelect, RelationTrait,
+    Set, Statement, TransactionTrait,
 };
 use uuid::Uuid;
 
@@ -548,20 +548,51 @@ impl EmployeeRepository for EmployeeRepoImpl {
         &self,
         org_id: Uuid,
     ) -> Result<std::collections::HashMap<String, i64>, DomainError> {
-        let models = EmployeeEntity::find()
-            .filter(employee::Column::OrgId.eq(org_id))
-            .filter(employee::Column::IsDeleted.eq(false))
-            .all(&self.db)
+        let backend = self.db.get_database_backend();
+        let stmt = Statement::from_sql_and_values(
+            backend,
+            r#"
+            SELECT LOWER(status) AS status, COUNT(*) AS cnt
+            FROM employees
+            WHERE org_id = $1
+              AND is_deleted = FALSE
+            GROUP BY LOWER(status)
+            "#,
+            [org_id.into()],
+        );
+
+        let rows = self
+            .db
+            .query_all(stmt)
             .await
             .map_err(|e| DomainError::Internal(e.to_string()))?;
 
-        let mut counts: std::collections::HashMap<String, i64> = std::collections::HashMap::new();
-        counts.insert("all".into(), models.len() as i64);
+        let mut counts: std::collections::HashMap<String, i64> =
+            std::collections::HashMap::with_capacity(8);
+        counts.insert("total".into(), 0);
+        counts.insert("all".into(), 0);
+        counts.insert("active".into(), 0);
+        counts.insert("on_leave".into(), 0);
+        counts.insert("suspended".into(), 0);
+        counts.insert("terminated".into(), 0);
+        counts.insert("resigned".into(), 0);
+        counts.insert("inactive_total".into(), 0);
 
-        for m in models {
-            let status = m.status.to_lowercase();
-            *counts.entry(status).or_insert(0) += 1;
+        let mut total: i64 = 0;
+        for row in rows {
+            let status: String = row.try_get("", "status").unwrap_or_default();
+            let cnt: i64 = row.try_get("", "cnt").unwrap_or(0);
+            total += cnt;
+            if !status.is_empty() {
+                counts.insert(status, cnt);
+            }
         }
+
+        let suspended = counts.get("suspended").copied().unwrap_or(0);
+        let terminated = counts.get("terminated").copied().unwrap_or(0);
+        counts.insert("total".into(), total);
+        counts.insert("all".into(), total);
+        counts.insert("inactive_total".into(), suspended + terminated);
 
         Ok(counts)
     }

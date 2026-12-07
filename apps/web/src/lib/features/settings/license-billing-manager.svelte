@@ -8,7 +8,8 @@ Refined billing & license management view following Orbis design tokens:
 <script lang="ts">
 import * as m from "$lib/paraglide/messages";
 import { resolve } from "$app/paths";
-import { licenseStore, uiStore, confirmStore } from "$lib/stores";
+import { licenseStore, uiStore } from "$lib/stores";
+import { HoldButton } from "@orbis/ui/hold-button";
 import { Button, LoadingIndicator, toast } from "@orbis/ui";
 import {
   Card,
@@ -67,23 +68,18 @@ async function handleStartTrial() {
 }
 
 async function handleDeactivate() {
-  const confirmed = await confirmStore.prompt({
-    title: m.license_deactivate_title(),
-    description: m.license_deactivate_confirm(),
-    confirmText: m.license_deactivate_btn(),
-    variant: "destructive",
-  });
-
-  if (!confirmed) return;
-
+  if (isDeactivating) return;
   isDeactivating = true;
-  const result = await licenseStore.deactivate();
-  if (result) {
-    toast.info(m.license_deactivated());
-  } else if (licenseStore.error) {
-    toast.error(licenseStore.error);
+  try {
+    const result = await licenseStore.deactivate();
+    if (result) {
+      toast.info(m.license_deactivated());
+    } else if (licenseStore.error) {
+      toast.error(licenseStore.error);
+    }
+  } finally {
+    isDeactivating = false;
   }
-  isDeactivating = false;
 }
 
 function handleOpenActivation() {
@@ -433,10 +429,11 @@ const hasFeatures = $derived(
               <h3 class="text-sm font-medium text-foreground">{m.license_deactivate_title()}</h3>
               <p class="mt-0.5 text-xs text-muted-foreground">{m.license_deactivate_desc()}</p>
             </div>
-            <Button
+            <HoldButton
               variant="destructive"
               size="sm"
-              onclick={handleDeactivate}
+              duration={1200}
+              onComplete={handleDeactivate}
               disabled={isDeactivating}
               class="text-xs"
             >
@@ -445,9 +442,9 @@ const hasFeatures = $derived(
                 {m.common_saving()}
               {:else}
                 <Trash size={14} class="me-1.5" />
-                {m.license_deactivate_btn()}
+                {m.common_hold_to_confirm({ label: m.license_deactivate_btn() })}
               {/if}
-            </Button>
+            </HoldButton>
           </div>
         {/if}
       </CardContent>

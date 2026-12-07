@@ -1620,6 +1620,13 @@ export function createEditorStore(initialDoc: TemplateDocument) {
       undoStack = [];
       redoStack = [];
     },
+    restoreDraft(draftDoc: TemplateDocument) {
+      document = draftDoc;
+      isDirty = JSON.stringify(draftDoc) !== savedSnapshot;
+      liveEdit = null;
+      selectedIds = [];
+      activePageIndex = 0;
+    },
     replaceDocument(doc: TemplateDocument) {
       if (liveEdit) commitLiveMove();
       const previous = document;

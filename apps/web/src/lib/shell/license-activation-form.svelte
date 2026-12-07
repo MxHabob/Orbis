@@ -5,9 +5,10 @@ Unified system activation & trial form shared across ActivationDialog and Bootst
 <script lang="ts">
 import * as m from "$lib/paraglide/messages";
 import { Button, LoadingIndicator, toast } from "@orbis/ui";
+import { HoldButton } from "@orbis/ui/hold-button";
 import { Input } from "@orbis/ui/input";
 import { Label } from "@orbis/ui/label";
-import { confirmStore, licenseStore } from "$lib/stores";
+import { licenseStore } from "$lib/stores";
 import { Check } from "@orbis/icons";
 import { MULVERSE_URLS } from "@orbis/utils";
 import {
@@ -110,14 +111,6 @@ async function handleStartTrial() {
 
 async function handleDeactivate() {
   if (isBusy) return;
-  const confirmed = await confirmStore.prompt({
-    title: m.license_deactivate_title(),
-    description: m.license_change_deactivate_confirm(),
-    confirmText: m.license_deactivate_btn(),
-    variant: "destructive",
-  });
-  if (!confirmed) return;
-
   localError = null;
   pendingAction = "deactivate";
   try {
@@ -222,10 +215,10 @@ async function handleDeactivate() {
 
     <div class="flex flex-wrap items-center justify-end gap-2">
       {#if showDeactivate && licenseStore.isActive}
-        <Button
-          type="button"
+        <HoldButton
           variant="destructive"
-          onclick={handleDeactivate}
+          duration={1200}
+          onComplete={handleDeactivate}
           disabled={isBusy}
           class="text-[11px]"
         >
@@ -233,9 +226,9 @@ async function handleDeactivate() {
             <LoadingIndicator size="sm" class="me-1.5" />
             {m.license_deactivating()}
           {:else}
-            {m.license_deactivate_btn()}
+            {m.common_hold_to_confirm({ label: m.license_deactivate_btn() })}
           {/if}
-        </Button>
+        </HoldButton>
       {:else if canStartTrial}
         <Button
           type="button"

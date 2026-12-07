@@ -50,7 +50,7 @@ const state = createEmployeeDirectoryState(() => orgId);
     <Card class="flex items-center justify-between p-3.5 shadow-2xs">
       <div class="flex min-w-0 flex-col text-start">
         <span class="text-xs font-medium text-muted-foreground">{m.employees_suspended_count()}</span>
-        <span class="mt-0.5 font-mono text-lg font-bold text-rose-600 dark:text-rose-400">{formatNumber(state.stats.suspended + state.stats.terminated)}</span>
+        <span class="mt-0.5 font-mono text-lg font-bold text-rose-600 dark:text-rose-400">{formatNumber(state.stats.inactive_total)}</span>
       </div>
     </Card>
   </div>

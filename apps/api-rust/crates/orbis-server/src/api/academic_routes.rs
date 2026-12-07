@@ -639,11 +639,29 @@ async fn list_sections(
         .permission_checker
         .check(&ctx, orbis_domain::iam::permission::Permission::SectionRead)
         .await?;
-    let classes = state
-        .academic_service
-        .list_sections(ctx.tenant_id, SectionFilter::default())
-        .await?;
-    let dtos = classes.items.into_iter().map(section_to_dto).collect();
+    let (classes, summary) = tokio::try_join!(
+        state
+            .academic_service
+            .list_sections(ctx.tenant_id, SectionFilter::default()),
+        state
+            .academic_service
+            .get_sections_summary(ctx.tenant_id, None),
+    )?;
+    let counts: std::collections::HashMap<Uuid, i32> = summary
+        .items
+        .into_iter()
+        .map(|item| (item.section.id, item.active_students as i32))
+        .collect();
+    let dtos = classes
+        .items
+        .into_iter()
+        .map(|section| {
+            let mut dto = section_to_dto(section);
+            dto.period_id = summary.period_id;
+            dto.current_students = Some(counts.get(&dto.id).copied().unwrap_or(0));
+            dto
+        })
+        .collect();
     Ok(ApiResponse::ok(dtos))
 }
 

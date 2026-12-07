@@ -48,15 +48,19 @@ export function createEmployeeDirectoryState(getOrgId: () => string) {
   const employees = $derived(
     employeesQuery.data?.pages.flatMap((p) => p.items) ?? [],
   );
-  const stats = $derived(
-    statsQuery.data ?? {
-      total: 0,
-      active: 0,
-      on_leave: 0,
-      suspended: 0,
-      terminated: 0,
-    },
-  );
+  const stats = $derived.by(() => {
+    const raw = statsQuery.data;
+    const suspended = Number(raw?.suspended ?? 0);
+    const terminated = Number(raw?.terminated ?? 0);
+    return {
+      total: Number(raw?.total ?? raw?.all ?? 0),
+      active: Number(raw?.active ?? 0),
+      on_leave: Number(raw?.on_leave ?? 0),
+      suspended,
+      terminated,
+      inactive_total: Number(raw?.inactive_total ?? suspended + terminated),
+    };
+  });
   const isLoading = $derived(employeesQuery.isLoading || statsQuery.isLoading);
   const error = $derived(
     (employeesQuery.data?.pages.length ? undefined : employeesQuery.error) ||
@@ -286,7 +290,7 @@ export function createEmployeeDirectoryState(getOrgId: () => string) {
     },
     {
       id: "person_details",
-      label: m.common_form_student_info(),
+      label: m.employees_tab_personal(),
       icon: "User",
     },
     {

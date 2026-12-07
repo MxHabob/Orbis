@@ -448,7 +448,7 @@ function handleCancelClick() {
         onclick={() => (personSheetOpen = true)}
       >
         <User size={13} />
-        <span>{m.common_form_student_info()}</span>
+        <span>{m.employees_tab_personal()}</span>
       </Button>
     {/if}
   </Sheet.Header>

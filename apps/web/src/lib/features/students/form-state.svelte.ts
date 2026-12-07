@@ -1084,6 +1084,7 @@ export class StudentFormState {
 
       if (queryClient) {
         queryClient.invalidateQueries({ queryKey: queryKeys.student.all });
+        queryClient.invalidateQueries({ queryKey: queryKeys.academic.all });
         queryClient.invalidateQueries({ queryKey: queryKeys.workflow.all });
         queryClient.invalidateQueries({ queryKey: queryKeys.document.all });
       }
