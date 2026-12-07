@@ -63,7 +63,7 @@ export interface BulkReferenceData {
   >;
   existingSectionSubjectAssignments: Array<{
     id?: string;
-    classId: string;
+    sectionId: string;
     subjectId: string;
     periodId: string;
     teacherId: string;

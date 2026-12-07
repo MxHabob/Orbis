@@ -25,7 +25,7 @@ import { BookOpen, Plus, Users, Refresh, Pencil, Trash } from "@orbis/icons";
 import { localizeHref } from "$lib/paraglide/runtime";
 import { l } from "$lib/core/i18n/locale";
 import { toast } from "@orbis/ui";
-import ClassCreateSheet from "$lib/features/academics/components/class-create-sheet.svelte";
+import SectionCreateSheet from "$lib/features/academics/components/section-create-sheet.svelte";
 import SplitActionMenu from "$lib/shared/components/split-action-menu.svelte";
 import { confirmStore } from "$lib/stores";
 
@@ -445,7 +445,7 @@ const classMenuActions = $derived([
 </div>
 
 <!-- Class Creation Side Sheet Component -->
-<ClassCreateSheet
+<SectionCreateSheet
 	bind:open={isModalOpen}
 	{orgId}
 	section={editingSection}

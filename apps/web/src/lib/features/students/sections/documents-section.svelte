@@ -45,16 +45,16 @@ const docItems = $derived.by(() => {
   }
 
   if (state.document.requirements.length > 0) {
-    const selectedClassId = state.personal.classId;
+    const selectedSectionId = state.personal.sectionId;
     const selectedClassLevel = state.selectedClass?.level;
 
     return state.document.requirements
       .filter((r) => {
         if (r.target_id) {
           const matches =
-            r.target_id === selectedClassId ||
+            r.target_id === selectedSectionId ||
             r.target_id === selectedClassLevel;
-          if (!matches && selectedClassId) return false;
+          if (!matches && selectedSectionId) return false;
         }
         return true;
       })

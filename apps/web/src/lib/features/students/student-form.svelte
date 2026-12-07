@@ -14,7 +14,10 @@ import {
 
 import { l } from "$lib/core/i18n";
 import { StudentFormState } from "./form-state.svelte";
-import { createClassesQuery } from "$lib/features/academics";
+import {
+  createClassesQuery,
+  createSectionsSummaryQuery,
+} from "$lib/features/academics";
 import { useQueryClient } from "@tanstack/svelte-query";
 import { academicContext } from "$lib/stores/academic-context.svelte";
 import { effectiveContext } from "$lib/stores/effective-context.svelte";
@@ -32,8 +35,12 @@ let { studentId, orgId }: { studentId?: string; orgId: string } = $props();
 const form = untrack(() => new StudentFormState(orgId, studentId));
 const queryClient = useQueryClient();
 const classesQuery = createClassesQuery(() => orgId);
+const sectionsSummaryQuery = createSectionsSummaryQuery(
+  () => orgId,
+  () => effectiveContext.currentPeriodId || academicContext.effectivePeriodId,
+);
 let initialFormSnapshot = $state<string | null>(null);
-let initialClassId = $state("");
+let initialSectionId = $state("");
 const currentPeriod = $derived(
   academicContext.periods.find(
     (period) => period.id === effectiveContext.currentPeriodId,
@@ -44,20 +51,38 @@ $effect(() => {
   const classes = classesQuery.data;
   if (!classes) return;
 
+  const summaryItems = sectionsSummaryQuery.data?.items;
+  const enrichedClasses =
+    summaryItems && summaryItems.length > 0
+      ? (() => {
+          const counts = new Map(
+            summaryItems.map((item) => [
+              String(item.section.id),
+              Number(item.active_students ?? 0),
+            ]),
+          );
+          return classes.map((cls) => ({
+            ...cls,
+            current_students:
+              counts.get(String(cls.id)) ?? cls.current_students ?? 0,
+          }));
+        })()
+      : classes;
+
   const contextualIds = [
-    effectiveContext.activeClassId,
-    academicContext.selectedClassId,
+    effectiveContext.activeSectionId,
+    academicContext.selectedSectionId,
   ];
-  const defaultClassId = untrack(() =>
-    form.applyClassOptions(classes, contextualIds),
+  const defaultSectionId = untrack(() =>
+    form.applyClassOptions(enrichedClasses, contextualIds),
   );
-  if (defaultClassId) initialClassId = defaultClassId;
+  if (defaultSectionId) initialSectionId = defaultSectionId;
 });
 
 async function initializeForm() {
   await form.init();
   if (!form.initializationFailed) {
-    initialClassId = form.personal.classId;
+    initialSectionId = form.personal.sectionId;
     initialFormSnapshot = getFormSnapshot();
   }
 }
@@ -135,11 +160,11 @@ const documentStats = $derived.by(() => {
   }
 
   const requirements = form.document.requirements.filter((item) => {
-    const selectedClassId = form.personal.classId;
+    const selectedSectionId = form.personal.sectionId;
     const selectedClassLevel = form.selectedClass?.level;
-    if (!item.target_id || !selectedClassId) return true;
+    if (!item.target_id || !selectedSectionId) return true;
     return (
-      item.target_id === selectedClassId ||
+      item.target_id === selectedSectionId ||
       item.target_id === selectedClassLevel
     );
   });
@@ -219,7 +244,7 @@ function getFormSnapshot(): string {
 
 const isFormDirty = $derived(
   initialFormSnapshot !== null &&
-    (form.personal.classId !== initialClassId ||
+    (form.personal.sectionId !== initialSectionId ||
       getFormSnapshot() !== initialFormSnapshot),
 );
 
@@ -482,7 +507,7 @@ const reviewItems = $derived([
   <footer class="shrink-0 border-t border-border/70 bg-card/80">
     <div class="mx-auto flex w-full max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6 lg:px-8">
       <div class="flex flex-wrap items-center gap-3">
-        {#if form.availableTemplates.length > 0}
+        {#if form.isEditMode && !isSavedDraft && form.availableTemplates.length > 0}
           <DropdownMenu>
             <DropdownMenuTrigger>
               {#snippet child({ props })}

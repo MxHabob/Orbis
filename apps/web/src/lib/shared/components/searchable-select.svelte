@@ -76,6 +76,8 @@ type NavigableOption =
     };
 
 const CLEAR_SENTINEL = "__clear__";
+const UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 let {
   value = $bindable<string | null>(),
@@ -230,12 +232,21 @@ function isEmptyOrSentinel(val: string | null | undefined): boolean {
 
 const hasSelection = $derived(!isEmptyOrSentinel(value));
 
+const isUnresolvedUuidOrLoading = $derived(
+  hasSelection &&
+    !selectedItem &&
+    (safeItems.length === 0 || UUID_RE.test(String(value))),
+);
+
 const displayLabel = $derived.by(() => {
   if (isEmptyOrSentinel(value)) {
     return showAllOption && value === "all" ? allOptionLabel : placeholder;
   }
   if (selectedItem) {
     return getItemLabel(selectedItem);
+  }
+  if (isUnresolvedUuidOrLoading) {
+    return placeholder;
   }
   return String(value);
 });
@@ -354,7 +365,8 @@ function isOptionSelected(option: NavigableOption): boolean {
         <span
           class={cn(
             "flex min-w-0 flex-1 items-center gap-2 text-start leading-snug font-normal",
-            !hasSelection && !selectedItem && value !== "all"
+            (!hasSelection && !selectedItem && value !== "all") ||
+              isUnresolvedUuidOrLoading
               ? "text-muted-foreground"
               : "text-foreground",
           )}

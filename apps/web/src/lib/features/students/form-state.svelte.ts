@@ -192,22 +192,22 @@ export class StudentFormState {
     if (this.isEditMode || this.appliedClassDefault || classes.length === 0)
       return;
     this.appliedClassDefault = true;
-    if (this.personal.classId) return;
+    if (this.personal.sectionId) return;
 
-    const rememberedClassId = uiStore.getPreference(
+    const rememberedSectionId = uiStore.getPreference(
       { userId: authStore.userId, organizationId: this.orgId },
-      "students.classId",
+      "students.sectionId",
       "",
       (value): value is string => typeof value === "string",
     );
-    const classIds = classes.map((item) => String(item.id));
-    const defaultClassId = [
+    const sectionIds = classes.map((item) => String(item.id));
+    const defaultSectionId = [
       ...contextualIds,
-      rememberedClassId,
-      classIds.length === 1 ? classIds[0] : "",
-    ].find((id) => id !== null && classIds.includes(id));
-    if (defaultClassId) this.personal.classId = defaultClassId;
-    return defaultClassId;
+      rememberedSectionId,
+      sectionIds.length === 1 ? sectionIds[0] : "",
+    ].find((id) => id !== null && sectionIds.includes(id));
+    if (defaultSectionId) this.personal.sectionId = defaultSectionId;
+    return defaultSectionId;
   }
 
   async init() {
@@ -448,7 +448,7 @@ export class StudentFormState {
   // Selected Class details & Capacity
   get selectedClass() {
     return (
-      this.classes.find((c) => String(c.id) === this.personal.classId) || null
+      this.classes.find((c) => String(c.id) === this.personal.sectionId) || null
     );
   }
 
@@ -551,7 +551,7 @@ export class StudentFormState {
       return { id: "nameAr", message: m.common_form_error_name_required() };
     }
     if (saveAsDraft) return null;
-    if (includesField("classSelect") && !this.personal.classId) {
+    if (includesField("classSelect") && !this.personal.sectionId) {
       return {
         id: "classSelect",
         message: m.common_form_error_class_required(),
@@ -796,7 +796,7 @@ export class StudentFormState {
                   : effectiveContext.currentPeriodId || undefined,
                 initial_section_id: saveAsDraft
                   ? undefined
-                  : this.personal.classId || undefined,
+                  : this.personal.sectionId || undefined,
                 study_mode: this.studyMode,
                 is_draft: saveAsDraft,
                 ...registrationFinance,
@@ -1059,7 +1059,7 @@ export class StudentFormState {
         const enrollment = await api.enrollStudent({
           period_id: effectiveContext.currentPeriodId!,
           student_id: targetStudentId,
-          section_id: this.personal.classId,
+          section_id: this.personal.sectionId,
           student_number:
             this.personal.studentNumber ||
             this.originalStudent?.student?.student_number ||
@@ -1084,6 +1084,7 @@ export class StudentFormState {
 
       if (queryClient) {
         queryClient.invalidateQueries({ queryKey: queryKeys.student.all });
+        queryClient.invalidateQueries({ queryKey: queryKeys.academic.all });
         queryClient.invalidateQueries({ queryKey: queryKeys.workflow.all });
         queryClient.invalidateQueries({ queryKey: queryKeys.document.all });
       }
@@ -1101,11 +1102,11 @@ export class StudentFormState {
         "students.studyMode",
         this.studyMode,
       );
-      if (this.personal.classId) {
+      if (this.personal.sectionId) {
         uiStore.setPreference(
           preferenceScope,
-          "students.classId",
-          this.personal.classId,
+          "students.sectionId",
+          this.personal.sectionId,
         );
       }
 

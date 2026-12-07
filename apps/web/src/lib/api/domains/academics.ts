@@ -492,6 +492,19 @@ export function createAcademicsApi(transport: ApiTransport) {
       );
     },
 
+    async restoreSection(id: string): Promise<SectionDto> {
+      return transport.fetchApi<SectionDto>(
+        `/api/v1/sections/${encodeURIComponent(id)}/restore`,
+        {
+          method: "POST",
+        },
+      );
+    },
+
+    async listTrashSections(): Promise<SectionDto[]> {
+      return transport.fetchApi<SectionDto[]>("/api/v1/sections/trash");
+    },
+
     async listSubjects(): Promise<SubjectDto[]> {
       return (
         transport.call(sdk_listSubjects({ client: transport.client })) ?? []
@@ -565,7 +578,7 @@ export function createAcademicsApi(transport: ApiTransport) {
     },
 
     async listSectionSubjects(
-      classId?: string,
+      sectionId?: string,
       periodId?: string,
     ): Promise<SectionSubjectDto[]> {
       return (
@@ -573,7 +586,7 @@ export function createAcademicsApi(transport: ApiTransport) {
           sdk_listSectionSubjects({
             client: transport.client,
             query: {
-              section_id: classId || undefined,
+              section_id: sectionId || undefined,
               period_id: periodId || undefined,
             },
           }),
@@ -708,7 +721,7 @@ export function createAcademicsApi(transport: ApiTransport) {
         | {
             SectionSubjectId?: string;
             periodId?: string;
-            classId?: string;
+            sectionId?: string;
             teacherId?: string;
           },
       SectionSubjectId?: string,
@@ -721,9 +734,9 @@ export function createAcademicsApi(transport: ApiTransport) {
         typeof filterOrPeriodId === "object"
           ? filterOrPeriodId.SectionSubjectId
           : SectionSubjectId;
-      const classId =
+      const sectionId =
         typeof filterOrPeriodId === "object"
-          ? filterOrPeriodId.classId
+          ? filterOrPeriodId.sectionId
           : undefined;
       const teacherId =
         typeof filterOrPeriodId === "object"
@@ -736,7 +749,7 @@ export function createAcademicsApi(transport: ApiTransport) {
             query: {
               period_id: periodId,
               section_subject_id: csId,
-              class_id: classId,
+              class_id: sectionId,
               teacher_id: teacherId,
             } as any,
           }),
@@ -1034,12 +1047,12 @@ export function createAcademicsApi(transport: ApiTransport) {
     async getStudentTermResults(
       studentId: string,
       periodId: string,
-      classId?: string,
+      sectionId?: string,
     ): Promise<StudentTermReportCard> {
       const params = new URLSearchParams({ period_id: periodId });
-      if (classId) {
-        params.append("class_id", classId);
-        params.append("section_id", classId);
+      if (sectionId) {
+        params.append("class_id", sectionId);
+        params.append("section_id", sectionId);
       }
       const url = `${transport.baseUrl}/api/v1/students/${studentId}/term-results?${params.toString()}`;
       const res = await transport.transportFetch(url, {
@@ -1062,12 +1075,12 @@ export function createAcademicsApi(transport: ApiTransport) {
     async getStudentAnnualResults(
       studentId: string,
       yearId: string,
-      classId?: string,
+      sectionId?: string,
     ): Promise<StudentAnnualReportCard> {
       const params = new URLSearchParams({ year_id: yearId });
-      if (classId) {
-        params.append("class_id", classId);
-        params.append("section_id", classId);
+      if (sectionId) {
+        params.append("class_id", sectionId);
+        params.append("section_id", sectionId);
       }
       const url = `${transport.baseUrl}/api/v1/students/${studentId}/annual-results?${params.toString()}`;
       const res = await transport.transportFetch(url, {
@@ -1166,11 +1179,11 @@ export function createAcademicsApi(transport: ApiTransport) {
     },
 
     async getClassPeriodResults(
-      classId: string,
+      sectionId: string,
       periodId: string,
     ): Promise<StudentPeriodReportCard[]> {
       const params = new URLSearchParams({ period_id: periodId });
-      const url = `${transport.baseUrl}/api/v1/classes/${classId}/period-results?${params.toString()}`;
+      const url = `${transport.baseUrl}/api/v1/classes/${sectionId}/period-results?${params.toString()}`;
       const res = await transport.transportFetch(url, {
         headers: transport.token
           ? {
@@ -1189,11 +1202,11 @@ export function createAcademicsApi(transport: ApiTransport) {
     },
 
     async getClassTermResults(
-      classId: string,
+      sectionId: string,
       periodId: string,
     ): Promise<StudentTermReportCard[]> {
       const params = new URLSearchParams({ period_id: periodId });
-      const url = `${transport.baseUrl}/api/v1/classes/${classId}/term-results?${params.toString()}`;
+      const url = `${transport.baseUrl}/api/v1/classes/${sectionId}/term-results?${params.toString()}`;
       const res = await transport.transportFetch(url, {
         headers: transport.token
           ? {
@@ -1212,11 +1225,11 @@ export function createAcademicsApi(transport: ApiTransport) {
     },
 
     async getClassAnnualResults(
-      classId: string,
+      sectionId: string,
       yearId: string,
     ): Promise<StudentAnnualReportCard[]> {
       const params = new URLSearchParams({ year_id: yearId });
-      const url = `${transport.baseUrl}/api/v1/classes/${classId}/annual-results?${params.toString()}`;
+      const url = `${transport.baseUrl}/api/v1/classes/${sectionId}/annual-results?${params.toString()}`;
       const res = await transport.transportFetch(url, {
         headers: transport.token
           ? {
@@ -1238,14 +1251,14 @@ export function createAcademicsApi(transport: ApiTransport) {
       studentId: string,
       calendarId: string,
       certificateType: string,
-      classId?: string,
+      sectionId?: string,
     ): Promise<StudentCertificateReportCard> {
       const params = new URLSearchParams({
         calendar_id: calendarId,
         certificate_type: certificateType,
       });
-      if (classId) {
-        params.append("section_id", classId);
+      if (sectionId) {
+        params.append("section_id", sectionId);
       }
       const url = `${transport.baseUrl}/api/v1/students/${studentId}/certificate-results?${params.toString()}`;
       const res = await transport.transportFetch(url, {
@@ -1286,14 +1299,14 @@ export function createAcademicsApi(transport: ApiTransport) {
     },
 
     async listAttendance(
-      classId: string,
+      sectionId: string,
       date: string,
     ): Promise<AttendanceDto[]> {
       return (
         transport.call(
           sdk_listAttendance({
             client: transport.client,
-            query: { section_id: classId, date } as any,
+            query: { section_id: sectionId, date } as any,
           }),
         ) ?? []
       );

@@ -201,6 +201,16 @@ export function createDeleteEmployeeMutation() {
   }));
 }
 
+/** Query soft-deleted employees for Trash Center. */
+export function createTrashEmployeesQuery(enabled: () => boolean = () => true) {
+  return createQuery(() => ({
+    queryKey: [...queryKeys.employee.all, "trash"],
+    queryFn: () => api.listTrashEmployees(),
+    enabled: enabled(),
+    staleTime: 60 * 1000,
+  }));
+}
+
 /** Restore soft-deleted employee mutation. */
 export function createRestoreEmployeeMutation() {
   const queryClient = useQueryClient();

@@ -10,6 +10,8 @@ const STORAGE_KEY = "orbis-table-settings";
 export interface TablePersistenceOptions {
   /** Unique table identifier (e.g. "students", "classes") */
   tableId: string;
+  /** Optional isolation scope (e.g. "org:123:user:456") */
+  storageScope?: string;
   /** Initial settings loaded from storage (optional override) */
   initialSettings?: Partial<TableSettings>;
   /** Columns hidden by default */
@@ -68,13 +70,17 @@ export function createTablePersistence(
 
   // ── Load from Storage ───────────────────────────────────────────
 
+  const scopedTableId = options.storageScope
+    ? `${options.storageScope}:${options.tableId}`
+    : options.tableId;
+
   function loadFromStorage(): Partial<TableSettings> | undefined {
     try {
       if (typeof localStorage === "undefined") return undefined;
       const raw = localStorage.getItem(STORAGE_KEY);
       if (!raw) return undefined;
       const all: Record<string, Partial<TableSettings>> = JSON.parse(raw);
-      return all[options.tableId];
+      return all[scopedTableId] ?? all[options.tableId];
     } catch {
       return undefined;
     }
@@ -123,7 +129,7 @@ export function createTablePersistence(
         ? JSON.parse(raw)
         : {};
 
-      all[options.tableId] = {
+      all[scopedTableId] = {
         columns: columnVisibility,
         sizing: columnSizing,
         order: columnOrder,

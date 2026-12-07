@@ -2,46 +2,1756 @@
   "schemaVersion": 1,
   "releases": [
     {
-      "version": "1.1.0",
-      "releaseDate": "2026-11-06",
-      "title": "A better Orbis experience",
-      "subtitle": "Discover what's new in this release.",
+      "version": "1.2.21",
+      "releaseDate": "2026-12-07",
+      "title": "Orbis v1.2.21",
+      "subtitle": "Orbis v1.2.21 hardens local license storage with OS-keyring-backed AES-256-GCM encryption, unifies the Mulverse licensing and activation experience across the backend and web UI, removes legacy GitHub release links in favor of Mulverse updates (`https://updates.mulverse.com`), and automates desktop release-notes synchronization.",
       "sections": [
         {
           "type": "feature",
-          "title": "New Features",
+          "title": "Added",
           "items": [
             {
-              "title": "Release Notes Center",
-              "description": "A dedicated release notes experience now renders structured updates with a cleaner, more consistent desktop presentation."
+              "title": "Encrypted License Persistence",
+              "description": "Encrypted local `license_snapshot.json` at rest using AES-256-GCM with an OS-keyring-backed 256-bit key (`trial_device_identity::load_or_create_snapshot_key`) and transparent migration from legacy plaintext snapshots."
             },
             {
-              "title": "Improved Update Lifecycle",
-              "description": "The app now keeps a clear distinction between the updater engine and the presentation layer for release notes."
-            }
-          ]
-        },
-        {
-          "type": "improvement",
-          "title": "Improvements",
-          "items": [
-            {
-              "title": "Version Safety",
-              "description": "Release notes are filtered by the installed app version and only show relevant unseen entries."
+              "title": "Unified Activation Form",
+              "description": "Introduced `LicenseActivationForm` (`license-activation-form.svelte`) shared across `ActivationDialog` and the bootstrap `StepReview` wizard, with request timeout protection (`10s`/`25s`) and resilient error handling in `licenseStore`."
             },
             {
-              "title": "State Handling",
-              "description": "Release acknowledgements are stored centrally and validated safely on startup."
+              "title": "Automated Release Notes Sync",
+              "description": "Added `syncDesktopReleaseNotes()` to `scripts/release-notes.mjs` to automatically populate `apps/desktop/src-tauri/release-notes.json` from `releases/v*.md`, and added version history browsing on `/changelog`."
             }
           ]
         },
         {
           "type": "fix",
-          "title": "Bug Fixes",
+          "title": "Fixed",
           "items": [
             {
-              "title": "Changelog Cleanup",
-              "description": "Removed the brittle GitHub-only changelog flow in favor of a structured local release catalog."
+              "title": "Mulverse Contract Alignment",
+              "description": "Added `value: Option<String>` to `EntitlementItem` to match Mulverse `EntitlementGrant`, populated full organization metadata (`organization_size`, `educational_track`, `country_code`, `country_name`, `region_name`, `city`) in `build_trial_org_profile`, and sent consistent `hostname (os/arch)` device labels during trial registration and activation."
+            },
+            {
+              "title": "Screen Guard Hardening",
+              "description": "Updated `LicenseFeatureGate` (`canRenderChildren`) so locked feature routes and sidebars do not mount or fire unauthorized API requests behind the gate overlay."
+            },
+            {
+              "title": "GitHub Link Removal & Mulverse Updates",
+              "description": "Removed GitHub release buttons, labels, and `api.github.com` calls from the changelog, onboarding intro, and mobile updater (`app-updates.ts`), migrating update checks and release registration to Mulverse (`https://updates.mulverse.com`)."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "version": "1.2.20",
+      "releaseDate": "2026-12-07",
+      "title": "Orbis v1.2.20",
+      "subtitle": "Orbis v1.2.20 resolves grade-entry period override and result snapshot lifecycle bugs, enforces `grade:approve` permissions on approval/publishing/revision actions, improves results review scoping and performance, and introduces a unified `ResultsLifecycleSheet` and `ResultsLifecycleForm` for managing approval, publishing, and revisions.",
+      "sections": [
+        {
+          "type": "fix",
+          "title": "Fixed",
+          "items": [
+            {
+              "title": "Grade Entry & Override Workflow",
+              "description": "Fixed `validate_grade_period_or_override` and `submit_override` (`grade_change`) to allow teachers with `grade:write` permission to submit grade-change override requests cleanly when a period or snapshot is locked."
+            },
+            {
+              "title": "Snapshot Lifecycle & Period Locking",
+              "description": "Fixed `revise_scope_snapshots` to archive both `Approved` and `Published` snapshots (`is_finalized()`), updated `has_locked_snapshot_for_period` to check only the latest non-archived snapshot per learner and result key, and fixed `academic_result_view_to_dto` to serialize snapshot `state` in lowercase (`draft`, `approved`, `published`)."
+            },
+            {
+              "title": "Period Aggregation & UI",
+              "description": "Fixed `collect_descendant_periods` for period result aggregation, removed cluttering date ranges from `PeriodSelect`, and scoped `ResultsReview` snapshot state to the selected class with race-condition guards and O(N) student lookup."
+            },
+            {
+              "title": "Permissions",
+              "description": "Enforced `Permission::GradeApprove` (`grade:approve`) on result approval, publishing, and revision endpoints and added `Permissions.GradeApprove` in the web IAM client."
+            }
+          ]
+        },
+        {
+          "type": "feature",
+          "title": "Added",
+          "items": [
+            {
+              "title": "Added",
+              "description": "Added `ResultsLifecycleSheet` (`results-lifecycle-sheet.svelte`) and `ResultsLifecycleForm` (`results-lifecycle-form.svelte`) following the system's Sheet/Form architecture and `confirmStore.prompt` confirmations for approving/freezing, closing open revisions, publishing, and opening revisions with a required reason."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "version": "1.2.19",
+      "releaseDate": "2026-12-06",
+      "title": "Orbis v1.2.19",
+      "subtitle": "Orbis v1.2.19 introduces unified person routes and shared form components, enhanced student/employee/exam state modules, desktop solver sidecar and managed component improvements, and grid/report refinements.",
+      "sections": [
+        {
+          "type": "feature",
+          "title": "Added",
+          "items": [
+            {
+              "title": "Added",
+              "description": "Added `person_routes.rs` and shared person/student/guardian/phone/select components (`person-form.svelte`, `person-details-sheet.svelte`, `phone-input.svelte`, `gender-select.svelte`, `blood-type-select.svelte`, `marital-status-select.svelte`, `study-mode-select.svelte`)."
+            },
+            {
+              "title": "Added",
+              "description": "Added `section-ai-insights.svelte`, `student-avatar-insights.svelte`, `call-guardian-dialog.svelte`, and modular `.svelte.ts` state files across students, employees, and exams."
+            },
+            {
+              "title": "Added",
+              "description": "Improved desktop `managed_components.rs` and `solver_sidecar.rs`, backend `job_persistence.rs` and `report_routes.rs`, and `@orbis/svelte-grid` context menu/keyboard handling."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "version": "1.2.18",
+      "releaseDate": "2026-12-06",
+      "title": "Orbis v1.2.18",
+      "subtitle": "Orbis v1.2.18 enhances the DocForge layout engine and template studio canvas with improved alignment, snap-lines, grouping, sharing menu, and template export utilities.",
+      "sections": [
+        {
+          "type": "feature",
+          "title": "Added",
+          "items": [
+            {
+              "title": "Added",
+              "description": "Enhanced DocForge canvas alignment, snap-lines, grouping, and selection overlay (`packages/docforge/src/canvas/` and `apps/web/src/lib/features/templates/canvas/`)."
+            },
+            {
+              "title": "Added",
+              "description": "Added template share menu and export utilities (`template-share-menu.svelte` and `template-export.ts`)."
+            },
+            {
+              "title": "Added",
+              "description": "Improved `docforge-engine` layout handling (`apps/api-rust/crates/docforge-engine/src/layout/engine.rs`)."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "version": "1.2.17",
+      "releaseDate": "2026-12-06",
+      "title": "Orbis v1.2.17",
+      "subtitle": "Orbis v1.2.17 fixes the grade workbook max-score column alignment and duplicate export toast, adds school-friendly Excel styling (`xlsx-js-style`) across grade workbooks and bulk-entry templates, and normalizes Arabic `study_mode` values in both frontend and backend bulk registration.",
+      "sections": [
+        {
+          "type": "feature",
+          "title": "Added",
+          "items": [
+            {
+              "title": "Added",
+              "description": "Fixed the Row 4 max-score column shift in `grade-workbook.ts` (`identityFields` 5-column alignment) and removed the duplicate export toast in `exam-control.svelte` and `bulk-grade-workbooks.svelte`."
+            },
+            {
+              "title": "Added",
+              "description": "Added shared school-friendly Excel styling (`excel-styles.ts` with `xlsx-js-style`) for grade workbooks, bulk-entry templates, and corrected dataset exports."
+            },
+            {
+              "title": "Added",
+              "description": "Added Arabic and case-insensitive `study_mode` normalization in `student-profile.ts` and `student_routes.rs` (`parse_study_mode`)."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "version": "1.2.16",
+      "releaseDate": "2026-12-05",
+      "title": "Orbis v1.2.16",
+      "subtitle": "Orbis v1.2.16 fixes student sorting across directory and grade-entry views, adds production Caddy + Zstd Docker Web UI support to `orbis-cli` and CI/CD, optimizes the Android release APK size, and hardens permission gating, study-mode visibility, and fee-template account validation.",
+      "sections": [
+        {
+          "type": "feature",
+          "title": "Added",
+          "items": [
+            {
+              "title": "Added",
+              "description": "Fixed SQLite/PostgreSQL student sorting (`person_name_sort_expr` and `student_number_length_expr` parameter binding) and cache invalidation on organization sort settings updates."
+            },
+            {
+              "title": "Added",
+              "description": "Added production Web UI Docker image (`caddy:2-alpine` with `zstd`/`gzip` compression and `/api/*` reverse proxy) plus `orbis web` management commands and `.github/workflows/web-release.yml`."
+            },
+            {
+              "title": "Added",
+              "description": "Enabled Android R8 minification, resource shrinking, native library compression (`expo.useLegacyPackaging`), ProGuard keep rules, and WebP asset optimization for a smaller single-APK release."
+            },
+            {
+              "title": "Added",
+              "description": "Added R2-backed API binary download in `orbis-cli`, currency-aware fee-template receivable resolution, `study_mode` filters/columns, and frontend `PermissionGate` / route permission filtering."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "version": "1.2.15",
+      "releaseDate": "2026-12-05",
+      "title": "Orbis v1.2.15",
+      "subtitle": "Orbis v1.2.15 fixes `multipart/form-data` file uploads across the web and desktop clients, expands bilingual auto-translation (`BilingualNameFields`) to all remaining bilingual forms, and adds element grouping/ungrouping and drag-and-drop layer reordering in the template studio.",
+      "sections": [
+        {
+          "type": "feature",
+          "title": "Added",
+          "items": [
+            {
+              "title": "Added",
+              "description": "Support element grouping (`Group`, `Ctrl+G`) and ungrouping (`Ungroup`, `Ctrl+Shift+G`) in the template studio floating action bar, context menu, and layers panel"
+            },
+            {
+              "title": "Added",
+              "description": "Support drag-and-drop layer reordering and nesting into containers (`Frame` / `Grid`) with automatic coordinate conversion in the template studio"
+            },
+            {
+              "title": "Added",
+              "description": "Add `BilingualNameFields` local translation support to groups, roles, chart of accounts, ledger treasuries/entities, exam subjects, and onboarding documents forms"
+            }
+          ]
+        },
+        {
+          "type": "fix",
+          "title": "Fixed",
+          "items": [
+            {
+              "title": "Fixed",
+              "description": "Fix `Invalid 'boundary' for 'multipart/form-data' request` error in `uploadFile` by clearing the default JSON `Content-Type` header and `bodySerializer`"
+            },
+            {
+              "title": "Fixed",
+              "description": "Fix tree-wide z-order actions (`bringToFront`, `bringForward`, `sendBackward`, `sendToBack`) and `props.position` handling in `@docforge/core` grouping"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "version": "1.2.14",
+      "releaseDate": "2026-12-04",
+      "title": "Orbis v1.2.14",
+      "subtitle": "Orbis v1.2.14 introduces bulk registration job management, finance account statements and overview endpoints, exam proctor assignment and secret grade import tools, improved Arabic/English typography with IBM Plex Sans Arabic, and SQLite/WebKit stability fixes.",
+      "sections": [
+        {
+          "type": "feature",
+          "title": "Added",
+          "items": [
+            {
+              "title": "Added",
+              "description": "Add bulk job management for student and employee registration"
+            },
+            {
+              "title": "Added",
+              "description": "Add finance overview endpoint and account statement retrieval with currency breakdown"
+            },
+            {
+              "title": "Added",
+              "description": "Add exam proctor assignment sheet and secret grade file import components"
+            },
+            {
+              "title": "Added",
+              "description": "Add password recovery request flow and API initialization bind-host/auto-start options"
+            }
+          ]
+        },
+        {
+          "type": "improvement",
+          "title": "Improved",
+          "items": [
+            {
+              "title": "Improved",
+              "description": "Adopt IBM Plex Sans Arabic across the UI and template editor defaults, and fix date formatting in dropdowns and calendar views"
+            },
+            {
+              "title": "Improved",
+              "description": "Refactor finance and employees navigation layouts, settings forms, and `BilingualNameFields` layout stability"
+            },
+            {
+              "title": "Improved",
+              "description": "Standardize Latin numeral/date formatting and improve offline translation engine handling"
+            }
+          ]
+        },
+        {
+          "type": "fix",
+          "title": "Fixed",
+          "items": [
+            {
+              "title": "Fixed",
+              "description": "Avoid `RETURNING` in `GradeRepo::save_batch` for SQLite compatibility"
+            },
+            {
+              "title": "Fixed",
+              "description": "Enforce date validation in calendar and exam schemas and stabilize exam session form state"
+            },
+            {
+              "title": "Fixed",
+              "description": "Optimize Vite route loading in WebKit and harden release stripping"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "version": "1.2.13",
+      "releaseDate": "2026-11-30",
+      "title": "Orbis v1.2.13",
+      "subtitle": "Orbis v1.2.13 fixes `OrbisGrid` header/body column alignment on scroll, upgrades the onboarding finance step with bilingual auto-translation and valid frequency options, fixes fee template editing validation and form spacing across `@orbis/ui`, adds atomic rollback on student registration failures, and introduces zero-overhead single-pass Serde string trimming across core API request DTOs.",
+      "sections": [
+        {
+          "type": "fix",
+          "title": "Fixed",
+          "items": [
+            {
+              "title": "Fixed",
+              "description": "Align `OrbisGrid` header and body columns mathematically in LTR and RTL across all scroll states"
+            },
+            {
+              "title": "Fixed",
+              "description": "Use `BilingualNameFields` with local translation suggestions and valid frequency options in onboarding finance step"
+            },
+            {
+              "title": "Fixed",
+              "description": "Pass raw fee template records to the edit sheet, support `registration`/`activity` categories, and coerce `default_amount`"
+            },
+            {
+              "title": "Fixed",
+              "description": "Improve `@orbis/ui` `FormField` and `AccordionContent` spacing and full-width `SelectTrigger` layout"
+            },
+            {
+              "title": "Fixed",
+              "description": "Add compensating rollback in `register_student_unlocked` and zero-overhead single-pass Serde string trimming in `orbis-server`"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "version": "1.2.12",
+      "releaseDate": "2026-11-30",
+      "title": "Orbis v1.2.12",
+      "subtitle": "Orbis v1.2.12 fixes bulk student class/section assignment during bulk registration, allows embedded desktop solver verification without requiring a remote endpoint URL, and switches student archive folders to concurrent-safe lazy creation on upload.",
+      "sections": [
+        {
+          "type": "fix",
+          "title": "Fixed",
+          "items": [
+            {
+              "title": "Fixed",
+              "description": "Persist bulk `initial_section_id` during bulk student registration and accept `initial_class_id` as an alias"
+            },
+            {
+              "title": "Fixed",
+              "description": "Allow `embedded` solver deployment mode verification without requiring a remote endpoint URL"
+            },
+            {
+              "title": "Fixed",
+              "description": "Create student archive folders lazily when uploading avatars or documents with concurrent-safe idempotency"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "version": "1.2.11",
+      "releaseDate": "2026-11-30",
+      "title": "Orbis v1.2.11",
+      "subtitle": "Orbis v1.2.11 removes legacy calculation plan configuration remnants, switches `orbis-solver` distribution to Cloudflare R2 with independent versioning, unifies the local release CLI, and adds persistent local update/changelog state with a status-bar changelog indicator.",
+      "sections": [
+        {
+          "type": "feature",
+          "title": "Added",
+          "items": [
+            {
+              "title": "Added",
+              "description": "Remove legacy `calculation_plan` fields and validations across Rust and Web UI"
+            },
+            {
+              "title": "Added",
+              "description": "Host `orbis-solver` manifests and bundles on Cloudflare R2 with independent `solver-vX.Y.Z` tagging"
+            },
+            {
+              "title": "Added",
+              "description": "Unify local release scripts into `scripts/release.mjs` (`prepare`, `notes`, `commit`, `solver`)"
+            },
+            {
+              "title": "Added",
+              "description": "Persist update check and changelog acknowledgment state in `app-state.json` with a VS Code-style footer changelog button"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "version": "1.2.10",
+      "releaseDate": "2026-11-30",
+      "title": "Orbis v1.2.10",
+      "subtitle": "Rebuilt the onboarding wizard with cached TanStack Query hooks and backend/country-profile defaults, unified the `/api/v1/onboarding/defaults` endpoint, resolved all web `svelte-check` type errors, and fixed academic year deletion routing.",
+      "sections": [
+        {
+          "type": "fix",
+          "title": "Fixed",
+          "items": [
+            {
+              "title": "Fixed",
+              "description": "rebuild onboarding wizard, wire onboarding defaults, and fix web typecheck & academic routes"
+            }
+          ]
+        },
+        {
+          "type": "improvement",
+          "title": "Performance",
+          "items": [
+            {
+              "title": "Performance",
+              "description": "speed up desktop CI with sccache, CARGO_INCREMENTAL=0, lld, and path filtering (ci)"
+            }
+          ]
+        },
+        {
+          "type": "improvement",
+          "title": "Other",
+          "items": [
+            {
+              "title": "Other",
+              "description": "Hardened Cloudflare R2 update & distribution policies, streamlined GitHub Release assets, added Linux scheduling engine support, and enhanced the in-app Download Manager update flow with automatic pre-update SQLite backups."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "version": "1.2.9",
+      "releaseDate": "2026-11-30",
+      "title": "Orbis v1.2.9",
+      "subtitle": "Hardened Cloudflare R2 update & distribution policies, streamlined GitHub Release assets, added Linux scheduling engine support, and enhanced the in-app Download Manager update flow with automatic pre-update SQLite backups.",
+      "sections": [
+        {
+          "type": "feature",
+          "title": "Added",
+          "items": [
+            {
+              "title": "Added",
+              "description": "Cloudflare R2 CORS, lifecycle, retention floor, and atomic manifest upload policies (`downloads.json` + `latest.json` + `SHA256SUMS.txt`)."
+            },
+            {
+              "title": "Added",
+              "description": "End-user `.dmg` (macOS) and `.deb` (Linux) installers alongside clean GitHub Release asset filtering."
+            },
+            {
+              "title": "Added",
+              "description": "Linux (`x86_64-unknown-linux-gnu`) support for `orbis-solver` sidecar and component release workflow."
+            },
+            {
+              "title": "Added",
+              "description": "Automatic local SQLite safety backup before applying desktop updates, plus periodic background update checks in the Download Manager."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "version": "1.2.8",
+      "releaseDate": "2026-11-30",
+      "title": "Orbis v1.2.8",
+      "subtitle": "Stability, size optimization, and multi-platform release improvements for Orbis Desktop and Solver distribution.",
+      "sections": [
+        {
+          "type": "fix",
+          "title": "Fixed",
+          "items": [
+            {
+              "title": "Fixed",
+              "description": "Fix `First argument to DataView constructor must be an ArrayBuffer` on desktop startup/connection by allowing `ipc:` / `http://ipc.localhost` in Tauri CSP and normalizing fallback IPC binary payloads."
+            },
+            {
+              "title": "Fixed",
+              "description": "Restore native OS file, folder, and save-path picker dialogs for desktop browse buttons."
+            },
+            {
+              "title": "Fixed",
+              "description": "Reduce desktop release binary size with LTO, symbol stripping, single codegen unit, and size-optimized release profile."
+            },
+            {
+              "title": "Fixed",
+              "description": "Add Linux (`linux-x86_64` AppImage) desktop release builds and unify installer/bundle naming across Windows, macOS, and Linux."
+            },
+            {
+              "title": "Fixed",
+              "description": "Enable Cloudflare R2 publishing for `orbis-solver` with 3-version retention across all apps and components, and strip solver debug symbols."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "version": "1.2.7",
+      "releaseDate": "2026-11-29",
+      "title": "Orbis v1.2.7",
+      "subtitle": "Performance and reliability improvements to the CI/CD pipeline, i18n cleanup, and infrastructure maintenance.",
+      "sections": [
+        {
+          "type": "improvement",
+          "title": "Improvements",
+          "items": [
+            {
+              "title": "CI/CD Pipeline Optimization",
+              "description": "Split the monolithic CI job into 3 parallel jobs (JS checks, Rust checks, Rust integration tests), reducing wall time from ~8 min to ~4 min."
+            },
+            {
+              "title": "i18n Cleanup",
+              "description": "Extracted 11 hardcoded Arabic literals in `results-review.svelte` to proper message keys and removed 7 unused translation keys."
+            }
+          ]
+        },
+        {
+          "type": "improvement",
+          "title": "Maintenance",
+          "items": [
+            {
+              "title": "Maintenance",
+              "description": "Upgraded Bun version to 1.4.5 across all workflows and `packageManager` field."
+            },
+            {
+              "title": "Maintenance",
+              "description": "Added shallow checkouts (`fetch-depth: 1`) to all non-tag-validation workflows."
+            },
+            {
+              "title": "Maintenance",
+              "description": "Optimized `apt-get` calls with `--no-install-recommends` across all Linux CI steps."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "version": "1.2.6",
+      "releaseDate": "2026-11-27",
+      "title": "Orbis v1.2.6",
+      "subtitle": "Orbis v1.2.6 refines the web timetable, grid, tab bar, and student/user detail views, updates academic period and subject forms, removes monthly exam periods, and adds assessment service, settings entity, and organization routes.",
+      "sections": [
+        {
+          "type": "feature",
+          "title": "Added",
+          "items": [
+            {
+              "title": "Added",
+              "description": "remove monthly exam periods and update period/subject forms (api,web,schemas)"
+            },
+            {
+              "title": "Added",
+              "description": "add assessment service, settings entity, and organization routes"
+            },
+            {
+              "title": "Added",
+              "description": "refine timetable, grid, tabs, and student/user views (web,ui,desktop)"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "version": "1.2.5",
+      "releaseDate": "2026-11-27",
+      "title": "Orbis v1.2.5",
+      "subtitle": "Orbis v1.2.5 aligns the mobile app with the unified Orbis design system and Material 3 ergonomics, fixes NativeWind v4 dark-mode theming, Reanimated v4 expressive animations, keyboard/safe-area handling, and adds headless Linux/Docker identity storage support to `orbis-server`.",
+      "sections": [
+        {
+          "type": "feature",
+          "title": "Added",
+          "items": [
+            {
+              "title": "Added",
+              "description": "add avatar engine, mobile home hero component, web components, and translations"
+            },
+            {
+              "title": "Added",
+              "description": "add IAM routes implementation for authentication and role management"
+            },
+            {
+              "title": "Added",
+              "description": "add IAM routes module for authentication and user management"
+            },
+            {
+              "title": "Added",
+              "description": "add student management service and related backend/frontend modules"
+            },
+            {
+              "title": "Added",
+              "description": "add core application features, api clients, and UI modules for web and mobile clients"
+            },
+            {
+              "title": "Added",
+              "description": "add report template API routes and desktop Tauri commands"
+            }
+          ]
+        },
+        {
+          "type": "fix",
+          "title": "Fixed",
+          "items": [
+            {
+              "title": "Fixed",
+              "description": "align mobile theme/animations and support headless Linux identity in Docker (mobile,api)"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "version": "1.2.4",
+      "releaseDate": "2026-11-27",
+      "title": "Orbis v1.2.4",
+      "subtitle": "Redesigned stock report templates with safe default template/report syncing, alongside reporting parameter refinements and platform enhancements across academic, identity, and UI modules.",
+      "sections": [
+        {
+          "type": "feature",
+          "title": "Added",
+          "items": [
+            {
+              "title": "Added",
+              "description": "redesign stock templates and add sync-defaults endpoint (reporting)"
+            },
+            {
+              "title": "Added",
+              "description": "add repository ports and services for academic and auth modules"
+            },
+            {
+              "title": "Added",
+              "description": "add identity provisioning service and various frontend components and UI elements"
+            },
+            {
+              "title": "Added",
+              "description": "add new feature components, shell views, and UI helpers"
+            },
+            {
+              "title": "Added",
+              "description": "add calendar tauri commands and web ui modules"
+            },
+            {
+              "title": "Added",
+              "description": "add web app initial structure and license billing management features"
+            },
+            {
+              "title": "Added",
+              "description": "add localization messages, UI components, and domain features for web and packages"
+            },
+            {
+              "title": "Added",
+              "description": "implement autopilot engine and academic management services"
+            },
+            {
+              "title": "Added",
+              "description": "add announcement banner component and svelte-grid engine implementation"
+            },
+            {
+              "title": "Added",
+              "description": "add grade entry and enrollment window management to academic periods"
+            },
+            {
+              "title": "Added",
+              "description": "enhance assessment schemes and components"
+            }
+          ]
+        },
+        {
+          "type": "known",
+          "title": "Known Issues",
+          "items": [
+            {
+              "title": "Known Issues",
+              "description": "None reported."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "version": "1.2.3",
+      "releaseDate": "2026-11-27",
+      "title": "Orbis v1.2.3",
+      "subtitle": "Improves employee selection and connection setup, with usability refinements across academic, finance, and student workflows.",
+      "sections": [
+        {
+          "type": "improvement",
+          "title": "Improved",
+          "items": [
+            {
+              "title": "Improved",
+              "description": "Employee and teacher selectors now load all matching employees across pages instead of stopping at a fixed result limit."
+            },
+            {
+              "title": "Improved",
+              "description": "Web connection setup now uses API mode and loads the configured server URL; local database setup options remain available in the desktop app."
+            },
+            {
+              "title": "Improved",
+              "description": "Refined side-sheet sizing in academic, finance, student, and school-year forms."
+            },
+            {
+              "title": "Improved",
+              "description": "Improved desktop runtime detection and guarded organization navigation against missing route URLs."
+            }
+          ]
+        },
+        {
+          "type": "known",
+          "title": "Known Issues",
+          "items": [
+            {
+              "title": "Known Issues",
+              "description": "None reported."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "version": "1.2.2",
+      "releaseDate": "2026-11-27",
+      "title": "Orbis v1.2.2",
+      "subtitle": "Improves finance, academic workflows, localization, and date handling across Orbis.",
+      "sections": [
+        {
+          "type": "feature",
+          "title": "Added",
+          "items": [
+            {
+              "title": "Added",
+              "description": "refactor date formatting by creating a dedicated formatDateKey function (i18n)"
+            },
+            {
+              "title": "Added",
+              "description": "enhance student fee filtering and add outstanding fees label (finance)"
+            },
+            {
+              "title": "Added",
+              "description": "enhance payment management and reporting features (finance)"
+            },
+            {
+              "title": "Added",
+              "description": "enhance POS terminal with voucher metadata and cashier assignment (finance)"
+            },
+            {
+              "title": "Added",
+              "description": "enhance finance components with improved data handling and form submission logic"
+            },
+            {
+              "title": "Added",
+              "description": "enhance loading indicator with SVG shapes and animations for improved visual appeal"
+            },
+            {
+              "title": "Added",
+              "description": "enhance period override handling with reason field and improve code readability"
+            },
+            {
+              "title": "Added",
+              "description": "add setup regions functionality and tests"
+            },
+            {
+              "title": "Added",
+              "description": "Enhance database connection handling and API client configuration"
+            },
+            {
+              "title": "Added",
+              "description": "enhance clipboard parsing and handling for Excel-like formats"
+            },
+            {
+              "title": "Added",
+              "description": "add clear search functionality and improve UI components across various features"
+            },
+            {
+              "title": "Added",
+              "description": "add time slot generation and management components"
+            },
+            {
+              "title": "Added",
+              "description": "add localization files, exam control component, and custom grid package"
+            }
+          ]
+        },
+        {
+          "type": "fix",
+          "title": "Fixed",
+          "items": [
+            {
+              "title": "Fixed",
+              "description": "update security path in search modal"
+            }
+          ]
+        },
+        {
+          "type": "improvement",
+          "title": "Other",
+          "items": [
+            {
+              "title": "Other",
+              "description": "Refactor code structure for improved readability and maintainability"
+            },
+            {
+              "title": "Other",
+              "description": "Refactor settings components for improved performance and readability"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "version": "1.2.1",
+      "releaseDate": "2026-11-25",
+      "title": "Orbis v1.2.1",
+      "subtitle": "This release improves student registration safeguards, expands Arabic and English translations for student management and grading, and includes grading data and grid enhancements.",
+      "sections": [
+        {
+          "type": "feature",
+          "title": "Added",
+          "items": [
+            {
+              "title": "Added",
+              "description": "Add a registration setting to prevent duplicate full names during student enrollment, with related admission-policy and student-form checks"
+            },
+            {
+              "title": "Added",
+              "description": "Add Arabic and English translations for student management and grading features"
+            },
+            {
+              "title": "Added",
+              "description": "Add support for multi-level headers (group and sub-headers) in the OrbisGrid component"
+            },
+            {
+              "title": "Added",
+              "description": "Add a `component_code` column to the grades table with updated unique index handling for graded components"
+            }
+          ]
+        },
+        {
+          "type": "fix",
+          "title": "Fixed",
+          "items": [
+            {
+              "title": "Fixed",
+              "description": "Improve i18n message file parsing to handle UTF-8 BOM markers reliably"
+            }
+          ]
+        },
+        {
+          "type": "improvement",
+          "title": "Changed",
+          "items": [
+            {
+              "title": "Changed",
+              "description": "Improve code readability and structure in assessment and student services"
+            }
+          ]
+        },
+        {
+          "type": "improvement",
+          "title": "Other",
+          "items": [
+            {
+              "title": "Other",
+              "description": "General code structure refactoring for readability and maintainability"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "version": "1.2.0",
+      "releaseDate": "2026-11-24",
+      "title": "Orbis v1.2.0",
+      "subtitle": "This release improves financial oversight, student operations, database backup controls, and multilingual application labels.",
+      "sections": [
+        {
+          "type": "feature",
+          "title": "Added",
+          "items": [
+            {
+              "title": "Added",
+              "description": "Implement bulk transfer functionality for student enrollments"
+            },
+            {
+              "title": "Added",
+              "description": "enhance AI components with internationalization support and UI improvements"
+            },
+            {
+              "title": "Added",
+              "description": "enforce autopilot settings for database backups and streamline UI integration"
+            },
+            {
+              "title": "Added",
+              "description": "Enable autopilot for database backups and update UI labels"
+            },
+            {
+              "title": "Added",
+              "description": "enhance finance overview with branch receivables and currency selection (finance)"
+            },
+            {
+              "title": "Added",
+              "description": "add student fee currency summary functionality and update finance overview with late student tracking"
+            },
+            {
+              "title": "Added",
+              "description": "add JobsBanner component and integrate into app-chrome; remove download-manager component"
+            }
+          ]
+        },
+        {
+          "type": "improvement",
+          "title": "Changed",
+          "items": [
+            {
+              "title": "Changed",
+              "description": "improve code readability by formatting method calls and simplifying conditions in assessment, employee, and student services"
+            },
+            {
+              "title": "Changed",
+              "description": "update CSS units from vh/vw to dvh/dvw for responsive design improvements across multiple components"
+            },
+            {
+              "title": "Changed",
+              "description": "remove LicenseBanner component and integrate license alerts into status bar"
+            }
+          ]
+        },
+        {
+          "type": "improvement",
+          "title": "Other",
+          "items": [
+            {
+              "title": "Other",
+              "description": "Refactor and clean up code across various components"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "version": "1.1.13",
+      "releaseDate": "2026-11-24",
+      "title": "Orbis v1.1.13",
+      "subtitle": "Comprehensive improvements to academic class and section management, subject and assessment workflows, scheduling, and desktop layout responsiveness.",
+      "sections": [
+        {
+          "type": "feature",
+          "title": "Added",
+          "items": [
+            {
+              "title": "Added",
+              "description": "update output directory configuration for Windows and macOS in workflows (build)"
+            },
+            {
+              "title": "Added",
+              "description": "add setup for Android SDK and install CMake (android)"
+            }
+          ]
+        },
+        {
+          "type": "fix",
+          "title": "Fixed",
+          "items": [
+            {
+              "title": "Fixed",
+              "description": "improve academic and desktop workflows"
+            },
+            {
+              "title": "Fixed",
+              "description": "disable sccache for Windows builds (release)"
+            },
+            {
+              "title": "Fixed",
+              "description": "skip removed Android SDK tools package (ci)"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "version": "1.1.12",
+      "releaseDate": "2026-11-24",
+      "title": "Orbis v1.1.12",
+      "subtitle": "This release improves assessment and grade entry workflows and strengthens desktop update delivery.",
+      "sections": [
+        {
+          "type": "feature",
+          "title": "Added",
+          "items": [
+            {
+              "title": "Added",
+              "description": "implement dynamic assessment scheme handling and improve grade entry logic (exams)"
+            },
+            {
+              "title": "Added",
+              "description": "implement assessment scheme functionality and UI components for grade entry (grading)"
+            }
+          ]
+        },
+        {
+          "type": "fix",
+          "title": "Fixed",
+          "items": [
+            {
+              "title": "Fixed",
+              "description": "update bun-types to version 1.4.5 and remove redundant entries (dependencies)"
+            },
+            {
+              "title": "Fixed",
+              "description": "replace locale handling with localization function for scheme names (i18n)"
+            },
+            {
+              "title": "Fixed",
+              "description": "update dependencies for improved stability and performance (release)"
+            },
+            {
+              "title": "Fixed",
+              "description": "update Windows installer configuration and add icons (release)"
+            },
+            {
+              "title": "Fixed",
+              "description": "prune old Orbis updater bundles (release)"
+            },
+            {
+              "title": "Fixed",
+              "description": "publish Tauri updates through R2 (release)"
+            }
+          ]
+        },
+        {
+          "type": "improvement",
+          "title": "Maintenance",
+          "items": [
+            {
+              "title": "Maintenance",
+              "description": "v1.1.11 (release)"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "version": "1.1.11",
+      "releaseDate": "2026-11-24",
+      "title": "Orbis v1.1.11",
+      "subtitle": "Desktop updates now publish through Orbis's dedicated Cloudflare R2 endpoint.",
+      "sections": [
+        {
+          "type": "fix",
+          "title": "Fixed",
+          "items": [
+            {
+              "title": "Fixed",
+              "description": "Publish signed desktop update bundles to Cloudflare R2."
+            },
+            {
+              "title": "Fixed",
+              "description": "Keep versioned update files isolated under the Orbis path."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "version": "1.1.10",
+      "releaseDate": "2026-11-24",
+      "title": "Orbis v1.1.10",
+      "subtitle": "Fixed starting and renewing Orbis free trials through Mulverse.",
+      "sections": [
+        {
+          "type": "fix",
+          "title": "Fixed",
+          "items": [
+            {
+              "title": "Fixed",
+              "description": "Trial registration and refresh now include the required application ID."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "version": "1.1.9",
+      "releaseDate": "2026-11-11",
+      "title": "Orbis v1.1.9",
+      "subtitle": "Fix Mulverse license activation and improve mobile build compatibility and release artifact handling.",
+      "sections": [
+        {
+          "type": "fix",
+          "title": "Fixed",
+          "items": [
+            {
+              "title": "Fixed",
+              "description": "include application ID in activation (licensing)"
+            },
+            {
+              "title": "Fixed",
+              "description": "expose CSS interop JSX runtime (mobile)"
+            },
+            {
+              "title": "Fixed",
+              "description": "expose NativeWind JSX plugin to Babel (mobile)"
+            },
+            {
+              "title": "Fixed",
+              "description": "add Babel core to isolated preflight (mobile)"
+            },
+            {
+              "title": "Fixed",
+              "description": "resolve Expo Babel preset in isolated builds (mobile)"
+            }
+          ]
+        },
+        {
+          "type": "improvement",
+          "title": "CI",
+          "items": [
+            {
+              "title": "CI",
+              "description": "download only the API release artifact (api)"
+            },
+            {
+              "title": "CI",
+              "description": "fix mobile and API release jobs (release)"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "version": "1.1.8",
+      "releaseDate": "2026-11-11",
+      "title": "Orbis v1.1.8",
+      "subtitle": "Improve the mobile theme and organization onboarding experience, polish desktop printing and downloads, and streamline API delivery with current multi-architecture Docker images.",
+      "sections": [
+        {
+          "type": "feature",
+          "title": "Added",
+          "items": [
+            {
+              "title": "Added",
+              "description": "stabilize themes and institution onboarding (mobile)"
+            }
+          ]
+        },
+        {
+          "type": "fix",
+          "title": "Fixed",
+          "items": [
+            {
+              "title": "Fixed",
+              "description": "satisfy workspace dependency validation (mobile)"
+            },
+            {
+              "title": "Fixed",
+              "description": "polish print and download workflows (desktop)"
+            },
+            {
+              "title": "Fixed",
+              "description": "optimize Docker builds and dashboard sums (api)"
+            },
+            {
+              "title": "Fixed",
+              "description": "publish current version Docker image (api)"
+            }
+          ]
+        },
+        {
+          "type": "improvement",
+          "title": "CI",
+          "items": [
+            {
+              "title": "CI",
+              "description": "simplify Docker release workflow (api)"
+            }
+          ]
+        },
+        {
+          "type": "known",
+          "title": "Known Issues",
+          "items": [
+            {
+              "title": "Known Issues",
+              "description": "None currently known."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "version": "1.1.7",
+      "releaseDate": "2026-11-11",
+      "title": "Orbis v1.1.7",
+      "subtitle": "This release fixes dashboard section counts, improves financial fee filtering and student names, and makes bulk-print progress remain visible through PDF loading.",
+      "sections": [
+        {
+          "type": "fix",
+          "title": "Fixed",
+          "items": [
+            {
+              "title": "Fixed",
+              "description": "Count dashboard classes from the sections table."
+            },
+            {
+              "title": "Fixed",
+              "description": "Show student names consistently in fee records and support due-date range filtering."
+            },
+            {
+              "title": "Fixed",
+              "description": "Keep bulk-print progress visible until the PDF preview is ready, with clear timeout and load errors."
+            },
+            {
+              "title": "Fixed",
+              "description": "Correct right-to-left layout in the results review table."
+            }
+          ]
+        },
+        {
+          "type": "improvement",
+          "title": "Improved",
+          "items": [
+            {
+              "title": "Improved",
+              "description": "Provide reusable date range controls for financial screens."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "version": "1.1.6",
+      "releaseDate": "2026-11-11",
+      "title": "Orbis v1.1.6",
+      "subtitle": "This release improves financial reporting with reusable date filters and makes dashboard totals accurately reflect employees and active sections.",
+      "sections": [
+        {
+          "type": "feature",
+          "title": "Added",
+          "items": [
+            {
+              "title": "Added",
+              "description": "Add reusable date range filters for financial records."
+            },
+            {
+              "title": "Added",
+              "description": "Include total employees and active sections in dashboard counts."
+            }
+          ]
+        },
+        {
+          "type": "improvement",
+          "title": "Improved",
+          "items": [
+            {
+              "title": "Improved",
+              "description": "Keep Solver setup running in the background and report its status in the download manager."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "version": "1.1.5",
+      "releaseDate": "2026-11-11",
+      "title": "Orbis v1.1.5",
+      "subtitle": "This release improves finance, academic scheduling, results review, printing, and update reliability across Orbis, and adds three expressive animated avatar moods.",
+      "sections": [
+        {
+          "type": "feature",
+          "title": "Added",
+          "items": [
+            {
+              "title": "Added",
+              "description": "Add celebrate, curious, and sleepy avatar expressions with matching animations."
+            }
+          ]
+        },
+        {
+          "type": "fix",
+          "title": "Fixed",
+          "items": [
+            {
+              "title": "Fixed",
+              "description": "Calculate finance summary metrics from backend totals rather than the current table page."
+            },
+            {
+              "title": "Fixed",
+              "description": "Keep registration settings save state synchronized after a successful save."
+            },
+            {
+              "title": "Fixed",
+              "description": "Improve PDF preview and printing reliability."
+            },
+            {
+              "title": "Fixed",
+              "description": "Keep results-table scrolling contained and show scheduling fields for the selected run mode."
+            },
+            {
+              "title": "Fixed",
+              "description": "Improve Solver connection setup and expose autopilot period-lock execution failures."
+            },
+            {
+              "title": "Fixed",
+              "description": "Align the mobile offline banner and institution scanner permission screen with their intended layout and theme."
+            },
+            {
+              "title": "Fixed",
+              "description": "Make the desktop changelog scrollable while keeping its scrollbar hidden."
+            }
+          ]
+        },
+        {
+          "type": "known",
+          "title": "Known Issues",
+          "items": [
+            {
+              "title": "Known Issues",
+              "description": "None known at release preparation."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "version": "1.1.4",
+      "releaseDate": "2026-11-11",
+      "title": "Orbis v1.1.4",
+      "subtitle": "This release restores desktop updates and fixes verification of the signed Solver component.",
+      "sections": [
+        {
+          "type": "fix",
+          "title": "Fixed",
+          "items": [
+            {
+              "title": "Fixed",
+              "description": "verify encoded solver signatures (desktop)"
+            },
+            {
+              "title": "Fixed",
+              "description": "publish solver draft release by tag (ci)"
+            },
+            {
+              "title": "Fixed",
+              "description": "use lockfile-compatible Bun version (ci)"
+            },
+            {
+              "title": "Fixed",
+              "description": "remove externalBin entry from staging configuration (config)"
+            },
+            {
+              "title": "Fixed",
+              "description": "run Solver Maven build under bash (ci)"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "version": "1.1.3",
+      "releaseDate": "2026-11-09",
+      "title": "Orbis v1.1.3",
+      "subtitle": "This release adds managed Solver downloads and safer desktop updates, refreshes the mobile design system, and improves backward compatibility for API document rendering.",
+      "sections": [
+        {
+          "type": "improvement",
+          "title": "Desktop",
+          "items": [
+            {
+              "title": "Desktop",
+              "description": "Solver is now downloaded on demand as a separately signed component instead of being bundled in the installer."
+            },
+            {
+              "title": "Desktop",
+              "description": "Desktop updates download and verify before prompting to restart and apply them."
+            },
+            {
+              "title": "Desktop",
+              "description": "Added download progress and update status to the desktop interface."
+            }
+          ]
+        },
+        {
+          "type": "improvement",
+          "title": "Mobile",
+          "items": [
+            {
+              "title": "Mobile",
+              "description": "Unified shared design tokens, layouts, surfaces, and controls for a more consistent mobile experience."
+            },
+            {
+              "title": "Mobile",
+              "description": "Improved screen scrolling, safe-area handling, and tab-bar behavior."
+            }
+          ]
+        },
+        {
+          "type": "improvement",
+          "title": "API",
+          "items": [
+            {
+              "title": "API",
+              "description": "Improved document compatibility by accepting legacy and canonical shape paint fields together while preserving canonical values."
+            }
+          ]
+        },
+        {
+          "type": "improvement",
+          "title": "Build reliability",
+          "items": [
+            {
+              "title": "Build reliability",
+              "description": "Rust builds now continue without the optional compiler cache if its download service is unavailable."
+            }
+          ]
+        },
+        {
+          "type": "known",
+          "title": "Known Issues",
+          "items": [
+            {
+              "title": "Known Issues",
+              "description": "None known."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "version": "1.1.2",
+      "releaseDate": "2026-11-08",
+      "title": "Orbis v1.1.2",
+      "subtitle": "This release synchronizes Desktop, API, and mobile to v1.1.2. It also improves grading workflows, strengthens desktop updater release validation, and speeds up CI builds.",
+      "sections": [
+        {
+          "type": "feature",
+          "title": "Added",
+          "items": [
+            {
+              "title": "Added",
+              "description": "enhance filter builder with advanced translations and functionality"
+            },
+            {
+              "title": "Added",
+              "description": "implement new grading entry and results review pages (grading)"
+            }
+          ]
+        },
+        {
+          "type": "fix",
+          "title": "Fixed",
+          "items": [
+            {
+              "title": "Fixed",
+              "description": "synchronize API package versions (release)"
+            },
+            {
+              "title": "Fixed",
+              "description": "enhance Tauri updater manifest to include release notes validation and update documentation"
+            },
+            {
+              "title": "Fixed",
+              "description": "update Mulverse API configuration to use repository variables and enhance documentation"
+            },
+            {
+              "title": "Fixed",
+              "description": "enhance caching for Rust and Bun builds in CI and release workflows"
+            },
+            {
+              "title": "Fixed",
+              "description": "implement Tauri updater metadata creation and validation in release workflow"
+            },
+            {
+              "title": "Fixed",
+              "description": "update public key normalization to return base64-encoded format and enhance documentation"
+            },
+            {
+              "title": "Fixed",
+              "description": "implement migration to merge duplicate student roots and prevent recreation"
+            },
+            {
+              "title": "Fixed",
+              "description": "refactor class-subject-results layout and error handling for improved readability"
+            },
+            {
+              "title": "Fixed",
+              "description": "replace floating action bar with SettingsBottomBar for selected students"
+            },
+            {
+              "title": "Fixed",
+              "description": "improve active cell scrolling behavior and header click handling"
+            },
+            {
+              "title": "Fixed",
+              "description": "update Tauri updater config path and improve login form validation messages"
+            },
+            {
+              "title": "Fixed",
+              "description": "add responsive max-width to DialogContent component"
+            },
+            {
+              "title": "Fixed",
+              "description": "normalize manually supplied release versions (ci)"
+            },
+            {
+              "title": "Fixed",
+              "description": "scope runner temp path correctly (mobile)"
+            },
+            {
+              "title": "Fixed",
+              "description": "harden tagged Android release build (mobile)"
+            },
+            {
+              "title": "Fixed",
+              "description": "resolve Gradle plugins online in CI (mobile)"
+            },
+            {
+              "title": "Fixed",
+              "description": "disable updater artifact signing (staging)"
+            }
+          ]
+        },
+        {
+          "type": "improvement",
+          "title": "Changed",
+          "items": [
+            {
+              "title": "Changed",
+              "description": "improve import formatting and replace dialog components with FilterDialogFrame"
+            }
+          ]
+        },
+        {
+          "type": "improvement",
+          "title": "Other",
+          "items": [
+            {
+              "title": "Other",
+              "description": "Refactor CI workflows and improve Mulverse API validation"
+            },
+            {
+              "title": "Other",
+              "description": "Refactor code for improved readability and consistency"
+            }
+          ]
+        },
+        {
+          "type": "known",
+          "title": "Known Issues",
+          "items": [
+            {
+              "title": "Known Issues",
+              "description": "No new release-specific issues are currently known."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "version": "1.1.1",
+      "releaseDate": "2026-11-08",
+      "title": "Orbis v1.1.1",
+      "subtitle": "This maintenance release refines Orbis's internal code structure and release preparation.",
+      "sections": [
+        {
+          "type": "improvement",
+          "title": "Other",
+          "items": [
+            {
+              "title": "Other",
+              "description": "Refactor code structure for improved readability and maintainability"
+            }
+          ]
+        },
+        {
+          "type": "known",
+          "title": "Known Issues",
+          "items": [
+            {
+              "title": "Known Issues",
+              "description": "No known release-specific issues."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "version": "1.1.0",
+      "releaseDate": "2026-11-08",
+      "title": "Orbis v1.1.0",
+      "subtitle": "This release expands Orbis with currency management, improved academic and exam workflows, lesson attendance, audit history, enrollment certificates, and camera integrations. It also improves document generation and adds local institution discovery.",
+      "sections": [
+        {
+          "type": "feature",
+          "title": "Added",
+          "items": [
+            {
+              "title": "Added",
+              "description": "Manage currencies and their symbol display settings."
+            },
+            {
+              "title": "Added",
+              "description": "Track attendance for individual lessons."
+            },
+            {
+              "title": "Added",
+              "description": "Browse entity-specific audit history in a timeline."
+            },
+            {
+              "title": "Added",
+              "description": "Generate enrollment certificate reports."
+            },
+            {
+              "title": "Added",
+              "description": "Connect supported school cameras, including RTSP and ONVIF devices."
+            },
+            {
+              "title": "Added",
+              "description": "Discover Orbis institutions available on the local network."
+            },
+            {
+              "title": "Added",
+              "description": "Configure exam sessions, assign proctors, and improve academic scheduling."
+            }
+          ]
+        },
+        {
+          "type": "improvement",
+          "title": "Improved",
+          "items": [
+            {
+              "title": "Improved",
+              "description": "Improve assessment workflows, report rendering, and Arabic font handling in generated documents."
+            },
+            {
+              "title": "Improved",
+              "description": "Improve camera connection handling, authentication, and local video relay behavior."
+            },
+            {
+              "title": "Improved",
+              "description": "Improve desktop performance diagnostics and user preference management."
+            },
+            {
+              "title": "Improved",
+              "description": "Improve API deployment configuration and Android release setup."
+            },
+            {
+              "title": "Improved",
+              "description": "Improve notifications, authentication feedback, and action menu behavior."
+            }
+          ]
+        },
+        {
+          "type": "known",
+          "title": "Known Issues",
+          "items": [
+            {
+              "title": "Known Issues",
+              "description": "No known release-blocking issues."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "version": "1.0.1",
+      "releaseDate": "2026-11-08",
+      "title": "Orbis v1.0.1",
+      "subtitle": "This patch release improves report generation and document rendering reliability, including Arabic font fallback and template compatibility.",
+      "sections": [
+        {
+          "type": "fix",
+          "title": "Fixed",
+          "items": [
+            {
+              "title": "Fixed",
+              "description": "Coerce submitted report parameters into the tagged values expected by the report pipeline, including date ranges."
+            },
+            {
+              "title": "Fixed",
+              "description": "Improve fallback behavior when requested Arabic fonts are not installed."
+            },
+            {
+              "title": "Fixed",
+              "description": "Align QR template defaults with the renderer's supported error-correction values."
+            },
+            {
+              "title": "Fixed",
+              "description": "Load the ready-template catalog from the local app origin when no catalog URL is configured."
+            }
+          ]
+        },
+        {
+          "type": "known",
+          "title": "Known Issues",
+          "items": [
+            {
+              "title": "Known Issues",
+              "description": "No known issues specific to this patch release."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "version": "1.0.0",
+      "releaseDate": "2026-11-08",
+      "title": "Orbis v1.0.0",
+      "subtitle": "Orbis 1.0.0 is the first release of an on-premise education management ecosystem for universities, school networks, vocational institutes, and academies. It brings core academic, student, examination, attendance, scheduling, and finance workflows together, with support for institutions operating one or multiple campuses.",
+      "sections": [
+        {
+          "type": "feature",
+          "title": "Added",
+          "items": [
+            {
+              "title": "Added",
+              "description": "**Organization and identity:** Model headquarters, campuses, faculties, and departments; manage students, staff, and guardians with separate person and account records; apply inherited policies across branches."
+            },
+            {
+              "title": "Added",
+              "description": "**Academic operations:** Configure academic years and periods, support cohort-based and credit-hour structures, and manage student progression with staged transitions and rollback support."
+            },
+            {
+              "title": "Added",
+              "description": "**Examinations and assessment:** Coordinate exam cycles, halls, and proctors; generate seating numbers and protected secret numbers; manage assessment workflows."
+            },
+            {
+              "title": "Added",
+              "description": "**Attendance and timetabling:** Record lesson-level and daily attendance, review medical absence excuses, and identify teacher or room conflicts when scheduling."
+            },
+            {
+              "title": "Added",
+              "description": "**Finance:** Maintain a double-entry chart of accounts, branch sub-treasuries, and point-of-sale registers; configure tuition, fees, discounts, installments, and multi-currency receipts."
+            },
+            {
+              "title": "Added",
+              "description": "**Documents and operations:** Create certificates, transcripts, reports, and ID cards with DocForge; store documents locally or on private infrastructure; support role-based access, audit logs, and background routines."
+            },
+            {
+              "title": "Added",
+              "description": "**On-premise deployment:** Run the platform on institution-managed infrastructure, including PostgreSQL-backed deployments and private networks, without requiring a third-party cloud for core institutional operations."
+            },
+            {
+              "title": "Added",
+              "description": "**Multi-application foundation:** Includes a native desktop client, API services, mobile application, CLI, scheduling solver service, and shared packages for the Orbis ecosystem."
+            }
+          ]
+        },
+        {
+          "type": "known",
+          "title": "Known Issues",
+          "items": [
+            {
+              "title": "Known Issues",
+              "description": "The repository README does not include application UI screenshots."
+            },
+            {
+              "title": "Known Issues",
+              "description": "Deployment, licensing, and partnership inquiries should be directed to Mulverse. Review the repository license before deployment."
             }
           ]
         }

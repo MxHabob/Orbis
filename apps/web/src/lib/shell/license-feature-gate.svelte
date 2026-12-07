@@ -4,6 +4,7 @@ import * as m from "$lib/paraglide/messages";
 import { localizeHref } from "$lib/paraglide/runtime";
 import { effectiveContext, licenseStore, uiStore } from "$lib/stores";
 import { Button, toast } from "@orbis/ui";
+import { HoldButton } from "@orbis/ui/hold-button";
 import { MULVERSE_URLS } from "@orbis/utils";
 import type { Snippet } from "svelte";
 import type { EntitlementKey } from "$lib/api/types";
@@ -29,7 +30,6 @@ let {
 let isStartingTrial = $state(false);
 let isRefreshingLicense = $state(false);
 let isDeactivating = $state(false);
-let confirmingDeactivate = $state(false);
 const organizationMismatch = $derived(
   Boolean(
     orgId &&
@@ -56,7 +56,9 @@ const locked = $derived(
       (feature !== null && !licenseStore.isFeatureEnabled(feature))),
 );
 const canRenderChildren = $derived(
-  !requireOperational || (licenseReady && licenseStore.isOperational),
+  !locked &&
+    (!requireOperational || (licenseReady && licenseStore.isOperational)) &&
+    (feature === null || licenseReady),
 );
 const canManageLicense = $derived(
   effectiveContext.hasPermission("organization:write"),
@@ -117,7 +119,6 @@ async function handleDeactivateLicense() {
   try {
     const result = await licenseStore.deactivate();
     if (result || !licenseStore.error) {
-      confirmingDeactivate = false;
       toast.success(m.license_deactivated_success());
     } else if (licenseStore.error) {
       toast.error(licenseStore.error);
@@ -200,53 +201,30 @@ function openConnectionSetup() {
               {m.license_admin_required_hint()}
             </p>
           {:else if organizationMismatch}
-            {#if confirmingDeactivate}
-              <div class="flex w-full flex-col items-center gap-3 rounded-lg border border-destructive/30 bg-destructive/5 p-3">
-                <p class="text-xs text-muted-foreground">
-                  {m.license_deactivate_confirm_hint()}
-                </p>
-                <div class="flex flex-wrap items-center justify-center gap-2">
-                  <Button
-                    onclick={handleDeactivateLicense}
-                    variant="destructive"
-                    size="sm"
-                    disabled={isDeactivating}
-                  >
-                    {isDeactivating ? m.license_deactivating() : m.license_deactivate_confirm()}
-                  </Button>
-                  <Button
-                    onclick={() => (confirmingDeactivate = false)}
-                    variant="outline"
-                    size="sm"
-                    disabled={isDeactivating}
-                  >
-                    {m.common_action_cancel()}
-                  </Button>
-                </div>
-              </div>
-            {:else}
-              <Button
-                onclick={openLicenseAction}
-                variant="default"
-                disabled={isDeactivating}
-              >
-                {m.license_activate_btn()}
-              </Button>
-              <Button
-                onclick={() => (confirmingDeactivate = true)}
-                variant="outline"
-                disabled={isDeactivating}
-              >
-                {m.license_deactivate_btn()}
-              </Button>
-              <Button
-                onclick={openConnectionSetup}
-                variant="ghost"
-                disabled={isDeactivating}
-              >
-                {m.license_change_server_btn()}
-              </Button>
-            {/if}
+            <Button
+              onclick={openLicenseAction}
+              variant="default"
+              disabled={isDeactivating}
+            >
+              {m.license_activate_btn()}
+            </Button>
+            <HoldButton
+              variant="destructive"
+              duration={1200}
+              onComplete={handleDeactivateLicense}
+              disabled={isDeactivating}
+            >
+              {isDeactivating
+                ? m.license_deactivating()
+                : m.common_hold_to_confirm({ label: m.license_deactivate_btn() })}
+            </HoldButton>
+            <Button
+              onclick={openConnectionSetup}
+              variant="ghost"
+              disabled={isDeactivating}
+            >
+              {m.license_change_server_btn()}
+            </Button>
           {:else}
             <Button
               onclick={openLicenseAction}

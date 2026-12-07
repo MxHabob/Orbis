@@ -351,7 +351,7 @@ export const gradeImportProfile: BulkImportProfile<
         ["code"],
       ),
       existingSectionSubjectAssignments: sectionSubjectItems.map((it: any) => ({
-        classId: String(it?.section_id ?? it?.sectionId ?? ""),
+        sectionId: String(it?.section_id ?? it?.sectionId ?? ""),
         subjectId: String(it?.subject_id ?? it?.subjectId ?? ""),
         periodId: String(it?.period_id ?? it?.periodId ?? ""),
         teacherId: String(it?.teacher_id ?? it?.teacherId ?? ""),

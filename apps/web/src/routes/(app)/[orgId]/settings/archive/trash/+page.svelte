@@ -1,7 +1,7 @@
 <script lang="ts">
 import * as m from "$lib/paraglide/messages";
 import { page } from "$app/state";
-import TrashManager from "$lib/features/documents/trash-manager.svelte";
+import UnifiedTrashCenter from "$lib/features/settings/unified-trash-center.svelte";
 
 const orgId = $derived(page.params.orgId || "");
 </script>
@@ -11,5 +11,5 @@ const orgId = $derived(page.params.orgId || "");
 </svelte:head>
 
 <div class="h-full w-full overflow-hidden">
-  <TrashManager {orgId} />
+  <UnifiedTrashCenter {orgId} />
 </div>

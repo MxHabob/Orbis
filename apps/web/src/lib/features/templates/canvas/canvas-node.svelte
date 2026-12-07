@@ -179,7 +179,9 @@ const textSegments = $derived(
 // ── Table Layout Derivation (canonical 1:1 px) ───────────────
 const tableLayout = $derived.by(() => {
   if (node.type !== "Table") return null;
-  const cols = (nodeProps.columns as any[]) || [];
+  const cols = ((nodeProps.columns as any[]) || []).filter(
+    (c: any) => c.isVisible !== false,
+  );
   if (cols.length === 0) return null;
 
   const style = nodeProps.style || {};
@@ -264,12 +266,18 @@ const tableLayout = $derived.by(() => {
     numRows,
     headerBgColor: style.headerBgColor || "#0f172a",
     headerTextColor: style.headerTextColor || "#ffffff",
+    rowBgColor: style.rowBgColor || "#ffffff",
     alternateRowBgColor:
       style.altRowBgColor || style.alternateRowBgColor || "#f8fafc",
     borderColor: style.borderColor || "#cbd5e1",
     borderWidth: style.borderWidth ?? 0.75,
-    headerFontSize: mmToPx((style.headerFontSize ?? 8) * 0.352778, dpi, 1),
-    fontSize: mmToPx((style.fontSize ?? 7.5) * 0.352778, dpi, 1),
+    headerFontSize: mmToPx((style.headerFontSize ?? 9) * 0.352778, dpi, 1),
+    headerFontWeight: style.headerFontWeight || "bold",
+    fontSize: mmToPx((style.fontSize ?? 8.5) * 0.352778, dpi, 1),
+    fontWeight: style.fontWeight || "normal",
+    textColor: style.textColor || "#1e293b",
+    fontFamily: style.fontFamily || "Amiri",
+    padding: mmToPx((style.padding ?? 3.5) * 0.352778, dpi, 1),
   };
 });
 
@@ -290,15 +298,16 @@ function getCellDisplayText(
 }
 
 function getTotalDisplayText(col: any): string {
-  if (col.total) {
-    if (col.total === "label")
+  const totalType = col.totalType || col.total;
+  if (totalType && totalType !== "none") {
+    if (totalType === "label")
       return (
         col.totalLabel ||
         col.total_label ||
         col.headerAr ||
         m.template_inspector_total_label()
       );
-    return `Σ (${col.total})`;
+    return `Σ (${totalType})`;
   }
   if (col.totalLabel || col.total_label)
     return col.totalLabel || col.total_label;
@@ -489,14 +498,14 @@ function getTotalDisplayText(col: any): string {
       {#if tableLayout}
         {@const tbl = tableLayout}
         <!-- Table container background -->
-        <rect width={w} height={h} fill="#ffffff" />
+        <rect width={w} height={h} fill={tbl.rowBgColor} />
 
         <!-- Header Row -->
         {#if tbl.showHeader}
           <rect x="0" y="0" width={w} height={tbl.headerH} fill={tbl.headerBgColor} />
           {#each tbl.colPositions as cp, i (cp.col.id || i)}
             {@const align = cp.col.alignment || cp.col.align || "center"}
-            {@const textX = align === "right" ? cp.x + cp.width - 4 : align === "left" ? cp.x + 4 : cp.x + cp.width / 2}
+            {@const textX = align === "right" ? cp.x + cp.width - tbl.padding : align === "left" ? cp.x + tbl.padding : cp.x + cp.width / 2}
             {@const textAnchor = align === "right" ? "end" : align === "left" ? "start" : "middle"}
             <text
               x={textX}
@@ -505,7 +514,8 @@ function getTotalDisplayText(col: any): string {
               dominant-baseline="central"
               fill={tbl.headerTextColor}
               font-size={tbl.headerFontSize}
-              font-weight="bold"
+              font-weight={tbl.headerFontWeight}
+              font-family={tbl.fontFamily}
             >
               {cp.col.headerAr || cp.col.header || cp.col.key || cp.col.field}
             </text>
@@ -520,15 +530,17 @@ function getTotalDisplayText(col: any): string {
           {/if}
           {#each tbl.colPositions as cp, i (cp.col.id || i)}
             {@const align = cp.col.alignment || cp.col.align || "center"}
-            {@const textX = align === "right" ? cp.x + cp.width - 4 : align === "left" ? cp.x + 4 : cp.x + cp.width / 2}
+            {@const textX = align === "right" ? cp.x + cp.width - tbl.padding : align === "left" ? cp.x + tbl.padding : cp.x + cp.width / 2}
             {@const textAnchor = align === "right" ? "end" : align === "left" ? "start" : "middle"}
             <text
               x={textX}
               y={rowY + tbl.rowH / 2}
               text-anchor={textAnchor}
               dominant-baseline="central"
-              fill="#1e293b"
+              fill={cp.col.textColor || tbl.textColor}
               font-size={tbl.fontSize}
+              font-weight={cp.col.fontWeight || tbl.fontWeight}
+              font-family={tbl.fontFamily}
             >
               {getCellDisplayText(cp.col, ri, nodeProps.rows)}
             </text>
@@ -544,7 +556,7 @@ function getTotalDisplayText(col: any): string {
           <rect x="0" y={totY} width={w} height={tbl.totalsH} fill="#f1f5f9" />
           {#each tbl.colPositions as cp, i (cp.col.id || i)}
             {@const align = cp.col.alignment || cp.col.align || "center"}
-            {@const textX = align === "right" ? cp.x + cp.width - 4 : align === "left" ? cp.x + 4 : cp.x + cp.width / 2}
+            {@const textX = align === "right" ? cp.x + cp.width - tbl.padding : align === "left" ? cp.x + tbl.padding : cp.x + cp.width / 2}
             {@const textAnchor = align === "right" ? "end" : align === "left" ? "start" : "middle"}
             <text
               x={textX}
@@ -554,6 +566,7 @@ function getTotalDisplayText(col: any): string {
               fill="#0f172a"
               font-size={tbl.fontSize}
               font-weight="bold"
+              font-family={tbl.fontFamily}
             >
               {getTotalDisplayText(cp.col)}
             </text>

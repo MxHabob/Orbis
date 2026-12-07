@@ -1,8 +1,9 @@
 <script lang="ts">
 import { onDestroy } from "svelte";
 import * as m from "$lib/paraglide/messages";
-import { extractErrorMessage } from "$lib/api";
-import { formatDate } from "$lib/core/i18n";
+import { api, extractErrorMessage, type RoleDto } from "$lib/api";
+import { formatDate, l } from "$lib/core/i18n";
+import { createQuery } from "@tanstack/svelte-query";
 import { getLocale } from "$lib/paraglide/runtime";
 import { authStore, effectiveContext, workflowInbox } from "$lib/stores";
 import { LoadingIndicator, toast } from "@orbis/ui";
@@ -40,6 +41,29 @@ import OverrideRequestCard from "./components/override-request-card.svelte";
 
 type ApprovalTab = "pending" | "mine" | "history";
 type PendingFilter = "all" | "admission" | "override";
+
+const rolesQuery = createQuery<RoleDto[]>(() => ({
+  queryKey: ["roles"],
+  queryFn: () => api.listRoles(),
+  staleTime: 30 * 1000,
+}));
+
+const roleLabels = $derived.by(() => {
+  const map = new Map<string, string>();
+  for (const r of rolesQuery.data ?? []) {
+    const label = l(r.name_ar, r.name) || r.name || String(r.id || "");
+    if (r.id) map.set(String(r.id).toLowerCase(), label);
+  }
+  return map;
+});
+
+function formatApproverLabel(step: {
+  approver_name?: string | null;
+  approver_role: string;
+}): string {
+  if (step.approver_name) return step.approver_name;
+  return roleLabels.get(step.approver_role.toLowerCase()) || step.approver_role;
+}
 
 let {
   orgId,
@@ -531,7 +555,7 @@ async function processDecision(
                   {/if}
                   {#if request.approval_chain.length > 0}
                     <span class="truncate font-medium">
-                      {request.approval_chain.map((s) => s.approver_name || s.approver_role).join(" › ")}
+                      {request.approval_chain.map(formatApproverLabel).join(" › ")}
                     </span>
                   {/if}
                 </div>

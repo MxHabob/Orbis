@@ -47,7 +47,7 @@ import { toast } from "@orbis/ui";
 import { Badge } from "@orbis/ui/badge";
 import { Button } from "@orbis/ui/button";
 import { Label } from "@orbis/ui/label";
-import ClassSelect from "$lib/features/academics/components/class-select.svelte";
+import SectionSelect from "$lib/features/academics/components/section-select.svelte";
 import {
   Dialog,
   DialogContent,
@@ -162,6 +162,7 @@ async function withdrawStudent() {
     description: m.shared_ui_withdraw_student_confirmation(),
     confirmText: m.shared_ui_confirm_withdrawal(),
     variant: "destructive",
+    requireHold: true,
   });
   if (!confirmed) return;
   isWithdrawing = true;
@@ -186,11 +187,11 @@ async function withdrawStudent() {
 let showTransferDialog = $state(false);
 let showPrintCertificate = $state(false);
 let showPrintAcademicCertificate = $state(false);
-let transferTargetClassId = $state("");
+let transferTargetSectionId = $state("");
 let isTransferring = $state(false);
 
 async function transferClass() {
-  if (!transferTargetClassId) {
+  if (!transferTargetSectionId) {
     toast.error(m.common_form_error_class_required());
     return;
   }
@@ -198,11 +199,11 @@ async function transferClass() {
   try {
     await api.transferClass({
       enrollment_id: enrollment?.id || studentId,
-      target_class_id: transferTargetClassId,
+      target_class_id: transferTargetSectionId,
     });
     toast.success(m.common_form_success_update());
     showTransferDialog = false;
-    transferTargetClassId = "";
+    transferTargetSectionId = "";
     queryClient.invalidateQueries({ queryKey: queryKeys.student.all });
     queryClient.invalidateQueries({
       queryKey: queryKeys.student.detail(studentId),
@@ -383,7 +384,7 @@ const relatedFooterActions = $derived<FooterAction[]>(
               ? [
                   {
                     id: "person-details",
-                    label: m.common_form_student_info(),
+                    label: m.common_personal_info(),
                     icon: User,
                     onSelect: () => (personSheetOpen = true),
                   },
@@ -652,11 +653,11 @@ const relatedFooterActions = $derived<FooterAction[]>(
       <Label for="target-class-select" class="text-[11px] font-semibold text-foreground">
         {m.shared_ui_target_academic_class()}
       </Label>
-      <ClassSelect
+      <SectionSelect
         {orgId}
         id="target-class-select"
-        value={transferTargetClassId || null}
-        onchange={(v) => (transferTargetClassId = v ?? "")}
+        value={transferTargetSectionId || null}
+        onchange={(v) => (transferTargetSectionId = v ?? "")}
         placeholder={m.shared_ui_select_new_class()}
         class="w-full"
       />
@@ -675,7 +676,7 @@ const relatedFooterActions = $derived<FooterAction[]>(
         size="sm"
         class="text-xs h-8 gap-1.5"
         onclick={transferClass}
-        disabled={isTransferring || !transferTargetClassId}
+        disabled={isTransferring || !transferTargetSectionId}
       >
         <ArrowsRightLeft size={12} />
         {m.common_student_layout_transfer_class()}

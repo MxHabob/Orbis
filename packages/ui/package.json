@@ -18,6 +18,10 @@
       "svelte": "./src/components/ui/button/index.ts",
       "default": "./src/components/ui/button/index.ts"
     },
+    "./hold-button": {
+      "svelte": "./src/components/ui/hold-button/index.ts",
+      "default": "./src/components/ui/hold-button/index.ts"
+    },
     "./input": {
       "svelte": "./src/components/ui/input/index.ts",
       "default": "./src/components/ui/input/index.ts"

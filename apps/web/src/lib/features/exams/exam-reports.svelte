@@ -259,7 +259,7 @@ function handlePrintTemplate() {
       sessionName: session?.name_ar || session?.name || activePeriodName || "",
       hallId: selectedRoomId || null,
       hallName: room?.name_ar || room?.name || "",
-      classId: selectedSectionId || null,
+      sectionId: selectedSectionId || null,
       className: section?.name_ar || section?.name || "",
       examDate: selectedDate || "",
     },

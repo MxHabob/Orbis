@@ -12,10 +12,13 @@
 
 import * as m from "$lib/paraglide/messages";
 
+export type ConfirmChoice = "confirm" | "secondary" | "cancel";
+
 export type ConfirmOptions = {
   title: string;
   description: string;
   confirmText: string;
+  secondaryText?: string;
   cancelText?: string;
   variant?:
     | "default"
@@ -24,7 +27,20 @@ export type ConfirmOptions = {
     | "secondary"
     | "ghost"
     | "link";
+  secondaryVariant?:
+    | "default"
+    | "destructive"
+    | "outline"
+    | "secondary"
+    | "ghost"
+    | "link";
   requireMfa?: boolean; // Future expansion
+  /**
+   * When true, renders a press-and-hold confirmation button for sensitive/irreversible actions.
+   */
+  requireHold?: boolean;
+  /** Duration in milliseconds for press-and-hold confirmation (default: 1200ms). */
+  holdDurationMs?: number;
   /**
    * When true, forces the custom Orbis dialog even if Tauri native is available.
    * Use for confirmations that need rich UI (previews, forms, etc.).
@@ -32,57 +48,18 @@ export type ConfirmOptions = {
   forceCustomDialog?: boolean;
 };
 
-/**
- * Detect whether Tauri IPC is available at runtime.
- * This allows the same code to work in both the Tauri desktop shell
- * and a plain browser dev environment.
- */
-function isTauriAvailable(): boolean {
-  return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
-}
-
-/**
- * Attempt native OS confirmation via Tauri dialog plugin.
- * Returns the user's choice, or null if Tauri is not available.
- */
-async function tryNativeConfirm(
-  options: ConfirmOptions,
-): Promise<boolean | null> {
-  if (!isTauriAvailable()) return null;
-
-  try {
-    const { ask } = await import("@tauri-apps/plugin-dialog");
-    const result = await ask(options.description, {
-      title: options.title,
-      kind: options.variant === "destructive" ? "warning" : "info",
-      okLabel: options.confirmText,
-      cancelLabel: options.cancelText,
-    });
-    return result;
-  } catch {
-    // Plugin not loaded or capability not granted — fall through to custom dialog
-    return null;
-  }
-}
-
 class ConfirmStore {
   isOpen = $state(false);
   options = $state<ConfirmOptions | null>(null);
-  private resolvePromise: ((value: boolean) => void) | null = null;
+  private resolvePromise: ((value: ConfirmChoice) => void) | null = null;
 
-  async prompt(options: ConfirmOptions): Promise<boolean> {
-    // ── Native path ────────────────────────────────────────────
-    // Use native OS dialog for simple confirmations when Tauri is available,
-    // unless the caller explicitly wants the custom dialog.
-    if (!options.forceCustomDialog && !options.requireMfa) {
-      const nativeResult = await tryNativeConfirm(options);
-      if (nativeResult !== null) {
-        return nativeResult;
-      }
-    }
-
-    // ── Custom dialog path ─────────────────────────────────────
-    this.options = options;
+  async promptChoice(options: ConfirmOptions): Promise<ConfirmChoice> {
+    this.options = {
+      ...options,
+      requireHold:
+        options.requireHold ??
+        (options.variant === "destructive" && !options.secondaryText),
+    };
     this.isOpen = true;
 
     return new Promise((resolve) => {
@@ -90,9 +67,16 @@ class ConfirmStore {
     });
   }
 
-  respond(result: boolean) {
+  async prompt(options: ConfirmOptions): Promise<boolean> {
+    const choice = await this.promptChoice(options);
+    return choice === "confirm";
+  }
+
+  respond(result: boolean | ConfirmChoice) {
+    const choice: ConfirmChoice =
+      typeof result === "boolean" ? (result ? "confirm" : "cancel") : result;
     if (this.resolvePromise) {
-      this.resolvePromise(result);
+      this.resolvePromise(choice);
       this.resolvePromise = null;
     }
     this.isOpen = false;

@@ -109,10 +109,24 @@ impl ManagedComponentManager {
         component_id: &str,
         target: &str,
     ) -> Result<InstalledComponent, String> {
+        self.ensure_installed_with_progress(component_id, target, None::<fn(u64, Option<u64>)>)
+            .await
+    }
+
+    pub async fn ensure_installed_with_progress<F>(
+        &self,
+        component_id: &str,
+        target: &str,
+        on_progress: Option<F>,
+    ) -> Result<InstalledComponent, String>
+    where
+        F: FnMut(u64, Option<u64>) + Send,
+    {
         validate_component_id(component_id)?;
         let _guard = self.operation_lock.lock().await;
         let download_result = if self.manifest_url.is_some() && self.public_key.is_some() {
-            self.download_latest(component_id, target).await
+            self.download_latest(component_id, target, on_progress)
+                .await
         } else {
             Err("The component update source and verification key are not configured.".to_string())
         };
@@ -136,11 +150,15 @@ impl ManagedComponentManager {
         }
     }
 
-    async fn download_latest(
+    async fn download_latest<F>(
         &self,
         component_id: &str,
         target: &str,
-    ) -> Result<InstalledComponent, String> {
+        mut on_progress: Option<F>,
+    ) -> Result<InstalledComponent, String>
+    where
+        F: FnMut(u64, Option<u64>) + Send,
+    {
         let response = self
             .client
             .get(
@@ -228,6 +246,11 @@ impl ManagedComponentManager {
             ));
         }
 
+        let total_bytes = artifact.size_bytes.or_else(|| response.content_length());
+        if let Some(cb) = on_progress.as_mut() {
+            cb(0, total_bytes);
+        }
+
         let temporary_path = version_dir.join(format!(".component-{}.tmp", uuid::Uuid::new_v4()));
         let download_result = async {
             let mut file = tokio::fs::File::create(&temporary_path)
@@ -235,6 +258,7 @@ impl ManagedComponentManager {
                 .map_err(|error| format!("Could not save {component_id}: {error}"))?;
             let mut hasher = Sha256::new();
             let mut downloaded_bytes = 0_u64;
+            let mut last_reported_bytes = 0_u64;
             let mut response = response;
             while let Some(chunk) = response
                 .chunk()
@@ -255,6 +279,14 @@ impl ManagedComponentManager {
                 file.write_all(&chunk)
                     .await
                     .map_err(|error| format!("Could not save {component_id}: {error}"))?;
+                if downloaded_bytes.saturating_sub(last_reported_bytes) >= 131_072
+                    || total_bytes.is_some_and(|total| downloaded_bytes >= total)
+                {
+                    last_reported_bytes = downloaded_bytes;
+                    if let Some(cb) = on_progress.as_mut() {
+                        cb(downloaded_bytes, total_bytes);
+                    }
+                }
             }
             file.flush()
                 .await

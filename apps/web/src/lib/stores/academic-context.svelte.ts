@@ -31,13 +31,21 @@ class AcademicContextStore {
   orgId = $state<string>("");
 
   private _selectedPeriodId = $state<string>(
-    localStorage.getItem("orbis_academic_period_id") ?? "",
+    typeof localStorage !== "undefined"
+      ? (localStorage.getItem("orbis_academic_period_id") ?? "")
+      : "",
   );
-  private _selectedClassId = $state<string>(
-    localStorage.getItem("orbis_academic_class_id") ?? "",
+  private _selectedSectionId = $state<string>(
+    typeof localStorage !== "undefined"
+      ? (localStorage.getItem("orbis_academic_section_id") ??
+          localStorage.getItem("orbis_academic_class_id") ??
+          "")
+      : "",
   );
   private _selectedSubjectId = $state<string>(
-    localStorage.getItem("orbis_academic_subject_id") ?? "",
+    typeof localStorage !== "undefined"
+      ? (localStorage.getItem("orbis_academic_subject_id") ?? "")
+      : "",
   );
 
   get selectedPeriodId(): string {
@@ -45,21 +53,27 @@ class AcademicContextStore {
   }
   set selectedPeriodId(val: string) {
     this._selectedPeriodId = val;
-    localStorage.setItem("orbis_academic_period_id", val);
+    if (typeof localStorage !== "undefined") {
+      localStorage.setItem("orbis_academic_period_id", val);
+    }
   }
-  get selectedClassId(): string {
-    return this._selectedClassId;
+  get selectedSectionId(): string {
+    return this._selectedSectionId;
   }
-  set selectedClassId(val: string) {
-    this._selectedClassId = val;
-    localStorage.setItem("orbis_academic_class_id", val);
+  set selectedSectionId(val: string) {
+    this._selectedSectionId = val;
+    if (typeof localStorage !== "undefined") {
+      localStorage.setItem("orbis_academic_section_id", val);
+    }
   }
   get selectedSubjectId(): string {
     return this._selectedSubjectId;
   }
   set selectedSubjectId(val: string) {
     this._selectedSubjectId = val;
-    localStorage.setItem("orbis_academic_subject_id", val);
+    if (typeof localStorage !== "undefined") {
+      localStorage.setItem("orbis_academic_subject_id", val);
+    }
   }
 
   get isReadOnly(): boolean {
@@ -227,8 +241,17 @@ class AcademicContextStore {
   }
 
   reset() {
+    this.currentYear = null;
+    this.allYears = [];
+    this.periods = [];
+    this.entityProfile = null;
+    this.gradeScaleItems = [];
+    this.yearStatus = "active";
+    this._isReadOnly = false;
+    this.isInitialized = false;
+    this.orgId = "";
     this.selectedPeriodId = "";
-    this.selectedClassId = "";
+    this.selectedSectionId = "";
     this.selectedSubjectId = "";
   }
 }

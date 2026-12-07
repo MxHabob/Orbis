@@ -877,6 +877,29 @@ impl SchedulingService {
             .collect())
     }
 
+    async fn session_period_chain(
+        &self,
+        ctx: &RequestContext,
+        period_id: Uuid,
+    ) -> Result<Vec<Uuid>, DomainError> {
+        let mut chain = Vec::new();
+        let mut seen = HashSet::new();
+        let mut cursor = Some(period_id);
+        while let Some(id) = cursor {
+            if !seen.insert(id) {
+                break;
+            }
+            chain.push(id);
+            let period = self
+                .period_repo
+                .find_by_id(id)
+                .await?
+                .filter(|p| p.org_id == ctx.tenant_id);
+            cursor = period.and_then(|p| p.parent_id);
+        }
+        Ok(chain)
+    }
+
     async fn schedule_exam_section(
         &self,
         ctx: &RequestContext,
@@ -885,12 +908,13 @@ impl SchedulingService {
         let session = self
             .exam_session_in_tenant(ctx, schedule.exam_session_id)
             .await?;
+        let period_chain = self.session_period_chain(ctx, session.period_id).await?;
         let offering = self
             .section_subject_repo
             .find_by_id(schedule.section_subject_id)
             .await?
             .filter(|offering| {
-                offering.org_id == ctx.tenant_id && offering.period_id == session.period_id
+                offering.org_id == ctx.tenant_id && period_chain.contains(&offering.period_id)
             })
             .ok_or_else(|| {
                 DomainError::Conflict(
@@ -945,14 +969,15 @@ impl SchedulingService {
                 "Exam schedules can only be changed before the session becomes active".into(),
             ));
         }
-        let offerings = self
-            .section_subject_repo
-            .find_by_period(session.period_id)
-            .await?
-            .into_iter()
-            .filter(|offering| offering.org_id == ctx.tenant_id)
-            .map(|offering| (offering.id, offering.section_id))
-            .collect::<HashMap<_, _>>();
+        let period_chain = self.session_period_chain(ctx, session.period_id).await?;
+        let mut offerings = HashMap::new();
+        for period_id in period_chain {
+            for offering in self.section_subject_repo.find_by_period(period_id).await? {
+                if offering.org_id == ctx.tenant_id {
+                    offerings.entry(offering.id).or_insert(offering.section_id);
+                }
+            }
+        }
         let mut occupied = self.exam_schedule_repo.find_by_session(session_id).await?;
         let mut used_offerings = occupied
             .iter()

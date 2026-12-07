@@ -14,7 +14,7 @@ import { createBulkWorkbookState } from "../bulk-grade-workbooks.svelte.ts";
 let {
   orgId,
   period,
-  currentClassId,
+  currentSectionId,
   blocked,
   canEdit,
   invalidCount = 0,
@@ -25,7 +25,7 @@ let {
 }: {
   orgId: string;
   period: AcademicPeriodDto;
-  currentClassId?: string | null;
+  currentSectionId?: string | null;
   blocked: boolean;
   canEdit: boolean;
   invalidCount?: number;
@@ -41,7 +41,7 @@ let {
 const state = createBulkWorkbookState({
   getOrgId: () => orgId,
   getPeriod: () => period,
-  getCurrentClassId: () => currentClassId,
+  getCurrentSectionId: () => currentSectionId,
   getBlocked: () => blocked,
   getCanEdit: () => canEdit,
   onBusyChange: (value) => onBusyChange(value),

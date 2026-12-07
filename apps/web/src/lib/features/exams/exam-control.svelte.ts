@@ -1,7 +1,3 @@
-import { onMount, tick, untrack } from "svelte";
-import type * as XLSX from "xlsx";
-import * as m from "$lib/paraglide/messages";
-import { getLocale } from "$lib/paraglide/runtime";
 import {
   api,
   extractErrorMessage,
@@ -11,24 +7,30 @@ import {
   gradePeriodOverride,
   isGradePeriodOverrideable,
 } from "$lib/api/period-override";
-import { periodOverrides } from "$lib/shared/utils/period-override.svelte";
+import * as m from "$lib/paraglide/messages";
+import { getLocale } from "$lib/paraglide/runtime";
 import { buildExportFilename } from "$lib/shared/utils/export";
+import { periodOverrides } from "$lib/shared/utils/period-override.svelte";
 import {
   academicContext,
   authStore,
   effectiveContext,
-  uiStore,
+  tabsStore,
 } from "$lib/stores";
-import { useUnsavedGuard } from "$lib/stores/unsaved-guard.svelte";
+import { usePersistedPreference } from "$lib/core/preferences/persisted-state.svelte";
+import { preferencesService } from "$lib/core/preferences/preferences.svelte";
 import { confirmStore } from "$lib/stores/confirm.svelte";
 import { orgContext } from "$lib/stores/org-context.svelte";
-import { toast } from "@orbis/ui";
+import { useUnsavedGuard } from "$lib/stores/unsaved-guard.svelte";
 import type {
   GridRow,
   GridRowsChangeEvent,
   OrbisColumnDef,
   OrbisGrid,
 } from "@orbis/svelte-grid";
+import { toast } from "@orbis/ui";
+import { onDestroy, tick, untrack } from "svelte";
+import type * as XLSX from "xlsx";
 import {
   buildGradeGridColumns,
   isGradeEntryOpen,
@@ -41,7 +43,7 @@ import {
   type SheetRow,
   type SheetScore,
   type SheetSubject,
-} from "./class-grade-sheet";
+} from "./section-grade-sheet";
 import type {
   GradeWorkbookChange,
   GradeWorkbookInvalidCell,
@@ -49,8 +51,6 @@ import type {
 } from "./grade-workbook";
 
 export interface ExamControlOptions {
-  fixedClassId?: () => string | null | undefined;
-  fixedStudentId?: () => string | null | undefined;
   readonly?: () => boolean;
 }
 
@@ -58,10 +58,54 @@ export function createExamControlState(
   getOrgId: () => string,
   options?: ExamControlOptions,
 ) {
-  let classId = $state<string | null>(null);
-  let periodId = $state<string | null>(null);
-  let subjectId = $state<string | null>("all");
-  let studentId = $state<string | null>("all");
+  const prefScope = () => ({ userId: authStore.userId, orgId: getOrgId() });
+  const savedSectionId = usePersistedPreference(
+    "grades.selectedSectionId",
+    prefScope,
+    { fallback: () => academicContext.selectedSectionId || "" },
+  );
+  const savedPeriodId = usePersistedPreference(
+    "grades.selectedPeriodId",
+    prefScope,
+    {
+      fallback: () => {
+        const examPeriod = preferencesService.get(
+          "exams.selectedPeriodId",
+          prefScope(),
+        );
+        if (examPeriod) return examPeriod;
+        const available = academicContext.allPeriods.filter(isGradeEntryOpen);
+        return available.length === 1 ? available[0]!.id : "";
+      },
+    },
+  );
+  const savedSubjectId = usePersistedPreference(
+    "grades.selectedSubjectId",
+    prefScope,
+    { fallback: () => "all" },
+  );
+  const savedStudentId = usePersistedPreference(
+    "grades.selectedStudentId",
+    prefScope,
+    { fallback: () => "all" },
+  );
+
+  const sectionId = $derived(savedSectionId.value || null);
+  const periodId = $derived.by(() => {
+    const candidate = savedPeriodId.value;
+    const periods = academicContext.allPeriods;
+    if (
+      candidate &&
+      periods.length &&
+      !periods.some((item) => item.id === candidate)
+    ) {
+      const available = periods.filter(isGradeEntryOpen);
+      return available.length === 1 ? available[0]!.id : null;
+    }
+    return candidate || null;
+  });
+  const subjectId = $derived(savedSubjectId.value || "all");
+  const studentId = $derived(savedStudentId.value || "all");
   let subjects = $state.raw<SheetSubject[]>([]);
   let rows = $state.raw<SheetRow[]>([]);
   let isLoading = $state(false);
@@ -75,7 +119,7 @@ export function createExamControlState(
   let scopeCanEnter = $state<boolean | null>(null);
   let bulkBusy = $state(false);
   let gridRef = $state<ReturnType<typeof OrbisGrid> | null>(null);
-  let stagedByClass = $state<Map<string, Map<string, GradeWorkbookChange>>>(
+  let stagedBySection = $state<Map<string, Map<string, GradeWorkbookChange>>>(
     new Map(),
   );
   let stagedInvalidCells = $state<Map<string, GradeWorkbookInvalidCell>>(
@@ -85,7 +129,126 @@ export function createExamControlState(
   let invalidCursor = $state(-1);
   let pendingFocusTarget = $state<GradeWorkbookInvalidCell | null>(null);
 
-  const guard = useUnsavedGuard({ title: m.common_unsaved_changes() });
+  const activeTabId = tabsStore.activeTabId || "default";
+  const DRAFT_PREFIX = `orbis.draft.grades.v1:${activeTabId}:`;
+
+  function draftKey(targetSectionId: string, targetPeriodId: string): string {
+    return `${DRAFT_PREFIX}${targetSectionId}:${targetPeriodId}`;
+  }
+
+  function clearDraftForScope(
+    targetSectionId: string | null,
+    targetPeriodId: string | null,
+  ) {
+    if (
+      typeof sessionStorage === "undefined" ||
+      !targetSectionId ||
+      !targetPeriodId
+    )
+      return;
+    try {
+      sessionStorage.removeItem(draftKey(targetSectionId, targetPeriodId));
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
+  function clearDraftForTab() {
+    if (typeof sessionStorage === "undefined") return;
+    try {
+      for (let i = sessionStorage.length - 1; i >= 0; i--) {
+        const key = sessionStorage.key(i);
+        if (key?.startsWith(DRAFT_PREFIX)) {
+          sessionStorage.removeItem(key);
+        }
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
+  function persistDraftForRows(
+    targetSectionId: string | null,
+    targetPeriodId: string | null,
+    currentRows: SheetRow[],
+    sheetSubjects: SheetSubject[],
+  ) {
+    if (
+      typeof sessionStorage === "undefined" ||
+      !targetSectionId ||
+      !targetPeriodId
+    )
+      return;
+    const diffs: Record<string, Record<string, SheetScore>> = {};
+    for (const row of currentRows) {
+      for (const subject of sheetSubjects) {
+        for (const component of subject.components) {
+          if (component.historical) continue;
+          const value =
+            (row[component.field] as SheetScore | undefined) ?? null;
+          const saved = savedScore(row.savedGrades[component.field]);
+          if (value !== saved) {
+            (diffs[row.student_id] ??= {})[component.field] = value;
+          }
+        }
+      }
+    }
+    try {
+      const key = draftKey(targetSectionId, targetPeriodId);
+      if (Object.keys(diffs).length === 0) {
+        sessionStorage.removeItem(key);
+      } else {
+        sessionStorage.setItem(key, JSON.stringify(diffs));
+      }
+    } catch {
+      // Ignore storage quota errors
+    }
+  }
+
+  function overlayDraftOnRows(
+    targetSectionId: string,
+    targetPeriodId: string,
+    baseRows: SheetRow[],
+    sheetSubjects: SheetSubject[],
+  ): SheetRow[] {
+    if (typeof sessionStorage === "undefined") return baseRows;
+    let diffs: Record<string, Record<string, SheetScore>> | null = null;
+    try {
+      const raw = sessionStorage.getItem(
+        draftKey(targetSectionId, targetPeriodId),
+      );
+      if (!raw) return baseRows;
+      diffs = JSON.parse(raw) as Record<string, Record<string, SheetScore>>;
+    } catch {
+      return baseRows;
+    }
+    if (!diffs) return baseRows;
+    return baseRows.map((row) => {
+      const studentDiffs = diffs?.[row.student_id];
+      if (!studentDiffs) return row;
+      return withSheetTotals(
+        { ...row, ...studentDiffs },
+        sheetSubjects,
+        academicContext.gradeScaleItems,
+      );
+    });
+  }
+
+  const unregisterDraftCleanup = tabsStore.registerDraftCleanup(
+    activeTabId,
+    clearDraftForTab,
+  );
+  onDestroy(() => unregisterDraftCleanup());
+
+  const guard = useUnsavedGuard({
+    title: m.common_unsaved_changes(),
+    preserveDraftOnTabSwitch: true,
+    onSave: async () => {
+      await save();
+      return !isDirty;
+    },
+    onDiscard: clearDraftForTab,
+  });
   const invalidList = $derived(Array.from(stagedInvalidCells.values()));
   const period = $derived(
     academicContext.allPeriods.find((item) => item.id === periodId),
@@ -113,6 +276,15 @@ export function createExamControlState(
       isGradePeriodOverrideable(period) &&
       visibleSubjects.length > 0,
   );
+  const hasPendingOverride = $derived(
+    periodId
+      ? periodOverrides.hasAnyPending(
+          visibleSubjects.map((subject) =>
+            gradePeriodOverride(periodId, subject.id),
+          ),
+        )
+      : false,
+  );
 
   const visibleRows = $derived(
     !studentId || studentId === "all"
@@ -130,9 +302,9 @@ export function createExamControlState(
           if (component.historical) continue;
           const value = row[component.field] as SheetScore | undefined;
           if (
-            classId &&
+            sectionId &&
             stagedInvalidCells.has(
-              `${classId}:${row.student_id}:${component.field}`,
+              `${sectionId}:${row.student_id}:${component.field}`,
             )
           ) {
             continue;
@@ -152,8 +324,8 @@ export function createExamControlState(
 
   const otherStagedItems = $derived.by(() => {
     const items: RecordGradeItemRequest[] = [];
-    for (const [cId, map] of stagedByClass) {
-      if (cId === classId) continue;
+    for (const [sId, map] of stagedBySection) {
+      if (sId === sectionId) continue;
       for (const change of map.values()) {
         items.push(change.item);
       }
@@ -193,95 +365,33 @@ export function createExamControlState(
     }),
   );
 
-  onMount(() => {
-    const scope = { userId: authStore.userId, organizationId: getOrgId() };
-    classId =
-      options?.fixedClassId?.() ||
-      uiStore.getPreference(
-        scope,
-        "grades.selectedClassId",
-        "",
-        (value): value is string => typeof value === "string",
-      ) ||
-      academicContext.selectedClassId ||
-      null;
-    periodId =
-      uiStore.getPreference(
-        scope,
-        "exams.selectedPeriodId",
-        "",
-        (value): value is string => typeof value === "string",
-      ) || null;
-  });
-
   $effect(() => {
-    const fixedClass = options?.fixedClassId?.();
-    if (fixedClass && classId !== fixedClass) {
-      classId = fixedClass;
-    }
-  });
-
-  $effect(() => {
-    const periods = academicContext.allPeriods;
-    if (
-      periodId &&
-      periods.length &&
-      !periods.some((item) => item.id === periodId)
-    )
-      periodId = null;
-    if (!periodId) {
-      const available = periods.filter(isGradeEntryOpen);
-      if (available.length === 1) periodId = available[0]!.id;
-    }
-  });
-
-  $effect(() => {
-    const selectedClass = options?.fixedClassId?.() || classId;
-    const fixedStudent = options?.fixedStudentId?.();
-    const selectedPeriod = periodId;
-    const hasPeriod = Boolean(period);
-    const scope = getOrgId();
+    const selectedSection = sectionId;
+    const selectedPeriod = period ? periodId : null;
     untrack(() => {
-      if (!options?.fixedClassId) {
-        academicContext.selectedClassId = selectedClass ?? "";
-        uiStore.setPreference(
-          { userId: authStore.userId, organizationId: scope },
-          "grades.selectedClassId",
-          selectedClass ?? "",
-        );
-      }
-      if (hasPeriod && selectedPeriod) {
-        uiStore.setPreference(
-          { userId: authStore.userId, organizationId: scope },
-          "exams.selectedPeriodId",
-          selectedPeriod,
-        );
-      }
-      subjectId = "all";
-      studentId = fixedStudent || "all";
-      void refresh(selectedClass, hasPeriod ? selectedPeriod : null);
+      void refresh(selectedSection, selectedPeriod);
     });
   });
 
   function overlayStagedOnRows(
-    targetClassId: string,
+    targetSectionId: string,
     baseRows: SheetRow[],
     sheetSubjects: SheetSubject[],
   ): SheetRow[] {
-    const classChanges = stagedByClass.get(targetClassId);
-    const classInvalid = new Map<string, Record<string, unknown>>();
+    const sectionChanges = stagedBySection.get(targetSectionId);
+    const sectionInvalid = new Map<string, Record<string, unknown>>();
     for (const invalid of stagedInvalidCells.values()) {
-      if (invalid.classId !== targetClassId) continue;
-      const fields = classInvalid.get(invalid.studentId) ?? {};
+      if (invalid.sectionId !== targetSectionId) continue;
+      const fields = sectionInvalid.get(invalid.studentId) ?? {};
       fields[invalid.field] = invalid.rawValue;
-      classInvalid.set(invalid.studentId, fields);
+      sectionInvalid.set(invalid.studentId, fields);
     }
     return baseRows.map((row) => {
       const edits: Record<string, unknown> = {
-        ...(classInvalid.get(row.student_id) ?? {}),
+        ...(sectionInvalid.get(row.student_id) ?? {}),
       };
-      if (classChanges) {
-        for (const change of classChanges.values()) {
+      if (sectionChanges) {
+        for (const change of sectionChanges.values()) {
           if (change.studentId === row.student_id) {
             edits[change.field] = change.after;
           }
@@ -295,19 +405,22 @@ export function createExamControlState(
     });
   }
 
-  async function refresh(selectedClass = classId, selectedPeriod = periodId) {
+  async function refresh(
+    selectedSection = sectionId,
+    selectedPeriod = periodId,
+  ) {
     const version = ++loadVersion;
     subjects = [];
     rows = [];
     rosterPeriodId = null;
     scopeCanEnter = null;
     loadError = false;
-    isLoading = Boolean(selectedClass && selectedPeriod);
-    if (!selectedClass || !selectedPeriod) return;
+    isLoading = Boolean(selectedSection && selectedPeriod);
+    if (!selectedSection || !selectedPeriod) return;
     try {
       const periods = await api.listAcademicPeriods();
       const sheet = await loadClassGradeSheet(
-        selectedClass,
+        selectedSection,
         selectedPeriod,
         periods,
       );
@@ -315,8 +428,17 @@ export function createExamControlState(
       subjects = sheet.subjects;
       rosterPeriodId = sheet.rosterPeriodId;
       scopeCanEnter = sheet.canEnter;
-      rows = overlayStagedOnRows(selectedClass, sheet.rows, sheet.subjects);
-      if (pendingFocusTarget && pendingFocusTarget.classId === selectedClass) {
+      const withDraft = overlayDraftOnRows(
+        selectedSection,
+        selectedPeriod,
+        sheet.rows,
+        sheet.subjects,
+      );
+      rows = overlayStagedOnRows(selectedSection, withDraft, sheet.subjects);
+      if (
+        pendingFocusTarget &&
+        pendingFocusTarget.sectionId === selectedSection
+      ) {
         const target = pendingFocusTarget;
         pendingFocusTarget = null;
         await tick();
@@ -332,16 +454,16 @@ export function createExamControlState(
   }
 
   function cellStyle(row: GridRow, column: OrbisColumnDef) {
-    if (!classId) return "";
+    if (!sectionId) return "";
     const studentKey = String(row.student_id);
     const colKey = String(column.id);
-    const fullKey = `${classId}:${studentKey}:${colKey}`;
+    const fullKey = `${sectionId}:${studentKey}:${colKey}`;
     if (stagedInvalidCells.has(fullKey)) {
       return spotlightCellId === fullKey
         ? "bg-destructive/30 text-destructive font-bold ring-2 ring-inset ring-destructive"
         : "bg-destructive/20 text-destructive font-semibold";
     }
-    if (stagedByClass.get(classId)?.has(`${studentKey}:${colKey}`)) {
+    if (stagedBySection.get(sectionId)?.has(`${studentKey}:${colKey}`)) {
       return "bg-primary/15 font-semibold";
     }
     return "";
@@ -352,9 +474,9 @@ export function createExamControlState(
     invalidCursor = (invalidCursor + 1) % invalidList.length;
     const target = invalidList[invalidCursor]!;
     spotlightCellId = target.id;
-    if (classId !== target.classId) {
+    if (sectionId !== target.sectionId) {
       pendingFocusTarget = target;
-      classId = target.classId;
+      savedSectionId.value = target.sectionId;
       return;
     }
     await tick();
@@ -366,16 +488,16 @@ export function createExamControlState(
       toast.error(plan.errors[0]);
       return;
     }
-    const nextByClass = new Map<string, Map<string, GradeWorkbookChange>>();
+    const nextBySection = new Map<string, Map<string, GradeWorkbookChange>>();
     for (const change of [...plan.changes, ...plan.conflicts]) {
-      const map = nextByClass.get(change.classId) ?? new Map();
+      const map = nextBySection.get(change.sectionId) ?? new Map();
       map.set(`${change.studentId}:${change.field}`, change);
-      nextByClass.set(change.classId, map);
+      nextBySection.set(change.sectionId, map);
     }
     const nextInvalid = new Map(
       plan.invalidCells.map((item) => [item.id, item]),
     );
-    stagedByClass = nextByClass;
+    stagedBySection = nextBySection;
     stagedInvalidCells = nextInvalid;
     spotlightCellId = null;
     invalidCursor = -1;
@@ -387,10 +509,13 @@ export function createExamControlState(
       return;
     }
 
-    if (classId && plan.sheets.some((sheet) => sheet.classId === classId)) {
-      rows = overlayStagedOnRows(classId, rows, subjects);
+    if (
+      sectionId &&
+      plan.sheets.some((sheet) => sheet.sectionId === sectionId)
+    ) {
+      rows = overlayStagedOnRows(sectionId, rows, subjects);
     } else if (plan.sheets[0]) {
-      classId = plan.sheets[0].classId;
+      savedSectionId.value = plan.sheets[0].sectionId;
     }
 
     if (plan.invalidCells.length) {
@@ -410,10 +535,12 @@ export function createExamControlState(
         confirmText: m.exams_grade_sheet_discard(),
         cancelText: m.common_action_cancel(),
         variant: "destructive",
+        requireHold: false,
       }))
     )
       return;
-    stagedByClass = new Map();
+    clearDraftForTab();
+    stagedBySection = new Map();
     stagedInvalidCells = new Map();
     spotlightCellId = null;
     invalidCursor = -1;
@@ -426,14 +553,14 @@ export function createExamControlState(
     const updated = new Map(
       event.changedRows.map((row) => [row.student_id, row as SheetRow]),
     );
-    if (classId) {
+    if (sectionId) {
       const nextInvalid = new Map(stagedInvalidCells);
       let invalidChanged = false;
       for (const changed of event.changedRows) {
         const sid = String(changed.student_id);
         for (const subject of subjects) {
           for (const component of subject.components) {
-            const fullKey = `${classId}:${sid}:${component.field}`;
+            const fullKey = `${sectionId}:${sid}:${component.field}`;
             if (nextInvalid.has(fullKey)) {
               const parsed = parseSheetScore(
                 changed[component.field],
@@ -459,6 +586,7 @@ export function createExamControlState(
         academicContext.gradeScaleItems,
       );
     });
+    persistDraftForRows(sectionId, periodId, rows, subjects);
   }
 
   function isGradeNotFoundError(error: unknown): boolean {
@@ -491,6 +619,7 @@ export function createExamControlState(
       }
       return withSheetTotals(next, subjects, academicContext.gradeScaleItems);
     });
+    persistDraftForRows(sectionId, periodId, rows, subjects);
   }
 
   async function save() {
@@ -523,7 +652,8 @@ export function createExamControlState(
       if (extraItems.length > 0) {
         const bulkResult = await api.bulkRecordGrades({ items: extraItems });
         bulkCount = bulkResult.count;
-        stagedByClass = new Map();
+        clearDraftForTab();
+        stagedBySection = new Map();
       }
       for (const id of deleteIds) {
         try {
@@ -544,7 +674,11 @@ export function createExamControlState(
       );
     } catch (error) {
       syncSavedRows(recordedGrades, deletedSet);
-      if (!periodOverrides.handleError(getOrgId(), error))
+      if (
+        !periodOverrides.handleError(getOrgId(), error, {
+          draftPreserved: isDirty,
+        })
+      )
         toast.error(extractErrorMessage(error));
     } finally {
       isSaving = false;
@@ -575,7 +709,7 @@ export function createExamControlState(
 
   async function exportWorkbook() {
     if (
-      !classId ||
+      !sectionId ||
       !period ||
       !rosterPeriodId ||
       !subjects.length ||
@@ -584,7 +718,7 @@ export function createExamControlState(
     )
       return;
     const scope = {
-      classId,
+      sectionId,
       rosterPeriodId,
       rows,
       subjects,
@@ -595,7 +729,7 @@ export function createExamControlState(
     try {
       const [section, { buildGradeWorkbook, downloadGradeWorkbook }] =
         await Promise.all([
-          api.getSection(scope.classId),
+          api.getSection(scope.sectionId),
           import("./grade-workbook"),
         ]);
       const workbook = buildGradeWorkbook(
@@ -610,7 +744,12 @@ export function createExamControlState(
             : academicContext.yearLabel,
           arabic,
         },
-        [{ ...scope, className: (arabic && section.name_ar) || section.name }],
+        [
+          {
+            ...scope,
+            sectionName: (arabic && section.name_ar) || section.name,
+          },
+        ],
       );
       await downloadGradeWorkbook(
         workbook,
@@ -632,23 +771,24 @@ export function createExamControlState(
   }
 
   async function stageClassWorkbook(workbook: XLSX.WorkBook) {
-    const sectionId = classId;
+    const activeSectionId = sectionId;
     const selectedPeriodId = periodId;
-    if (!sectionId || !selectedPeriodId) return;
+    if (!activeSectionId || !selectedPeriodId) return;
     const [periods, section, { reviewGradeWorkbook }] = await Promise.all([
       api.listAcademicPeriods(),
-      api.getSection(sectionId),
+      api.getSection(activeSectionId),
       import("./grade-workbook"),
     ]);
     const plan = await reviewGradeWorkbook(
       workbook,
       { orgId: getOrgId(), periodId: selectedPeriodId },
       async (scopeId) => {
-        if (scopeId !== sectionId) throw new Error(m.exams_workbook_use_bulk());
+        if (scopeId !== activeSectionId)
+          throw new Error(m.exams_workbook_use_bulk());
         return {
           ...(await loadClassGradeSheet(scopeId, selectedPeriodId, periods)),
-          classId: scopeId,
-          className: (arabic && section.name_ar) || section.name,
+          sectionId: scopeId,
+          sectionName: (arabic && section.name_ar) || section.name,
         };
       },
       arabic,
@@ -690,8 +830,8 @@ export function createExamControlState(
         : row;
     });
     if (plan.changes.length) {
-      subjectId = "all";
-      studentId = "all";
+      savedSubjectId.value = "all";
+      savedStudentId.value = "all";
       toast.success(m.exams_workbook_staged({ count: plan.changes.length }));
     } else {
       toast.warning(m.exams_workbook_no_changes());
@@ -727,34 +867,47 @@ export function createExamControlState(
         visibleSubjects.map((subject) =>
           gradePeriodOverride(activePeriodId, subject.id),
         ),
+        { draftPreserved: isDirty },
       );
     }
   }
 
   return {
-    get classId() {
-      return classId;
+    get sectionId() {
+      return sectionId;
     },
-    set classId(value) {
-      classId = value;
+    set sectionId(value) {
+      const next = value ?? "";
+      if (next === savedSectionId.value) return;
+      savedSectionId.value = next;
+      academicContext.selectedSectionId = next;
+      savedSubjectId.value = "all";
+      savedStudentId.value = "all";
     },
     get periodId() {
       return periodId;
     },
     set periodId(value) {
-      periodId = value;
+      const next = value ?? "";
+      if (next === savedPeriodId.value) return;
+      savedPeriodId.value = next;
+      if (next) {
+        preferencesService.set("exams.selectedPeriodId", next, prefScope());
+      }
+      savedSubjectId.value = "all";
+      savedStudentId.value = "all";
     },
     get subjectId() {
       return subjectId;
     },
     set subjectId(value) {
-      subjectId = value;
+      savedSubjectId.value = value || "all";
     },
     get studentId() {
       return studentId;
     },
     set studentId(value) {
-      studentId = value;
+      savedStudentId.value = value || "all";
     },
     get gridRef() {
       return gridRef;
@@ -818,6 +971,9 @@ export function createExamControlState(
     },
     get canRequestOverride() {
       return canRequestOverride;
+    },
+    get hasPendingOverride() {
+      return hasPendingOverride;
     },
     get invalidCount() {
       return invalidList.length;

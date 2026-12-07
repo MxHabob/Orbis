@@ -28,7 +28,7 @@ import { toast } from "@orbis/ui";
 import { Trash } from "@orbis/icons";
 import { confirmStore } from "$lib/stores/confirm.svelte";
 
-import ClassSelect from "$lib/features/academics/components/class-select.svelte";
+import SectionSelect from "$lib/features/academics/components/section-select.svelte";
 import SubjectSelect from "$lib/features/academics/components/subject-select.svelte";
 import PeriodSelect from "$lib/features/academics/components/period-select.svelte";
 import TeacherSelect from "$lib/features/academics/components/teacher-select.svelte";
@@ -39,14 +39,14 @@ import { FormField } from "@orbis/ui";
 
 let {
   orgId,
-  fixedClassId = "",
+  sectionId: initialSectionId = "",
   fixedPeriodId = "",
   editData,
   onSuccess,
   onCancel,
 }: {
   orgId: string;
-  fixedClassId?: string;
+  sectionId?: string;
   fixedPeriodId?: string;
   editData?: SectionSubjectDto | null;
   onSuccess?: () => void;
@@ -54,11 +54,13 @@ let {
 } = $props();
 
 const isEditMode = $derived(!!editData);
+const isSectionLocked = $derived(Boolean(initialSectionId) || isEditMode);
 
 // Form state
-let classId = $state(
+let sectionId = $state(
   untrack(
-    () => fixedClassId || (editData ? String(editData.section_id ?? "") : ""),
+    () =>
+      initialSectionId || (editData ? String(editData.section_id ?? "") : ""),
   ),
 );
 let subjectId = $state(
@@ -129,7 +131,7 @@ async function handleDelete() {
 
 async function handleSubmit() {
   form.values = {
-    class_id: classId,
+    class_id: sectionId,
     subject_id: subjectId,
     teacher_id: teacherId,
     period_id: periodId,
@@ -191,14 +193,14 @@ async function handleSubmit() {
         {/snippet}
       </FormField>
 
-      {#if !fixedClassId || isEditMode}
+      {#if !initialSectionId || isEditMode}
         <!-- Class -->
         <FormField label={m.common_word_semester()} error={form.errors.class_id?.[0]} required>
           {#snippet children()}
-          <ClassSelect
+          <SectionSelect
             {orgId}
-            bind:value={classId}
-            disabled={!!fixedClassId || isEditMode}
+            bind:value={sectionId}
+            disabled={isSectionLocked}
             placeholder={m.common_cs_form_select_class()}
             class="h-9 text-sm"
           />
@@ -357,7 +359,7 @@ async function handleSubmit() {
         type="submit"
         variant="lime"
         class="h-9 text-sm font-semibold"
-        disabled={isSaving || !classId || !subjectId || !periodId}
+        disabled={isSaving || !sectionId || !subjectId || !periodId}
       >
         {isSaving ? m.common_state_saving() : m.common_action_save()}
       </Button>

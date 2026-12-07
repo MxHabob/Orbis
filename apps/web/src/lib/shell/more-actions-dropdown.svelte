@@ -210,6 +210,7 @@ const iconClass = "text-muted-foreground shrink-0";
       </DropdownMenuSubContent>
     </DropdownMenuSub>
 
+    <DropdownMenuItem class={menuItemClass} onclick={() => window.open("https://store.mulverse.com/", "_blank", "noopener,noreferrer")}><GlobeAlt size={14} class={iconClass} /><span>{m.ui_shell_mulverse_store()}</span></DropdownMenuItem>
     <!-- Tour Navigation -->
     <DropdownMenuItem class={menuItemClass} onclick={() => alert('Tour is coming soon!')}>
       <GlobeAlt size={14} class={iconClass} />

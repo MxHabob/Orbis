@@ -145,14 +145,14 @@ export function withSheetTotals(
   };
 }
 
-async function loadStudents(classId: string, periodId: string) {
+async function loadStudents(sectionId: string, periodId: string) {
   const { api } = await import("$lib/api");
   const students: StudentDetailDto[] = [];
   let page = 1;
   let totalPages = 1;
   do {
     const result = await api.listStudents({
-      class_id: classId,
+      class_id: sectionId,
       period_id: periodId,
       page,
       page_size: 100,
@@ -198,7 +198,7 @@ export async function loadGradeSheetReferences() {
 }
 
 export async function loadClassGradeSheet(
-  classId: string,
+  sectionId: string,
   periodId: string,
   periods: AcademicPeriodDto[] = [],
   references?: Awaited<ReturnType<typeof loadGradeSheetReferences>>,
@@ -206,18 +206,28 @@ export async function loadClassGradeSheet(
   const { api } = await import("$lib/api");
   const chain = gradePeriodChain(periodId, periods);
   let rosterPeriodId = periodId;
-  let offerings = await api.listSectionSubjects(classId, rosterPeriodId);
+  let offerings = await api.listSectionSubjects(sectionId, rosterPeriodId);
   for (const ancestor of chain.slice(1)) {
     if (offerings.length) break;
-    const inherited = await api.listSectionSubjects(classId, ancestor.id);
+    const inherited = await api.listSectionSubjects(sectionId, ancestor.id);
     if (!inherited.length) continue;
     rosterPeriodId = ancestor.id;
     offerings = inherited;
   }
-  const [students, [subjects, schemes]] = await Promise.all([
-    loadStudents(classId, rosterPeriodId),
+  const [students, enrollments, [subjects, schemes]] = await Promise.all([
+    loadStudents(sectionId, rosterPeriodId),
+    api.listEnrollments({ sectionId, periodId: rosterPeriodId }),
     references ?? loadGradeSheetReferences(),
   ]);
+  const enrollmentByStudent = new Map<string, string>();
+  for (const item of enrollments) {
+    if (item.status !== "active" && item.status !== "pending_approval") {
+      continue;
+    }
+    if (!enrollmentByStudent.has(item.student_id) || item.status === "active") {
+      enrollmentByStudent.set(item.student_id, item.id);
+    }
+  }
   const subjectById = new Map(subjects.map((subject) => [subject.id, subject]));
   const schemeById = new Map(schemes.map((scheme) => [scheme.id, scheme]));
   const defaultScheme = schemes.find((scheme) => scheme.is_default);
@@ -226,7 +236,7 @@ export async function loadClassGradeSheet(
       __rowIndex: index + 1,
       student_id: student.id,
       student_number: student.student_number,
-      enrollment_id: enrollment?.id,
+      enrollment_id: enrollment?.id ?? enrollmentByStudent.get(student.id),
       student_name:
         person.full_name ||
         person.display_name ||
@@ -285,6 +295,9 @@ export async function loadClassGradeSheet(
         }
         const row = rowByStudent.get(grade.student_id);
         if (!row) continue;
+        if (!row.enrollment_id && grade.enrollment_id) {
+          row.enrollment_id = grade.enrollment_id;
+        }
         row[component.field] = savedScore(grade);
         row.savedGrades[component.field] = grade;
       }

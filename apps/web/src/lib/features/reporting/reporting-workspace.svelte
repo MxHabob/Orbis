@@ -70,7 +70,7 @@ let selectedDefinition = $state<ReportDefinitionDto | null>(null);
 let isSheetOpen = $state(false);
 let selectedFormat = $state<"PDF" | "HTML">("PDF");
 let selectedPeriodId = $state<string>("");
-let selectedClassId = $state<string>("");
+let selectedSectionId = $state<string>("");
 let selectedStudentId = $state<string>("");
 let dateFrom = $state<string>("");
 let dateTo = $state<string>("");
@@ -142,7 +142,7 @@ async function handleExecuteReport() {
   try {
     const params: Record<string, unknown> = {
       period_id: selectedPeriodId || undefined,
-      class_id: selectedClassId || undefined,
+      class_id: selectedSectionId || undefined,
       student_id: selectedStudentId || undefined,
       date_from: dateFrom || undefined,
       date_to: dateTo || undefined,
@@ -352,7 +352,7 @@ async function handlePreviewReport(jobId: string) {
     {students}
     bind:selectedFormat
     bind:selectedPeriodId
-    bind:selectedClassId
+    bind:selectedSectionId
     bind:selectedStudentId
     bind:dateFrom
     bind:dateTo

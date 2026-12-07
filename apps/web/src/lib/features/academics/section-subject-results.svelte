@@ -13,16 +13,16 @@ import {
 } from "./queries";
 
 let {
-  classId,
-  SectionSubjectId,
+  sectionId,
+  sectionSubjectId,
 }: {
   orgId: string;
-  classId: string;
-  SectionSubjectId: string;
+  sectionId: string;
+  sectionSubjectId: string;
 } = $props();
 
-const gradesQuery = createSectionSubjectGradesQuery(() => SectionSubjectId);
-const studentsQuery = createClassStudentsQuery(() => classId);
+const gradesQuery = createSectionSubjectGradesQuery(() => sectionSubjectId);
+const studentsQuery = createClassStudentsQuery(() => sectionId);
 
 const studentNames = $derived.by(() => {
   const map = new Map<string, string>();

@@ -448,7 +448,7 @@ function handleCancelClick() {
         onclick={() => (personSheetOpen = true)}
       >
         <User size={13} />
-        <span>{m.common_form_student_info()}</span>
+        <span>{m.common_personal_info()}</span>
       </Button>
     {/if}
   </Sheet.Header>
@@ -467,7 +467,7 @@ function handleCancelClick() {
         <AccordionTrigger class="px-1 py-3 text-sm font-semibold hover:no-underline text-foreground">
           <div class="flex items-center gap-2">
             <User size={16} class="text-primary" />
-            <span>{m.employees_tab_personal()}</span>
+            <span>{m.common_personal_info()}</span>
           </div>
         </AccordionTrigger>
         <AccordionContent class="px-1 pb-5 pt-2 flex flex-col gap-4 [&_label]:text-[13px]">

@@ -2,7 +2,12 @@
 import { createQuery } from "@tanstack/svelte-query";
 import { Button } from "@orbis/ui/button";
 import { Label } from "@orbis/ui/label";
-import ClassSelect from "$lib/features/academics/components/class-select.svelte";
+import {
+  createClassesQuery,
+  createSubjectsQuery,
+  SectionSelect,
+} from "$lib/features/academics";
+import { createExamSubjectsQuery } from "$lib/features/exams/queries";
 import {
   OrbisGrid,
   selectionColumn,
@@ -11,8 +16,10 @@ import {
   type OrbisColumnDef,
 } from "@orbis/svelte-grid";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@orbis/ui/sheet";
+import { Skeleton } from "@orbis/ui/skeleton";
 import { toast } from "@orbis/ui";
-import { api, extractErrorMessage } from "$lib/api";
+import { api, extractErrorMessage, queryKeys } from "$lib/api";
+import { academicContext } from "$lib/stores";
 import { getLocale } from "$lib/paraglide/runtime";
 import * as m from "$lib/paraglide/messages";
 import {
@@ -45,25 +52,33 @@ let isSaving = $state(false);
 let saveError = $state("");
 const ar = $derived(getLocale() === "ar");
 
-const sectionsQuery = createQuery(() => ({
-  queryKey: ["exam-bulk-sections", orgId, periodId],
-  queryFn: () => api.listSections(),
-  enabled: open && !!orgId && !!periodId,
-}));
-const subjectsQuery = createQuery(() => ({
-  queryKey: ["exam-bulk-subjects", orgId],
-  queryFn: () => api.listSubjects(),
-  enabled: open && !!orgId,
-}));
+const sectionsQuery = createClassesQuery(() => orgId);
+const subjectsQuery = createSubjectsQuery(() => orgId);
+const schedulesQuery = createExamSubjectsQuery(() => sessionId);
 const offeringsQuery = createQuery(() => ({
-  queryKey: ["exam-bulk-offerings", orgId, periodId],
-  queryFn: () => api.listSectionSubjects(undefined, periodId),
-  enabled: open && !!orgId && !!periodId,
-}));
-const schedulesQuery = createQuery(() => ({
-  queryKey: ["exam-bulk-schedules", orgId, sessionId],
-  queryFn: () => api.listExamSchedules(sessionId),
-  enabled: open && !!orgId && !!sessionId,
+  queryKey: queryKeys.academic.SectionSubjects("all", periodId),
+  queryFn: async () => {
+    const direct = await api.listSectionSubjects(undefined, periodId);
+    if (direct.length > 0) return direct;
+    const byId = new Map(
+      academicContext.allPeriods.map((p) => [String(p.id), p]),
+    );
+    let cursor = byId.get(String(periodId))?.parent_id;
+    const seen = new Set<string>([String(periodId)]);
+    while (cursor && !seen.has(String(cursor))) {
+      seen.add(String(cursor));
+      const inherited = await api.listSectionSubjects(
+        undefined,
+        String(cursor),
+      );
+      if (inherited.length > 0) return inherited;
+      cursor = byId.get(String(cursor))?.parent_id;
+    }
+    return direct;
+  },
+  enabled: !!orgId && !!periodId,
+  staleTime: 60 * 1000,
+  retry: 1,
 }));
 
 const sectionById = $derived(
@@ -101,7 +116,7 @@ const options = $derived(
   (offeringsQuery.data ?? []).filter(
     (offering) =>
       offering.is_active &&
-      offering.status === "active" &&
+      (!offering.status || offering.status === "active") &&
       sectionById.get(String(offering.section_id))?.is_active &&
       subjectById.get(String(offering.subject_id))?.is_active &&
       !scheduledIds.has(String(offering.id)),
@@ -110,7 +125,9 @@ const options = $derived(
 const visibleOptions = $derived(
   options.filter(
     (offering) =>
-      !sectionFilter || String(offering.section_id) === sectionFilter,
+      !sectionFilter ||
+      sectionFilter === "all" ||
+      String(offering.section_id) === sectionFilter,
   ),
 );
 const selectedRows = $derived(Object.values(entries));
@@ -201,10 +218,10 @@ const columns = $derived<OrbisColumnDef[]>([
   },
 ]);
 const isLoading = $derived(
-  sectionsQuery.isLoading ||
-    subjectsQuery.isLoading ||
-    offeringsQuery.isLoading ||
-    schedulesQuery.isLoading,
+  (sectionsQuery.isPending && !sectionsQuery.data) ||
+    (subjectsQuery.isPending && !subjectsQuery.data) ||
+    (offeringsQuery.isPending && !offeringsQuery.data) ||
+    (schedulesQuery.isPending && !schedulesQuery.data),
 );
 const loadError = $derived(
   sectionsQuery.error ||
@@ -352,47 +369,57 @@ async function submit() {
 </script>
 
 <Sheet bind:open onOpenChange={(value) => { if (!value) { entries = {}; sectionFilter = ""; saveError = ""; } }}>
-  <SheetContent contentClass="data-[side=end]:sm:!max-w-4xl" class="flex h-full flex-col overflow-hidden p-0">
+  <SheetContent contentClass="data-[side=end]:sm:!max-w-xl" class="flex h-full flex-col overflow-hidden p-0">
     <SheetHeader class="shrink-0 border-b border-border/40 px-6 py-4 text-start">
       <SheetTitle>{m.exams_bulk_subjects_title()}</SheetTitle>
-      <p class="text-xs text-muted-foreground">{m.exams_bulk_subjects_desc()}</p>
     </SheetHeader>
 
-    <div class="flex-1 space-y-4 overflow-y-auto p-6">
+    <div class="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden p-6">
       {#if loadError}
         <div class="flex items-center justify-between gap-3 rounded-md border border-destructive/30 p-3 text-sm text-destructive">
           <span>{extractErrorMessage(loadError)}</span>
           <Button variant="outline" size="sm" onclick={() => { sectionsQuery.refetch(); subjectsQuery.refetch(); offeringsQuery.refetch(); schedulesQuery.refetch(); }}>{m.onboarding_retry()}</Button>
         </div>
       {:else if isLoading}
-        <p class="text-sm text-muted-foreground">{m.exams_bulk_subjects_loading()}</p>
+        <div class="flex min-h-0 flex-1 flex-col gap-3" aria-busy="true">
+          <div class="flex items-center gap-2">
+            <Skeleton class="h-9 w-48 rounded-md" />
+            <Skeleton class="h-8 w-24 rounded-md" />
+            <Skeleton class="ms-auto h-4 w-20 rounded" />
+          </div>
+          <div class="flex min-h-0 flex-1 flex-col gap-2 rounded-md border border-border/70 p-3">
+            <Skeleton class="h-8 w-full rounded" />
+            {#each [1, 2, 3, 4, 5, 6] as row (row)}
+              <Skeleton class="h-9 w-full rounded" />
+            {/each}
+          </div>
+        </div>
       {:else}
-        <div class="flex flex-wrap items-center gap-2">
+        <div class="flex shrink-0 flex-wrap items-center gap-2">
           <Label for="bulk-exam-section" class="text-sm font-medium">{m.exams_bulk_subjects_col_section()}</Label>
-          <ClassSelect
+          <SectionSelect
             {orgId}
             id="bulk-exam-section"
             items={[...sectionById.values()].filter((section) => section.is_active)}
             showAllOption
             allOptionLabel={m.exams_bulk_subjects_all_sections()}
-            value={sectionFilter || null}
-            onchange={(v) => (sectionFilter = v ?? "")}
+            value={sectionFilter || "all"}
+            onchange={(v) => (sectionFilter = !v || v === "all" ? "" : v)}
             class="min-w-48"
           />
           <Button variant="ghost" size="sm" onclick={() => entries = {}} disabled={!selectedRows.length || isSaving}>{m.exams_bulk_subjects_clear_selection()}</Button>
           <span class="ms-auto text-xs text-muted-foreground">{m.exams_bulk_subjects_selected_count({ count: selectedRows.length })}</span>
         </div>
 
-        <p class="text-xs text-muted-foreground">{m.exams_bulk_subjects_hint()}</p>
-
         {#if visibleOptions.length === 0}
           <p class="rounded-md border border-dashed p-8 text-center text-sm text-muted-foreground">{m.exams_bulk_subjects_none_available()}</p>
         {:else}
-          <div class="h-[min(60dvh,42rem)] min-h-72 overflow-hidden rounded-md border border-border">
+          <div class="min-h-0 flex-1 overflow-hidden rounded-md border border-border">
             <OrbisGrid
               {columns}
               source={gridRows}
               rowIdKey="id"
+              height="100%"
               selectedRowIds={selectedIds}
               onaction={handleGridAction}
               onrowschange={handleRowsChange}
@@ -406,7 +433,7 @@ async function submit() {
           </div>
         {/if}
       {/if}
-      {#if saveError}<p role="alert" class="text-sm text-destructive">{saveError}</p>{/if}
+      {#if saveError}<p role="alert" class="shrink-0 text-sm text-destructive">{saveError}</p>{/if}
     </div>
 
     <div class="flex shrink-0 items-center justify-end gap-2 border-t border-border/40 bg-background px-6 py-4">

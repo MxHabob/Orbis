@@ -11,19 +11,19 @@ import WorkspaceCard from "./workspace-card.svelte";
 import { page } from "$app/state";
 
 interface Props {
-  classId: string;
+  sectionId: string;
   periodId: string;
 }
 
-let { classId, periodId }: Props = $props();
+let { sectionId, periodId }: Props = $props();
 
 const orgId = $derived(String(page.params.orgId || ""));
 const isArabic = $derived(getLocale() === "ar");
 
 const scheduleQuery = createQuery(() => ({
-  queryKey: ["class-schedule", classId, periodId],
-  queryFn: () => api.listScheduledLessons(periodId || "", classId || ""),
-  enabled: !!classId && !!periodId,
+  queryKey: ["class-schedule", sectionId, periodId],
+  queryFn: () => api.listScheduledLessons(periodId || "", sectionId || ""),
+  enabled: !!sectionId && !!periodId,
   staleTime: 2 * 60 * 1000,
 }));
 
@@ -127,7 +127,7 @@ const isLoading = $derived(scheduleQuery.isLoading || timeSlotsQuery.isLoading);
 <WorkspaceCard title={m.ui_class_schedule_weekly_class_timetable()}>
   {#snippet actions()}
     <a
-      href={localizeHref(`/${orgId}/academics/schedule?classId=${classId}`)}
+      href={localizeHref(`/${orgId}/academics/schedule?sectionId=${sectionId}`)}
       class="flex items-center gap-1.5 text-xs text-primary hover:underline font-semibold"
     >
       <Calendar size={13} />

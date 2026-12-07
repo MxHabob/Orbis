@@ -1344,6 +1344,15 @@ async fn deactivate_system_license(
     Ok(ApiResponse::ok(state.license_runtime.current_state_dto()))
 }
 
+fn metadata_text(metadata: Option<&serde_json::Value>, key: &str) -> Option<String> {
+    metadata
+        .and_then(|value| value.get(key))
+        .and_then(|value| value.as_str())
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned)
+}
+
 async fn build_trial_org_profile(
     state: &AppState,
     tenant_id: Uuid,
@@ -1353,18 +1362,19 @@ async fn build_trial_org_profile(
         .get_organization(tenant_id)
         .await?
         .ok_or_else(|| ApiError::not_found("Organization not found"))?;
+    let metadata = org.metadata.as_ref();
     Ok(orbis_domain::entities::license::TrialOrganizationProfile {
         id: org.id,
         name: org.name,
         name_ar: org.name_ar,
         slug: org.slug,
         institution_type: org.institution_type.as_str().to_string(),
-        organization_size: None,
-        educational_track: None,
-        country_code: None,
-        country_name: None,
-        region_name: None,
-        city: None,
+        organization_size: metadata_text(metadata, "organization_size"),
+        educational_track: metadata_text(metadata, "educational_track"),
+        country_code: metadata_text(metadata, "country_code"),
+        country_name: metadata_text(metadata, "country_name"),
+        region_name: metadata_text(metadata, "region_name"),
+        city: metadata_text(metadata, "city"),
     })
 }
 

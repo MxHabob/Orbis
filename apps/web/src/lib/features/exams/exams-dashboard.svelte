@@ -7,7 +7,8 @@ import { ArrowRight, Calendar, ChartBar, DocumentCheck } from "@orbis/icons";
 import { localizeHref } from "$lib/paraglide/runtime";
 import { formatDate } from "$lib/core/i18n";
 import { extractErrorMessage, type ExamSessionDto } from "$lib/api";
-import { authStore, academicContext, uiStore } from "$lib/stores";
+import { authStore, academicContext } from "$lib/stores";
+import { usePersistedPreference } from "$lib/core/preferences/persisted-state.svelte";
 import { createPeriodsQuery } from "$lib/features/academics";
 import { createExamSessionsQuery } from "$lib/features/exams/queries";
 import PeriodSelect from "$lib/features/academics/components/period-select.svelte";
@@ -16,7 +17,6 @@ import SessionCreateSheet from "$lib/features/exams/components/session-create-sh
 
 let { orgId }: { orgId: string } = $props();
 
-let selectedPeriodId = $state("");
 let isCreateSheetOpen = $state(false);
 
 const periodsQuery = createPeriodsQuery(() => orgId);
@@ -30,9 +30,31 @@ const activePeriod = $derived(
       period.status === "grade_submission",
   ) ?? periods[0],
 );
-const activePeriodId = $derived(
-  selectedPeriodId || (activePeriod ? String(activePeriod.id) : ""),
-);
+const prefScope = () => ({ userId: authStore.userId, orgId });
+const periodPref = usePersistedPreference("exams.selectedPeriodId", prefScope, {
+  fallback: () =>
+    academicContext.effectivePeriodId ||
+    (activePeriod ? String(activePeriod.id) : ""),
+});
+const activePeriodId = $derived.by(() => {
+  const candidate = periodPref.value;
+  if (
+    candidate &&
+    (periods.length === 0 ||
+      periods.some((period) => String(period.id) === candidate))
+  ) {
+    return candidate;
+  }
+  if (
+    academicContext.effectivePeriodId &&
+    periods.some(
+      (period) => String(period.id) === academicContext.effectivePeriodId,
+    )
+  ) {
+    return academicContext.effectivePeriodId;
+  }
+  return activePeriod ? String(activePeriod.id) : "";
+});
 const selectedPeriod = $derived(
   periods.find((period) => String(period.id) === activePeriodId),
 );
@@ -41,39 +63,6 @@ const sessionsQuery = createExamSessionsQuery(() => activePeriodId);
 const sessions = $derived<ExamSessionDto[]>(sessionsQuery.data ?? []);
 const isLoading = $derived(periodsQuery.isLoading || sessionsQuery.isLoading);
 const error = $derived(periodsQuery.error || sessionsQuery.error);
-const preferenceScope = () => ({
-  userId: authStore.userId,
-  organizationId: orgId,
-});
-
-$effect(() => {
-  if (periodsQuery.isLoading || periods.length === 0) return;
-
-  const isAvailable = (periodId: string) =>
-    periods.some((period) => String(period.id) === periodId);
-  const rememberedPeriodId = uiStore.getPreference(
-    preferenceScope(),
-    "exams.selectedPeriodId",
-    "",
-    (value): value is string => typeof value === "string",
-  );
-  const nextPeriodId = isAvailable(selectedPeriodId)
-    ? selectedPeriodId
-    : isAvailable(rememberedPeriodId)
-      ? rememberedPeriodId
-      : isAvailable(academicContext.effectivePeriodId)
-        ? academicContext.effectivePeriodId
-        : activePeriodId;
-
-  if (nextPeriodId !== selectedPeriodId) selectedPeriodId = nextPeriodId;
-  if (nextPeriodId) {
-    uiStore.setPreference(
-      preferenceScope(),
-      "exams.selectedPeriodId",
-      nextPeriodId,
-    );
-  }
-});
 const isGradeEntryOpen = $derived(
   Boolean(selectedPeriod?.can_enter_grades && !selectedPeriod.is_locked),
 );
@@ -122,7 +111,7 @@ function refetchAll() {
         orgId={orgId}
         placeholder={m.common_metrics_period()}
         disabled={periodsQuery.isLoading}
-        onchange={(periodId) => (selectedPeriodId = periodId || "")}
+        onchange={(periodId) => (periodPref.value = periodId || "")}
         class="w-full sm:min-w-52"
       />
       <Button

@@ -106,20 +106,20 @@ function handleNavigate(path: string) {
 function handleBranchSelect(id: string) {
   if (!branches.some((branch) => branch.id === id)) return;
   effectiveContext.setOrgUnit(id);
-  effectiveContext.setClass(null);
+  effectiveContext.setSection(null);
   return handleNavigate(`/${orgId}`);
 }
 
 function handleOrganizationSelect(id: string) {
   effectiveContext.setOrgUnit(null);
-  effectiveContext.setClass(null);
+  effectiveContext.setSection(null);
   return handleNavigate(`/${id}`);
 }
 
 function handleAllBranchesSelect() {
   if (!access.data?.organization_wide) return;
   effectiveContext.setOrgUnit(null);
-  effectiveContext.setClass(null);
+  effectiveContext.setSection(null);
   return handleNavigate(`/${orgId}`);
 }
 </script>

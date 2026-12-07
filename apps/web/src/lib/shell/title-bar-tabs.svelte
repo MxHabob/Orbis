@@ -2,11 +2,25 @@
 import { page } from "$app/state";
 import * as m from "$lib/paraglide/messages";
 import { deLocalizeUrl } from "$lib/paraglide/runtime";
-import { tabsStore } from "$lib/stores";
-import { Plus, XMark } from "@orbis/icons";
+import { tabsStore, type OpenTab } from "$lib/stores";
+import { Check, EllipsisHorizontal, Plus, XMark } from "@orbis/icons";
 import { Button } from "@orbis/ui/button";
-import { onMount, untrack } from "svelte";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuPortal,
+  DropdownMenuTrigger,
+} from "@orbis/ui/dropdown-menu";
+import { onMount, tick, untrack } from "svelte";
+import { cubicOut } from "svelte/easing";
+import { crossfade } from "svelte/transition";
 import { getRouteTitle } from "./route-titles";
+
+const [send, receive] = crossfade({
+  duration: 220,
+  easing: cubicOut,
+});
 
 let {
   orgId,
@@ -16,6 +30,7 @@ let {
 
 let tabStripEl = $state<HTMLDivElement | null>(null);
 let draggingTabId = $state<string | null>(null);
+let hasOverflow = $state(false);
 let suppressClick = false;
 
 const currentPath = $derived(deLocalizeUrl(page.url).pathname);
@@ -29,11 +44,43 @@ const currentTabTitle = $derived(
     : "Orbis",
 );
 
+function updateOverflow() {
+  if (!tabStripEl) {
+    hasOverflow = false;
+    return;
+  }
+  hasOverflow = tabStripEl.scrollWidth > tabStripEl.clientWidth + 2;
+}
+
+function canCloseTab(tab: OpenTab): boolean {
+  return tabsStore.tabs.length > 1 || tab.path !== `/${orgId}`;
+}
+
 $effect(() => {
   if (!orgId) return;
   const path = currentPath;
   const title = currentTabTitle;
   untrack(() => tabsStore.syncRoute(orgId, path, title));
+});
+
+$effect(() => {
+  const count = tabsStore.tabs.length;
+  const activeId = tabsStore.activeTabId;
+  void count;
+
+  tick().then(() => {
+    if (activeId && tabStripEl) {
+      const activeEl = tabStripEl.querySelector<HTMLElement>(
+        `[data-tab-id="${CSS.escape(activeId)}"]`,
+      );
+      activeEl?.scrollIntoView({
+        block: "nearest",
+        inline: "nearest",
+        behavior: "smooth",
+      });
+    }
+    updateOverflow();
+  });
 });
 
 function handleKeydown(e: KeyboardEvent) {
@@ -66,9 +113,17 @@ function handleLinkClickIntent(e: MouseEvent) {
   }
 }
 
+function handleWheel(e: WheelEvent) {
+  if (!tabStripEl || !hasOverflow) return;
+  if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+    e.preventDefault();
+    tabStripEl.scrollLeft += e.deltaY;
+  }
+}
+
 function startTabDrag(e: PointerEvent, tabId: string) {
   if (e.button !== 0 || tabsStore.tabs.length < 2) return;
-  if ((e.target as HTMLElement | null)?.closest("button")) return;
+  if ((e.target as HTMLElement | null)?.closest("[data-tab-close]")) return;
 
   const startX = e.clientX;
   let active = false;
@@ -139,84 +194,210 @@ function handleTabKeydown(e: KeyboardEvent, tabId: string) {
 onMount(() => {
   window.addEventListener("click", handleLinkClickIntent, true);
   window.addEventListener("auxclick", handleLinkClickIntent, true);
+
+  let resizeObserver: ResizeObserver | null = null;
+  if (tabStripEl && typeof ResizeObserver !== "undefined") {
+    resizeObserver = new ResizeObserver(() => {
+      updateOverflow();
+    });
+    resizeObserver.observe(tabStripEl);
+  }
+  updateOverflow();
+
   return () => {
     window.removeEventListener("click", handleLinkClickIntent, true);
     window.removeEventListener("auxclick", handleLinkClickIntent, true);
+    resizeObserver?.disconnect();
   };
 });
 </script>
 
 <svelte:window onkeydown={handleKeydown} />
 
-<div
-  bind:this={tabStripEl}
-  role="tablist"
-  class="flex items-end h-full min-w-0 flex-1 overflow-x-auto scrollbar-hide px-1 gap-1"
-  data-tauri-drag-region
->
-  {#each tabsStore.tabs as tab (tab.id)}
-    {@const active = tab.id === tabsStore.activeTabId}
-    {@const isDragging = draggingTabId === tab.id}
-    <div
-      data-tab-id={tab.id}
-      role="tab"
-      tabindex="0"
-      aria-selected={active}
-      onpointerdown={(e) => startTabDrag(e, tab.id)}
-      onclick={() => {
-        if (suppressClick) return;
-        tabsStore.activateTab(orgId, tab.id);
-      }}
-      onauxclick={(e) => {
-        if (e.button === 1) {
-          e.preventDefault();
-          tabsStore.closeTab(orgId, tab.id);
-        }
-      }}
-      onkeydown={(e) => handleTabKeydown(e, tab.id)}
-      class="group relative flex items-center justify-between gap-2 h-9 self-end pb-1 min-w-[104px] max-w-[196px] px-2.5 rounded-t-md font-medium transition-colors duration-150 shrink-0 select-none {isDragging
-        ? 'z-20 cursor-grabbing bg-background text-foreground ring-1 ring-primary/50 shadow-xs'
-        : active
-          ? 'bg-background text-foreground z-10 cursor-pointer'
-          : 'text-muted-foreground hover:text-foreground hover:bg-background/60 cursor-pointer'}"
-    >
-      <div class="flex items-center gap-1.5 min-w-0">
-        <span
-          class="size-1.5 rounded-full shrink-0 transition-colors duration-150 {active
-            ? 'bg-primary'
-            : 'bg-transparent'}"
-        ></span>
-        <span class="truncate text-[0.8125rem] leading-normal">{tab.title}</span>
-      </div>
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        onclick={(e) => {
-          e.stopPropagation();
-          tabsStore.closeTab(orgId, tab.id);
-        }}
-        class="size-4 p-0 rounded-sm text-muted-foreground/70 hover:bg-foreground/10 hover:text-foreground transition-opacity shrink-0 {active
-          ? 'opacity-80 hover:opacity-100'
-          : 'opacity-0 group-hover:opacity-100'}"
-        aria-label={m.titlebar_menu_close_tab()}
-        title={m.titlebar_menu_close_tab()}
-      >
-        <XMark size={11} />
-      </Button>
-    </div>
-  {/each}
-
-  <Button
-    variant="ghost"
-    size="icon-sm"
-    onclick={() =>
-      tabsStore.openNewTab(orgId, `/${orgId}`, m.common_nav_overview())}
-    class="size-7 text-muted-foreground hover:text-foreground self-center shrink-0"
-    title={m.titlebar_menu_new_tab()}
-    aria-label={m.titlebar_menu_new_tab()}
+<div class="flex items-center h-full min-w-0 flex-1">
+  <!-- Tab Strip: px-2 gives 8px room for connected bottom curves -->
+  <div
+    bind:this={tabStripEl}
+    role="tablist"
+    onwheel={handleWheel}
+    class="flex items-end h-full min-w-0 overflow-x-auto scrollbar-hide px-2 gap-1"
   >
-    <Plus size={14} />
-  </Button>
+    {#each tabsStore.tabs as tab (tab.id)}
+      {@const active = tab.id === tabsStore.activeTabId}
+      {@const isDragging = draggingTabId === tab.id}
+      {@const closable = canCloseTab(tab)}
+      <div
+        data-tab-id={tab.id}
+        role="tab"
+        tabindex="0"
+        aria-selected={active}
+        title={tab.title}
+        onpointerdown={(e) => startTabDrag(e, tab.id)}
+        onclick={() => {
+          if (suppressClick) return;
+          tabsStore.activateTab(orgId, tab.id);
+        }}
+        onauxclick={(e) => {
+          if (e.button === 1 && closable) {
+            e.preventDefault();
+            tabsStore.closeTab(orgId, tab.id);
+          }
+        }}
+        onkeydown={(e) => handleTabKeydown(e, tab.id)}
+        class="group relative flex items-center justify-between gap-2 h-[34px] self-end pb-1.5 shrink-0 max-w-[220px] px-3 select-none transition-colors duration-150 {isDragging
+          ? 'z-20 cursor-grabbing rounded-t-lg bg-background text-foreground ring-1 ring-primary/40'
+          : active
+            ? 'z-10 cursor-pointer text-foreground'
+            : 'cursor-pointer text-muted-foreground hover:text-foreground'}"
+      >
+        <!-- Inactive hover pill (aligned to 28px titlebar button height) -->
+        {#if !active && !isDragging}
+          <span
+            aria-hidden="true"
+            class="pointer-events-none absolute inset-x-0 top-0 h-7 rounded-md transition-colors duration-150 group-hover:bg-background/50"
+          ></span>
+        {/if}
 
-  <div class="flex-1 h-full min-w-6" data-tauri-drag-region></div>
+        <!-- Sliding Active Tab Surface + Connected Concave Bottom Corners -->
+        {#if active && !isDragging}
+          <div
+            aria-hidden="true"
+            in:receive={{ key: "active-tab-surface" }}
+            out:send={{ key: "active-tab-surface" }}
+            class="pointer-events-none absolute inset-0 rounded-t-lg bg-background"
+          >
+            <svg
+              viewBox="0 0 8 8"
+              class="absolute bottom-0 -start-2 size-2 text-background rtl:-scale-x-100"
+            >
+              <path d="M8 0v8H0a8 8 0 0 0 8-8Z" fill="currentColor" />
+            </svg>
+            <svg
+              viewBox="0 0 8 8"
+              class="absolute bottom-0 -end-2 size-2 text-background rtl:-scale-x-100"
+            >
+              <path d="M0 0v8h8a8 8 0 0 1-8-8Z" fill="currentColor" />
+            </svg>
+          </div>
+        {/if}
+
+        <div class="relative z-10 flex items-center gap-1.5 min-w-0 flex-1">
+          <span
+            class="size-1.5 rounded-full shrink-0 transition-colors duration-150 {tab.dirty
+              ? 'bg-amber-500'
+              : active
+                ? 'bg-primary'
+                : 'bg-transparent'}"
+          ></span>
+          <span class="truncate text-[0.8125rem] font-medium leading-normal">
+            {tab.title}
+          </span>
+        </div>
+
+        {#if closable}
+          <button
+            type="button"
+            data-tab-close
+            onclick={(e) => {
+              e.stopPropagation();
+              tabsStore.closeTab(orgId, tab.id);
+            }}
+            class="relative z-10 size-4 rounded-full flex items-center justify-center text-muted-foreground/70 hover:bg-foreground/10 hover:text-foreground transition-opacity duration-150 shrink-0 {active
+              ? 'opacity-65 hover:opacity-100'
+              : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100'}"
+            aria-label={m.titlebar_menu_close_tab()}
+            title={m.titlebar_menu_close_tab()}
+          >
+            <XMark size={10} />
+          </button>
+        {/if}
+      </div>
+    {/each}
+  </div>
+
+  <!-- Pinned Actions (aligned on the exact same 20px centerline as titlebar icons) -->
+  <div class="flex items-center gap-1 h-full shrink-0">
+    <Button
+      variant="ghost"
+      size="icon-sm"
+      onclick={() =>
+        tabsStore.openNewTab(orgId, `/${orgId}`, m.common_nav_overview())}
+      class="size-7 text-muted-foreground hover:text-foreground shrink-0"
+      title={m.titlebar_menu_new_tab()}
+      aria-label={m.titlebar_menu_new_tab()}
+    >
+      <Plus size={14} />
+    </Button>
+
+    {#if hasOverflow}
+      <DropdownMenu>
+        <DropdownMenuTrigger>
+          {#snippet child({ props }: { props: any })}
+            <Button
+              {...props}
+              variant="ghost"
+              size="icon-sm"
+              class="size-7 text-muted-foreground hover:text-foreground shrink-0"
+              title={m.ui_copy_more_options_2179e961()}
+              aria-label={m.ui_copy_more_options_2179e961()}
+            >
+              <EllipsisHorizontal size={15} />
+            </Button>
+          {/snippet}
+        </DropdownMenuTrigger>
+        <DropdownMenuPortal>
+          <DropdownMenuContent
+            align="end"
+            sideOffset={6}
+            class="w-60 max-h-72 overflow-y-auto p-1 z-50 select-none"
+          >
+            {#each tabsStore.tabs as tab (tab.id)}
+              {@const active = tab.id === tabsStore.activeTabId}
+              {@const closable = canCloseTab(tab)}
+              <DropdownMenuItem
+                class="group/item flex items-center justify-between gap-2 px-2 py-1.5 rounded-sm text-xs cursor-pointer {active
+                  ? 'bg-accent text-accent-foreground font-medium'
+                  : 'text-foreground'}"
+                onclick={() => tabsStore.activateTab(orgId, tab.id)}
+              >
+                <div class="flex items-center gap-2 min-w-0 flex-1">
+                  <span
+                    class="size-1.5 rounded-full shrink-0 {tab.dirty
+                      ? 'bg-amber-500'
+                      : active
+                        ? 'bg-primary'
+                        : 'bg-muted-foreground/35'}"
+                  ></span>
+                  <span class="truncate">{tab.title}</span>
+                </div>
+
+                <div class="flex items-center gap-1 shrink-0">
+                  {#if active}
+                    <Check size={13} class="text-primary shrink-0" />
+                  {/if}
+                  {#if closable}
+                    <button
+                      type="button"
+                      onclick={(e) => {
+                        e.stopPropagation();
+                        tabsStore.closeTab(orgId, tab.id);
+                      }}
+                      class="size-5 rounded-full flex items-center justify-center text-muted-foreground/70 hover:bg-foreground/10 hover:text-foreground opacity-0 group-hover/item:opacity-100 transition-opacity"
+                      aria-label={m.titlebar_menu_close_tab()}
+                      title={m.titlebar_menu_close_tab()}
+                    >
+                      <XMark size={11} />
+                    </button>
+                  {/if}
+                </div>
+              </DropdownMenuItem>
+            {/each}
+          </DropdownMenuContent>
+        </DropdownMenuPortal>
+      </DropdownMenu>
+    {/if}
+  </div>
+
+  <!-- Drag Spacer -->
+  <div class="flex-1 h-full min-w-4" data-tauri-drag-region></div>
 </div>

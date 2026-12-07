@@ -26,7 +26,8 @@ import {
   Plus,
   Refresh,
 } from "@orbis/icons";
-import { authStore, uiStore } from "$lib/stores";
+import { authStore } from "$lib/stores";
+import { usePersistedPreference } from "$lib/core/preferences/persisted-state.svelte";
 import YearCreateSheet from "$lib/features/settings/year-create-sheet.svelte";
 import PeriodCreateSheet from "$lib/features/academics/components/period-create-sheet.svelte";
 
@@ -51,56 +52,28 @@ const errorMessage = $derived(
 const isRefreshing = $derived(yearsQuery.isFetching || periodsQuery.isFetching);
 
 // ── Local UI State ───────────────────────────────────────────
-let selectedYearId = $state("");
-let viewMode = $state<"timeline" | "cards">("timeline");
-let restoredPrefsScopeKey = $state("");
+const prefScope = () => ({ userId: authStore.userId, orgId });
+const yearPref = usePersistedPreference("calendar.selectedYearId", prefScope, {
+  fallback: () => {
+    const active = years.find((y) => y.status === "active");
+    return active ? active.id : (years[0]?.id ?? "");
+  },
+});
+const viewModePref = usePersistedPreference("calendar.viewMode", prefScope, {
+  fallback: () => "timeline",
+});
+
+const selectedYearId = $derived.by(() => {
+  const candidate = yearPref.value;
+  if (candidate && years.some((y) => y.id === candidate)) return candidate;
+  const active = years.find((y) => y.status === "active");
+  return active ? active.id : (years[0]?.id ?? "");
+});
+const viewMode = $derived(viewModePref.value);
 let isYearSheetOpen = $state(false);
 let editingYear = $state<AcademicCalendarDto | null>(null);
 let isPeriodSheetOpen = $state(false);
 let editingPeriod = $state<AcademicPeriodDto | null>(null);
-
-$effect(() => {
-  const userId = authStore.userId;
-  if (!userId || !orgId) return;
-  const scopeKey = `${userId}:${orgId}`;
-  if (restoredPrefsScopeKey === scopeKey) return;
-  restoredPrefsScopeKey = scopeKey;
-  const scope = { userId, organizationId: orgId };
-
-  viewMode = uiStore.getPreference(
-    scope,
-    "calendar.viewMode",
-    "timeline",
-    (v): v is "timeline" | "cards" => v === "timeline" || v === "cards",
-  );
-  const savedYear = uiStore.getPreference(
-    scope,
-    "calendar.selectedYearId",
-    "",
-    (v): v is string => typeof v === "string",
-  );
-  if (savedYear) selectedYearId = savedYear;
-});
-
-$effect(() => {
-  const userId = authStore.userId;
-  if (!userId || !orgId || restoredPrefsScopeKey !== `${userId}:${orgId}`) {
-    return;
-  }
-  const scope = { userId, organizationId: orgId };
-  uiStore.setPreference(scope, "calendar.viewMode", viewMode);
-  uiStore.setPreference(scope, "calendar.selectedYearId", selectedYearId);
-});
-
-$effect(() => {
-  if (
-    years.length > 0 &&
-    (!selectedYearId || !years.some((y) => y.id === selectedYearId))
-  ) {
-    const active = years.find((y) => y.status === "active");
-    selectedYearId = active ? active.id : (years[0]?.id ?? "");
-  }
-});
 
 // ── Derived Calendar Data ────────────────────────────────────
 const currentYear = $derived(
@@ -239,7 +212,7 @@ function openEditPeriod(period: AcademicPeriodDto) {
             class="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md border px-3 text-xs font-medium transition-colors cursor-pointer {selected
               ? 'border-primary/30 bg-primary/10 text-primary'
               : 'border-transparent bg-transparent text-muted-foreground hover:bg-muted hover:text-foreground'}"
-            onclick={() => (selectedYearId = y.id)}
+            onclick={() => (yearPref.value = y.id)}
           >
             <span>{l(y.name_ar, y.name) || y.name}</span>
             {#if y.status === "active"}
@@ -257,7 +230,7 @@ function openEditPeriod(period: AcademicPeriodDto) {
             class="h-6 rounded-sm px-2.5 text-[11px] font-medium transition-colors cursor-pointer {viewMode === 'timeline'
               ? 'bg-background text-foreground shadow-2xs'
               : 'text-muted-foreground hover:text-foreground'}"
-            onclick={() => (viewMode = "timeline")}
+            onclick={() => (viewModePref.value = "timeline")}
           >
             {m.academic_calendar_timeline_view()}
           </button>
@@ -266,7 +239,7 @@ function openEditPeriod(period: AcademicPeriodDto) {
             class="h-6 rounded-sm px-2.5 text-[11px] font-medium transition-colors cursor-pointer {viewMode === 'cards'
               ? 'bg-background text-foreground shadow-2xs'
               : 'text-muted-foreground hover:text-foreground'}"
-            onclick={() => (viewMode = "cards")}
+            onclick={() => (viewModePref.value = "cards")}
           >
             {m.academic_calendar_cards_view()}
           </button>

@@ -348,14 +348,16 @@ async function resolveContexts(): Promise<Record<string, unknown>[]> {
 
       return latestWithStatus("active") ?? latestWithStatus("pending_approval");
     });
-    const classIds = [
+    const sectionIds = [
       ...new Set(
         activeEnrollments
           .map((enrollment) => enrollment?.section_id)
           .filter((id): id is string => Boolean(id)),
       ),
     ];
-    const classes = await Promise.all(classIds.map((id) => api.getSection(id)));
+    const classes = await Promise.all(
+      sectionIds.map((id) => api.getSection(id)),
+    );
     const classesById = new Map(classes.map((item) => [item.id, item]));
 
     return Promise.all(

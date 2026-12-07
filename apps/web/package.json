@@ -2,7 +2,7 @@
   "name": "@orbis/web",
   "productName": "Orbis",
   "private": true,
-  "version": "1.2.20",
+  "version": "1.2.21",
   "type": "module",
   "scripts": {
     "dev": "bun run i18n:compile && vite dev --clearScreen false",

@@ -265,7 +265,7 @@ async function executeChatStream(
             undefined,
           class_id:
             aiContext.context.section_id ||
-            academicContext.selectedClassId ||
+            academicContext.selectedSectionId ||
             undefined,
           subject_id:
             aiContext.context.subject_id ||
@@ -275,7 +275,7 @@ async function executeChatStream(
       : {
           route: page.url.pathname,
           period_id: academicContext.selectedPeriodId || undefined,
-          class_id: academicContext.selectedClassId || undefined,
+          class_id: academicContext.selectedSectionId || undefined,
           subject_id: academicContext.selectedSubjectId || undefined,
         };
     const activeUiContext = templateEditorContext
@@ -293,7 +293,7 @@ async function executeChatStream(
       academic_calendar_name: academicContext.yearLabel || null,
       period_id: academicContext.selectedPeriodId || null,
       period_name: academicContext.activePeriod?.name || null,
-      class_id: academicContext.selectedClassId || null,
+      class_id: academicContext.selectedSectionId || null,
       subject_id: academicContext.selectedSubjectId || null,
     };
 

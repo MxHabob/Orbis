@@ -43,9 +43,9 @@ import { createAssessmentSchemesQuery } from "$lib/features/academics/queries-as
 
 let {
   orgId,
-  classId,
-  SectionSubjectId,
-}: { orgId: string; classId: string; SectionSubjectId: string } = $props();
+  sectionId,
+  sectionSubjectId,
+}: { orgId: string; sectionId: string; sectionSubjectId: string } = $props();
 
 type GradeState = "present" | "absent" | "excused" | "exempt";
 type GradeCellState = { score: number | null; state: GradeState };
@@ -71,8 +71,8 @@ const canRequestOverride = $derived(
     isGradePeriodOverrideable(selectedPeriod),
 );
 
-const studentsQuery = createClassStudentsQuery(() => classId);
-const gradesQuery = createGradesQuery(() => SectionSubjectId);
+const studentsQuery = createClassStudentsQuery(() => sectionId);
+const gradesQuery = createGradesQuery(() => sectionSubjectId);
 const schemesQuery = createAssessmentSchemesQuery(() => orgId);
 
 const schemeComponents = $derived.by((): AssessmentColumnConfig[] => {
@@ -314,7 +314,7 @@ const matrixData = $derived.by((): GradeMatrixResponse => {
 
   return {
     period_id: selectedPeriodId,
-    section_subject_id: SectionSubjectId,
+    section_subject_id: sectionSubjectId,
     students,
     assessment_types: assessmentConfigs.map(({ code }) => code),
     components: hasScheme ? schemeComponents : undefined,
@@ -355,7 +355,7 @@ function decorateRows(rows: Record<string, unknown>[]) {
 const assessmentKeys = $derived(matrixData.assessment_types);
 
 function gradeDraftKey(): string {
-  return `grades:${orgId}:${SectionSubjectId}:${selectedPeriodId}`;
+  return `grades:${orgId}:${sectionSubjectId}:${selectedPeriodId}`;
 }
 
 type GradeDraftMap = Record<string, Record<string, GradeCellState | null>>;
@@ -392,7 +392,7 @@ $effect(() => {
   const studentOrderKey = matrixData.students
     .map((s) => s.student_id)
     .join(",");
-  const key = `${selectedPeriodId}|${SectionSubjectId}|${studentOrderKey}|${assessmentKeys.join(",")}`;
+  const key = `${selectedPeriodId}|${sectionSubjectId}|${studentOrderKey}|${assessmentKeys.join(",")}`;
   if (key !== lastMatrixKey && !isDirty) {
     const base = transformMatrixToSource(
       matrixData,
@@ -556,7 +556,7 @@ async function handleSaveAll() {
         items.push({
           student_id: String(row.student_id),
           period_id: selectedPeriodId,
-          section_subject_id: SectionSubjectId,
+          section_subject_id: sectionSubjectId,
           enrollment_id: row.enrollment_id
             ? String(row.enrollment_id)
             : undefined,
@@ -602,7 +602,7 @@ async function handleSaveAll() {
         <p class="text-[11px] text-muted-foreground">{m.common_control_entry_closed_desc()}</p>
       </div>
       {#if canRequestOverride}
-        <Button variant="outline" size="sm" class="h-7 text-xs" onclick={() => periodOverrides.open(orgId, [gradePeriodOverride(selectedPeriodId, SectionSubjectId)])}>
+        <Button variant="outline" size="sm" class="h-7 text-xs" onclick={() => periodOverrides.open(orgId, [gradePeriodOverride(selectedPeriodId, sectionSubjectId)])}>
           {m.shared_ui_request_override()}
         </Button>
       {/if}

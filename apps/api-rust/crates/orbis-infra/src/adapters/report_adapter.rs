@@ -2041,6 +2041,12 @@ fn build_dynamic_table_columns(
                         "term1Exam".into(),
                     ));
                     eval_cols.push((
+                        "term1Score".into(),
+                        "S1 Total".into(),
+                        "مجموع ف1".into(),
+                        "term1Score".into(),
+                    ));
+                    eval_cols.push((
                         "term2Coursework".into(),
                         "S2 Resultant".into(),
                         "المحصلة الثانية".into(),
@@ -2051,6 +2057,12 @@ fn build_dynamic_table_columns(
                         "S2 Exam".into(),
                         "نهاية العام".into(),
                         "term2Exam".into(),
+                    ));
+                    eval_cols.push((
+                        "term2Score".into(),
+                        "S2 Total".into(),
+                        "مجموع ف2".into(),
+                        "term2Score".into(),
                     ));
                 } else {
                     eval_cols.push((
@@ -2081,6 +2093,12 @@ fn build_dynamic_table_columns(
                     "t1_exam".into(),
                 ));
                 eval_cols.push((
+                    "t1_total".into(),
+                    "S1 Total".into(),
+                    "مجموع ف1".into(),
+                    "t1_total".into(),
+                ));
+                eval_cols.push((
                     "t2_coursework".into(),
                     "S2 Resultant".into(),
                     "محصلة ف2".into(),
@@ -2091,6 +2109,12 @@ fn build_dynamic_table_columns(
                     "S2 Exam".into(),
                     "اختبار ف2".into(),
                     "t2_exam".into(),
+                ));
+                eval_cols.push((
+                    "t2_total".into(),
+                    "S2 Total".into(),
+                    "مجموع ف2".into(),
+                    "t2_total".into(),
                 ));
             }
             DynamicTableShape::Transcript => {
@@ -2185,7 +2209,7 @@ fn build_dynamic_table_columns(
                 alignment: "center",
                 total_type: None,
                 total_label: None,
-                fixed_pct: Some(5.0),
+                fixed_pct: Some(4.0),
             });
             specs.push(DynamicColSpec {
                 id: "subject_name".into(),
@@ -2195,7 +2219,7 @@ fn build_dynamic_table_columns(
                 alignment: "start",
                 total_type: Some("label"),
                 total_label: Some("المجموع العام / Total"),
-                fixed_pct: Some(25.0),
+                fixed_pct: Some(20.0),
             });
             specs.push(DynamicColSpec {
                 id: "max_score".into(),

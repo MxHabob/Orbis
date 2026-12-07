@@ -12,6 +12,8 @@ const TRIAL_KEY_ACCOUNT: &str = "device";
 const INSTALLATION_ID_ACCOUNT: &str = "installation-id";
 const DEPLOYMENT_KEY_SERVICE: &str = "com.mulverse.orbis.deployment";
 const DEPLOYMENT_KEY_ACCOUNT: &str = "identity";
+const SNAPSHOT_KEY_SERVICE: &str = "com.mulverse.orbis.license";
+const SNAPSHOT_KEY_ACCOUNT: &str = "snapshot-key";
 #[cfg(windows)]
 const LEGACY_TRIAL_KEY_FILE: &str = "trial_device_key.dpapi";
 const TRIAL_KEY_LOCK_FILE: &str = ".trial-device-key.lock";
@@ -21,42 +23,76 @@ const HEADLESS_INSTALLATION_ID_FILE: &str = ".installation-id";
 const HEADLESS_TRIAL_KEY_FILE: &str = ".trial-device-key";
 #[cfg(target_os = "linux")]
 const HEADLESS_DEPLOYMENT_KEY_FILE: &str = ".deployment-identity";
+#[cfg(target_os = "linux")]
+const HEADLESS_SNAPSHOT_KEY_FILE: &str = ".license-snapshot-key";
 
 pub fn load_or_create(app_data_dir: &Path, installation_id: &str) -> Result<SigningKey, String> {
     load_or_create_with_service(app_data_dir, installation_id, TRIAL_KEY_SERVICE)
+}
+
+/// Load or create the 32-byte symmetric key used to encrypt the local license snapshot.
+pub fn load_or_create_snapshot_key(app_data_dir: &Path) -> Result<Zeroizing<[u8; 32]>, String> {
+    let lock = lock_identity_store(app_data_dir)?;
+    let result = load_or_create_32_byte_secret(
+        app_data_dir,
+        SNAPSHOT_KEY_SERVICE,
+        SNAPSHOT_KEY_ACCOUNT,
+        #[cfg(target_os = "linux")]
+        HEADLESS_SNAPSHOT_KEY_FILE,
+    );
+    let unlock_result =
+        FileExt::unlock(&lock).map_err(|error| format!("Failed to unlock snapshot key: {error}"));
+    match (result, unlock_result) {
+        (Err(error), _) => Err(error),
+        (Ok(_), Err(error)) => Err(error),
+        (Ok(key), Ok(())) => Ok(key),
+    }
+}
+
+fn load_or_create_32_byte_secret(
+    app_data_dir: &Path,
+    service: &str,
+    account: &str,
+    #[cfg(target_os = "linux")] headless_file: &str,
+) -> Result<Zeroizing<[u8; 32]>, String> {
+    #[cfg(target_os = "linux")]
+    if !has_linux_secret_service() {
+        return load_or_create_secret_file(&app_data_dir.join(headless_file));
+    }
+
+    let entry = Entry::new(service, account).map_err(|error| {
+        format!("Failed to open the operating system's secure key store: {error}")
+    })?;
+    match entry.get_password() {
+        Ok(encoded_seed) => decode_seed_bytes(&encoded_seed),
+        Err(KeyringError::NoEntry) => {
+            let mut seed = Zeroizing::new([0_u8; 32]);
+            rand::rngs::OsRng.fill_bytes(&mut *seed);
+            store_seed(&entry, &seed)?;
+            Ok(seed)
+        }
+        #[cfg(target_os = "linux")]
+        Err(error) if is_keyring_unavailable(&error) => {
+            load_or_create_secret_file(&app_data_dir.join(headless_file))
+        }
+        Err(error) => Err(format!(
+            "Failed to read secret from the operating system's secure key store: {error}"
+        )),
+    }
 }
 
 /// Load Orbis's deployment identity from the OS key store, creating it only
 /// when the key store explicitly reports that no identity exists.
 pub fn load_or_create_deployment_identity(app_data_dir: &Path) -> Result<SigningKey, String> {
     let lock = lock_identity_store(app_data_dir)?;
-    let result = (|| {
+    let result = load_or_create_32_byte_secret(
+        app_data_dir,
+        DEPLOYMENT_KEY_SERVICE,
+        DEPLOYMENT_KEY_ACCOUNT,
         #[cfg(target_os = "linux")]
-        if !has_linux_secret_service() {
-            return load_or_create_seed_file(&app_data_dir.join(HEADLESS_DEPLOYMENT_KEY_FILE));
-        }
-
-        let entry =
-            Entry::new(DEPLOYMENT_KEY_SERVICE, DEPLOYMENT_KEY_ACCOUNT).map_err(|error| {
-                format!("Failed to open the operating system's secure key store: {error}")
-            })?;
-        match entry.get_password() {
-            Ok(encoded_seed) => decode_seed(&encoded_seed),
-            Err(KeyringError::NoEntry) => {
-                let mut seed = Zeroizing::new([0_u8; 32]);
-                rand::rngs::OsRng.fill_bytes(&mut *seed);
-                store_seed(&entry, &seed)?;
-                Ok(SigningKey::from_bytes(&seed))
-            }
-            #[cfg(target_os = "linux")]
-            Err(error) if is_keyring_unavailable(&error) => {
-                load_or_create_seed_file(&app_data_dir.join(HEADLESS_DEPLOYMENT_KEY_FILE))
-            }
-            Err(error) => Err(format!(
-                "Failed to read the deployment identity from the operating system's secure key store: {error}"
-            )),
-        }
-    })();
+        HEADLESS_DEPLOYMENT_KEY_FILE,
+    )
+    .map(|seed| SigningKey::from_bytes(&seed));
     let unlock_result = FileExt::unlock(&lock)
         .map_err(|error| format!("Failed to unlock deployment identity: {error}"));
     match (result, unlock_result) {
@@ -273,19 +309,23 @@ fn remove_installation_key(service: &str, installation_id: &str) {
     }
 }
 
-fn decode_seed(encoded_seed: &str) -> Result<SigningKey, String> {
+fn decode_seed_bytes(encoded_seed: &str) -> Result<Zeroizing<[u8; 32]>, String> {
     let mut seed = Zeroizing::new(
         base64::engine::general_purpose::STANDARD
             .decode(encoded_seed)
-            .map_err(|_| "The stored trial identity is invalid".to_owned())?,
+            .map_err(|_| "The stored identity secret is invalid".to_owned())?,
     );
     let seed_array = Zeroizing::new(
         seed.as_slice()
             .try_into()
-            .map_err(|_| "The stored trial identity has an invalid size".to_owned())?,
+            .map_err(|_| "The stored identity secret has an invalid size".to_owned())?,
     );
     seed.zeroize();
-    Ok(SigningKey::from_bytes(&seed_array))
+    Ok(seed_array)
+}
+
+fn decode_seed(encoded_seed: &str) -> Result<SigningKey, String> {
+    decode_seed_bytes(encoded_seed).map(|seed| SigningKey::from_bytes(&seed))
 }
 
 fn store_seed(entry: &Entry, seed: &[u8; 32]) -> Result<(), String> {
@@ -459,20 +499,25 @@ fn load_or_create_installation_id_file(app_data_dir: &Path) -> Result<String, St
 }
 
 #[cfg(target_os = "linux")]
-fn load_or_create_seed_file(path: &Path) -> Result<SigningKey, String> {
+fn load_or_create_secret_file(path: &Path) -> Result<Zeroizing<[u8; 32]>, String> {
     if path.exists() {
         let encoded = Zeroizing::new(
             fs::read_to_string(path)
-                .map_err(|error| format!("Failed to read headless signing key: {error}"))?,
+                .map_err(|error| format!("Failed to read headless secret file: {error}"))?,
         );
-        return decode_seed(encoded.trim());
+        return decode_seed_bytes(encoded.trim());
     }
 
     let mut seed = Zeroizing::new([0_u8; 32]);
     rand::rngs::OsRng.fill_bytes(&mut *seed);
     let encoded = Zeroizing::new(base64::engine::general_purpose::STANDARD.encode(&*seed));
     write_restricted_secret_file(path, &encoded)?;
-    Ok(SigningKey::from_bytes(&seed))
+    Ok(seed)
+}
+
+#[cfg(target_os = "linux")]
+fn load_or_create_seed_file(path: &Path) -> Result<SigningKey, String> {
+    load_or_create_secret_file(path).map(|seed| SigningKey::from_bytes(&seed))
 }
 
 #[cfg(all(test, windows))]

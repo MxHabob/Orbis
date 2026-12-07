@@ -6,7 +6,7 @@ import {
   reviewGradeWorkbook,
   type GradeWorkbookSheet,
 } from "./grade-workbook";
-import { gradeStatus, parseSheetScore } from "./class-grade-sheet";
+import { gradeStatus, parseSheetScore } from "./section-grade-sheet";
 
 const context = {
   orgId: "org-a",
@@ -34,8 +34,8 @@ function scope(id: string, score?: number): GradeWorkbookSheet {
           updated_at: "revision-1",
         } as GradeDto);
   return {
-    classId: id,
-    className: "Section " + id,
+    sectionId: id,
+    sectionName: "Section " + id,
     rosterPeriodId: "term-1",
     canEnter: true,
     subjects: [
@@ -97,7 +97,10 @@ test("each section round-trips with its own enrollment, and blank cells leave gr
   expect(firstSheet["G4"]?.v).toBe(20);
   expect(result.errors).toEqual([]);
   expect(
-    result.sheets.map((sheet) => [sheet.classId, sheet.rows[0]?.student_name]),
+    result.sheets.map((sheet) => [
+      sheet.sectionId,
+      sheet.rows[0]?.student_name,
+    ]),
   ).toEqual([
     ["A", "Student"],
     ["B", "Student"],

@@ -132,14 +132,23 @@ for (const artifact of artifacts) {
       `Updater metadata has no signed manifest for ${expectedTarget}.`,
     );
   }
-  const updateFileName = decodeURIComponent(
-    path.basename(new URL(platform.url).pathname),
-  );
+  const parsedUrl = new URL(platform.url);
+  if (
+    parsedUrl.protocol !== "https:" ||
+    (parsedUrl.hostname !== "updates.mulverse.com" &&
+      !parsedUrl.hostname.endsWith(".mulverse.com"))
+  ) {
+    throw new Error(
+      `Updater metadata URL for ${expectedTarget} must use https://updates.mulverse.com: ${platform.url}`,
+    );
+  }
+  const updateFileName = decodeURIComponent(path.basename(parsedUrl.pathname));
   if (updateFileName !== artifact.fileName) {
     throw new Error(
       `Updater metadata for ${expectedTarget} points to ${updateFileName}, not ${artifact.fileName}.`,
     );
   }
+  artifact.downloadUrl = parsedUrl.toString();
 }
 
 const channels = await request(`/api/v1/admin/products/${productId}/channels`);
@@ -215,6 +224,7 @@ function matchesArtifact(record, artifact) {
     record.file_name === artifact.fileName &&
     record.platform === artifact.platform &&
     record.architecture === artifact.architecture &&
+    record.storage_path === artifact.downloadUrl &&
     record.checksum_sha256.toLowerCase() === artifact.checksum &&
     Number(record.file_size_bytes) === artifact.size &&
     record.signature === artifact.signature
@@ -230,30 +240,29 @@ for (const artifact of artifacts) {
   if (existing) {
     if (!matchesArtifact(existing, artifact)) {
       throw new Error(
-        `Existing Mulverse artifact ${artifact.platform}-${artifact.architecture} does not match the GitHub release.`,
+        `Existing Mulverse artifact ${artifact.platform}-${artifact.architecture} does not match the release manifest.`,
       );
     }
     console.log(`Reusing verified ${artifact.label} artifact ${existing.id}.`);
     continue;
   }
 
-  const signatureBase64 = Buffer.from(artifact.signature, "utf8").toString(
-    "base64",
-  );
   const registered = await request(
-    `/api/v1/admin/releases/${release.id}/artifacts/${artifact.platform}/${artifact.architecture}`,
+    `/api/v1/admin/releases/${release.id}/artifacts`,
     {
-      method: "PUT",
-      headers: {
-        "Content-Type": "application/octet-stream",
-        "x-file-name": artifact.fileName,
-        "x-checksum-sha256": artifact.checksum,
-        "x-signature-base64": signatureBase64,
-      },
-      body: createReadStream(artifact.filePath),
-      duplex: "half",
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        platform: artifact.platform,
+        architecture: artifact.architecture,
+        file_name: artifact.fileName,
+        storage_path: artifact.downloadUrl,
+        checksum_sha256: artifact.checksum,
+        signature: artifact.signature,
+        file_size_bytes: artifact.size,
+      }),
     },
-    { expected: [200, 201], retries: 0 },
+    { expected: [200, 201], retries: 2 },
   );
   if (
     registered.file_name !== artifact.fileName ||

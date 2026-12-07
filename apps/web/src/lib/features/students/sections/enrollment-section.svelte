@@ -3,7 +3,7 @@ import * as m from "$lib/paraglide/messages";
 import { BookOpen } from "@orbis/icons";
 import { Card, CardContent, CardHeader, CardTitle } from "@orbis/ui/card";
 import { Label } from "@orbis/ui/label";
-import { ClassSelect } from "$lib/features/academics";
+import { SectionSelect } from "$lib/features/academics";
 import CapacityIndicator from "$lib/shared/components/capacity-indicator.svelte";
 import StudyModeSelect from "$lib/shared/components/study-mode-select.svelte";
 import type { StudentFormState } from "../form-state.svelte";
@@ -26,9 +26,9 @@ let { state }: { state: StudentFormState } = $props();
           <span class="text-destructive">*</span>
         </Label>
         <div class="mt-1 flex min-w-0 flex-col gap-2">
-          <ClassSelect
+          <SectionSelect
             id="classSelect"
-            bind:value={state.personal.classId}
+            bind:value={state.personal.sectionId}
           />
           {#if state.selectedClass}
             {@const enrolledCount = state.selectedClass.current_students ?? 0}

@@ -288,6 +288,7 @@ async function handlePurgeDoc(id: string) {
     description: m.operations_ui_trash_permanently_delete_confirm(),
     confirmText: m.operations_ui_trash_permanently_delete(),
     variant: "destructive",
+    requireHold: true,
   });
   if (confirmed) {
     try {
@@ -313,6 +314,7 @@ async function handleEmptyTrash() {
     }),
     confirmText: m.operations_ui_trash_empty_action(),
     variant: "destructive",
+    requireHold: true,
   });
 
   if (confirmed) {
@@ -377,6 +379,7 @@ async function handleBatchPurge() {
     description: m.operations_ui_trash_delete_many_confirm(),
     confirmText: m.operations_ui_trash_permanently_delete(),
     variant: "destructive",
+    requireHold: true,
   });
 
   if (confirmed) {

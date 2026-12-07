@@ -214,6 +214,8 @@ export interface TableNode extends BaseNode {
       rowBgColor?: string;
       altRowBgColor?: string;
       fontSize?: number;
+      fontWeight?: string;
+      textColor?: string;
       fontFamily?: string;
       rowHeight?: number;
       padding?: number;
@@ -269,6 +271,8 @@ export interface TableColumn {
   formatter?: string;
   format?: string;
   defaultValue?: string;
+  fontWeight?: "normal" | "bold" | string;
+  textColor?: string;
   totalType?:
     | "none"
     | "sum"

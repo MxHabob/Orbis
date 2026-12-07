@@ -74,21 +74,46 @@ async function submit(event: SubmitEvent) {
   event.preventDefault();
   if (!request || !target || submitting || !request.reason.trim()) return;
   const current = request;
+  const reason = current.reason.trim();
+  const targetsToSubmit = current.targets.slice();
   submitting = true;
   try {
-    await api.submitOverride({ ...target, reason: current.reason.trim() });
-    void queryClient.invalidateQueries({ queryKey: queryKeys.workflow.all });
-    toast.success(m.common_override_submitted());
-    if (periodOverrides.request === current) {
-      const remaining = current.targets.slice(1);
-      if (remaining.length) {
-        current.targets = remaining;
-      } else {
+    const results = await Promise.allSettled(
+      targetsToSubmit.map((item) => api.submitOverride({ ...item, reason })),
+    );
+    const succeeded = targetsToSubmit.filter(
+      (_, index) => results[index]?.status === "fulfilled",
+    );
+    const failed = targetsToSubmit.filter(
+      (_, index) => results[index]?.status === "rejected",
+    );
+
+    if (succeeded.length > 0) {
+      periodOverrides.markSubmitted(succeeded);
+      void queryClient.invalidateQueries({ queryKey: queryKeys.workflow.all });
+    }
+
+    if (failed.length === 0) {
+      toast.success(
+        current.draftPreserved
+          ? `${m.common_override_submitted()} — ${m.common_override_draft_preserved()}`
+          : m.common_override_submitted(),
+      );
+      if (periodOverrides.request === current) {
         periodOverrides.dismiss();
       }
+      return;
     }
-  } catch (error) {
-    toast.error(extractErrorMessage(error));
+
+    const firstRejected = results.find(
+      (res): res is PromiseRejectedResult => res.status === "rejected",
+    );
+    if (firstRejected) {
+      toast.error(extractErrorMessage(firstRejected.reason));
+    }
+    if (periodOverrides.request === current) {
+      current.targets = failed;
+    }
   } finally {
     submitting = false;
   }
@@ -114,6 +139,11 @@ async function submit(event: SubmitEvent) {
             {#if period}<p class="text-muted-foreground">{l(period.name_ar, period.name)}</p>{/if}
           </div>
         {/if}
+        {#if request.draftPreserved}
+          <p class="rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-300">
+            {m.common_override_draft_preserved()}
+          </p>
+        {/if}
         {#if request.targets.length > 1}
           <p class="text-sm text-muted-foreground">{m.common_override_targets_remaining({ count: request.targets.length })}</p>
         {/if}
@@ -128,7 +158,9 @@ async function submit(event: SubmitEvent) {
           </Button>
           <Button type="submit" disabled={submitting || !request.reason.trim()}>
             {#if submitting}<LoadingIndicator class="me-2 size-4" size={16} />{/if}
-            {m.common_override_submit()}
+            {request.targets.length > 1
+              ? m.common_override_submit_all({ count: request.targets.length })
+              : m.common_override_submit()}
           </Button>
         </DialogFooter>
       </form>

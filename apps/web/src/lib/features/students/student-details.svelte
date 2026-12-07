@@ -164,13 +164,13 @@ const state = createStudentDetailsState(
               </div>
             </div>
 
-            {#if state.classId}
+            {#if state.sectionId}
               <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
                 <div class="lg:col-span-2">
-                  <AttendanceTrendsCard {orgId} selectedClass={state.classId} />
+                  <AttendanceTrendsCard {orgId} selectedClass={state.sectionId} />
                 </div>
                 <div>
-                  <GradeDistributionCard {orgId} selectedClass={state.classId} />
+                  <GradeDistributionCard {orgId} selectedClass={state.sectionId} />
                 </div>
               </div>
             {/if}

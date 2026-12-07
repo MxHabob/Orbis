@@ -35,7 +35,7 @@ import DeleteRecordButton from "../components/delete-record-button.svelte";
 import { refreshOnboardingState } from "../refresh-onboarding-state";
 import { BilingualNameFields } from "@orbis/ui/bilingual-name-fields";
 import { suggestLocalTranslation } from "$lib/shared/translation/local-engine";
-import ClassCreateSheet from "$lib/features/academics/components/class-create-sheet.svelte";
+import SectionCreateSheet from "$lib/features/academics/components/section-create-sheet.svelte";
 import { Pencil } from "@orbis/icons";
 
 let { orgId }: { orgId: string } = $props();
@@ -538,7 +538,7 @@ async function deleteClass(cls: SectionDto) {
   {/if}
 </div>
 
-<ClassCreateSheet
+<SectionCreateSheet
   bind:open={isEditClassOpen}
   {orgId}
   section={editingClass}

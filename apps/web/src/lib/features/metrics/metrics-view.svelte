@@ -12,7 +12,7 @@ import InstitutionOverviewCard from "./cards/institution-overview-card.svelte";
 import AttendanceTrendsCard from "./cards/attendance-trends-card.svelte";
 import TotalStudentsCard from "./cards/total-students-card.svelte";
 import GenderDistributionCard from "./cards/gender-distribution-card.svelte";
-import ClassDistributionCard from "./cards/class-distribution-card.svelte";
+import ClassDistributionCard from "./cards/section-distribution-card.svelte";
 import FeeCollectionCard from "./cards/fee-collection-card.svelte";
 import ProfitCard from "./cards/profit-card.svelte";
 import GradeDistributionCard from "./cards/grade-distribution-card.svelte";

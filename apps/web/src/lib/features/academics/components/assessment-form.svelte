@@ -19,14 +19,14 @@ import { BilingualNameFields } from "@orbis/ui/bilingual-name-fields";
 import { suggestLocalTranslation } from "$lib/shared/translation/local-engine";
 
 let {
-  classId,
+  sectionId,
   subjectId,
   periodId,
   defaultMonth,
   onSuccess,
   onCancel,
 }: {
-  classId: string;
+  sectionId: string;
   subjectId: string;
   periodId: string;
   defaultMonth?: number;
@@ -45,7 +45,7 @@ const form = new FormController({
   },
   schema: createAssessmentInputSchema,
   normalize: (values) => ({
-    class_id: classId,
+    class_id: sectionId,
     subject_id: subjectId,
     term_id: periodId,
     month: defaultMonth,
@@ -76,7 +76,7 @@ async function handleSubmit(e: SubmitEvent) {
       formula: {
         item_type: payload.item_type,
         weight: Number(payload.weight) || 15,
-        class_id: classId,
+        class_id: sectionId,
         subject_id: subjectId,
         period_id: periodId,
         month: defaultMonth ?? null,

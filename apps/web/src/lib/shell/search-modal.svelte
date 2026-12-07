@@ -497,7 +497,19 @@ const knownSystemPages = $derived<PageEntry[]>([
     title: m.common_search_group_classes(),
     path: `/${currentOrgId}/academics/sections`,
     icon: BookOpen,
-    keywords: ["شعب", "الشُعب", "الشعب الدراسية"],
+    keywords: ["شعب", "الشُعب", "الشعب الدراسية", "فصول", "صفوف"],
+  },
+  {
+    title: m.academics_nav_assignments(),
+    path: `/${currentOrgId}/academics/assignments`,
+    icon: BookOpen,
+    keywords: ["إسناد", "إسناد المواد", "المعلمين", "المواد"],
+  },
+  {
+    title: m.settings_nav_academic_calendars(),
+    path: `/${currentOrgId}/academics/calendar`,
+    icon: Calendar,
+    keywords: ["تقويم", "التقويم الأكاديمي", "السنة الدراسية"],
   },
   {
     title: m.common_promo_attendance(),
@@ -515,9 +527,28 @@ const knownSystemPages = $derived<PageEntry[]>([
     icon: DocumentCheck,
   },
   {
-    title: m.common_control_label(),
+    title: m.common_exams_sessions_title(),
+    path: `/${currentOrgId}/academics/exams/sessions`,
+    icon: DocumentCheck,
+    keywords: ["فترات اختبارية", "الاختبارات", "دورات"],
+  },
+  {
+    title: m.common_breadcrumb_grades(),
     path: `/${currentOrgId}/academics/grades`,
     icon: AdjustmentsHorizontal,
+    keywords: ["درجات", "إدخال الدرجات", "رصد", "كنترول"],
+  },
+  {
+    title: m.academics_nav_results_review(),
+    path: `/${currentOrgId}/academics/results`,
+    icon: DocumentCheck,
+    keywords: ["نتائج", "مراجعة النتائج", "الشهادات"],
+  },
+  {
+    title: m.academics_overview_card_promotion_title(),
+    path: `/${currentOrgId}/academics/promotion`,
+    icon: Users,
+    keywords: ["ترفيع", "الترفيع الأكاديمي", "ترقية"],
   },
   {
     title: m.common_nav_finance(),
@@ -558,6 +589,24 @@ const knownSystemPages = $derived<PageEntry[]>([
     title: m.common_autopilot_popover_ai_center(),
     path: `/${currentOrgId}/ai-center`,
     icon: Bolt,
+  },
+  {
+    title: m.ai_center_nav_integrations(),
+    path: `/${currentOrgId}/ai-center/integrations`,
+    icon: Sparkles,
+    keywords: ["تكاملات", "تطبيقات", "متجر", "ذكاء اصطناعي"],
+  },
+  {
+    title: m.settings_nav_approvals(),
+    path: `/${currentOrgId}/approvals`,
+    icon: DocumentCheck,
+    keywords: ["اعتمادات", "موافقات"],
+  },
+  {
+    title: m.license_nav_title(),
+    path: `/${currentOrgId}/billing`,
+    icon: CreditCard,
+    keywords: ["فوترة", "تراخيص", "اشتراك"],
   },
   {
     title: m.settings_nav_templates(),
@@ -641,24 +690,68 @@ const knownSystemPages = $derived<PageEntry[]>([
     path: `/${currentOrgId}/account`,
     icon: Settings,
   },
+  {
+    title: m.settings_nav_archive(),
+    path: `/${currentOrgId}/settings/archive`,
+    icon: DocumentPage,
+    keywords: ["أرشيف", "مستندات", "ملفات"],
+  },
+  {
+    title: m.ui_page_settings_archive_trash(),
+    path: `/${currentOrgId}/settings/archive/trash`,
+    icon: DocumentPage,
+    keywords: ["سلة المحذوفات", "المحذوفات", "استعادة"],
+  },
+  {
+    title: m.settings_nav_database(),
+    path: `/${currentOrgId}/settings/database`,
+    icon: Settings,
+    keywords: ["قاعدة البيانات", "نسخ احتياطي", "استعادة"],
+  },
+  {
+    title: m.settings_nav_import_export(),
+    path: `/${currentOrgId}/settings/bulk-input`,
+    icon: DocumentPage,
+    keywords: ["إدخال جماعي", "استيراد", "تصدير"],
+  },
+  {
+    title: m.settings_nav_orbis_mobile(),
+    path: `/${currentOrgId}/settings/mulverse`,
+    icon: Sparkles,
+    keywords: ["مالفيرس", "سحابة", "ربط"],
+  },
 ]);
 
 const routeAliases: Record<string, string[]> = {
   students: ["طلاب", "طالب", "التلاميذ"],
   employees: ["موظفون", "موظفين", "معلمون", "معلمين"],
+  payroll: ["رواتب", "مسيرات", "الرواتب"],
   reports: ["تقارير", "تقرير", "تحليلات"],
   academics: ["أكاديميات", "دراسة", "تعليم"],
-  classes: ["فصول", "الفصول", "صفوف", "الصفوف", "شعب"],
+  sections: ["شعب", "الشُعب", "فصول", "الفصول", "صفوف", "الصفوف"],
+  assignments: ["إسناد", "إسناد المواد", "المعلمين"],
   attendance: ["حضور", "غياب", "الحضور والغياب"],
   exams: ["اختبارات", "امتحانات", "اختبار"],
+  sessions: ["فترات اختبارية", "دورات"],
+  grades: ["درجات", "إدخال الدرجات", "رصد", "كنترول"],
+  results: ["نتائج", "مراجعة النتائج", "الشهادات"],
+  promotion: ["ترفيع", "الترفيع الأكاديمي", "ترقية"],
+  calendar: ["تقويم", "التقويم الأكاديمي"],
   schedule: ["جدول", "الجدول الدراسي", "مواعيد"],
   finance: ["مالية", "المالية", "محاسبة"],
   fees: ["رسوم", "الرسوم"],
   payments: ["مدفوعات", "المدفوعات", "سداد"],
+  disbursements: ["مصروفات", "سندات صرف"],
   accounts: ["حسابات", "الحسابات", "حسابات مالية"],
   "journal-entries": ["قيود", "قيود يومية", "القيود اليومية"],
   statement: ["كشف حساب", "كشف الحساب", "أستاذ عام"],
   settings: ["إعدادات", "الاعدادات", "الضبط"],
+  archive: ["أرشيف", "مستندات"],
+  trash: ["سلة المحذوفات", "المحذوفات", "استعادة"],
+  database: ["قاعدة البيانات", "نسخ احتياطي"],
+  "bulk-input": ["إدخال جماعي", "استيراد", "تصدير"],
+  mulverse: ["مالفيرس", "ربط"],
+  integrations: ["تكاملات", "تطبيقات", "متجر"],
   periods: ["فترات", "الفترات الدراسية", "الفصل الدراسي"],
   subjects: ["مواد", "المواد", "مقررات", "المقررات"],
   rooms: ["قاعات", "القاعات", "غرف"],
@@ -672,7 +765,8 @@ const routeAliases: Record<string, string[]> = {
   audit: ["تدقيق", "سجل التدقيق", "سجل العمليات"],
   notifications: ["إشعارات", "الإشعارات", "تنبيهات"],
   security: ["أمان", "الأمان", "حماية"],
-  billing: ["فوترة", "الفوترة", "اشتراك"],
+  billing: ["فوترة", "الفوترة", "اشتراك", "تراخيص"],
+  approvals: ["اعتمادات", "موافقات"],
   onboarding: ["تهيئة", "الإعداد الأولي"],
 };
 
@@ -689,6 +783,7 @@ const systemPages = $derived.by((): PageEntry[] => {
 
     const routePath = route[1] === "/" ? "" : route[1];
     if (/\[[^/]+\]/.test(routePath)) continue;
+    if (routePath.startsWith("/onboarding/")) continue;
 
     const path = `/${currentOrgId}${routePath}`;
     if (knownPaths.has(path)) continue;
@@ -710,11 +805,13 @@ const systemPages = $derived.by((): PageEntry[] => {
       .flatMap((part) => routeAliases[part] ?? []);
     const icon = routePath.includes("/finance/")
       ? Banknotes
-      : routePath.includes("/settings/")
+      : routePath.includes("/settings/") || routePath.includes("/account/")
         ? Settings
-        : routePath.includes("/academics/")
-          ? BookOpen
-          : ChartBar;
+        : routePath.includes("/ai-center/")
+          ? Bolt
+          : routePath.includes("/academics/")
+            ? BookOpen
+            : ChartBar;
 
     pages.push({ title, path, icon, keywords });
     knownPaths.add(path);

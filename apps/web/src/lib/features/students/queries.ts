@@ -38,7 +38,7 @@ import { academicContext } from "$lib/stores";
 /** Query and actions for the students directory screen. */
 export function createStudentDirectoryQuery(orgId: () => string) {
   const getStudentFilter = () => ({
-    class_id: studentsStore.selectedClassId ?? undefined,
+    class_id: studentsStore.selectedSectionId ?? undefined,
     status:
       studentsStore.statusFilter === "all"
         ? undefined
@@ -106,12 +106,12 @@ export function createStudentDirectoryQuery(orgId: () => string) {
     studentsStore.statusFilter = status;
   }
 
-  function setClassFilter(classId: string | null) {
-    studentsStore.selectedClassId = classId;
+  function setSectionFilter(sectionId: string | null) {
+    studentsStore.selectedSectionId = sectionId;
   }
 
   function clearFilters() {
-    studentsStore.selectedClassId = null;
+    studentsStore.selectedSectionId = null;
     studentsStore.statusFilter = "active";
     studentsStore.searchQuery = "";
   }
@@ -245,12 +245,12 @@ export function createStudentDirectoryQuery(orgId: () => string) {
     set search(query: string) {
       studentsStore.searchQuery = query;
     },
-    get selectedClassId() {
-      return studentsStore.selectedClassId;
+    get selectedSectionId() {
+      return studentsStore.selectedSectionId;
     },
     get hasActiveFilters() {
       return (
-        studentsStore.selectedClassId !== null ||
+        studentsStore.selectedSectionId !== null ||
         studentsStore.statusFilter !== "active" ||
         studentsStore.searchQuery !== ""
       );
@@ -260,7 +260,7 @@ export function createStudentDirectoryQuery(orgId: () => string) {
     },
     updateSearch,
     setStatusFilter,
-    setClassFilter,
+    setSectionFilter,
     clearFilters,
     loadMoreStudents,
     retry,
@@ -489,6 +489,16 @@ export function createDeleteStudentsMutation() {
   }));
 }
 
+/** Query soft-deleted students for Trash Center */
+export function createTrashStudentsQuery(enabled: () => boolean = () => true) {
+  return createQuery(() => ({
+    queryKey: [...queryKeys.student.all, "trash"],
+    queryFn: () => api.listTrashStudents(),
+    enabled: enabled(),
+    staleTime: 60 * 1000,
+  }));
+}
+
 /** Restore soft deleted student mutation */
 export function createRestoreStudentMutation() {
   const queryClient = useQueryClient();
@@ -630,7 +640,7 @@ export function createStudentTermResultsQuery(
   orgId: () => string,
   studentId: () => string,
   periodId: () => string,
-  classId: () => string | undefined,
+  sectionId: () => string | undefined,
   enabled: () => boolean = () => true,
 ) {
   return createQuery(() => ({
@@ -638,13 +648,13 @@ export function createStudentTermResultsQuery(
       "assessment-term-results",
       studentId(),
       periodId(),
-      classId() ?? "",
+      sectionId() ?? "",
     ],
     queryFn: () =>
       api.getStudentTermResults(
         studentId(),
         periodId(),
-        classId() || undefined,
+        sectionId() || undefined,
       ),
     enabled: !!orgId() && !!studentId() && !!periodId() && enabled(),
   }));
@@ -654,7 +664,7 @@ export function createStudentAnnualResultsQuery(
   orgId: () => string,
   studentId: () => string,
   calendarId: () => string,
-  classId: () => string | undefined,
+  sectionId: () => string | undefined,
   enabled: () => boolean = () => true,
 ) {
   return createQuery(() => ({
@@ -662,13 +672,13 @@ export function createStudentAnnualResultsQuery(
       "assessment-annual-results",
       studentId(),
       calendarId(),
-      classId() ?? "",
+      sectionId() ?? "",
     ],
     queryFn: () =>
       api.getStudentAnnualResults(
         studentId(),
         calendarId(),
-        classId() || undefined,
+        sectionId() || undefined,
       ),
     enabled: !!orgId() && !!studentId() && !!calendarId() && enabled(),
   }));
@@ -678,7 +688,7 @@ export function createStudentCertificateResultsQuery(
   orgId: () => string,
   studentId: () => string,
   calendarId: () => string,
-  classId: () => string | undefined,
+  sectionId: () => string | undefined,
   enabled: () => boolean = () => true,
 ) {
   return createQuery(() => ({
@@ -687,14 +697,14 @@ export function createStudentCertificateResultsQuery(
       studentId(),
       calendarId(),
       "general",
-      classId() ?? "",
+      sectionId() ?? "",
     ],
     queryFn: () =>
       api.getStudentCertificateResults(
         studentId(),
         calendarId(),
         "general",
-        classId() || undefined,
+        sectionId() || undefined,
       ),
     enabled: !!orgId() && !!studentId() && !!calendarId() && enabled(),
   }));

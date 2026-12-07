@@ -33,7 +33,7 @@ interface Props {
   activePeriodId: string;
   periods: any[];
   viewMode: ViewMode;
-  selectedClassId: string;
+  selectedSectionId: string;
   selectedTeacherId: string;
   selectedRoomId: string;
   selectedSubjectId: string;
@@ -55,7 +55,7 @@ let {
   activePeriodId = $bindable(""),
   periods = [],
   viewMode = $bindable("class"),
-  selectedClassId = $bindable(""),
+  selectedSectionId = $bindable(""),
   selectedTeacherId = $bindable(""),
   selectedRoomId = $bindable(""),
   selectedSubjectId = $bindable(""),
@@ -81,7 +81,7 @@ const selectedPeriod = $derived(
   periods.find((p) => String(p.id) === String(activePeriodId)),
 );
 const selectedClass = $derived(
-  classes.find((c) => String(c.id) === selectedClassId),
+  classes.find((c) => String(c.id) === selectedSectionId),
 );
 const selectedRoom = $derived(
   rooms.find((r) => String(r.id) === selectedRoomId),
@@ -140,8 +140,8 @@ const viewModes: { id: ViewMode; label: () => string; icon: any }[] = [
       {#if viewMode === "class"}
         <Select
           type="single"
-          value={selectedClassId}
-          onValueChange={(val) => (selectedClassId = val ?? "")}
+          value={selectedSectionId}
+          onValueChange={(val) => (selectedSectionId = val ?? "")}
         >
           <SelectTrigger
             class="h-8 w-44 border-border bg-card text-xs font-medium @sm:w-52"

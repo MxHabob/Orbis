@@ -80,7 +80,7 @@ export function createStudentDetailsState(
   let isUpdatingStudyMode = $state(false);
   let auditTimelineVersion = $state(0);
 
-  let classId = $state("");
+  let sectionId = $state("");
   let studentNumber = $state("");
   let isActiveState = $state(true);
   let savedFormSnapshot = $state("");
@@ -88,7 +88,7 @@ export function createStudentDetailsState(
 
   function createFormSnapshot(): string {
     return JSON.stringify({
-      classId,
+      sectionId,
       isActiveState,
     });
   }
@@ -99,7 +99,7 @@ export function createStudentDetailsState(
   );
 
   const selectedSectionName = $derived.by(() => {
-    const cls = classes.find((c: ClassDto) => String(c.id) === classId);
+    const cls = classes.find((c: ClassDto) => String(c.id) === sectionId);
     return cls
       ? l(cls.name_ar, cls.name) || cls.name || String(cls.id)
       : m.common_form_select_class();
@@ -109,7 +109,7 @@ export function createStudentDetailsState(
     academicContext.effectivePeriodId || activeEnrollment?.period_id || "",
   );
   const effectiveSectionId = $derived(
-    classId || activeEnrollment?.section_id || undefined,
+    sectionId || activeEnrollment?.section_id || undefined,
   );
 
   const termReportQuery = createQuery(() => ({
@@ -156,7 +156,7 @@ export function createStudentDetailsState(
   const currentStudyMode = $derived(activeEnrollment?.study_mode ?? "regular");
 
   function populateForm(detail: StudentDetailDto) {
-    classId = String(
+    sectionId = String(
       detail.enrollment?.section_id || activeEnrollment?.section_id || "",
     );
     studentNumber = String(detail.student?.student_number || "");
@@ -174,8 +174,8 @@ export function createStudentDetailsState(
   });
 
   $effect(() => {
-    if (activeEnrollment?.section_id && !classId && !isDirty) {
-      classId = String(activeEnrollment.section_id);
+    if (activeEnrollment?.section_id && !sectionId && !isDirty) {
+      sectionId = String(activeEnrollment.section_id);
       savedFormSnapshot = createFormSnapshot();
     }
   });
@@ -495,7 +495,7 @@ export function createStudentDetailsState(
   async function saveStudentDetails(e?: Event) {
     e?.preventDefault();
     if (!studentDetail) return;
-    if (!classId) {
+    if (!sectionId) {
       toast.error(m.common_form_error_class_required());
       return;
     }
@@ -509,7 +509,7 @@ export function createStudentDetailsState(
           activeEnrollment?.section_id ||
           "",
       );
-      if (classId && classId !== currentSectionId) {
+      if (sectionId && sectionId !== currentSectionId) {
         const targetPeriodId =
           academicContext.effectivePeriodId ||
           studentDetail.enrollment?.period_id ||
@@ -521,13 +521,13 @@ export function createStudentDetailsState(
           );
           await api.transferClass({
             enrollment_id: enrollmentId,
-            target_class_id: classId,
+            target_class_id: sectionId,
           });
         } else {
           await api.enrollStudent({
             student_id: targetStudentId,
             student_number: studentNumber || student?.student_number || "",
-            section_id: classId,
+            section_id: sectionId,
             period_id: targetPeriodId,
           });
         }
@@ -628,11 +628,11 @@ export function createStudentDetailsState(
       return studentInsights;
     },
 
-    get classId() {
-      return classId;
+    get sectionId() {
+      return sectionId;
     },
-    set classId(v: string) {
-      classId = v;
+    set sectionId(v: string) {
+      sectionId = v;
     },
     get studentNumber() {
       return studentNumber;

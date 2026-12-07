@@ -5,7 +5,6 @@ export const load: LayoutLoad = async ({ params, parent }) => {
   return {
     orgId: params.orgId,
     sectionId: params.sectionId,
-    classSubjectId: params.classSubjectId,
-    SectionSubjectId: params.classSubjectId,
+    sectionSubjectId: params.sectionSubjectId,
   };
 };

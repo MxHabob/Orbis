@@ -31,7 +31,7 @@ async function loadData() {
   isLoading = true;
   try {
     const periodId = selectedTerm !== "all" ? selectedTerm : "";
-    const classId = selectedClass !== "all" ? selectedClass : undefined;
+    const sectionId = selectedClass !== "all" ? selectedClass : undefined;
     const effectivePeriodId =
       periodId || academicContext.effectivePeriodId || "";
 
@@ -43,7 +43,7 @@ async function loadData() {
 
     const year = new Date().getFullYear();
     const records = await api
-      .listAttendance(classId || "", `${year}-01-01`)
+      .listAttendance(sectionId || "", `${year}-01-01`)
       .catch(() => []);
 
     if (records && records.length > 0) {

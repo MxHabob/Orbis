@@ -1,7 +1,10 @@
 // ── Theme Store ──────────────────────────────────────────────────────
 // Svelte 5 Runes-based theme management (light/dark/system).
 
-type Theme = "light" | "dark" | "system";
+import { preferencesService } from "$lib/core/preferences/preferences.svelte";
+import type { ThemeMode } from "$lib/core/preferences/schema";
+
+type Theme = ThemeMode;
 
 class ThemeStore {
   current = $state<Theme>("system");
@@ -27,11 +30,9 @@ class ThemeStore {
   set(theme: Theme) {
     this.current = theme;
     this.applyToDOM();
-    try {
-      localStorage.setItem("orbis_theme", theme);
-    } catch (error) {
-      console.error("Failed to save theme preference:", error);
-    }
+    preferencesService.set("device.theme", theme, undefined, {
+      immediate: true,
+    });
   }
 
   toggle() {
@@ -39,14 +40,7 @@ class ThemeStore {
   }
 
   restore() {
-    try {
-      const saved = localStorage.getItem("orbis_theme");
-      if (saved === "light" || saved === "dark" || saved === "system") {
-        this.current = saved;
-      }
-    } catch {
-      // SSR or localStorage unavailable
-    }
+    this.current = preferencesService.get("device.theme");
     this.applyToDOM();
   }
 

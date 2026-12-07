@@ -60,6 +60,7 @@ import GridHeader, { type HeaderPane } from "./components/GridHeader.svelte";
 import GridSkeleton from "./components/GridSkeleton.svelte";
 import GridToolbar from "./components/GridToolbar.svelte";
 import type {
+  ActiveCellEvent,
   BulkResult,
   CellEditEvent,
   CellRange,
@@ -123,6 +124,7 @@ interface Props {
   onrowschange?: (event: GridRowsChangeEvent) => void;
   onpasteResult?: (result: BulkResult) => void;
   onselection?: (sel: SelectionSnapshot) => void;
+  onactivecellchange?: (event: ActiveCellEvent) => void;
   cellStyle?: (row: GridRow, col: OrbisColumnDef) => string;
   createEmptyRow?: () => GridRow;
   hasMore?: boolean;
@@ -170,6 +172,7 @@ let {
   onrowschange,
   onpasteResult,
   onselection,
+  onactivecellchange,
   cellStyle,
   createEmptyRow,
   hasMore = false,
@@ -750,6 +753,7 @@ function moveActiveAfterEdit(
       active: { row: step.row, col: step.col },
     };
     onselection?.(selection);
+    emitActiveCellChange(step.row, step.col);
     scrollActiveCellIntoView(step.row, step.col);
     return;
   }
@@ -982,7 +986,22 @@ function setActive(row: number, col: number, extend = false, reveal = true) {
     };
   }
   onselection?.(selection);
+  emitActiveCellChange(r, c);
   if (reveal) scrollActiveCellIntoView(r, c);
+}
+
+function emitActiveCellChange(rowIndex: number, colIndex: number) {
+  if (!onactivecellchange) return;
+  const row = displayRows[rowIndex];
+  const column = visibleCols[colIndex];
+  if (!row || !column) return;
+  onactivecellchange({
+    row,
+    column,
+    rowIndex,
+    colIndex,
+    value: getCellValue(row, column),
+  });
 }
 
 export function focusCell(rowId: string, colId: string): boolean {

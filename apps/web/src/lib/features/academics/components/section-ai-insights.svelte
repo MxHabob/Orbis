@@ -30,7 +30,7 @@ import type { AttendanceDto, SectionDto, SectionSubjectDto } from "$lib/api";
 
 let {
   orgId,
-  classId,
+  sectionId,
   classData,
   studentsCount,
   attendanceRecords,
@@ -38,7 +38,7 @@ let {
   isPending = false,
 }: {
   orgId: string;
-  classId: string;
+  sectionId: string;
   classData?: SectionDto | null;
   studentsCount: number;
   attendanceRecords: AttendanceDto[];
@@ -85,7 +85,7 @@ const recommendations = $derived.by<AiRecommendation[]>(() => {
       severity: "warning",
       title: `${unassignedSubjects.length} ${m.academics_studio_filter_unassigned()}`,
       actionLabel: m.academics_nav_assignments(),
-      href: `/${orgId}/academics/assignments?classId=${classId}`,
+      href: `/${orgId}/academics/assignments?sectionId=${sectionId}`,
     });
   }
 
@@ -95,7 +95,7 @@ const recommendations = $derived.by<AiRecommendation[]>(() => {
       severity: "info",
       title: m.common_attendance_empty_title(),
       actionLabel: m.ui_copy_daily_attendance_cc39a674(),
-      href: `/${orgId}/academics/attendance?classId=${classId}`,
+      href: `/${orgId}/academics/attendance?sectionId=${sectionId}`,
     });
   } else if (attendanceRate < 85 && absentOrLateCount > 0) {
     list.push({
@@ -103,7 +103,7 @@ const recommendations = $derived.by<AiRecommendation[]>(() => {
       severity: "warning",
       title: `${m.common_nav_attendance()} ${attendanceRate}% (${absentOrLateCount} ${m.common_attendance_status_absent()}/${m.common_attendance_status_late()})`,
       actionLabel: m.common_nav_attendance(),
-      href: `/${orgId}/academics/attendance?classId=${classId}`,
+      href: `/${orgId}/academics/attendance?sectionId=${sectionId}`,
     });
   }
 
@@ -113,7 +113,7 @@ const recommendations = $derived.by<AiRecommendation[]>(() => {
       severity: "warning",
       title: `${m.common_classes_enrolled_students()}: ${occupancyPct}% (${studentsCount}/${capacity})`,
       actionLabel: m.common_student_layout_transfer_class(),
-      href: `/${orgId}/students?sectionId=${classId}`,
+      href: `/${orgId}/students?sectionId=${sectionId}`,
     });
   } else if (sectionSubjects.length === 0 && !isPending) {
     list.push({
@@ -121,7 +121,7 @@ const recommendations = $derived.by<AiRecommendation[]>(() => {
       severity: "info",
       title: m.ui_section_subjects_no_subjects_linked(),
       actionLabel: m.ui_section_subjects_link_subject(),
-      href: `/${orgId}/academics/sections/${classId}/curriculum`,
+      href: `/${orgId}/academics/sections/${sectionId}/curriculum`,
     });
   }
 
@@ -131,7 +131,7 @@ const recommendations = $derived.by<AiRecommendation[]>(() => {
       severity: "ok",
       title: `${m.common_search_group_subjects()}: ${sectionSubjects.length} • ${m.academics_nav_grade_entry()}`,
       actionLabel: m.academics_nav_grade_entry(),
-      href: `/${orgId}/academics/grades?classId=${classId}`,
+      href: `/${orgId}/academics/grades?sectionId=${sectionId}`,
     });
   }
 
@@ -140,8 +140,8 @@ const recommendations = $derived.by<AiRecommendation[]>(() => {
 
 function handleAskOrbisSection() {
   const name = classData
-    ? l(classData.name_ar, classData.name) || classData.code || classId
-    : classId;
+    ? l(classData.name_ar, classData.name) || classData.code || sectionId
+    : sectionId;
   const newUrl = new URL(page.url);
   newUrl.searchParams.set(
     "ask_orbis",

@@ -16,7 +16,7 @@ type SnapshotSummary = {
 let {
   open = $bindable(false),
   viewMode,
-  selectedClassId,
+  selectedSectionId,
   selectedPeriodId,
   selectedYearId,
   activeResultType,
@@ -26,7 +26,7 @@ let {
 }: {
   open: boolean;
   viewMode: "period" | "annual";
-  selectedClassId: string;
+  selectedSectionId: string;
   selectedPeriodId: string;
   selectedYearId: string;
   activeResultType: string;
@@ -43,7 +43,7 @@ let {
   >
     <ResultsLifecycleForm
       {viewMode}
-      {selectedClassId}
+      {selectedSectionId}
       {selectedPeriodId}
       {selectedYearId}
       {activeResultType}

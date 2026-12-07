@@ -10,7 +10,7 @@ class StudentsStore {
 
   // Filters state
   searchQuery = $state("");
-  selectedClassId = $state<string | null>(null);
+  selectedSectionId = $state<string | null>(null);
   statusFilter = $state<string>("active"); // active, inactive, withdrawn, graduated, suspended, all
 
   /**
@@ -26,13 +26,13 @@ class StudentsStore {
       }
 
       const isStudentDetail = "student" in item;
-      const classId = isStudentDetail
+      const sectionId = isStudentDetail
         ? (item as StudentDetailDto).enrollment?.section_id
         : (item as EnrollmentDto).section_id;
 
-      // 2. Class Match
-      if (this.selectedClassId) {
-        if (classId !== this.selectedClassId) {
+      // 2. Section Match
+      if (this.selectedSectionId) {
+        if (sectionId !== this.selectedSectionId) {
           return false;
         }
       }
@@ -55,7 +55,7 @@ class StudentsStore {
   reset() {
     this.selectedId = null;
     this.searchQuery = "";
-    this.selectedClassId = null;
+    this.selectedSectionId = null;
     this.statusFilter = "active";
   }
 }

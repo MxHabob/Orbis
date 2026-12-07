@@ -71,7 +71,7 @@ function isValidDateValue(value: string | null) {
 }
 
 let classes = $state<any[]>([]);
-let selectedClassId = $state("");
+let selectedSectionId = $state("");
 let dateOverride = $state<string>();
 let defaultDate = $state("");
 const selectedDate = $derived.by(() => {
@@ -190,9 +190,9 @@ async function loadClasses() {
     defaultDate = formatDateKey(new Date(), timezone);
     classes = await api.listSections();
     if (classes.length > 0) {
-      const requestedClassId = page.url.searchParams.get("classId");
-      selectedClassId = String(
-        classes.find((item) => String(item.id) === requestedClassId)?.id ??
+      const requestedSectionId = page.url.searchParams.get("sectionId");
+      selectedSectionId = String(
+        classes.find((item) => String(item.id) === requestedSectionId)?.id ??
           classes[0].id,
       );
       await loadRosterAndAttendance();
@@ -213,7 +213,7 @@ onMount(() => {
 let rosterRequest = 0;
 
 async function loadRosterAndAttendance() {
-  const sectionId = selectedClassId;
+  const sectionId = selectedSectionId;
   const date = selectedDate;
   if (!sectionId || !date) return;
   const request = ++rosterRequest;
@@ -370,11 +370,11 @@ type AttendanceDraftMap = Record<
 
 function attendanceDraftKey(lessonId = selectedLessonId): string {
   const orgId = orgContext.orgId ?? "current";
-  return `attendance:${orgId}:${selectedClassId}:${selectedDate}:${lessonId}`;
+  return `attendance:${orgId}:${selectedSectionId}:${selectedDate}:${lessonId}`;
 }
 
 function persistAttendanceDraft() {
-  if (!selectedClassId || !selectedLessonId) return;
+  if (!selectedSectionId || !selectedLessonId) return;
   const draft: AttendanceDraftMap = {};
   for (const row of attendanceRows) {
     if (row.status !== "unmarked" || row.remarks.trim().length > 0) {
@@ -517,7 +517,7 @@ function markAll(status: AttendanceStatus) {
 
 async function handleSaveAttendance() {
   const lesson = lessonOptions.find((option) => option.id === selectedLessonId);
-  if (!selectedClassId || !lesson || attendanceRows.length === 0) return;
+  if (!selectedSectionId || !lesson || attendanceRows.length === 0) return;
 
   isSaving = true;
   try {
@@ -536,7 +536,7 @@ async function handleSaveAttendance() {
     );
     if (items.length === 0) return;
     await api.batchMarkAttendance({
-      section_id: selectedClassId,
+      section_id: selectedSectionId,
       date: selectedDate,
       items,
     });
@@ -556,7 +556,7 @@ async function handleSaveAttendance() {
 
 async function handleExport() {
   const selectedClass = classes.find(
-    (item) => String(item.id) === selectedClassId,
+    (item) => String(item.id) === selectedSectionId,
   );
   const className = selectedClass
     ? l(selectedClass.name_ar, selectedClass.name) || selectedClass.name
@@ -597,7 +597,7 @@ async function handleExport() {
 }
 
 const selectedClass = $derived(
-  classes.find((item) => String(item.id) === selectedClassId),
+  classes.find((item) => String(item.id) === selectedSectionId),
 );
 const filteredRows = $derived(
   attendanceRows.filter((row) => {
@@ -633,9 +633,9 @@ const absentCount = $derived(
   <div class="flex flex-wrap items-center gap-2">
     <Select
       type="single"
-      value={selectedClassId}
+      value={selectedSectionId}
       onValueChange={(value) => {
-        selectedClassId = value;
+        selectedSectionId = value;
         void loadRosterAndAttendance();
       }}
     >

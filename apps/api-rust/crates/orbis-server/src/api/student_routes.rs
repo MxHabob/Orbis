@@ -913,6 +913,19 @@ pub async fn restore_student(
     Ok(ApiResponse::ok(detail.into()))
 }
 
+#[utoipa::path(get, path = "/api/v1/students/trash",
+    responses((status = 200, body = Vec<StudentDto>)),
+    security(("bearer" = [])), tag = "Student")]
+pub async fn list_trash_students(
+    ctx: AuthContext,
+    State(state): State<AppState>,
+) -> Result<Json<ApiResponse<Vec<StudentDto>>>, ApiError> {
+    let students = state.student_service.list_deleted_students(&ctx).await?;
+    Ok(ApiResponse::ok(
+        students.into_iter().map(Into::into).collect(),
+    ))
+}
+
 fn map_bulk_register_student_items(
     items: Vec<BulkRegisterStudentItem>,
 ) -> Vec<orbis_app::services::student_service::BulkRegisterItemInput> {
@@ -1634,6 +1647,7 @@ pub fn routes() -> Router<AppState> {
             get(get_bulk_register_students_job),
         )
         .route("/api/v1/students/me", get(get_my_student))
+        .route("/api/v1/students/trash", get(list_trash_students))
         .route("/api/v1/students/check-duplicate", post(check_duplicate))
         .route(
             "/api/v1/students/:id",

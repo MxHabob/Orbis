@@ -18,6 +18,10 @@ import { effectiveContext } from "./effective-context.svelte";
 import { systemStore } from "./system.svelte";
 import { workflowInbox } from "./workflow-inbox.svelte";
 import { sessionManager } from "./session-manager.svelte";
+import { sessionLifecycle } from "$lib/core/session/session-lifecycle";
+import { preferencesService } from "$lib/core/preferences/preferences.svelte";
+import { academicContext } from "./academic-context.svelte";
+import { orgContext } from "./org-context.svelte";
 
 class AuthStore {
   user = $state<UserDto | null>(null);
@@ -179,9 +183,13 @@ class AuthStore {
     if (notifyTabs) {
       sessionManager.broadcastLogout();
     }
-    effectiveContext.reset();
-    systemStore.reset();
-    workflowInbox.reset();
+    sessionLifecycle.teardownUserSession({
+      effectiveContext,
+      academicContext,
+      orgContext,
+      systemStore,
+      workflowInbox,
+    });
     for (const store of [
       typeof localStorage !== "undefined" ? localStorage : null,
       typeof sessionStorage !== "undefined" ? sessionStorage : null,
@@ -239,6 +247,9 @@ class AuthStore {
           this.token = token;
           this.refreshToken = refreshToken;
           this.user = JSON.parse(userStr);
+          if (this.user?.id) {
+            preferencesService.bindScope(this.user.id, this.user.org_id ?? "");
+          }
           this.lastLoginIdentifier =
             savedIdentifier || this.user?.email || null;
           setRemoteSessionToken(token);

@@ -14,7 +14,8 @@ import {
   SelectTrigger,
 } from "@orbis/ui/select";
 import { extractErrorMessage, queryKeys, type ExamSessionDto } from "$lib/api";
-import { authStore, academicContext, uiStore } from "$lib/stores";
+import { authStore, academicContext } from "$lib/stores";
+import { usePersistedPreference } from "$lib/core/preferences/persisted-state.svelte";
 import { createPeriodsQuery } from "$lib/features/academics";
 
 import ExamStatusBadge from "$lib/features/exams/components/status-badge.svelte";
@@ -27,7 +28,6 @@ let { orgId }: { orgId: string } = $props();
 let searchQuery = $state("");
 let statusFilter = $state<string>("all");
 let isSheetOpen = $state(false);
-let selectedPeriodId = $state("");
 
 const queryClient = useQueryClient();
 const periodsQuery = createPeriodsQuery(() => orgId);
@@ -42,43 +42,32 @@ const activePeriodId = $derived.by(() => {
   );
   return String(active?.id || periods[0]?.id || "");
 });
-const listPeriodId = $derived(selectedPeriodId || activePeriodId);
+const prefScope = () => ({ userId: authStore.userId, orgId });
+const periodPref = usePersistedPreference("exams.selectedPeriodId", prefScope, {
+  fallback: () => academicContext.effectivePeriodId || activePeriodId,
+});
+const listPeriodId = $derived.by(() => {
+  const candidate = periodPref.value;
+  if (
+    candidate &&
+    (periods.length === 0 ||
+      periods.some((period) => String(period.id) === candidate))
+  ) {
+    return candidate;
+  }
+  if (
+    academicContext.effectivePeriodId &&
+    periods.some(
+      (period) => String(period.id) === academicContext.effectivePeriodId,
+    )
+  ) {
+    return academicContext.effectivePeriodId;
+  }
+  return activePeriodId;
+});
 const sessionsQuery = createExamSessionsQuery(() => listPeriodId);
 const sessions = $derived<ExamSessionDto[]>(sessionsQuery.data ?? []);
 const isLoading = $derived(periodsQuery.isLoading || sessionsQuery.isLoading);
-const preferenceScope = () => ({
-  userId: authStore.userId,
-  organizationId: orgId,
-});
-
-$effect(() => {
-  if (periodsQuery.isLoading || periods.length === 0) return;
-
-  const isAvailable = (periodId: string) =>
-    periods.some((period) => String(period.id) === periodId);
-  const rememberedPeriodId = uiStore.getPreference(
-    preferenceScope(),
-    "exams.selectedPeriodId",
-    "",
-    (value): value is string => typeof value === "string",
-  );
-  const nextPeriodId = isAvailable(selectedPeriodId)
-    ? selectedPeriodId
-    : isAvailable(rememberedPeriodId)
-      ? rememberedPeriodId
-      : isAvailable(academicContext.effectivePeriodId)
-        ? academicContext.effectivePeriodId
-        : activePeriodId;
-
-  if (nextPeriodId !== selectedPeriodId) selectedPeriodId = nextPeriodId;
-  if (nextPeriodId) {
-    uiStore.setPreference(
-      preferenceScope(),
-      "exams.selectedPeriodId",
-      nextPeriodId,
-    );
-  }
-});
 
 const filtered = $derived(
   sessions.filter((s) => {
@@ -110,7 +99,7 @@ function getTypeLabel(type: string): string {
 				value={listPeriodId || null}
 				placeholder={m.operations_ui_academic_session()}
 				disabled={periodsQuery.isLoading}
-				onchange={(periodId) => selectedPeriodId = periodId || ""}
+				onchange={(periodId) => (periodPref.value = periodId || "")}
 			/>
 		</div>
 		<div class="relative min-w-0 flex-1">
@@ -245,7 +234,7 @@ function getTypeLabel(type: string): string {
 	bind:open={isSheetOpen}
 	{orgId}
 	onSuccess={(periodId) => {
-		if (periodId) selectedPeriodId = periodId;
+		if (periodId) periodPref.value = periodId;
 		queryClient.invalidateQueries({ queryKey: queryKeys.exam.all });
 	}}
 />

@@ -7,7 +7,7 @@
 <script lang="ts">
 import { api, extractErrorMessage, type AcademicPeriodDto } from "$lib/api";
 import { formatDecimal, formatNumber, formatPercent } from "$lib/core/i18n";
-import { loadClassGradeSheet } from "$lib/features/exams/class-grade-sheet";
+import { loadClassGradeSheet } from "$lib/features/exams/section-grade-sheet";
 import { scoreToGradeLetter } from "$lib/features/exams/grade-helpers";
 import { createStudentQuery } from "$lib/features/students/queries";
 import PeriodSelect from "$lib/features/academics/components/period-select.svelte";
@@ -17,7 +17,8 @@ import PdfReportViewer from "$lib/shared/components/pdf-report-viewer.svelte";
 import PrintDialog from "$lib/shared/components/print-dialog.svelte";
 import SearchableSelect from "$lib/shared/components/searchable-select.svelte";
 import SplitActionMenu from "$lib/shared/components/split-action-menu.svelte";
-import { academicContext, authStore, uiStore } from "$lib/stores";
+import { academicContext, authStore } from "$lib/stores";
+import { usePersistedPreference } from "$lib/core/preferences/persisted-state.svelte";
 import { AcademicCap, DocumentCheck, InfoCircle, Printer } from "@orbis/icons";
 import { OrbisGrid, type OrbisColumnDef } from "@orbis/svelte-grid";
 import { LoadingIndicator } from "@orbis/ui";
@@ -29,30 +30,24 @@ import { untrack } from "svelte";
 let {
   orgId,
   studentId,
-  classId,
+  sectionId,
 }: {
   orgId: string;
   studentId: string;
-  classId?: string;
+  sectionId?: string;
 } = $props();
 
 const isRtl = $derived(getLocale() === "ar");
 const periods = $derived(academicContext.allPeriods);
 
-let selectedPeriodId = $state<string | null>(
-  untrack(
-    () =>
-      uiStore.getPreference(
-        { userId: authStore.userId, organizationId: orgId },
-        "exams.selectedPeriodId",
-        "",
-        (value): value is string => typeof value === "string",
-      ) ||
-      academicContext.effectivePeriodId ||
-      academicContext.allPeriods[0]?.id ||
-      null,
-  ),
-);
+const prefScope = () => ({ userId: authStore.userId, orgId });
+const periodPref = usePersistedPreference("exams.selectedPeriodId", prefScope, {
+  fallback: () =>
+    academicContext.effectivePeriodId ||
+    academicContext.allPeriods[0]?.id ||
+    "",
+});
+const selectedPeriodId = $derived<string | null>(periodPref.value || null);
 let selectedSubjectId = $state<string | null>("all");
 let showPrintDialog = $state(false);
 let showTemplatesDialog = $state(false);
@@ -65,15 +60,7 @@ function openPdfReport(templateId: string, title: string) {
   showPrintDialog = true;
 }
 
-$effect(() => {
-  if (selectedPeriodId) {
-    uiStore.setPreference(
-      { userId: authStore.userId, organizationId: orgId },
-      "exams.selectedPeriodId",
-      selectedPeriodId,
-    );
-  }
-});
+// Period persistence is handled directly by periodPref (zero $effect)
 
 function periodLabel(item: AcademicPeriodDto): string {
   const parent = periods.find((p) => p.id === item.parent_id);
@@ -145,7 +132,7 @@ const enrollmentsQuery = createQuery(() => ({
 }));
 
 const effectiveSectionId = $derived.by(() => {
-  if (classId) return classId;
+  if (sectionId) return sectionId;
   if (studentQuery.data?.enrollment?.section_id) {
     return studentQuery.data.enrollment.section_id;
   }
@@ -367,7 +354,7 @@ const printParameters = $derived<Record<string, unknown>>({
       <PeriodSelect
         {orgId}
         id="student-grades-period"
-        bind:value={selectedPeriodId}
+        bind:value={periodPref.value}
         items={periods}
         disabled={isBusy}
         placeholder={m.student_grades_select_term()}

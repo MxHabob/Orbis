@@ -9,6 +9,7 @@
 
 import { authStore } from "./auth.svelte";
 import { academicContext } from "./academic-context.svelte";
+import { sessionLifecycle } from "$lib/core/session/session-lifecycle";
 import { getConnectionScope } from "$lib/api";
 import type {
   UserDto,
@@ -17,26 +18,32 @@ import type {
   LinkedDependentDto,
 } from "$lib/api/types";
 
-export type ScopeLevel = "organization" | "branch" | "class" | "self";
+export type ScopeLevel = "organization" | "branch" | "section" | "self";
 
 export interface ScopeFilter {
   orgId: string;
   orgUnitId?: string | null;
-  classId?: string | null;
+  sectionId?: string | null;
   periodId?: string | null;
 }
 
 class EffectiveContextStore {
   // ── State ───────────────────────────────────────────────────
   activeOrgUnitId = $state<string | null>(null);
-  activeClassId = $state<string | null>(
-    localStorage.getItem("orbis_active_class_id") || null,
+  activeSectionId = $state<string | null>(
+    typeof localStorage !== "undefined"
+      ? localStorage.getItem("orbis_active_section_id") ||
+          localStorage.getItem("orbis_active_class_id") ||
+          null
+      : null,
   );
   effectiveRole = $state<string>("student");
   roles = $state<string[]>([]);
   dependents = $state<LinkedDependentDto[]>([]);
   selectedDependentId = $state<string | null>(
-    localStorage.getItem("orbis_selected_dependent_id") || null,
+    typeof localStorage !== "undefined"
+      ? localStorage.getItem("orbis_selected_dependent_id") || null
+      : null,
   );
   userPermissions = $state<Set<string>>(new Set());
   permissionsLoaded = $state<boolean>(false);
@@ -60,7 +67,7 @@ class EffectiveContextStore {
 
   /** Computes the active scope level */
   scopeLevel = $derived.by<ScopeLevel>(() => {
-    if (this.activeClassId) return "class";
+    if (this.activeSectionId) return "section";
     if (this.activeOrgUnitId) return "branch";
     return "organization";
   });
@@ -69,15 +76,23 @@ class EffectiveContextStore {
   effectiveScopeFilter = $derived.by<ScopeFilter>(() => ({
     orgId: this.currentOrgId,
     orgUnitId: this.activeOrgUnitId,
-    classId: this.activeClassId,
+    sectionId: this.activeSectionId,
     periodId: this.currentPeriodId || null,
   }));
 
   // ── Methods ─────────────────────────────────────────────────
   setEffectiveContext(ctx?: EffectiveContextDto | null) {
     if (!ctx) return;
+    sessionLifecycle.bindSession(authStore.userId, this.currentOrgId, {
+      onOrgSwitch: () => {
+        academicContext.reset();
+      },
+    });
     const branchKey = this.branchPreferenceKey();
-    this.activeOrgUnitId = branchKey ? localStorage.getItem(branchKey) : null;
+    this.activeOrgUnitId =
+      branchKey && typeof localStorage !== "undefined"
+        ? localStorage.getItem(branchKey)
+        : null;
     if (ctx.effective_role) {
       this.effectiveRole = ctx.effective_role;
     }
@@ -127,13 +142,14 @@ class EffectiveContextStore {
     return `orbis_dashboard_unit:${JSON.stringify([getConnectionScope(), authStore.orgId, authStore.userId])}`;
   }
 
-  setClass(classId: string | null) {
-    this.activeClassId = classId;
-    if (classId) {
-      localStorage.setItem("orbis_active_class_id", classId);
+  setSection(sectionId: string | null) {
+    this.activeSectionId = sectionId;
+    if (sectionId) {
+      localStorage.setItem("orbis_active_section_id", sectionId);
     } else {
-      localStorage.removeItem("orbis_active_class_id");
+      localStorage.removeItem("orbis_active_section_id");
     }
+    localStorage.removeItem("orbis_active_class_id");
   }
 
   setPermissions(perms: string[]) {
@@ -180,7 +196,7 @@ class EffectiveContextStore {
   matchesScope(resource: {
     orgId?: string;
     orgUnitId?: string | null;
-    classId?: string | null;
+    sectionId?: string | null;
   }): boolean {
     if (resource.orgId && resource.orgId !== this.currentOrgId) {
       return false;
@@ -193,9 +209,9 @@ class EffectiveContextStore {
       return false;
     }
     if (
-      this.activeClassId &&
-      resource.classId &&
-      resource.classId !== this.activeClassId
+      this.activeSectionId &&
+      resource.sectionId &&
+      resource.sectionId !== this.activeSectionId
     ) {
       return false;
     }
@@ -204,12 +220,13 @@ class EffectiveContextStore {
 
   reset() {
     this.activeOrgUnitId = null;
-    this.activeClassId = null;
+    this.activeSectionId = null;
     this.effectiveRole = "student";
     this.roles = [];
     this.dependents = [];
     this.selectedDependentId = null;
     this.userPermissions = new Set();
+    localStorage.removeItem("orbis_active_section_id");
     localStorage.removeItem("orbis_active_class_id");
     localStorage.removeItem("orbis_selected_dependent_id");
   }

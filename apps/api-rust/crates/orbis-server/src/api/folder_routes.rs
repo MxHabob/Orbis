@@ -301,18 +301,18 @@ async fn delete_folder(
 
 pub fn folder_routes() -> Router<AppState> {
     Router::new()
-        .route("/folders", post(create_folder).get(list_folders))
+        .route("/api/v1/folders", post(create_folder).get(list_folders))
         .route(
-            "/folders/curriculum",
+            "/api/v1/folders/curriculum",
             get(list_curriculum_folders).post(get_or_create_curriculum_folder),
         )
         .route(
-            "/folders/student/{student_id}",
+            "/api/v1/folders/student/{student_id}",
             get(get_or_create_student_folder),
         )
         .route(
-            "/folders/{id}",
+            "/api/v1/folders/{id}",
             get(get_folder).patch(update_folder).delete(delete_folder),
         )
-        .route("/folders/{id}/contents", get(get_folder_contents))
+        .route("/api/v1/folders/{id}/contents", get(get_folder_contents))
 }

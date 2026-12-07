@@ -23,7 +23,7 @@ interface Props {
   getRoomName: (id: string) => string;
   getSubjectColor: (id: string) => string;
   onLessonClick?: (lesson: any) => void;
-  onCellClick?: (classId: string, slotId: string, day: number) => void;
+  onCellClick?: (sectionId: string, slotId: string, day: number) => void;
   onDayChange?: (day: number) => void;
   onWeekStartChange?: (day: number) => void;
 }
@@ -112,8 +112,8 @@ const dayLessonsMap = $derived.by(() => {
   return map;
 });
 
-function getLessonForClassSlot(classId: string, slotId: string) {
-  return dayLessonsMap.get(`${String(classId)}:${String(slotId)}`);
+function getLessonForClassSlot(sectionId: string, slotId: string) {
+  return dayLessonsMap.get(`${String(sectionId)}:${String(slotId)}`);
 }
 </script>
 

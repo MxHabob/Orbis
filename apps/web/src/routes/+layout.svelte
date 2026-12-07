@@ -17,6 +17,8 @@ import { queryClient } from "$lib/api/query-client";
 import "./layout.css";
 import favicon from "$lib/assets/favicon.svg";
 import { Toaster } from "@orbis/ui";
+import GlobalConfirmDialog from "$lib/shell/global-confirm-dialog.svelte";
+import { a11yAnnouncer } from "$lib/core/a11y/announcer.svelte";
 import { localeState } from "$lib/core/i18n/locale-state.svelte";
 import { languagePackStore } from "$lib/core/i18n/packs.svelte";
 
@@ -72,6 +74,15 @@ onMount(() => {
 </QueryClientProvider>
 
 <Toaster position={appearanceStore.toastPosition} />
+<GlobalConfirmDialog />
+
+<!-- WCAG 2.2 Global Status Message Regions (4.1.3) -->
+<div class="sr-only" role="status" aria-live="polite" aria-atomic="true">
+	{a11yAnnouncer.politeMessage}
+</div>
+<div class="sr-only" role="alert" aria-live="assertive" aria-atomic="true">
+	{a11yAnnouncer.assertiveMessage}
+</div>
 
 <!-- Hidden locale links for paraglide -->
 <div style="display:none">

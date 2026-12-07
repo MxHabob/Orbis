@@ -770,6 +770,7 @@ pub struct ApproveSnapshotsRequest {
 pub struct PublishSnapshotsRequest {
     pub period_id: Option<Uuid>,
     pub calendar_id: Option<Uuid>,
+    pub section_id: Option<Uuid>,
     pub result_type: String,
 }
 
@@ -777,6 +778,7 @@ pub struct PublishSnapshotsRequest {
 pub struct ReviseSnapshotsRequest {
     pub period_id: Option<Uuid>,
     pub calendar_id: Option<Uuid>,
+    pub section_id: Option<Uuid>,
     pub result_type: String,
     pub reason: String,
 }
@@ -854,7 +856,13 @@ pub async fn publish_result_snapshots(
 ) -> Result<Json<ApiResponse<SnapshotMutationResponse>>, ApiError> {
     let count = state
         .assessment_service
-        .publish_scope_snapshots(&ctx.0, req.period_id, req.calendar_id, &req.result_type)
+        .publish_scope_snapshots(
+            &ctx.0,
+            req.period_id,
+            req.calendar_id,
+            req.section_id,
+            &req.result_type,
+        )
         .await?;
     Ok(ApiResponse::ok(SnapshotMutationResponse { count }))
 }
@@ -870,6 +878,7 @@ pub async fn revise_result_snapshots(
             &ctx.0,
             req.period_id,
             req.calendar_id,
+            req.section_id,
             &req.result_type,
             req.reason,
         )
@@ -2226,8 +2235,10 @@ fn annual_card_to_context(
             map.insert("term2Score".into(), serde_json::json!(t2_total));
             map.insert("t1_coursework".into(), serde_json::json!(t1_cw));
             map.insert("t1_exam".into(), serde_json::json!(t1_ex));
+            map.insert("t1_total".into(), serde_json::json!(t1_total));
             map.insert("t2_coursework".into(), serde_json::json!(t2_cw));
             map.insert("t2_exam".into(), serde_json::json!(t2_ex));
+            map.insert("t2_total".into(), serde_json::json!(t2_total));
             map.insert("totalScore".into(), serde_json::json!(annual_total));
             map.insert("annual_total".into(), serde_json::json!(annual_total));
             map.insert("maxScore".into(), serde_json::json!(annual_max));

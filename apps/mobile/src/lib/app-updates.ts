@@ -1,13 +1,17 @@
-const GITHUB_RELEASES_URL =
-  "https://api.github.com/repos/MxHabob/Orbis/releases?per_page=30";
-const MOBILE_RELEASE_TAG_PREFIX = "mobile-v";
+import { Platform } from "react-native";
+
+const MULVERSE_UPDATES_URL =
+  "https://api.mulverse.com/api/v1/public/updates/check";
+const APPLICATION_KEY = "ORBIS";
 const REQUEST_TIMEOUT_MS = 10_000;
 
-type GitHubRelease = {
-  draft?: boolean;
-  prerelease?: boolean;
-  tag_name?: string;
-  html_url?: string;
+type PublicUpdateCheckResponse = {
+  update_available?: boolean;
+  current_version?: string;
+  latest_version?: string | null;
+  artifact?: {
+    download_url?: string;
+  } | null;
 };
 
 export type MobileAppUpdateCheck =
@@ -42,13 +46,13 @@ function compareSemver(
   return 0;
 }
 
-function isValidReleaseUrl(url: string): boolean {
+function isTrustedDownloadUrl(url: string): boolean {
   try {
     const parsed = new URL(url);
     return (
       parsed.protocol === "https:" &&
-      parsed.hostname === "github.com" &&
-      parsed.pathname.startsWith("/MxHabob/Orbis/releases/tag/")
+      (parsed.hostname === "mulverse.com" ||
+        parsed.hostname.endsWith(".mulverse.com"))
     );
   } catch {
     return false;
@@ -67,64 +71,59 @@ export async function checkForMobileAppUpdate(
   const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
 
   try {
-    const response = await fetch(GITHUB_RELEASES_URL, {
-      headers: {
-        Accept: "application/vnd.github+json",
-        "X-GitHub-Api-Version": "2022-11-28",
-      },
-      signal: controller.signal,
+    const platform = Platform.OS === "ios" ? "ios" : "android";
+    const params = new URLSearchParams({
+      application_key: APPLICATION_KEY,
+      channel: "stable",
+      current_version: currentVersion.trim(),
+      platform,
+      architecture: "arm64",
     });
 
+    const response = await fetch(
+      `${MULVERSE_UPDATES_URL}?${params.toString()}`,
+      {
+        headers: {
+          Accept: "application/json",
+        },
+        signal: controller.signal,
+      },
+    );
+
     if (!response.ok) {
-      throw new Error(`GitHub release check failed (${response.status}).`);
+      throw new Error(`Update check failed (${response.status}).`);
     }
 
-    const releases: unknown = await response.json();
-    if (!Array.isArray(releases)) {
-      throw new Error("Invalid GitHub releases response.");
+    const payload = (await response.json()) as PublicUpdateCheckResponse;
+    const latestVersion = payload.latest_version?.trim();
+    if (!latestVersion) {
+      return { status: "no_mobile_release" };
     }
 
-    let latest: {
-      version: string;
-      parts: [number, number, number];
-      url: string;
-    } | null = null;
-
-    for (const item of releases as GitHubRelease[]) {
-      if (
-        item.draft ||
-        item.prerelease ||
-        typeof item.tag_name !== "string" ||
-        typeof item.html_url !== "string" ||
-        !item.tag_name.startsWith(MOBILE_RELEASE_TAG_PREFIX) ||
-        !isValidReleaseUrl(item.html_url)
-      ) {
-        continue;
-      }
-
-      const version = item.tag_name.slice(MOBILE_RELEASE_TAG_PREFIX.length);
-      const parts = parseSemver(version);
-      if (!parts) continue;
-
-      if (!latest || compareSemver(parts, latest.parts) > 0) {
-        latest = { version, parts, url: item.html_url };
-      }
+    const latestParts = parseSemver(latestVersion);
+    if (!latestParts) {
+      return { status: "no_mobile_release" };
     }
 
-    if (!latest) return { status: "no_mobile_release" };
+    const downloadUrl = payload.artifact?.download_url?.trim() ?? "";
+    if (
+      payload.update_available &&
+      compareSemver(latestParts, currentParts) > 0 &&
+      isTrustedDownloadUrl(downloadUrl)
+    ) {
+      return {
+        status: "update_available",
+        currentVersion,
+        latestVersion,
+        releaseUrl: downloadUrl,
+      };
+    }
 
-    return compareSemver(latest.parts, currentParts) > 0
-      ? {
-          status: "update_available",
-          currentVersion,
-          latestVersion: latest.version,
-          releaseUrl: latest.url,
-        }
-      : {
-          status: "up_to_date",
-          currentVersion,
-          latestVersion: latest.version,
-        };
+    return {
+      status: "up_to_date",
+      currentVersion,
+      latestVersion,
+    };
   } finally {
     clearTimeout(timeout);
   }

@@ -6,7 +6,7 @@ let {
   open = $bindable(false),
   orgId,
   periodId,
-  classId,
+  sectionId,
   dayOfWeek,
   timeSlotId,
   timeSlots = [],
@@ -20,7 +20,7 @@ let {
   open: boolean;
   orgId: string;
   periodId: string;
-  classId: string;
+  sectionId: string;
   dayOfWeek: number;
   timeSlotId: string;
   timeSlots?: any[];
@@ -41,7 +41,7 @@ let {
     <LessonForm
       {orgId}
       {periodId}
-      {classId}
+      {sectionId}
       {dayOfWeek}
       {timeSlotId}
       {timeSlots}

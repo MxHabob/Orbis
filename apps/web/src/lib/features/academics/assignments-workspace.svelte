@@ -4,6 +4,7 @@
   Supports standalone page usage (/[orgId]/academics/assignments) and embedded mode inside the Year Planner.
 -->
 <script lang="ts">
+import { untrack } from "svelte";
 import { goto } from "$app/navigation";
 import { page } from "$app/state";
 import { createQuery, useQueryClient } from "@tanstack/svelte-query";
@@ -63,7 +64,7 @@ import { Input } from "@orbis/ui/input";
 import { Skeleton } from "@orbis/ui/skeleton";
 import AssignmentList from "./components/assignment-list.svelte";
 import BulkAssignDialog from "./components/bulk-assign-dialog.svelte";
-import SectionSubjectSheet from "./components/class-subject-sheet.svelte";
+import SectionSubjectSheet from "./components/section-subject-sheet.svelte";
 import {
   getTeacherDisplayName,
   getTeacherSubtitle,
@@ -84,7 +85,7 @@ interface Props {
   embedded?: boolean;
   selectedYearId?: string;
   selectedPeriodId?: string;
-  selectedClassId?: string;
+  selectedSectionId?: string;
 }
 
 let {
@@ -92,7 +93,7 @@ let {
   embedded = false,
   selectedYearId = $bindable(""),
   selectedPeriodId = $bindable(""),
-  selectedClassId = $bindable("all"),
+  selectedSectionId = $bindable("all"),
 }: Props = $props();
 
 const queryClient = useQueryClient();
@@ -110,25 +111,31 @@ $effect(() => {
 
   const qpYear = page.url.searchParams.get("yearId");
   const qpPeriod = page.url.searchParams.get("periodId");
-  const qpClass = page.url.searchParams.get("classId");
+  const qpSection = page.url.searchParams.get("sectionId");
 
-  const savedYear = uiStore.getPreference(
-    scope,
-    "assignments.selectedYearId",
-    "",
-    (v): v is string => typeof v === "string",
+  const savedYear = untrack(() =>
+    uiStore.getPreference(
+      scope,
+      "assignments.selectedYearId",
+      "",
+      (v): v is string => typeof v === "string",
+    ),
   );
-  const savedPeriod = uiStore.getPreference(
-    scope,
-    "assignments.selectedPeriodId",
-    "",
-    (v): v is string => typeof v === "string",
+  const savedPeriod = untrack(() =>
+    uiStore.getPreference(
+      scope,
+      "assignments.selectedPeriodId",
+      "",
+      (v): v is string => typeof v === "string",
+    ),
   );
-  const savedClass = uiStore.getPreference(
-    scope,
-    "assignments.selectedClassId",
-    "all",
-    (v): v is string => typeof v === "string",
+  const savedSection = untrack(() =>
+    uiStore.getPreference(
+      scope,
+      "assignments.selectedSectionId",
+      "all",
+      (v): v is string => typeof v === "string",
+    ),
   );
 
   if (qpYear) selectedYearId = qpYear;
@@ -137,8 +144,9 @@ $effect(() => {
   if (qpPeriod) selectedPeriodId = qpPeriod;
   else if (!selectedPeriodId && savedPeriod) selectedPeriodId = savedPeriod;
 
-  if (qpClass) selectedClassId = qpClass;
-  else if (selectedClassId === "all" && savedClass) selectedClassId = savedClass;
+  if (qpSection) selectedSectionId = qpSection;
+  else if (selectedSectionId === "all" && savedSection)
+    selectedSectionId = savedSection;
 });
 
 $effect(() => {
@@ -154,7 +162,11 @@ $effect(() => {
     "assignments.selectedPeriodId",
     selectedPeriodId,
   );
-  uiStore.setPreference(scope, "assignments.selectedClassId", selectedClassId);
+  uiStore.setPreference(
+    scope,
+    "assignments.selectedSectionId",
+    selectedSectionId,
+  );
 });
 
 // Filters & local selection state
@@ -165,7 +177,7 @@ let selectedAssignmentIds = $state<Set<string>>(new Set());
 let quickBulkTeacherId = $state<string | null>(null);
 let isBulkWorking = $state(false);
 
-const selectedClassIds = $derived(
+const selectedSectionIds = $derived(
   selectedFilterValues
     .filter((v) => v.startsWith("class:"))
     .map((v) => v.slice(6)),
@@ -413,9 +425,9 @@ const filterGroups = $derived<SearchableMultiFilterGroup[]>([
 const filteredAssignments = $derived.by(() => {
   const query = searchQuery.trim().toLocaleLowerCase();
   const classSet = new Set(
-    selectedClassId !== "all"
-      ? [selectedClassId, ...selectedClassIds]
-      : selectedClassIds,
+    selectedSectionId !== "all"
+      ? [selectedSectionId, ...selectedSectionIds]
+      : selectedSectionIds,
   );
   const subjectSet = new Set(selectedSubjectIds);
   const teacherSet = new Set(selectedTeacherIds);
@@ -459,7 +471,7 @@ const allVisibleSelected = $derived(
 );
 
 const hasActiveFilters = $derived(
-  selectedClassId !== "all" ||
+  selectedSectionId !== "all" ||
     selectedFilterValues.length > 0 ||
     statusFilter !== "all" ||
     searchQuery.trim().length > 0,
@@ -560,7 +572,7 @@ function getTeacherName(teacherId?: string | null): string {
 // Navigation & Filter handlers
 function handleYearSelect(value: string | null) {
   selectedYearId = value ?? "";
-  selectedClassId = "all";
+  selectedSectionId = "all";
   const yearPeriods = periods.filter((p) => p.year_id === selectedYearId);
   selectedPeriodId =
     yearPeriods.find((p) => p.status === "active")?.id ??
@@ -571,12 +583,12 @@ function handleYearSelect(value: string | null) {
 
 function handlePeriodSelect(value: string | null) {
   selectedPeriodId = value ?? "";
-  selectedClassId = "all";
+  selectedSectionId = "all";
   selectedAssignmentIds = new Set();
 }
 
 function clearAllFilters() {
-  selectedClassId = "all";
+  selectedSectionId = "all";
   selectedFilterValues = [];
   statusFilter = "all";
   searchQuery = "";
@@ -621,7 +633,7 @@ function openStandalonePage() {
   const params = new URLSearchParams();
   if (effectiveYearId) params.set("yearId", effectiveYearId);
   if (effectivePeriodId) params.set("periodId", effectivePeriodId);
-  if (selectedClassId !== "all") params.set("classId", selectedClassId);
+  if (selectedSectionId !== "all") params.set("sectionId", selectedSectionId);
   const qs = params.toString();
   goto(localizeHref(`/${orgId}/academics/assignments${qs ? `?${qs}` : ""}`));
 }
@@ -798,7 +810,7 @@ async function handleCopyPeriod() {
     const result = await api.copyPeriodSectionSubjects({
       source_period_id: copySourcePeriodId,
       target_period_id: effectivePeriodId,
-      section_ids: selectedClassId !== "all" ? [selectedClassId] : null,
+      section_ids: selectedSectionId !== "all" ? [selectedSectionId] : null,
       include_teachers: copyIncludeTeachers,
     });
     toast.success(
@@ -1347,7 +1359,7 @@ async function handleCopyPeriod() {
   <SectionSubjectSheet
     bind:open={isAssignmentSheetOpen}
     {orgId}
-    classId={selectedClassId !== "all" ? selectedClassId : ""}
+    sectionId={selectedSectionId !== "all" ? selectedSectionId : ""}
     periodId={effectivePeriodId}
     editData={editingAssignment}
     onSuccess={() => {

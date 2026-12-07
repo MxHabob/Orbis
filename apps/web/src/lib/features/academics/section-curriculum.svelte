@@ -34,14 +34,14 @@ import {
 } from "@orbis/icons";
 import { getTeacherDisplayName } from "$lib/features/academics/components/teacher-select.svelte";
 import { createAllEmployeesQuery } from "$lib/features/employees/queries";
-import SectionSubjectSheet from "$lib/features/academics/components/class-subject-sheet.svelte";
+import SectionSubjectSheet from "$lib/features/academics/components/section-subject-sheet.svelte";
 
 interface EnrichedSectionSubject extends SectionSubjectDto {
   catalog?: SubjectDto;
   teacher_name?: string;
 }
 
-let { orgId, classId }: { orgId: string; classId: string } = $props();
+let { orgId, sectionId }: { orgId: string; sectionId: string } = $props();
 
 const isArabic = $derived(getLocale() === "ar");
 const periodId = $derived(academicContext.effectivePeriodId);
@@ -50,9 +50,9 @@ let editingSubject = $state<SectionSubjectDto | null>(null);
 let searchQuery = $state("");
 
 const subjectsQuery = createQuery(() => ({
-  queryKey: ["class-subjects-natural", classId, periodId],
+  queryKey: ["class-subjects-natural", sectionId, periodId],
   queryFn: async (): Promise<EnrichedSectionSubject[]> => {
-    const offerings = await api.listSectionSubjects(classId, periodId);
+    const offerings = await api.listSectionSubjects(sectionId, periodId);
     const catalog = await api.listSubjects();
     const byId = new Map(catalog.map((s) => [String(s.id), s]));
     return offerings.map((o) => ({
@@ -60,7 +60,7 @@ const subjectsQuery = createQuery(() => ({
       catalog: byId.get(String(o.subject_id)),
     }));
   },
-  enabled: !!classId && !!periodId,
+  enabled: !!sectionId && !!periodId,
   staleTime: 5 * 60 * 1000,
 }));
 
@@ -177,7 +177,7 @@ function openEditSubjectSheet(
         size="sm"
         class="h-8 gap-1.5 text-xs"
         onclick={() =>
-          goto(localizeHref(`/${orgId}/academics/assignments?classId=${classId}`))}
+          goto(localizeHref(`/${orgId}/academics/assignments?sectionId=${sectionId}`))}
       >
         {m.academics_nav_assignments()}
       </Button>
@@ -244,7 +244,7 @@ function openEditSubjectSheet(
       {#each filteredSubjects as subject (subject.id)}
         {@const color = subject.catalog?.color}
         <a
-          href={localizeHref(`/${orgId}/academics/sections/${classId}/curriculum/${subject.id}`)}
+          href={localizeHref(`/${orgId}/academics/sections/${sectionId}/curriculum/${subject.id}`)}
           class="group block"
         >
           <Card class="relative overflow-hidden rounded-md border-border/80 bg-card shadow-none transition-colors hover:border-primary/40 hover:bg-muted/20 h-full">
@@ -315,7 +315,7 @@ function openEditSubjectSheet(
   <SectionSubjectSheet
     bind:open={showSubjectSheet}
     {orgId}
-    {classId}
+    {sectionId}
     periodId={periodId}
     editData={editingSubject}
     onSuccess={() => {

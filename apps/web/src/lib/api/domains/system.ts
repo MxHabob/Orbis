@@ -127,47 +127,15 @@ export function createSystemApi(transport: ApiTransport) {
         );
       }
 
-      const response = await fetch(
-        "https://api.github.com/repos/MxHabob/Orbis/releases?per_page=50",
-        { headers: { Accept: "application/vnd.github+json" } },
-      );
-      if (!response.ok) {
-        throw new Error(
-          `GitHub releases request failed with status ${response.status}.`,
-        );
-      }
-
-      const releases: GitHubRelease[] = await response.json();
-      return releases
-        .filter(
-          (release) =>
-            !release.prerelease && semverParts(release.tag_name) !== null,
-        )
-        .filter((release) => {
-          try {
-            const url = new URL(release.html_url);
-            return url.protocol === "https:" && url.hostname === "github.com";
-          } catch {
-            return false;
-          }
-        })
-        .sort((left, right) => {
-          const a = semverParts(left.tag_name)!;
-          const b = semverParts(right.tag_name)!;
-          return b[0] - a[0] || b[1] - a[1] || b[2] - a[2];
-        })
-        .map((release, index) => {
-          const version = release.tag_name.replace(/^v/, "");
-          return {
-            version,
-            title: release.name?.trim() || release.tag_name,
-            published_at: release.published_at ?? undefined,
-            body: release.body ?? undefined,
-            is_current: version === appPackage.version,
-            is_latest: index === 0,
-            html_url: release.html_url,
-          };
-        });
+      return [
+        {
+          version: appPackage.version,
+          title: `${appPackage.productName} v${appPackage.version}`,
+          is_current: true,
+          is_latest: true,
+          html_url: "",
+        },
+      ];
     },
 
     async systemGetReleaseNotesState(): Promise<ReleaseNotesState> {

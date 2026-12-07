@@ -639,11 +639,29 @@ async fn list_sections(
         .permission_checker
         .check(&ctx, orbis_domain::iam::permission::Permission::SectionRead)
         .await?;
-    let classes = state
-        .academic_service
-        .list_sections(ctx.tenant_id, SectionFilter::default())
-        .await?;
-    let dtos = classes.items.into_iter().map(section_to_dto).collect();
+    let (classes, summary) = tokio::try_join!(
+        state
+            .academic_service
+            .list_sections(ctx.tenant_id, SectionFilter::default()),
+        state
+            .academic_service
+            .get_sections_summary(ctx.tenant_id, None),
+    )?;
+    let counts: std::collections::HashMap<Uuid, i32> = summary
+        .items
+        .into_iter()
+        .map(|item| (item.section.id, item.active_students as i32))
+        .collect();
+    let dtos = classes
+        .items
+        .into_iter()
+        .map(|section| {
+            let mut dto = section_to_dto(section);
+            dto.period_id = summary.period_id;
+            dto.current_students = Some(counts.get(&dto.id).copied().unwrap_or(0));
+            dto
+        })
+        .collect();
     Ok(ApiResponse::ok(dtos))
 }
 
@@ -727,6 +745,32 @@ async fn delete_section(
 ) -> Result<Json<ApiResponse<bool>>, ApiError> {
     state.academic_service.delete_section(&ctx, id).await?;
     Ok(ApiResponse::ok(true))
+}
+
+#[utoipa::path(post, path = "/api/v1/sections/{id}/restore",
+    params(("id" = Uuid, Path, description = "Section ID")),
+    responses((status = 200, body = SectionDto)),
+    security(("bearer" = [])), tag = "Academic")]
+async fn restore_section(
+    ctx: AuthContext,
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+) -> Result<Json<ApiResponse<SectionDto>>, ApiError> {
+    let section = state.academic_service.restore_section(&ctx, id).await?;
+    Ok(ApiResponse::ok(section_to_dto(section)))
+}
+
+#[utoipa::path(get, path = "/api/v1/sections/trash",
+    responses((status = 200, body = Vec<SectionDto>)),
+    security(("bearer" = [])), tag = "Academic")]
+async fn list_trash_sections(
+    ctx: AuthContext,
+    State(state): State<AppState>,
+) -> Result<Json<ApiResponse<Vec<SectionDto>>>, ApiError> {
+    let sections = state.academic_service.list_deleted_sections(&ctx).await?;
+    Ok(ApiResponse::ok(
+        sections.into_iter().map(section_to_dto).collect(),
+    ))
 }
 
 #[utoipa::path(post, path = "/api/v1/section-subjects", request_body = AssignSectionSubjectRequest,
@@ -936,10 +980,12 @@ pub fn routes() -> Router<AppState> {
         .route("/api/v1/subjects/:id", get(get_subject).put(update_subject))
         .route("/api/v1/sections", post(create_section).get(list_sections))
         .route("/api/v1/sections/summary", get(get_sections_summary))
+        .route("/api/v1/sections/trash", get(list_trash_sections))
         .route(
             "/api/v1/sections/:id",
             get(get_section).put(update_section).delete(delete_section),
         )
+        .route("/api/v1/sections/:id/restore", post(restore_section))
         .route(
             "/api/v1/section-subjects",
             post(assign_section_subject).get(list_section_subjects),

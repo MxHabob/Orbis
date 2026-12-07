@@ -64,7 +64,7 @@ function makeRefData(): BulkReferenceData {
     existingSectionSubjectAssignments: [
       {
         id: "ss-existing-1",
-        classId: "class-1",
+        sectionId: "class-1",
         subjectId: "subj-math",
         periodId: "period-1",
         teacherId: "t-1",

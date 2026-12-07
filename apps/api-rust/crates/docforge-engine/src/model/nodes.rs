@@ -431,6 +431,12 @@ pub struct TableColumnDef {
     /// Totals row aggregation: "sum", "average", "count", "min", "max".
     #[serde(skip_serializing_if = "Option::is_none")]
     pub total_type: Option<String>,
+    /// Optional per-column content font weight ("normal", "bold").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub font_weight: Option<String>,
+    /// Optional per-column content text color (hex).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text_color: Option<String>,
 }
 
 /// Table-level style properties.
@@ -455,6 +461,10 @@ pub struct TableStyle {
     pub alt_row_bg_color: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub font_size: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub font_weight: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text_color: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub font_family: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
