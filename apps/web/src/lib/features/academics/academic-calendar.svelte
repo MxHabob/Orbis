@@ -26,6 +26,7 @@ import {
   Plus,
   Refresh,
 } from "@orbis/icons";
+import { authStore, uiStore } from "$lib/stores";
 import YearCreateSheet from "$lib/features/settings/year-create-sheet.svelte";
 import PeriodCreateSheet from "$lib/features/academics/components/period-create-sheet.svelte";
 
@@ -52,10 +53,44 @@ const isRefreshing = $derived(yearsQuery.isFetching || periodsQuery.isFetching);
 // ── Local UI State ───────────────────────────────────────────
 let selectedYearId = $state("");
 let viewMode = $state<"timeline" | "cards">("timeline");
+let restoredPrefsScopeKey = $state("");
 let isYearSheetOpen = $state(false);
 let editingYear = $state<AcademicCalendarDto | null>(null);
 let isPeriodSheetOpen = $state(false);
 let editingPeriod = $state<AcademicPeriodDto | null>(null);
+
+$effect(() => {
+  const userId = authStore.userId;
+  if (!userId || !orgId) return;
+  const scopeKey = `${userId}:${orgId}`;
+  if (restoredPrefsScopeKey === scopeKey) return;
+  restoredPrefsScopeKey = scopeKey;
+  const scope = { userId, organizationId: orgId };
+
+  viewMode = uiStore.getPreference(
+    scope,
+    "calendar.viewMode",
+    "timeline",
+    (v): v is "timeline" | "cards" => v === "timeline" || v === "cards",
+  );
+  const savedYear = uiStore.getPreference(
+    scope,
+    "calendar.selectedYearId",
+    "",
+    (v): v is string => typeof v === "string",
+  );
+  if (savedYear) selectedYearId = savedYear;
+});
+
+$effect(() => {
+  const userId = authStore.userId;
+  if (!userId || !orgId || restoredPrefsScopeKey !== `${userId}:${orgId}`) {
+    return;
+  }
+  const scope = { userId, organizationId: orgId };
+  uiStore.setPreference(scope, "calendar.viewMode", viewMode);
+  uiStore.setPreference(scope, "calendar.selectedYearId", selectedYearId);
+});
 
 $effect(() => {
   if (

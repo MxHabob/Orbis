@@ -412,6 +412,7 @@ pub struct AcademicResultViewDto {
     pub produced_at: chrono::DateTime<chrono::Utc>,
     pub approved_by: Option<Uuid>,
     pub approved_at: Option<chrono::DateTime<chrono::Utc>>,
+    pub correction_reason: Option<String>,
     pub payload: serde_json::Value,
 }
 
@@ -592,10 +593,11 @@ fn academic_result_view_to_dto(view: AcademicResultView) -> AcademicResultViewDt
         result_key: view.result_key,
         policy_version: view.policy_version,
         revision: view.revision,
-        state: format!("{:?}", view.state),
+        state: format!("{:?}", view.state).to_lowercase(),
         produced_at: view.produced_at,
         approved_by: view.approved_by,
         approved_at: view.approved_at,
+        correction_reason: view.correction_reason,
         payload: view.payload,
     }
 }
@@ -793,6 +795,23 @@ pub async fn list_result_snapshots(
     let snapshots = state
         .assessment_service
         .list_scope_snapshots(&ctx.0, q.period_id, q.calendar_id, result_type)
+        .await?;
+    let views = snapshots
+        .into_iter()
+        .map(|s| academic_result_view_to_dto(s.into()))
+        .collect();
+    Ok(ApiResponse::ok(views))
+}
+
+pub async fn list_result_snapshot_history(
+    ctx: AuthContext,
+    State(state): State<AppState>,
+    Query(q): Query<SnapshotScopeQuery>,
+) -> Result<Json<ApiResponse<Vec<AcademicResultViewDto>>>, ApiError> {
+    let result_type = q.result_type.as_deref().unwrap_or("term_report_card");
+    let snapshots = state
+        .assessment_service
+        .list_scope_snapshot_history(&ctx.0, q.period_id, q.calendar_id, result_type)
         .await?;
     let views = snapshots
         .into_iter()
@@ -2454,6 +2473,10 @@ pub fn routes() -> Router<AppState> {
         .route(
             "/api/v1/academic-results/snapshots",
             get(list_result_snapshots),
+        )
+        .route(
+            "/api/v1/academic-results/snapshots/history",
+            get(list_result_snapshot_history),
         )
         .route(
             "/api/v1/academic-results/approve",

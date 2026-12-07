@@ -9,6 +9,16 @@ export interface UiPreferenceScope {
 
 export interface UiPreferenceValues {
   "exams.selectedPeriodId": string;
+  "grades.selectedClassId": string;
+  "results.viewMode": "period" | "annual";
+  "results.selectedPeriodId": string;
+  "results.selectedYearId": string;
+  "results.selectedClassId": string;
+  "assignments.selectedYearId": string;
+  "assignments.selectedPeriodId": string;
+  "assignments.selectedClassId": string;
+  "calendar.selectedYearId": string;
+  "calendar.viewMode": "timeline" | "cards";
   "exams.sessionType": "final" | "midterm" | "quiz" | "practical";
   "exams.ai.preferredPeriod": "both" | "morning" | "afternoon";
   "exams.ai.maxExamsPerDay": 1 | 2;

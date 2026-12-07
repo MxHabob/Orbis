@@ -114,6 +114,7 @@ export const Permissions = {
   AssessmentDelete: "assessment:delete",
   GradeRead: "grade:read",
   GradeWrite: "grade:write",
+  GradeApprove: "grade:approve",
   GradeEntryManage: "grade:entry_manage",
   GradeAnalytics: "grade:analytics",
   GradeReport: "grade:report",

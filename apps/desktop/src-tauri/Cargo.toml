@@ -1,6 +1,6 @@
 [package]
 name = "orbis-desktop"
-version = "1.2.19"
+version = "1.2.20"
 description = ""
 authors = ["Mulverse", "Mohamed Alhabob"]
 edition = "2024"
