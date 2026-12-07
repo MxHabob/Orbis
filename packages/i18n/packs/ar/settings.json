@@ -833,5 +833,14 @@
   "settings_notifications_notify_absence": "إشعار أولياء الأمور عند الغياب",
   "settings_notifications_notify_grades": "إشعار أولياء الأمور عند نشر الدرجات",
   "settings_notifications_finance_reminders": "أيام تذكير الرسوم قبل الاستحقاق",
-  "settings_notifications_push": "الإشعارات الفورية"
+  "settings_notifications_push": "الإشعارات الفورية",
+  "settings_trash_tab_documents": "المستندات",
+  "settings_trash_tab_students": "الطلاب",
+  "settings_trash_tab_employees": "الموظفون",
+  "settings_trash_tab_sections": "الشُعب",
+  "settings_trash_restore_action": "استعادة",
+  "settings_trash_restore_success": "تمت الاستعادة بنجاح.",
+  "settings_trash_restore_error": "تعذرت استعادة العنصر.",
+  "settings_trash_empty_title": "لا توجد عناصر محذوفة",
+  "settings_trash_empty_desc": "ستظهر السجلات المحذوفة ناعماً هنا لإمكانية استعادتها."
 }

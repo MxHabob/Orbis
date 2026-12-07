@@ -664,12 +664,19 @@ function applyYemeniCertificateColumnsPreset() {
                 {#each columns as col, idx (col.id || idx)}
                   <div class="p-3 rounded-md border border-border bg-muted/20 space-y-2.5 text-xs">
                     <div class="flex items-center justify-between gap-1">
-                      <span class="font-semibold text-foreground text-xs">#{idx + 1} {col.headerAr || col.header}</span>
+                      <div class="flex items-center gap-1.5 min-w-0">
+                        <Checkbox
+                          checked={col.isVisible !== false}
+                          onCheckedChange={(checked) => updateColumn(idx, "isVisible", checked === true)}
+                          aria-label={col.headerAr || col.header || `Column ${idx + 1}`}
+                        />
+                        <span class="font-semibold text-foreground text-xs truncate">#{idx + 1} {col.headerAr || col.header}</span>
+                      </div>
                       <Button
                         variant="ghost"
                         size="icon"
                         onclick={() => removeColumn(idx)}
-                        class="size-6 text-destructive hover:bg-destructive/10 cursor-pointer"
+                        class="size-6 text-destructive hover:bg-destructive/10 cursor-pointer shrink-0"
                       >
                         <Trash class="size-3" />
                       </Button>
@@ -751,6 +758,52 @@ function applyYemeniCertificateColumnsPreset() {
                         />
                       </div>
                     </div>
+
+                    <div class="grid grid-cols-2 gap-1.5">
+                      <div>
+                        <span class="text-[10px] text-muted-foreground">{m.template_inspector_content_font_weight()}</span>
+                        <PropertySelect
+                          value={col.fontWeight || ""}
+                          options={[
+                            { value: "", label: m.template_inspector_inherit() },
+                            { value: "normal", label: m.template_inspector_normal() },
+                            { value: "bold", label: m.template_inspector_bold() },
+                          ]}
+                          onchange={(value) => updateColumn(idx, "fontWeight", value || undefined)}
+                        />
+                      </div>
+                      <div>
+                        <span class="text-[10px] text-muted-foreground">{m.template_inspector_column_format()}</span>
+                        <Input
+                          type="text"
+                          value={col.format || ""}
+                          placeholder="number:2"
+                          onchange={(e) => updateColumn(idx, "format", (e.target as HTMLInputElement).value || undefined)}
+                          class="h-8 text-xs font-mono"
+                        />
+                      </div>
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-1.5">
+                      <div>
+                        <span class="text-[10px] text-muted-foreground">{m.template_inspector_default_value()}</span>
+                        <Input
+                          type="text"
+                          value={col.defaultValue || ""}
+                          placeholder="-"
+                          onchange={(e) => updateColumn(idx, "defaultValue", (e.target as HTMLInputElement).value || undefined)}
+                          class="h-8 text-xs"
+                        />
+                      </div>
+                      <div>
+                        <span class="text-[10px] text-muted-foreground">{m.template_inspector_content_text_color()}</span>
+                        <ColorPicker
+                          value={col.textColor || ""}
+                          allowNone
+                          onchange={(c) => updateColumn(idx, "textColor", c || undefined)}
+                        />
+                      </div>
+                    </div>
                   </div>
                 {/each}
               </div>
@@ -779,6 +832,15 @@ function applyYemeniCertificateColumnsPreset() {
                 <ColorPicker
                   value={nodeProps.style?.headerTextColor || "#ffffff"}
                   onchange={(c) => updateTableStyle("headerTextColor", c)}
+                />
+              </div>
+
+              <div class="space-y-1">
+                <span class="text-[11px] text-muted-foreground">{m.template_inspector_content_text_color()}</span>
+                <ColorPicker
+                  value={nodeProps.style?.textColor || "#000000"}
+                  allowNone
+                  onchange={(c) => updateTableStyle("textColor", c)}
                 />
               </div>
 
@@ -848,6 +910,18 @@ function applyYemeniCertificateColumnsPreset() {
                       { value: "normal", label: m.template_inspector_normal() },
                     ]}
                     onchange={(value) => updateTableStyle("headerFontWeight", value)}
+                  />
+                </div>
+                <div>
+                  <span class="text-[11px] text-muted-foreground">{m.template_inspector_content_font_weight()}</span>
+                  <PropertySelect
+                    value={nodeProps.style?.fontWeight || "normal"}
+                    class="h-7"
+                    options={[
+                      { value: "normal", label: m.template_inspector_normal() },
+                      { value: "bold", label: m.template_inspector_bold() },
+                    ]}
+                    onchange={(value) => updateTableStyle("fontWeight", value)}
                   />
                 </div>
                 <div>

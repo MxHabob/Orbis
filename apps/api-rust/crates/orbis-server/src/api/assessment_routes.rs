@@ -2235,8 +2235,10 @@ fn annual_card_to_context(
             map.insert("term2Score".into(), serde_json::json!(t2_total));
             map.insert("t1_coursework".into(), serde_json::json!(t1_cw));
             map.insert("t1_exam".into(), serde_json::json!(t1_ex));
+            map.insert("t1_total".into(), serde_json::json!(t1_total));
             map.insert("t2_coursework".into(), serde_json::json!(t2_cw));
             map.insert("t2_exam".into(), serde_json::json!(t2_ex));
+            map.insert("t2_total".into(), serde_json::json!(t2_total));
             map.insert("totalScore".into(), serde_json::json!(annual_total));
             map.insert("annual_total".into(), serde_json::json!(annual_total));
             map.insert("maxScore".into(), serde_json::json!(annual_max));

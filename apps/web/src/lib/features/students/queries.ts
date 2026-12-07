@@ -489,6 +489,16 @@ export function createDeleteStudentsMutation() {
   }));
 }
 
+/** Query soft-deleted students for Trash Center */
+export function createTrashStudentsQuery(enabled: () => boolean = () => true) {
+  return createQuery(() => ({
+    queryKey: [...queryKeys.student.all, "trash"],
+    queryFn: () => api.listTrashStudents(),
+    enabled: enabled(),
+    staleTime: 60 * 1000,
+  }));
+}
+
 /** Restore soft deleted student mutation */
 export function createRestoreStudentMutation() {
   const queryClient = useQueryClient();

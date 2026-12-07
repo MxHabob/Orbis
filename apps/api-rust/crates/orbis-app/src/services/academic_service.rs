@@ -676,6 +676,16 @@ impl AcademicService {
         Ok(section)
     }
 
+    pub async fn list_deleted_sections(
+        &self,
+        ctx: &RequestContext,
+    ) -> Result<Vec<Section>, DomainError> {
+        self.permission_checker
+            .check(ctx, Permission::SectionRead)
+            .await?;
+        self.section_repo.find_deleted_by_org(ctx.tenant_id).await
+    }
+
     /// Assign teaching of a subject to a Section (SectionSubject)
     pub async fn assign_section_subject(
         &self,

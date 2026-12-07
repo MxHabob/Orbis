@@ -406,6 +406,9 @@ pub trait StudentRepository: Send + Sync {
         Ok(details)
     }
     async fn find_by_org(&self, org_id: Uuid) -> Result<Vec<Student>, DomainError>;
+    async fn find_deleted_by_org(&self, _org_id: Uuid) -> Result<Vec<StudentDetail>, DomainError> {
+        Ok(Vec::new())
+    }
     async fn find_active_details_by_org(
         &self,
         org_id: Uuid,
@@ -737,6 +740,9 @@ pub trait SectionRepository: Send + Sync {
     async fn find_by_id(&self, id: Uuid) -> Result<Option<Section>, DomainError>;
     async fn find_by_period(&self, period_id: Uuid) -> Result<Vec<Section>, DomainError>;
     async fn find_by_org(&self, org_id: Uuid) -> Result<Vec<Section>, DomainError>;
+    async fn find_deleted_by_org(&self, _org_id: Uuid) -> Result<Vec<Section>, DomainError> {
+        Ok(Vec::new())
+    }
     async fn list(
         &self,
         org_id: Uuid,
@@ -1710,6 +1716,9 @@ pub trait EmployeeRepository: Send + Sync {
         org_id: Uuid,
         filter: EmployeeFilter,
     ) -> Result<PaginatedList<EmployeeDetail>, DomainError>;
+    async fn find_deleted_by_org(&self, _org_id: Uuid) -> Result<Vec<EmployeeDetail>, DomainError> {
+        Ok(Vec::new())
+    }
     async fn list_by_type(
         &self,
         org_id: Uuid,

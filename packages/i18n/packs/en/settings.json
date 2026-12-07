@@ -833,5 +833,14 @@
   "settings_notifications_notify_absence": "Notify guardians on absence",
   "settings_notifications_notify_grades": "Notify guardians on grade publish",
   "settings_notifications_finance_reminders": "Fee reminder days before due",
-  "settings_notifications_push": "Push"
+  "settings_notifications_push": "Push",
+  "settings_trash_tab_documents": "Documents",
+  "settings_trash_tab_students": "Students",
+  "settings_trash_tab_employees": "Employees",
+  "settings_trash_tab_sections": "Sections",
+  "settings_trash_restore_action": "Restore",
+  "settings_trash_restore_success": "Restored successfully.",
+  "settings_trash_restore_error": "Failed to restore item.",
+  "settings_trash_empty_title": "No deleted items",
+  "settings_trash_empty_desc": "Soft-deleted records will appear here for recovery."
 }

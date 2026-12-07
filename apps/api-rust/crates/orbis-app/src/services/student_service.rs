@@ -2325,6 +2325,16 @@ impl StudentService {
         Ok(())
     }
 
+    pub async fn list_deleted_students(
+        &self,
+        ctx: &RequestContext,
+    ) -> Result<Vec<StudentDetail>, DomainError> {
+        self.permission_checker
+            .check(ctx, Permission::StudentRead)
+            .await?;
+        self.student_repo.find_deleted_by_org(ctx.tenant_id).await
+    }
+
     /// Restore student
     pub async fn restore_student(
         &self,

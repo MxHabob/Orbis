@@ -742,6 +742,19 @@ async fn restore_section(
     Ok(ApiResponse::ok(section_to_dto(section)))
 }
 
+#[utoipa::path(get, path = "/api/v1/sections/trash",
+    responses((status = 200, body = Vec<SectionDto>)),
+    security(("bearer" = [])), tag = "Academic")]
+async fn list_trash_sections(
+    ctx: AuthContext,
+    State(state): State<AppState>,
+) -> Result<Json<ApiResponse<Vec<SectionDto>>>, ApiError> {
+    let sections = state.academic_service.list_deleted_sections(&ctx).await?;
+    Ok(ApiResponse::ok(
+        sections.into_iter().map(section_to_dto).collect(),
+    ))
+}
+
 #[utoipa::path(post, path = "/api/v1/section-subjects", request_body = AssignSectionSubjectRequest,
     responses((status = 201, body = SectionSubjectDto)),
     security(("bearer" = [])), tag = "Academic")]
@@ -949,6 +962,7 @@ pub fn routes() -> Router<AppState> {
         .route("/api/v1/subjects/:id", get(get_subject).put(update_subject))
         .route("/api/v1/sections", post(create_section).get(list_sections))
         .route("/api/v1/sections/summary", get(get_sections_summary))
+        .route("/api/v1/sections/trash", get(list_trash_sections))
         .route(
             "/api/v1/sections/:id",
             get(get_section).put(update_section).delete(delete_section),

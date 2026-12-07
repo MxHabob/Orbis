@@ -255,6 +255,20 @@ impl SectionRepository for AcademicRepoImpl {
             .collect())
     }
 
+    async fn find_deleted_by_org(&self, org_id: Uuid) -> Result<Vec<Section>, DomainError> {
+        let models = SectionEntity::find()
+            .filter(section::Column::OrgId.eq(org_id))
+            .filter(section::Column::IsDeleted.eq(true))
+            .order_by_desc(section::Column::UpdatedAt)
+            .all(&self.db)
+            .await
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        Ok(models
+            .into_iter()
+            .map(map_section_model_to_domain)
+            .collect())
+    }
+
     async fn list(
         &self,
         org_id: Uuid,

@@ -131,6 +131,74 @@ impl EmployeeRepoImpl {
             updated_at: m.updated_at,
         }
     }
+
+    async fn hydrate_list_detail(&self, emp: employee::Model) -> EmployeeDetail {
+        let person = PersonEntity::find_by_id(emp.person_id)
+            .one(&self.db)
+            .await
+            .ok()
+            .flatten()
+            .map(Self::model_to_person)
+            .unwrap_or_else(|| Person {
+                id: emp.person_id,
+                org_id: Some(emp.org_id),
+                first_name: "Unknown".into(),
+                middle_name: None,
+                last_name: "Person".into(),
+                first_name_ar: None,
+                middle_name_ar: None,
+                last_name_ar: None,
+                display_name: None,
+                national_id: None,
+                passport_number: None,
+                gender: None,
+                birth_date: None,
+                place_of_birth: None,
+                nationality: None,
+                blood_type: None,
+                marital_status: None,
+                medical_notes: None,
+                special_needs_notes: None,
+                phone: None,
+                email: None,
+                address: None,
+                avatar_url: None,
+                created_at: chrono::Utc::now(),
+                updated_at: chrono::Utc::now(),
+            });
+
+        let user = if let Some(uid) = emp.user_id {
+            UserEntity::find_by_id(uid)
+                .one(&self.db)
+                .await
+                .ok()
+                .flatten()
+                .map(Self::model_to_user)
+        } else {
+            None
+        };
+
+        let org_unit_name = if let Some(ouid) = emp.org_unit_id {
+            OrgUnitEntity::find_by_id(ouid)
+                .one(&self.db)
+                .await
+                .ok()
+                .flatten()
+                .map(|u| u.name)
+        } else {
+            None
+        };
+
+        EmployeeDetail {
+            employee: Self::model_to_employee(emp),
+            person,
+            user,
+            roles: vec![],
+            groups: vec![],
+            effective_permissions: vec![],
+            org_unit_name,
+        }
+    }
 }
 
 #[async_trait]
@@ -422,73 +490,9 @@ impl EmployeeRepository for EmployeeRepoImpl {
             .await
             .map_err(|e| DomainError::Internal(e.to_string()))?;
 
-        let mut items = Vec::new();
+        let mut items = Vec::with_capacity(emp_models.len());
         for emp in emp_models {
-            let person = PersonEntity::find_by_id(emp.person_id)
-                .one(&self.db)
-                .await
-                .ok()
-                .flatten()
-                .map(Self::model_to_person)
-                .unwrap_or_else(|| Person {
-                    id: emp.person_id,
-                    org_id: Some(emp.org_id),
-                    first_name: "Unknown".into(),
-                    middle_name: None,
-                    last_name: "Person".into(),
-                    first_name_ar: None,
-                    middle_name_ar: None,
-                    last_name_ar: None,
-                    display_name: None,
-                    national_id: None,
-                    passport_number: None,
-                    gender: None,
-                    birth_date: None,
-                    place_of_birth: None,
-                    nationality: None,
-                    blood_type: None,
-                    marital_status: None,
-                    medical_notes: None,
-                    special_needs_notes: None,
-                    phone: None,
-                    email: None,
-                    address: None,
-                    avatar_url: None,
-                    created_at: chrono::Utc::now(),
-                    updated_at: chrono::Utc::now(),
-                });
-
-            let user = if let Some(uid) = emp.user_id {
-                UserEntity::find_by_id(uid)
-                    .one(&self.db)
-                    .await
-                    .ok()
-                    .flatten()
-                    .map(Self::model_to_user)
-            } else {
-                None
-            };
-
-            let org_unit_name = if let Some(ouid) = emp.org_unit_id {
-                OrgUnitEntity::find_by_id(ouid)
-                    .one(&self.db)
-                    .await
-                    .ok()
-                    .flatten()
-                    .map(|u| u.name)
-            } else {
-                None
-            };
-
-            items.push(EmployeeDetail {
-                employee: Self::model_to_employee(emp),
-                person,
-                user,
-                roles: vec![],
-                groups: vec![],
-                effective_permissions: vec![],
-                org_unit_name,
-            });
+            items.push(self.hydrate_list_detail(emp).await);
         }
 
         let page = (offset / limit) + 1;
@@ -501,6 +505,22 @@ impl EmployeeRepository for EmployeeRepoImpl {
             page_size: limit,
             total_pages,
         })
+    }
+
+    async fn find_deleted_by_org(&self, org_id: Uuid) -> Result<Vec<EmployeeDetail>, DomainError> {
+        let emp_models = EmployeeEntity::find()
+            .filter(employee::Column::OrgId.eq(org_id))
+            .filter(employee::Column::IsDeleted.eq(true))
+            .order_by_desc(employee::Column::UpdatedAt)
+            .all(&self.db)
+            .await
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+
+        let mut items = Vec::with_capacity(emp_models.len());
+        for emp in emp_models {
+            items.push(self.hydrate_list_detail(emp).await);
+        }
+        Ok(items)
     }
 
     async fn list_by_type(

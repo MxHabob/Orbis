@@ -30,6 +30,7 @@ function createId(): string {
 class TabsStore {
   tabs = $state<OpenTab[]>([]);
   activeTabId = $state<string>("");
+  canReopen = $state(false);
   private closedStack: OpenTab[] = [];
   private openNewOnNextSync = false;
   private pendingNavPath: string | null = null;
@@ -297,6 +298,7 @@ class TabsStore {
     if (this.closedStack.length > MAX_TABS) {
       this.closedStack.shift();
     }
+    this.canReopen = this.closedStack.length > 0;
 
     if (this.tabs.length === 1) {
       const homePath = `/${orgId}`;
@@ -340,6 +342,7 @@ class TabsStore {
     if (!last) return;
     if (!(await this.canSwitchAwayFromActiveTab())) return;
     this.closedStack.pop();
+    this.canReopen = this.closedStack.length > 0;
     const reopened: OpenTab = { ...last, id: createId(), dirty: false };
     const next = [...this.tabs, reopened];
     this.tabs =

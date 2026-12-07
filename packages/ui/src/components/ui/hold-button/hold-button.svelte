@@ -125,7 +125,7 @@ onDestroy(() => {
   data-slot="hold-button"
   class={cn(
     buttonVariants({ variant, size }),
-    "relative overflow-hidden select-none touch-none",
+    "relative overflow-hidden select-none touch-none whitespace-nowrap transition-transform active:scale-[0.98]",
     className,
   )}
   onpointerdown={handlePointerDown}
@@ -143,7 +143,7 @@ onDestroy(() => {
     aria-valuenow={Math.round(progress)}
     aria-valuemin={0}
     aria-valuemax={100}
-    class="pointer-events-none absolute inset-y-0 inset-s-0 bg-foreground/20 transition-none"
+    class="pointer-events-none absolute inset-y-0 inset-s-0 bg-white/25 transition-none"
     style="width: {progress}%"
   ></span>
   <span class="relative z-10 inline-flex items-center gap-1.5">

@@ -179,7 +179,9 @@ const textSegments = $derived(
 // ── Table Layout Derivation (canonical 1:1 px) ───────────────
 const tableLayout = $derived.by(() => {
   if (node.type !== "Table") return null;
-  const cols = (nodeProps.columns as any[]) || [];
+  const cols = ((nodeProps.columns as any[]) || []).filter(
+    (c: any) => c.isVisible !== false,
+  );
   if (cols.length === 0) return null;
 
   const style = nodeProps.style || {};
@@ -272,6 +274,8 @@ const tableLayout = $derived.by(() => {
     headerFontSize: mmToPx((style.headerFontSize ?? 9) * 0.352778, dpi, 1),
     headerFontWeight: style.headerFontWeight || "bold",
     fontSize: mmToPx((style.fontSize ?? 8.5) * 0.352778, dpi, 1),
+    fontWeight: style.fontWeight || "normal",
+    textColor: style.textColor || "#1e293b",
     fontFamily: style.fontFamily || "Amiri",
     padding: mmToPx((style.padding ?? 3.5) * 0.352778, dpi, 1),
   };
@@ -533,8 +537,9 @@ function getTotalDisplayText(col: any): string {
               y={rowY + tbl.rowH / 2}
               text-anchor={textAnchor}
               dominant-baseline="central"
-              fill="#1e293b"
+              fill={cp.col.textColor || tbl.textColor}
               font-size={tbl.fontSize}
+              font-weight={cp.col.fontWeight || tbl.fontWeight}
               font-family={tbl.fontFamily}
             >
               {getCellDisplayText(cp.col, ri, nodeProps.rows)}

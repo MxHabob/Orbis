@@ -159,6 +159,26 @@ impl StudentRepository for StudentRepoImpl {
             .collect())
     }
 
+    async fn find_deleted_by_org(&self, org_id: Uuid) -> Result<Vec<StudentDetail>, DomainError> {
+        let pairs = StudentEntity::find()
+            .filter(student::Column::OrgId.eq(org_id))
+            .filter(student::Column::IsDeleted.eq(true))
+            .order_by_desc(student::Column::UpdatedAt)
+            .find_also_related(PersonEntity)
+            .all(&self.db)
+            .await
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        Ok(pairs
+            .into_iter()
+            .filter_map(|(sm, pm)| {
+                pm.map(|person| StudentDetail {
+                    student: map_student_model_to_domain(sm),
+                    person: map_person_model_to_domain(person),
+                })
+            })
+            .collect())
+    }
+
     async fn list(
         &self,
         org_id: Uuid,

@@ -501,6 +501,10 @@ export function createAcademicsApi(transport: ApiTransport) {
       );
     },
 
+    async listTrashSections(): Promise<SectionDto[]> {
+      return transport.fetchApi<SectionDto[]>("/api/v1/sections/trash");
+    },
+
     async listSubjects(): Promise<SubjectDto[]> {
       return (
         transport.call(sdk_listSubjects({ client: transport.client })) ?? []

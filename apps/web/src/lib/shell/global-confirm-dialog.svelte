@@ -56,13 +56,9 @@ function handleOpenChange(open: boolean) {
               duration={confirmStore.options.holdDurationMs ?? 1200}
               onComplete={() => confirmStore.respond("confirm")}
             >
-              {#snippet children({ holding })}
-                {holding
-                  ? m.common_hold_to_confirm({
-                      label: confirmStore.options?.confirmText ?? "",
-                    })
-                  : confirmStore.options?.confirmText}
-              {/snippet}
+              {m.common_hold_to_confirm({
+                label: confirmStore.options?.confirmText ?? "",
+              })}
             </HoldButton>
           {:else}
             <Button

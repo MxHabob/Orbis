@@ -267,12 +267,23 @@ export function addConnectionSummary(app: OrbisApp): OrbisApp {
     ? ""
     : "\n\n**فحص الاتصال:** لا يجري أوربيس حالياً فحصاً حياً لهذا التكامل.";
 
+  const isAiCategory =
+    app.category === "ai-provider" ||
+    app.category === "ai-service" ||
+    app.category === "ai-vision";
+  const storeNoteEn = isAiCategory
+    ? "\n\n**API Credits & Keys:** Need API keys or balance? Get supported API keys and packages from [Mulverse Store](https://store.mulverse.com/) (Orbis requires API keys/credits, not personal web chat subscriptions)."
+    : "";
+  const storeNoteAr = isAiCategory
+    ? "\n\n**أرصدة ومفاتيح API:** هل تحتاج إلى رصيد أو مفتاح API؟ يمكنك الحصول على باقات وأكواد API من [متجر مالفيرس](https://store.mulverse.com/) (ملاحظة: يتطلب الربط داخل Orbis مفتاح/رصيد API وليس اشتراك ويب شخصي)."
+    : "";
+
   return {
     ...app,
     setup_guide: app.setup_guide
       ? { docs_url: website, ...app.setup_guide }
       : defaultSetupGuide(app, website),
-    description: `${app.description}\n\n**Connect:** ${summary.en} ${moreEn}${verificationNoteEn}`,
-    description_ar: `${app.description_ar ?? ""}\n\n**طريقة الربط:** ${summary.ar} ${moreAr}${verificationNoteAr}`,
+    description: `${app.description}\n\n**Connect:** ${summary.en} ${moreEn}${storeNoteEn}${verificationNoteEn}`,
+    description_ar: `${app.description_ar ?? ""}\n\n**طريقة الربط:** ${summary.ar} ${moreAr}${storeNoteAr}${verificationNoteAr}`,
   };
 }

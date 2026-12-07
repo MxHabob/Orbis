@@ -3623,6 +3623,9 @@ impl AssessmentService {
             if student.org_id != org_id {
                 return Err(DomainError::Unauthorized("Organization mismatch".into()));
             }
+            if student.is_deleted {
+                return Err(DomainError::NotFound("Student not found".into()));
+            }
         }
         let (student_name, student_number) = if let Some(sr) = &self.student_repo {
             if let Some(detail) = sr.find_detail_by_id(student_id).await? {
@@ -5760,6 +5763,9 @@ impl AssessmentService {
                 .ok_or_else(|| DomainError::NotFound("Student not found".into()))?;
             if student.org_id != org_id {
                 return Err(DomainError::Unauthorized("Organization mismatch".into()));
+            }
+            if student.is_deleted {
+                return Err(DomainError::NotFound("Student not found".into()));
             }
         }
         let (student_name, student_number) = if let Some(sr) = &self.student_repo {

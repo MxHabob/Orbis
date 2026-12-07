@@ -2345,6 +2345,7 @@ export interface OrbisApiClient {
   getSection(id: string): Promise<SectionDto>;
   deleteSection(id: string): Promise<void>;
   restoreSection(id: string): Promise<SectionDto>;
+  listTrashSections(): Promise<SectionDto[]>;
   assignSectionSubject(
     req: AssignSectionSubjectRequest,
   ): Promise<SectionSubjectDto>;
@@ -2384,6 +2385,7 @@ export interface OrbisApiClient {
   ): Promise<StudentDetailDto>;
   deleteStudent(id: string): Promise<boolean>;
   restoreStudent(id: string): Promise<StudentDto>;
+  listTrashStudents(): Promise<StudentDto[]>;
   changeStudyMode(req: ChangeStudyModeInput): Promise<EnrollmentDto>;
   transferClass(req: TransferClassInput): Promise<EnrollmentDto>;
   enrollStudent(req: EnrollStudentRequest): Promise<EnrollmentDto>;
@@ -2432,6 +2434,7 @@ export interface OrbisApiClient {
   updateEmployeeStatus(id: string, status: string): Promise<EmployeeDetailDto>;
   deleteEmployee(id: string): Promise<boolean>;
   restoreEmployee(id: string): Promise<EmployeeDetailDto>;
+  listTrashEmployees(): Promise<EmployeeDetailDto[]>;
   provisionEmployeeAccount(
     id: string,
     req: ProvisionEmployeeAccountRequest,

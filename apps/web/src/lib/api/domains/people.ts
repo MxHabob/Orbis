@@ -221,6 +221,10 @@ export function createPeopleApi(transport: ApiTransport) {
       );
     },
 
+    async listTrashStudents(): Promise<StudentDto[]> {
+      return transport.fetchApi<StudentDto[]>("/api/v1/students/trash");
+    },
+
     async changeStudyMode(req: ChangeStudyModeInput): Promise<EnrollmentDto> {
       const id = req.enrollment_id || req.enrollmentId || "";
       return transport.call(
@@ -459,6 +463,10 @@ export function createPeopleApi(transport: ApiTransport) {
       return transport.call(
         sdk_restoreEmployee({ client: transport.client, path: { id } }),
       ) as any;
+    },
+
+    async listTrashEmployees(): Promise<EmployeeDetailDto[]> {
+      return transport.fetchApi<EmployeeDetailDto[]>("/api/v1/employees/trash");
     },
 
     async provisionEmployeeAccount(

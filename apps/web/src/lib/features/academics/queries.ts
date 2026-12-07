@@ -492,3 +492,28 @@ export function createDeleteSectionMutation(orgId: () => string) {
       }),
   }));
 }
+
+/** Query soft-deleted sections for Trash Center. */
+export function createTrashSectionsQuery(
+  orgId: () => string,
+  enabled: () => boolean = () => true,
+) {
+  return createQuery(() => ({
+    queryKey: [...queryKeys.academic.classes(orgId()), "trash"],
+    queryFn: () => api.listTrashSections(),
+    enabled: Boolean(orgId()) && enabled(),
+    staleTime: 60 * 1000,
+  }));
+}
+
+/** Restore a soft-deleted section and invalidate section caches. */
+export function createRestoreSectionMutation(orgId: () => string) {
+  const queryClient = useQueryClient();
+  return createMutation(() => ({
+    mutationFn: (sectionId: string) => api.restoreSection(sectionId),
+    onSuccess: () =>
+      queryClient.invalidateQueries({
+        queryKey: queryKeys.academic.classes(orgId()),
+      }),
+  }));
+}

@@ -803,6 +803,16 @@ impl EmployeeService {
         self.employee_repo.list(org_id, filter).await
     }
 
+    pub async fn list_deleted_employees(
+        &self,
+        ctx: &RequestContext,
+    ) -> Result<Vec<EmployeeDetail>, DomainError> {
+        self.permission_checker
+            .check(ctx, Permission::EmployeeRead)
+            .await?;
+        self.employee_repo.find_deleted_by_org(ctx.tenant_id).await
+    }
+
     /// Count employees by status (active, on_leave, terminated, all)
     pub async fn count_employees_by_status(
         &self,

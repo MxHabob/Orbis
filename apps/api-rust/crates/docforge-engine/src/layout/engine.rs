@@ -1097,6 +1097,27 @@ pub fn layout_table_elements(
         .and_then(|s| s.alt_row_bg_color.as_deref())
         .and_then(Color::from_hex);
     let mut font_size = style.and_then(|s| s.font_size).unwrap_or(8.5) as f32;
+    let table_font_weight = style
+        .and_then(|s| s.font_weight.as_deref())
+        .map(|w| FontWeight::from_str_opt(Some(w)))
+        .unwrap_or(FontWeight::Normal);
+    let table_text_color = style
+        .and_then(|s| s.text_color.as_deref())
+        .and_then(Color::from_hex)
+        .unwrap_or(Color::BLACK);
+    let col_font_weights: Vec<FontWeight> = cols
+        .iter()
+        .map(|c| {
+            c.font_weight
+                .as_deref()
+                .map(|w| FontWeight::from_str_opt(Some(w)))
+                .unwrap_or(table_font_weight)
+        })
+        .collect();
+    let col_text_colors: Vec<Option<Color>> = cols
+        .iter()
+        .map(|c| c.text_color.as_deref().and_then(Color::from_hex))
+        .collect();
     let font_family = style
         .and_then(|s| s.font_family.as_deref())
         .unwrap_or("Amiri")
@@ -1345,7 +1366,7 @@ pub fn layout_table_elements(
                     row_bg_col
                 }
             });
-            let text_color = cond_fg.unwrap_or(Color::BLACK);
+            let row_text_color = cond_fg;
 
             if let Some(fill) = bg {
                 elements.push(PositionedElement::Rect(RectElement {
@@ -1366,6 +1387,10 @@ pub fn layout_table_elements(
                 let cell_x = col_x[i];
                 let raw_val = resolve_path(row, &col.field);
                 let formatted = format_table_cell(raw_val.as_ref(), col);
+                let cell_color = row_text_color
+                    .or(col_text_colors[i])
+                    .unwrap_or(table_text_color);
+                let cell_weight = col_font_weights[i];
 
                 let align = if let Some(ref a) = col.alignment {
                     TextAlign::from_str_opt(Some(a.as_str()))
@@ -1387,9 +1412,9 @@ pub fn layout_table_elements(
                     content: formatted,
                     font_family: font_family.clone(),
                     font_size,
-                    font_weight: FontWeight::Normal,
+                    font_weight: cell_weight,
                     font_style: FontStyle::Normal,
-                    color: text_color,
+                    color: cell_color,
                     text_align: align,
                     direction: if is_rtl {
                         TextDirection::Rtl
@@ -2396,6 +2421,8 @@ mod tests {
                     format: None,
                     is_visible: true,
                     total_type: Some("label".to_string()),
+                    font_weight: None,
+                    text_color: None,
                 },
                 TableColumnDef {
                     id: "subject".to_string(),
@@ -2408,6 +2435,8 @@ mod tests {
                     format: None,
                     is_visible: true,
                     total_type: None,
+                    font_weight: None,
+                    text_color: None,
                 },
                 TableColumnDef {
                     id: "score".to_string(),
@@ -2420,6 +2449,8 @@ mod tests {
                     format: None,
                     is_visible: true,
                     total_type: Some("sum".to_string()),
+                    font_weight: None,
+                    text_color: None,
                 },
             ],
             columns_source: None,
@@ -2453,6 +2484,8 @@ mod tests {
                 row_bg_color: Some("#ffffff".to_string()),
                 alt_row_bg_color: Some("#f8fafc".to_string()),
                 font_size: Some(9.0),
+                font_weight: None,
+                text_color: None,
                 font_family: Some(font_family.to_string()),
                 row_height: Some(22.0),
                 padding: Some(4.0),
@@ -2796,5 +2829,77 @@ mod tests {
         let expected_y = mm_to_pt(38.0); // 30 + 8
         assert!((grouped.x - expected_x).abs() < 0.1);
         assert!((grouped.y - expected_y).abs() < 0.1);
+    }
+
+    #[test]
+    fn table_content_weight_and_column_style_override_and_defaults() {
+        let doc_json = r##"{
+            "version": "2.0",
+            "meta": {
+                "name": "Table Style Test",
+                "documentType": "certificate",
+                "entityType": "student",
+                "pageSetup": {
+                    "size": "A4",
+                    "orientation": "portrait",
+                    "margins": { "top": 10, "bottom": 10, "left": 10, "right": 10 }
+                }
+            },
+            "root": {
+                "type": "Page",
+                "id": "p1",
+                "children": [
+                    {
+                        "type": "Table",
+                        "id": "tbl",
+                        "position": { "x": 10, "y": 10, "width": 180, "height": 80 },
+                        "props": {
+                            "dataSource": "rows",
+                            "showHeader": true,
+                            "style": {
+                                "fontSize": 10,
+                                "fontWeight": "bold",
+                                "textColor": "#1e293b",
+                                "fontFamily": "DejaVuSans"
+                            },
+                            "columns": [
+                                { "id": "c1", "header": "Name", "field": "name" },
+                                { "id": "c2", "header": "Note", "field": "note", "fontWeight": "normal", "textColor": "#dc2626" }
+                            ]
+                        }
+                    }
+                ]
+            }
+        }"##;
+
+        let doc: TemplateDocument = serde_json::from_str(doc_json).expect("valid template");
+        let fonts = FontCache::new("DejaVuSans");
+        let engine = LayoutEngine::new(&fonts);
+        let result = engine
+            .layout(
+                &doc,
+                &serde_json::json!({ "rows": [{ "name": "Ali", "note": "Pass" }] }),
+            )
+            .expect("table layout should succeed");
+
+        let texts: Vec<&TextElement> = result.pages[0]
+            .elements
+            .iter()
+            .filter_map(|e| match e {
+                PositionedElement::Text(t) => Some(t),
+                _ => None,
+            })
+            .collect();
+
+        let ali = texts.iter().find(|t| t.content == "Ali").unwrap();
+        assert_eq!(ali.font_weight, FontWeight::Bold);
+        assert_eq!((ali.color.r, ali.color.g, ali.color.b), (0x1e, 0x29, 0x3b));
+
+        let pass = texts.iter().find(|t| t.content == "Pass").unwrap();
+        assert_eq!(pass.font_weight, FontWeight::Normal);
+        assert_eq!(
+            (pass.color.r, pass.color.g, pass.color.b),
+            (0xdc, 0x26, 0x26)
+        );
     }
 }

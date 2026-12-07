@@ -927,6 +927,19 @@ pub async fn restore_employee(
     Ok(ApiResponse::ok(restored.into()))
 }
 
+#[utoipa::path(get, path = "/api/v1/employees/trash",
+    responses((status = 200, body = Vec<EmployeeDetailDto>)),
+    security(("bearer" = [])), tag = "Employee")]
+pub async fn list_trash_employees(
+    ctx: AuthContext,
+    State(state): State<AppState>,
+) -> Result<Json<ApiResponse<Vec<EmployeeDetailDto>>>, ApiError> {
+    let employees = state.employee_service.list_deleted_employees(&ctx).await?;
+    Ok(ApiResponse::ok(
+        employees.into_iter().map(Into::into).collect(),
+    ))
+}
+
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route(
@@ -934,6 +947,7 @@ pub fn routes() -> Router<AppState> {
             post(register_employee).get(list_employees),
         )
         .route("/api/v1/employees/stats", get(get_employee_stats))
+        .route("/api/v1/employees/trash", get(list_trash_employees))
         .route(
             "/api/v1/employees/bulk-register",
             post(bulk_register_employees),

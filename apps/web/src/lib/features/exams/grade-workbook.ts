@@ -616,12 +616,15 @@ export async function reviewGradeWorkbook(
         cells[indexByKey.get("student_number")!] ?? "",
       ).trim();
       const row = students.get(studentNumber);
+      const fileEnrollmentId = String(
+        cells[indexByKey.get("enrollment_id")!] ?? "",
+      );
       if (
         !row ||
         seen.has(studentNumber) ||
         String(cells[indexByKey.get("student_id")!] ?? "") !== row.student_id ||
-        String(cells[indexByKey.get("enrollment_id")!] ?? "") !==
-          (row.enrollment_id ?? "")
+        (fileEnrollmentId !== (row.enrollment_id ?? "") &&
+          !(fileEnrollmentId === "" && Boolean(row.enrollment_id)))
       ) {
         addError(m.exams_workbook_student_changed(), index);
         continue;

@@ -56,7 +56,6 @@ const ROUTE_TREE: RouteNode[] = [
           },
         ],
       },
-      { segment: "classes", label: () => m.common_search_group_classes() },
       { segment: "assignments", label: () => m.academics_nav_assignments() },
       { segment: "schedule", label: () => m.common_exams_detail_schedule() },
       {

@@ -7,6 +7,7 @@
 import * as m from "$lib/paraglide/messages";
 import { goto } from "$app/navigation";
 import { Button } from "@orbis/ui/button";
+import { HoldButton } from "@orbis/ui/hold-button";
 import { Input } from "@orbis/ui/input";
 import {
   Folder,
@@ -26,8 +27,10 @@ import { getLocale } from "$lib/paraglide/runtime";
 import { formatDate } from "$lib/core/i18n";
 import {
   OrbisGrid,
+  indexColumn,
   type GridActionEvent,
   type OrbisColumnDef,
+  type SelectionSnapshot,
   selectionColumn,
 } from "@orbis/svelte-grid";
 import { api } from "$lib/api";
@@ -69,7 +72,10 @@ let {
 let viewMode = $state<"grid" | "table">("grid");
 let searchQuery = $state("");
 let selectedFilters = $state<string[]>([]);
+const ARCHIVE_PAGE_CHUNK = 50;
 let selectedIds = $state<Set<string>>(new Set());
+let visibleLimit = $state(ARCHIVE_PAGE_CHUNK);
+let isBulkDeleting = $state(false);
 
 // Modals & Sheets
 let isCreateFolderModalOpen = $state(false);
@@ -176,10 +182,13 @@ const filteredDocuments = $derived.by(() => {
   });
 });
 
+const hasMoreDocuments = $derived(visibleLimit < filteredDocuments.length);
+
 const gridSource = $derived(
-  filteredDocuments.map((doc) => ({
+  filteredDocuments.slice(0, visibleLimit).map((doc, idx) => ({
     ...doc,
     id: doc.id,
+    __idx: idx + 1,
     __selected: selectedIds.has(doc.id),
     sizeLabel: formatSize(doc.file_size_bytes),
     created_at_display: formatDate(doc.created_at, "datetime"),
@@ -187,6 +196,7 @@ const gridSource = $derived(
 );
 
 const documentColumns = $derived<OrbisColumnDef[]>([
+  indexColumn("#"),
   selectionColumn(),
   {
     pin: "colPinStart",
@@ -465,6 +475,32 @@ function toggleSelect(id: string, isSelected: boolean) {
     selectedIds.delete(id);
   }
   selectedIds = new Set(selectedIds);
+}
+
+function handleGridSelection(snapshot: SelectionSnapshot) {
+  if (snapshot.mode === "allMatching") {
+    selectedIds = new Set(filteredDocuments.map((d) => d.id));
+  } else {
+    selectedIds = new Set(snapshot.ids);
+  }
+}
+
+async function executeBulkDelete() {
+  const count = selectedIds.size;
+  if (count === 0) return;
+  isBulkDeleting = true;
+  try {
+    await Promise.all(
+      Array.from(selectedIds).map((id) => deleteDocMutation.mutateAsync(id)),
+    );
+    toast.success(m.settings_ui_archive_files_deleted({ count }));
+    selectedIds = new Set();
+    if (!isRoot) folderContentsQuery.refetch();
+  } catch (e: any) {
+    toast.error(m.settings_ui_archive_bulk_delete_error());
+  } finally {
+    isBulkDeleting = false;
+  }
 }
 
 async function handleBulkDelete() {
@@ -793,6 +829,12 @@ function onContainerDrop(e: DragEvent) {
                 emptyDescription={m.settings_ui_archive_empty_description()}
                 rtl={getLocale() === "ar"}
                 readonly
+                selectedRowIds={selectedIds}
+                hasMore={hasMoreDocuments}
+                onloadmore={() => {
+                  if (hasMoreDocuments) visibleLimit += ARCHIVE_PAGE_CHUNK;
+                }}
+                onselection={handleGridSelection}
                 onaction={handleGridAction}
               />
             </div>
@@ -828,12 +870,32 @@ function onContainerDrop(e: DragEvent) {
 <SettingsBottomBar
   visible={selectedIds.size > 0}
   isDirty={selectedIds.size > 0}
+  isSaving={isBulkDeleting}
   message={m.settings_ui_archive_selected_items({ count: selectedIds.size })}
-  saveLabel={m.settings_ui_archive_delete_selected()}
-  resetLabel={m.settings_ui_archive_clear_selection()}
-  saveVariant="destructive"
   statusVariant="rose"
-  showReset={true}
-  onsave={handleBulkDelete}
-  onreset={() => (selectedIds = new Set())}
-/>
+>
+  {#snippet actions()}
+    <Button
+      type="button"
+      variant="ghost"
+      size="xs"
+      class="h-7 px-2.5 text-xs font-medium text-muted-foreground hover:text-foreground"
+      disabled={isBulkDeleting}
+      onclick={() => (selectedIds = new Set())}
+    >
+      {m.settings_ui_archive_clear_selection()}
+    </Button>
+    <HoldButton
+      variant="destructive"
+      size="xs"
+      class="h-7 px-2.5 text-xs font-medium"
+      duration={1200}
+      disabled={isBulkDeleting}
+      onComplete={executeBulkDelete}
+    >
+      {m.common_hold_to_confirm({
+        label: m.settings_ui_archive_delete_selected(),
+      })}
+    </HoldButton>
+  {/snippet}
+</SettingsBottomBar>

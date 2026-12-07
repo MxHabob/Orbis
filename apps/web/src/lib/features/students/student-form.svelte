@@ -482,7 +482,7 @@ const reviewItems = $derived([
   <footer class="shrink-0 border-t border-border/70 bg-card/80">
     <div class="mx-auto flex w-full max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6 lg:px-8">
       <div class="flex flex-wrap items-center gap-3">
-        {#if form.availableTemplates.length > 0}
+        {#if form.isEditMode && !isSavedDraft && form.availableTemplates.length > 0}
           <DropdownMenu>
             <DropdownMenuTrigger>
               {#snippet child({ props })}
