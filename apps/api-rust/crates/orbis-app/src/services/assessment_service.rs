@@ -5426,13 +5426,7 @@ impl AssessmentService {
                 .collect::<Result<Vec<_>, DomainError>>()?
         } else {
             let cards = self
-                .calculate_class_term_report_cards(
-                    ctx,
-                    ctx.tenant_id,
-                    section_id,
-                    period_id,
-                    None,
-                )
+                .calculate_class_term_report_cards(ctx, ctx.tenant_id, section_id, period_id, None)
                 .await?;
             cards
                 .into_iter()

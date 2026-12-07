@@ -18,11 +18,7 @@ type StudentPeriodReportCard = Awaited<
 >[number];
 import { toast } from "@orbis/ui";
 import { formatDecimal, formatNumber, formatPercent } from "$lib/core/i18n";
-import {
-  academicContext,
-  effectiveContext,
-  orgContext,
-} from "$lib/stores";
+import { academicContext, effectiveContext, orgContext } from "$lib/stores";
 import { Permissions } from "$lib/core/iam";
 import {
   createPeriodsQuery,
