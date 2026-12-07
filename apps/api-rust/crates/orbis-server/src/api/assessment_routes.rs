@@ -592,7 +592,7 @@ fn academic_result_view_to_dto(view: AcademicResultView) -> AcademicResultViewDt
         result_key: view.result_key,
         policy_version: view.policy_version,
         revision: view.revision,
-        state: format!("{:?}", view.state),
+        state: format!("{:?}", view.state).to_lowercase(),
         produced_at: view.produced_at,
         approved_by: view.approved_by,
         approved_at: view.approved_at,

@@ -328,6 +328,29 @@ fn compare_student_details(
     compare_natural_student_number(num_a, num_b).then_with(|| a_id.cmp(&b_id))
 }
 
+fn collect_descendant_periods(
+    all_periods: &[AcademicPeriod],
+    org_id: Uuid,
+    root_period_id: Uuid,
+) -> Vec<AcademicPeriod> {
+    let mut descendants = Vec::new();
+    let mut queue = std::collections::VecDeque::from([root_period_id]);
+    let mut seen = HashSet::from([root_period_id]);
+    while let Some(parent_id) = queue.pop_front() {
+        for candidate in all_periods {
+            if candidate.org_id == org_id
+                && candidate.parent_id == Some(parent_id)
+                && seen.insert(candidate.id)
+            {
+                descendants.push(candidate.clone());
+                queue.push_back(candidate.id);
+            }
+        }
+    }
+    descendants.sort_by_key(|period| period.sort_order.unwrap_or(i32::MAX));
+    descendants
+}
+
 fn validate_assessment_components(
     scheme_max_score: Decimal,
     components: &[AssessmentComponent],
@@ -688,10 +711,9 @@ impl AssessmentService {
                         .has_active_grade_override(org_id, grade_period_id, offering.id)
                         .await?
                 {
-                    return Err(DomainError::BusinessRule(
-                        "Results for this period are approved or published. Create a revision or request an override before modifying grades."
-                            .into(),
-                    ));
+                    return Err(DomainError::PeriodOverrideRequired(vec![
+                        PeriodOverrideTarget::grade(grade_period_id, offering.id),
+                    ]));
                 }
             }
         }
@@ -716,17 +738,31 @@ impl AssessmentService {
         ctx: &RequestContext,
         error: DomainError,
     ) -> Result<DomainError, DomainError> {
-        if error.period_override_targets().is_some() {
+        if let Some(targets) = error.period_override_targets() {
             let allowed = if let Some(user) = ctx.user_id() {
-                self.permission_checker
+                let has_workflow = self
+                    .permission_checker
                     .has_permission(user, ctx.tenant_id, Permission::WorkflowWrite.as_str())
-                    .await?
+                    .await?;
+                if has_workflow {
+                    true
+                } else if !targets.is_empty()
+                    && targets
+                        .iter()
+                        .all(|target| target.override_type == "grade_change")
+                {
+                    self.permission_checker
+                        .has_permission(user, ctx.tenant_id, Permission::GradeWrite.as_str())
+                        .await?
+                } else {
+                    false
+                }
             } else {
                 false
             };
             if !allowed {
                 return Ok(DomainError::BusinessRule(
-                    "Grade entry is closed for this academic period".into(),
+                    "Grade entry is closed or locked for this academic period".into(),
                 ));
             }
         }
@@ -2374,17 +2410,13 @@ impl AssessmentService {
         }
 
         let year_periods = period_repo.find_by_year(period.year_id).await?;
-        let mut child_periods: Vec<_> = year_periods
-            .iter()
-            .filter(|candidate| {
-                candidate.org_id == org_id && candidate.parent_id == Some(period_id)
-            })
-            .collect();
-        child_periods.sort_by_key(|child| child.sort_order.unwrap_or(i32::MAX));
+        let child_periods = collect_descendant_periods(&year_periods, org_id, period_id);
         let period_ids: Vec<Uuid> = if child_periods.is_empty() {
             vec![period_id]
         } else {
-            child_periods.iter().map(|child| child.id).collect()
+            std::iter::once(period_id)
+                .chain(child_periods.iter().map(|child| child.id))
+                .collect()
         };
         let term_grades = self
             .grade_repo
@@ -3572,11 +3604,7 @@ impl AssessmentService {
                 return Err(DomainError::Unauthorized("Organization mismatch".into()));
             }
             let all_year_periods = pr.find_by_year(p.year_id).await?;
-            let mut children: Vec<_> = all_year_periods
-                .into_iter()
-                .filter(|cp| cp.org_id == org_id && cp.parent_id == Some(period_id))
-                .collect();
-            children.sort_by_key(|cp| cp.sort_order);
+            let children = collect_descendant_periods(&all_year_periods, org_id, period_id);
             (p.name, children)
         } else {
             ("Term Period".to_string(), vec![])
@@ -4184,11 +4212,7 @@ impl AssessmentService {
                 return Err(DomainError::Unauthorized("Organization mismatch".into()));
             }
             let all_year_periods = pr.find_by_year(p.year_id).await?;
-            let mut children: Vec<_> = all_year_periods
-                .into_iter()
-                .filter(|cp| cp.org_id == org_id && cp.parent_id == Some(period_id))
-                .collect();
-            children.sort_by_key(|cp| cp.sort_order);
+            let children = collect_descendant_periods(&all_year_periods, org_id, period_id);
             (p.name, children)
         } else {
             ("Term Period".to_string(), vec![])
@@ -5344,7 +5368,7 @@ impl AssessmentService {
         period_id: Uuid,
     ) -> Result<Vec<ResultSnapshot>, DomainError> {
         self.permission_checker
-            .check(ctx, Permission::GradeWrite)
+            .check(ctx, Permission::GradeApprove)
             .await?;
         let snapshot_repo = self.result_snapshot_repo.as_ref().ok_or_else(|| {
             DomainError::Internal("ResultSnapshotRepository is not configured".into())
@@ -5398,7 +5422,7 @@ impl AssessmentService {
         calendar_id: Uuid,
     ) -> Result<Vec<ResultSnapshot>, DomainError> {
         self.permission_checker
-            .check(ctx, Permission::GradeWrite)
+            .check(ctx, Permission::GradeApprove)
             .await?;
         let snapshot_repo = self.result_snapshot_repo.as_ref().ok_or_else(|| {
             DomainError::Internal("ResultSnapshotRepository is not configured".into())
@@ -5453,7 +5477,7 @@ impl AssessmentService {
         result_type: &str,
     ) -> Result<u64, DomainError> {
         self.permission_checker
-            .check(ctx, Permission::GradeWrite)
+            .check(ctx, Permission::GradeApprove)
             .await?;
         let snapshot_repo = self.result_snapshot_repo.as_ref().ok_or_else(|| {
             DomainError::Internal("ResultSnapshotRepository is not configured".into())
@@ -5482,7 +5506,7 @@ impl AssessmentService {
         reason: String,
     ) -> Result<u64, DomainError> {
         self.permission_checker
-            .check(ctx, Permission::GradeWrite)
+            .check(ctx, Permission::GradeApprove)
             .await?;
         if reason.trim().is_empty() {
             return Err(DomainError::Validation(
@@ -5497,7 +5521,7 @@ impl AssessmentService {
             .await?;
         let mut revised = 0u64;
         for snap in &mut snaps {
-            if snap.is_approved() {
+            if snap.is_finalized() {
                 let mut next = snap
                     .new_revision(
                         snap.policy_version,

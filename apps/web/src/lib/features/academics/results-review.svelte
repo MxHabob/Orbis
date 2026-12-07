@@ -18,7 +18,12 @@ type StudentPeriodReportCard = Awaited<
 >[number];
 import { toast } from "@orbis/ui";
 import { formatDecimal, formatNumber, formatPercent } from "$lib/core/i18n";
-import { academicContext, orgContext } from "$lib/stores";
+import {
+  academicContext,
+  effectiveContext,
+  orgContext,
+} from "$lib/stores";
+import { Permissions } from "$lib/core/iam";
 import {
   createPeriodsQuery,
   createSectionsQuery,
@@ -36,7 +41,6 @@ import {
 } from "@orbis/ui/select";
 import {
   ChartBar,
-  CheckCircle,
   DocumentCheck,
   InfoCircle,
   Printer,
@@ -45,6 +49,7 @@ import {
 } from "@orbis/icons";
 import PeriodSelect from "$lib/features/academics/components/period-select.svelte";
 import ClassSelect from "$lib/features/academics/components/class-select.svelte";
+import ResultsLifecycleSheet from "$lib/features/academics/components/results-lifecycle-sheet.svelte";
 import PrintDialog from "$lib/shared/components/print-dialog.svelte";
 import PdfReportViewer from "$lib/shared/components/pdf-report-viewer.svelte";
 import {
@@ -79,99 +84,74 @@ let pdfViewerOpen = $state(false);
 let pdfReportCode = $state("rep.academic.student-term-report-card");
 let pdfReportTitle = $state("");
 let snapshots = $state<AcademicResultSnapshotDto[]>([]);
-let isSnapshotWorking = $state(false);
+let isLifecycleSheetOpen = $state(false);
+
+const canApproveResults = $derived(
+  effectiveContext.hasPermission(Permissions.GradeApprove),
+);
 
 const activeResultType = $derived(
   viewMode === "annual" ? "annual_report_card" : "term_report_card",
 );
 
-const snapshotSummary = $derived.by(() => {
-  if (snapshots.length === 0) return null;
-  const approvedCount = snapshots.filter((s) => s.state === "approved").length;
-  const publishedCount = snapshots.filter(
-    (s) => s.state === "published",
-  ).length;
-  const maxRevision = Math.max(...snapshots.map((s) => s.revision));
-  const state =
-    publishedCount > 0 ? "published" : approvedCount > 0 ? "approved" : "draft";
-  return { state, maxRevision, count: snapshots.length };
+const scopedSnapshots = $derived.by(() => {
+  if (!selectedClassId || activeResults.length === 0) {
+    return snapshots;
+  }
+  const classStudentIds = new Set(activeResults.map((r) => r.student_id));
+  return snapshots.filter((s) => classStudentIds.has(s.learner_id));
 });
+
+const snapshotSummary = $derived.by(() => {
+  if (scopedSnapshots.length === 0) return null;
+  let approvedCount = 0;
+  let publishedCount = 0;
+  let maxRevision = 0;
+  for (const s of scopedSnapshots) {
+    const st = String(s.state ?? "").toLowerCase();
+    if (st === "approved") approvedCount++;
+    else if (st === "published") publishedCount++;
+    if (s.revision > maxRevision) maxRevision = s.revision;
+  }
+  const state: "draft" | "approved" | "published" =
+    publishedCount > 0 ? "published" : approvedCount > 0 ? "approved" : "draft";
+  return { state, maxRevision, count: scopedSnapshots.length };
+});
+
+const isRevisionOpen = $derived(
+  snapshotSummary?.state === "draft" && snapshotSummary.maxRevision > 1,
+);
+
+let snapshotRequestId = 0;
 
 async function loadSnapshots() {
   if (!orgId) return;
+  if (viewMode === "period" && !selectedPeriodId) {
+    snapshots = [];
+    return;
+  }
+  if (viewMode === "annual" && !selectedYearId) {
+    snapshots = [];
+    return;
+  }
+  const reqId = ++snapshotRequestId;
   try {
-    snapshots = await api.listResultSnapshots({
+    const res = await api.listResultSnapshots({
       period_id:
         viewMode === "period" ? selectedPeriodId || undefined : undefined,
       calendar_id:
         viewMode === "annual" ? selectedYearId || undefined : undefined,
       result_type: activeResultType,
     });
+    if (reqId !== snapshotRequestId) return;
+    snapshots = res;
   } catch {
+    if (reqId !== snapshotRequestId) return;
     snapshots = [];
   }
 }
 
-async function handleApproveSnapshots() {
-  if (!selectedClassId || isSnapshotWorking) return;
-  isSnapshotWorking = true;
-  try {
-    await api.approveResultSnapshots({
-      section_id: selectedClassId,
-      period_id:
-        viewMode === "period" ? selectedPeriodId || undefined : undefined,
-      calendar_id:
-        viewMode === "annual" ? selectedYearId || undefined : undefined,
-    });
-    toast.success(m.academics_results_approve_freeze_success());
-    await Promise.all([loadResults(), loadSnapshots()]);
-  } catch (err) {
-    toast.error(extractErrorMessage(err));
-  } finally {
-    isSnapshotWorking = false;
-  }
-}
-
-async function handlePublishSnapshots() {
-  if (isSnapshotWorking) return;
-  isSnapshotWorking = true;
-  try {
-    await api.publishResultSnapshots({
-      period_id:
-        viewMode === "period" ? selectedPeriodId || undefined : undefined,
-      calendar_id:
-        viewMode === "annual" ? selectedYearId || undefined : undefined,
-      result_type: activeResultType,
-    });
-    toast.success(m.academics_results_publish_success());
-    await loadSnapshots();
-  } catch (err) {
-    toast.error(extractErrorMessage(err));
-  } finally {
-    isSnapshotWorking = false;
-  }
-}
-
-async function handleReviseSnapshots() {
-  if (isSnapshotWorking) return;
-  isSnapshotWorking = true;
-  try {
-    await api.reviseResultSnapshots({
-      period_id:
-        viewMode === "period" ? selectedPeriodId || undefined : undefined,
-      calendar_id:
-        viewMode === "annual" ? selectedYearId || undefined : undefined,
-      result_type: activeResultType,
-      reason: m.academics_results_revision_reason(),
-    });
-    toast.success(m.academics_results_revision_opened());
-    await Promise.all([loadResults(), loadSnapshots()]);
-  } catch (err) {
-    toast.error(extractErrorMessage(err));
-  } finally {
-    isSnapshotWorking = false;
-  }
-}
+// Lifecycle actions moved into ResultsLifecycleSheet / ResultsLifecycleForm
 
 $effect(() => {
   void viewMode;
@@ -493,10 +473,12 @@ const targetStudentIds = $derived(
     : activeResults.map((r) => r.student_id),
 );
 
+const studentNameById = $derived(
+  new Map(activeResults.map((r) => [r.student_id, r.student_name])),
+);
+
 const targetStudentLabels = $derived(
-  targetStudentIds.map(
-    (id) => activeResults.find((r) => r.student_id === id)?.student_name ?? id,
-  ),
+  targetStudentIds.map((id) => studentNameById.get(id) ?? id),
 );
 
 const printParameters = $derived<Record<string, unknown>>({
@@ -600,60 +582,32 @@ function openClassPdfReport() {
             : snapshotSummary.state === "approved"
               ? "secondary"
               : "outline"}
-          class="text-[11px] font-medium"
+          class={`text-[11px] font-medium ${
+            isRevisionOpen
+              ? "border-warning/40 bg-warning/10 text-warning"
+              : ""
+          }`}
         >
           {snapshotSummary.state === "published"
             ? m.academics_results_state_published()
             : snapshotSummary.state === "approved"
               ? m.academics_results_state_approved()
-              : m.academics_results_state_draft()}
+              : isRevisionOpen
+                ? m.academics_results_state_revision_open()
+                : m.academics_results_state_draft()}
           · v{snapshotSummary.maxRevision}
         </Badge>
       {/if}
 
-      {#if selectedClassId && activeResults.length > 0}
-        {#if !snapshotSummary || snapshotSummary.state === "draft"}
-          <Button
-            variant="outline"
-            size="sm"
-            class="h-8 gap-1.5 text-xs font-medium"
-            disabled={isSnapshotWorking}
-            onclick={handleApproveSnapshots}
-          >
-            <CheckCircle size={13} />
-            <span>{m.academics_results_approve_freeze()}</span>
-          </Button>
-        {:else if snapshotSummary.state === "approved"}
-          <Button
-            variant="outline"
-            size="sm"
-            class="h-8 gap-1.5 text-xs font-medium"
-            disabled={isSnapshotWorking}
-            onclick={handlePublishSnapshots}
-          >
-            <DocumentCheck size={13} />
-            <span>{m.academics_results_publish()}</span>
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            class="h-8 gap-1.5 text-xs"
-            disabled={isSnapshotWorking}
-            onclick={handleReviseSnapshots}
-          >
-            <span>{m.academics_results_open_revision()}</span>
-          </Button>
-        {:else if snapshotSummary.state === "published"}
-          <Button
-            variant="ghost"
-            size="sm"
-            class="h-8 gap-1.5 text-xs"
-            disabled={isSnapshotWorking}
-            onclick={handleReviseSnapshots}
-          >
-            <span>{m.academics_results_open_revision()}</span>
-          </Button>
-        {/if}
+      {#if canApproveResults && ((selectedClassId && activeResults.length > 0) || snapshotSummary)}
+        <Button
+          variant={isRevisionOpen ? "default" : "outline"}
+          size="sm"
+          class="h-8 text-xs font-medium"
+          onclick={() => (isLifecycleSheetOpen = true)}
+        >
+          {m.academics_results_manage_lifecycle()}
+        </Button>
       {/if}
 
       <Button
@@ -664,6 +618,7 @@ function openClassPdfReport() {
         onclick={() => {
           if (selectedClassId) void loadResults();
           else void sectionsQuery.refetch();
+          void loadSnapshots();
         }}
       >
         {#if isLoadingResults || isLoading}
@@ -672,6 +627,7 @@ function openClassPdfReport() {
           <Refresh size={14} />
         {/if}
       </Button>
+      <!-- Refresh button end -->
     </div>
   </div>
 
@@ -862,4 +818,21 @@ function openClassPdfReport() {
     calendar_id: selectedYearId,
   }}
   reportTitle={pdfReportTitle}
+/>
+
+<ResultsLifecycleSheet
+  bind:open={isLifecycleSheetOpen}
+  {viewMode}
+  {selectedClassId}
+  {selectedPeriodId}
+  {selectedYearId}
+  {activeResultType}
+  {totalStudents}
+  {snapshotSummary}
+  onSuccess={async (reloadResults) => {
+    await Promise.all([
+      reloadResults && selectedClassId ? loadResults() : Promise.resolve(),
+      loadSnapshots(),
+    ]);
+  }}
 />

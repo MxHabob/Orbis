@@ -5,7 +5,7 @@
 -->
 <script lang="ts">
 import { page } from "$app/state";
-import { formatDate, l } from "$lib/core/i18n";
+import { l } from "$lib/core/i18n";
 import { createPeriodsQuery } from "$lib/features/academics/queries";
 import * as m from "$lib/paraglide/messages";
 import SearchableSelect from "$lib/shared/components/searchable-select.svelte";
@@ -81,10 +81,6 @@ function getPeriodLabel(p: any): string {
 function getPeriodSubtitle(p: any): string | undefined {
   if (p?.is_active || p?.status === "active")
     return m.shared_ui_current_active_period();
-  if (p?.start_date && p?.end_date) {
-    return `${formatDate(p.start_date, "date")} — ${formatDate(p.end_date, "date")}`;
-  }
-  if (p?.start_date) return formatDate(p.start_date, "date");
   return undefined;
 }
 </script>

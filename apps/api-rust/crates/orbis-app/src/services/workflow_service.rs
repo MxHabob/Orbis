@@ -335,7 +335,13 @@ impl WorkflowService {
             ));
         }
         let requested_by = human(ctx)?;
-        let access = self.access(ctx, Permission::WorkflowWrite).await?;
+        let access = match self.access(ctx, Permission::WorkflowWrite).await {
+            Ok(access) => access,
+            Err(_) if input.override_type == OverrideType::GradeChange => {
+                self.access(ctx, Permission::GradeWrite).await?
+            }
+            Err(err) => return Err(err),
+        };
         if matches!(
             input.override_type,
             OverrideType::AdmissionApproval | OverrideType::CapacityOverride

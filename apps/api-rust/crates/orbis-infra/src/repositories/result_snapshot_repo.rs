@@ -200,14 +200,24 @@ impl ResultSnapshotRepository for PgResultSnapshotRepo {
         org_id: Uuid,
         period_id: Uuid,
     ) -> Result<bool, DomainError> {
-        let count = ResultSnapshotEntity::find()
+        let rows = ResultSnapshotEntity::find()
             .filter(result_snapshot::Column::OrgId.eq(org_id))
             .filter(result_snapshot::Column::PeriodId.eq(period_id))
-            .filter(result_snapshot::Column::State.is_in(["approved", "published"]))
+            .filter(result_snapshot::Column::State.ne("archived"))
+            .order_by_desc(result_snapshot::Column::Revision)
+            .order_by_desc(result_snapshot::Column::ProducedAt)
             .all(&self.db)
             .await
-            .map_err(|e| DomainError::Internal(e.to_string()))?
-            .len();
-        Ok(count > 0)
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+
+        let mut seen = std::collections::HashSet::<(Uuid, String)>::new();
+        for row in rows {
+            if seen.insert((row.learner_id, row.result_key))
+                && matches!(row.state.as_str(), "approved" | "published")
+            {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 }
