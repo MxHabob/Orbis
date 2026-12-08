@@ -292,6 +292,7 @@ pub struct OverdueDebtorOverviewDto {
 
 #[derive(Serialize, ToSchema, Clone)]
 pub struct FinanceOverviewDto {
+    pub treasury: Vec<orbis_domain::entities::student_fee::TreasuryCurrencyOverview>,
     pub summaries_by_currency: Vec<FinanceCurrencyOverviewDto>,
     pub branch_receivables: Vec<BranchReceivableOverviewDto>,
     pub overdue_debtors: Vec<OverdueDebtorOverviewDto>,
@@ -1123,6 +1124,7 @@ pub async fn list_fees(
     let page = q.page.unwrap_or(1).max(1);
     let page_size = q.page_size.unwrap_or(50).clamp(1, 100);
     let filter = orbis_domain::queries::filters::StudentFeeFilter {
+        ledger_cost_center_id: None,
         student_id: q.student_id,
         enrollment_id: q.enrollment_id,
         fee_template_id: None,
@@ -1216,22 +1218,38 @@ pub async fn summarize_student_fees(
     ))
 }
 
-#[utoipa::path(get, path = "/api/v1/finance/overview", params(FeeQuery),
+#[derive(Deserialize, utoipa::IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct FinanceOverviewQuery {
+    pub org_unit_id: Option<Uuid>,
+    pub cost_center_id: Option<Uuid>,
+    pub currency_code: Option<String>,
+    pub from_date: Option<NaiveDate>,
+    pub to_date: Option<NaiveDate>,
+}
+
+#[utoipa::path(get, path = "/api/v1/finance/overview", params(FinanceOverviewQuery),
     responses((status = 200, body = FinanceOverviewDto)), security(("bearer" = [])), tag = "Finance")]
 pub async fn get_finance_overview(
     ctx: AuthContext,
     State(state): State<AppState>,
-    Query(q): Query<FeeQuery>,
+    Query(q): Query<FinanceOverviewQuery>,
 ) -> Result<Json<ApiResponse<FinanceOverviewDto>>, ApiError> {
     state
         .permission_checker
         .check(&ctx, orbis_domain::iam::permission::Permission::FinanceRead)
         .await?;
+    if matches!((q.from_date, q.to_date), (Some(from), Some(to)) if from > to) {
+        return Err(
+            orbis_domain::errors::DomainError::Validation("Invalid date range".into()).into(),
+        );
+    }
     let overview = state
         .finance_service
         .get_finance_overview(
             ctx.tenant_id,
             orbis_domain::queries::filters::StudentFeeFilter {
+                ledger_cost_center_id: q.cost_center_id,
                 org_unit_id: q.org_unit_id,
                 currency_code: q.currency_code,
                 from_date: q.from_date,
@@ -1241,6 +1259,7 @@ pub async fn get_finance_overview(
         )
         .await?;
     Ok(ApiResponse::ok(FinanceOverviewDto {
+        treasury: overview.treasury,
         summaries_by_currency: overview
             .summaries_by_currency
             .into_iter()

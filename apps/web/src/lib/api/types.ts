@@ -979,7 +979,25 @@ export interface OverdueDebtorOverviewDto {
   currency: string;
 }
 
+export type FinanceOverviewFilter = Pick<
+  StudentFeeFilterParams,
+  "org_unit_id" | "from_date" | "to_date" | "currency_code"
+> & { cost_center_id?: string };
+
+export interface TreasuryMovementDto {
+  debits: string | number;
+  credits: string | number;
+  net: string | number;
+}
+
 export interface FinanceOverviewDto {
+  treasury: {
+    currency: string;
+    totals: TreasuryMovementDto;
+    periods: { date: string; movement: TreasuryMovementDto }[];
+    daily: boolean;
+    chart_max: string | number;
+  }[];
   summaries_by_currency: FinanceCurrencyOverviewDto[];
   branch_receivables: BranchReceivableOverviewDto[];
   overdue_debtors: OverdueDebtorOverviewDto[];
@@ -2815,10 +2833,7 @@ export interface OrbisApiClient {
     >,
   ): Promise<StudentFeeSummaryDto[]>;
   getFinanceOverview(
-    filter?: Pick<
-      StudentFeeFilterParams,
-      "org_unit_id" | "from_date" | "to_date" | "currency_code"
-    >,
+    filter?: FinanceOverviewFilter,
   ): Promise<FinanceOverviewDto>;
   listStudentFees(filter?: StudentFeeFilterParams): Promise<StudentFeeDto[]>;
   listStudentFeesPaginated(

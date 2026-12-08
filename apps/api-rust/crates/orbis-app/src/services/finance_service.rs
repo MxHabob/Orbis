@@ -3385,7 +3385,10 @@ impl FinanceService {
         org_id: Uuid,
         filter: StudentFeeFilter,
     ) -> Result<orbis_domain::entities::student_fee::FinanceOverviewSummary, DomainError> {
-        self.student_fee_repo.finance_overview(org_id, filter).await
+        let today = self.current_financial_date(org_id).await?;
+        self.student_fee_repo
+            .finance_overview(org_id, today, filter)
+            .await
     }
 
     /// List payments

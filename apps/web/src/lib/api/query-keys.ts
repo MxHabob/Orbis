@@ -262,6 +262,10 @@ export const queryKeys = {
   // ── Finance ─────────────────────────────────────────────────
   finance: {
     all: ["finance"] as const,
+    overview: (orgId?: string) =>
+      orgId
+        ? ([...queryKeys.finance.all, "overview", orgId] as const)
+        : ([...queryKeys.finance.all, "overview"] as const),
     accounts: (orgId?: string) =>
       [...queryKeys.finance.all, "accounts", orgId ?? "current"] as const,
     costCenters: (orgId?: string) =>

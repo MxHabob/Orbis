@@ -158,6 +158,7 @@ pub struct PaymentFilter {
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize, utoipa::ToSchema)]
 pub struct StudentFeeFilter {
+    pub ledger_cost_center_id: Option<Uuid>,
     pub student_id: Option<Uuid>,
     pub enrollment_id: Option<Uuid>,
     pub fee_template_id: Option<Uuid>,

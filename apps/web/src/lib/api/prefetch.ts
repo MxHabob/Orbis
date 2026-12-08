@@ -5,6 +5,7 @@
  */
 import { queryClient } from "$lib/api";
 import { api, queryKeys } from "$lib/api";
+import { getDateRangeForPreset } from "$lib/shared/components/date-range";
 
 export function prefetchRouteData(route: string, orgId: string) {
   if (!orgId) return;
@@ -23,18 +24,16 @@ export function prefetchRouteData(route: string, orgId: string) {
       });
       break;
 
-    case "finance":
+    case "finance": {
+      const { fromDate, toDate } = getDateRangeForPreset("this_month");
+      const filter = { from_date: fromDate, to_date: toDate };
       queryClient.prefetchQuery({
-        queryKey: queryKeys.finance.accounts(),
-        queryFn: async () => {
-          const accounts = await api.listAccounts();
-          return accounts.filter((account: any) =>
-            ["cash", "bank"].includes(account.account_type || account.sub_type),
-          );
-        },
-        staleTime: 5 * 60 * 1000,
+        queryKey: [...queryKeys.finance.overview(orgId), filter],
+        queryFn: () => api.getFinanceOverview(filter),
+        staleTime: 60_000,
       });
       break;
+    }
 
     case "academics":
       queryClient.prefetchQuery({

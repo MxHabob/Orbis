@@ -1263,6 +1263,7 @@ pub trait StudentFeeRepository: Send + Sync {
     async fn finance_overview(
         &self,
         org_id: Uuid,
+        today: chrono::NaiveDate,
         filter: orbis_domain::queries::filters::StudentFeeFilter,
     ) -> Result<FinanceOverviewSummary, DomainError>;
     async fn delete_fee_posting(

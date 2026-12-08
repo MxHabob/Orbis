@@ -209,12 +209,11 @@ export type AcademicSettingsDto = {
 
 export type AccountDto = {
   account_type: string;
-  allow_multi_currency?: boolean;
   balances: unknown;
   code: string;
   created_at: string;
   created_by?: string | null;
-  currency?: string | null;
+  currency: string;
   entity_id?: string | null;
   entity_type?: string | null;
   id: string;
@@ -225,7 +224,6 @@ export type AccountDto = {
   name: string;
   name_ar?: string | null;
   org_id: string;
-  org_unit_id?: string | null;
   parent_id?: string | null;
   sub_type?: string | null;
   updated_at: string;
@@ -1242,12 +1240,10 @@ export type CreateFeeTemplateRequest = {
   default_amount: string;
   frequency?: string | null;
   is_mandatory?: boolean | null;
-  is_tax_inclusive?: boolean | null;
   name: string;
   name_ar?: string | null;
   receivable_account_id?: string | null;
   revenue_account_id?: string | null;
-  tax_rate?: string | number | null;
 };
 
 export type CreateFolderRequest = {
@@ -1271,15 +1267,11 @@ export type CreateGroupRequest = {
 
 export type CreateJournalEntryLineRequest = {
   account_id: string;
-  cost_center_id?: string | null;
   credit_amount: string;
-  currency_code?: string | null;
   debit_amount: string;
   description?: string | null;
   entity_id?: string | null;
   entity_type?: string | null;
-  exchange_rate?: string | null;
-  org_unit_id?: string | null;
 };
 
 export type CreateJournalEntryRequest = {
@@ -1290,10 +1282,8 @@ export type CreateJournalEntryRequest = {
   debit_account_id: string;
   description: string;
   description_ar?: string | null;
-  document_type?: string | null;
   exchange_rate?: string | null;
   lines?: Array<CreateJournalEntryLineRequest> | null;
-  org_unit_id?: string | null;
   reference_number?: string | null;
 };
 
@@ -1921,13 +1911,11 @@ export type FeeTemplateDto = {
   id: string;
   is_active: boolean;
   is_mandatory: boolean;
-  is_tax_inclusive?: boolean;
   name: string;
   name_ar?: string | null;
   org_id: string;
   receivable_account_id: string;
   revenue_account_id: string;
-  tax_rate?: string;
   updated_at: string;
 };
 
@@ -1944,6 +1932,7 @@ export type FinanceOverviewDto = {
   branch_receivables: Array<BranchReceivableOverviewDto>;
   overdue_debtors: Array<OverdueDebtorOverviewDto>;
   summaries_by_currency: Array<FinanceCurrencyOverviewDto>;
+  treasury: Array<unknown>;
 };
 
 export type FinanceSettingsDto = {
@@ -2261,7 +2250,6 @@ export type JournalEntryDto = {
   accounting_date: string;
   amount: string;
   base_amount: string;
-  calendar_id?: string | null;
   created_at: string;
   created_by?: string | null;
   credit_account_id: string;
@@ -2269,14 +2257,12 @@ export type JournalEntryDto = {
   debit_account_id: string;
   description: string;
   description_ar?: string | null;
-  document_type?: string | null;
   exchange_rate: string;
   id: string;
   is_reversed: boolean;
   lines: Array<JournalEntryLineDto>;
   org_id: string;
   org_unit_id?: string | null;
-  period_id?: string | null;
   reference_number: string;
   reversal_reason?: string | null;
   reversed_by?: string | null;
@@ -2290,19 +2276,12 @@ export type JournalEntryDto = {
 
 export type JournalEntryLineDto = {
   account_id: string;
-  base_credit_amount?: string;
-  base_debit_amount?: string;
-  cost_center_id?: string | null;
   credit_amount: string;
-  currency_code?: string | null;
   debit_amount: string;
   description?: string | null;
   entity_id?: string | null;
   entity_type?: string | null;
-  exchange_rate?: string;
   id: string;
-  line_index?: number;
-  org_unit_id?: string | null;
 };
 
 export type LinkedDependentDto = {
@@ -2550,7 +2529,6 @@ export type OrgUnitDto = {
   building?: string | null;
   capacity?: number | null;
   children_count: number;
-  clearing_account_id?: string | null;
   code?: string | null;
   created_at: string;
   created_by?: string | null;
@@ -2838,11 +2816,8 @@ export type ProcessPaymentRequest = {
   account_id: string;
   additional_allocations?: Array<ReceiptAllocationRequest> | null;
   amount: string;
-  cost_center_id?: string | null;
-  currency_code?: string | null;
   enrollment_id?: string | null;
   fee_id?: string | null;
-  org_unit_id?: string | null;
   /**
    * Reuse this UUID unchanged when retrying the same payment request.
    */
@@ -3596,9 +3571,6 @@ export type StudentFeeDto = {
   period_id: string;
   status: string;
   student_id: string;
-  subtotal_amount?: string;
-  tax_amount?: string;
-  tax_rate?: string;
   updated_at: string;
 };
 
@@ -3887,6 +3859,25 @@ export type TransitionPeriodStateRequest = {
   state: string;
 };
 
+export type TreasuryCurrencyOverview = {
+  chart_max: string;
+  currency: string;
+  daily: boolean;
+  periods: Array<TreasuryPeriod>;
+  totals: TreasuryMovement;
+};
+
+export type TreasuryMovement = {
+  credits: string;
+  debits: string;
+  net: string;
+};
+
+export type TreasuryPeriod = {
+  date: string;
+  movement: TreasuryMovement;
+};
+
 export type UiContext = {
   active_filters?: unknown;
   domain?: string | null;
@@ -4011,12 +4002,10 @@ export type UpdateFeeTemplateRequest = {
   frequency?: string | null;
   is_active?: boolean | null;
   is_mandatory?: boolean | null;
-  is_tax_inclusive?: boolean | null;
   name: string;
   name_ar?: string | null;
   receivable_account_id?: string | null;
   revenue_account_id?: string | null;
-  tax_rate?: string | number | null;
 };
 
 export type UpdateFolderRequest = {
@@ -6849,20 +6838,11 @@ export type GetFinanceOverviewData = {
   body?: never;
   path?: never;
   query?: {
-    enrollment_id?: string | null;
-    student_id?: string | null;
-    period_id?: string | null;
     org_unit_id?: string | null;
+    cost_center_id?: string | null;
     currency_code?: string | null;
     from_date?: string | null;
     to_date?: string | null;
-    status?: string | null;
-    is_overdue?: boolean | null;
-    search?: string | null;
-    sort_by?: string | null;
-    sort_dir?: string | null;
-    page?: number | null;
-    page_size?: number | null;
   };
   url: "/api/v1/finance/overview";
 };

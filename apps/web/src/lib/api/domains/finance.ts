@@ -48,6 +48,8 @@ import type {
   DiscountTemplateDto,
   CreateDiscountTemplateRequest,
   StudentFeeFilterParams,
+  FinanceOverviewFilter,
+  FinanceOverviewDto,
   PaymentFilterParams,
   StatementResponseDto,
   StatementFilterParams,
@@ -170,11 +172,8 @@ export function createFinanceApi(transport: ApiTransport) {
     },
 
     async getFinanceOverview(
-      filter?: Pick<
-        StudentFeeFilterParams,
-        "org_unit_id" | "from_date" | "to_date" | "currency_code"
-      >,
-    ): Promise<import("../types").FinanceOverviewDto> {
+      filter?: FinanceOverviewFilter,
+    ): Promise<FinanceOverviewDto> {
       const query = new URLSearchParams();
       for (const [key, value] of Object.entries(filter ?? {})) {
         if (value) query.set(key, value);

@@ -8,6 +8,7 @@ import { Button } from "@orbis/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@orbis/ui/card";
 import { Badge } from "@orbis/ui/badge";
 import { Skeleton } from "@orbis/ui/skeleton";
+import { Switch } from "@orbis/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@orbis/ui/tabs";
 import { FormField, LoadingIndicator, toast } from "@orbis/ui";
 import { Input } from "@orbis/ui/input";
@@ -46,9 +47,16 @@ import {
 import { effectiveContext } from "$lib/stores";
 import {
   createClassesQuery,
+  createPeriodsQuery,
   createRoomsQuery,
   createSubjectsQuery,
 } from "$lib/features/academics";
+import { academicPeriodChain } from "$lib/features/academics/period-chain";
+import {
+  loadPeriodEnrollments,
+  loadPeriodStudents,
+  resolveEffectiveEnrollments,
+} from "$lib/features/exams/session-details-loader";
 import { createAllEmployeesQuery } from "$lib/features/employees/queries";
 import { createStudentsQuery } from "$lib/features/students/queries";
 import {
@@ -83,6 +91,7 @@ let selectedSeatingIdSet = $state<Set<string>>(new Set());
 let selectedProctorIdSet = $state<Set<string>>(new Set());
 let selectedProctorScheduleId = $state<string>("");
 let isGeneratingSeating = $state(false);
+let togglingRoomIds = $state<Set<string>>(new Set());
 let isAssignSeatingOpen = $state(false);
 let isAssigningSeating = $state(false);
 let assignSeatingStudentId = $state("");
@@ -104,6 +113,7 @@ const schedulesQuery = createExamSubjectsQuery(() => sessionId);
 const seatingQuery = createExamSeatingQuery(() => sessionId);
 const subjectsQuery = createSubjectsQuery(() => orgId);
 const sectionsQuery = createClassesQuery(() => orgId);
+const periodsQuery = createPeriodsQuery(() => orgId);
 const roomsQuery = createRoomsQuery(() => orgId);
 const studentsQuery = createStudentsQuery(() => orgId);
 const employeesQuery = createAllEmployeesQuery(() => orgId);
@@ -113,10 +123,8 @@ const schedules = $derived((schedulesQuery.data ?? []) as ExamScheduleDto[]);
 const seating = $derived((seatingQuery.data ?? []) as SeatingDto[]);
 const subjects = $derived((subjectsQuery.data ?? []) as SubjectDto[]);
 const sections = $derived((sectionsQuery.data ?? []) as SectionDto[]);
+const periods = $derived(periodsQuery.data ?? []);
 const rooms = $derived((roomsQuery.data ?? []) as RoomDto[]);
-const students = $derived(
-  (studentsQuery.data?.items ?? []) as unknown as StudentDto[],
-);
 const employees = $derived(employeesQuery.data?.items ?? []);
 
 const sectionSubjectsQuery = createQuery(() => ({
@@ -129,17 +137,100 @@ const sectionSubjects = $derived(
   (sectionSubjectsQuery.data ?? []) as SectionSubjectDto[],
 );
 
+const periodChain = $derived.by(() =>
+  session?.period_id && periods.length > 0
+    ? academicPeriodChain(session.period_id, periods)
+    : [],
+);
+const periodIds = $derived(periodChain.map((p) => p.id));
+
+const scheduledSectionIds = $derived.by(() => {
+  const ssMap = new Map(sectionSubjects.map((ss) => [ss.id, ss]));
+  const ids = new Set<string>();
+  for (const sched of schedules) {
+    const ss = ssMap.get(sched.section_subject_id);
+    if (ss?.section_id) ids.add(ss.section_id);
+  }
+  return [...ids];
+});
+
 const enrollmentsQuery = createQuery(() => ({
-  queryKey: [...queryKeys.student.all, "enrollments", session?.period_id],
-  queryFn: () =>
-    api.listEnrollments({
-      period_id: session?.period_id,
-      status: "active",
-    }),
-  enabled: !!session?.period_id,
+  queryKey: [
+    ...queryKeys.student.all,
+    "exam-session-enrollments",
+    session?.period_id,
+    periodIds,
+  ],
+  queryFn: () => loadPeriodEnrollments(periodIds),
+  enabled: periodIds.length > 0,
   staleTime: 5 * 60 * 1000,
 }));
-const enrollments = $derived((enrollmentsQuery.data ?? []) as EnrollmentDto[]);
+const allPeriodEnrollments = $derived(
+  (enrollmentsQuery.data ?? []) as EnrollmentDto[],
+);
+
+const enrollments = $derived.by(() => {
+  if (periodIds.length === 0 || scheduledSectionIds.length === 0) return [];
+  return resolveEffectiveEnrollments(
+    allPeriodEnrollments,
+    periodIds,
+    scheduledSectionIds,
+  ).filter((e) => e.status === "active");
+});
+
+const candidateAssignments = $derived.by(() => {
+  const unique = new Map<string, { periodId: string; sectionId: string }>();
+  for (const enr of enrollments) {
+    if (!enr.section_id) continue;
+    unique.set(`${enr.period_id}:${enr.section_id}`, {
+      periodId: enr.period_id,
+      sectionId: enr.section_id,
+    });
+  }
+  return [...unique.values()];
+});
+
+const candidateStudentsQuery = createQuery(() => ({
+  queryKey: [
+    ...queryKeys.student.all,
+    "exam-session-students",
+    sessionId,
+    candidateAssignments.map((a) => `${a.periodId}:${a.sectionId}`),
+  ],
+  queryFn: () => loadPeriodStudents(candidateAssignments),
+  enabled: candidateAssignments.length > 0,
+  staleTime: 5 * 60 * 1000,
+}));
+
+const students = $derived.by(() => {
+  const fromLoader = candidateStudentsQuery.data ?? [];
+  if (fromLoader.length > 0) {
+    return fromLoader.map((d) => {
+      const fullName = [
+        d.person?.first_name,
+        d.person?.middle_name,
+        d.person?.last_name,
+      ]
+        .filter(Boolean)
+        .join(" ")
+        .trim();
+      const fullNameAr = [
+        d.person?.first_name_ar,
+        d.person?.middle_name_ar,
+        d.person?.last_name_ar,
+      ]
+        .filter(Boolean)
+        .join(" ")
+        .trim();
+      return {
+        ...d.student,
+        full_name: fullName || d.student.student_number || d.student.id,
+        full_name_ar: fullNameAr || null,
+      } as unknown as StudentDto;
+    });
+  }
+  return (studentsQuery.data?.items ?? []) as unknown as StudentDto[];
+});
 
 $effect(() => {
   if (!selectedProctorScheduleId && schedules.length > 0) {
@@ -184,10 +275,11 @@ const sessionTitle = $derived(
 
 const readinessPct = $derived.by(() => {
   let score = 0;
-  if (schedules.length > 0) score += 34;
-  if (seating.length > 0) score += 33;
+  if (schedules.length > 0) score += 25;
+  if (activeExamHallsCount > 0) score += 25;
+  if (seating.length > 0) score += 25;
   if (proctors.length > 0 || (session && session.status !== "draft"))
-    score += 33;
+    score += 25;
   return score;
 });
 
@@ -282,10 +374,18 @@ const proctorColumns: OrbisColumnDef[] = $derived([
   { prop: "role", name: m.exams_col_role(), size: 120, readonly: true },
 ]);
 
-const examHalls = $derived.by(() =>
-  rooms
-    .filter((r) => (r as { is_exam_hall?: boolean }).is_exam_hall)
+const allRoomRows = $derived.by(() =>
+  [...rooms]
+    .sort((a, b) => {
+      const aHall = Boolean((a as { is_exam_hall?: boolean }).is_exam_hall);
+      const bHall = Boolean((b as { is_exam_hall?: boolean }).is_exam_hall);
+      if (aHall !== bHall) return aHall ? -1 : 1;
+      return displayName(a).localeCompare(displayName(b));
+    })
     .map((r) => {
+      const isExamHall = Boolean(
+        (r as { is_exam_hall?: boolean }).is_exam_hall,
+      );
       const assigned = seating.filter((s) => s.room_id === r.id).length;
       const capacity = Number(r.capacity ?? 0);
       return {
@@ -294,31 +394,39 @@ const examHalls = $derived.by(() =>
         capacity,
         assigned,
         remaining: Math.max(0, capacity - assigned),
+        is_exam_hall: isExamHall,
       };
     }),
 );
 
-const hallColumns: OrbisColumnDef[] = $derived([
-  { prop: "name", name: m.exams_col_room(), size: 240, readonly: true },
-  {
-    prop: "capacity",
-    name: m.common_org_unit_capacity(),
-    size: 130,
-    readonly: true,
-  },
-  {
-    prop: "assigned",
-    name: m.common_exams_detail_seating(),
-    size: 130,
-    readonly: true,
-  },
-  {
-    prop: "remaining",
-    name: m.academic_calendar_remaining(),
-    size: 130,
-    readonly: true,
-  },
-]);
+const activeExamHallsCount = $derived(
+  allRoomRows.filter((r) => r.is_exam_hall).length,
+);
+
+const totalHallCapacity = $derived(
+  allRoomRows
+    .filter((r) => r.is_exam_hall)
+    .reduce((sum, r) => sum + r.capacity, 0),
+);
+
+async function toggleExamHall(roomId: string, nextValue: boolean) {
+  if (!canEditSession || togglingRoomIds.has(roomId)) return;
+  const nextSet = new Set(togglingRoomIds);
+  nextSet.add(roomId);
+  togglingRoomIds = nextSet;
+  try {
+    await api.updateRoom(roomId, { is_exam_hall: nextValue });
+    await queryClient.invalidateQueries({
+      queryKey: queryKeys.scheduling.rooms(orgId),
+    });
+  } catch (err) {
+    toast.error(extractErrorMessage(err));
+  } finally {
+    const doneSet = new Set(togglingRoomIds);
+    doneSet.delete(roomId);
+    togglingRoomIds = doneSet;
+  }
+}
 
 function proctorScheduleLabel(s: ExamScheduleDto): string {
   const ss = sectionSubjectMap.get(s.section_subject_id);
@@ -544,7 +652,7 @@ async function handleGenerateSeating() {
       {session}
       {sessionTitle}
       schedulesCount={schedules.length}
-      hallsCount={examHalls.length}
+      hallsCount={activeExamHallsCount}
       seatingCount={seating.length}
       proctorsCount={proctors.length}
       candidatesCount={enrollments.length}
@@ -579,35 +687,67 @@ async function handleGenerateSeating() {
         />
       {:else if activeTab === "halls"}
         <Card class="flex min-h-0 flex-1 flex-col">
-          <CardHeader class="flex shrink-0 flex-row items-center justify-between border-b border-border/60 px-4 py-2.5">
+          <CardHeader class="flex shrink-0 flex-row flex-wrap items-center justify-between gap-2 border-b border-border/60 px-4 py-2.5">
             <div class="flex items-center gap-2">
               <CardTitle class="text-sm font-medium">
                 {m.common_exams_stat_halls()}
               </CardTitle>
               <Badge variant="outline" class="tabular-nums">
-                {examHalls.length}
+                {activeExamHallsCount} / {allRoomRows.length}
               </Badge>
             </div>
+            <div class="flex items-center gap-3 text-xs text-muted-foreground tabular-nums">
+              <span>{m.common_org_unit_capacity()}: {totalHallCapacity}</span>
+              <span>·</span>
+              <span>{m.exams_seating_candidates_title()}: {enrollments.length}</span>
+            </div>
           </CardHeader>
-          <CardContent class="min-h-0 flex-1 p-0">
-            {#if examHalls.length === 0}
+          <CardContent class="min-h-0 flex-1 overflow-y-auto p-0">
+            {#if allRoomRows.length === 0}
               <EmptyState
                 title={m.common_dt_empty()}
                 description={m.common_exams_stat_halls()}
               />
             {:else}
-              <OrbisGrid
-                columns={hallColumns}
-                source={examHalls}
-                rowIdKey="id"
-                height="100%"
-                rowSize={36}
-                headerRowSize={34}
-                rtl={isArabic}
-                readonly
-                fixedRows
-                toolbar={false}
-              />
+              <table class="w-full text-start text-sm">
+                <thead class="sticky top-0 z-10 border-b border-border/60 bg-muted/40 text-xs text-muted-foreground">
+                  <tr>
+                    <th class="px-4 py-2.5 text-start font-medium">{m.exams_col_room()}</th>
+                    <th class="px-4 py-2.5 text-center font-medium">{m.common_org_unit_capacity()}</th>
+                    <th class="px-4 py-2.5 text-center font-medium">{m.common_exams_detail_seating()}</th>
+                    <th class="px-4 py-2.5 text-center font-medium">{m.academic_calendar_remaining()}</th>
+                    <th class="px-4 py-2.5 text-center font-medium">{m.common_exams_stat_halls()}</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-border/50">
+                  {#each allRoomRows as room (room.id)}
+                    <tr class="transition-colors hover:bg-muted/20">
+                      <td class="px-4 py-2.5 font-medium text-foreground">
+                        {room.name}
+                      </td>
+                      <td class="px-4 py-2.5 text-center tabular-nums text-muted-foreground">
+                        {room.capacity}
+                      </td>
+                      <td class="px-4 py-2.5 text-center tabular-nums text-muted-foreground">
+                        {room.assigned}
+                      </td>
+                      <td class="px-4 py-2.5 text-center tabular-nums text-muted-foreground">
+                        {room.remaining}
+                      </td>
+                      <td class="px-4 py-2.5 text-center">
+                        <div class="inline-flex items-center justify-center">
+                          <Switch
+                            checked={room.is_exam_hall}
+                            disabled={!canEditSession || togglingRoomIds.has(room.id)}
+                            aria-label={`${m.common_exams_stat_halls()} — ${room.name}`}
+                            onCheckedChange={(checked) => toggleExamHall(room.id, checked)}
+                          />
+                        </div>
+                      </td>
+                    </tr>
+                  {/each}
+                </tbody>
+              </table>
             {/if}
           </CardContent>
         </Card>

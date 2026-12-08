@@ -23,6 +23,7 @@ use orbis_domain::entities::settings::OrganizationSettings;
 use orbis_domain::entities::student_fee::{
     BranchReceivableOverview, FeeStatus, FinanceCurrencyOverview, FinanceOverviewSummary,
     OverdueDebtorOverview, StudentFee as DomainStudentFee, StudentFeeCurrencySummary,
+    TreasuryCurrencyOverview, TreasuryMovement, TreasuryPeriod,
 };
 use orbis_domain::errors::DomainError;
 use orbis_domain::events::DomainEvent;
@@ -33,7 +34,7 @@ use sea_orm::{
     Order, PaginatorTrait, QueryFilter, QueryOrder, QuerySelect, QueryTrait, Set, Statement,
     TransactionTrait,
 };
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use uuid::Uuid;
 
 use crate::models::{
@@ -53,6 +54,164 @@ use crate::models::{
 
 pub struct FinanceRepoImpl {
     pub db: DatabaseConnection,
+}
+
+impl FinanceRepoImpl {
+    async fn treasury_overview(
+        &self,
+        org_id: Uuid,
+        filter: &orbis_domain::queries::filters::StudentFeeFilter,
+    ) -> Result<Vec<TreasuryCurrencyOverview>, DomainError> {
+        let backend = self.db.get_database_backend();
+        let postgres = backend == sea_orm::DatabaseBackend::Postgres;
+        let mut values = Vec::<sea_orm::Value>::new();
+        let mut bind = |value| {
+            values.push(value);
+            if postgres {
+                format!("${}", values.len())
+            } else {
+                "?".into()
+            }
+        };
+        let currency = "COALESCE(NULLIF(line.currency_code, ''), je.currency_code)";
+        // A reversal is a new posting in its own accounting period. Keep both
+        // sides in the history, even when the original is marked reversed.
+        let mut conditions = vec![
+            format!("je.org_id = {}", bind(org_id.into())),
+            "COALESCE(je.status, 'posted') IN ('posted', 'reconciled', 'reversed')".into(),
+            "LOWER(a.account_type) = 'asset'".into(),
+            "(LOWER(a.sub_type) IN ('cash', 'bank') OR a.code IN ('110101','110102','110103','110104'))".into(),
+        ];
+        if let Some(from) = filter.from_date {
+            conditions.push(format!("je.accounting_date >= {}", bind(from.into())));
+        }
+        if let Some(to) = filter.to_date {
+            conditions.push(format!("je.accounting_date <= {}", bind(to.into())));
+        }
+        if let Some(branch) = filter.org_unit_id {
+            conditions.push(format!(
+                "COALESCE(line.org_unit_id, je.org_unit_id, a.org_unit_id) = {}",
+                bind(branch.into())
+            ));
+        }
+        let (allocation_join, debit, credit) = if let Some(center) = filter.ledger_cost_center_id {
+            conditions.push(format!(
+                "COALESCE(line.cost_center_id, allocation.cost_center_id) = {}",
+                bind(center.into())
+            ));
+            // Disbursement vouchers keep a single treasury line and record the
+            // cost centers on the beneficiary lines. Use each matching slice of
+            // the voucher, including on historical reversals, once per center.
+            (
+                "LEFT JOIN journal_entry_lines allocation ON allocation.journal_entry_id = je.id
+                    AND line.cost_center_id IS NULL AND line.entity_type = 'treasury'
+                    AND (je.source_type = 'disbursement_voucher' OR (
+                        je.source_type = 'reversal' AND EXISTS (
+                            SELECT 1 FROM journal_entries original
+                            WHERE original.id = je.source_id AND original.org_id = je.org_id
+                                AND original.source_type = 'disbursement_voucher'
+                        )
+                    ))
+                    AND COALESCE(NULLIF(allocation.currency_code, ''), je.currency_code)
+                        = COALESCE(NULLIF(line.currency_code, ''), je.currency_code)
+                    AND ((line.credit_amount > 0 AND allocation.debit_amount > 0)
+                      OR (line.debit_amount > 0 AND allocation.credit_amount > 0))",
+                "COALESCE(allocation.credit_amount, line.debit_amount)",
+                "COALESCE(allocation.debit_amount, line.credit_amount)",
+            )
+        } else {
+            ("", "line.debit_amount", "line.credit_amount")
+        };
+        if let Some(code) = filter
+            .currency_code
+            .as_deref()
+            .filter(|code| !code.is_empty())
+        {
+            conditions.push(format!("{currency} = {}", bind(code.into())));
+        }
+
+        let daily = matches!((filter.from_date, filter.to_date),
+            (Some(from), Some(to)) if (to - from).num_days() <= 31);
+        let period = match (postgres, daily) {
+            (true, true) => "TO_CHAR(je.accounting_date, 'YYYY-MM-DD')",
+            (true, false) => "TO_CHAR(je.accounting_date, 'YYYY-MM') || '-01'",
+            (false, true) => "SUBSTR(je.accounting_date, 1, 10)",
+            (false, false) => "SUBSTR(je.accounting_date, 1, 7) || '-01'",
+        };
+        let (debit, credit, group) = if postgres {
+            (
+                format!("SUM({debit})"),
+                format!("SUM({credit})"),
+                "GROUP BY period_start, currency",
+            )
+        } else {
+            // Avoid SQLite's floating-point SUM for decimal amounts.
+            (debit.into(), credit.into(), "")
+        };
+        let sql = format!(
+            "SELECT {period} AS period_start, {currency} AS currency,
+                    CAST({debit} AS TEXT) AS debits, CAST({credit} AS TEXT) AS credits
+             FROM journal_entries je
+             JOIN journal_entry_lines line ON line.journal_entry_id = je.id
+             JOIN accounts a ON a.id = line.account_id AND a.org_id = je.org_id
+             {allocation_join}
+             WHERE {} {group}",
+            conditions.join(" AND ")
+        );
+        let mut currencies = BTreeMap::<String, BTreeMap<String, TreasuryMovement>>::new();
+        let rows = self
+            .db
+            .query_all(Statement::from_sql_and_values(backend, sql, values))
+            .await
+            .map_err(|error| DomainError::Internal(format!("Treasury overview: {error}")))?;
+        for row in rows {
+            let read = |column| {
+                row.try_get::<String>("", column)
+                    .map_err(|error| DomainError::Internal(error.to_string()))
+            };
+            let amount = |column| {
+                let value = read(column)?;
+                // PostgreSQL emits plain decimals. SQLite can emit scientific notation.
+                value
+                    .parse::<Decimal>()
+                    .or_else(|_| Decimal::from_scientific(&value))
+                    .map_err(|error| DomainError::Internal(format!("Treasury {column}: {error}")))
+            };
+            let movement = currencies
+                .entry(read("currency")?)
+                .or_default()
+                .entry(read("period_start")?)
+                .or_default();
+            movement.debits += amount("debits")?;
+            movement.credits += amount("credits")?;
+        }
+
+        Ok(currencies
+            .into_iter()
+            .map(|(currency, movements)| {
+                let mut totals = TreasuryMovement::default();
+                let mut chart_max = Decimal::ZERO;
+                let periods = movements
+                    .into_iter()
+                    .map(|(date, mut movement)| {
+                        movement.net = movement.debits - movement.credits;
+                        totals.debits += movement.debits;
+                        totals.credits += movement.credits;
+                        chart_max = chart_max.max(movement.debits).max(movement.credits);
+                        TreasuryPeriod { date, movement }
+                    })
+                    .collect();
+                totals.net = totals.debits - totals.credits;
+                TreasuryCurrencyOverview {
+                    currency,
+                    totals,
+                    periods,
+                    daily,
+                    chart_max,
+                }
+            })
+            .collect())
+    }
 }
 
 fn currency_active_model(c: &DomainCurrency) -> currency::ActiveModel {
@@ -1773,6 +1932,9 @@ fn payment_model(p: &DomainPayment) -> payment::ActiveModel {
     }
 }
 
+const FEE_OVERVIEW_CURRENCY: &str = "COALESCE((SELECT je.currency_code FROM journal_entries je WHERE je.org_id = sf.org_id AND je.source_type = 'student_fee_invoice' AND je.source_id = sf.id ORDER BY je.created_at, je.id LIMIT 1), ft.currency_code, '')";
+const FEE_OVERVIEW_BRANCH: &str = "COALESCE(sec.org_unit_id, s.org_unit_id)";
+
 #[async_trait]
 impl StudentFeeRepository for FinanceRepoImpl {
     async fn find_by_id(&self, id: Uuid) -> Result<Option<DomainStudentFee>, DomainError> {
@@ -1898,9 +2060,13 @@ impl StudentFeeRepository for FinanceRepoImpl {
     ) -> Result<Vec<StudentFeeCurrencySummary>, DomainError> {
         let backend = self.db.get_database_backend();
         let mut values = vec![org_id.into()];
-        let currency_expr = "COALESCE((SELECT je.currency_code FROM journal_entries je WHERE je.org_id = sf.org_id AND je.source_type = 'student_fee_invoice' AND je.source_id = sf.id ORDER BY je.created_at, je.id LIMIT 1), ft.currency_code, '')";
+        let currency_expr = FEE_OVERVIEW_CURRENCY;
         let mut conditions = vec![
-            "sf.org_id = $1".to_string(),
+            if backend == sea_orm::DatabaseBackend::Postgres {
+                "sf.org_id = $1".into()
+            } else {
+                "sf.org_id = ?".into()
+            },
             "sf.status <> 'cancelled'".to_string(),
         ];
         let mut add_value = |value: sea_orm::Value| {
@@ -1924,11 +2090,7 @@ impl StudentFeeRepository for FinanceRepoImpl {
         }
         if let Some(org_unit_id) = filter.org_unit_id {
             let placeholder = add_value(org_unit_id.into());
-            conditions.push(format!(
-                "EXISTS (SELECT 1 FROM students s \
-                 WHERE s.id = sf.student_id AND s.org_id = sf.org_id \
-                   AND s.org_unit_id = {placeholder})"
-            ));
+            conditions.push(format!("{FEE_OVERVIEW_BRANCH} = {placeholder}"));
         }
         if let Some(currency_code) = filter
             .currency_code
@@ -1939,40 +2101,7 @@ impl StudentFeeRepository for FinanceRepoImpl {
             let placeholder = add_value(currency_code.to_string().into());
             conditions.push(format!("{currency_expr} = {placeholder}"));
         }
-        let filter_clause = if backend == sea_orm::DatabaseBackend::Postgres {
-            conditions.join(" AND ")
-        } else {
-            let mut sqlite_conditions = vec![
-                "sf.org_id = ?".to_string(),
-                "sf.status <> 'cancelled'".to_string(),
-            ];
-            if filter.student_id.is_some() {
-                sqlite_conditions.push("sf.student_id = ?".to_string());
-            }
-            if filter.from_date.is_some() {
-                sqlite_conditions.push("sf.due_date >= ?".to_string());
-            }
-            if filter.to_date.is_some() {
-                sqlite_conditions.push("sf.due_date <= ?".to_string());
-            }
-            if filter.org_unit_id.is_some() {
-                sqlite_conditions.push(
-                    "EXISTS (SELECT 1 FROM students s \
-                     WHERE s.id = sf.student_id AND s.org_id = sf.org_id \
-                       AND s.org_unit_id = ?)"
-                        .to_string(),
-                );
-            }
-            if filter
-                .currency_code
-                .as_deref()
-                .map(str::trim)
-                .is_some_and(|currency| !currency.is_empty())
-            {
-                sqlite_conditions.push(format!("{currency_expr} = ?"));
-            }
-            sqlite_conditions.join(" AND ")
-        };
+        let filter_clause = conditions.join(" AND ");
         let sql = format!(
             "SELECT {currency_expr} AS currency, \
                     CAST(COALESCE(SUM(sf.net_amount), 0) AS TEXT) AS due, \
@@ -1982,6 +2111,9 @@ impl StudentFeeRepository for FinanceRepoImpl {
              FROM student_fees sf \
              LEFT JOIN fee_templates ft \
                ON ft.id = sf.fee_template_id AND ft.org_id = sf.org_id \
+             LEFT JOIN students s ON s.id = sf.student_id AND s.org_id = sf.org_id \
+             LEFT JOIN enrollments enr ON enr.id = sf.enrollment_id AND enr.org_id = sf.org_id \
+             LEFT JOIN sections sec ON sec.id = enr.section_id AND sec.org_id = sf.org_id \
              WHERE {filter_clause} \
              GROUP BY currency \
              ORDER BY currency"
@@ -2021,11 +2153,19 @@ impl StudentFeeRepository for FinanceRepoImpl {
     async fn finance_overview(
         &self,
         org_id: Uuid,
+        today: chrono::NaiveDate,
         filter: orbis_domain::queries::filters::StudentFeeFilter,
     ) -> Result<FinanceOverviewSummary, DomainError> {
         use rust_decimal::prelude::ToPrimitive;
 
         let backend = self.db.get_database_backend();
+        let treasury = self.treasury_overview(org_id, &filter).await?;
+        if filter.ledger_cost_center_id.is_some() {
+            return Ok(FinanceOverviewSummary {
+                treasury,
+                ..Default::default()
+            });
+        }
         let fee_summaries = self.summarize_by_currency(org_id, filter.clone()).await?;
 
         let placeholder = |index: usize| match backend {
@@ -2035,7 +2175,11 @@ impl StudentFeeRepository for FinanceRepoImpl {
 
         // 1. Receipts grouped by currency from payments table
         let mut pay_values: Vec<sea_orm::Value> = vec![org_id.into()];
-        let mut pay_conditions = vec![format!("p.org_id = {}", placeholder(1))];
+        let payment_currency = "COALESCE(NULLIF(p.currency_code, ''), je.currency_code)";
+        let mut pay_conditions = vec![
+            format!("p.org_id = {}", placeholder(1)),
+            "(p.journal_entry_id IS NULL OR (je.id IS NOT NULL AND COALESCE(je.is_reversed, FALSE) = FALSE AND COALESCE(je.status, 'posted') IN ('posted', 'reconciled')))".into(),
+        ];
         if let Some(from_date) = filter.from_date {
             let from_dt = from_date.and_hms_opt(0, 0, 0).map(|dt| {
                 chrono::DateTime::<chrono::Utc>::from_naive_utc_and_offset(dt, chrono::Utc)
@@ -2069,16 +2213,16 @@ impl StudentFeeRepository for FinanceRepoImpl {
         {
             pay_values.push(currency_code.to_string().into());
             pay_conditions.push(format!(
-                "p.currency_code = {}",
+                "{payment_currency} = {}",
                 placeholder(pay_values.len())
             ));
         }
 
         let pay_sql = format!(
-            "SELECT p.currency_code AS currency, CAST(COALESCE(SUM(p.amount), 0) AS TEXT) AS total \
-             FROM payments p \
+            "SELECT {payment_currency} AS currency, CAST(COALESCE(SUM(p.amount), 0) AS TEXT) AS total \
+             FROM payments p LEFT JOIN journal_entries je ON je.id = p.journal_entry_id AND je.org_id = p.org_id \
              WHERE {} \
-             GROUP BY p.currency_code",
+             GROUP BY {payment_currency}",
             pay_conditions.join(" AND ")
         );
         let pay_rows = self
@@ -2138,19 +2282,14 @@ impl StudentFeeRepository for FinanceRepoImpl {
 
         // 2. Branch receivables grouped in SQL
         let mut sf_values: Vec<sea_orm::Value> = vec![org_id.into()];
-        let mut sf_conditions = vec![format!("sf.org_id = {}", placeholder(1))];
-        if let Some(from_date) = filter.from_date {
-            sf_values.push(from_date.into());
-            sf_conditions.push(format!("sf.due_date >= {}", placeholder(sf_values.len())));
-        }
-        if let Some(to_date) = filter.to_date {
-            sf_values.push(to_date.into());
-            sf_conditions.push(format!("sf.due_date <= {}", placeholder(sf_values.len())));
-        }
+        let mut sf_conditions = vec![
+            format!("sf.org_id = {}", placeholder(1)),
+            "sf.status NOT IN ('paid', 'cancelled')".into(),
+        ];
         if let Some(org_unit_id) = filter.org_unit_id {
             sf_values.push(org_unit_id.into());
             let ph = placeholder(sf_values.len());
-            sf_conditions.push(format!("COALESCE(s.org_unit_id, sec.org_unit_id) = {ph}"));
+            sf_conditions.push(format!("{FEE_OVERVIEW_BRANCH} = {ph}"));
         }
         if let Some(currency_code) = filter
             .currency_code
@@ -2160,26 +2299,27 @@ impl StudentFeeRepository for FinanceRepoImpl {
         {
             sf_values.push(currency_code.to_string().into());
             sf_conditions.push(format!(
-                "COALESCE(ft.currency_code, '') = {}",
+                "{FEE_OVERVIEW_CURRENCY} = {}",
                 placeholder(sf_values.len())
             ));
         }
+        sf_values.push(today.into());
+        sf_conditions.push(format!("sf.due_date < {}", placeholder(sf_values.len())));
         let sf_where = sf_conditions.join(" AND ");
 
         let branch_sql = format!(
             "SELECT ou.id AS branch_id, ou.name AS branch_name, ou.name_ar AS branch_name_ar, \
-                    COALESCE(ft.currency_code, '') AS currency, \
+                    {FEE_OVERVIEW_CURRENCY} AS currency, \
                     CAST(COALESCE(SUM(COALESCE(sf.balance_due, sf.net_amount - COALESCE(sf.paid_amount, 0))), 0) AS TEXT) AS balance \
              FROM student_fees sf \
              LEFT JOIN fee_templates ft ON ft.id = sf.fee_template_id AND ft.org_id = sf.org_id \
              LEFT JOIN students s ON s.id = sf.student_id AND s.org_id = sf.org_id \
              LEFT JOIN enrollments enr ON enr.id = sf.enrollment_id AND enr.org_id = sf.org_id \
              LEFT JOIN sections sec ON sec.id = enr.section_id AND sec.org_id = sf.org_id \
-             INNER JOIN org_units ou ON ou.id = COALESCE(sec.org_unit_id, s.org_unit_id) AND ou.org_id = sf.org_id \
+             INNER JOIN org_units ou ON ou.id = {FEE_OVERVIEW_BRANCH} AND ou.org_id = sf.org_id \
              WHERE {sf_where} \
-               AND sf.status != 'paid' \
                AND COALESCE(sf.balance_due, sf.net_amount - COALESCE(sf.paid_amount, 0)) > 0 \
-             GROUP BY ou.id, ou.name, ou.name_ar, ft.currency_code \
+             GROUP BY ou.id, ou.name, ou.name_ar, {FEE_OVERVIEW_CURRENCY} \
              ORDER BY SUM(COALESCE(sf.balance_due, sf.net_amount - COALESCE(sf.paid_amount, 0))) DESC"
         );
         let branch_rows = self
@@ -2218,15 +2358,13 @@ impl StudentFeeRepository for FinanceRepoImpl {
         }
 
         // 3. Top overdue debtors grouped in SQL
-        let today = chrono::Utc::now().date_naive();
-        sf_values.push(today.into());
-        let today_ph = placeholder(sf_values.len());
         let overdue_sql = format!(
-            "SELECT sf.student_id AS student_id, s.student_number AS student_number, \
+            "WITH debtors AS (SELECT sf.student_id AS student_id, s.student_number AS student_number, \
                     COALESCE(NULLIF(TRIM(COALESCE(per.first_name, '') || ' ' || COALESCE(per.last_name, '')), ''), per.display_name, s.student_number, '') AS student_name, \
                     NULLIF(TRIM(COALESCE(per.first_name_ar, '') || ' ' || COALESCE(per.last_name_ar, '')), '') AS student_name_ar, \
-                    sec.name AS class_name, sec.name_ar AS class_name_ar, \
-                    COALESCE(ft.currency_code, '') AS currency, \
+                    CASE WHEN COUNT(DISTINCT sec.id) = 1 THEN MAX(sec.name) END AS class_name, \
+                    CASE WHEN COUNT(DISTINCT sec.id) = 1 THEN MAX(sec.name_ar) END AS class_name_ar, \
+                    {FEE_OVERVIEW_CURRENCY} AS currency, \
                     MIN(sf.due_date) AS earliest_due_date, \
                     CAST(COALESCE(SUM(COALESCE(sf.balance_due, sf.net_amount - COALESCE(sf.paid_amount, 0))), 0) AS TEXT) AS remaining \
              FROM student_fees sf \
@@ -2236,12 +2374,11 @@ impl StudentFeeRepository for FinanceRepoImpl {
              LEFT JOIN enrollments enr ON enr.id = sf.enrollment_id AND enr.org_id = sf.org_id \
              LEFT JOIN sections sec ON sec.id = enr.section_id AND sec.org_id = sf.org_id \
              WHERE {sf_where} \
-               AND sf.status != 'paid' \
-               AND sf.due_date < {today_ph} \
                AND COALESCE(sf.balance_due, sf.net_amount - COALESCE(sf.paid_amount, 0)) > 0 \
-             GROUP BY sf.student_id, s.student_number, per.first_name, per.last_name, per.display_name, per.first_name_ar, per.last_name_ar, sec.name, sec.name_ar, ft.currency_code \
-             ORDER BY SUM(COALESCE(sf.balance_due, sf.net_amount - COALESCE(sf.paid_amount, 0))) DESC \
-             LIMIT 10"
+             GROUP BY sf.student_id, s.student_number, per.first_name, per.last_name, per.display_name, per.first_name_ar, per.last_name_ar, {FEE_OVERVIEW_CURRENCY}), \
+             ranked AS (SELECT debtors.*, ROW_NUMBER() OVER (PARTITION BY currency \
+                 ORDER BY CAST(remaining AS NUMERIC) DESC, earliest_due_date, student_id) AS position FROM debtors) \
+             SELECT * FROM ranked WHERE position <= 3 ORDER BY currency, position"
         );
         let overdue_rows = self
             .db
@@ -2295,6 +2432,7 @@ impl StudentFeeRepository for FinanceRepoImpl {
         }
 
         Ok(FinanceOverviewSummary {
+            treasury,
             summaries_by_currency,
             branch_receivables,
             overdue_debtors,
@@ -4900,6 +5038,68 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn treasury_overview_scopes_postings_and_disbursement_allocations() {
+        let db = Database::connect("sqlite::memory:").await.unwrap();
+        db.execute_unprepared(
+            "CREATE TABLE accounts (id TEXT, org_id TEXT, account_type TEXT, sub_type TEXT, code TEXT, org_unit_id TEXT);
+             CREATE TABLE journal_entries (id TEXT, org_id TEXT, status TEXT, accounting_date TEXT, currency_code TEXT, org_unit_id TEXT, source_type TEXT, source_id TEXT);
+             CREATE TABLE journal_entry_lines (id TEXT, journal_entry_id TEXT, account_id TEXT, currency_code TEXT, org_unit_id TEXT, cost_center_id TEXT, debit_amount REAL, credit_amount REAL, entity_type TEXT);
+             INSERT INTO accounts VALUES
+                ('cash', X'aaaaaaaaaaaa4aaaaaaaaaaaaaaaaaaa', 'asset', 'cash', 'X1', NULL),
+                ('expense', X'aaaaaaaaaaaa4aaaaaaaaaaaaaaaaaaa', 'expense', NULL, 'X2', NULL);
+             INSERT INTO journal_entries VALUES
+                ('voucher', X'aaaaaaaaaaaa4aaaaaaaaaaaaaaaaaaa', 'posted', '2026-02-10', 'SAR', X'bbbbbbbbbbbb4bbbbbbbbbbbbbbbbbbb', 'disbursement_voucher', NULL),
+                ('reversal', X'aaaaaaaaaaaa4aaaaaaaaaaaaaaaaaaa', 'posted', '2026-03-10', 'SAR', X'bbbbbbbbbbbb4bbbbbbbbbbbbbbbbbbb', 'reversal', 'voucher'),
+                ('draft', X'aaaaaaaaaaaa4aaaaaaaaaaaaaaaaaaa', 'draft', '2026-03-10', 'SAR', X'bbbbbbbbbbbb4bbbbbbbbbbbbbbbbbbb', 'manual', NULL),
+                ('transfer', X'aaaaaaaaaaaa4aaaaaaaaaaaaaaaaaaa', 'posted', '2026-03-10', 'SAR', X'dddddddddddd4ddddddddddddddddddd', 'inter_branch', NULL),
+                ('other_org', X'eeeeeeeeeeee4eeeeeeeeeeeeeeeeeee', 'posted', '2026-03-10', 'SAR', X'bbbbbbbbbbbb4bbbbbbbbbbbbbbbbbbb', 'manual', NULL);
+             INSERT INTO journal_entry_lines VALUES
+                ('1', 'voucher', 'cash', NULL, NULL, NULL, 0, 100.30, 'treasury'),
+                ('2', 'voucher', 'expense', NULL, NULL, X'cccccccccccc4ccccccccccccccccccc', 20.10, 0, NULL),
+                ('3', 'voucher', 'expense', NULL, NULL, NULL, 80.20, 0, NULL),
+                ('4', 'reversal', 'cash', NULL, NULL, NULL, 100.30, 0, 'treasury'),
+                ('5', 'reversal', 'expense', NULL, NULL, X'cccccccccccc4ccccccccccccccccccc', 0, 20.10, NULL),
+                ('6', 'reversal', 'expense', NULL, NULL, NULL, 0, 80.20, NULL),
+                ('7', 'draft', 'cash', NULL, NULL, X'cccccccccccc4ccccccccccccccccccc', 900, 0, NULL),
+                ('8', 'transfer', 'cash', 'USD', X'bbbbbbbbbbbb4bbbbbbbbbbbbbbbbbbb', X'cccccccccccc4ccccccccccccccccccc', 10, 0, NULL),
+                ('9', 'transfer', 'cash', 'USD', NULL, X'cccccccccccc4ccccccccccccccccccc', 0, 10, NULL),
+                ('10', 'other_org', 'cash', NULL, NULL, X'cccccccccccc4ccccccccccccccccccc', 800, 0, NULL);",
+        )
+        .await
+        .unwrap();
+
+        let repo = FinanceRepoImpl { db };
+        let org_id = "aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa".parse().unwrap();
+        let mut filter = orbis_domain::queries::filters::StudentFeeFilter {
+            org_unit_id: Some("bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb".parse().unwrap()),
+            from_date: Some("2026-02-01".parse().unwrap()),
+            to_date: Some("2026-03-10".parse().unwrap()),
+            ..Default::default()
+        };
+
+        let unallocated = repo.treasury_overview(org_id, &filter).await.unwrap();
+        assert_eq!(unallocated[0].currency, "SAR");
+        assert_eq!(unallocated[0].totals.credits, Decimal::new(10030, 2));
+        assert_eq!(unallocated[0].totals.net, Decimal::ZERO);
+
+        filter.ledger_cost_center_id =
+            Some("cccccccc-cccc-4ccc-cccc-cccccccccccc".parse().unwrap());
+        let scoped = repo.treasury_overview(org_id, &filter).await.unwrap();
+        assert_eq!(scoped.len(), 2);
+        assert_eq!(scoped[0].periods[0].date, "2026-02-01");
+        assert_eq!(scoped[0].periods[0].movement.net, Decimal::new(-2010, 2));
+        assert_eq!(scoped[0].periods[1].movement.net, Decimal::new(2010, 2));
+        assert_eq!(scoped[0].chart_max, Decimal::new(2010, 2));
+        assert_eq!(scoped[1].currency, "USD");
+        assert_eq!(scoped[1].totals.net, Decimal::from(10));
+
+        filter.from_date = Some("2026-03-01".parse().unwrap());
+        let daily = repo.treasury_overview(org_id, &filter).await.unwrap();
+        assert!(daily[0].daily);
+        assert_eq!(daily[0].periods[0].date, "2026-03-10");
+    }
+
+    #[tokio::test]
     async fn student_fee_summary_aggregates_by_currency_in_database() {
         let db = Database::connect("sqlite::memory:").await.unwrap();
         db.execute_unprepared(
@@ -4908,6 +5108,7 @@ mod tests {
                 status TEXT NOT NULL DEFAULT 'pending',
                 org_id TEXT NOT NULL,
                 student_id TEXT NOT NULL,
+                enrollment_id TEXT,
                 fee_template_id TEXT NOT NULL,
                 due_date TEXT NOT NULL,
                 net_amount DECIMAL NOT NULL,
@@ -4930,7 +5131,9 @@ mod tests {
             "CREATE TABLE students (
             id TEXT NOT NULL,
             org_id TEXT NOT NULL,
-            org_unit_id TEXT
+            org_unit_id TEXT,
+            student_number TEXT,
+            person_id TEXT
         )",
         )
         .await
@@ -4943,8 +5146,24 @@ mod tests {
                 source_type TEXT NOT NULL,
                 source_id INTEGER NOT NULL,
                 created_at TEXT NOT NULL,
-                currency_code TEXT NOT NULL
+                currency_code TEXT NOT NULL,
+                accounting_date TEXT,
+                status TEXT,
+                is_reversed BOOLEAN,
+                org_unit_id TEXT
             )",
+        )
+        .await
+        .unwrap();
+
+        db.execute_unprepared(
+            "CREATE TABLE enrollments (id TEXT, org_id TEXT, section_id TEXT);
+             CREATE TABLE sections (id TEXT, org_id TEXT, org_unit_id TEXT, name TEXT, name_ar TEXT);
+             CREATE TABLE org_units (id TEXT, org_id TEXT, name TEXT, name_ar TEXT);
+             CREATE TABLE persons (id TEXT, first_name TEXT, last_name TEXT, first_name_ar TEXT, last_name_ar TEXT, display_name TEXT);
+             CREATE TABLE payments (org_id TEXT, journal_entry_id TEXT, paid_at TEXT, amount NUMERIC, currency_code TEXT, student_id TEXT, org_unit_id TEXT);
+             CREATE TABLE accounts (id TEXT, org_id TEXT, account_type TEXT, sub_type TEXT, code TEXT, org_unit_id TEXT);
+             CREATE TABLE journal_entry_lines (journal_entry_id INTEGER, account_id TEXT, currency_code TEXT, org_unit_id TEXT, debit_amount NUMERIC, credit_amount NUMERIC);",
         )
         .await
         .unwrap();
@@ -5037,6 +5256,15 @@ mod tests {
             .unwrap();
         }
 
+        for branch in [branch_one_id, branch_two_id] {
+            db.execute(Statement::from_sql_and_values(
+                backend,
+                "INSERT INTO org_units (id, org_id, name) VALUES (?, ?, 'Branch')",
+                [branch.into(), org_id.into()],
+            ))
+            .await
+            .unwrap();
+        }
         let repo = FinanceRepoImpl { db };
         let summary = repo
             .summarize_by_currency(
@@ -5092,6 +5320,28 @@ mod tests {
         assert_eq!(student_summary.len(), 1);
         assert_eq!(student_summary[0].currency, "USD");
         assert_eq!(student_summary[0].balance, Decimal::from(75));
+
+        let overview = repo
+            .finance_overview(
+                org_id,
+                "2026-02-16".parse().unwrap(),
+                orbis_domain::queries::filters::StudentFeeFilter {
+                    from_date: Some("2026-02-01".parse().unwrap()),
+                    org_unit_id: Some(branch_one_id),
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+        // The future SAR fee is due in the selected window. The older USD
+        // invoice still appears in aging, using its posted currency.
+        assert_eq!(overview.summaries_by_currency[0].currency, "SAR");
+        assert_eq!(overview.branch_receivables.len(), 1);
+        assert_eq!(overview.branch_receivables[0].currency, "USD");
+        assert_eq!(overview.branch_receivables[0].balance, Decimal::from(75));
+        assert_eq!(overview.overdue_debtors.len(), 1);
+        assert_eq!(overview.overdue_debtors[0].student_id, students[0].0);
+        assert_eq!(overview.overdue_debtors[0].days_late, 32);
     }
 
     #[tokio::test]
