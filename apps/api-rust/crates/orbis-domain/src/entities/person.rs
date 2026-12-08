@@ -33,18 +33,23 @@ pub struct Person {
 
 impl Person {
     pub fn full_name(&self) -> String {
-        if let Some(ref disp) = self.display_name {
-            if !disp.trim().is_empty() {
-                return disp.clone();
-            }
-        }
         let full = match (&self.middle_name, &self.last_name) {
             (Some(mid), last) if !mid.trim().is_empty() => {
                 format!("{} {} {}", self.first_name, mid, last)
             }
             _ => format!("{} {}", self.first_name, self.last_name),
         };
-        full.trim().to_string()
+        let trimmed = full.trim();
+        if !trimmed.is_empty() {
+            return trimmed.to_string();
+        }
+        if let Some(ref disp) = self.display_name {
+            let disp_trimmed = disp.trim();
+            if !disp_trimmed.is_empty() {
+                return disp_trimmed.to_string();
+            }
+        }
+        String::new()
     }
 
     pub fn full_name_ar(&self) -> Option<String> {

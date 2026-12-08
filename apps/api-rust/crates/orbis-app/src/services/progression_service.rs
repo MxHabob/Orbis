@@ -790,6 +790,30 @@ impl ProgressionService {
             });
         }
 
+        items.sort_by(|a, b| {
+            let a_detail = student_details_by_id.get(&a.student_id);
+            let b_detail = student_details_by_id.get(&b.student_id);
+            let a_section = a
+                .source_section_id
+                .and_then(|id| sections_by_id.get(&id))
+                .map(|s| s.name_ar.as_deref().unwrap_or(&s.name));
+            let b_section = b
+                .source_section_id
+                .and_then(|id| sections_by_id.get(&id))
+                .map(|s| s.name_ar.as_deref().unwrap_or(&s.name));
+            orbis_domain::arabic::compare_student_details(
+                a.student_id,
+                a.student_number.as_deref(),
+                a_detail,
+                a_section,
+                b.student_id,
+                b.student_number.as_deref(),
+                b_detail,
+                b_section,
+                &settings.student_sort,
+            )
+        });
+
         Ok(items)
     }
 

@@ -280,9 +280,14 @@ async function commit() {
         </div>
       {/if}
 
-      {#if preview.job.status === "staged" && preview.job.rejected_count === 0 && canApprove}
-        <div>
-          <Button size="sm" onclick={approve} disabled={busy}>{m.exams_secret_approve_btn()}</Button>
+      {#if preview.job.status === "staged" && preview.job.rejected_count === 0}
+        <div class="flex flex-col gap-2">
+          <p class="text-[11px] text-muted-foreground">{m.exams_secret_four_eyes_hint()}</p>
+          {#if canApprove}
+            <div>
+              <Button size="sm" onclick={approve} disabled={busy}>{m.exams_secret_approve_btn()}</Button>
+            </div>
+          {/if}
         </div>
       {:else if preview.job.status === "approved" && canWrite}
         <div>

@@ -59,6 +59,7 @@ mod m20261211_000001_accounting_engine_rebuild;
 mod m20261211_000002_fix_sqlite_numeric_defaults;
 mod m20261211_000003_sqlite_real_affinity;
 mod m20261211_000004_tax_support;
+mod m20261212_000001_person_normalized_name;
 
 pub struct Migrator;
 
@@ -160,6 +161,7 @@ impl MigratorTrait for Migrator {
             Box::new(m20261211_000002_fix_sqlite_numeric_defaults::Migration),
             Box::new(m20261211_000003_sqlite_real_affinity::Migration),
             Box::new(m20261211_000004_tax_support::Migration),
+            Box::new(m20261212_000001_person_normalized_name::Migration),
         ]
     }
 }

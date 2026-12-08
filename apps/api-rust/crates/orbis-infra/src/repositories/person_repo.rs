@@ -17,6 +17,15 @@ pub struct PersonRepoImpl {
 }
 
 pub(crate) fn person_to_active_model(person: &Person) -> person::ActiveModel {
+    let normalized = orbis_domain::arabic::build_person_normalized_name(
+        &person.first_name,
+        person.middle_name.as_deref(),
+        &person.last_name,
+        person.first_name_ar.as_deref(),
+        person.middle_name_ar.as_deref(),
+        person.last_name_ar.as_deref(),
+        person.display_name.as_deref(),
+    );
     person::ActiveModel {
         id: Set(person.id),
         org_id: Set(person.org_id),
@@ -27,6 +36,7 @@ pub(crate) fn person_to_active_model(person: &Person) -> person::ActiveModel {
         middle_name_ar: Set(person.middle_name_ar.clone()),
         last_name_ar: Set(person.last_name_ar.clone()),
         display_name: Set(person.display_name.clone()),
+        normalized_name: Set(Some(normalized)),
         national_id: Set(person.national_id.clone()),
         passport_number: Set(person.passport_number.clone()),
         gender: Set(person.gender.clone()),

@@ -62,7 +62,7 @@ function getStudentId(s: any): string {
 function getStudentLabel(s: any): string {
   const person = s?.person ?? s;
   return (
-    l(person?.full_name_ar, person?.display_name || person?.full_name) ||
+    l(person?.full_name_ar, person?.full_name || person?.display_name) ||
     s?.student?.student_number ||
     s?.student_number ||
     getStudentId(s)

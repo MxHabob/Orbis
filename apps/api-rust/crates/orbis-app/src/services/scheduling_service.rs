@@ -18,8 +18,9 @@ use crate::context::RequestContext;
 use crate::ports::iam::PermissionCheckerPort;
 use crate::ports::repositories::{
     AcademicPeriodRepository, EnrollmentRepository, ExamProctorRepository, ExamScheduleRepository,
-    ExamSessionRepository, OrgUnitRepository, RoomRepository, ScheduledLessonRepository,
-    SeatingNumberRepository, SecretNumberRepository, SectionSubjectRepository, TimeSlotRepository,
+    ExamSessionRepository, OrgUnitRepository, PolicyRepository, RoomRepository,
+    ScheduledLessonRepository, SeatingNumberRepository, SecretNumberRepository, SectionRepository,
+    SectionSubjectRepository, StudentRepository, TimeSlotRepository,
 };
 
 pub struct SchedulingService {
@@ -36,6 +37,9 @@ pub struct SchedulingService {
     pub secret_number_repo: Arc<dyn SecretNumberRepository>,
     pub exam_proctor_repo: Arc<dyn ExamProctorRepository>,
     pub permission_checker: Arc<dyn PermissionCheckerPort>,
+    policy_repo: Option<Arc<dyn PolicyRepository>>,
+    student_repo: Option<Arc<dyn StudentRepository>>,
+    section_repo: Option<Arc<dyn SectionRepository>>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -208,7 +212,22 @@ impl SchedulingService {
             secret_number_repo,
             exam_proctor_repo,
             permission_checker,
+            policy_repo: None,
+            student_repo: None,
+            section_repo: None,
         }
+    }
+
+    pub fn with_student_sort_repos(
+        mut self,
+        policy_repo: Arc<dyn PolicyRepository>,
+        student_repo: Arc<dyn StudentRepository>,
+        section_repo: Arc<dyn SectionRepository>,
+    ) -> Self {
+        self.policy_repo = Some(policy_repo);
+        self.student_repo = Some(student_repo);
+        self.section_repo = Some(section_repo);
+        self
     }
 
     // ── Rooms ────────────────────────────────────────────────────────
@@ -1115,6 +1134,56 @@ impl SchedulingService {
         Ok(seating)
     }
 
+    async fn resolve_student_sort_context(
+        &self,
+        org_id: Uuid,
+        period_id: Uuid,
+    ) -> (
+        orbis_domain::entities::settings::StudentSortSettings,
+        HashMap<Uuid, orbis_domain::entities::student::StudentDetail>,
+        HashMap<Uuid, String>,
+    ) {
+        let sort_settings = match &self.policy_repo {
+            Some(repo) => repo
+                .get_settings(org_id)
+                .await
+                .map(|s| s.student_sort)
+                .unwrap_or_default(),
+            None => Default::default(),
+        };
+        let details: HashMap<Uuid, orbis_domain::entities::student::StudentDetail> =
+            match &self.student_repo {
+                Some(repo) => repo
+                    .find_active_details_by_org(org_id)
+                    .await
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(|d| (d.student.id, d))
+                    .collect(),
+                None => HashMap::new(),
+            };
+        let mut student_sections: HashMap<Uuid, String> = HashMap::new();
+        if let Some(sec_repo) = &self.section_repo {
+            if let (Ok(sections), Ok(enrollments)) = (
+                sec_repo.find_by_org(org_id).await,
+                self.enrollment_repo.find_by_period(period_id).await,
+            ) {
+                let sec_names: HashMap<Uuid, String> = sections
+                    .into_iter()
+                    .map(|s| (s.id, s.name_ar.unwrap_or(s.name)))
+                    .collect();
+                for enr in enrollments {
+                    if enr.org_id == org_id {
+                        if let Some(sec_name) = enr.section_id.and_then(|id| sec_names.get(&id)) {
+                            student_sections.insert(enr.student_id, sec_name.clone());
+                        }
+                    }
+                }
+            }
+        }
+        (sort_settings, details, student_sections)
+    }
+
     pub async fn list_seating_numbers(
         &self,
         ctx: &RequestContext,
@@ -1123,8 +1192,27 @@ impl SchedulingService {
         self.permission_checker
             .check(ctx, Permission::SeatingNumberRead)
             .await?;
-        self.exam_session_in_tenant(ctx, session_id).await?;
-        self.seating_number_repo.find_by_session(session_id).await
+        let session = self.exam_session_in_tenant(ctx, session_id).await?;
+        let mut seatings = self.seating_number_repo.find_by_session(session_id).await?;
+        if !seatings.is_empty() && self.student_repo.is_some() {
+            let (sort_settings, details, student_sections) = self
+                .resolve_student_sort_context(ctx.tenant_id, session.period_id)
+                .await;
+            seatings.sort_by(|a, b| {
+                orbis_domain::arabic::compare_student_details(
+                    a.student_id,
+                    None,
+                    details.get(&a.student_id),
+                    student_sections.get(&a.student_id).map(String::as_str),
+                    b.student_id,
+                    None,
+                    details.get(&b.student_id),
+                    student_sections.get(&b.student_id).map(String::as_str),
+                    &sort_settings,
+                )
+            });
+        }
+        Ok(seatings)
     }
 
     pub async fn get_student_seating(
@@ -1167,7 +1255,7 @@ impl SchedulingService {
             .map(|seat| seat.seating_number.clone())
             .collect();
         let mut requested_students = HashSet::new();
-        let student_ids: Vec<Uuid> = student_ids
+        let mut student_ids: Vec<Uuid> = student_ids
             .into_iter()
             .filter(|student_id| {
                 requested_students.insert(*student_id) && !assigned_students.contains(student_id)
@@ -1176,6 +1264,24 @@ impl SchedulingService {
         let sections = self.session_exam_sections(&session).await?;
         self.validate_exam_candidates(ctx, session.period_id, &sections, &student_ids)
             .await?;
+        if !student_ids.is_empty() && self.student_repo.is_some() {
+            let (sort_settings, details, student_sections) = self
+                .resolve_student_sort_context(ctx.tenant_id, session.period_id)
+                .await;
+            student_ids.sort_by(|a, b| {
+                orbis_domain::arabic::compare_student_details(
+                    *a,
+                    None,
+                    details.get(a),
+                    student_sections.get(a).map(String::as_str),
+                    *b,
+                    None,
+                    details.get(b),
+                    student_sections.get(b).map(String::as_str),
+                    &sort_settings,
+                )
+            });
+        }
 
         let mut room_capacity = Vec::with_capacity(room_ids.len());
         let unique_room_ids: HashSet<Uuid> = room_ids.iter().copied().collect();

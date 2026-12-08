@@ -126,5 +126,17 @@
   "exams_col_end_date": "تاريخ النهاية",
   "exams_action_bulk_add": "إضافة جماعية",
   "exams_action_assign": "تعيين",
-  "exams_action_refresh": "تحديث"
+  "exams_action_refresh": "تحديث",
+  "exams_seating_waiting_tab": "بانتظار الجلوس",
+  "exams_seating_generate_sheet_title": "توليد أرقام الجلوس وتوزيع القاعات",
+  "exams_seating_prefix_label": "بادئة رقم الجلوس",
+  "exams_seating_start_number_label": "رقم البداية",
+  "exams_seating_select_halls_label": "قاعات الاختبار المفعّلة للتوزيع",
+  "exams_seating_capacity_summary": "السعة المتبقية: {capacity} · بانتظار الجلوس: {waiting}",
+  "exams_seating_all_seated": "جميع المرشحين لديهم أرقام جلوس صادرة.",
+  "exams_seating_pending_enrollments_notice": "يوجد {count} قيد بانتظار الاعتماد ولن يُدرج تلقائياً حتى يتم تفعيله.",
+  "exams_status_action_activate": "تفعيل الدورة",
+  "exams_status_action_start_grading": "بدء الرصد",
+  "exams_status_action_archive": "أرشفة الدورة",
+  "exams_secret_four_eyes_hint": "يتطلب اعتماد الاستيراد السري مستخدماً مختلفاً عن منشئ العملية."
 }

@@ -436,21 +436,28 @@ impl AppState {
             permission_checker.clone(),
         ));
 
-        let scheduling_service = Arc::new(orbis_app::services::SchedulingService::new(
-            scheduling_repo.clone(),
-            org_unit_repo.clone(),
-            scheduling_repo.clone(),
-            scheduling_repo.clone(),
-            calendar_repo.clone(),
-            academic_repo.clone(),
-            student_repo.clone(),
-            exam_repo.clone(),
-            exam_repo.clone(),
-            exam_repo.clone(),
-            exam_repo.clone(),
-            exam_repo.clone(),
-            permission_checker.clone(),
-        ));
+        let scheduling_service = Arc::new(
+            orbis_app::services::SchedulingService::new(
+                scheduling_repo.clone(),
+                org_unit_repo.clone(),
+                scheduling_repo.clone(),
+                scheduling_repo.clone(),
+                calendar_repo.clone(),
+                academic_repo.clone(),
+                student_repo.clone(),
+                exam_repo.clone(),
+                exam_repo.clone(),
+                exam_repo.clone(),
+                exam_repo.clone(),
+                exam_repo.clone(),
+                permission_checker.clone(),
+            )
+            .with_student_sort_repos(
+                policy_repo.clone(),
+                student_repo.clone(),
+                academic_repo.clone(),
+            ),
+        );
 
         let document_service = Arc::new(orbis_app::services::DocumentService::new(
             document_repo.clone(),

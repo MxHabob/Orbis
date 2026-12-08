@@ -192,8 +192,13 @@ function resolveStatus(entry: SecretGradeEntryDto): BlindStatus {
   return "present";
 }
 
+const selectedComponent = $derived(
+  availableComponents.find((c) => c.code === componentCode) ?? null,
+);
+
 const baseRows: SecretGradeGridRow[] = $derived.by(() => {
   const entries = (secretGradesQuery.data ?? []) as SecretGradeEntryDto[];
+  const defaultMaxScore = selectedComponent?.maxScore ?? "";
   return entries.map((entry, idx) => {
     const patch = draftEdits[entry.secret_number];
     return {
@@ -210,7 +215,7 @@ const baseRows: SecretGradeGridRow[] = $derived.by(() => {
           ? String(patch.max_score)
           : entry.max_score !== null && entry.max_score !== undefined
             ? String(entry.max_score)
-            : "",
+            : defaultMaxScore,
       status: patch?.status ?? resolveStatus(entry),
       recorded_at: entry.recorded_at ? formatDate(entry.recorded_at) : "—",
     };
@@ -552,8 +557,11 @@ async function handleGenerateSecrets() {
         {#if availableComponents.length > 0}
           <Select type="single" bind:value={componentCode}>
             <SelectTrigger class="h-8 text-xs">
-              {availableComponents.find((c) => c.code === componentCode)?.name ??
-                componentCode}
+              {selectedComponent
+                ? isArabic
+                  ? selectedComponent.nameAr || selectedComponent.name
+                  : selectedComponent.name
+                : componentCode}
             </SelectTrigger>
             <SelectContent>
               {#each availableComponents as comp (comp.code)}

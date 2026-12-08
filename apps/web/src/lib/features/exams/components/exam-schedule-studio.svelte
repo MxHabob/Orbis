@@ -42,6 +42,7 @@ let {
   sectionSubjects,
   subjects,
   canEdit,
+  canActivate = canEdit,
   onAddSubject,
   onBulkAdd,
   onInspectSchedule,
@@ -53,6 +54,7 @@ let {
   sectionSubjects: SectionSubjectDto[];
   subjects: SubjectDto[];
   canEdit: boolean;
+  canActivate?: boolean;
   onAddSubject: () => void;
   onBulkAdd: () => void;
   onInspectSchedule?: (scheduleId: string) => void;
@@ -319,11 +321,11 @@ const scheduleSplitActions = $derived.by<SplitActionItem[]>(() => {
 });
 </script>
 
-<section class="flex min-h-0 flex-1 flex-col gap-3 rounded-md border border-border/60 bg-card p-4">
-  <!-- Studio Header Bar (Matching academic-calendar.svelte) -->
-  <div class="flex flex-wrap items-center justify-between gap-2">
+<section class="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden">
+  <!-- Studio Header Bar (Flat toolbar matching ControlGrid) -->
+  <div class="flex shrink-0 flex-wrap items-center justify-between gap-2">
     <div class="flex flex-wrap items-center gap-2">
-      <div class="flex items-center rounded-md border border-border/60 bg-muted/50 p-0.5">
+      <div class="flex items-center rounded-md border border-border/80 bg-card p-0.5">
         <Button
           variant={viewMode === "timeline" ? "secondary" : "ghost"}
           size="xs"
@@ -359,14 +361,14 @@ const scheduleSplitActions = $derived.by<SplitActionItem[]>(() => {
           value={selectedSectionId || null}
           size="sm"
           showAllOption
-          class="h-8 w-44 bg-background text-xs"
+          class="h-8 w-56 bg-card text-xs"
           onchange={(val) => (selectedSectionId = val ?? "")}
         />
       {/if}
     </div>
 
     <div class="flex items-center gap-2">
-      {#if session.status === "draft" && canEdit && schedules.length > 0}
+      {#if session.status === "draft" && canActivate && schedules.length > 0}
         <Button
           variant="outline"
           size="sm"
@@ -407,65 +409,67 @@ const scheduleSplitActions = $derived.by<SplitActionItem[]>(() => {
       {/if}
     </div>
   {:else if viewMode === "timeline"}
-    <!-- Timeline Ruler (Matching academic-calendar.svelte) -->
-    <div class="flex items-center justify-between rounded-md border border-border/50 bg-muted/30 px-3 py-1.5 font-sans tabular-nums text-[11px] text-muted-foreground">
-      <span>{formatDate(session.start_date)}</span>
-      <span class="font-medium text-foreground">
-        {filteredSchedules.length} {m.common_exams_detail_schedule()}
-      </span>
-      <span>{formatDate(session.end_date)}</span>
-    </div>
+    <div class="flex min-h-0 flex-1 flex-col overflow-hidden rounded-md border border-border/80 bg-card">
+      <!-- Timeline Ruler -->
+      <div class="flex shrink-0 items-center justify-between border-b border-border/60 bg-muted/30 px-4 py-2 font-sans tabular-nums text-[11px] text-muted-foreground">
+        <span>{formatDate(session.start_date)}</span>
+        <span class="font-medium text-foreground">
+          {filteredSchedules.length} {m.common_exams_detail_schedule()}
+        </span>
+        <span>{formatDate(session.end_date)}</span>
+      </div>
 
-    <!-- Timeline Tracks -->
-    <div class="flex flex-1 flex-col gap-2.5 overflow-y-auto">
-      {#each groupedByDate as [examDate, dayItems] (examDate)}
-        {@const pos = getTimelinePosition(examDate)}
-        <div class="flex flex-col gap-2 rounded-md border border-border/50 bg-background/60 p-3">
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <span class="text-xs font-semibold text-foreground">
-              {formatDate(examDate)}
-            </span>
-            <span class="font-mono text-[11px] text-muted-foreground">
-              {dayItems.length} {m.common_exams_detail_subjects()}
-            </span>
-          </div>
+      <!-- Timeline Rows (Flat grouped rows with dividers, no nested cards) -->
+      <div class="flex-1 divide-y divide-border/50 overflow-y-auto">
+        {#each groupedByDate as [examDate, dayItems] (examDate)}
+          {@const pos = getTimelinePosition(examDate)}
+          <div class="flex flex-col gap-2.5 px-4 py-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span class="text-xs font-semibold text-foreground">
+                {formatDate(examDate)}
+              </span>
+              <span class="font-mono text-[11px] text-muted-foreground">
+                {dayItems.length} {m.common_exams_detail_subjects()}
+              </span>
+            </div>
 
-          <div class="relative h-5 w-full overflow-hidden rounded bg-muted/40">
-            <div
-              class="absolute top-0 h-full rounded bg-primary/80"
-              style="inset-inline-start: {pos.leftPct}%; width: {pos.widthPct}%;"
-            ></div>
-          </div>
+            <div class="relative h-2 w-full overflow-hidden rounded-full bg-muted/50">
+              <div
+                class="absolute top-0 h-full rounded-full bg-primary/80"
+                style="inset-inline-start: {pos.leftPct}%; width: {pos.widthPct}%;"
+              ></div>
+            </div>
 
-          <div class="flex flex-wrap gap-1.5">
-            {#each dayItems as item (item.id)}
-              {@const ss = sectionSubjectMap.get(item.section_subject_id)}
-              {@const sub = ss ? subjectMap.get(ss.subject_id) : undefined}
-              {@const sec = ss ? sectionMap.get(ss.section_id) : undefined}
-              <button
-                type="button"
-                onclick={() => onInspectSchedule?.(item.id)}
-                class="inline-flex items-center gap-1.5 rounded border border-border/60 bg-card px-2 py-1 text-[11px] hover:border-primary/50"
-              >
-                <span
-                  class="h-2 w-2 rounded-full"
-                  style="background-color: {getSubjectColor(ss?.subject_id ?? item.id)}"
-                ></span>
-                <span class="font-medium text-foreground">{displayName(sub)}</span>
-                {#if sec}
-                  <span class="text-muted-foreground">· {displayName(sec)}</span>
-                {/if}
-                <span class="font-mono text-muted-foreground">
-                  {item.start_time}–{item.end_time}
-                </span>
-              </button>
-            {/each}
+            <div class="flex flex-wrap gap-1.5">
+              {#each dayItems as item (item.id)}
+                {@const ss = sectionSubjectMap.get(item.section_subject_id)}
+                {@const sub = ss ? subjectMap.get(ss.subject_id) : undefined}
+                {@const sec = ss ? sectionMap.get(ss.section_id) : undefined}
+                <button
+                  type="button"
+                  onclick={() => onInspectSchedule?.(item.id)}
+                  class="inline-flex items-center gap-1.5 rounded-md border border-border/60 bg-background px-2.5 py-1 text-xs transition-colors hover:border-primary/50"
+                >
+                  <span
+                    class="h-2 w-2 shrink-0 rounded-full"
+                    style="background-color: {getSubjectColor(ss?.subject_id ?? item.id)}"
+                  ></span>
+                  <span class="font-medium text-foreground">{displayName(sub)}</span>
+                  {#if sec}
+                    <span class="text-muted-foreground">· {displayName(sec)}</span>
+                  {/if}
+                  <span class="font-mono text-[11px] text-muted-foreground">
+                    {item.start_time}–{item.end_time}
+                  </span>
+                </button>
+              {/each}
+            </div>
           </div>
-        </div>
-      {/each}
+        {/each}
+      </div>
     </div>
   {:else if viewMode === "studio"}
-    <div class="min-h-0 flex-1 overflow-auto">
+    <div class="min-h-0 flex-1 overflow-auto rounded-md border border-border/80 bg-card">
       <TimetableGrid
         timeSlots={gridTimeSlots}
         weekdays={gridWeekdays}
@@ -486,7 +490,7 @@ const scheduleSplitActions = $derived.by<SplitActionItem[]>(() => {
       />
     </div>
   {:else}
-    <div class="min-h-[360px] flex-1 overflow-hidden">
+    <div class="min-h-[360px] flex-1 overflow-hidden rounded-md border border-border/80 bg-card">
       <OrbisGrid
         columns={tableColumns}
         source={tableRows}

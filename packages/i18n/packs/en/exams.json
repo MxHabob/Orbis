@@ -126,5 +126,17 @@
   "exams_col_end_date": "End date",
   "exams_action_bulk_add": "Bulk add",
   "exams_action_assign": "Assign",
-  "exams_action_refresh": "Refresh"
+  "exams_action_refresh": "Refresh",
+  "exams_seating_waiting_tab": "Waiting for seating",
+  "exams_seating_generate_sheet_title": "Generate seating & assign halls",
+  "exams_seating_prefix_label": "Seating prefix",
+  "exams_seating_start_number_label": "Start number",
+  "exams_seating_select_halls_label": "Active exam halls for distribution",
+  "exams_seating_capacity_summary": "Remaining capacity: {capacity} · Waiting: {waiting}",
+  "exams_seating_all_seated": "All candidates have issued seating numbers.",
+  "exams_seating_pending_enrollments_notice": "{count} pending enrollment(s) are excluded until approved.",
+  "exams_status_action_activate": "Activate session",
+  "exams_status_action_start_grading": "Start grading",
+  "exams_status_action_archive": "Archive session",
+  "exams_secret_four_eyes_hint": "Approval requires a different user from the one who staged the import."
 }

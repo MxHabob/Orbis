@@ -36,8 +36,10 @@ let {
   seatingCount,
   proctorsCount,
   candidatesCount,
+  pendingEnrollmentCount = 0,
   readinessPct,
-  canEdit,
+  canWriteSession,
+  canActivateSession,
   isUpdatingStatus,
   headerActions,
   onPrimaryAction,
@@ -52,14 +54,33 @@ let {
   seatingCount: number;
   proctorsCount: number;
   candidatesCount: number;
+  pendingEnrollmentCount?: number;
   readinessPct: number;
-  canEdit: boolean;
+  canWriteSession: boolean;
+  canActivateSession: boolean;
   isUpdatingStatus: boolean;
   headerActions: SplitActionItem[];
   onPrimaryAction: () => void;
   onEdit: () => void;
   onBack: () => void;
 } = $props();
+
+const primaryStatusAction = $derived.by(() => {
+  switch (session.status) {
+    case "draft":
+      return { label: m.academics_schedule_apply_proposed(), icon: Check };
+    case "scheduled":
+      return { label: m.exams_status_action_activate(), icon: Check };
+    case "active":
+      return { label: m.exams_status_action_start_grading(), icon: Check };
+    case "grading":
+      return { label: m.common_exams_status_completed(), icon: Check };
+    case "completed":
+      return { label: m.exams_status_action_archive(), icon: Check };
+    default:
+      return { label: m.common_action_edit(), icon: Pencil };
+  }
+});
 
 const navItems = $derived([
   {
@@ -81,7 +102,12 @@ const navItems = $derived([
     step: "٣",
     label: m.common_exams_detail_seating(),
     icon: Clipboard,
-    badge: seatingCount > 0 ? seatingCount : null,
+    badge:
+      candidatesCount > 0
+        ? `${seatingCount}/${candidatesCount}`
+        : seatingCount > 0
+          ? seatingCount
+          : null,
   },
   {
     id: "proctors" as const,
@@ -163,7 +189,7 @@ const navItems = $derived([
             </p>
           {/if}
         </div>
-        {#if canEdit}
+        {#if canWriteSession}
           <Button
             type="button"
             variant="ghost"
@@ -192,16 +218,19 @@ const navItems = $derived([
           <span>{schedulesCount} {m.common_exams_detail_schedule()}</span>
           <span>{proctorsCount} {m.common_exams_stat_proctors()}</span>
         </div>
+        {#if pendingEnrollmentCount > 0}
+          <p class="rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-1 text-[10px] text-amber-700 dark:text-amber-300">
+            {m.exams_seating_pending_enrollments_notice({ count: pendingEnrollmentCount })}
+          </p>
+        {/if}
       </div>
 
-      {#if canEdit}
+      {#if canActivateSession || (canWriteSession && headerActions.length > 0)}
         <div class="pt-1">
           <SplitActionMenu
-            label={session.status === "draft"
-              ? m.academics_schedule_apply_proposed()
-              : m.common_action_edit()}
+            label={primaryStatusAction.label}
             menuLabel={m.operations_ui_actions()}
-            icon={session.status === "draft" ? Check : Pencil}
+            icon={primaryStatusAction.icon}
             size="sm"
             disabled={isUpdatingStatus}
             actions={headerActions}

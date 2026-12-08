@@ -1,5 +1,6 @@
 <script lang="ts">
 import * as m from "$lib/paraglide/messages";
+import { l } from "$lib/core/i18n";
 import { goto } from "$app/navigation";
 import { page } from "$app/state";
 import { Dialog, DialogContent, DialogTitle } from "@orbis/ui/dialog";
@@ -918,10 +919,11 @@ const filteredItems = $derived.by((): SearchItem[] => {
         return {
           id: `student-${student.id}`,
           title:
+            l(
+              person.full_name_ar || student.name_ar,
+              person.full_name || student.full_name,
+            ) ||
             person.display_name ||
-            person.full_name ||
-            student.full_name ||
-            student.name_ar ||
             m.common_word_students(),
           subtitle: student.student_number,
           icon: Users,
@@ -935,7 +937,9 @@ const filteredItems = $derived.by((): SearchItem[] => {
       ...employeeResults.slice(0, 8).map((employee) => ({
         id: `employee-${employee.id}`,
         title:
-          employee.display_name || employee.full_name_ar || employee.full_name,
+          l(employee.full_name_ar, employee.full_name) ||
+          employee.display_name ||
+          employee.full_name,
         subtitle: [employee.employee_number, employee.job_title]
           .filter(Boolean)
           .join(" · "),

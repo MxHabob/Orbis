@@ -17,6 +17,7 @@ pub struct Model {
     pub middle_name_ar: Option<String>,
     pub last_name_ar: Option<String>,
     pub display_name: Option<String>,
+    pub normalized_name: Option<String>,
     pub national_id: Option<String>,
     pub passport_number: Option<String>,
     pub gender: Option<String>,

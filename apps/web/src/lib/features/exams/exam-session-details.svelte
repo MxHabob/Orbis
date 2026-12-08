@@ -5,7 +5,6 @@ import * as m from "$lib/paraglide/messages";
 import { getLocale, localizeHref } from "$lib/paraglide/runtime";
 import { formatDate } from "$lib/core/i18n";
 import { Button } from "@orbis/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@orbis/ui/card";
 import { Badge } from "@orbis/ui/badge";
 import { Skeleton } from "@orbis/ui/skeleton";
 import { Switch } from "@orbis/ui/switch";
@@ -97,9 +96,34 @@ let isAssigningSeating = $state(false);
 let assignSeatingStudentId = $state("");
 let assignSeatingRoomId = $state("");
 let assignSeatingNumber = $state("");
+let seatingViewMode = $state<"issued" | "waiting">("issued");
+let isGenerateSeatingOpen = $state(false);
+let generatePrefix = $state("SIT-");
+let generateStartNumber = $state("1");
+let selectedGenerateHallIds = $state<Set<string>>(new Set());
 
-const canEditSession = $derived(effectiveContext.hasPermission("exam:write"));
+const canWriteSession = $derived(
+  effectiveContext.hasPermission("exam_session:write"),
+);
+const canActivateSession = $derived(
+  effectiveContext.hasPermission("exam_session:activate"),
+);
+const canWriteSchedule = $derived(
+  effectiveContext.hasPermission("exam_schedule:write"),
+);
+const canManageRooms = $derived(
+  effectiveContext.hasPermission("schedule:write"),
+);
+const canManageSeating = $derived(
+  effectiveContext.hasPermission("seating_number:generate"),
+);
+const canManageProctors = $derived(
+  effectiveContext.hasPermission("proctor:assign"),
+);
 const canGradeWrite = $derived(effectiveContext.hasPermission("grade:write"));
+const canApproveGrades = $derived(
+  effectiveContext.hasPermission("grade:approve"),
+);
 const canGenerateSecrets = $derived(
   effectiveContext.hasPermission("secret_number:generate"),
 );
@@ -127,22 +151,37 @@ const periods = $derived(periodsQuery.data ?? []);
 const rooms = $derived((roomsQuery.data ?? []) as RoomDto[]);
 const employees = $derived(employeesQuery.data?.items ?? []);
 
-const sectionSubjectsQuery = createQuery(() => ({
-  queryKey: [...queryKeys.academic.all, "section-subjects", session?.period_id],
-  queryFn: () => api.listSectionSubjects(undefined, session?.period_id),
-  enabled: !!session?.period_id,
-  staleTime: 5 * 60 * 1000,
-}));
-const sectionSubjects = $derived(
-  (sectionSubjectsQuery.data ?? []) as SectionSubjectDto[],
-);
-
 const periodChain = $derived.by(() =>
   session?.period_id && periods.length > 0
     ? academicPeriodChain(session.period_id, periods)
     : [],
 );
-const periodIds = $derived(periodChain.map((p) => p.id));
+const periodIds = $derived(
+  periodChain.length > 0
+    ? periodChain.map((p) => p.id)
+    : session?.period_id
+      ? [session.period_id]
+      : [],
+);
+
+const sectionSubjectsQuery = createQuery(() => ({
+  queryKey: [...queryKeys.academic.all, "section-subjects", periodIds],
+  queryFn: async () => {
+    const groups = await Promise.all(
+      periodIds.map((pid) => api.listSectionSubjects(undefined, pid)),
+    );
+    const byId = new Map<string, SectionSubjectDto>();
+    for (const item of groups.flat()) {
+      byId.set(item.id, item);
+    }
+    return [...byId.values()];
+  },
+  enabled: periodIds.length > 0,
+  staleTime: 5 * 60 * 1000,
+}));
+const sectionSubjects = $derived(
+  (sectionSubjectsQuery.data ?? []) as SectionSubjectDto[],
+);
 
 const scheduledSectionIds = $derived.by(() => {
   const ssMap = new Map(sectionSubjects.map((ss) => [ss.id, ss]));
@@ -169,14 +208,22 @@ const allPeriodEnrollments = $derived(
   (enrollmentsQuery.data ?? []) as EnrollmentDto[],
 );
 
-const enrollments = $derived.by(() => {
+const effectiveEnrollments = $derived.by(() => {
   if (periodIds.length === 0 || scheduledSectionIds.length === 0) return [];
   return resolveEffectiveEnrollments(
     allPeriodEnrollments,
     periodIds,
     scheduledSectionIds,
-  ).filter((e) => e.status === "active");
+  );
 });
+
+const enrollments = $derived(
+  effectiveEnrollments.filter((e) => e.status === "active"),
+);
+
+const pendingEnrollmentCount = $derived(
+  effectiveEnrollments.filter((e) => e.status === "pending_approval").length,
+);
 
 const candidateAssignments = $derived.by(() => {
   const unique = new Map<string, { periodId: string; sectionId: string }>();
@@ -300,11 +347,73 @@ const scheduleRows = $derived.by(() =>
 );
 
 const scheduleColumns: OrbisColumnDef[] = $derived([
-  ...(canEditSession ? [selectionColumn()] : []),
+  ...(canWriteSchedule ? [selectionColumn()] : []),
   { prop: "subject", name: m.exams_col_subject(), size: 240, readonly: true },
   { prop: "section", name: m.exams_col_section(), size: 180, readonly: true },
   { prop: "exam_date", name: m.exams_col_date(), size: 150, readonly: true },
   { prop: "time", name: m.exams_col_time(), size: 160, readonly: true },
+]);
+
+const seatedStudentIds = $derived(
+  new Set(seating.map((item) => item.student_id)),
+);
+
+const waitingCandidates = $derived.by(() => {
+  const seen = new Set<string>();
+  const list: Array<{
+    student_id: string;
+    section_id: string | null;
+    student_number: string;
+  }> = [];
+  for (const enr of enrollments) {
+    if (seatedStudentIds.has(enr.student_id) || seen.has(enr.student_id)) {
+      continue;
+    }
+    seen.add(enr.student_id);
+    list.push({
+      student_id: enr.student_id,
+      section_id: enr.section_id ?? null,
+      student_number: enr.student_number,
+    });
+  }
+  return list;
+});
+
+const waitingRows = $derived.by(() =>
+  waitingCandidates.map((item, idx) => {
+    const st = studentMap.get(item.student_id);
+    const sec = item.section_id ? sectionMap.get(item.section_id) : undefined;
+    const fullNameAr = (st as { full_name_ar?: string | null } | undefined)
+      ?.full_name_ar;
+    return {
+      id: item.student_id,
+      row_num: idx + 1,
+      student_number: st?.student_number || item.student_number || "—",
+      student_name: st
+        ? isArabic
+          ? fullNameAr || st.full_name
+          : st.full_name
+        : item.student_id,
+      section: displayName(sec),
+    };
+  }),
+);
+
+const waitingColumns: OrbisColumnDef[] = $derived([
+  { prop: "row_num", name: "#", size: 56, readonly: true },
+  {
+    prop: "student_number",
+    name: m.exams_student_number_header(),
+    size: 140,
+    readonly: true,
+  },
+  {
+    prop: "student_name",
+    name: m.exams_col_student(),
+    size: 240,
+    readonly: true,
+  },
+  { prop: "section", name: m.exams_col_section(), size: 180, readonly: true },
 ]);
 
 const seatingRows = $derived.by(() =>
@@ -328,7 +437,7 @@ const seatingRows = $derived.by(() =>
 );
 
 const seatingColumns: OrbisColumnDef[] = $derived([
-  ...(canEditSession ? [selectionColumn()] : []),
+  ...(canManageSeating ? [selectionColumn()] : []),
   { prop: "row_num", name: "#", size: 56, readonly: true },
   {
     prop: "seating_number",
@@ -357,13 +466,15 @@ const proctorRows = $derived.by(() =>
           : emp.full_name
         : p.teacher_id,
       room: displayName(room),
-      role: p.is_chief ? m.common_phase_active() : m.academics_exams_proctor(),
+      role: p.is_chief
+        ? m.operations_ui_proctor_chief()
+        : m.academics_exams_proctor(),
     };
   }),
 );
 
 const proctorColumns: OrbisColumnDef[] = $derived([
-  ...(canEditSession ? [selectionColumn()] : []),
+  ...(canManageProctors ? [selectionColumn()] : []),
   {
     prop: "proctor_name",
     name: m.academics_exams_proctor(),
@@ -399,18 +510,22 @@ const allRoomRows = $derived.by(() =>
     }),
 );
 
-const activeExamHallsCount = $derived(
-  allRoomRows.filter((r) => r.is_exam_hall).length,
-);
+const activeExamHalls = $derived(allRoomRows.filter((r) => r.is_exam_hall));
+
+const activeExamHallsCount = $derived(activeExamHalls.length);
 
 const totalHallCapacity = $derived(
-  allRoomRows
-    .filter((r) => r.is_exam_hall)
-    .reduce((sum, r) => sum + r.capacity, 0),
+  activeExamHalls.reduce((sum, r) => sum + r.capacity, 0),
+);
+
+const selectedHallsRemainingCapacity = $derived(
+  activeExamHalls
+    .filter((r) => selectedGenerateHallIds.has(r.id))
+    .reduce((sum, r) => sum + r.remaining, 0),
 );
 
 async function toggleExamHall(roomId: string, nextValue: boolean) {
-  if (!canEditSession || togglingRoomIds.has(roomId)) return;
+  if (!canManageRooms || togglingRoomIds.has(roomId)) return;
   const nextSet = new Set(togglingRoomIds);
   nextSet.add(roomId);
   togglingRoomIds = nextSet;
@@ -579,46 +694,148 @@ async function handleSessionStatusChange(status: string) {
 
 const sessionHeaderActions = $derived.by<SplitActionItem[]>(() => {
   if (!session) return [];
-  const items: SplitActionItem[] = [
-    {
+  const items: SplitActionItem[] = [];
+  if (canWriteSession) {
+    items.push({
       id: "edit",
       label: m.common_action_edit(),
       icon: Pencil,
       onSelect: () => (isEditSessionOpen = true),
-    },
-  ];
-  if (session.status !== "draft") {
-    items.push({
-      id: "draft",
-      label: m.common_status_draft(),
-      onSelect: () => handleSessionStatusChange("draft"),
     });
   }
-  if (session.status !== "completed") {
-    items.push({
-      id: "complete",
-      label: m.common_exams_status_completed(),
-      icon: Check,
-      onSelect: () => handleSessionStatusChange("completed"),
-    });
+  if (canActivateSession) {
+    if (session.status === "draft") {
+      items.push(
+        {
+          id: "scheduled",
+          label: m.academics_schedule_apply_proposed(),
+          icon: Check,
+          onSelect: () => handleSessionStatusChange("scheduled"),
+        },
+        {
+          id: "active",
+          label: m.exams_status_action_activate(),
+          icon: Check,
+          onSelect: () => handleSessionStatusChange("active"),
+        },
+      );
+    } else if (session.status === "scheduled") {
+      items.push({
+        id: "active",
+        label: m.exams_status_action_activate(),
+        icon: Check,
+        onSelect: () => handleSessionStatusChange("active"),
+      });
+    } else if (session.status === "active") {
+      items.push(
+        {
+          id: "grading",
+          label: m.exams_status_action_start_grading(),
+          icon: Check,
+          onSelect: () => handleSessionStatusChange("grading"),
+        },
+        {
+          id: "completed",
+          label: m.common_exams_status_completed(),
+          icon: Check,
+          onSelect: () => handleSessionStatusChange("completed"),
+        },
+      );
+    } else if (session.status === "grading") {
+      items.push({
+        id: "completed",
+        label: m.common_exams_status_completed(),
+        icon: Check,
+        onSelect: () => handleSessionStatusChange("completed"),
+      });
+    } else if (session.status === "completed") {
+      items.push({
+        id: "archived",
+        label: m.exams_status_action_archive(),
+        icon: Check,
+        onSelect: () => handleSessionStatusChange("archived"),
+      });
+    }
   }
   return items;
 });
 
-async function handleGenerateSeating() {
+function handlePrimarySessionAction() {
   if (!session) return;
-  const studentIds = [...new Set(enrollments.map((e) => e.student_id))];
-  if (studentIds.length === 0) {
-    toast.error(m.exams_seating_empty_no_enrollments());
+  if (canActivateSession) {
+    if (session.status === "draft") {
+      void handleSessionStatusChange("scheduled");
+      return;
+    }
+    if (session.status === "scheduled") {
+      void handleSessionStatusChange("active");
+      return;
+    }
+    if (session.status === "active") {
+      void handleSessionStatusChange("grading");
+      return;
+    }
+    if (session.status === "grading") {
+      void handleSessionStatusChange("completed");
+      return;
+    }
+    if (session.status === "completed") {
+      void handleSessionStatusChange("archived");
+      return;
+    }
+  }
+  if (canWriteSession) {
+    isEditSessionOpen = true;
+  }
+}
+
+function openGenerateSeatingSheet() {
+  if (!session) return;
+  if (enrollments.length === 0) {
+    toast.error(
+      schedules.length === 0
+        ? m.exams_seating_empty_no_schedules()
+        : m.exams_seating_empty_no_enrollments(),
+    );
     return;
   }
+  if (waitingCandidates.length === 0) {
+    toast.info(m.exams_seating_all_seated());
+    return;
+  }
+  selectedGenerateHallIds = new Set(activeExamHalls.map((r) => r.id));
+  generatePrefix = "SIT-";
+  generateStartNumber = String(seating.length + 1);
+  isGenerateSeatingOpen = true;
+}
+
+function toggleGenerateHall(roomId: string, checked: boolean) {
+  const next = new Set(selectedGenerateHallIds);
+  if (checked) next.add(roomId);
+  else next.delete(roomId);
+  selectedGenerateHallIds = next;
+}
+
+async function handleGenerateSeatingSubmit(event: SubmitEvent) {
+  event.preventDefault();
+  if (!session) return;
+  const studentIds = waitingCandidates.map((c) => c.student_id);
+  if (studentIds.length === 0) {
+    toast.info(m.exams_seating_all_seated());
+    return;
+  }
+  const parsedStart = Number.parseInt(generateStartNumber, 10);
   isGeneratingSeating = true;
   try {
     await api.generateSeating({
       exam_session_id: session.id,
-      prefix: "SIT-",
+      prefix: generatePrefix.trim() || "SIT-",
+      start_number:
+        Number.isFinite(parsedStart) && parsedStart > 0 ? parsedStart : 1,
+      room_ids: [...selectedGenerateHallIds],
       student_ids: studentIds,
     });
+    isGenerateSeatingOpen = false;
     await queryClient.invalidateQueries({
       queryKey: queryKeys.exam.seating(sessionId),
     });
@@ -656,22 +873,18 @@ async function handleGenerateSeating() {
       seatingCount={seating.length}
       proctorsCount={proctors.length}
       candidatesCount={enrollments.length}
+      {pendingEnrollmentCount}
       {readinessPct}
-      canEdit={canEditSession}
+      {canWriteSession}
+      {canActivateSession}
       isUpdatingStatus={isUpdatingSessionStatus}
       headerActions={sessionHeaderActions}
-      onPrimaryAction={() => {
-        if (session.status === "draft") {
-          handleSessionStatusChange("scheduled");
-        } else {
-          isEditSessionOpen = true;
-        }
-      }}
+      onPrimaryAction={handlePrimarySessionAction}
       onEdit={() => (isEditSessionOpen = true)}
       onBack={() => goto(localizeHref(`/${orgId}/academics/exams`))}
     />
 
-    <main class="flex min-w-0 flex-1 flex-col gap-4 overflow-y-auto p-6">
+    <main class="flex min-w-0 flex-1 flex-col gap-3 overflow-hidden bg-background p-4">
       {#if activeTab === "schedules"}
         <ExamScheduleStudio
           {orgId}
@@ -680,18 +893,19 @@ async function handleGenerateSeating() {
           {sections}
           {sectionSubjects}
           {subjects}
-          canEdit={canEditSession}
+          canEdit={canWriteSchedule}
+          canActivate={canActivateSession}
           onAddSubject={() => (isAddSubjectOpen = true)}
           onBulkAdd={() => (isBulkSubjectOpen = true)}
           onInspectSchedule={() => (activeTab = "secret_control")}
         />
       {:else if activeTab === "halls"}
-        <Card class="flex min-h-0 flex-1 flex-col">
-          <CardHeader class="flex shrink-0 flex-row flex-wrap items-center justify-between gap-2 border-b border-border/60 px-4 py-2.5">
+        <section class="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden">
+          <div class="flex shrink-0 flex-wrap items-center justify-between gap-2">
             <div class="flex items-center gap-2">
-              <CardTitle class="text-sm font-medium">
+              <h2 class="text-sm font-medium text-foreground">
                 {m.common_exams_stat_halls()}
-              </CardTitle>
+              </h2>
               <Badge variant="outline" class="tabular-nums">
                 {activeExamHallsCount} / {allRoomRows.length}
               </Badge>
@@ -701,8 +915,8 @@ async function handleGenerateSeating() {
               <span>·</span>
               <span>{m.exams_seating_candidates_title()}: {enrollments.length}</span>
             </div>
-          </CardHeader>
-          <CardContent class="min-h-0 flex-1 overflow-y-auto p-0">
+          </div>
+          <div class="min-h-0 flex-1 overflow-y-auto rounded-md border border-border/80 bg-card">
             {#if allRoomRows.length === 0}
               <EmptyState
                 title={m.common_dt_empty()}
@@ -738,7 +952,7 @@ async function handleGenerateSeating() {
                         <div class="inline-flex items-center justify-center">
                           <Switch
                             checked={room.is_exam_hall}
-                            disabled={!canEditSession || togglingRoomIds.has(room.id)}
+                            disabled={!canManageRooms || togglingRoomIds.has(room.id)}
                             aria-label={`${m.common_exams_stat_halls()} — ${room.name}`}
                             onCheckedChange={(checked) => toggleExamHall(room.id, checked)}
                           />
@@ -749,37 +963,76 @@ async function handleGenerateSeating() {
                 </tbody>
               </table>
             {/if}
-          </CardContent>
-        </Card>
+          </div>
+        </section>
       {:else if activeTab === "seating"}
-        <Card class="flex min-h-0 flex-1 flex-col">
-          <CardHeader class="flex shrink-0 flex-row items-center justify-between border-b border-border/60 px-4 py-2.5">
-            <div class="flex items-center gap-2">
-              <CardTitle class="text-sm font-medium">
-                {m.exams_seating_issued_title()}
-              </CardTitle>
-              <Badge variant="outline" class="tabular-nums">
-                {seating.length}
-              </Badge>
+        <section class="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden">
+          <div class="flex shrink-0 flex-wrap items-center justify-between gap-2">
+            <div class="flex flex-wrap items-center gap-2">
+              <div class="flex items-center rounded-md border border-border/80 bg-card p-0.5">
+                <Button
+                  variant={seatingViewMode === "issued" ? "secondary" : "ghost"}
+                  size="xs"
+                  class="h-7 gap-1.5 px-2.5 text-xs"
+                  onclick={() => (seatingViewMode = "issued")}
+                >
+                  <span>{m.exams_seating_issued_title()}</span>
+                  <Badge variant="outline" class="px-1.5 py-0 text-[10px] tabular-nums">
+                    {seating.length}
+                  </Badge>
+                </Button>
+                <Button
+                  variant={seatingViewMode === "waiting" ? "secondary" : "ghost"}
+                  size="xs"
+                  class="h-7 gap-1.5 px-2.5 text-xs"
+                  onclick={() => (seatingViewMode = "waiting")}
+                >
+                  <span>{m.exams_seating_waiting_tab()}</span>
+                  <Badge variant="outline" class="px-1.5 py-0 text-[10px] tabular-nums">
+                    {waitingRows.length}
+                  </Badge>
+                </Button>
+              </div>
             </div>
-            {#if canEditSession}
+            {#if canManageSeating}
               <SplitActionMenu
                 label={m.common_exams_actions_generate_seating()}
                 menuLabel={m.operations_ui_actions()}
+                variant="lime"
                 size="sm"
                 disabled={isGeneratingSeating}
                 actions={seatingSplitActions}
-                onprimary={handleGenerateSeating}
+                onprimary={openGenerateSeatingSheet}
               />
             {/if}
-          </CardHeader>
-          <CardContent class="min-h-0 flex-1 p-0">
-            {#if seating.length === 0}
+          </div>
+          <div class="min-h-0 flex-1 overflow-hidden rounded-md border border-border/80 bg-card">
+            {#if seatingViewMode === "waiting"}
+              {#if waitingRows.length === 0}
+                <EmptyState
+                  title={seating.length > 0 ? m.exams_seating_all_seated() : m.exams_seating_candidates_title()}
+                  description={schedules.length === 0 ? m.exams_seating_empty_no_schedules() : m.exams_seating_empty_no_enrollments()}
+                />
+              {:else}
+                <OrbisGrid
+                  columns={waitingColumns}
+                  source={waitingRows}
+                  rowIdKey="id"
+                  height="100%"
+                  rowSize={36}
+                  headerRowSize={34}
+                  rtl={isArabic}
+                  readonly
+                  fixedRows
+                  toolbar={false}
+                />
+              {/if}
+            {:else if seating.length === 0}
               <EmptyState
                 title={m.exams_seating_empty()}
                 description={m.exams_seating_candidates_title()}
-                actionLabel={canEditSession ? m.common_exams_actions_generate_seating() : ""}
-                onaction={canEditSession ? handleGenerateSeating : undefined}
+                actionLabel={canManageSeating ? m.common_exams_actions_generate_seating() : ""}
+                onaction={canManageSeating ? openGenerateSeatingSheet : undefined}
               />
             {:else}
               <OrbisGrid
@@ -797,22 +1050,22 @@ async function handleGenerateSeating() {
                 onaction={handleSeatingGridAction}
               />
             {/if}
-          </CardContent>
-        </Card>
+          </div>
+        </section>
       {:else if activeTab === "proctors"}
-        <Card class="flex min-h-0 flex-1 flex-col">
-          <CardHeader class="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border/60 px-4 py-2.5">
+        <section class="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden">
+          <div class="flex shrink-0 flex-wrap items-center justify-between gap-2">
             <div class="flex flex-wrap items-center gap-2">
-              <CardTitle class="text-sm font-medium">
+              <h2 class="text-sm font-medium text-foreground">
                 {m.common_exams_stat_proctors()}
-              </CardTitle>
+              </h2>
               <Badge variant="outline" class="tabular-nums">
                 {proctors.length}
               </Badge>
               {#if schedules.length > 0}
                 <div class="w-60">
                   <Select type="single" bind:value={selectedProctorScheduleId}>
-                    <SelectTrigger class="h-8 text-xs">
+                    <SelectTrigger class="h-8 bg-card text-xs">
                       {(() => {
                         const sched = schedules.find(
                           (s) => s.id === selectedProctorScheduleId,
@@ -833,13 +1086,13 @@ async function handleGenerateSeating() {
                 </div>
               {/if}
             </div>
-            {#if canEditSession}
+            {#if canManageProctors}
               {#if proctorSplitActions.length > 0}
                 <SplitActionMenu
                   label={m.exams_action_assign()}
                   menuLabel={m.operations_ui_actions()}
                   icon={Plus}
-                  variant="outline"
+                  variant="lime"
                   size="sm"
                   disabled={schedules.length === 0}
                   actions={proctorSplitActions}
@@ -847,7 +1100,7 @@ async function handleGenerateSeating() {
                 />
               {:else}
                 <Button
-                  variant="outline"
+                  variant="lime"
                   size="sm"
                   onclick={() => (isAssignProctorOpen = true)}
                   disabled={schedules.length === 0}
@@ -857,14 +1110,14 @@ async function handleGenerateSeating() {
                 </Button>
               {/if}
             {/if}
-          </CardHeader>
-          <CardContent class="min-h-0 flex-1 p-0">
+          </div>
+          <div class="min-h-0 flex-1 overflow-hidden rounded-md border border-border/80 bg-card">
             {#if proctors.length === 0}
               <EmptyState
                 title={m.common_dt_empty()}
                 description={m.common_exams_stat_proctors()}
-                actionLabel={canEditSession && schedules.length > 0 ? m.exams_action_assign() : ""}
-                onaction={canEditSession && schedules.length > 0 ? () => (isAssignProctorOpen = true) : undefined}
+                actionLabel={canManageProctors && schedules.length > 0 ? m.exams_action_assign() : ""}
+                onaction={canManageProctors && schedules.length > 0 ? () => (isAssignProctorOpen = true) : undefined}
               />
             {:else}
               <OrbisGrid
@@ -882,8 +1135,8 @@ async function handleGenerateSeating() {
                 onaction={handleProctorGridAction}
               />
             {/if}
-          </CardContent>
-        </Card>
+          </div>
+        </section>
       {:else if activeTab === "secret_control"}
         <SecretGradeGrid
           {schedules}
@@ -894,14 +1147,16 @@ async function handleGenerateSeating() {
           canWrite={canGradeWrite}
           {canGenerateSecrets}
           {canRevealSecrets}
-          canApproveImport={canEditSession}
+          canApproveImport={canApproveGrades}
         />
       {:else}
-        <ExamReports
-          {orgId}
-          initialSessionId={sessionId}
-          initialPeriodId={session.period_id}
-        />
+        <div class="min-h-0 flex-1 overflow-y-auto">
+          <ExamReports
+            {orgId}
+            initialSessionId={sessionId}
+            initialPeriodId={session.period_id}
+          />
+        </div>
       {/if}
     </main>
   </div>
@@ -1009,8 +1264,8 @@ async function handleGenerateSeating() {
                     : m.exams_col_room()}
                 </SelectTrigger>
                 <SelectContent>
-                  {#each rooms as r (r.id)}
-                    <SelectItem value={r.id}>{displayName(r)}</SelectItem>
+                  {#each activeExamHalls as r (r.id)}
+                    <SelectItem value={r.id}>{r.name}</SelectItem>
                   {/each}
                 </SelectContent>
               </Select>
@@ -1049,6 +1304,103 @@ async function handleGenerateSeating() {
               <LoadingIndicator size={12} />
             {/if}
             {m.common_action_save()}
+          </Button>
+        </div>
+      </form>
+    </SheetContent>
+  </Sheet>
+
+  <!-- Side Sheet: Smart Seating Generation & Hall Distribution -->
+  <Sheet bind:open={isGenerateSeatingOpen}>
+    <SheetContent
+      contentClass="data-[side=end]:sm:!max-w-md"
+      class="flex h-full flex-col overflow-hidden"
+    >
+      <SheetHeader class="select-none border-b border-border/40 pb-4 text-start">
+        <SheetTitle class="text-lg font-bold text-foreground">
+          {m.exams_seating_generate_sheet_title()}
+        </SheetTitle>
+      </SheetHeader>
+      <form
+        onsubmit={handleGenerateSeatingSubmit}
+        class="flex flex-1 flex-col justify-between gap-4 overflow-hidden py-4"
+      >
+        <div class="flex flex-1 flex-col gap-4 overflow-y-auto px-1">
+          <div class="grid grid-cols-2 gap-3">
+            <FormField id="generate-seating-prefix" label={m.exams_seating_prefix_label()}>
+              {#snippet children()}
+                <Input
+                  id="generate-seating-prefix"
+                  bind:value={generatePrefix}
+                  placeholder="SIT-"
+                />
+              {/snippet}
+            </FormField>
+            <FormField id="generate-seating-start" label={m.exams_seating_start_number_label()}>
+              {#snippet children()}
+                <Input
+                  id="generate-seating-start"
+                  type="number"
+                  min={1}
+                  bind:value={generateStartNumber}
+                />
+              {/snippet}
+            </FormField>
+          </div>
+
+          <div class="flex flex-col gap-2">
+            <div class="flex items-center justify-between gap-2 text-xs">
+              <span class="font-medium text-foreground">{m.exams_seating_select_halls_label()}</span>
+              <span class="text-muted-foreground tabular-nums">
+                {m.exams_seating_capacity_summary({
+                  capacity: selectedHallsRemainingCapacity,
+                  waiting: waitingRows.length,
+                })}
+              </span>
+            </div>
+
+            {#if activeExamHalls.length === 0}
+              <p class="rounded-md border border-dashed border-border px-3 py-3 text-xs text-muted-foreground">
+                {m.operations_ui_proctor_no_exam_halls()}
+              </p>
+            {:else}
+              <div class="flex flex-col divide-y divide-border/50 rounded-md border border-border/60">
+                {#each activeExamHalls as hall (hall.id)}
+                  <label class="flex cursor-pointer items-center justify-between gap-3 px-3 py-2 text-xs">
+                    <div class="min-w-0">
+                      <p class="truncate font-medium text-foreground">{hall.name}</p>
+                      <p class="font-mono text-[11px] text-muted-foreground tabular-nums">
+                        {m.academic_calendar_remaining()}: {hall.remaining} / {hall.capacity}
+                      </p>
+                    </div>
+                    <Switch
+                      checked={selectedGenerateHallIds.has(hall.id)}
+                      onCheckedChange={(checked) => toggleGenerateHall(hall.id, checked)}
+                    />
+                  </label>
+                {/each}
+              </div>
+            {/if}
+          </div>
+        </div>
+
+        <div class="flex items-center justify-end gap-2 border-t border-border/40 pt-4">
+          <Button
+            type="button"
+            variant="outline"
+            onclick={() => (isGenerateSeatingOpen = false)}
+          >
+            {m.common_action_cancel()}
+          </Button>
+          <Button
+            type="submit"
+            variant="lime"
+            disabled={isGeneratingSeating || waitingRows.length === 0}
+          >
+            {#if isGeneratingSeating}
+              <LoadingIndicator size={12} />
+            {/if}
+            {m.common_exams_actions_generate_seating()}
           </Button>
         </div>
       </form>
