@@ -6,7 +6,14 @@ import { Card, CardContent, CardHeader, CardTitle } from "@orbis/ui/card";
 import { Input } from "@orbis/ui/input";
 import { Skeleton } from "@orbis/ui/skeleton";
 import { Switch } from "@orbis/ui/switch";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+} from "@orbis/ui/select";
 import { toast } from "@orbis/ui";
+import { soundEngine } from "$lib/core/sound/sound-engine.svelte";
 import {
   api,
   extractErrorMessage,
@@ -324,9 +331,8 @@ async function toggleSystemNotifications() {
       return;
     }
 
-    const { isPermissionGranted, requestPermission } = await import(
-      "@tauri-apps/plugin-notification"
-    );
+    const { isPermissionGranted, requestPermission, sendNotification } =
+      await import("@tauri-apps/plugin-notification");
     let permissionGranted = await isPermissionGranted();
     if (!permissionGranted) {
       permissionGranted = (await requestPermission()) === "granted";
@@ -339,6 +345,11 @@ async function toggleSystemNotifications() {
     localStorage.setItem("orbis_system_notifications_enabled", "true");
     isSystemNotificationsEnabled = true;
     toast.success(m.settings_notifications_system_enabled());
+    soundEngine.play("notification", { category: "notifications" });
+    await sendNotification({
+      title: "Orbis",
+      body: m.settings_notifications_system_enabled(),
+    });
   } catch (error: unknown) {
     toast.error(extractErrorMessage(error));
   } finally {
@@ -545,6 +556,111 @@ async function handleSave(e?: Event) {
               </div>
             </div>
           {/each}
+        </CardContent>
+      </Card>
+
+      <!-- 4. Sound & Audio Alerts (Device-scoped PreferencesService) -->
+      <Card>
+        <CardHeader class="py-3.5 px-6 border-b border-border/50 flex flex-row items-center justify-between gap-3">
+          <CardTitle class="text-sm font-semibold text-foreground">
+            {m.settings_sounds_title()}
+          </CardTitle>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            class="h-8 text-xs"
+            disabled={!soundEngine.isSupported}
+            onclick={() => soundEngine.play("notification", { force: true })}
+          >
+            {m.settings_sounds_test()}
+          </Button>
+        </CardHeader>
+        <CardContent class="p-0">
+          <SettingsRow
+            title={m.settings_sounds_enabled()}
+            labelFor="sound-enabled"
+          >
+            <Switch
+              id="sound-enabled"
+              checked={soundEngine.enabled}
+              disabled={!soundEngine.isSupported}
+              onCheckedChange={(v) => soundEngine.setEnabled(v)}
+            />
+          </SettingsRow>
+          <SettingsRow
+            title={m.settings_sounds_volume()}
+            labelFor="sound-volume"
+          >
+            <Select
+              type="single"
+              value={String(soundEngine.volume)}
+              onValueChange={(val) => soundEngine.setVolume(Number(val))}
+              disabled={!soundEngine.isSupported || !soundEngine.enabled}
+            >
+              <SelectTrigger id="sound-volume" class="h-8 w-44 text-xs">
+                <span>
+                  {soundEngine.volume <= 0.3
+                    ? m.settings_sounds_volume_low()
+                    : soundEngine.volume >= 0.75
+                      ? m.settings_sounds_volume_high()
+                      : m.settings_sounds_volume_medium()}
+                </span>
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="0.25" label={m.settings_sounds_volume_low()} />
+                <SelectItem value="0.5" label={m.settings_sounds_volume_medium()} />
+                <SelectItem value="0.9" label={m.settings_sounds_volume_high()} />
+              </SelectContent>
+            </Select>
+          </SettingsRow>
+          <SettingsRow
+            title={m.settings_sounds_toasts()}
+            labelFor="sound-toasts"
+          >
+            <Switch
+              id="sound-toasts"
+              checked={soundEngine.toastsEnabled}
+              disabled={!soundEngine.isSupported || !soundEngine.enabled}
+              onCheckedChange={(v) => soundEngine.setCategoryEnabled("toasts", v)}
+            />
+          </SettingsRow>
+          <SettingsRow
+            title={m.settings_sounds_tasks()}
+            labelFor="sound-tasks"
+          >
+            <Switch
+              id="sound-tasks"
+              checked={soundEngine.tasksEnabled}
+              disabled={!soundEngine.isSupported || !soundEngine.enabled}
+              onCheckedChange={(v) => soundEngine.setCategoryEnabled("tasks", v)}
+            />
+          </SettingsRow>
+          <SettingsRow
+            title={m.settings_sounds_notifications()}
+            labelFor="sound-notifications"
+          >
+            <Switch
+              id="sound-notifications"
+              checked={soundEngine.notificationsEnabled}
+              disabled={!soundEngine.isSupported || !soundEngine.enabled}
+              onCheckedChange={(v) =>
+                soundEngine.setCategoryEnabled("notifications", v)}
+            />
+          </SettingsRow>
+          <SettingsRow
+            title={m.settings_sounds_updates()}
+            labelFor="sound-updates"
+            last
+          >
+            <Switch
+              id="sound-updates"
+              checked={soundEngine.updatesEnabled}
+              disabled={!soundEngine.isSupported || !soundEngine.enabled}
+              onCheckedChange={(v) =>
+                soundEngine.setCategoryEnabled("updates", v)}
+            />
+          </SettingsRow>
         </CardContent>
       </Card>
     </form>

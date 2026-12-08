@@ -21,6 +21,7 @@ import {
   useRunAutopilotTick,
 } from "$lib/features/ai/queries";
 import { toast } from "@orbis/ui";
+import { soundEngine } from "$lib/core/sound/sound-engine.svelte";
 import { extractErrorMessage } from "$lib/api";
 import AutopilotSuggestions from "./autopilot-suggestions.svelte";
 
@@ -41,10 +42,62 @@ const runTickMutation = useRunAutopilotTick();
 
 // Diagnostics state
 const hasDiagnosticsWarning = $derived(
-  diagnostics &&
-    ((diagnostics.stuck_tasks?.length ?? 0) > 0 ||
-      (diagnostics.overdue_tasks?.length ?? 0) > 0),
+  Boolean(
+    diagnostics &&
+      ((diagnostics.stuck_tasks?.length ?? 0) > 0 ||
+        (diagnostics.overdue_tasks?.length ?? 0) > 0),
+  ),
 );
+
+let hasSeededTasks = false;
+const seenTaskStatuses = new Map<string, string>();
+let prevDiagWarning = false;
+
+$effect(() => {
+  const list = tasks;
+  if (!tasksQuery.isSuccess) return;
+  if (!hasSeededTasks) {
+    for (const task of list) {
+      if (task?.id)
+        seenTaskStatuses.set(String(task.id), String(task.status ?? ""));
+    }
+    hasSeededTasks = true;
+    return;
+  }
+  for (const task of list) {
+    if (!task?.id) continue;
+    const id = String(task.id);
+    const nextStatus = String(task.status ?? "");
+    const prevStatus = seenTaskStatuses.get(id);
+    if (prevStatus === undefined) {
+      seenTaskStatuses.set(id, nextStatus);
+      soundEngine.play("ai", {
+        category: "notifications",
+        dedupeKey: `autopilot:new:${id}`,
+      });
+    } else if (prevStatus !== nextStatus) {
+      seenTaskStatuses.set(id, nextStatus);
+      if (nextStatus === "completed" || nextStatus === "failed") {
+        soundEngine.play(nextStatus === "completed" ? "success" : "error", {
+          category: "tasks",
+          dedupeKey: `autopilot:done:${id}`,
+        });
+      }
+    }
+  }
+});
+
+$effect(() => {
+  if (!diagnosticsQuery.isSuccess) return;
+  const current = hasDiagnosticsWarning;
+  if (current && !prevDiagWarning) {
+    soundEngine.play("warning", {
+      category: "notifications",
+      dedupeKey: "autopilot:diag-warning",
+    });
+  }
+  prevDiagWarning = current;
+});
 
 function handleOpenChange(open: boolean) {
   if (open) {
@@ -154,6 +207,10 @@ function getModeLabel(mode?: string): string {
 
 async function handleRunTick() {
   if (!orgId) return;
+  soundEngine.play("ai", {
+    category: "tasks",
+    dedupeKey: "autopilot:tick-start",
+  });
   try {
     await toast.promise(runTickMutation.mutateAsync({ orgId }), {
       loading: m.common_autopilot_popover_tick_running(),

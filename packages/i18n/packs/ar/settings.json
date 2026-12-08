@@ -846,5 +846,16 @@
   "settings_trash_restore_success": "تمت الاستعادة بنجاح.",
   "settings_trash_restore_error": "تعذرت استعادة العنصر.",
   "settings_trash_empty_title": "لا توجد عناصر محذوفة",
-  "settings_trash_empty_desc": "ستظهر السجلات المحذوفة ناعماً هنا لإمكانية استعادتها."
+  "settings_trash_empty_desc": "ستظهر السجلات المحذوفة ناعماً هنا لإمكانية استعادتها.",
+  "settings_sounds_title": "الأصوات والتنبيهات الصوتية",
+  "settings_sounds_enabled": "تفعيل أصوات الواجهة والتنبيهات",
+  "settings_sounds_volume": "مستوى الصوت",
+  "settings_sounds_volume_low": "هادئ",
+  "settings_sounds_volume_medium": "متوسط",
+  "settings_sounds_volume_high": "مرتفع",
+  "settings_sounds_toasts": "تنبيهات الواجهة (النجاح والأخطاء والتحذيرات)",
+  "settings_sounds_tasks": "انتهاء المهام والعمليات الخلفية",
+  "settings_sounds_notifications": "الإشعارات والطلبات وإشعارات سطح المكتب",
+  "settings_sounds_updates": "تنبيهات توفر تحديث جديد",
+  "settings_sounds_test": "اختبار الصوت"
 }

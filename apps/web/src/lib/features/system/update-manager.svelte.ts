@@ -3,6 +3,7 @@ import { api } from "$lib/api/client";
 import { isDesktopApp } from "$lib/api/runtime";
 import type { UpdateCheckResult } from "$lib/api/types";
 import * as m from "$lib/paraglide/messages";
+import { soundEngine } from "$lib/core/sound/sound-engine.svelte";
 
 type UpdateProgress = {
   downloaded_bytes: number;
@@ -82,8 +83,19 @@ class UpdateManager {
 
     try {
       const result = await api.systemCheckForUpdates(force);
+      const hadUpdate = this.updateResult?.has_update;
+      const prevVersion = this.updateResult?.latest_version;
       this.updateResult = result;
       this.hasChecked = true;
+      if (
+        result.has_update &&
+        (!hadUpdate || result.latest_version !== prevVersion)
+      ) {
+        soundEngine.play("update", {
+          category: "updates",
+          dedupeKey: `update:${result.latest_version ?? "latest"}`,
+        });
+      }
       if (result.status === "unavailable") {
         this.error = null;
       }

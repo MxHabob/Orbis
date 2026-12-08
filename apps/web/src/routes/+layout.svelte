@@ -16,9 +16,10 @@ import { QueryClientProvider } from "@tanstack/svelte-query";
 import { queryClient } from "$lib/api/query-client";
 import "./layout.css";
 import favicon from "$lib/assets/favicon.svg";
-import { Toaster } from "@orbis/ui";
+import { Toaster, toastStore } from "@orbis/ui";
 import GlobalConfirmDialog from "$lib/shell/global-confirm-dialog.svelte";
 import { a11yAnnouncer } from "$lib/core/a11y/announcer.svelte";
+import { soundEngine } from "$lib/core/sound/sound-engine.svelte";
 import { localeState } from "$lib/core/i18n/locale-state.svelte";
 import { languagePackStore } from "$lib/core/i18n/packs.svelte";
 
@@ -40,7 +41,12 @@ $effect.pre(() => {
   }
 });
 
-onMount(() => themeStore.watchSystem());
+onMount(() => {
+  toastStore.setOnToastListener((item) => {
+    soundEngine.playForToast(item.variant);
+  });
+  return themeStore.watchSystem();
+});
 
 // Add desktop class to html element for Tauri shell styling and suppress browser context menu
 onMount(() => {

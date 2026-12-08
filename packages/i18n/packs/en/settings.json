@@ -846,5 +846,16 @@
   "settings_trash_restore_success": "Restored successfully.",
   "settings_trash_restore_error": "Failed to restore item.",
   "settings_trash_empty_title": "No deleted items",
-  "settings_trash_empty_desc": "Soft-deleted records will appear here for recovery."
+  "settings_trash_empty_desc": "Soft-deleted records will appear here for recovery.",
+  "settings_sounds_title": "Sounds & Audio Alerts",
+  "settings_sounds_enabled": "Enable interface and alert sounds",
+  "settings_sounds_volume": "Sound volume",
+  "settings_sounds_volume_low": "Soft",
+  "settings_sounds_volume_medium": "Medium",
+  "settings_sounds_volume_high": "Loud",
+  "settings_sounds_toasts": "Toast alerts (success, errors, warnings)",
+  "settings_sounds_tasks": "Background tasks completion",
+  "settings_sounds_notifications": "In-app & desktop notifications & requests",
+  "settings_sounds_updates": "Application update alerts",
+  "settings_sounds_test": "Test sound"
 }
