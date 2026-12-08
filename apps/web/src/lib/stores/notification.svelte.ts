@@ -7,6 +7,7 @@
  */
 
 import { toast } from "@orbis/ui";
+import { soundEngine } from "$lib/core/sound/sound-engine.svelte";
 import { api, extractErrorMessage } from "$lib/api";
 import { subscribeTokenUpdated } from "$lib/api/session-recovery";
 import { isDesktopApp } from "$lib/api/runtime";
@@ -297,8 +298,12 @@ class NotificationStore {
               ...this.items.filter((i) => i.id !== notif.id),
             ];
           }
-          toast.info(notif.title);
-          void this.notifySystem();
+          toast.info(notif.title, { sound: false });
+          soundEngine.play("notification", {
+            category: "notifications",
+            dedupeKey: `notification:${notif.id}`,
+          });
+          void this.notifySystem(notif);
         } catch (err: unknown) {
           console.debug("Error parsing SSE notification payload:", err);
         }
@@ -323,7 +328,7 @@ class NotificationStore {
     }
   }
 
-  private async notifySystem(): Promise<void> {
+  private async notifySystem(notif?: NotificationDto): Promise<void> {
     if (
       !isDesktopApp ||
       document.visibilityState !== "hidden" ||
@@ -332,6 +337,11 @@ class NotificationStore {
       return;
     }
 
+    soundEngine.play("notification", {
+      category: "notifications",
+      dedupeKey: notif ? `notification:${notif.id}` : undefined,
+    });
+
     try {
       const { isPermissionGranted, sendNotification } = await import(
         "@tauri-apps/plugin-notification"
@@ -339,8 +349,8 @@ class NotificationStore {
       if (!(await isPermissionGranted())) return;
 
       await sendNotification({
-        title: "Orbis",
-        body: m.notification_system_body(),
+        title: notif?.title || "Orbis",
+        body: notif?.body || m.notification_system_body(),
       });
     } catch (e: unknown) {
       console.warn(

@@ -418,9 +418,6 @@ impl InstitutionBlueprintConfig {
         settings.enrollment.allow_late_enrollment = self.allow_late_enrollment;
     }
 }
-use orbis_domain::entities::admission::{
-    AdmissionPolicy, FormFieldConfig, NumberingSchema, YearFormat,
-};
 use orbis_domain::entities::group::Group;
 use orbis_domain::entities::identity::{IdentityProvider, UserIdentity};
 use orbis_domain::entities::organization::{InstitutionType, Organization};
@@ -656,6 +653,7 @@ pub struct BootstrapService {
     pub system_repo: Arc<dyn SystemRepository>,
     pub currency_repo: Arc<dyn CurrencyRepository>,
     pub account_repo: Arc<dyn AccountRepository>,
+    pub cost_center_repo: Option<Arc<dyn crate::ports::repositories::CostCenterRepository>>,
     pub report_definition_repo: Arc<dyn ReportDefinitionRepository>,
     pub report_template_repo: Arc<dyn ReportTemplateRepository>,
     pub password_hasher: Arc<dyn PasswordHasher>,
@@ -691,12 +689,21 @@ impl BootstrapService {
             system_repo,
             currency_repo,
             account_repo,
+            cost_center_repo: None,
             report_definition_repo,
             report_template_repo,
             password_hasher,
             event_bus,
             bootstrap_lock: Arc::new(tokio::sync::Mutex::new(())),
         }
+    }
+
+    pub fn with_cost_center_repo(
+        mut self,
+        repo: Arc<dyn crate::ports::repositories::CostCenterRepository>,
+    ) -> Self {
+        self.cost_center_repo = Some(repo);
+        self
     }
 
     // ─────────────────────────────────────────────────────────
@@ -1446,181 +1453,14 @@ impl BootstrapService {
         entity_profile.policy.subject_overrides = blueprint.subject_overrides.clone();
         settings.apply_entity_profile(entity_profile);
 
-        // 1. Academic Policies & Evaluation Defaults
-        settings.academic.enrollment_auto_close = true;
-        settings.academic.late_enrollment_approval = true;
-        settings.academic.grade_entry_auto_close = true;
-        settings.academic.allow_grade_edit_after_close = false;
-        settings.academic.grade_edit_approval = true;
-        settings.academic.auto_graduate_final_level = false;
-        settings.academic.exclude_withdrawn = true;
-
-        // 2. Enrollment Policies
-        settings.enrollment.registration_enabled = true;
-        settings.enrollment.require_admin_approval = true;
-        settings.enrollment.allow_waitlist = true;
-        settings.enrollment.sibling_priority_enabled = true;
-
-        // 3. Admission Configuration (Numbering Schema, Admission Policy, and Standard Form Fields)
-        let prefix = match institution_type {
-            InstitutionType::University => "UNI",
-            InstitutionType::Institute => "INS",
-            InstitutionType::General => "GEN",
-            _ => "STD",
-        };
-        settings.admission.numbering = NumberingSchema {
-            prefix: prefix.to_string(),
-            year_format: YearFormat::Full,
-            sequence_digits: 4,
-            separator: "-".to_string(),
-        };
-        settings.admission.policy = AdmissionPolicy {
-            requires_approval: true,
-            allow_no_guardian: false,
-            allow_duplicate_national_id: false,
-            prevent_duplicate_full_name: true,
-            auto_assign_fees: true,
-            max_class_capacity: settings.enrollment.max_class_size_default,
-            allow_late_enrollment: settings.enrollment.allow_late_enrollment,
-            allow_waitlist: true,
-            sibling_priority_enabled: true,
-        };
-        settings.admission.fields = vec![
-            FormFieldConfig {
-                key: "national_id".into(),
-                name_ar: "رقم الهوية / الإقامة".into(),
-                name_en: "National ID / Iqama".into(),
-                is_active: true,
-                is_required: true,
-                prevent_duplicate: true,
-                supports_duplicate: true,
-            },
-            FormFieldConfig {
-                key: "phone".into(),
-                name_ar: "رقم الهاتف".into(),
-                name_en: "Phone Number".into(),
-                is_active: true,
-                is_required: true,
-                prevent_duplicate: false,
-                supports_duplicate: true,
-            },
-            FormFieldConfig {
-                key: "email".into(),
-                name_ar: "البريد الإلكتروني".into(),
-                name_en: "Email Address".into(),
-                is_active: true,
-                is_required: false,
-                prevent_duplicate: false,
-                supports_duplicate: true,
-            },
-            FormFieldConfig {
-                key: "birth_date".into(),
-                name_ar: "تاريخ الميلاد".into(),
-                name_en: "Date of Birth".into(),
-                is_active: true,
-                is_required: true,
-                prevent_duplicate: false,
-                supports_duplicate: false,
-            },
-            FormFieldConfig {
-                key: "sex".into(),
-                name_ar: "الجنس".into(),
-                name_en: "Gender".into(),
-                is_active: true,
-                is_required: true,
-                prevent_duplicate: false,
-                supports_duplicate: false,
-            },
-            FormFieldConfig {
-                key: "nationality".into(),
-                name_ar: "الجنسية".into(),
-                name_en: "Nationality".into(),
-                is_active: true,
-                is_required: true,
-                prevent_duplicate: false,
-                supports_duplicate: false,
-            },
-            FormFieldConfig {
-                key: "address".into(),
-                name_ar: "العنوان السكني".into(),
-                name_en: "Residential Address".into(),
-                is_active: true,
-                is_required: false,
-                prevent_duplicate: false,
-                supports_duplicate: false,
-            },
-            FormFieldConfig {
-                key: "place_of_birth".into(),
-                name_ar: "مكان الميلاد".into(),
-                name_en: "Place of Birth".into(),
-                is_active: true,
-                is_required: false,
-                prevent_duplicate: false,
-                supports_duplicate: false,
-            },
-            FormFieldConfig {
-                key: "blood_type".into(),
-                name_ar: "فصيلة الدم".into(),
-                name_en: "Blood Type".into(),
-                is_active: true,
-                is_required: false,
-                prevent_duplicate: false,
-                supports_duplicate: false,
-            },
-            FormFieldConfig {
-                key: "emergency_contact".into(),
-                name_ar: "رقم الطوارئ".into(),
-                name_en: "Emergency Contact".into(),
-                is_active: true,
-                is_required: true,
-                prevent_duplicate: false,
-                supports_duplicate: false,
-            },
-            FormFieldConfig {
-                key: "medical_notes".into(),
-                name_ar: "ملاحظات طبية".into(),
-                name_en: "Medical Notes".into(),
-                is_active: true,
-                is_required: false,
-                prevent_duplicate: false,
-                supports_duplicate: false,
-            },
-            FormFieldConfig {
-                key: "previous_school".into(),
-                name_ar: "المدرسة / الجهة السابقة".into(),
-                name_en: "Previous School / Institution".into(),
-                is_active: true,
-                is_required: false,
-                prevent_duplicate: false,
-                supports_duplicate: false,
-            },
-        ];
-
-        // 4. Financial Policies
-        settings.finance.currency = req
-            .base_currency_code
-            .as_deref()
-            .unwrap_or(&country_profile.default_currency)
-            .to_uppercase();
-        // Country packs do not yet carry a verified tax policy. Never enable a
-        // jurisdiction's tax by guessing a global rate during bootstrap.
-        settings.finance.tax_rate = 0.0;
-        settings.finance.invoice_due_days = 14;
-        settings.finance.late_fee_type = "fixed".to_string();
-        settings.finance.late_fee_value = 0.0;
-        settings.finance.allow_partial_payments = true;
-
-        // 5. Notifications
-        settings.notifications.notify_parents_on_absence = true;
-        settings.notifications.notify_parents_on_grade_publish = true;
-        settings.notifications.finance_reminder_days = vec![7];
-
-        // 6. Autopilot Defaults
-        settings.autopilot.enabled = false;
-        settings.autopilot.mode = "assisted".to_string();
-        settings.autopilot.grace_days = 3;
-        settings.autopilot.notify_before_deadline_hours = 48;
-        settings.autopilot.max_retries = 3;
+        // Apply country- & institution-specific Day-1 operational defaults
+        // (registration rules, student sorting, academic/enrollment flags, finance,
+        // notifications, autopilot, and workflow policies).
+        country_profile.apply_operational_defaults(
+            &mut settings,
+            institution_type.as_str(),
+            req.base_currency_code.as_deref(),
+        );
 
         self.settings_repo
             .save_settings(&bootstrap_org_context(org_id), org_id, &settings)
@@ -1777,6 +1617,69 @@ impl BootstrapService {
             persisted_ids.insert(blueprint_id, account.id);
         }
 
+        // Seed Inter-Branch Clearing Control account (1109) if absent
+        if self
+            .account_repo
+            .find_by_code(org_id, "1109")
+            .await?
+            .is_none()
+        {
+            let now = Utc::now();
+            let clearing_ctrl = orbis_domain::entities::account::Account {
+                id: Uuid::new_v4(),
+                org_id,
+                code: "1109".into(),
+                name: "Inter-Branch Clearing".into(),
+                name_ar: Some("جاري الفروع".into()),
+                account_type: orbis_domain::entities::account::AccountType::Asset,
+                sub_type: Some("branch_clearing".into()),
+                parent_id: None,
+                path: "/1109/".into(),
+                depth: 1,
+                currency_code: None,
+                allow_multi_currency: true,
+                org_unit_id: None,
+                entity_type: None,
+                entity_id: None,
+                is_control_account: true,
+                is_system_account: true,
+                is_active: true,
+                balances: serde_json::json!({}),
+                created_by: None,
+                updated_by: None,
+                version: 1,
+                created_at: now,
+                updated_at: now,
+            };
+            self.account_repo.save(&ctx, &clearing_ctrl).await?;
+        }
+
+        // Seed default Cost Center (CC-001) if repository is configured
+        if let Some(ref cc_repo) = self.cost_center_repo {
+            if cc_repo.find_by_code(org_id, "CC-001").await?.is_none() {
+                let now = Utc::now();
+                let cc_id = Uuid::new_v4();
+                let cc = orbis_domain::entities::cost_center::CostCenter {
+                    id: cc_id,
+                    org_id,
+                    parent_id: None,
+                    path: orbis_domain::entities::cost_center::CostCenter::root_path(cc_id),
+                    depth: 0,
+                    code: "CC-001".into(),
+                    name: "General Administration".into(),
+                    name_ar: Some("الإدارة العامة".into()),
+                    center_type: "general".into(),
+                    org_unit_id: None,
+                    is_active: true,
+                    created_by: None,
+                    updated_by: None,
+                    created_at: now,
+                    updated_at: now,
+                };
+                cc_repo.save(&ctx, &cc).await?;
+            }
+        }
+
         Ok(())
     }
 
@@ -1862,8 +1765,8 @@ impl BootstrapService {
                     "period:write",
                     "period:activate",
                     "org_unit:read",
-                    "class:read",
-                    "class:write",
+                    "section:read",
+                    "section:write",
                     "subject:read",
                     "subject:write",
                     "schedule:read",
@@ -1899,8 +1802,15 @@ impl BootstrapService {
                     "document:write",
                     "template:read",
                     "template:write",
+                    "template:publish",
                     "template:import",
                     "template:export",
+                    "template:generate_single",
+                    "template:generate_batch",
+                    "template:generate_download",
+                    "report:read",
+                    "finance:read",
+                    "finance:report",
                     "exam_session:read",
                     "exam_session:write",
                     "seating_number:read",
@@ -1925,6 +1835,7 @@ impl BootstrapService {
                     "employee:write",
                     "employee:create",
                     "employee:update",
+                    "employee:report",
                     "group:read",
                 ],
             ),
@@ -1933,7 +1844,7 @@ impl BootstrapService {
                 "المعلمون",
                 "teacher",
                 vec![
-                    "class:read",
+                    "section:read",
                     "subject:read",
                     "schedule:read",
                     "assessment:read",
@@ -1965,8 +1876,18 @@ impl BootstrapService {
                     "finance:read",
                     "finance:write",
                     "finance:payment",
+                    "finance:report",
+                    "finance:period_close",
+                    "finance:reverse",
+                    "payroll:read",
+                    "payroll:write",
                     "student:read",
                     "enrollment:read",
+                    "template:read",
+                    "template:generate_single",
+                    "template:generate_download",
+                    "report:read",
+                    "data:export",
                     "dashboard:read",
                     "notification:read",
                 ],
@@ -1976,7 +1897,7 @@ impl BootstrapService {
                 "الموظفون",
                 "staff",
                 vec![
-                    "class:read",
+                    "section:read",
                     "subject:read",
                     "schedule:read",
                     "attendance:read",
@@ -1991,7 +1912,7 @@ impl BootstrapService {
                 "registrar",
                 vec![
                     "period:read",
-                    "class:read",
+                    "section:read",
                     "subject:read",
                     "student:read",
                     "student:create",
@@ -2007,6 +1928,9 @@ impl BootstrapService {
                     "template:read",
                     "template:import",
                     "template:export",
+                    "template:generate_single",
+                    "template:generate_download",
+                    "report:read",
                     "data:import",
                     "data:export",
                     "notification:read",

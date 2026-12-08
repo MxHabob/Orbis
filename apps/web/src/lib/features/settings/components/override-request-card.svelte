@@ -162,22 +162,37 @@ const TypeIcon = $derived(typeInfo.icon);
 const requesterDisplay = $derived(
   request.requested_by_name || formatDisplayValue(request.requested_by),
 );
+
+function formatFieldLabel(fieldName?: string | null): string {
+  if (!fieldName) return "";
+  switch (fieldName) {
+    case "section_id":
+      return m.iam_resource_section_label();
+    case "student_id":
+      return m.iam_resource_student_label();
+    case "grade":
+    case "score":
+      return m.iam_resource_grade_label();
+    default:
+      return fieldName.replace(/_/g, " ");
+  }
+}
 </script>
 
-<Card class="flex flex-col overflow-hidden rounded-md border-border/60 bg-card shadow-2xs">
+<Card class="flex flex-col overflow-hidden">
   <div class="flex flex-col gap-4 p-5">
     <div class="flex flex-wrap items-start justify-between gap-3 border-b border-border/50 pb-4">
       <div class="flex flex-wrap items-center gap-2">
         <Badge
           variant={typeInfo.variant}
-          class="h-6 gap-1.5 rounded-full px-2.5 text-xs font-semibold"
+          class="h-6 gap-1.5 text-xs font-semibold"
         >
           <TypeIcon size={13} />
           {typeInfo.label}
         </Badge>
         <Badge
           variant={statusBadgeVariant(request.status)}
-          class="h-6 rounded-full px-2.5 text-[11px] font-semibold"
+          class="h-6 text-[11px] font-semibold"
         >
           {statusLabel(request.status)}
         </Badge>
@@ -206,7 +221,7 @@ const requesterDisplay = $derived(
       <div class="flex flex-wrap items-center gap-2 rounded-md border border-border/60 bg-muted/40 px-3.5 py-2.5 font-mono text-xs">
         {#if request.field_name}
           <span class="font-sans font-semibold text-muted-foreground">
-            {request.field_name}
+            {formatFieldLabel(request.field_name)}
           </span>
         {/if}
         {#if request.old_value}
@@ -230,7 +245,7 @@ const requesterDisplay = $derived(
         {#each request.approval_chain as step, index (step.step_order)}
           <Badge
             variant={statusBadgeVariant(step.status)}
-            class="h-5 rounded-full px-2.5 text-[11px] font-medium"
+            class="h-5 text-[11px] font-medium"
           >
             {formatApproverLabel(step)}
           </Badge>

@@ -133,18 +133,37 @@ impl AutopilotService {
                 task.scheduled_at.timestamp(),
             ));
             let proposed_id = task.id;
-            let task = self.task_repo.schedule_task(&task).await?;
-            if execute && (task.id == proposed_id || task.status == TaskStatus::Suggested) {
-                output_tasks.push(self.execute_scheduled_task(ctx, task).await?);
+            let scheduled = match self.task_repo.schedule_task(&task).await {
+                Ok(t) => t,
+                Err(error) => {
+                    warn!(task_type = %task.task_type.as_str(), %error, "Failed to schedule Autopilot task; continuing remaining tasks");
+                    continue;
+                }
+            };
+            if execute && (scheduled.id == proposed_id || scheduled.status == TaskStatus::Suggested)
+            {
+                match self.execute_scheduled_task(ctx, scheduled).await {
+                    Ok(updated) => output_tasks.push(updated),
+                    Err(error) => {
+                        warn!(task_id = %proposed_id, %error, "Failed to execute Autopilot task; continuing remaining tasks");
+                    }
+                }
             } else {
-                output_tasks.push(task);
+                output_tasks.push(scheduled);
             }
         }
 
         for task in pending_tasks.into_iter().filter(should_execute) {
-            let updated = self.execute_scheduled_task(ctx, task).await?;
-            if let Some(output) = output_tasks.iter_mut().find(|task| task.id == updated.id) {
-                *output = updated;
+            let task_id = task.id;
+            match self.execute_scheduled_task(ctx, task).await {
+                Ok(updated) => {
+                    if let Some(output) = output_tasks.iter_mut().find(|t| t.id == updated.id) {
+                        *output = updated;
+                    }
+                }
+                Err(error) => {
+                    warn!(%task_id, %error, "Failed to execute pending Autopilot task; continuing remaining tasks");
+                }
             }
         }
 

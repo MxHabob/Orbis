@@ -213,6 +213,18 @@ pub struct ExamTimeSlotDto {
     pub id: String,
     pub date: String,
     pub period: String, // "morning" or "afternoon"
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_time: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end_time: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ExamRoomDto {
+    pub id: String,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub capacity: Option<i32>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -224,6 +236,8 @@ pub struct ExamAssignmentDto {
     pub conflict_group_id: Option<i32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub is_core: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub student_count: Option<i32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pinned: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -245,6 +259,8 @@ pub struct ExamProblem {
     pub org_id: String,
     pub exam_session_id: String,
     pub slots: Vec<ExamTimeSlotDto>,
+    #[serde(default)]
+    pub rooms: Vec<ExamRoomDto>,
     pub assignments: Vec<ExamAssignmentDto>,
     pub max_exams_per_day: i32,
     #[serde(default)]

@@ -86,6 +86,28 @@ export function createSubmitOverrideMutation() {
   }));
 }
 
+function updateOverrideStatusInCache(
+  queryClient: ReturnType<typeof useQueryClient>,
+  requestId: string,
+  nextStatus: string,
+) {
+  queryClient.setQueriesData<{
+    pages: Array<{ items: OverrideRequestDto[] }>;
+    pageParams: unknown[];
+  }>({ queryKey: [...queryKeys.workflow.all, "overrides"] }, (old) => {
+    if (!old?.pages) return old;
+    return {
+      ...old,
+      pages: old.pages.map((page) => ({
+        ...page,
+        items: page.items.map((item) =>
+          item.id === requestId ? { ...item, status: nextStatus } : item,
+        ),
+      })),
+    };
+  });
+}
+
 /** Mutation for approving an override */
 export function createApproveOverrideMutation(
   onCredentials: (credentials: AccountProvisioningResultDto) => void,
@@ -99,12 +121,18 @@ export function createApproveOverrideMutation(
         // Hand off the one-time credential without retaining it in the mutation cache.
         onCredentials(result.provisioning);
       }
-      return "billing_warning" in result &&
-        typeof result.billing_warning === "string"
-        ? result.billing_warning
-        : undefined;
+      return {
+        requestId: req.request_id,
+        status: result.status ?? "approved",
+        billingWarning:
+          "billing_warning" in result &&
+          typeof result.billing_warning === "string"
+            ? result.billing_warning
+            : undefined,
+      };
     },
-    onSuccess: async () => {
+    onSuccess: async (res) => {
+      updateOverrideStatusInCache(queryClient, res.requestId, res.status);
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: queryKeys.workflow.all }),
         queryClient.invalidateQueries({ queryKey: queryKeys.student.all }),
@@ -152,8 +180,15 @@ export function createRejectOverrideMutation() {
   const queryClient = useQueryClient();
   return createMutation(() => ({
     retry: false,
-    mutationFn: (req: RejectOverrideInput) => api.rejectOverride(req),
-    onSuccess: async () => {
+    mutationFn: async (req: RejectOverrideInput) => {
+      const result = await api.rejectOverride(req);
+      return {
+        requestId: req.request_id,
+        status: result.status ?? "rejected",
+      };
+    },
+    onSuccess: async (res) => {
+      updateOverrideStatusInCache(queryClient, res.requestId, res.status);
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: queryKeys.workflow.all }),
         queryClient.invalidateQueries({ queryKey: queryKeys.student.all }),

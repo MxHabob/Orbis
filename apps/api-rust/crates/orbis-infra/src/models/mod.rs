@@ -56,6 +56,8 @@ pub mod secret_number;
 
 // === Finance ===
 pub mod account;
+pub mod account_balance;
+pub mod cost_center;
 pub mod currency;
 pub mod discount_template;
 pub mod exchange_rate;

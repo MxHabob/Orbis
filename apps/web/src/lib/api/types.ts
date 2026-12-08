@@ -156,6 +156,9 @@ import type {
   BatchRecordGradesResponseDto,
   BulkGradeCountDto,
   SecretGradeImportFileRequest,
+  SecretGradeBatchItemRequest,
+  SecretGradeBatchRequest,
+  SecretGradeBatchReceiptDto,
   GradeImportDto,
   GradeImportCommitDto,
   MarkAttendanceRequest,
@@ -242,6 +245,117 @@ import type {
 // ═══════════════════════════════════════════════════════════════
 // SHARED ENVELOPES & ALIASES
 // ═══════════════════════════════════════════════════════════════
+
+export type SecretGradeEntryDto = {
+  secret_number: string;
+  component_code?: string | null;
+  score?: number | string | null;
+  max_score?: number | string | null;
+  is_absent: boolean;
+  is_excused: boolean;
+  is_exempt: boolean;
+  is_deprived: boolean;
+  recorded_at?: string | null;
+};
+
+export type CostCenterDto = {
+  id: string;
+  org_id: string;
+  parent_id?: string | null;
+  path: string;
+  depth: number;
+  code: string;
+  name: string;
+  name_ar?: string | null;
+  center_type: string;
+  org_unit_id?: string | null;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+};
+
+export type CreateCostCenterRequest = {
+  code: string;
+  name: string;
+  name_ar?: string | null;
+  center_type?: string;
+  parent_id?: string | null;
+  org_unit_id?: string | null;
+};
+
+export type UpdateCostCenterRequest = {
+  name?: string;
+  name_ar?: string | null;
+  center_type?: string;
+  org_unit_id?: string | null;
+  is_active?: boolean;
+};
+
+export type AccountBalanceDto = {
+  id: string;
+  org_id: string;
+  account_id: string;
+  calendar_id?: string | null;
+  org_unit_id?: string | null;
+  cost_center_id?: string | null;
+  currency_code: string;
+  balance_key: string;
+  opening_debit: string;
+  opening_credit: string;
+  period_debit: string;
+  period_credit: string;
+  base_opening_debit: string;
+  base_opening_credit: string;
+  base_period_debit: string;
+  base_period_credit: string;
+  updated_at: string;
+};
+
+export type AccountBalancesQuery = {
+  calendar_id?: string;
+  org_unit_id?: string;
+  cost_center_id?: string;
+  currency_code?: string;
+};
+
+export type SetOpeningBalanceRequest = {
+  account_id: string;
+  calendar_id?: string | null;
+  org_unit_id?: string | null;
+  cost_center_id?: string | null;
+  currency_code: string;
+  opening_debit: number | string;
+  opening_credit: number | string;
+};
+
+export type DualCurrencyEntryRequest = {
+  debit_account_id: string;
+  debit_currency: string;
+  debit_amount: number | string;
+  credit_account_id: string;
+  credit_currency: string;
+  credit_amount: number | string;
+  accounting_date?: string;
+  description: string;
+  org_unit_id?: string | null;
+  debit_cost_center_id?: string | null;
+  credit_cost_center_id?: string | null;
+  entity_type?: string | null;
+  entity_id?: string | null;
+};
+
+export type InterBranchEntryRequest = {
+  from_org_unit_id: string;
+  to_org_unit_id: string;
+  from_account_id: string;
+  to_account_id: string;
+  currency_code: string;
+  amount: number | string;
+  accounting_date?: string;
+  description: string;
+  from_cost_center_id?: string | null;
+  to_cost_center_id?: string | null;
+};
 
 export type AiAttachment = {
   document_id?: string | null;
@@ -411,6 +525,63 @@ export interface TimetableSolveStatusDto {
   error: string | null;
 }
 
+export interface ExamTimeSlotDto {
+  id: string;
+  date: string;
+  period: "morning" | "afternoon" | string;
+  start_time?: string | null;
+  end_time?: string | null;
+}
+
+export interface ExamRoomDto {
+  id: string;
+  name: string;
+  capacity?: number | null;
+}
+
+export interface ExamAssignmentDto {
+  id: string;
+  exam_subject_id: string;
+  subject_id: string;
+  section_id: string;
+  conflict_group_id?: number | null;
+  is_core?: boolean | null;
+  student_count?: number | null;
+  pinned?: boolean | null;
+  slot_id?: string | null;
+}
+
+export interface ExamUnavailableSlotDto {
+  date: string;
+  period?: string | null;
+  section_id?: string | null;
+}
+
+export interface ExamProblem {
+  job_id: string;
+  org_id: string;
+  exam_session_id: string;
+  slots: ExamTimeSlotDto[];
+  rooms?: ExamRoomDto[];
+  assignments: ExamAssignmentDto[];
+  max_exams_per_day: number;
+  unavailable_slots?: ExamUnavailableSlotDto[];
+  min_days_between_exams?: number | null;
+  prefer_core_in_morning?: boolean;
+}
+
+export interface ExamSolveStatusDto {
+  job_id: string;
+  status: TimetableSolveStatus;
+  score: string | null;
+  best_solution: {
+    job_id: string;
+    assignments: ExamAssignmentDto[];
+    score: string | null;
+  } | null;
+  error: string | null;
+}
+
 export interface TimetableSolverWireStatusDto {
   job_id: string;
   status: TimetableSolveStatus;
@@ -518,6 +689,7 @@ export interface StudentFilterParams {
   period_id?: string;
   class_id?: string;
   status?: string;
+  enrollment_status?: string;
   standing?: string;
   search?: string;
   page?: number;
@@ -865,7 +1037,25 @@ export interface OverdueDebtorOverviewDto {
   currency: string;
 }
 
+export type FinanceOverviewFilter = Pick<
+  StudentFeeFilterParams,
+  "org_unit_id" | "from_date" | "to_date" | "currency_code"
+> & { cost_center_id?: string };
+
+export interface TreasuryMovementDto {
+  debits: string | number;
+  credits: string | number;
+  net: string | number;
+}
+
 export interface FinanceOverviewDto {
+  treasury: {
+    currency: string;
+    totals: TreasuryMovementDto;
+    periods: { date: string; movement: TreasuryMovementDto }[];
+    daily: boolean;
+    chart_max: string | number;
+  }[];
   summaries_by_currency: FinanceCurrencyOverviewDto[];
   branch_receivables: BranchReceivableOverviewDto[];
   overdue_debtors: OverdueDebtorOverviewDto[];
@@ -1027,9 +1217,31 @@ export interface PromotionSettingsDto {
   level_progression_order: string[];
 }
 
+export interface WorkflowPolicyCatalogItemDto {
+  override_type: string;
+  risk_level: string;
+  default_unit_roles: string[];
+  default_org_roles: string[];
+  default_expires_days: number;
+  unit_roles: string[];
+  org_roles: string[];
+  expires_days?: number | null;
+}
+
+export interface WorkflowApprovalPolicyRuleDto {
+  unit_roles: string[];
+  org_roles: string[];
+  expires_days?: number | null;
+}
+
+export interface WorkflowApprovalSettingsDto {
+  policies: Record<string, WorkflowApprovalPolicyRuleDto>;
+}
+
 export type OrganizationSettingsDto = SdkOrganizationSettingsDto & {
   promotion?: PromotionSettingsDto;
   security?: SecuritySettings;
+  workflow?: WorkflowApprovalSettingsDto;
 };
 
 export interface StudentProgressionItemDto {
@@ -1046,6 +1258,8 @@ export interface StudentProgressionItemDto {
   overall_percentage?: string | number | null;
   attendance_rate?: string | number | null;
   failed_subjects_count?: number;
+  academic_status?: string | null;
+  failed_subjects?: string[];
   financial_balance_due?: string | number;
   has_financial_hold?: boolean;
   already_enrolled_in_target?: boolean;
@@ -2283,7 +2497,10 @@ export interface OrbisApiClient {
   updateSettings(
     settings: OrganizationSettingsDto,
   ): Promise<OrganizationSettingsDto>;
-  getDashboard(orgUnitId?: string): Promise<DashboardCountsDto>;
+  getDashboard(
+    orgUnitId?: string,
+    periodId?: string,
+  ): Promise<DashboardCountsDto>;
   getDashboardAccess(): Promise<DashboardAccessDto>;
 
   // ── OrgUnits ────────────────────────────────────────────────
@@ -2500,6 +2717,8 @@ export interface OrbisApiClient {
   checkSolverUpdate(): Promise<SolverSetupStatusDto>;
   submitTimetable(problem: TimetableProblem): Promise<void>;
   getTimetableSolveStatus(jobId: string): Promise<TimetableSolveStatusDto>;
+  submitExam(problem: ExamProblem): Promise<void>;
+  getExamSolveStatus(jobId: string): Promise<ExamSolveStatusDto>;
 
   // ── Assessment ──────────────────────────────────────────────
   createAssessmentScheme(
@@ -2521,6 +2740,14 @@ export interface OrbisApiClient {
     scheduleId: string,
     req: SecretGradeImportFileRequest,
   ): Promise<GradeImportDto>;
+  listSecretGrades(
+    scheduleId: string,
+    componentCode?: string,
+  ): Promise<SecretGradeEntryDto[]>;
+  batchRecordSecretGrades(
+    scheduleId: string,
+    req: SecretGradeBatchRequest,
+  ): Promise<SecretGradeBatchReceiptDto>;
   getGradeImport(id: string): Promise<GradeImportDto>;
   commitGradeImport(id: string): Promise<GradeImportCommitDto>;
   approveSecretGradeImport(id: string): Promise<GradeImportDto>;
@@ -2613,6 +2840,7 @@ export interface OrbisApiClient {
   ): Promise<PaginatedList<OverrideRequestDto>>;
   getOverride(id: string): Promise<OverrideRequestDto>;
   getOverrideBulkActions(): Promise<BulkApprovalActionDto[]>;
+  getOverridePolicies(): Promise<WorkflowPolicyCatalogItemDto[]>;
   bulkApproveOverrides(req?: {
     override_type?: string;
     notes?: string;
@@ -2665,10 +2893,7 @@ export interface OrbisApiClient {
     >,
   ): Promise<StudentFeeSummaryDto[]>;
   getFinanceOverview(
-    filter?: Pick<
-      StudentFeeFilterParams,
-      "org_unit_id" | "from_date" | "to_date" | "currency_code"
-    >,
+    filter?: FinanceOverviewFilter,
   ): Promise<FinanceOverviewDto>;
   listStudentFees(filter?: StudentFeeFilterParams): Promise<StudentFeeDto[]>;
   listStudentFeesPaginated(
@@ -2716,6 +2941,28 @@ export interface OrbisApiClient {
   previewPayroll(period: string): Promise<PayrollItemInputDto[]>;
   postPayrollAccrual(req: PostPayrollRequest): Promise<JournalEntryDto>;
   disbursePayroll(req: DisbursePayrollRequest): Promise<JournalEntryDto>;
+  listCostCenters(): Promise<CostCenterDto[]>;
+  createCostCenter(req: CreateCostCenterRequest): Promise<CostCenterDto>;
+  updateCostCenter(
+    id: string,
+    req: UpdateCostCenterRequest,
+  ): Promise<CostCenterDto>;
+  deleteCostCenter(id: string): Promise<boolean>;
+  closeCalendarAccounting(
+    calendarId: string,
+    retainedEarningsAccountId: string,
+  ): Promise<JournalEntryDto>;
+  listAccountBalances(
+    query?: AccountBalancesQuery,
+  ): Promise<AccountBalanceDto[]>;
+  setOpeningBalance(req: SetOpeningBalanceRequest): Promise<AccountBalanceDto>;
+  createDualCurrencyEntry(
+    req: DualCurrencyEntryRequest,
+  ): Promise<JournalEntryDto>;
+  createInterBranchEntry(
+    req: InterBranchEntryRequest,
+  ): Promise<JournalEntryDto>;
+  ensureBranchClearingAccount(orgUnitId: string): Promise<AccountDto>;
 
   // ── Document & Storage Management ───────────────────────────
   uploadDocument(req: UploadDocumentRequest): Promise<DocumentDto>;

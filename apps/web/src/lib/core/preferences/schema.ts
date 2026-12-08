@@ -24,6 +24,12 @@ export interface PreferenceValueMap {
   "device.speech.voiceURI": string;
   "device.speech.rate": number;
   "device.speech.pitch": number;
+  "device.sound.enabled": boolean;
+  "device.sound.volume": number;
+  "device.sound.toasts": boolean;
+  "device.sound.tasks": boolean;
+  "device.sound.notifications": boolean;
+  "device.sound.updates": boolean;
 
   // User scope (cross-org personal accessibility & speech preferences)
   "a11y.fontSize": FontSize;
@@ -83,6 +89,10 @@ export interface PreferenceValueMap {
   "schedule.timeSlotEnd": string;
   "ai.provider": string;
   "ai.model": string;
+  "print.preferences": Record<string, unknown>;
+  "print.selectedTemplates": Record<string, string>;
+  "print.activeTab": "layout" | "preview";
+  "metrics.chartLayout": unknown[];
 }
 
 export type PreferenceKey = keyof PreferenceValueMap;
@@ -159,6 +169,60 @@ export const PREFERENCE_DEFINITIONS: {
     schemaVersion: 1,
     defaultValue: 1,
     validate: isFiniteNumber(0.5, 2.0),
+  },
+  "device.sound.enabled": {
+    key: "device.sound.enabled",
+    scope: "device",
+    domain: "sound",
+    storageKeyName: "enabled",
+    schemaVersion: 1,
+    defaultValue: true,
+    validate: isBoolean,
+  },
+  "device.sound.volume": {
+    key: "device.sound.volume",
+    scope: "device",
+    domain: "sound",
+    storageKeyName: "volume",
+    schemaVersion: 1,
+    defaultValue: 0.5,
+    validate: isFiniteNumber(0, 1),
+  },
+  "device.sound.toasts": {
+    key: "device.sound.toasts",
+    scope: "device",
+    domain: "sound",
+    storageKeyName: "toasts",
+    schemaVersion: 1,
+    defaultValue: true,
+    validate: isBoolean,
+  },
+  "device.sound.tasks": {
+    key: "device.sound.tasks",
+    scope: "device",
+    domain: "sound",
+    storageKeyName: "tasks",
+    schemaVersion: 1,
+    defaultValue: true,
+    validate: isBoolean,
+  },
+  "device.sound.notifications": {
+    key: "device.sound.notifications",
+    scope: "device",
+    domain: "sound",
+    storageKeyName: "notifications",
+    schemaVersion: 1,
+    defaultValue: true,
+    validate: isBoolean,
+  },
+  "device.sound.updates": {
+    key: "device.sound.updates",
+    scope: "device",
+    domain: "sound",
+    storageKeyName: "updates",
+    schemaVersion: 1,
+    defaultValue: true,
+    validate: isBoolean,
   },
   "a11y.fontSize": {
     key: "a11y.fontSize",
@@ -580,5 +644,47 @@ export const PREFERENCE_DEFINITIONS: {
     schemaVersion: 1,
     defaultValue: "",
     validate: isString,
+  },
+  "print.preferences": {
+    key: "print.preferences",
+    scope: "user_org",
+    domain: "print",
+    storageKeyName: "preferences",
+    schemaVersion: 1,
+    defaultValue: {},
+    validate: (v): v is Record<string, unknown> =>
+      typeof v === "object" && v !== null && !Array.isArray(v),
+  },
+  "print.selectedTemplates": {
+    key: "print.selectedTemplates",
+    scope: "user_org",
+    domain: "print",
+    storageKeyName: "selected_templates",
+    schemaVersion: 1,
+    defaultValue: {},
+    validate: (v): v is Record<string, string> =>
+      typeof v === "object" &&
+      v !== null &&
+      !Array.isArray(v) &&
+      Object.values(v).every((item) => typeof item === "string"),
+  },
+  "print.activeTab": {
+    key: "print.activeTab",
+    scope: "user_org",
+    domain: "print",
+    storageKeyName: "active_tab",
+    schemaVersion: 1,
+    defaultValue: "layout",
+    validate: (v): v is "layout" | "preview" =>
+      v === "layout" || v === "preview",
+  },
+  "metrics.chartLayout": {
+    key: "metrics.chartLayout",
+    scope: "user_org",
+    domain: "metrics",
+    storageKeyName: "chart_layout",
+    schemaVersion: 1,
+    defaultValue: [],
+    validate: (v): v is unknown[] => Array.isArray(v),
   },
 };

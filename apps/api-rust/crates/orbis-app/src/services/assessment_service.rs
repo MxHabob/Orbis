@@ -32,9 +32,7 @@ use orbis_domain::entities::gpa_record::CumulativeGpaRecord;
 use orbis_domain::entities::grade::Grade;
 use orbis_domain::entities::grade_import::{GradeImportJob, GradeImportRow, GradeImportStatus};
 use orbis_domain::entities::section_subject::SectionSubject;
-use orbis_domain::entities::settings::{
-    StudentSortDirection, StudentSortField, StudentSortSettings,
-};
+use orbis_domain::entities::settings::StudentSortSettings;
 use orbis_domain::entities::student::{AcademicStanding, Student, StudentDetail};
 use orbis_domain::errors::{DomainError, PeriodOverrideTarget};
 use orbis_domain::iam::permission::Permission;
@@ -232,23 +230,6 @@ fn resolve_grade_component(
     ))
 }
 
-fn compare_natural_student_number(a: &str, b: &str) -> std::cmp::Ordering {
-    let a = a.trim();
-    let b = b.trim();
-    a.chars()
-        .count()
-        .cmp(&b.chars().count())
-        .then_with(|| a.cmp(b))
-}
-
-fn localized_name_part<'a>(ar: Option<&'a str>, en: &'a str) -> String {
-    let preferred = ar
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| en.trim());
-    preferred.to_lowercase()
-}
-
 fn compare_student_details(
     a_id: Uuid,
     a_fallback_number: Option<&str>,
@@ -258,74 +239,17 @@ fn compare_student_details(
     b_detail: Option<&StudentDetail>,
     settings: &StudentSortSettings,
 ) -> std::cmp::Ordering {
-    let num_a = a_detail
-        .map(|d| d.student.student_number.as_str())
-        .or(a_fallback_number)
-        .unwrap_or("");
-    let num_b = b_detail
-        .map(|d| d.student.student_number.as_str())
-        .or(b_fallback_number)
-        .unwrap_or("");
-
-    let criteria = settings.criteria();
-    for criterion in &criteria {
-        let cmp =
-            match criterion.field {
-                StudentSortField::StudentNumber => compare_natural_student_number(num_a, num_b),
-                StudentSortField::Name => match (a_detail, b_detail) {
-                    (Some(da), Some(db)) => localized_name_part(
-                        da.person.first_name_ar.as_deref(),
-                        &da.person.first_name,
-                    )
-                    .cmp(&localized_name_part(
-                        db.person.first_name_ar.as_deref(),
-                        &db.person.first_name,
-                    ))
-                    .then_with(|| {
-                        localized_name_part(
-                            da.person.middle_name_ar.as_deref(),
-                            da.person.middle_name.as_deref().unwrap_or(""),
-                        )
-                        .cmp(&localized_name_part(
-                            db.person.middle_name_ar.as_deref(),
-                            db.person.middle_name.as_deref().unwrap_or(""),
-                        ))
-                    })
-                    .then_with(|| {
-                        localized_name_part(da.person.last_name_ar.as_deref(), &da.person.last_name)
-                            .cmp(&localized_name_part(
-                                db.person.last_name_ar.as_deref(),
-                                &db.person.last_name,
-                            ))
-                    }),
-                    _ => std::cmp::Ordering::Equal,
-                },
-                StudentSortField::CreatedAt => a_detail
-                    .map(|d| d.student.created_at)
-                    .cmp(&b_detail.map(|d| d.student.created_at)),
-                StudentSortField::AdmittedAt => a_detail
-                    .map(|d| d.student.admitted_at)
-                    .cmp(&b_detail.map(|d| d.student.admitted_at)),
-                StudentSortField::Status => a_detail
-                    .map(|d| d.student.status.to_string())
-                    .cmp(&b_detail.map(|d| d.student.status.to_string())),
-                StudentSortField::BirthDate => a_detail
-                    .map(|d| d.person.birth_date)
-                    .cmp(&b_detail.map(|d| d.person.birth_date)),
-                StudentSortField::Gender => a_detail
-                    .and_then(|d| d.person.gender.as_deref())
-                    .cmp(&b_detail.and_then(|d| d.person.gender.as_deref())),
-                StudentSortField::Section => std::cmp::Ordering::Equal,
-            };
-        if cmp != std::cmp::Ordering::Equal {
-            return match criterion.direction {
-                StudentSortDirection::Asc => cmp,
-                StudentSortDirection::Desc => cmp.reverse(),
-            };
-        }
-    }
-
-    compare_natural_student_number(num_a, num_b).then_with(|| a_id.cmp(&b_id))
+    orbis_domain::arabic::compare_student_details(
+        a_id,
+        a_fallback_number,
+        a_detail,
+        None,
+        b_id,
+        b_fallback_number,
+        b_detail,
+        None,
+        settings,
+    )
 }
 
 fn collect_descendant_periods(

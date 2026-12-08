@@ -31,46 +31,8 @@ let {
 	stroke-linejoin="round"
 	aria-hidden="true"
 	{...restProps}>
-	<path
-		d="M9 6L20 6"
-		stroke="currentColor"
-		stroke-width="1.5"
-		stroke-linecap="round"
-		stroke-linejoin="round"
-	/>
-	<path
-		d="M3.80002 5.79999L4.60002 6.59998L6.60001 4.59999"
-		stroke="currentColor"
-		stroke-width="1.5"
-		stroke-linecap="round"
-		stroke-linejoin="round"
-	/>
-	<path
-		d="M3.80002 11.8L4.60002 12.6L6.60001 10.6"
-		stroke="currentColor"
-		stroke-width="1.5"
-		stroke-linecap="round"
-		stroke-linejoin="round"
-	/>
-	<path
-		d="M3.80002 17.8L4.60002 18.6L6.60001 16.6"
-		stroke="currentColor"
-		stroke-width="1.5"
-		stroke-linecap="round"
-		stroke-linejoin="round"
-	/>
-	<path
-		d="M9 12L20 12"
-		stroke="currentColor"
-		stroke-width="1.5"
-		stroke-linecap="round"
-		stroke-linejoin="round"
-	/>
-	<path
-		d="M9 18L20 18"
-		stroke="currentColor"
-		stroke-width="1.5"
-		stroke-linecap="round"
-		stroke-linejoin="round"
-	/>
+	<path d="M10 6h10M10 12h10M10 18h10" />
+	<path d="M3.75 6 5 7.25 7.25 4.75" />
+	<path d="M3.75 12 5 13.25 7.25 10.75" />
+	<path d="M3.75 18 5 19.25 7.25 16.75" />
 </svg>

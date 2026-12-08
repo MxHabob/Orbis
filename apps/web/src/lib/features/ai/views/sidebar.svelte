@@ -27,11 +27,12 @@ import { getLocale } from "$lib/paraglide/runtime";
 import Resizer from "$lib/shell/resizer.svelte";
 import { academicContext, aiContext, authStore, uiStore } from "$lib/stores";
 import { toast } from "@orbis/ui";
+import { soundEngine } from "$lib/core/sound/sound-engine.svelte";
 import {
   applyTemplateAiDesign,
   getTemplateAiEditorContext,
 } from "$lib/features/templates/template-ai-bridge";
-import { onMount } from "svelte";
+import { onMount, tick } from "svelte";
 import { useQueryClient } from "@tanstack/svelte-query";
 import AgentCockpit from "../components/agent-cockpit.svelte";
 import AgentEmptyState from "../components/agent-empty-state.svelte";
@@ -49,7 +50,10 @@ let {
 
 const queryClient = useQueryClient();
 const currentOrgId = $derived(
-  page.params.orgId || authStore.orgId || "default",
+  page.params.orgId ||
+    page.url.searchParams.get("orgId") ||
+    authStore.orgId ||
+    "default",
 );
 
 // File-based Sessions & Active State
@@ -59,6 +63,13 @@ let isLoadingSessions = $state(true);
 let viewMode = $state<"chat" | "cockpit">("chat");
 let isThinking = $state(false);
 let inputValue = $state(page.url.searchParams.get("ask_orbis") || "");
+
+$effect(() => {
+  const queryPrompt = page.url.searchParams.get("ask_orbis");
+  if (queryPrompt) {
+    inputValue = queryPrompt;
+  }
+});
 const aiPreferences = $derived(uiStore.getAiProviderModel(currentOrgId));
 const selectedModel = $derived(aiPreferences.model);
 const selectedProvider = $derived(aiPreferences.provider);
@@ -157,17 +168,33 @@ $effect(() => {
   }
 });
 
-function scrollToBottom() {
+function scrollToBottom(instant = false) {
   const container = chatContainer;
   if (container) {
     setTimeout(() => {
       container.scrollTo({
         top: container.scrollHeight,
-        behavior: "smooth",
+        behavior: instant ? "auto" : "smooth",
       });
     }, 50);
   }
 }
+
+let lastScrolledKey = "";
+$effect(() => {
+  const open = uiStore.showAskOrbis || isStandalone;
+  if (!open || isLoadingSessions || !activeSessionId || !chatContainer) return;
+  const key = `${activeSessionId}:${open}`;
+  if (lastScrolledKey === key) return;
+  lastScrolledKey = key;
+  void tick().then(() => {
+    requestAnimationFrame(() => {
+      if (chatContainer) {
+        chatContainer.scrollTop = chatContainer.scrollHeight;
+      }
+    });
+  });
+});
 
 function handleClose() {
   uiStore.setAskOrbis(false);
@@ -233,6 +260,7 @@ async function executeChatStream(
 ) {
   isThinking = true;
   scrollToBottom();
+  void saveFileSession(current);
 
   try {
     const aiMessages: import("$lib/api/types").AiMessage[] = current.messages
@@ -330,6 +358,10 @@ async function executeChatStream(
     current.updatedAt = Date.now();
     sessions = [...sessions];
     await saveFileSession(current);
+    soundEngine.play("ai", {
+      category: "notifications",
+      dedupeKey: `ai:${assistantMsgId}`,
+    });
   } catch (e: unknown) {
     console.error("Ask Orbis query failed:", e);
     const targetIdx = current.messages.findIndex(
@@ -341,6 +373,10 @@ async function executeChatStream(
     }
     sessions = [...sessions];
     await saveFileSession(current);
+    soundEngine.play("error", {
+      category: "notifications",
+      dedupeKey: `ai-err:${assistantMsgId}`,
+    });
   } finally {
     isThinking = false;
     scrollToBottom();

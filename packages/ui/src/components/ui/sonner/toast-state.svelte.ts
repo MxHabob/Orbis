@@ -34,12 +34,18 @@ export type ToastOptions = Partial<
 > & {
   id?: string;
   variant?: ToastVariant;
+  sound?: boolean;
 };
 
 class ToastStore {
   toasts = $state<ToastData[]>([]);
   private nextId = 0;
   private timers = new Map<string, ReturnType<typeof setTimeout>>();
+  private onToastListener: ((toast: ToastData) => void) | null = null;
+
+  setOnToastListener(listener: ((toast: ToastData) => void) | null) {
+    this.onToastListener = listener;
+  }
 
   private createId() {
     this.nextId += 1;
@@ -65,6 +71,9 @@ class ToastStore {
     else this.toasts = [toast, ...this.toasts].slice(0, 5);
 
     this.scheduleDismiss(toast);
+    if (options.sound !== false) {
+      this.onToastListener?.(toast);
+    }
     return this.handle(id);
   }
 
@@ -84,6 +93,9 @@ class ToastStore {
       duration: data.duration ?? current.duration,
       open: true,
     };
+    if (data.variant && data.variant !== current.variant) {
+      this.onToastListener?.(updated);
+    }
     this.toasts[index] = updated;
     this.scheduleDismiss(updated);
   }

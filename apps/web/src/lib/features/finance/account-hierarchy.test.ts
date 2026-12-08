@@ -16,6 +16,7 @@ function account(code: string, parentId?: string): AccountDto {
     is_active: true,
     account_type: "asset",
     currency: "SAR",
+    allow_multi_currency: false,
     balances: {},
     is_control_account: false,
     is_system_account: false,

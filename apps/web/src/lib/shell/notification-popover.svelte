@@ -5,7 +5,12 @@ import { goto } from "$app/navigation";
 import { resolve } from "$app/paths";
 import type { Pathname } from "$app/types";
 import { localizeHref, getLocale } from "$lib/paraglide/runtime";
-import { authStore, notificationStore, workflowInbox } from "$lib/stores";
+import {
+  authStore,
+  effectiveContext,
+  notificationStore,
+  workflowInbox,
+} from "$lib/stores";
 import { toast, LoadingIndicator } from "@orbis/ui";
 import { Button } from "@orbis/ui/button";
 import { Badge } from "@orbis/ui/badge";
@@ -48,13 +53,23 @@ function handleOpenChange(isOpen: boolean) {
   }
 }
 
+const canReviewRequests = $derived(
+  effectiveContext.hasPermission("workflow:read") ||
+    effectiveContext.hasPermission("workflow:approve") ||
+    effectiveContext.hasPermission("workflow:manage") ||
+    effectiveContext.hasPermission("*"),
+);
+
 function loadActiveView() {
   if (activeView === "archive") {
     void notificationStore.loadNotifications({ is_dismissed: true });
   } else if (activeView === "comments") {
     void notificationStore.loadNotifications({ category: "comment" });
   } else if (activeView === "requests") {
-    void workflowInbox.loadMyOverrideRequests(authStore.userId);
+    void workflowInbox.loadMyOverrideRequests(
+      authStore.userId,
+      canReviewRequests,
+    );
   } else {
     void notificationStore.loadNotifications({ is_dismissed: false });
   }
@@ -238,13 +253,13 @@ function getOverrideStatusLabel(status: string): string {
     {#snippet child({ props }: { props: any })}
       <Button
         {...props}
-        variant="outline"
+        variant="ghost"
         size="icon-sm"
-        class="relative cursor-pointer"
+        class="relative size-7 text-muted-foreground hover:text-foreground cursor-pointer"
         title={m.common_nav_notifications()}
         aria-label={m.common_nav_notifications()}
       >
-        <AppNotification size={16} class="text-foreground" />
+        <AppNotification size={15} />
         {#if notificationStore.hasUnread}
           <span
             class="absolute -top-1 -inset-e-1 flex min-w-4 items-center justify-center rounded-full border border-background bg-destructive px-1 text-[10px] font-bold text-destructive-foreground shadow-xs"
@@ -356,7 +371,9 @@ function getOverrideStatusLabel(status: string): string {
         {:else if workflowInbox.myOverrideRequests.length === 0}
           <EmptyState
             icon={ClipboardCheck}
-            title={m.ui_copy_you_have_not_submitted_any_approval_reques_005f0b0e()}
+            title={canReviewRequests
+              ? m.ui_copy_no_pending_approvals_eee02c96()
+              : m.ui_copy_you_have_not_submitted_any_approval_reques_005f0b0e()}
             description={m.notifications_popover_requests_empty_description()}
             class="py-6"
           />

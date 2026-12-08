@@ -118,7 +118,9 @@ impl CoaBlueprintLoader {
                 parent_id,
                 path: current_path.clone(),
                 depth: node.level,
-                currency_code: currency_code.to_string(),
+                currency_code: None,
+                allow_multi_currency: true,
+                org_unit_id: None,
                 entity_type: None,
                 entity_id: None,
                 is_control_account: has_children,
@@ -189,7 +191,8 @@ mod tests {
         for r in &roots {
             assert_eq!(r.depth, 1);
             assert_eq!(r.org_id, org_id);
-            assert_eq!(r.currency_code, "SAR");
+            assert!(r.allow_multi_currency);
+            assert_eq!(r.currency_code, None);
             assert!(r.is_control_account);
         }
 
@@ -220,7 +223,7 @@ mod tests {
             .expect("University COA JSON should parse cleanly");
 
         assert!(accounts.len() > 400);
-        assert_eq!(accounts[0].currency_code, "USD");
+        assert!(accounts[0].allow_multi_currency);
     }
 
     #[test]
@@ -230,7 +233,7 @@ mod tests {
             .expect("Institute COA JSON should parse cleanly");
 
         assert!(accounts.len() > 400);
-        assert_eq!(accounts[0].currency_code, "YER");
+        assert!(accounts[0].allow_multi_currency);
     }
 
     #[test]
@@ -240,7 +243,7 @@ mod tests {
             .expect("Vocational COA JSON should parse cleanly");
 
         assert!(accounts.len() > 400);
-        assert_eq!(accounts[0].currency_code, "AED");
+        assert!(accounts[0].allow_multi_currency);
     }
 
     #[test]
@@ -250,6 +253,6 @@ mod tests {
             .expect("Nonprofit COA JSON should parse cleanly");
 
         assert!(accounts.len() > 400);
-        assert_eq!(accounts[0].currency_code, "EUR");
+        assert!(accounts[0].allow_multi_currency);
     }
 }

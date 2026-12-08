@@ -272,7 +272,6 @@ async function handleSubmit(e: SubmitEvent) {
   progressTotal = targets.length;
   progressCompleted = 0;
 
-  const BATCH_SIZE = 5;
   let createdCount = 0;
   let failedCount = 0;
   let lastError: unknown = null;
@@ -290,31 +289,24 @@ async function handleSubmit(e: SubmitEvent) {
       : undefined;
 
   try {
-    for (let i = 0; i < targets.length; i += BATCH_SIZE) {
-      const batch = targets.slice(i, i + BATCH_SIZE);
-      const results = await Promise.allSettled(
-        batch.map((item) =>
-          api.createRoom({
-            name: item.nameEn || item.nameAr,
-            name_ar: item.nameAr || undefined,
-            capacity: parsedCapacity,
-            room_type: roomType || "classroom",
-            is_exam_hall: isExamHall,
-            org_unit_id: orgUnitId || undefined,
-            floor: parsedFloor,
-          }),
-        ),
-      );
-
-      for (const result of results) {
-        if (result.status === "fulfilled") {
-          createdCount++;
-        } else {
-          failedCount++;
-          lastError = result.reason;
-        }
+    // Run sequentially to avoid SQLite write-lock contention on concurrent inserts
+    for (const item of targets) {
+      try {
+        await api.createRoom({
+          name: item.nameEn || item.nameAr,
+          name_ar: item.nameAr || undefined,
+          capacity: parsedCapacity,
+          room_type: roomType || "classroom",
+          is_exam_hall: isExamHall,
+          org_unit_id: orgUnitId || undefined,
+          floor: parsedFloor,
+        });
+        createdCount++;
+      } catch (err) {
+        failedCount++;
+        lastError = err;
       }
-      progressCompleted = Math.min(targets.length, i + batch.length);
+      progressCompleted++;
     }
 
     if (createdCount > 0 && failedCount === 0) {

@@ -35,7 +35,9 @@ pub struct AccountDto {
     pub parent_id: Option<Uuid>,
     pub entity_type: Option<String>,
     pub entity_id: Option<Uuid>,
-    pub currency: String,
+    pub currency: Option<String>,
+    pub allow_multi_currency: bool,
+    pub org_unit_id: Option<Uuid>,
     pub is_active: bool,
     pub is_control_account: bool,
     pub is_system_account: bool,
@@ -88,6 +90,8 @@ pub struct FeeTemplateDto {
     pub frequency: String,
     pub is_mandatory: bool,
     pub is_active: bool,
+    pub tax_rate: Decimal,
+    pub is_tax_inclusive: bool,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
@@ -127,6 +131,8 @@ pub struct CreateFeeTemplateRequest {
     )]
     pub frequency: Option<String>,
     pub is_mandatory: Option<bool>,
+    pub tax_rate: Option<Decimal>,
+    pub is_tax_inclusive: Option<bool>,
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -143,6 +149,8 @@ pub struct UpdateFeeTemplateRequest {
     pub frequency: Option<String>,
     pub is_mandatory: Option<bool>,
     pub is_active: Option<bool>,
+    pub tax_rate: Option<Decimal>,
+    pub is_tax_inclusive: Option<bool>,
 }
 
 #[derive(Serialize, Deserialize, ToSchema, Clone)]
@@ -228,6 +236,9 @@ pub struct StudentFeeDto {
     pub fee_template_id: Uuid,
     pub original_amount: Decimal,
     pub discount_amount: Decimal,
+    pub subtotal_amount: Decimal,
+    pub tax_rate: Decimal,
+    pub tax_amount: Decimal,
     pub net_amount: Decimal,
     pub paid_amount: Decimal,
     pub balance_due: Decimal,
@@ -281,6 +292,7 @@ pub struct OverdueDebtorOverviewDto {
 
 #[derive(Serialize, ToSchema, Clone)]
 pub struct FinanceOverviewDto {
+    pub treasury: Vec<orbis_domain::entities::student_fee::TreasuryCurrencyOverview>,
     pub summaries_by_currency: Vec<FinanceCurrencyOverviewDto>,
     pub branch_receivables: Vec<BranchReceivableOverviewDto>,
     pub overdue_debtors: Vec<OverdueDebtorOverviewDto>,
@@ -343,6 +355,9 @@ pub struct ProcessPaymentRequest {
     pub receipt_number: Option<String>,
     pub payment_date: Option<NaiveDate>,
     pub notes: Option<String>,
+    pub currency_code: Option<String>,
+    pub org_unit_id: Option<Uuid>,
+    pub cost_center_id: Option<Uuid>,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -376,6 +391,13 @@ pub struct JournalEntryLineDto {
     pub account_id: Uuid,
     pub debit_amount: Decimal,
     pub credit_amount: Decimal,
+    pub currency_code: Option<String>,
+    pub exchange_rate: Decimal,
+    pub base_debit_amount: Decimal,
+    pub base_credit_amount: Decimal,
+    pub org_unit_id: Option<Uuid>,
+    pub cost_center_id: Option<Uuid>,
+    pub line_index: i32,
     pub description: Option<String>,
     pub entity_type: Option<String>,
     pub entity_id: Option<Uuid>,
@@ -407,6 +429,9 @@ pub struct JournalEntryDto {
     pub updated_at: DateTime<Utc>,
     pub updated_by: Option<Uuid>,
     pub org_unit_id: Option<Uuid>,
+    pub calendar_id: Option<Uuid>,
+    pub period_id: Option<Uuid>,
+    pub document_type: Option<String>,
     pub version: i32,
 }
 
@@ -415,6 +440,10 @@ pub struct CreateJournalEntryLineRequest {
     pub account_id: Uuid,
     pub debit_amount: Decimal,
     pub credit_amount: Decimal,
+    pub currency_code: Option<String>,
+    pub exchange_rate: Option<Decimal>,
+    pub org_unit_id: Option<Uuid>,
+    pub cost_center_id: Option<Uuid>,
     pub description: Option<String>,
     pub entity_type: Option<String>,
     pub entity_id: Option<Uuid>,
@@ -429,6 +458,8 @@ pub struct CreateJournalEntryRequest {
     pub exchange_rate: Option<Decimal>,
     pub debit_account_id: Uuid,
     pub credit_account_id: Uuid,
+    pub org_unit_id: Option<Uuid>,
+    pub document_type: Option<String>,
     pub description: String,
     pub description_ar: Option<String>,
     pub lines: Option<Vec<CreateJournalEntryLineRequest>>,
@@ -457,6 +488,7 @@ pub struct DisbursementLineRequest {
     pub beneficiary_account_id: Uuid,
     pub amount: Decimal,
     pub notes: Option<String>,
+    pub cost_center_id: Option<Uuid>,
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -473,6 +505,8 @@ pub struct ProcessDisbursementRequest {
     pub beneficiary_id: Option<Uuid>,
     pub notes: Option<String>,
     pub voucher_date: Option<NaiveDate>,
+    pub org_unit_id: Option<Uuid>,
+    pub cost_center_id: Option<Uuid>,
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -663,6 +697,13 @@ fn map_journal_entry_to_dto(entry: JournalEntry) -> JournalEntryDto {
                 account_id: l.account_id,
                 debit_amount: l.debit_amount,
                 credit_amount: l.credit_amount,
+                currency_code: l.currency_code,
+                exchange_rate: l.exchange_rate,
+                base_debit_amount: l.base_debit_amount,
+                base_credit_amount: l.base_credit_amount,
+                org_unit_id: l.org_unit_id,
+                cost_center_id: l.cost_center_id,
+                line_index: l.line_index,
                 description: l.description,
                 entity_type: l.entity_type,
                 entity_id: l.entity_id,
@@ -676,6 +717,9 @@ fn map_journal_entry_to_dto(entry: JournalEntry) -> JournalEntryDto {
         updated_at: entry.updated_at,
         updated_by: entry.updated_by,
         org_unit_id: entry.org_unit_id,
+        calendar_id: entry.calendar_id,
+        period_id: entry.period_id,
+        document_type: entry.document_type,
         version: entry.version,
     }
 }
@@ -707,7 +751,7 @@ pub async fn create_account(
             p.name_ar,
             account_type,
             p.sub_type,
-            p.currency.unwrap_or_else(|| "SAR".to_string()),
+            p.currency,
             p.parent_id,
         )
         .await?;
@@ -729,6 +773,8 @@ pub async fn create_account(
         entity_type: a.entity_type,
         entity_id: a.entity_id,
         currency: a.currency_code,
+        allow_multi_currency: a.allow_multi_currency,
+        org_unit_id: a.org_unit_id,
         is_active: a.is_active,
         is_control_account: a.is_control_account,
         is_system_account: a.is_system_account,
@@ -777,6 +823,8 @@ pub async fn get_account(
         entity_type: a.entity_type,
         entity_id: a.entity_id,
         currency: a.currency_code,
+        allow_multi_currency: a.allow_multi_currency,
+        org_unit_id: a.org_unit_id,
         is_active: a.is_active,
         is_control_account: a.is_control_account,
         is_system_account: a.is_system_account,
@@ -820,7 +868,7 @@ pub async fn update_account(
             account_type,
             p.sub_type,
             p.parent_id,
-            p.currency.unwrap_or_else(|| "SAR".to_string()),
+            p.currency,
             p.is_active.unwrap_or(true),
         )
         .await?;
@@ -842,6 +890,8 @@ pub async fn update_account(
         entity_type: a.entity_type,
         entity_id: a.entity_id,
         currency: a.currency_code,
+        allow_multi_currency: a.allow_multi_currency,
+        org_unit_id: a.org_unit_id,
         is_active: a.is_active,
         is_control_account: a.is_control_account,
         is_system_account: a.is_system_account,
@@ -899,6 +949,8 @@ pub async fn list_accounts(
             entity_type: a.entity_type,
             entity_id: a.entity_id,
             currency: a.currency_code,
+            allow_multi_currency: a.allow_multi_currency,
+            org_unit_id: a.org_unit_id,
             is_active: a.is_active,
             is_control_account: a.is_control_account,
             is_system_account: a.is_system_account,
@@ -946,6 +998,8 @@ pub async fn create_fee_template(
             p.applicable_levels,
             p.frequency,
             p.is_mandatory,
+            p.tax_rate,
+            p.is_tax_inclusive,
         )
         .await?;
 
@@ -965,6 +1019,8 @@ pub async fn create_fee_template(
         frequency: t.frequency.to_string(),
         is_mandatory: t.is_mandatory,
         is_active: t.is_active,
+        tax_rate: t.tax_rate,
+        is_tax_inclusive: t.is_tax_inclusive,
         created_at: t.created_at,
         updated_at: t.updated_at,
     }))
@@ -1002,6 +1058,8 @@ pub async fn list_fee_templates(
             frequency: t.frequency.to_string(),
             is_mandatory: t.is_mandatory,
             is_active: t.is_active,
+            tax_rate: t.tax_rate,
+            is_tax_inclusive: t.is_tax_inclusive,
             created_at: t.created_at,
             updated_at: t.updated_at,
         })
@@ -1038,6 +1096,9 @@ pub async fn generate_fee(
         fee_template_id: f.fee_template_id,
         original_amount: f.original_amount,
         discount_amount: f.discount_amount,
+        subtotal_amount: f.subtotal_amount,
+        tax_rate: f.tax_rate,
+        tax_amount: f.tax_amount,
         net_amount: f.net_amount,
         paid_amount: f.paid_amount,
         balance_due: f.balance_due,
@@ -1063,6 +1124,7 @@ pub async fn list_fees(
     let page = q.page.unwrap_or(1).max(1);
     let page_size = q.page_size.unwrap_or(50).clamp(1, 100);
     let filter = orbis_domain::queries::filters::StudentFeeFilter {
+        ledger_cost_center_id: None,
         student_id: q.student_id,
         enrollment_id: q.enrollment_id,
         fee_template_id: None,
@@ -1098,6 +1160,9 @@ pub async fn list_fees(
                 fee_template_id: f.fee_template_id,
                 original_amount: f.original_amount,
                 discount_amount: f.discount_amount,
+                subtotal_amount: f.subtotal_amount,
+                tax_rate: f.tax_rate,
+                tax_amount: f.tax_amount,
                 net_amount: f.net_amount,
                 paid_amount: f.paid_amount,
                 balance_due: f.balance_due,
@@ -1153,22 +1218,38 @@ pub async fn summarize_student_fees(
     ))
 }
 
-#[utoipa::path(get, path = "/api/v1/finance/overview", params(FeeQuery),
+#[derive(Deserialize, utoipa::IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct FinanceOverviewQuery {
+    pub org_unit_id: Option<Uuid>,
+    pub cost_center_id: Option<Uuid>,
+    pub currency_code: Option<String>,
+    pub from_date: Option<NaiveDate>,
+    pub to_date: Option<NaiveDate>,
+}
+
+#[utoipa::path(get, path = "/api/v1/finance/overview", params(FinanceOverviewQuery),
     responses((status = 200, body = FinanceOverviewDto)), security(("bearer" = [])), tag = "Finance")]
 pub async fn get_finance_overview(
     ctx: AuthContext,
     State(state): State<AppState>,
-    Query(q): Query<FeeQuery>,
+    Query(q): Query<FinanceOverviewQuery>,
 ) -> Result<Json<ApiResponse<FinanceOverviewDto>>, ApiError> {
     state
         .permission_checker
         .check(&ctx, orbis_domain::iam::permission::Permission::FinanceRead)
         .await?;
+    if matches!((q.from_date, q.to_date), (Some(from), Some(to)) if from > to) {
+        return Err(
+            orbis_domain::errors::DomainError::Validation("Invalid date range".into()).into(),
+        );
+    }
     let overview = state
         .finance_service
         .get_finance_overview(
             ctx.tenant_id,
             orbis_domain::queries::filters::StudentFeeFilter {
+                ledger_cost_center_id: q.cost_center_id,
                 org_unit_id: q.org_unit_id,
                 currency_code: q.currency_code,
                 from_date: q.from_date,
@@ -1178,6 +1259,7 @@ pub async fn get_finance_overview(
         )
         .await?;
     Ok(ApiResponse::ok(FinanceOverviewDto {
+        treasury: overview.treasury,
         summaries_by_currency: overview
             .summaries_by_currency
             .into_iter()
@@ -1239,7 +1321,7 @@ pub async fn process_payment(
 
     let pay = state
         .finance_service
-        .process_payment(
+        .process_payment_with_dimensions(
             &ctx,
             ctx.tenant_id,
             p.fee_id,
@@ -1268,6 +1350,9 @@ pub async fn process_payment(
             p.payment_date,
             p.notes,
             p.idempotency_key,
+            p.currency_code,
+            p.org_unit_id,
+            p.cost_center_id,
         )
         .await?;
 
@@ -1622,17 +1707,30 @@ pub async fn create_journal_entry(
     let now = Utc::now();
     let user_id = ctx.user_id();
 
+    let entry_currency = p.currency_code.unwrap_or_else(|| "SAR".into());
+    let entry_rate = p.exchange_rate.unwrap_or(Decimal::ONE);
     let lines: Vec<JournalEntryLine> = match p.lines {
         Some(ls) if !ls.is_empty() => ls
             .into_iter()
-            .map(|l| JournalEntryLine {
-                id: Uuid::new_v4(),
-                account_id: l.account_id,
-                debit_amount: l.debit_amount,
-                credit_amount: l.credit_amount,
-                description: l.description,
-                entity_type: l.entity_type,
-                entity_id: l.entity_id,
+            .enumerate()
+            .map(|(idx, l)| {
+                let rate = l.exchange_rate.unwrap_or(entry_rate);
+                JournalEntryLine {
+                    id: Uuid::new_v4(),
+                    account_id: l.account_id,
+                    debit_amount: l.debit_amount,
+                    credit_amount: l.credit_amount,
+                    currency_code: l.currency_code.or_else(|| Some(entry_currency.clone())),
+                    exchange_rate: rate,
+                    base_debit_amount: l.debit_amount * rate,
+                    base_credit_amount: l.credit_amount * rate,
+                    org_unit_id: l.org_unit_id.or(p.org_unit_id),
+                    cost_center_id: l.cost_center_id,
+                    line_index: idx as i32 + 1,
+                    description: l.description,
+                    entity_type: l.entity_type,
+                    entity_id: l.entity_id,
+                }
             })
             .collect(),
         _ => vec![
@@ -1641,6 +1739,13 @@ pub async fn create_journal_entry(
                 account_id: p.debit_account_id,
                 debit_amount: p.amount,
                 credit_amount: Decimal::ZERO,
+                currency_code: Some(entry_currency.clone()),
+                exchange_rate: entry_rate,
+                base_debit_amount: p.amount * entry_rate,
+                base_credit_amount: Decimal::ZERO,
+                org_unit_id: p.org_unit_id,
+                cost_center_id: None,
+                line_index: 1,
                 description: Some(p.description.clone()),
                 entity_type: None,
                 entity_id: None,
@@ -1650,6 +1755,13 @@ pub async fn create_journal_entry(
                 account_id: p.credit_account_id,
                 debit_amount: Decimal::ZERO,
                 credit_amount: p.amount,
+                currency_code: Some(entry_currency.clone()),
+                exchange_rate: entry_rate,
+                base_debit_amount: Decimal::ZERO,
+                base_credit_amount: p.amount * entry_rate,
+                org_unit_id: p.org_unit_id,
+                cost_center_id: None,
+                line_index: 2,
                 description: Some(p.description.clone()),
                 entity_type: None,
                 entity_id: None,
@@ -1657,25 +1769,31 @@ pub async fn create_journal_entry(
         ],
     };
 
+    let accounting_date = match p.accounting_date {
+        Some(date) => date,
+        None => {
+            state
+                .finance_service
+                .current_financial_date(ctx.tenant_id)
+                .await?
+        }
+    };
+    let calendar_id = state
+        .finance_service
+        .validate_and_resolve_calendar(ctx.tenant_id, accounting_date)
+        .await?;
+
     let entry = JournalEntry {
         id: Uuid::new_v4(),
         org_id: ctx.tenant_id,
         reference_number: p
             .reference_number
             .unwrap_or_else(|| format!("JV-{}", Utc::now().timestamp_millis())),
-        accounting_date: match p.accounting_date {
-            Some(date) => date,
-            None => {
-                state
-                    .finance_service
-                    .current_financial_date(ctx.tenant_id)
-                    .await?
-            }
-        },
+        accounting_date,
         amount: p.amount,
-        currency_code: p.currency_code.unwrap_or_else(|| "SAR".into()),
-        exchange_rate: p.exchange_rate.unwrap_or(Decimal::ONE),
-        base_amount: p.amount * p.exchange_rate.unwrap_or(Decimal::ONE),
+        currency_code: entry_currency,
+        exchange_rate: entry_rate,
+        base_amount: p.amount * entry_rate,
         debit_account_id: p.debit_account_id,
         credit_account_id: p.credit_account_id,
         description: p.description,
@@ -1691,7 +1809,10 @@ pub async fn create_journal_entry(
         created_at: now,
         updated_at: now,
         updated_by: user_id,
-        org_unit_id: None,
+        org_unit_id: p.org_unit_id,
+        calendar_id,
+        period_id: None,
+        document_type: p.document_type.or_else(|| Some("manual".into())),
         version: 1,
     };
 
@@ -1747,6 +1868,9 @@ pub async fn split_fee(
             fee_template_id: f.fee_template_id,
             original_amount: f.original_amount,
             discount_amount: f.discount_amount,
+            subtotal_amount: f.subtotal_amount,
+            tax_rate: f.tax_rate,
+            tax_amount: f.tax_amount,
             net_amount: f.net_amount,
             paid_amount: f.paid_amount,
             balance_due: f.balance_due,
@@ -1792,6 +1916,9 @@ pub async fn refund_fee(
         fee_template_id: f.fee_template_id,
         original_amount: f.original_amount,
         discount_amount: f.discount_amount,
+        subtotal_amount: f.subtotal_amount,
+        tax_rate: f.tax_rate,
+        tax_amount: f.tax_amount,
         net_amount: f.net_amount,
         paid_amount: f.paid_amount,
         balance_due: f.balance_due,
@@ -1837,6 +1964,8 @@ pub async fn get_fee_template(
         frequency: t.frequency.to_string(),
         is_mandatory: t.is_mandatory,
         is_active: t.is_active,
+        tax_rate: t.tax_rate,
+        is_tax_inclusive: t.is_tax_inclusive,
         created_at: t.created_at,
         updated_at: t.updated_at,
     }))
@@ -1870,6 +1999,8 @@ pub async fn update_fee_template(
             p.frequency,
             p.is_mandatory,
             p.is_active,
+            p.tax_rate,
+            p.is_tax_inclusive,
         )
         .await?;
 
@@ -1889,6 +2020,8 @@ pub async fn update_fee_template(
         frequency: t.frequency.to_string(),
         is_mandatory: t.is_mandatory,
         is_active: t.is_active,
+        tax_rate: t.tax_rate,
+        is_tax_inclusive: t.is_tax_inclusive,
         created_at: t.created_at,
         updated_at: t.updated_at,
     }))
@@ -2166,6 +2299,7 @@ pub async fn process_disbursement(
                     beneficiary_account_id: line.beneficiary_account_id,
                     amount: line.amount,
                     notes: line.notes,
+                    cost_center_id: line.cost_center_id,
                 },
             )
             .collect(),
@@ -2180,6 +2314,8 @@ pub async fn process_disbursement(
         beneficiary_id: p.beneficiary_id,
         notes: p.notes,
         voucher_date: p.voucher_date,
+        org_unit_id: p.org_unit_id,
+        cost_center_id: p.cost_center_id,
     };
 
     let entry = state
@@ -2228,6 +2364,8 @@ pub async fn create_sub_account(
         entity_type: a.entity_type,
         entity_id: a.entity_id,
         currency: a.currency_code,
+        allow_multi_currency: a.allow_multi_currency,
+        org_unit_id: a.org_unit_id,
         is_active: a.is_active,
         is_control_account: a.is_control_account,
         is_system_account: a.is_system_account,
@@ -2354,6 +2492,313 @@ pub async fn disburse_payroll_handler(
     Ok(ApiResponse::ok(map_journal_entry_to_dto(entry)))
 }
 
+#[derive(Deserialize, ToSchema)]
+pub struct CreateCostCenterRequest {
+    pub code: String,
+    pub name: String,
+    pub name_ar: Option<String>,
+    pub center_type: Option<String>,
+    pub parent_id: Option<Uuid>,
+    pub org_unit_id: Option<Uuid>,
+}
+
+#[derive(Deserialize, ToSchema)]
+pub struct UpdateCostCenterRequest {
+    pub name: Option<String>,
+    pub name_ar: Option<String>,
+    pub center_type: Option<String>,
+    pub org_unit_id: Option<Uuid>,
+    pub is_active: Option<bool>,
+}
+
+#[derive(Deserialize, ToSchema, IntoParams)]
+pub struct AccountBalancesQuery {
+    pub calendar_id: Option<Uuid>,
+    pub org_unit_id: Option<Uuid>,
+    pub cost_center_id: Option<Uuid>,
+    pub currency_code: Option<String>,
+}
+
+#[derive(Deserialize, ToSchema)]
+pub struct SetOpeningBalanceRequest {
+    pub account_id: Uuid,
+    pub calendar_id: Option<Uuid>,
+    pub org_unit_id: Option<Uuid>,
+    pub cost_center_id: Option<Uuid>,
+    pub currency_code: String,
+    pub opening_debit: Decimal,
+    pub opening_credit: Decimal,
+}
+
+#[derive(Deserialize, ToSchema)]
+pub struct CloseCalendarAccountingRequest {
+    pub retained_earnings_account_id: Uuid,
+}
+
+#[derive(Deserialize, ToSchema)]
+pub struct DualCurrencyEntryRequest {
+    pub debit_account_id: Uuid,
+    pub debit_currency: String,
+    pub debit_amount: Decimal,
+    pub credit_account_id: Uuid,
+    pub credit_currency: String,
+    pub credit_amount: Decimal,
+    pub accounting_date: Option<NaiveDate>,
+    pub description: String,
+    pub org_unit_id: Option<Uuid>,
+    pub debit_cost_center_id: Option<Uuid>,
+    pub credit_cost_center_id: Option<Uuid>,
+    pub entity_type: Option<String>,
+    pub entity_id: Option<Uuid>,
+}
+
+#[derive(Deserialize, ToSchema)]
+pub struct InterBranchEntryRequest {
+    pub from_org_unit_id: Uuid,
+    pub to_org_unit_id: Uuid,
+    pub from_account_id: Uuid,
+    pub to_account_id: Uuid,
+    pub currency_code: String,
+    pub amount: Decimal,
+    pub accounting_date: Option<NaiveDate>,
+    pub description: String,
+    pub from_cost_center_id: Option<Uuid>,
+    pub to_cost_center_id: Option<Uuid>,
+}
+
+pub async fn list_cost_centers(
+    ctx: AuthContext,
+    State(state): State<AppState>,
+) -> Result<Json<ApiResponse<Vec<orbis_domain::entities::cost_center::CostCenter>>>, ApiError> {
+    let items = state
+        .finance_service
+        .list_cost_centers(&ctx, ctx.tenant_id)
+        .await?;
+    Ok(ApiResponse::ok(items))
+}
+
+pub async fn create_cost_center(
+    ctx: AuthContext,
+    State(state): State<AppState>,
+    Json(p): Json<CreateCostCenterRequest>,
+) -> Result<Json<ApiResponse<orbis_domain::entities::cost_center::CostCenter>>, ApiError> {
+    let item = state
+        .finance_service
+        .create_cost_center(
+            &ctx,
+            ctx.tenant_id,
+            p.code,
+            p.name,
+            p.name_ar,
+            p.center_type.unwrap_or_else(|| "general".into()),
+            p.parent_id,
+            p.org_unit_id,
+        )
+        .await?;
+    Ok(ApiResponse::ok(item))
+}
+
+pub async fn update_cost_center(
+    ctx: AuthContext,
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+    Json(p): Json<UpdateCostCenterRequest>,
+) -> Result<Json<ApiResponse<orbis_domain::entities::cost_center::CostCenter>>, ApiError> {
+    let item = state
+        .finance_service
+        .update_cost_center(
+            &ctx,
+            ctx.tenant_id,
+            id,
+            p.name,
+            p.name_ar,
+            p.center_type,
+            p.org_unit_id,
+            p.is_active,
+        )
+        .await?;
+    Ok(ApiResponse::ok(item))
+}
+
+pub async fn delete_cost_center(
+    ctx: AuthContext,
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+) -> Result<Json<ApiResponse<bool>>, ApiError> {
+    state
+        .finance_service
+        .delete_cost_center(&ctx, ctx.tenant_id, id)
+        .await?;
+    Ok(ApiResponse::ok(true))
+}
+
+pub async fn close_calendar_accounting(
+    ctx: AuthContext,
+    State(state): State<AppState>,
+    Path(calendar_id): Path<Uuid>,
+    Json(p): Json<CloseCalendarAccountingRequest>,
+) -> Result<Json<ApiResponse<JournalEntryDto>>, ApiError> {
+    let entry = state
+        .finance_service
+        .close_calendar_accounting(
+            &ctx,
+            ctx.tenant_id,
+            calendar_id,
+            p.retained_earnings_account_id,
+        )
+        .await?;
+    Ok(ApiResponse::ok(map_journal_entry_to_dto(entry)))
+}
+
+pub async fn create_dual_currency_entry(
+    ctx: AuthContext,
+    State(state): State<AppState>,
+    Json(p): Json<DualCurrencyEntryRequest>,
+) -> Result<Json<ApiResponse<JournalEntryDto>>, ApiError> {
+    let date = match p.accounting_date {
+        Some(d) => d,
+        None => {
+            state
+                .finance_service
+                .current_financial_date(ctx.tenant_id)
+                .await?
+        }
+    };
+    let entry = state
+        .finance_service
+        .create_dual_currency_entry(
+            &ctx,
+            ctx.tenant_id,
+            p.debit_account_id,
+            p.debit_currency,
+            p.debit_amount,
+            p.credit_account_id,
+            p.credit_currency,
+            p.credit_amount,
+            date,
+            p.description,
+            p.org_unit_id,
+            p.debit_cost_center_id,
+            p.credit_cost_center_id,
+            p.entity_type,
+            p.entity_id,
+        )
+        .await?;
+    Ok(ApiResponse::ok(map_journal_entry_to_dto(entry)))
+}
+
+pub async fn list_account_balances(
+    ctx: AuthContext,
+    State(state): State<AppState>,
+    Query(q): Query<AccountBalancesQuery>,
+) -> Result<Json<ApiResponse<Vec<orbis_domain::entities::account_balance::AccountBalance>>>, ApiError>
+{
+    let items = state
+        .finance_service
+        .list_account_balances(
+            &ctx,
+            ctx.tenant_id,
+            q.calendar_id,
+            q.org_unit_id,
+            q.cost_center_id,
+            q.currency_code,
+        )
+        .await?;
+    Ok(ApiResponse::ok(items))
+}
+
+pub async fn set_opening_balance(
+    ctx: AuthContext,
+    State(state): State<AppState>,
+    Json(p): Json<SetOpeningBalanceRequest>,
+) -> Result<Json<ApiResponse<orbis_domain::entities::account_balance::AccountBalance>>, ApiError> {
+    let item = state
+        .finance_service
+        .set_opening_balance(
+            &ctx,
+            ctx.tenant_id,
+            p.account_id,
+            p.calendar_id,
+            p.org_unit_id,
+            p.cost_center_id,
+            p.currency_code,
+            p.opening_debit,
+            p.opening_credit,
+        )
+        .await?;
+    Ok(ApiResponse::ok(item))
+}
+
+pub async fn create_inter_branch_entry(
+    ctx: AuthContext,
+    State(state): State<AppState>,
+    Json(p): Json<InterBranchEntryRequest>,
+) -> Result<Json<ApiResponse<JournalEntryDto>>, ApiError> {
+    let date = match p.accounting_date {
+        Some(d) => d,
+        None => {
+            state
+                .finance_service
+                .current_financial_date(ctx.tenant_id)
+                .await?
+        }
+    };
+    let entry = state
+        .finance_service
+        .create_inter_branch_entry(
+            &ctx,
+            ctx.tenant_id,
+            p.from_org_unit_id,
+            p.to_org_unit_id,
+            p.from_account_id,
+            p.to_account_id,
+            p.currency_code,
+            p.amount,
+            date,
+            p.description,
+            p.from_cost_center_id,
+            p.to_cost_center_id,
+        )
+        .await?;
+    Ok(ApiResponse::ok(map_journal_entry_to_dto(entry)))
+}
+
+pub async fn ensure_branch_clearing_account(
+    ctx: AuthContext,
+    State(state): State<AppState>,
+    Path(org_unit_id): Path<Uuid>,
+) -> Result<Json<ApiResponse<AccountDto>>, ApiError> {
+    let a = state
+        .finance_service
+        .ensure_branch_clearing_account(&ctx, ctx.tenant_id, org_unit_id)
+        .await?;
+    Ok(ApiResponse::ok(AccountDto {
+        id: a.id,
+        org_id: a.org_id,
+        code: a.code,
+        name: a.name,
+        name_ar: a.name_ar,
+        account_type: a.account_type.to_string(),
+        sub_type: a.sub_type,
+        parent_id: a.parent_id,
+        entity_type: a.entity_type,
+        entity_id: a.entity_id,
+        currency: a.currency_code,
+        allow_multi_currency: a.allow_multi_currency,
+        org_unit_id: a.org_unit_id,
+        is_active: a.is_active,
+        is_control_account: a.is_control_account,
+        is_system_account: a.is_system_account,
+        is_finance_default: false,
+        balances: a.balances,
+        created_by: a.created_by,
+        updated_by: a.updated_by,
+        version: a.version,
+        created_at: a.created_at,
+        updated_at: a.updated_at,
+    }))
+}
+
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/v1/accounts", post(create_account).get(list_accounts))
@@ -2422,5 +2867,34 @@ pub fn routes() -> Router<AppState> {
         .route(
             "/api/v1/finance/payroll/disbursement",
             post(disburse_payroll_handler),
+        )
+        .route(
+            "/api/v1/cost-centers",
+            get(list_cost_centers).post(create_cost_center),
+        )
+        .route(
+            "/api/v1/cost-centers/:id",
+            patch(update_cost_center).delete(delete_cost_center),
+        )
+        .route(
+            "/api/v1/finance/calendars/:id/close",
+            post(close_calendar_accounting),
+        )
+        .route("/api/v1/account-balances", get(list_account_balances))
+        .route(
+            "/api/v1/account-balances/opening",
+            post(set_opening_balance),
+        )
+        .route(
+            "/api/v1/journal-entries/dual-currency",
+            post(create_dual_currency_entry),
+        )
+        .route(
+            "/api/v1/journal-entries/inter-branch",
+            post(create_inter_branch_entry),
+        )
+        .route(
+            "/api/v1/finance/branches/:id/clearing-account",
+            post(ensure_branch_clearing_account),
         )
 }

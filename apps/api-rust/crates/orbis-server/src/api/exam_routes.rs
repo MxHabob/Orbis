@@ -154,6 +154,7 @@ pub struct GenerateSeatingRequest {
     pub room_ids: Vec<Uuid>,
     pub prefix: Option<String>,
     pub start_number: Option<u32>,
+    pub fill_mode: Option<String>,
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -533,6 +534,7 @@ async fn generate_seating(
             p.room_ids,
             p.prefix,
             p.start_number,
+            p.fill_mode,
         )
         .await?;
     let dtos = seatings

@@ -13,7 +13,11 @@ import JournalLineDetails from "./components/journal-line-details.svelte";
 import VoucherMetadata from "./components/voucher-metadata.svelte";
 import { authStore } from "$lib/stores";
 import { createCashierAssignmentQuery } from "./queries";
-import { eligibleTreasuries, resolveTreasury } from "./treasury-policy";
+import {
+  accountAcceptsCurrency,
+  eligibleTreasuries,
+  resolveTreasury,
+} from "./treasury-policy";
 import { LoadingIndicator } from "@orbis/ui";
 import * as m from "$lib/paraglide/messages";
 import { onMount } from "svelte";
@@ -95,7 +99,7 @@ const availableCurrencies = $derived([
   ...currencies,
   ...treasuries
     .map((account) => account.currency)
-    .filter((currency) => Boolean(currency))
+    .filter((currency): currency is string => Boolean(currency))
     .filter(
       (currency) =>
         !currencies.some(
@@ -125,9 +129,8 @@ const methodTreasuries = $derived(
   eligibleTreasuries(treasuries, paymentMethod, cashAssignment),
 );
 const treasuryAccountsForCurrency = $derived(
-  methodTreasuries.filter(
-    (account) =>
-      account.currency.toUpperCase() === selectedCurrency.toUpperCase(),
+  methodTreasuries.filter((account) =>
+    accountAcceptsCurrency(account, selectedCurrency),
   ),
 );
 const activeTreasuryId = $derived(
@@ -151,7 +154,7 @@ const disbursementAccounts = $derived(
     (account) =>
       account.is_active &&
       !isCashOrBankAccount(account) &&
-      account.currency.toUpperCase() === selectedCurrency.toUpperCase(),
+      accountAcceptsCurrency(account, selectedCurrency),
   ),
 );
 const calculatedTotal = $derived(
@@ -221,18 +224,21 @@ function clearForm() {
 
 function handleTreasuryChange(accountId: string) {
   treasuryAccountId = accountId;
-  const currency = treasuries.find(
-    (account) => account.id === accountId,
-  )?.currency;
-  if (currency) selectedCurrency = currency.toUpperCase();
+  const treasury = treasuries.find((account) => account.id === accountId);
+  const restrictedCurrency =
+    treasury && treasury.allow_multi_currency === false
+      ? treasury.currency
+      : null;
+  if (restrictedCurrency) selectedCurrency = restrictedCurrency.toUpperCase();
+  const targetCurrency = restrictedCurrency || selectedCurrency;
   for (const line of disbursementLines) {
     const account = accounts.find(
       (candidate) => candidate.id === line.beneficiaryAccountId,
     );
     if (
       account &&
-      currency &&
-      account.currency.toUpperCase() !== currency.toUpperCase()
+      targetCurrency &&
+      !accountAcceptsCurrency(account, targetCurrency)
     ) {
       line.beneficiaryAccountId = "";
     }
@@ -242,9 +248,15 @@ function handleTreasuryChange(accountId: string) {
 function handleCurrencyChange(currencyCode: string | undefined) {
   if (!currencyCode || currencyCode === selectedCurrency) return;
   selectedCurrency = currencyCode.toUpperCase();
-  const treasury = methodTreasuries.find(
-    (account) => account.currency.toUpperCase() === currencyCode.toUpperCase(),
-  );
+  const treasury =
+    methodTreasuries.find(
+      (account) =>
+        account.id === treasuryAccountId &&
+        accountAcceptsCurrency(account, currencyCode),
+    ) ??
+    methodTreasuries.find((account) =>
+      accountAcceptsCurrency(account, currencyCode),
+    );
   if (treasury) handleTreasuryChange(treasury.id);
   else {
     treasuryAccountId = "";

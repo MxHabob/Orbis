@@ -64,6 +64,7 @@ const summaryKpis = $derived.by(() => {
 const statementColumns = $derived.by((): OrbisColumnDef[] => [
   {
     id: "__idx",
+    pin: "colPinStart",
     prop: "__idx",
     header: "#",
     name: "#",

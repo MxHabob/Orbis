@@ -51,6 +51,7 @@ import {
   type SortSpec,
 } from "@orbis/svelte-grid";
 import SearchableSelect from "$lib/shared/components/searchable-select.svelte";
+import PeriodSelect from "$lib/features/academics/components/period-select.svelte";
 import {
   buildInstallmentDates,
   hasOrderedInstallmentDates,
@@ -464,6 +465,8 @@ async function handleRefundFee() {
 // ── Grid Data ─────────────────────────────────────────────────────────
 function toFeeGridRow(f: StudentFeeDto, idx: number, today: string) {
   const net = Number(f.net_amount ?? f.original_amount ?? 0);
+  const tax = Number(f.tax_amount ?? 0);
+  const subtotal = Number(f.subtotal_amount ?? Math.max(0, net - tax));
   const paid = Number(f.paid_amount ?? 0);
   const balance = Number(f.balance_due ?? Math.max(0, net - paid));
   const curr = getFeeCurrency(f);
@@ -490,6 +493,8 @@ function toFeeGridRow(f: StudentFeeDto, idx: number, today: string) {
             ? "overdue"
             : "pending",
     template_display: getFeeTemplateName(f),
+    subtotal_formatted: formatCurrency(subtotal, curr),
+    tax_formatted: formatCurrency(tax, curr),
     net_formatted: formatCurrency(net, curr),
     paid_formatted: formatCurrency(paid, curr),
     balance_formatted: formatCurrency(balance, curr),
@@ -547,6 +552,17 @@ const columns: OrbisColumnDef[] = [
     width: 180,
     size: 180,
     readonly: true,
+  },
+  {
+    id: "tax_formatted",
+    prop: "tax_formatted",
+    header: m.finance_ui_tax_amount(),
+    name: m.finance_ui_tax_amount(),
+    width: 110,
+    size: 110,
+    readonly: true,
+    align: "end",
+    cellClass: "font-mono text-muted-foreground",
   },
   {
     id: "net_formatted",
@@ -866,12 +882,10 @@ async function exportCsv() {
 
               <div class="min-w-0">
                 <Label for="fee-academic-period" class="text-xs font-semibold text-foreground mb-1 block">{m.finance_ui_academic_period()}</Label>
-                <SearchableSelect id="fee-academic-period"
+                <PeriodSelect id="fee-academic-period"
                   value={formPeriodId}
                   placeholder={m.finance_ui_period_placeholder()}
                   items={periods}
-                  getItemValue={(p) => p.id}
-                  getItemLabel={(p) => p.name_ar || p.name}
                   onchange={(val) => { if (val) formPeriodId = val; }}
                   class="w-full h-8 text-xs bg-background border-border/60"
                 />
@@ -1153,6 +1167,8 @@ async function exportCsv() {
     { label: m.finance_ui_student(), value: detailRow.student_display },
     { label: m.finance_ui_fee_template(), value: detailRow.template_display },
     { label: m.finance_ui_due_date(), value: detailRow.due_date_display },
+    { label: m.finance_ui_subtotal_amount(), value: detailRow.subtotal_formatted },
+    { label: m.finance_ui_tax_amount(), value: detailRow.tax_formatted },
     { label: m.finance_ui_net_amount(), value: detailRow.net_formatted },
     { label: m.finance_ui_paid_amount_label(), value: detailRow.paid_formatted },
     { label: m.finance_ui_full_balance(), value: detailRow.balance_formatted },

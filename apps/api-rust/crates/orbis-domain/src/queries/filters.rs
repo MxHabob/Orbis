@@ -77,6 +77,8 @@ pub struct StudentFilter {
     pub period_id: Option<Uuid>,
     pub section_id: Option<Uuid>,
     pub status: Option<StudentStatus>,
+    #[serde(default)]
+    pub enrollment_status: Option<EnrollmentStatus>,
     pub standing: Option<AcademicStanding>,
     pub search: Option<String>,
     pub pagination: Option<PaginationParams>,
@@ -158,6 +160,7 @@ pub struct PaymentFilter {
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize, utoipa::ToSchema)]
 pub struct StudentFeeFilter {
+    pub ledger_cost_center_id: Option<Uuid>,
     pub student_id: Option<Uuid>,
     pub enrollment_id: Option<Uuid>,
     pub fee_template_id: Option<Uuid>,

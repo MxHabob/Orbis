@@ -1,6 +1,7 @@
 <script lang="ts">
 import * as m from "$lib/paraglide/messages";
 import { onMount } from "svelte";
+import { preferencesService } from "$lib/core/preferences/preferences.svelte";
 import type { ChartId, ChartLayoutItem, ColSpan } from "./utils/types";
 import { DEFAULT_CHART_LAYOUT } from "./utils/types";
 import MetricsSettings from "./components/metrics-settings.svelte";
@@ -28,10 +29,19 @@ let selectedClass = $state("all");
 let layout = $state<ChartLayoutItem[]>(DEFAULT_CHART_LAYOUT);
 
 onMount(() => {
+  const fromPrefs = preferencesService.get("metrics.chartLayout");
+  if (Array.isArray(fromPrefs) && fromPrefs.length > 0) {
+    layout = fromPrefs as ChartLayoutItem[];
+    return;
+  }
   const saved = localStorage.getItem("orbis_reports_chart_layout");
   if (saved) {
     try {
-      layout = JSON.parse(saved);
+      const parsed = JSON.parse(saved);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        layout = parsed;
+        preferencesService.set("metrics.chartLayout", parsed);
+      }
     } catch (e) {
       console.error("Error parsing saved layout:", e);
     }
@@ -42,7 +52,7 @@ function handleResizeChart(id: ChartId, newColSpan: ColSpan) {
   layout = layout.map((item) =>
     item.id === id ? { ...item, colSpan: newColSpan } : item,
   );
-  localStorage.setItem("orbis_reports_chart_layout", JSON.stringify(layout));
+  preferencesService.set("metrics.chartLayout", layout);
 }
 </script>
 

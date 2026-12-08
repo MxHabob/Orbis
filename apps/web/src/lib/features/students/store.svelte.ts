@@ -12,6 +12,7 @@ class StudentsStore {
   searchQuery = $state("");
   selectedSectionId = $state<string | null>(null);
   statusFilter = $state<string>("active"); // active, inactive, withdrawn, graduated, suspended, all
+  enrollmentStatusFilter = $state<"all" | "pending_approval">("all");
 
   /**
    * Helper to filter a student list using the store's current filters.
@@ -57,6 +58,7 @@ class StudentsStore {
     this.searchQuery = "";
     this.selectedSectionId = null;
     this.statusFilter = "active";
+    this.enrollmentStatusFilter = "all";
   }
 }
 

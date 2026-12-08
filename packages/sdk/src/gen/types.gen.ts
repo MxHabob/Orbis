@@ -161,6 +161,7 @@ export type AcademicResultViewDto = {
   approved_at?: string | null;
   approved_by?: string | null;
   calendar_id?: string | null;
+  correction_reason?: string | null;
   learner_id: string;
   org_id: string;
   payload: unknown;
@@ -209,11 +210,12 @@ export type AcademicSettingsDto = {
 
 export type AccountDto = {
   account_type: string;
+  allow_multi_currency: boolean;
   balances: unknown;
   code: string;
   created_at: string;
   created_by?: string | null;
-  currency: string;
+  currency?: string | null;
   entity_id?: string | null;
   entity_type?: string | null;
   id: string;
@@ -224,6 +226,7 @@ export type AccountDto = {
   name: string;
   name_ar?: string | null;
   org_id: string;
+  org_unit_id?: string | null;
   parent_id?: string | null;
   sub_type?: string | null;
   updated_at: string;
@@ -323,6 +326,7 @@ export type AiCustomReportResponse = {
 };
 
 export type AiMessage = {
+  attachments?: Array<unknown>;
   content: string;
   created_at?: string | null;
   role: string;
@@ -1240,10 +1244,12 @@ export type CreateFeeTemplateRequest = {
   default_amount: string;
   frequency?: string | null;
   is_mandatory?: boolean | null;
+  is_tax_inclusive?: boolean | null;
   name: string;
   name_ar?: string | null;
   receivable_account_id?: string | null;
   revenue_account_id?: string | null;
+  tax_rate?: string | null;
 };
 
 export type CreateFolderRequest = {
@@ -1267,11 +1273,15 @@ export type CreateGroupRequest = {
 
 export type CreateJournalEntryLineRequest = {
   account_id: string;
+  cost_center_id?: string | null;
   credit_amount: string;
+  currency_code?: string | null;
   debit_amount: string;
   description?: string | null;
   entity_id?: string | null;
   entity_type?: string | null;
+  exchange_rate?: string | null;
+  org_unit_id?: string | null;
 };
 
 export type CreateJournalEntryRequest = {
@@ -1282,8 +1292,10 @@ export type CreateJournalEntryRequest = {
   debit_account_id: string;
   description: string;
   description_ar?: string | null;
+  document_type?: string | null;
   exchange_rate?: string | null;
   lines?: Array<CreateJournalEntryLineRequest> | null;
+  org_unit_id?: string | null;
   reference_number?: string | null;
 };
 
@@ -1911,11 +1923,13 @@ export type FeeTemplateDto = {
   id: string;
   is_active: boolean;
   is_mandatory: boolean;
+  is_tax_inclusive: boolean;
   name: string;
   name_ar?: string | null;
   org_id: string;
   receivable_account_id: string;
   revenue_account_id: string;
+  tax_rate: string;
   updated_at: string;
 };
 
@@ -1932,6 +1946,7 @@ export type FinanceOverviewDto = {
   branch_receivables: Array<BranchReceivableOverviewDto>;
   overdue_debtors: Array<OverdueDebtorOverviewDto>;
   summaries_by_currency: Array<FinanceCurrencyOverviewDto>;
+  treasury: Array<unknown>;
 };
 
 export type FinanceSettingsDto = {
@@ -2008,6 +2023,7 @@ export type GenerateReportResponse = {
 
 export type GenerateSeatingRequest = {
   exam_session_id: string;
+  fill_mode?: string | null;
   prefix?: string | null;
   room_ids?: Array<string>;
   start_number?: number | null;
@@ -2249,6 +2265,7 @@ export type JournalEntryDto = {
   accounting_date: string;
   amount: string;
   base_amount: string;
+  calendar_id?: string | null;
   created_at: string;
   created_by?: string | null;
   credit_account_id: string;
@@ -2256,12 +2273,14 @@ export type JournalEntryDto = {
   debit_account_id: string;
   description: string;
   description_ar?: string | null;
+  document_type?: string | null;
   exchange_rate: string;
   id: string;
   is_reversed: boolean;
   lines: Array<JournalEntryLineDto>;
   org_id: string;
   org_unit_id?: string | null;
+  period_id?: string | null;
   reference_number: string;
   reversal_reason?: string | null;
   reversed_by?: string | null;
@@ -2275,12 +2294,19 @@ export type JournalEntryDto = {
 
 export type JournalEntryLineDto = {
   account_id: string;
+  base_credit_amount: string;
+  base_debit_amount: string;
+  cost_center_id?: string | null;
   credit_amount: string;
+  currency_code?: string | null;
   debit_amount: string;
   description?: string | null;
   entity_id?: string | null;
   entity_type?: string | null;
+  exchange_rate: string;
   id: string;
+  line_index: number;
+  org_unit_id?: string | null;
 };
 
 export type LinkedDependentDto = {
@@ -2528,6 +2554,7 @@ export type OrgUnitDto = {
   building?: string | null;
   capacity?: number | null;
   children_count: number;
+  clearing_account_id?: string | null;
   code?: string | null;
   created_at: string;
   created_by?: string | null;
@@ -2564,6 +2591,7 @@ export type OrganizationSettingsDto = {
   promotion?: PromotionSettings;
   security?: SecuritySettings;
   student_sort?: StudentSortSettingsDto;
+  workflow?: unknown;
 };
 
 export type OutcomePolicy = {
@@ -2736,6 +2764,36 @@ export type PermissionRuleDto = {
   role: string;
 };
 
+export type PersonDto = {
+  address?: string | null;
+  avatar_url?: string | null;
+  birth_date?: string | null;
+  blood_type?: string | null;
+  created_at: string;
+  display_name?: string | null;
+  email?: string | null;
+  first_name: string;
+  first_name_ar?: string | null;
+  full_name: string;
+  full_name_ar?: string | null;
+  gender?: string | null;
+  id: string;
+  last_name: string;
+  last_name_ar?: string | null;
+  marital_status?: string | null;
+  medical_notes?: string | null;
+  middle_name?: string | null;
+  middle_name_ar?: string | null;
+  national_id?: string | null;
+  nationality?: string | null;
+  org_id?: string | null;
+  passport_number?: string | null;
+  phone?: string | null;
+  place_of_birth?: string | null;
+  special_needs_notes?: string | null;
+  updated_at: string;
+};
+
 export type PlatformSessionPolicy = {
   /**
    * Hard maximum session lifetime in hours from initial login regardless of activity.
@@ -2815,6 +2873,8 @@ export type ProcessPaymentRequest = {
   account_id: string;
   additional_allocations?: Array<ReceiptAllocationRequest> | null;
   amount: string;
+  cost_center_id?: string | null;
+  currency_code?: string | null;
   enrollment_id?: string | null;
   fee_id?: string | null;
   /**
@@ -2823,6 +2883,7 @@ export type ProcessPaymentRequest = {
   idempotency_key?: string | null;
   method: string;
   notes?: string | null;
+  org_unit_id?: string | null;
   payer_name?: string | null;
   payer_phone?: string | null;
   payment_date?: string | null;
@@ -3570,6 +3631,9 @@ export type StudentFeeDto = {
   period_id: string;
   status: string;
   student_id: string;
+  subtotal_amount: string;
+  tax_amount: string;
+  tax_rate: string;
   updated_at: string;
 };
 
@@ -3607,10 +3671,12 @@ export type StudentPageResponse = {
 };
 
 export type StudentProgressionItemInput = {
+  academic_status?: string | null;
   already_enrolled_in_target?: boolean;
   attendance_rate?: string | null;
   decision: string;
   enrollment_id: string;
+  failed_subjects?: Array<string>;
   failed_subjects_count?: number;
   final_gpa?: string | null;
   financial_balance_due?: string;
@@ -3641,7 +3707,8 @@ export type StudentSortField =
   | "admitted_at"
   | "status"
   | "birth_date"
-  | "gender";
+  | "gender"
+  | "section";
 
 export type StudentSortSettingsDto = {
   direction?: StudentSortDirection;
@@ -3858,6 +3925,25 @@ export type TransitionPeriodStateRequest = {
   state: string;
 };
 
+export type TreasuryCurrencyOverview = {
+  chart_max: string;
+  currency: string;
+  daily: boolean;
+  periods: Array<TreasuryPeriod>;
+  totals: TreasuryMovement;
+};
+
+export type TreasuryMovement = {
+  credits: string;
+  debits: string;
+  net: string;
+};
+
+export type TreasuryPeriod = {
+  date: string;
+  movement: TreasuryMovement;
+};
+
 export type UiContext = {
   active_filters?: unknown;
   domain?: string | null;
@@ -3982,10 +4068,12 @@ export type UpdateFeeTemplateRequest = {
   frequency?: string | null;
   is_active?: boolean | null;
   is_mandatory?: boolean | null;
+  is_tax_inclusive?: boolean | null;
   name: string;
   name_ar?: string | null;
   receivable_account_id?: string | null;
   revenue_account_id?: string | null;
+  tax_rate?: string | null;
 };
 
 export type UpdateFolderRequest = {
@@ -4050,6 +4138,30 @@ export type UpdatePeriodRequest = {
   name_ar?: string | null;
   period_kind?: string | null;
   start_date?: string | null;
+};
+
+export type UpdatePersonRequest = {
+  address?: string | null;
+  avatar_url?: string | null;
+  birth_date?: string | null;
+  blood_type?: string | null;
+  display_name?: string | null;
+  email?: string | null;
+  first_name?: string | null;
+  first_name_ar?: string | null;
+  gender?: string | null;
+  last_name?: string | null;
+  last_name_ar?: string | null;
+  marital_status?: string | null;
+  medical_notes?: string | null;
+  middle_name?: string | null;
+  middle_name_ar?: string | null;
+  national_id?: string | null;
+  nationality?: string | null;
+  passport_number?: string | null;
+  phone?: string | null;
+  place_of_birth?: string | null;
+  special_needs_notes?: string | null;
 };
 
 export type UpdatePreferencesRequest = {
@@ -6818,20 +6930,11 @@ export type GetFinanceOverviewData = {
   body?: never;
   path?: never;
   query?: {
-    enrollment_id?: string | null;
-    student_id?: string | null;
-    period_id?: string | null;
     org_unit_id?: string | null;
+    cost_center_id?: string | null;
     currency_code?: string | null;
     from_date?: string | null;
     to_date?: string | null;
-    status?: string | null;
-    is_overdue?: boolean | null;
-    search?: string | null;
-    sort_by?: string | null;
-    sort_dir?: string | null;
-    page?: number | null;
-    page_size?: number | null;
   };
   url: "/api/v1/finance/overview";
 };
@@ -8487,6 +8590,10 @@ export type GetDashboardData = {
      * Restrict metrics to an authorized unit and its descendants
      */
     org_unit_id?: string | null;
+    /**
+     * Academic period ID (includes descendant sub-periods)
+     */
+    period_id?: string | null;
   };
   url: "/api/v1/organizations/current/dashboard";
 };
@@ -8703,6 +8810,43 @@ export type DeletePaymentResponses = {
 
 export type DeletePaymentResponse =
   DeletePaymentResponses[keyof DeletePaymentResponses];
+
+export type GetPersonData = {
+  body?: never;
+  path: {
+    /**
+     * Person ID
+     */
+    id: string;
+  };
+  query?: never;
+  url: "/api/v1/persons/{id}";
+};
+
+export type GetPersonResponses = {
+  200: PersonDto;
+};
+
+export type GetPersonResponse = GetPersonResponses[keyof GetPersonResponses];
+
+export type UpdatePersonData = {
+  body: UpdatePersonRequest;
+  path: {
+    /**
+     * Person ID
+     */
+    id: string;
+  };
+  query?: never;
+  url: "/api/v1/persons/{id}";
+};
+
+export type UpdatePersonResponses = {
+  200: PersonDto;
+};
+
+export type UpdatePersonResponse =
+  UpdatePersonResponses[keyof UpdatePersonResponses];
 
 export type EvaluateCohortData = {
   body: EvaluateCohortRequest;
@@ -9788,6 +9932,7 @@ export type ListStudentsData = {
     period_id?: string | null;
     section_id?: string | null;
     status?: string | null;
+    enrollment_status?: string | null;
     standing?: string | null;
     search?: string | null;
     page?: number | null;

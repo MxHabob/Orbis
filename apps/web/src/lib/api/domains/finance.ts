@@ -48,11 +48,21 @@ import type {
   DiscountTemplateDto,
   CreateDiscountTemplateRequest,
   StudentFeeFilterParams,
+  FinanceOverviewFilter,
+  FinanceOverviewDto,
   PaymentFilterParams,
   StatementResponseDto,
   StatementFilterParams,
   ProcessDisbursementRequest,
   CreateSubAccountRequest,
+  CostCenterDto,
+  CreateCostCenterRequest,
+  UpdateCostCenterRequest,
+  AccountBalanceDto,
+  AccountBalancesQuery,
+  SetOpeningBalanceRequest,
+  DualCurrencyEntryRequest,
+  InterBranchEntryRequest,
   SettleGatewayPayoutRequest,
   PostPayrollRequest,
   DisbursePayrollRequest,
@@ -162,11 +172,8 @@ export function createFinanceApi(transport: ApiTransport) {
     },
 
     async getFinanceOverview(
-      filter?: Pick<
-        StudentFeeFilterParams,
-        "org_unit_id" | "from_date" | "to_date" | "currency_code"
-      >,
-    ): Promise<import("../types").FinanceOverviewDto> {
+      filter?: FinanceOverviewFilter,
+    ): Promise<FinanceOverviewDto> {
       const query = new URLSearchParams();
       for (const [key, value] of Object.entries(filter ?? {})) {
         if (value) query.set(key, value);
@@ -457,6 +464,109 @@ export function createFinanceApi(transport: ApiTransport) {
         {
           method: "POST",
           body: JSON.stringify(req),
+        },
+      );
+    },
+
+    async listCostCenters(): Promise<CostCenterDto[]> {
+      return transport.fetchApi<CostCenterDto[]>("/api/v1/cost-centers");
+    },
+
+    async createCostCenter(
+      req: CreateCostCenterRequest,
+    ): Promise<CostCenterDto> {
+      return transport.fetchApi<CostCenterDto>("/api/v1/cost-centers", {
+        method: "POST",
+        body: JSON.stringify(req),
+      });
+    },
+
+    async updateCostCenter(
+      id: string,
+      req: UpdateCostCenterRequest,
+    ): Promise<CostCenterDto> {
+      return transport.fetchApi<CostCenterDto>(`/api/v1/cost-centers/${id}`, {
+        method: "PATCH",
+        body: JSON.stringify(req),
+      });
+    },
+
+    async deleteCostCenter(id: string): Promise<boolean> {
+      return transport.fetchApi<boolean>(`/api/v1/cost-centers/${id}`, {
+        method: "DELETE",
+      });
+    },
+
+    async closeCalendarAccounting(
+      calendarId: string,
+      retainedEarningsAccountId: string,
+    ): Promise<JournalEntryDto> {
+      return transport.fetchApi<JournalEntryDto>(
+        `/api/v1/finance/calendars/${calendarId}/close`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            retained_earnings_account_id: retainedEarningsAccountId,
+          }),
+        },
+      );
+    },
+
+    async listAccountBalances(
+      query?: AccountBalancesQuery,
+    ): Promise<AccountBalanceDto[]> {
+      const qs = new URLSearchParams();
+      if (query?.calendar_id) qs.set("calendar_id", query.calendar_id);
+      if (query?.org_unit_id) qs.set("org_unit_id", query.org_unit_id);
+      if (query?.cost_center_id) qs.set("cost_center_id", query.cost_center_id);
+      if (query?.currency_code) qs.set("currency_code", query.currency_code);
+      const suffix = qs.toString() ? `?${qs.toString()}` : "";
+      return transport.fetchApi<AccountBalanceDto[]>(
+        `/api/v1/account-balances${suffix}`,
+      );
+    },
+
+    async setOpeningBalance(
+      req: SetOpeningBalanceRequest,
+    ): Promise<AccountBalanceDto> {
+      return transport.fetchApi<AccountBalanceDto>(
+        "/api/v1/account-balances/opening",
+        {
+          method: "POST",
+          body: JSON.stringify(req),
+        },
+      );
+    },
+
+    async createDualCurrencyEntry(
+      req: DualCurrencyEntryRequest,
+    ): Promise<JournalEntryDto> {
+      return transport.fetchApi<JournalEntryDto>(
+        "/api/v1/journal-entries/dual-currency",
+        {
+          method: "POST",
+          body: JSON.stringify(req),
+        },
+      );
+    },
+
+    async createInterBranchEntry(
+      req: InterBranchEntryRequest,
+    ): Promise<JournalEntryDto> {
+      return transport.fetchApi<JournalEntryDto>(
+        "/api/v1/journal-entries/inter-branch",
+        {
+          method: "POST",
+          body: JSON.stringify(req),
+        },
+      );
+    },
+
+    async ensureBranchClearingAccount(orgUnitId: string): Promise<AccountDto> {
+      return transport.fetchApi<AccountDto>(
+        `/api/v1/finance/branches/${orgUnitId}/clearing-account`,
+        {
+          method: "POST",
         },
       );
     },

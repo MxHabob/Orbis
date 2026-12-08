@@ -29,7 +29,10 @@ class WorkflowInboxStore {
     }
   }
 
-  async loadMyOverrideRequests(userId: string): Promise<void> {
+  async loadMyOverrideRequests(
+    userId: string,
+    canReview = false,
+  ): Promise<void> {
     const requestId = ++this.requestsLoadId;
     if (!userId) {
       this.myOverrideRequests = [];
@@ -46,13 +49,32 @@ class WorkflowInboxStore {
     this.myOverrideRequestsLoading = true;
     this.myOverrideRequestsError = false;
     try {
-      const { items: requests } = await api.listOverrides({
-        mine: true,
-        page: 1,
-        page_size: 20,
-      });
+      const [mineRes, incomingRes] = await Promise.all([
+        api.listOverrides({
+          mine: true,
+          page: 1,
+          page_size: 20,
+        }),
+        canReview
+          ? api.listOverrides({
+              status: "pending",
+              page: 1,
+              page_size: 20,
+            })
+          : Promise.resolve({ items: [] as OverrideRequestDto[] }),
+      ]);
       if (requestId !== this.requestsLoadId) return;
-      this.myOverrideRequests = requests;
+
+      const byId = new Map<string, OverrideRequestDto>();
+      for (const req of incomingRes.items) {
+        byId.set(req.id, req);
+      }
+      for (const req of mineRes.items) {
+        if (!byId.has(req.id)) byId.set(req.id, req);
+      }
+      this.myOverrideRequests = [...byId.values()].sort((a, b) =>
+        b.created_at.localeCompare(a.created_at),
+      );
     } catch (e: unknown) {
       if (requestId !== this.requestsLoadId) return;
       console.warn(

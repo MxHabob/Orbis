@@ -1,3 +1,4 @@
+pub mod arabic;
 pub mod autopilot;
 pub mod entities;
 pub mod errors;

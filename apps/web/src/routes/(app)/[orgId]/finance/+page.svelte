@@ -6,7 +6,7 @@ let { data }: { data: { orgId: string } } = $props();
 </script>
 
 <svelte:head>
-  <title>Orbis</title>
+  <title>{m.finance_overview_heading()} · Orbis</title>
 </svelte:head>
 
 <FinanceOverview orgId={data.orgId} />

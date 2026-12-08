@@ -52,6 +52,7 @@ const isBalanced = $derived(
 const trialColumns = $derived.by((): OrbisColumnDef[] => [
   {
     id: "__idx",
+    pin: "colPinStart",
     prop: "__idx",
     header: "#",
     name: "#",

@@ -28,10 +28,7 @@ import {
   TableHeader,
   TableRow,
 } from "@orbis/ui/table";
-import {
-  getTeacherDisplayName,
-  getTeacherSubtitle,
-} from "./teacher-select.svelte";
+import TeacherSelect from "./teacher-select.svelte";
 
 interface SchemeOption {
   id: string;
@@ -169,19 +166,14 @@ function getSchemeLabel(scheme: SchemeOption): string {
           </TableCell>
 
           <TableCell>
-            <SearchableSelect
+            <TeacherSelect
               items={teachers}
               value={item.instructor_id ?? null}
               size="sm"
               placeholder={m.academics_studio_unassigned()}
-              searchPlaceholder={m.shared_ui_search()}
-              emptyText={m.common_cs_form_no_teachers()}
               allowClear
               quickClear
               clearLabel={m.academics_studio_unassign_teacher()}
-              getItemValue={(t) => String(t?.id ?? "")}
-              getItemLabel={getTeacherDisplayName}
-              getItemSubtitle={getTeacherSubtitle}
               onchange={(val) => onTeacherChange(item, val)}
             />
             {#if item.assistant_instructor_id || item.substitute_instructor_id}
@@ -340,19 +332,14 @@ function getSchemeLabel(scheme: SchemeOption): string {
       </div>
 
       <div class="space-y-2">
-        <SearchableSelect
+        <TeacherSelect
           items={teachers}
           value={item.instructor_id ?? null}
           size="sm"
           placeholder={m.academics_studio_unassigned()}
-          searchPlaceholder={m.shared_ui_search()}
-          emptyText={m.common_cs_form_no_teachers()}
           allowClear
           quickClear
           clearLabel={m.academics_studio_unassign_teacher()}
-          getItemValue={(t) => String(t?.id ?? "")}
-          getItemLabel={getTeacherDisplayName}
-          getItemSubtitle={getTeacherSubtitle}
           onchange={(val) => onTeacherChange(item, val)}
         />
 

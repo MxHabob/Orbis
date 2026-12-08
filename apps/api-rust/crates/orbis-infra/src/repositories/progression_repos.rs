@@ -68,6 +68,7 @@ impl PromotionRepository for ProgressionRepoImpl {
                 target_section_id: m.target_section_id,
                 decision: match m.decision.as_str() {
                     "retain" => PromotionDecision::Retain,
+                    "resit_pending" => PromotionDecision::ResitPending,
                     "graduate" => PromotionDecision::Graduate,
                     "exclude" => PromotionDecision::Exclude,
                     _ => PromotionDecision::Promote,
@@ -120,6 +121,11 @@ impl PromotionRepository for ProgressionRepoImpl {
             match detail.decision {
                 PromotionDecision::Promote => promote_enrollment_ids.push(detail.enrollment_id),
                 PromotionDecision::Retain => retain_enrollment_ids.push(detail.enrollment_id),
+                PromotionDecision::ResitPending => {
+                    return Err(DomainError::BusinessRule(
+                        "Cannot commit promotion for students with pending resit exams (resit_pending)".into(),
+                    ));
+                }
                 PromotionDecision::Graduate => {
                     graduate_enrollment_ids.push(detail.enrollment_id);
                     graduate_student_ids.push(detail.student_id);

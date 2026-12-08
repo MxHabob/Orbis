@@ -82,6 +82,7 @@ export const Permissions = {
   EmployeeCreate: "employee:create",
   EmployeeUpdate: "employee:update",
   EmployeeDelete: "employee:delete",
+  EmployeeReport: "employee:report",
 
   // --- Academic Period & Calendar ---
   PeriodRead: "period:read",
@@ -95,10 +96,10 @@ export const Permissions = {
   OrgUnitWrite: "org_unit:write",
   OrgUnitDelete: "org_unit:delete",
 
-  // --- Classes & Subjects ---
-  ClassRead: "class:read",
-  ClassWrite: "class:write",
-  ClassDelete: "class:delete",
+  // --- Sections & Subjects ---
+  SectionRead: "section:read",
+  SectionWrite: "section:write",
+  SectionDelete: "section:delete",
   SubjectRead: "subject:read",
   SubjectWrite: "subject:write",
   SubjectDelete: "subject:delete",
@@ -195,13 +196,20 @@ export const Permissions = {
   AuditRead: "audit:read",
   ImportData: "data:import",
   ExportData: "data:export",
+  ReportRead: "report:read",
+  ReportCustomCreate: "report:custom_create",
 
-  // --- Finance ---
+  // --- Finance & Payroll ---
   FinanceRead: "finance:read",
   FinanceWrite: "finance:write",
   ProcessPayment: "finance:payment",
   FinanceBackdate: "finance:backdate",
   FinanceFutureDate: "finance:future_date",
+  FinanceReport: "finance:report",
+  FinancePeriodClose: "finance:period_close",
+  FinanceReverse: "finance:reverse",
+  PayrollRead: "payroll:read",
+  PayrollWrite: "payroll:write",
 
   // --- Promotions ---
   PromotionRead: "promotion:read",
@@ -288,6 +296,7 @@ export const IAM_DOMAINS: IamDomainDef[] = [
           { key: "create", labelKey: "iam_action_employee_create_label" },
           { key: "update", labelKey: "iam_action_employee_update_label" },
           { key: "delete", labelKey: "iam_action_employee_delete_label" },
+          { key: "report", labelKey: "iam_action_employee_report_label" },
         ],
       },
     ],
@@ -311,13 +320,13 @@ export const IAM_DOMAINS: IamDomainDef[] = [
         ],
       },
       {
-        key: "class",
-        labelKey: "iam_resource_class_label",
-        descriptionKey: "iam_resource_class_description",
+        key: "section",
+        labelKey: "iam_resource_section_label",
+        descriptionKey: "iam_resource_section_description",
         actions: [
-          { key: "read", labelKey: "iam_action_class_read_label" },
-          { key: "write", labelKey: "iam_action_class_write_label" },
-          { key: "delete", labelKey: "iam_action_class_delete_label" },
+          { key: "read", labelKey: "iam_action_section_read_label" },
+          { key: "write", labelKey: "iam_action_section_write_label" },
+          { key: "delete", labelKey: "iam_action_section_delete_label" },
         ],
       },
       {
@@ -416,6 +425,7 @@ export const IAM_DOMAINS: IamDomainDef[] = [
         actions: [
           { key: "read", labelKey: "iam_action_grade_read_label" },
           { key: "write", labelKey: "iam_action_grade_write_label" },
+          { key: "approve", labelKey: "iam_action_grade_approve_label" },
           {
             key: "entry_manage",
             labelKey: "iam_action_grade_entry_manage_label",
@@ -558,6 +568,21 @@ export const IAM_DOMAINS: IamDomainDef[] = [
             key: "future_date",
             labelKey: "iam_action_finance_future_date_label",
           },
+          { key: "report", labelKey: "iam_action_finance_report_label" },
+          {
+            key: "period_close",
+            labelKey: "iam_action_finance_period_close_label",
+          },
+          { key: "reverse", labelKey: "iam_action_finance_reverse_label" },
+        ],
+      },
+      {
+        key: "payroll",
+        labelKey: "iam_resource_payroll_label",
+        descriptionKey: "iam_resource_payroll_description",
+        actions: [
+          { key: "read", labelKey: "iam_action_payroll_read_label" },
+          { key: "write", labelKey: "iam_action_payroll_write_label" },
         ],
       },
     ],
@@ -669,6 +694,18 @@ export const IAM_DOMAINS: IamDomainDef[] = [
         ],
       },
       {
+        key: "report",
+        labelKey: "iam_resource_report_label",
+        descriptionKey: "iam_resource_report_description",
+        actions: [
+          { key: "read", labelKey: "iam_action_report_read_label" },
+          {
+            key: "custom_create",
+            labelKey: "iam_action_report_custom_create_label",
+          },
+        ],
+      },
+      {
         key: "system",
         labelKey: "iam_resource_system_label",
         descriptionKey: "iam_resource_system_description",
@@ -708,7 +745,7 @@ export const SYSTEM_ROLE_DEFINITIONS: SystemRoleDef[] = [
       org_unit: ["read", "write", "delete"],
       user: ["read", "write", "delete", "role_write", "password_write"],
       period: ["read", "write", "activate", "lock", "unlock"],
-      class: ["read", "write", "delete"],
+      section: ["read", "write", "delete"],
       subject: ["read", "write", "delete"],
       schedule: ["read", "write", "delete"],
       student: ["read", "create", "update", "delete", "write"],
@@ -716,7 +753,14 @@ export const SYSTEM_ROLE_DEFINITIONS: SystemRoleDef[] = [
       enrollment: ["read", "write", "promote", "transfer"],
       promotion: ["read", "write", "execute"],
       assessment: ["read", "write", "delete"],
-      grade: ["read", "write", "entry_manage", "analytics", "report"],
+      grade: [
+        "read",
+        "write",
+        "approve",
+        "entry_manage",
+        "analytics",
+        "report",
+      ],
       attendance: ["read", "write", "analytics", "report"],
       behavior: ["read", "write", "delete", "ai"],
       exam_session: ["read", "write", "activate", "delete"],
@@ -726,7 +770,18 @@ export const SYSTEM_ROLE_DEFINITIONS: SystemRoleDef[] = [
       proctor: ["read", "assign"],
       student_order: ["read", "rebuild", "freeze"],
       exam_schedule: ["read", "write"],
-      finance: ["read", "write", "payment", "backdate", "future_date"],
+      finance: [
+        "read",
+        "write",
+        "payment",
+        "backdate",
+        "future_date",
+        "report",
+        "period_close",
+        "reverse",
+      ],
+      payroll: ["read", "write"],
+      employee: ["read", "write", "create", "update", "delete", "report"],
       document: ["read", "write", "delete"],
       template: [
         "read",
@@ -748,6 +803,7 @@ export const SYSTEM_ROLE_DEFINITIONS: SystemRoleDef[] = [
       dashboard: ["read"],
       audit: ["read"],
       data: ["import", "export"],
+      report: ["read", "custom_create"],
     },
   },
   {
@@ -762,7 +818,7 @@ export const SYSTEM_ROLE_DEFINITIONS: SystemRoleDef[] = [
       org_unit: ["read"],
       user: ["read"],
       period: ["read", "activate", "lock"],
-      class: ["read", "write"],
+      section: ["read", "write"],
       subject: ["read"],
       schedule: ["read", "write"],
       student: ["read", "update"],
@@ -802,7 +858,7 @@ export const SYSTEM_ROLE_DEFINITIONS: SystemRoleDef[] = [
     color: "indigo",
     isSystem: true,
     defaultPermissions: {
-      class: ["read"],
+      section: ["read"],
       subject: ["read"],
       schedule: ["read"],
       student: ["read"],
@@ -826,7 +882,7 @@ export const SYSTEM_ROLE_DEFINITIONS: SystemRoleDef[] = [
     isSystem: true,
     defaultPermissions: {
       period: ["read"],
-      class: ["read", "write"],
+      section: ["read", "write"],
       subject: ["read"],
       student: ["read", "create", "update", "write"],
       guardian: ["read", "write"],
@@ -854,7 +910,16 @@ export const SYSTEM_ROLE_DEFINITIONS: SystemRoleDef[] = [
       student: ["read"],
       guardian: ["read"],
       enrollment: ["read"],
-      finance: ["read", "write", "payment"],
+      finance: [
+        "read",
+        "write",
+        "payment",
+        "report",
+        "period_close",
+        "reverse",
+      ],
+      payroll: ["read", "write"],
+      report: ["read"],
       document: ["read", "write"],
       template: [
         "read",

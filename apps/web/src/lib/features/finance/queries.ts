@@ -15,6 +15,7 @@ import {
   type DiscountTemplateDto,
   type FeeTemplateDto,
   type StudentFeeFilterParams,
+  type FinanceOverviewFilter,
   type PaymentFilterParams,
   type CreateDiscountTemplateRequest,
   type CreateFeeTemplateRequest,
@@ -34,10 +35,34 @@ import {
   type SettleGatewayPayoutRequest,
   type PostPayrollRequest,
   type DisbursePayrollRequest,
+  type CostCenterDto,
+  type CreateCostCenterRequest,
+  type UpdateCostCenterRequest,
+  type AccountBalanceDto,
+  type AccountBalancesQuery,
+  type SetOpeningBalanceRequest,
+  type DualCurrencyEntryRequest,
+  type InterBranchEntryRequest,
 } from "$lib/api";
 
 import { authStore } from "$lib/stores";
 import { treasuryKind } from "./treasury-policy";
+
+/** Fetch the server-calculated finance overview for the selected scope. */
+export function createFinanceOverviewQuery(
+  orgId: () => string,
+  filter: () => FinanceOverviewFilter,
+) {
+  return createQuery(() => {
+    const params = filter();
+    return {
+      queryKey: [...queryKeys.finance.overview(orgId()), params],
+      queryFn: () => api.getFinanceOverview(params),
+      enabled: Boolean(orgId()),
+      staleTime: 60_000,
+    };
+  });
+}
 
 export function createCashierAssignmentQuery(orgId: () => string) {
   return createQuery(() => ({
@@ -229,6 +254,7 @@ export function createGenerateFeeMutation() {
   return createMutation(() => ({
     mutationFn: (req: GenerateFeeRequest) => api.generateStudentFee(req),
     onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.finance.overview() });
       queryClient.invalidateQueries({
         queryKey: queryKeys.finance.studentFees(),
       });
@@ -242,6 +268,7 @@ export async function refreshPaymentData(
   orgId: string,
 ) {
   await Promise.all([
+    client.invalidateQueries({ queryKey: queryKeys.finance.overview(orgId) }),
     client.invalidateQueries({
       queryKey: queryKeys.finance.paymentsForOrg(orgId),
     }),
@@ -367,6 +394,7 @@ export function createUpdateAccountMutation() {
     mutationFn: ({ id, req }: { id: string; req: UpdateAccountRequest }) =>
       api.updateAccount(id, req),
     onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.finance.overview() });
       queryClient.invalidateQueries({
         queryKey: queryKeys.finance.accounts(),
       });
@@ -380,6 +408,7 @@ export function createDeleteAccountMutation() {
   return createMutation(() => ({
     mutationFn: (id: string) => api.deleteAccount(id),
     onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.finance.overview() });
       queryClient.invalidateQueries({
         queryKey: queryKeys.finance.accounts(),
       });
@@ -394,6 +423,7 @@ export function createUpdateFeeTemplateMutation() {
     mutationFn: ({ id, req }: { id: string; req: UpdateFeeTemplateRequest }) =>
       api.updateFeeTemplate(id, req),
     onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.finance.overview() });
       queryClient.invalidateQueries({
         queryKey: queryKeys.finance.feeTemplates(),
       });
@@ -433,6 +463,7 @@ export function createDeleteStudentFeeMutation() {
   return createMutation(() => ({
     mutationFn: (id: string) => api.deleteStudentFee(id),
     onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.finance.overview() });
       queryClient.invalidateQueries({
         queryKey: queryKeys.finance.studentFees(),
       });
@@ -446,6 +477,7 @@ export function createDeletePaymentMutation() {
   return createMutation(() => ({
     mutationFn: (id: string) => api.deletePayment(id),
     onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.finance.overview() });
       queryClient.invalidateQueries({
         queryKey: queryKeys.finance.payments(),
       });
@@ -465,6 +497,7 @@ export function createCreateJournalEntryMutation() {
   return createMutation(() => ({
     mutationFn: (req: CreateJournalEntryRequest) => api.createJournalEntry(req),
     onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.finance.overview() });
       queryClient.invalidateQueries({
         queryKey: queryKeys.finance.journalEntries(),
       });
@@ -482,6 +515,7 @@ export function createReverseJournalEntryMutation() {
     mutationFn: ({ id, req }: { id: string; req: ReverseJournalRequest }) =>
       api.reverseJournalEntry(id, req),
     onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.finance.overview() });
       queryClient.invalidateQueries({
         queryKey: queryKeys.finance.journalEntries(),
       });
@@ -498,6 +532,7 @@ export function createDeleteJournalEntryMutation() {
   return createMutation(() => ({
     mutationFn: (id: string) => api.deleteJournalEntry(id),
     onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.finance.overview() });
       queryClient.invalidateQueries({
         queryKey: queryKeys.finance.journalEntries(),
       });
@@ -515,6 +550,7 @@ export function createSplitStudentFeeMutation() {
     mutationFn: ({ id, req }: { id: string; req: SplitFeeRequest }) =>
       api.splitStudentFee(id, req),
     onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.finance.overview() });
       queryClient.invalidateQueries({
         queryKey: queryKeys.finance.studentFees(),
       });
@@ -529,6 +565,7 @@ export function createRefundStudentFeeMutation() {
     mutationFn: ({ id, req }: { id: string; req: RefundStudentFeeRequest }) =>
       api.refundStudentFee(id, req),
     onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.finance.overview() });
       queryClient.invalidateQueries({
         queryKey: queryKeys.finance.studentFees(),
       });
@@ -563,6 +600,7 @@ export function createProcessDisbursementMutation() {
     mutationFn: (req: ProcessDisbursementRequest) =>
       api.processDisbursement(req),
     onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.finance.overview() });
       queryClient.invalidateQueries({
         queryKey: queryKeys.finance.accounts(),
       });
@@ -596,6 +634,7 @@ export function createSettleGatewayPayoutMutation() {
     mutationFn: (req: SettleGatewayPayoutRequest) =>
       api.settleGatewayPayout(req),
     onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.finance.overview() });
       queryClient.invalidateQueries({
         queryKey: queryKeys.finance.accounts(),
       });
@@ -634,6 +673,7 @@ export function createDisbursePayrollMutation() {
   return createMutation(() => ({
     mutationFn: (req: DisbursePayrollRequest) => api.disbursePayroll(req),
     onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.finance.overview() });
       queryClient.invalidateQueries({
         queryKey: queryKeys.finance.accounts(),
       });
@@ -643,6 +683,128 @@ export function createDisbursePayrollMutation() {
       queryClient.invalidateQueries({
         queryKey: queryKeys.finance.statement(),
       });
+    },
+  }));
+}
+
+/** Cost Centers queries & mutations */
+export function createCostCentersQuery(
+  orgId: () => string,
+  enabled: () => boolean = () => true,
+) {
+  return createQuery<CostCenterDto[]>(() => ({
+    queryKey: queryKeys.finance.costCenters(orgId()),
+    queryFn: () => api.listCostCenters(),
+    enabled: Boolean(orgId()) && enabled(),
+    staleTime: 5 * 60 * 1000,
+  }));
+}
+
+export function createCreateCostCenterMutation() {
+  const queryClient = useQueryClient();
+  return createMutation(() => ({
+    mutationFn: (req: CreateCostCenterRequest) => api.createCostCenter(req),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.finance.all });
+    },
+  }));
+}
+
+export function createUpdateCostCenterMutation() {
+  const queryClient = useQueryClient();
+  return createMutation(() => ({
+    mutationFn: ({ id, req }: { id: string; req: UpdateCostCenterRequest }) =>
+      api.updateCostCenter(id, req),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.finance.all });
+    },
+  }));
+}
+
+export function createDeleteCostCenterMutation() {
+  const queryClient = useQueryClient();
+  return createMutation(() => ({
+    mutationFn: (id: string) => api.deleteCostCenter(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.finance.all });
+    },
+  }));
+}
+
+/** Normalized Account Balances query & Opening Balance mutation */
+export function createAccountBalancesQuery(
+  orgId: () => string,
+  params?: () => AccountBalancesQuery | undefined,
+  enabled: () => boolean = () => true,
+) {
+  return createQuery<AccountBalanceDto[]>(() => {
+    const q = params?.();
+    return {
+      queryKey: queryKeys.finance.accountBalances(orgId(), q),
+      queryFn: () => api.listAccountBalances(q),
+      enabled: Boolean(orgId()) && enabled(),
+      staleTime: 60 * 1000,
+    };
+  });
+}
+
+export function createSetOpeningBalanceMutation() {
+  const queryClient = useQueryClient();
+  return createMutation(() => ({
+    mutationFn: (req: SetOpeningBalanceRequest) => api.setOpeningBalance(req),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.finance.all });
+    },
+  }));
+}
+
+export function createDualCurrencyEntryMutation() {
+  const queryClient = useQueryClient();
+  return createMutation(() => ({
+    mutationFn: (req: DualCurrencyEntryRequest) =>
+      api.createDualCurrencyEntry(req),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.finance.all });
+    },
+  }));
+}
+
+export function createInterBranchEntryMutation() {
+  const queryClient = useQueryClient();
+  return createMutation(() => ({
+    mutationFn: (req: InterBranchEntryRequest) =>
+      api.createInterBranchEntry(req),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.finance.all });
+    },
+  }));
+}
+
+export function createCloseCalendarAccountingMutation() {
+  const queryClient = useQueryClient();
+  return createMutation(() => ({
+    mutationFn: ({
+      calendarId,
+      retainedEarningsAccountId,
+    }: {
+      calendarId: string;
+      retainedEarningsAccountId: string;
+    }) => api.closeCalendarAccounting(calendarId, retainedEarningsAccountId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.finance.all });
+      queryClient.invalidateQueries({ queryKey: ["academic"] });
+    },
+  }));
+}
+
+export function createEnsureBranchClearingAccountMutation() {
+  const queryClient = useQueryClient();
+  return createMutation(() => ({
+    mutationFn: (orgUnitId: string) =>
+      api.ensureBranchClearingAccount(orgUnitId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.finance.all });
+      queryClient.invalidateQueries({ queryKey: ["org"] });
     },
   }));
 }

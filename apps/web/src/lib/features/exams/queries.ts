@@ -13,11 +13,15 @@ import type {
   CreateExamSessionRequest,
   UpdateExamSessionRequest,
   ScheduleExamRequest,
+  ScheduleExamsBulkRequest,
   AssignSeatingRequest,
   GenerateSeatingRequest,
   AssignSecretRequest,
   GenerateSecretsRequest,
   AssignProctorRequest,
+  SecretGradeBatchRequest,
+  ExamProblem,
+  ExamSolveStatusDto,
 } from "$lib/api/types";
 
 /** Get all exam sessions for a period. */
@@ -75,6 +79,43 @@ export function createExamSecretsQuery(scheduleId: string | (() => string)) {
     queryFn: () => api.listSecrets(getScheduleId()),
     enabled: !!getScheduleId(),
     staleTime: 5 * 60 * 1000,
+  }));
+}
+
+/** Get anonymous secret-grading rows for a schedule (and optional component). */
+export function createSecretGradesQuery(
+  scheduleId: string | (() => string),
+  componentCode?: string | (() => string | undefined),
+) {
+  const getScheduleId =
+    typeof scheduleId === "function" ? scheduleId : () => scheduleId;
+  const getComponentCode =
+    typeof componentCode === "function" ? componentCode : () => componentCode;
+  return createQuery(() => ({
+    queryKey: queryKeys.exam.secretGrades(getScheduleId(), getComponentCode()),
+    queryFn: () => api.listSecretGrades(getScheduleId(), getComponentCode()),
+    enabled: !!getScheduleId(),
+    staleTime: 60 * 1000,
+  }));
+}
+
+/** Batch record anonymous secret grades for a schedule. */
+export function createBatchRecordSecretGradesMutation() {
+  const queryClient = useQueryClient();
+  return createMutation(() => ({
+    mutationFn: (variables: {
+      scheduleId: string;
+      data: SecretGradeBatchRequest;
+    }) => api.batchRecordSecretGrades(variables.scheduleId, variables.data),
+    onSuccess: (_data, variables) => {
+      queryClient.invalidateQueries({
+        queryKey: [
+          ...queryKeys.exam.all,
+          "secret-grades",
+          variables.scheduleId,
+        ],
+      });
+    },
   }));
 }
 
@@ -239,6 +280,76 @@ export function createDeleteProctorMutation() {
       queryClient.invalidateQueries({
         queryKey: queryKeys.exam.proctors(variables.scheduleId),
       });
+    },
+  }));
+}
+
+/** Manual seating assignment mutation. */
+export function createAssignSeatingMutation() {
+  const queryClient = useQueryClient();
+  return createMutation(() => ({
+    mutationFn: (data: AssignSeatingRequest) => api.assignSeating(data),
+    onSuccess: (_data, variables) => {
+      queryClient.invalidateQueries({
+        queryKey: queryKeys.exam.seating(variables.exam_session_id),
+      });
+    },
+  }));
+}
+
+/** Bulk schedule exams mutation. */
+export function createBulkScheduleExamsMutation() {
+  const queryClient = useQueryClient();
+  return createMutation(() => ({
+    mutationFn: (data: ScheduleExamsBulkRequest) => api.scheduleExamsBulk(data),
+    onSuccess: (_data, variables) => {
+      queryClient.invalidateQueries({
+        queryKey: queryKeys.exam.schedules(variables.exam_session_id),
+      });
+    },
+  }));
+}
+
+/** Toggle room exam hall status mutation. */
+export function createUpdateExamHallMutation(orgId: () => string) {
+  const queryClient = useQueryClient();
+  return createMutation(() => ({
+    mutationFn: (variables: { roomId: string; isExamHall: boolean }) =>
+      api.updateRoom(variables.roomId, { is_exam_hall: variables.isExamHall }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({
+        queryKey: queryKeys.scheduling.rooms(orgId()),
+      });
+    },
+  }));
+}
+
+/** Submit exam problem to Orbis Solver. */
+export function createSubmitExamSolveMutation() {
+  return createMutation(() => ({
+    mutationFn: (problem: ExamProblem) => api.submitExam(problem),
+  }));
+}
+
+/** Poll exam solve status from Orbis Solver. */
+export function createExamSolveStatusQuery(
+  orgId: () => string,
+  sessionId: () => string,
+  jobId: () => string,
+  enabled: () => boolean = () => true,
+) {
+  return createQuery(() => ({
+    queryKey: ["exam-solve-status", orgId(), sessionId(), jobId()],
+    queryFn: () => api.getExamSolveStatus(jobId()),
+    enabled: enabled() && !!jobId(),
+    refetchInterval: (query) => {
+      const status = (query.state.data as ExamSolveStatusDto | undefined)
+        ?.status;
+      return status === "completed" ||
+        status === "failed" ||
+        status === "cancelled"
+        ? false
+        : 1500;
     },
   }));
 }

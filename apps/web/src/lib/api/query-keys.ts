@@ -248,6 +248,13 @@ export const queryKeys = {
       [...queryKeys.exam.all, "seating", sessionId] as const,
     secrets: (scheduleId: string) =>
       [...queryKeys.exam.all, "secrets", scheduleId] as const,
+    secretGrades: (scheduleId: string, componentCode?: string) =>
+      [
+        ...queryKeys.exam.all,
+        "secret-grades",
+        scheduleId,
+        componentCode ?? "",
+      ] as const,
     proctors: (scheduleId: string) =>
       [...queryKeys.exam.all, "proctors", scheduleId] as const,
   },
@@ -255,8 +262,21 @@ export const queryKeys = {
   // ── Finance ─────────────────────────────────────────────────
   finance: {
     all: ["finance"] as const,
+    overview: (orgId?: string) =>
+      orgId
+        ? ([...queryKeys.finance.all, "overview", orgId] as const)
+        : ([...queryKeys.finance.all, "overview"] as const),
     accounts: (orgId?: string) =>
       [...queryKeys.finance.all, "accounts", orgId ?? "current"] as const,
+    costCenters: (orgId?: string) =>
+      [...queryKeys.finance.all, "costCenters", orgId ?? "current"] as const,
+    accountBalances: (orgId?: string, params?: unknown) =>
+      [
+        ...queryKeys.finance.all,
+        "accountBalances",
+        orgId ?? "current",
+        params ?? {},
+      ] as const,
     feeTemplates: (orgId?: string) =>
       [...queryKeys.finance.all, "feeTemplates", orgId ?? "current"] as const,
     studentDirectory: (orgId?: string) =>

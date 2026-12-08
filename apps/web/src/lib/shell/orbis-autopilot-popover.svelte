@@ -11,7 +11,7 @@ import {
   TooltipProvider,
 } from "@orbis/ui/tooltip";
 import { Skeleton } from "@orbis/ui/skeleton";
-import { ChartBar, Refresh, Settings, Sparkles } from "@orbis/icons";
+import { Bolt, Refresh, Settings, Sparkles } from "@orbis/icons";
 
 import { formatDate } from "$lib/core/i18n";
 import {
@@ -21,6 +21,7 @@ import {
   useRunAutopilotTick,
 } from "$lib/features/ai/queries";
 import { toast } from "@orbis/ui";
+import { soundEngine } from "$lib/core/sound/sound-engine.svelte";
 import { extractErrorMessage } from "$lib/api";
 import AutopilotSuggestions from "./autopilot-suggestions.svelte";
 
@@ -41,10 +42,62 @@ const runTickMutation = useRunAutopilotTick();
 
 // Diagnostics state
 const hasDiagnosticsWarning = $derived(
-  diagnostics &&
-    ((diagnostics.stuck_tasks?.length ?? 0) > 0 ||
-      (diagnostics.overdue_tasks?.length ?? 0) > 0),
+  Boolean(
+    diagnostics &&
+      ((diagnostics.stuck_tasks?.length ?? 0) > 0 ||
+        (diagnostics.overdue_tasks?.length ?? 0) > 0),
+  ),
 );
+
+let hasSeededTasks = false;
+const seenTaskStatuses = new Map<string, string>();
+let prevDiagWarning = false;
+
+$effect(() => {
+  const list = tasks;
+  if (!tasksQuery.isSuccess) return;
+  if (!hasSeededTasks) {
+    for (const task of list) {
+      if (task?.id)
+        seenTaskStatuses.set(String(task.id), String(task.status ?? ""));
+    }
+    hasSeededTasks = true;
+    return;
+  }
+  for (const task of list) {
+    if (!task?.id) continue;
+    const id = String(task.id);
+    const nextStatus = String(task.status ?? "");
+    const prevStatus = seenTaskStatuses.get(id);
+    if (prevStatus === undefined) {
+      seenTaskStatuses.set(id, nextStatus);
+      soundEngine.play("ai", {
+        category: "notifications",
+        dedupeKey: `autopilot:new:${id}`,
+      });
+    } else if (prevStatus !== nextStatus) {
+      seenTaskStatuses.set(id, nextStatus);
+      if (nextStatus === "completed" || nextStatus === "failed") {
+        soundEngine.play(nextStatus === "completed" ? "success" : "error", {
+          category: "tasks",
+          dedupeKey: `autopilot:done:${id}`,
+        });
+      }
+    }
+  }
+});
+
+$effect(() => {
+  if (!diagnosticsQuery.isSuccess) return;
+  const current = hasDiagnosticsWarning;
+  if (current && !prevDiagWarning) {
+    soundEngine.play("warning", {
+      category: "notifications",
+      dedupeKey: "autopilot:diag-warning",
+    });
+  }
+  prevDiagWarning = current;
+});
 
 function handleOpenChange(open: boolean) {
   if (open) {
@@ -154,6 +207,10 @@ function getModeLabel(mode?: string): string {
 
 async function handleRunTick() {
   if (!orgId) return;
+  soundEngine.play("ai", {
+    category: "tasks",
+    dedupeKey: "autopilot:tick-start",
+  });
   try {
     await toast.promise(runTickMutation.mutateAsync({ orgId }), {
       loading: m.common_autopilot_popover_tick_running(),
@@ -180,12 +237,12 @@ async function handleRunTick() {
               class="relative cursor-pointer"
               aria-label={m.common_autopilot_popover_title()}
             >
-              <ChartBar size={16} strokeWidth={1.8} class="text-foreground" />
+              <Bolt size={16} strokeWidth={1.8} class="text-foreground" />
               
               {#if hasDiagnosticsWarning}
                 <span class="absolute -top-0.5 -inset-e-0.5 size-1.5 rounded-full bg-destructive border border-background animate-pulse"></span>
               {:else if config?.enabled}
-                <span class="absolute -top-0.5 -inset-e-0.5 size-1.5 rounded-full bg-emerald-500 border border-background"></span>
+                <span class="absolute -top-0.5 -inset-e-0.5 size-1.5 rounded-full bg-success border border-background"></span>
               {:else}
                 <span class="absolute -top-0.5 -inset-e-0.5 size-1.5 rounded-full bg-muted-foreground/60 border border-background"></span>
               {/if}
@@ -203,43 +260,49 @@ async function handleRunTick() {
     side="inline-end"
     align="end"
     sideOffset={12}
-    class="flex max-h-[min(40rem,calc(100dvh-4rem))] w-[min(360px,calc(100dvw-1rem))] flex-col gap-0 overflow-hidden rounded-md border border-border bg-card p-0 text-start font-sans shadow-md"
+    class="flex max-h-[min(40rem,calc(100dvh-4rem))] w-[min(340px,calc(100dvw-1rem))] flex-col gap-0 overflow-hidden border border-border bg-card p-0 text-start font-sans shadow-md"
   >
     <!-- Header -->
-    <div class="flex items-center justify-between gap-3 border-b border-border px-4 py-3">
+    <div class="flex items-center justify-between gap-2 border-b border-border/60 px-3.5 py-2.5">
       <div class="flex min-w-0 flex-1 items-center gap-2">
-        <span class="truncate text-sm font-semibold text-foreground">{m.common_autopilot_popover_title()}</span>
-        
+        <span class="truncate text-xs font-semibold text-foreground">{m.common_autopilot_popover_title()}</span>
+
         {#if !config}
-          <Skeleton class="h-4 w-12 rounded" />
+          <Skeleton class="h-4 w-12" />
         {:else if !config.enabled}
-          <Badge variant="outline" class="text-[9px] h-4 px-1.5 font-bold uppercase text-muted-foreground shrink-0">
+          <Badge variant="outline" class="h-5 text-[10px] font-semibold text-muted-foreground shrink-0">
             {m.common_status_disabled()}
           </Badge>
         {:else}
-          <Badge variant="lime" class="text-[9px] h-4 px-1.5 font-bold uppercase tracking-wider shrink-0">
+          <Badge variant="success" class="h-5 text-[10px] font-semibold shrink-0">
             {getModeLabel(config.mode)}
           </Badge>
         {/if}
       </div>
-      
+
       <!-- Quick Header Action Links -->
-      <div class="flex items-center gap-1 shrink-0">
-        <a 
-          href="/{orgId}/ai-center" 
-          class="flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted/50 hover:text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+      <div class="flex items-center gap-0.5 shrink-0">
+        <Button
+          href="/{orgId}/ai-center"
+          variant="ghost"
+          size="icon-sm"
+          class="size-7 text-muted-foreground hover:text-foreground"
           title={m.common_autopilot_popover_ai_center()}
+          aria-label={m.common_autopilot_popover_ai_center()}
         >
           <Sparkles size={14} />
-        </a>
+        </Button>
 
-        <a 
-          href="/{orgId}/ai-center/settings" 
-          class="flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+        <Button
+          href="/{orgId}/ai-center/settings"
+          variant="ghost"
+          size="icon-sm"
+          class="size-7 text-muted-foreground hover:text-foreground"
           title={m.common_autopilot_popover_config_title()}
+          aria-label={m.common_autopilot_popover_config_title()}
         >
           <Settings size={14} />
-        </a>
+        </Button>
       </div>
     </div>
 
@@ -248,6 +311,27 @@ async function handleRunTick() {
       <div class="flex items-center gap-1.5 border-b border-destructive/15 bg-destructive/5 px-4 py-2 text-[10px] text-destructive">
         <span class="min-w-0 font-bold [overflow-wrap:anywhere]">{m.common_autopilot_popover_diagnostics_warning()}</span>
         <span class="ms-auto text-[9px] text-destructive/80">{(diagnostics.stuck_tasks?.length ?? 0) + (diagnostics.overdue_tasks?.length ?? 0)}</span>
+      </div>
+    {/if}
+
+    <!-- Query Error Alert (Prevents Silent Backend Failures) -->
+    {#if tasksQuery.isError || configQuery.isError || diagnosticsQuery.isError}
+      <div class="flex items-center justify-between gap-2 border-b border-destructive/20 bg-destructive/5 px-3.5 py-2 text-[11px] text-destructive">
+        <span class="min-w-0 [overflow-wrap:anywhere]">
+          {extractErrorMessage(tasksQuery.error ?? configQuery.error ?? diagnosticsQuery.error)}
+        </span>
+        <Button
+          variant="ghost"
+          size="xs"
+          class="h-6 shrink-0 px-2 text-[10px] text-destructive hover:text-destructive"
+          onclick={() => {
+            void configQuery.refetch();
+            void tasksQuery.refetch();
+            void diagnosticsQuery.refetch();
+          }}
+        >
+          {m.common_retry()}
+        </Button>
       </div>
     {/if}
 
@@ -260,13 +344,15 @@ async function handleRunTick() {
     />
 
     <!-- Manual Execution Actions -->
-    <div class="border-t border-border px-4 py-3">
+    <div class="border-t border-border/60 bg-muted/20 px-3.5 py-2.5">
       <Button
-        class="h-8.5 w-full cursor-pointer rounded-lg text-xs font-semibold shadow-xs flex items-center justify-center gap-1.5"
+        variant="outline"
+        size="sm"
+        class="h-8 w-full cursor-pointer text-xs font-medium flex items-center justify-center gap-1.5"
         onclick={handleRunTick}
         disabled={runTickMutation.isPending}
       >
-        {#if runTickMutation.isPending}<LoadingIndicator  size={13} />{:else}<Refresh size={13}   />{/if}
+        {#if runTickMutation.isPending}<LoadingIndicator size={13} />{:else}<Refresh size={13} />{/if}
         {#if runTickMutation.isPending}
           {m.common_autopilot_popover_tick_running()}
         {:else}

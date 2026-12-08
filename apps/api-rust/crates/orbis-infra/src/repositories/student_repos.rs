@@ -189,13 +189,21 @@ impl StudentRepository for StudentRepoImpl {
             .filter(student::Column::OrgId.eq(org_id))
             .filter(student::Column::IsDeleted.eq(false));
 
-        if filter.period_id.is_some() || filter.section_id.is_some() {
-            let mut enrollment_query = EnrollmentEntity::find()
-                .filter(enrollment::Column::OrgId.eq(org_id))
-                .filter(
+        if filter.period_id.is_some()
+            || filter.section_id.is_some()
+            || filter.enrollment_status.is_some()
+        {
+            let mut enrollment_query =
+                EnrollmentEntity::find().filter(enrollment::Column::OrgId.eq(org_id));
+            if let Some(enrollment_status) = filter.enrollment_status {
+                enrollment_query = enrollment_query
+                    .filter(enrollment::Column::Status.eq(enrollment_status.to_string()));
+            } else {
+                enrollment_query = enrollment_query.filter(
                     enrollment::Column::Status
                         .is_in(["active".to_string(), "pending_approval".to_string()]),
                 );
+            }
             if let Some(period_id) = filter.period_id {
                 enrollment_query =
                     enrollment_query.filter(enrollment::Column::PeriodId.eq(period_id));
@@ -238,69 +246,41 @@ impl StudentRepository for StudentRepoImpl {
                 let mut all_terms = Condition::all();
                 for term in terms {
                     let lower_pat = format!("%{}%", term.to_lowercase());
-                    all_terms = all_terms.add(
-                        Condition::any()
-                            .add(lower_col_like(
-                                student::Entity,
-                                student::Column::StudentNumber,
-                                &lower_pat,
-                            ))
-                            .add(lower_col_like(
-                                person::Entity,
-                                person::Column::FirstName,
-                                &lower_pat,
-                            ))
-                            .add(lower_col_like(
-                                person::Entity,
-                                person::Column::MiddleName,
-                                &lower_pat,
-                            ))
-                            .add(lower_col_like(
-                                person::Entity,
-                                person::Column::LastName,
-                                &lower_pat,
-                            ))
-                            .add(lower_col_like(
-                                person::Entity,
-                                person::Column::FirstNameAr,
-                                &lower_pat,
-                            ))
-                            .add(lower_col_like(
-                                person::Entity,
-                                person::Column::MiddleNameAr,
-                                &lower_pat,
-                            ))
-                            .add(lower_col_like(
-                                person::Entity,
-                                person::Column::LastNameAr,
-                                &lower_pat,
-                            ))
-                            .add(lower_col_like(
-                                person::Entity,
-                                person::Column::DisplayName,
-                                &lower_pat,
-                            ))
-                            .add(lower_col_like(
-                                person::Entity,
-                                person::Column::NationalId,
-                                &lower_pat,
-                            ))
-                            .add(lower_col_like(
-                                person::Entity,
-                                person::Column::PassportNumber,
-                                &lower_pat,
-                            ))
-                            .add(lower_col_like(
-                                person::Entity,
-                                person::Column::Email,
-                                &lower_pat,
-                            ))
-                            .add(lower_col_like(
-                                person::Entity,
-                                person::Column::Phone,
-                                &lower_pat,
-                            )),
-                    );
+                    let norm_term = orbis_domain::arabic::normalize_arabic(term);
+                    let norm_pat = format!("%{}%", norm_term);
+                    let mut term_cond = Condition::any()
+                        .add(lower_col_like(
+                            student::Entity,
+                            student::Column::StudentNumber,
+                            &lower_pat,
+                        ))
+                        .add(lower_col_like(
+                            person::Entity,
+                            person::Column::NationalId,
+                            &lower_pat,
+                        ))
+                        .add(lower_col_like(
+                            person::Entity,
+                            person::Column::PassportNumber,
+                            &lower_pat,
+                        ))
+                        .add(lower_col_like(
+                            person::Entity,
+                            person::Column::Email,
+                            &lower_pat,
+                        ))
+                        .add(lower_col_like(
+                            person::Entity,
+                            person::Column::Phone,
+                            &lower_pat,
+                        ));
+                    if !norm_term.is_empty() {
+                        term_cond = term_cond.add(
+                            Expr::col((person::Entity, person::Column::NormalizedName))
+                                .like(&norm_pat),
+                        );
+                    }
+                    all_terms = all_terms.add(term_cond);
                 }
                 query = query.filter(all_terms);
             }
@@ -336,25 +316,16 @@ impl StudentRepository for StudentRepoImpl {
                 StudentSortField::StudentNumber => query
                     .order_by(student_number_length_expr(), order.clone())
                     .order_by(student::Column::StudentNumber, order),
-                StudentSortField::Name => query
-                    .order_by(
+                StudentSortField::Name => query.order_by(
+                    Expr::expr(Func::coalesce([
+                        Expr::col((person::Entity, person::Column::NormalizedName)).into(),
                         person_name_sort_expr(
                             person::Column::FirstNameAr,
                             person::Column::FirstName,
                         ),
-                        order.clone(),
-                    )
-                    .order_by(
-                        person_name_sort_expr(
-                            person::Column::MiddleNameAr,
-                            person::Column::MiddleName,
-                        ),
-                        order.clone(),
-                    )
-                    .order_by(
-                        person_name_sort_expr(person::Column::LastNameAr, person::Column::LastName),
-                        order,
-                    ),
+                    ])),
+                    order,
+                ),
                 StudentSortField::CreatedAt => query.order_by(student::Column::CreatedAt, order),
                 StudentSortField::AdmittedAt => query.order_by(student::Column::AdmittedAt, order),
                 StudentSortField::Status => query.order_by(student::Column::Status, order),
@@ -396,6 +367,7 @@ impl StudentRepository for StudentRepoImpl {
                     middle_name_ar: None,
                     last_name_ar: None,
                     display_name: None,
+                    normalized_name: None,
                     national_id: None,
                     passport_number: None,
                     gender: None,
@@ -1852,6 +1824,15 @@ mod tests {
                 last_name: Set("Test".into()),
                 first_name_ar: Set(Some(first_ar.into())),
                 last_name_ar: Set(Some("اختبار".into())),
+                normalized_name: Set(Some(orbis_domain::arabic::build_person_normalized_name(
+                    first_en,
+                    None,
+                    "Test",
+                    Some(first_ar),
+                    None,
+                    Some("اختبار"),
+                    None,
+                ))),
                 gender: Set(Some(gender.into())),
                 created_at: Set(now),
                 updated_at: Set(now),

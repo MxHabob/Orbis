@@ -5,11 +5,6 @@ using <MainViewport>. Uses the shared SidebarNav component.
 -->
 <script lang="ts">
 import * as m from "$lib/paraglide/messages";
-import { onMount } from "svelte";
-import {
-  createCashAccountsQuery,
-  createStudentFeesQuery,
-} from "$lib/features/finance";
 import {
   Banknotes,
   BookOpen,
@@ -22,41 +17,12 @@ import MainViewport from "$lib/shell/main-viewport.svelte";
 import SidebarNav from "$lib/shell/sidebar-nav.svelte";
 import PermissionGate from "$lib/shell/permission-gate.svelte";
 import ArchivedBanner from "$lib/features/academics/archived-banner.svelte";
-import { effectiveContext } from "$lib/stores";
 import { MODULE_PERMISSIONS } from "$lib/core/iam/route-permissions";
+
 import type { Snippet } from "svelte";
 
 let { data, children }: { data: { orgId: string }; children: Snippet } =
   $props();
-
-let sidebarStatsReady = $state(false);
-const canViewFinance = $derived(
-  effectiveContext.permissionsLoaded &&
-    effectiveContext.hasAnyPermission(...MODULE_PERMISSIONS.finance),
-);
-const feesQuery = createStudentFeesQuery(
-  () => data.orgId,
-  undefined,
-  () => sidebarStatsReady && canViewFinance,
-);
-const treasuriesQuery = createCashAccountsQuery(
-  () => data.orgId,
-  () => sidebarStatsReady && canViewFinance,
-);
-const unpaidFeesCount = $derived(
-  (feesQuery.data ?? []).filter(
-    (fee: any) => fee.status === "unpaid" || fee.status === "partially_paid",
-  ).length,
-);
-const treasuriesCount = $derived(treasuriesQuery.data?.length ?? 0);
-
-onMount(() => {
-  const timer = setTimeout(() => {
-    sidebarStatsReady = true;
-  }, 150);
-
-  return () => clearTimeout(timer);
-});
 
 const basePath = $derived(`/${data.orgId}/finance`);
 
@@ -94,9 +60,19 @@ const navGroups = $derived([
         icon: BuildingLibrary,
       },
       {
+        path: "cost-centers",
+        label: m.finance_layout_nav_cost_centers(),
+        icon: BuildingLibrary,
+      },
+      {
         path: "journal-entries",
         label: m.common_je_title(),
         icon: BookOpen,
+      },
+      {
+        path: "balances",
+        label: m.finance_layout_nav_balances(),
+        icon: DocumentChartBar,
       },
       {
         path: "statement",

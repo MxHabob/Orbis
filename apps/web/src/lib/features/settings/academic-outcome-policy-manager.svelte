@@ -39,6 +39,14 @@ interface PolicyForm {
   roundingMode: RoundingMode;
   decimalPlaces: string;
   maxDisplayedRank: string;
+  gpaHonorsThreshold: string;
+  gpaGoodStandingThreshold: string;
+  gpaWarningThreshold: string;
+  excludeWithdrawn: boolean;
+  enrollmentAutoClose: boolean;
+  gradeEntryAutoClose: boolean;
+  allowGradeEditAfterClose: boolean;
+  gradeEditApproval: boolean;
   autoGraduateFinalLevel: boolean;
   checkAttendanceInPromotion: boolean;
   autoAssessTargetFees: boolean;
@@ -111,6 +119,16 @@ function hydrate(value: OrganizationSettingsDto) {
       academic.max_displayed_rank == null
         ? ""
         : String(academic.max_displayed_rank),
+    gpaHonorsThreshold: String(academic.gpa_honors_threshold ?? "3.5"),
+    gpaGoodStandingThreshold: String(
+      academic.gpa_good_standing_threshold ?? "2.0",
+    ),
+    gpaWarningThreshold: String(academic.gpa_warning_threshold ?? "1.75"),
+    excludeWithdrawn: academic.exclude_withdrawn ?? true,
+    enrollmentAutoClose: academic.enrollment_auto_close ?? true,
+    gradeEntryAutoClose: academic.grade_entry_auto_close ?? true,
+    allowGradeEditAfterClose: academic.allow_grade_edit_after_close ?? false,
+    gradeEditApproval: academic.grade_edit_approval ?? true,
     autoGraduateFinalLevel: academic.auto_graduate_final_level ?? false,
     checkAttendanceInPromotion: value.promotion?.check_attendance ?? true,
     autoAssessTargetFees: value.promotion?.auto_assess_target_fees ?? false,
@@ -161,19 +179,6 @@ function tieLabel(value: TiePolicy): string {
       return m.settings_academic_policy_tie_dense();
     case "fractional":
       return m.settings_academic_policy_tie_fractional();
-  }
-}
-
-function roundingLabel(value: RoundingMode): string {
-  switch (value) {
-    case "round_half_up":
-      return m.settings_academic_policy_round_half_up();
-    case "round_up":
-      return m.settings_academic_policy_round_up();
-    case "round_down":
-      return m.settings_academic_policy_round_down();
-    case "truncate":
-      return m.settings_academic_policy_truncate();
   }
 }
 
@@ -267,17 +272,35 @@ async function savePolicy() {
         show_tied_rank_label: form.showTiedRankLabel,
         ranking_scope: form.rankingScope,
         tie_policy: form.tiePolicy,
-        rounding_mode: form.roundingMode,
-        decimal_places: numericValue(form.decimalPlaces, "Decimal places", {
-          integer: true,
-          minimum: 0,
-          maximum: 28,
-        }),
         max_displayed_rank: optionalNumericValue(
           form.maxDisplayedRank,
           "Maximum displayed rank",
           { integer: true, minimum: 1 },
         ),
+        gpa_honors_threshold: String(
+          numericValue(form.gpaHonorsThreshold, "GPA honors threshold", {
+            minimum: 0,
+            maximum: 5,
+          }),
+        ),
+        gpa_good_standing_threshold: String(
+          numericValue(
+            form.gpaGoodStandingThreshold,
+            "GPA good standing threshold",
+            { minimum: 0, maximum: 5 },
+          ),
+        ),
+        gpa_warning_threshold: String(
+          numericValue(form.gpaWarningThreshold, "GPA warning threshold", {
+            minimum: 0,
+            maximum: 5,
+          }),
+        ),
+        exclude_withdrawn: form.excludeWithdrawn,
+        enrollment_auto_close: form.enrollmentAutoClose,
+        grade_entry_auto_close: form.gradeEntryAutoClose,
+        allow_grade_edit_after_close: form.allowGradeEditAfterClose,
+        grade_edit_approval: form.gradeEditApproval,
         auto_graduate_final_level: form.autoGraduateFinalLevel,
       } as import("$lib/api").AcademicSettingsDto,
       promotion: {
@@ -302,11 +325,11 @@ async function savePolicy() {
 
 <div class="h-full w-full flex flex-col overflow-hidden bg-background">
   <main class="min-h-0 flex-1 overflow-y-auto p-6 scrollbar-hide pb-28">
-    <div class="w-full flex flex-col gap-6">
+    <div class="w-full max-w-7xl mx-auto flex flex-col gap-6">
       {#if isLoading}
         <SettingsFormSkeleton />
       {:else if form}
-        <div class="grid grid-cols-1 xl:grid-cols-2 gap-6 w-full items-start">
+        <div class="grid grid-cols-1 xl:grid-cols-2 gap-6 w-full items-stretch">
           <!-- Outcomes & Thresholds -->
           <Card class="overflow-hidden border-border/70 shadow-xs">
             <CardContent class="grid grid-cols-1 gap-5 p-6 sm:grid-cols-2">
@@ -452,46 +475,6 @@ async function savePolicy() {
                     </Select>
                   </div>
 
-                  <div class="flex flex-col gap-1.5">
-                    <Label class="text-xs font-medium text-foreground">
-                      {m.settings_academic_policy_rounding()}
-                    </Label>
-                    <Select
-                      type="single"
-                      value={form.roundingMode}
-                      onValueChange={(val) => {
-                        if (form && val) form.roundingMode = val as RoundingMode;
-                      }}
-                      disabled={isSaving}
-                    >
-                      <SelectTrigger class="h-9 w-full text-xs">
-                        {roundingLabel(form.roundingMode)}
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="round_half_up">{m.settings_academic_policy_round_half_up()}</SelectItem>
-                        <SelectItem value="round_up">{m.settings_academic_policy_round_up()}</SelectItem>
-                        <SelectItem value="round_down">{m.settings_academic_policy_round_down()}</SelectItem>
-                        <SelectItem value="truncate">{m.settings_academic_policy_truncate()}</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
-
-                  <div class="flex flex-col gap-1.5">
-                    <Label for="policy-decimals" class="text-xs font-medium text-foreground">
-                      {m.settings_academic_policy_decimal_places()}
-                    </Label>
-                    <Input
-                      id="policy-decimals"
-                      type="number"
-                      min="0"
-                      max="28"
-                      step="1"
-                      class="h-9 text-xs"
-                      bind:value={form.decimalPlaces}
-                      disabled={isSaving}
-                    />
-                  </div>
-
                   <div class="flex items-center justify-between gap-3 sm:col-span-2 rounded-md border border-border/50 bg-muted/20 px-3 py-2.5">
                     <div class="space-y-0.5 text-start">
                       <Label for="policy-show-tied-rank" class="text-xs font-medium text-foreground">
@@ -529,7 +512,139 @@ async function savePolicy() {
             </CardContent>
           </Card>
 
-          <Card>
+          <!-- GPA Thresholds & Governance -->
+          <Card class="overflow-hidden border-border/70 shadow-xs">
+            <CardContent class="flex flex-col gap-5 p-6">
+              <h2 class="text-sm font-semibold text-foreground text-start">
+                {m.settings_academic_gpa_governance_title()}
+              </h2>
+
+              <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                <div class="flex flex-col gap-1.5 text-start">
+                  <Label for="policy-gpa-honors" class="text-xs font-medium text-foreground">
+                    {m.settings_academic_gpa_honors()}
+                  </Label>
+                  <Input
+                    id="policy-gpa-honors"
+                    type="number"
+                    min="0"
+                    max="5"
+                    step="0.01"
+                    class="h-9 text-xs"
+                    bind:value={form.gpaHonorsThreshold}
+                    disabled={isSaving}
+                  />
+                </div>
+
+                <div class="flex flex-col gap-1.5 text-start">
+                  <Label for="policy-gpa-standing" class="text-xs font-medium text-foreground">
+                    {m.settings_academic_gpa_good_standing()}
+                  </Label>
+                  <Input
+                    id="policy-gpa-standing"
+                    type="number"
+                    min="0"
+                    max="5"
+                    step="0.01"
+                    class="h-9 text-xs"
+                    bind:value={form.gpaGoodStandingThreshold}
+                    disabled={isSaving}
+                  />
+                </div>
+
+                <div class="flex flex-col gap-1.5 text-start">
+                  <Label for="policy-gpa-warning" class="text-xs font-medium text-foreground">
+                    {m.settings_academic_gpa_warning()}
+                  </Label>
+                  <Input
+                    id="policy-gpa-warning"
+                    type="number"
+                    min="0"
+                    max="5"
+                    step="0.01"
+                    class="h-9 text-xs"
+                    bind:value={form.gpaWarningThreshold}
+                    disabled={isSaving}
+                  />
+                </div>
+              </div>
+
+              <div class="grid gap-3 sm:grid-cols-2">
+                <div class="flex items-center justify-between gap-3 rounded-md border border-border/50 bg-muted/20 px-3 py-2.5">
+                  <Label for="policy-exclude-withdrawn" class="text-xs font-medium text-foreground text-start">
+                    {m.settings_academic_exclude_withdrawn()}
+                  </Label>
+                  <Switch
+                    id="policy-exclude-withdrawn"
+                    checked={form.excludeWithdrawn}
+                    onCheckedChange={(checked) => {
+                      if (form) form.excludeWithdrawn = checked;
+                    }}
+                    disabled={isSaving}
+                  />
+                </div>
+
+                <div class="flex items-center justify-between gap-3 rounded-md border border-border/50 bg-muted/20 px-3 py-2.5">
+                  <Label for="policy-enrollment-auto-close" class="text-xs font-medium text-foreground text-start">
+                    {m.settings_academic_enrollment_auto_close()}
+                  </Label>
+                  <Switch
+                    id="policy-enrollment-auto-close"
+                    checked={form.enrollmentAutoClose}
+                    onCheckedChange={(checked) => {
+                      if (form) form.enrollmentAutoClose = checked;
+                    }}
+                    disabled={isSaving}
+                  />
+                </div>
+
+                <div class="flex items-center justify-between gap-3 rounded-md border border-border/50 bg-muted/20 px-3 py-2.5">
+                  <Label for="policy-grade-entry-auto-close" class="text-xs font-medium text-foreground text-start">
+                    {m.settings_academic_grade_entry_auto_close()}
+                  </Label>
+                  <Switch
+                    id="policy-grade-entry-auto-close"
+                    checked={form.gradeEntryAutoClose}
+                    onCheckedChange={(checked) => {
+                      if (form) form.gradeEntryAutoClose = checked;
+                    }}
+                    disabled={isSaving}
+                  />
+                </div>
+
+                <div class="flex items-center justify-between gap-3 rounded-md border border-border/50 bg-muted/20 px-3 py-2.5">
+                  <Label for="policy-grade-edit-after-close" class="text-xs font-medium text-foreground text-start">
+                    {m.settings_academic_allow_grade_edit_after_close()}
+                  </Label>
+                  <Switch
+                    id="policy-grade-edit-after-close"
+                    checked={form.allowGradeEditAfterClose}
+                    onCheckedChange={(checked) => {
+                      if (form) form.allowGradeEditAfterClose = checked;
+                    }}
+                    disabled={isSaving}
+                  />
+                </div>
+
+                <div class="flex items-center justify-between gap-3 sm:col-span-2 rounded-md border border-border/50 bg-muted/20 px-3 py-2.5">
+                  <Label for="policy-grade-edit-approval" class="text-xs font-medium text-foreground text-start">
+                    {m.settings_academic_grade_edit_approval()}
+                  </Label>
+                  <Switch
+                    id="policy-grade-edit-approval"
+                    checked={form.gradeEditApproval}
+                    onCheckedChange={(checked) => {
+                      if (form) form.gradeEditApproval = checked;
+                    }}
+                    disabled={isSaving}
+                  />
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+
+          <!-- Promotion Rules -->
+          <Card class="overflow-hidden border-border/70 shadow-xs">
             <CardContent class="space-y-4 p-5">
               <div class="space-y-1 text-start">
                 <h2 class="text-sm font-semibold text-foreground">

@@ -299,7 +299,11 @@ impl AppState {
             .with_student_repo(student_repo.clone())
             .with_enrollment_repo(student_repo.clone())
             .with_employee_repo(employee_repo.clone())
-            .with_period_repo(calendar_repo.clone()),
+            .with_period_repo(calendar_repo.clone())
+            .with_cost_center_repo(finance_repo.clone())
+            .with_calendar_repo(calendar_repo.clone())
+            .with_account_balance_repo(finance_repo.clone())
+            .with_org_unit_repo(org_unit_repo.clone()),
         );
 
         let student_service = Arc::new(
@@ -322,37 +326,6 @@ impl AppState {
             .with_license_runtime(license_runtime.clone())
             .with_finance_service(finance_service.clone()),
         );
-
-        let progression_service = Arc::new(
-            orbis_app::services::ProgressionService::new(
-                progression_repo.clone(),
-                student_repo.clone(),
-                student_repo.clone(),
-                event_bus.clone(),
-                permission_checker.clone(),
-            )
-            .with_erp_dependencies(
-                org_repo.clone(),
-                calendar_repo.clone(),
-                academic_repo.clone(),
-                policy_repo.clone(),
-                assessment_repo.clone(),
-                assessment_repo.clone(),
-                assessment_repo.clone(),
-                finance_repo.clone(),
-                finance_service.clone(),
-            ),
-        );
-
-        let academic_service = Arc::new(orbis_app::services::AcademicService::new(
-            academic_repo.clone(),
-            academic_repo.clone(),
-            academic_repo.clone(),
-            academic_repo.clone(),
-            assessment_repo.clone(),
-            event_bus.clone(),
-            permission_checker.clone(),
-        ));
 
         let assessment_service = Arc::new(
             orbis_app::services::AssessmentService::new(
@@ -384,6 +357,38 @@ impl AppState {
                 exam_repo.clone(),
             ),
         );
+
+        let progression_service = Arc::new(
+            orbis_app::services::ProgressionService::new(
+                progression_repo.clone(),
+                student_repo.clone(),
+                student_repo.clone(),
+                event_bus.clone(),
+                permission_checker.clone(),
+            )
+            .with_erp_dependencies(
+                org_repo.clone(),
+                calendar_repo.clone(),
+                academic_repo.clone(),
+                policy_repo.clone(),
+                assessment_repo.clone(),
+                assessment_repo.clone(),
+                assessment_repo.clone(),
+                finance_repo.clone(),
+                finance_service.clone(),
+            )
+            .with_assessment_service(assessment_service.clone()),
+        );
+
+        let academic_service = Arc::new(orbis_app::services::AcademicService::new(
+            academic_repo.clone(),
+            academic_repo.clone(),
+            academic_repo.clone(),
+            academic_repo.clone(),
+            assessment_repo.clone(),
+            event_bus.clone(),
+            permission_checker.clone(),
+        ));
 
         let auth_service = Arc::new(
             orbis_app::services::AuthService::new(
@@ -431,21 +436,28 @@ impl AppState {
             permission_checker.clone(),
         ));
 
-        let scheduling_service = Arc::new(orbis_app::services::SchedulingService::new(
-            scheduling_repo.clone(),
-            org_unit_repo.clone(),
-            scheduling_repo.clone(),
-            scheduling_repo.clone(),
-            calendar_repo.clone(),
-            academic_repo.clone(),
-            student_repo.clone(),
-            exam_repo.clone(),
-            exam_repo.clone(),
-            exam_repo.clone(),
-            exam_repo.clone(),
-            exam_repo.clone(),
-            permission_checker.clone(),
-        ));
+        let scheduling_service = Arc::new(
+            orbis_app::services::SchedulingService::new(
+                scheduling_repo.clone(),
+                org_unit_repo.clone(),
+                scheduling_repo.clone(),
+                scheduling_repo.clone(),
+                calendar_repo.clone(),
+                academic_repo.clone(),
+                student_repo.clone(),
+                exam_repo.clone(),
+                exam_repo.clone(),
+                exam_repo.clone(),
+                exam_repo.clone(),
+                exam_repo.clone(),
+                permission_checker.clone(),
+            )
+            .with_student_sort_repos(
+                policy_repo.clone(),
+                student_repo.clone(),
+                academic_repo.clone(),
+            ),
+        );
 
         let document_service = Arc::new(orbis_app::services::DocumentService::new(
             document_repo.clone(),
@@ -488,11 +500,14 @@ impl AppState {
         );
         event_bus.set_notification_service(notification_service.clone());
 
-        let workflow_service = Arc::new(orbis_app::services::WorkflowService::new(
-            override_repo.clone(),
-            org_unit_repo.clone(),
-            permission_checker.clone(),
-        ));
+        let workflow_service = Arc::new(
+            orbis_app::services::WorkflowService::new(
+                override_repo.clone(),
+                org_unit_repo.clone(),
+                permission_checker.clone(),
+            )
+            .with_settings_repo(settings_repo.clone()),
+        );
 
         let mut renderer_registry = InMemoryRendererRegistry::new();
         renderer_registry.register_renderer(Box::new(DataOnlyRenderer));
@@ -606,24 +621,27 @@ impl AppState {
             permission_checker.clone(),
         ));
 
-        let bootstrap_service = Arc::new(orbis_app::services::BootstrapService::new(
-            org_repo.clone(),
-            user_repo.clone(),
-            person_repo.clone(),
-            identity_repo.clone(),
-            group_repo.clone(),
-            Arc::new(orbis_infra::repositories::role_repo::RoleRepoImpl::new(
-                db.clone(),
-            )),
-            settings_repo.clone(),
-            Arc::new(orbis_infra::repositories::system_repo::SystemRepoImpl { db: db.clone() }),
-            finance_repo.clone(),
-            finance_repo.clone(),
-            report_definition_repo.clone(),
-            report_template_repo.clone(),
-            password_hasher.clone(),
-            event_bus.clone(),
-        ));
+        let bootstrap_service = Arc::new(
+            orbis_app::services::BootstrapService::new(
+                org_repo.clone(),
+                user_repo.clone(),
+                person_repo.clone(),
+                identity_repo.clone(),
+                group_repo.clone(),
+                Arc::new(orbis_infra::repositories::role_repo::RoleRepoImpl::new(
+                    db.clone(),
+                )),
+                settings_repo.clone(),
+                Arc::new(orbis_infra::repositories::system_repo::SystemRepoImpl { db: db.clone() }),
+                finance_repo.clone(),
+                finance_repo.clone(),
+                report_definition_repo.clone(),
+                report_template_repo.clone(),
+                password_hasher.clone(),
+                event_bus.clone(),
+            )
+            .with_cost_center_repo(finance_repo.clone()),
+        );
 
         let onboarding_service = Arc::new(orbis_app::services::OnboardingService::new(
             org_repo.clone(),

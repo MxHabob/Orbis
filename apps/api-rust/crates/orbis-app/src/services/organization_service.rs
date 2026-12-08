@@ -273,6 +273,7 @@ impl OrganizationService {
             settings: req.settings.or_else(|| Some(serde_json::json!({}))),
             local_policies: req.local_policies,
             data_isolation: req.data_isolation.unwrap_or_else(|| "shared".to_string()),
+            clearing_account_id: None,
             children_count: 0,
             descendant_count: 0,
             sort_order: req.sort_order.or(Some(0)),
@@ -570,6 +571,16 @@ impl OrganizationService {
         ctx: &RequestContext,
         selected_unit: Option<Uuid>,
     ) -> Result<DashboardCounts, DomainError> {
+        self.get_dashboard_counts_for_period(ctx, selected_unit, None)
+            .await
+    }
+
+    pub async fn get_dashboard_counts_for_period(
+        &self,
+        ctx: &RequestContext,
+        selected_unit: Option<Uuid>,
+        period_id: Option<Uuid>,
+    ) -> Result<DashboardCounts, DomainError> {
         let scope = self.operation_scope(ctx, Permission::DashboardRead).await?;
         if !scope.has_access() {
             return Err(DomainError::Forbidden(
@@ -580,10 +591,11 @@ impl OrganizationService {
         if selected_unit.is_none() && scope == PermissionScope::Organization {
             return self
                 .dashboard_repo
-                .get_counts(
+                .get_counts_in_period(
                     ctx.tenant_id,
                     None,
                     finance == PermissionScope::Organization,
+                    period_id,
                 )
                 .await;
         }
@@ -624,7 +636,7 @@ impl OrganizationService {
             .collect();
         let include_finance = unit_ids.iter().all(|id| finance_units.contains(id));
         self.dashboard_repo
-            .get_counts(ctx.tenant_id, Some(&unit_ids), include_finance)
+            .get_counts_in_period(ctx.tenant_id, Some(&unit_ids), include_finance, period_id)
             .await
     }
 }

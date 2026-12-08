@@ -29,6 +29,21 @@ impl DashboardRepository for DashboardRepoImpl {
         )
         .await
     }
+
+    async fn get_counts_in_period(
+        &self,
+        org_id: Uuid,
+        units: Option<&[Uuid]>,
+        include_finance: bool,
+        period_id: Option<Uuid>,
+    ) -> Result<DashboardCounts, DomainError> {
+        let resolved_period = match period_id {
+            Some(pid) => Some(pid),
+            None => self.current_period_id(org_id).await?,
+        };
+        self.get_counts_for_period(org_id, units, include_finance, resolved_period)
+            .await
+    }
 }
 
 impl DashboardRepoImpl {
@@ -60,7 +75,14 @@ impl DashboardRepoImpl {
 
         let sql = format!(
             r#"
-            WITH scoped_students AS (
+            WITH RECURSIVE period_tree AS (
+                SELECT id FROM academic_periods
+                WHERE org_id = $1 AND id = $2
+                UNION ALL
+                SELECT p.id FROM academic_periods p
+                INNER JOIN period_tree pt ON p.parent_id = pt.id
+                WHERE p.org_id = $1
+            ), scoped_students AS (
                 SELECT id, status FROM students
                 WHERE org_id = $1 AND is_deleted = FALSE AND ({unit_predicate})
             ), scoped_employees AS (
@@ -79,7 +101,7 @@ impl DashboardRepoImpl {
                 (SELECT COUNT(*) FROM scoped_students) AS total_students,
                 (SELECT COUNT(*) FROM scoped_students WHERE status = 'active') AS eligible_students,
                 (SELECT COUNT(DISTINCT student_id) FROM scoped_enrollments
-                    WHERE period_id = $2 AND status IN ('active', 'pending_approval') AND student_status = 'active') AS enrolled_students,
+                    WHERE period_id IN (SELECT id FROM period_tree) AND status IN ('active', 'pending_approval') AND student_status = 'active') AS enrolled_students,
                 (SELECT COUNT(*) FROM scoped_employees) AS total_employees,
                 (SELECT COUNT(*) FROM scoped_sections WHERE is_active = TRUE) AS active_sections,
                 (SELECT COUNT(*) FROM scoped_sections WHERE section_type = 'class') AS total_classes,
@@ -235,6 +257,7 @@ mod tests {
              CREATE TABLE user_role_assignments (org_id TEXT, user_id TEXT, role_id TEXT);
              CREATE TABLE subjects (org_id TEXT);
              CREATE TABLE academic_calendars (org_id TEXT, id TEXT, name TEXT, status TEXT, created_at TEXT);
+             CREATE TABLE academic_periods (id TEXT, org_id TEXT, parent_id TEXT);
              CREATE TABLE payments (org_id TEXT, amount REAL, org_unit_id TEXT);
              CREATE TABLE student_fees (org_id TEXT, student_id TEXT, status TEXT, net_amount REAL);",
         ).await.unwrap();
@@ -248,6 +271,14 @@ mod tests {
         let deleted_student = Uuid::new_v4();
         let branch_a = Uuid::new_v4();
         let branch_b = Uuid::new_v4();
+
+        db.execute(Statement::from_sql_and_values(
+            db.get_database_backend(),
+            "INSERT INTO academic_periods (id, org_id, parent_id) VALUES ($1, $2, NULL)",
+            [current_period_id.into(), org_id.into()],
+        ))
+        .await
+        .unwrap();
 
         for (student_id, status, is_deleted, unit) in [
             (active_student, "active", false, branch_a),

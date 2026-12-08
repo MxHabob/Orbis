@@ -9,6 +9,7 @@ import type {
   BulkProfileId,
   ChunkProgress,
 } from "$lib/features/bulk-entry/types";
+import { soundEngine } from "$lib/core/sound/sound-engine.svelte";
 
 export type OperationStatus =
   | "running"
@@ -146,16 +147,32 @@ class OperationStore {
     return operation;
   }
 
+  private notifyTaskOutcome(
+    prevStatus: OperationStatus | undefined,
+    nextStatus: OperationStatus,
+    id: string,
+  ) {
+    if (
+      prevStatus !== nextStatus &&
+      (nextStatus === "completed" || nextStatus === "failed")
+    ) {
+      soundEngine.play(nextStatus === "completed" ? "success" : "error", {
+        category: "tasks",
+        dedupeKey: `task:${id}`,
+      });
+    }
+  }
+
   finish(id: string, result: BulkCommitResult) {
+    const prevStatus = this.operations.find((op) => op.id === id)?.status;
+    const nextStatus =
+      result.failedCount > 0 ? ("failed" as const) : ("completed" as const);
     this.results[id] = result;
     this.operations = this.operations.map((operation) =>
       operation.id === id
         ? {
             ...operation,
-            status:
-              result.failedCount > 0
-                ? ("failed" as const)
-                : ("completed" as const),
+            status: nextStatus,
             processed: result.totalRows,
             total: result.totalRows,
             committed: result.committedCount,
@@ -165,15 +182,18 @@ class OperationStore {
         : operation,
     );
     this.persist();
+    this.notifyTaskOutcome(prevStatus, nextStatus, id);
   }
 
   finishTransfer(id: string, result: BulkTransferStudentCommandResultDto) {
+    const prevStatus = this.operations.find((op) => op.id === id)?.status;
+    const nextStatus =
+      result.failed > 0 ? ("failed" as const) : ("completed" as const);
     this.operations = this.operations.map((operation) =>
       operation.id === id
         ? {
             ...operation,
-            status:
-              result.failed > 0 ? ("failed" as const) : ("completed" as const),
+            status: nextStatus,
             processed: result.total,
             total: result.total,
             committed: result.succeeded,
@@ -183,6 +203,7 @@ class OperationStore {
         : operation,
     );
     this.persist();
+    this.notifyTaskOutcome(prevStatus, nextStatus, id);
   }
 
   updateProgress(id: string, progress: ChunkProgress) {
@@ -232,16 +253,18 @@ class OperationStore {
           warnings: [],
         }
       : undefined;
+    const prevStatus = this.operations.find((op) => op.id === id)?.status;
+    const nextStatus =
+      job.status === "completed"
+        ? ("completed" as const)
+        : job.status === "failed"
+          ? ("failed" as const)
+          : ("running" as const);
     this.operations = this.operations.map((operation) =>
       operation.id === id
         ? {
             ...operation,
-            status:
-              job.status === "completed"
-                ? ("completed" as const)
-                : job.status === "failed"
-                  ? ("failed" as const)
-                  : ("running" as const),
+            status: nextStatus,
             processed: job.processed,
             committed: job.succeeded,
             failed: job.failed,
@@ -251,9 +274,17 @@ class OperationStore {
     );
     if (result) this.results[id] = result;
     this.persist();
+    this.notifyTaskOutcome(prevStatus, nextStatus, id);
   }
 
   syncEmployeeJob(id: string, job: BulkRegisterEmployeeJobDto) {
+    const prevStatus = this.operations.find((op) => op.id === id)?.status;
+    const nextStatus =
+      job.status === "completed"
+        ? ("completed" as const)
+        : job.status === "failed"
+          ? ("failed" as const)
+          : ("running" as const);
     const result: BulkCommitResult | undefined = job.result
       ? {
           batchId: job.id,
@@ -279,12 +310,7 @@ class OperationStore {
       operation.id === id
         ? {
             ...operation,
-            status:
-              job.status === "completed"
-                ? ("completed" as const)
-                : job.status === "failed"
-                  ? ("failed" as const)
-                  : ("running" as const),
+            status: nextStatus,
             processed: job.processed,
             committed: job.succeeded,
             failed: job.failed,
@@ -294,9 +320,11 @@ class OperationStore {
     );
     if (result) this.results[id] = result;
     this.persist();
+    this.notifyTaskOutcome(prevStatus, nextStatus, id);
   }
 
   fail(id: string) {
+    const prevStatus = this.operations.find((op) => op.id === id)?.status;
     this.operations = this.operations.map((operation) =>
       operation.id === id
         ? {
@@ -308,6 +336,7 @@ class OperationStore {
         : operation,
     );
     this.persist();
+    this.notifyTaskOutcome(prevStatus, "failed", id);
   }
 
   syncActiveJobs(

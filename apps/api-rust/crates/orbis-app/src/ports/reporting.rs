@@ -13,6 +13,13 @@ use uuid::Uuid;
 // REPOSITORY PORTS
 // ═══════════════════════════════════════════════════════════════
 
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct ReportRepairSummary {
+    pub inserted_codes: Vec<String>,
+    pub repaired_codes: Vec<String>,
+    pub already_healthy_count: usize,
+}
+
 #[async_trait]
 pub trait ReportDefinitionRepository: Send + Sync {
     async fn find_by_id(&self, id: Uuid) -> Result<Option<ReportDefinition>, DomainError>;
@@ -33,6 +40,15 @@ pub trait ReportDefinitionRepository: Send + Sync {
     /// Idempotently provision the master report catalog for a new organization.
     /// Implementations should insert all system report definitions where they don't already exist.
     async fn provision_catalog(&self, org_id: Uuid) -> Result<u32, DomainError>;
+
+    /// Repair missing, inactive, or drifted system report definitions from the master catalog.
+    async fn repair_catalog(
+        &self,
+        _org_id: Uuid,
+        _report_code: Option<&str>,
+    ) -> Result<ReportRepairSummary, DomainError> {
+        Ok(ReportRepairSummary::default())
+    }
 }
 
 #[async_trait]

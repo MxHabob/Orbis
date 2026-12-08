@@ -74,6 +74,15 @@ export function mapCommandError(error: unknown): {
   return { formError: normalized.message, fieldErrors };
 }
 
+function clonePlain<T>(val: T): T {
+  const snap = $state.snapshot(val as any);
+  try {
+    return structuredClone(snap) as T;
+  } catch {
+    return JSON.parse(JSON.stringify(snap)) as T;
+  }
+}
+
 export class FormController<Values, Payload = Values> {
   values = $state<Values>({} as Values);
   errors = $state<FormErrors>({});
@@ -87,9 +96,9 @@ export class FormController<Values, Payload = Values> {
 
   constructor(options: FormControllerOptions<Values, Payload>) {
     this.options = options;
-    this.values = structuredClone(options.initialValues);
+    this.values = clonePlain(options.initialValues);
     this.tanstackForm = createForm(() => ({
-      defaultValues: structuredClone(options.initialValues),
+      defaultValues: clonePlain(options.initialValues),
       validators: {
         onChange: ({ value }: { value: Values }) => {
           const candidate = options.normalize
@@ -221,11 +230,11 @@ export class FormController<Values, Payload = Values> {
 
   reset(values = this.options.initialValues): void {
     this.asyncAbort?.abort();
-    this.values = structuredClone(values);
+    this.values = clonePlain(values);
     this.errors = {};
     this.touched = {};
     this.formError = undefined;
     this.isSubmitting = false;
-    this.tanstackForm.reset(structuredClone(values));
+    this.tanstackForm.reset(clonePlain(values));
   }
 }

@@ -1,4 +1,4 @@
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -81,6 +81,7 @@ pub struct AcademicCalendar {
     pub locked_by: Option<Uuid>,
     pub lock_reason: Option<String>,
     pub current_period_id: Option<Uuid>,
+    pub closing_entry_id: Option<Uuid>,
     pub archived_at: Option<DateTime<Utc>>,
     pub archived_by: Option<Uuid>,
     pub notes: Option<String>,
@@ -121,3 +122,33 @@ pub struct AcademicPeriod {
 
 /// Backward compatibility alias
 pub type AcademicYear = AcademicCalendar;
+
+impl AcademicCalendar {
+    pub fn contains_date(&self, date: NaiveDate) -> bool {
+        let start = self.start_date.date_naive();
+        let end = self.end_date.date_naive();
+        date >= start && date <= end
+    }
+
+    pub fn can_post_accounting(&self, date: NaiveDate) -> Result<(), String> {
+        if !self.contains_date(date) {
+            return Err(format!(
+                "Accounting date {} is outside calendar '{}' ({} to {})",
+                date,
+                self.name,
+                self.start_date.date_naive(),
+                self.end_date.date_naive()
+            ));
+        }
+        if matches!(
+            self.status,
+            AcademicCalendarStatus::Closed | AcademicCalendarStatus::Archived
+        ) {
+            return Err(format!("Calendar '{}' is {}", self.name, self.status));
+        }
+        if self.is_locked {
+            return Err(format!("Calendar '{}' is locked", self.name));
+        }
+        Ok(())
+    }
+}

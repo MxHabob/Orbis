@@ -22,6 +22,7 @@ pub struct Model {
     pub settings: Option<serde_json::Value>,
     pub local_policies: Option<serde_json::Value>,
     pub data_isolation: String,
+    pub clearing_account_id: Option<Uuid>,
     pub children_count: i32,
     pub descendant_count: i32,
     pub sort_order: Option<i32>,

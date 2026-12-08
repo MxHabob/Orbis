@@ -37,6 +37,12 @@ pub struct StudentFee {
     pub fee_template_id: Uuid,
     pub original_amount: Decimal,
     pub discount_amount: Decimal,
+    #[serde(default)]
+    pub subtotal_amount: Decimal,
+    #[serde(default)]
+    pub tax_rate: Decimal,
+    #[serde(default)]
+    pub tax_amount: Decimal,
     pub net_amount: Decimal,
     pub paid_amount: Decimal,
     pub balance_due: Decimal,
@@ -93,8 +99,31 @@ pub struct OverdueDebtorOverview {
     pub currency: String,
 }
 
+#[derive(Debug, Clone, Default, serde::Serialize, utoipa::ToSchema)]
+pub struct TreasuryMovement {
+    pub debits: Decimal,
+    pub credits: Decimal,
+    pub net: Decimal,
+}
+
+#[derive(Debug, Clone, serde::Serialize, utoipa::ToSchema)]
+pub struct TreasuryPeriod {
+    pub date: String,
+    pub movement: TreasuryMovement,
+}
+
+#[derive(Debug, Clone, serde::Serialize, utoipa::ToSchema)]
+pub struct TreasuryCurrencyOverview {
+    pub currency: String,
+    pub totals: TreasuryMovement,
+    pub periods: Vec<TreasuryPeriod>,
+    pub daily: bool,
+    pub chart_max: Decimal,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct FinanceOverviewSummary {
+    pub treasury: Vec<TreasuryCurrencyOverview>,
     pub summaries_by_currency: Vec<FinanceCurrencyOverview>,
     pub branch_receivables: Vec<BranchReceivableOverview>,
     pub overdue_debtors: Vec<OverdueDebtorOverview>,

@@ -70,6 +70,8 @@ fn default_parameters_json(provider_key: &str) -> &'static str {
             | "finance.general_ledger"
             | "finance.journal_entries"
             | "finance.expenses"
+            | "finance.vat_summary"
+            | "finance.cost_center_summary"
     ) {
         r#"[{"key":"date_range","label":"Date range","labelAr":"الفترة الزمنية","paramType":"date_range","required":false,"sortOrder":0}]"#
     } else {
@@ -611,6 +613,26 @@ pub fn get_master_report_catalog() -> Vec<ReportDefEntry> {
             provider_key: "finance.income_statement",
         },
         ReportDefEntry {
+            code: "rep.finance.vat-summary",
+            name: "VAT & Tax Summary Report",
+            name_ar: "تقرير ملخص ضريبة القيمة المضافة والضرائب",
+            domain: "finance",
+            category: "accounting",
+            description: "Output VAT collected, recoverable Input VAT, and net tax liability",
+            description_ar: "ملخص ضريبة المخرجات المحصلة وضريبة المدخلات وصافي الضريبة المستحقة",
+            provider_key: "finance.vat_summary",
+        },
+        ReportDefEntry {
+            code: "rep.finance.cost-center-summary",
+            name: "Cost Center Performance Summary",
+            name_ar: "تقرير ملخص أداء مراكز التكلفة",
+            domain: "finance",
+            category: "accounting",
+            description: "Debits, credits, and net activity grouped by cost center",
+            description_ar: "حركات المدين والدائن وصافي النشاط المالي مجمعة حسب مراكز التكلفة",
+            provider_key: "finance.cost_center_summary",
+        },
+        ReportDefEntry {
             code: "rep.finance.balance-sheet",
             name: "Balance Sheet & Financial Position Statement",
             name_ar: "الميزانية العمومية وقائمة المركز المالي",
@@ -977,4 +999,139 @@ pub async fn provision_master_report_definitions<C: ConnectionTrait>(
     }
 
     Ok(())
+}
+
+/// Repairs missing, inactive, or drifted system report definitions from the master catalog.
+/// Custom non-system definitions (where `is_system = 0` and `is_active = 1`) are left untouched.
+pub async fn repair_master_report_definitions<C: ConnectionTrait>(
+    db: &C,
+    org_id: Uuid,
+    now: &str,
+    report_code: Option<&str>,
+) -> Result<orbis_app::ports::reporting::ReportRepairSummary, DomainError> {
+    let target_code = report_code.map(str::trim).filter(|s| !s.is_empty());
+    let catalog: Vec<ReportDefEntry> = get_master_report_catalog()
+        .into_iter()
+        .filter(|entry| target_code.is_none_or(|code| entry.code == code))
+        .collect();
+
+    if let Some(code) = target_code {
+        if catalog.is_empty() {
+            return Err(DomainError::NotFound(format!(
+                "Report code '{}' does not exist in the master report catalog",
+                code
+            )));
+        }
+    }
+
+    let mut summary = orbis_app::ports::reporting::ReportRepairSummary::default();
+    let backend = db.get_database_backend();
+    let expected_formats = "[\"pdf\",\"csv\",\"xlsx\",\"html\"]";
+
+    for (idx, entry) in catalog.into_iter().enumerate() {
+        let existing = db
+            .query_one(Statement::from_sql_and_values(
+                backend,
+                "SELECT id, is_active, is_system, data_provider_key, parameters_json, required_permissions, supported_formats \
+                 FROM report_definitions WHERE org_id = $1 AND code = $2",
+                vec![org_id.into(), entry.code.into()],
+            ))
+            .await
+            .map_err(|error| {
+                DomainError::Internal(format!("Failed to inspect report {}: {error}", entry.code))
+            })?;
+
+        let expected_params = default_parameters_json(entry.provider_key);
+        let expected_perms = default_permissions_json(entry.provider_key);
+
+        if let Some(row) = existing {
+            let id: Uuid = row
+                .try_get("", "id")
+                .map_err(|e| DomainError::Internal(e.to_string()))?;
+            let is_active: bool = row
+                .try_get::<bool>("", "is_active")
+                .or_else(|_| row.try_get::<i32>("", "is_active").map(|v| v != 0))
+                .unwrap_or(false);
+            let is_system: bool = row
+                .try_get::<bool>("", "is_system")
+                .or_else(|_| row.try_get::<i32>("", "is_system").map(|v| v != 0))
+                .unwrap_or(true);
+            let current_provider: String = row.try_get("", "data_provider_key").unwrap_or_default();
+            let current_params: String = row.try_get("", "parameters_json").unwrap_or_default();
+            let current_perms: String = row.try_get("", "required_permissions").unwrap_or_default();
+            let current_formats: String = row.try_get("", "supported_formats").unwrap_or_default();
+
+            let needs_repair = (is_system || !is_active)
+                && (!is_active
+                    || current_provider != entry.provider_key
+                    || current_params != expected_params
+                    || current_perms != expected_perms
+                    || current_formats != expected_formats);
+
+            if needs_repair {
+                db.execute(Statement::from_sql_and_values(
+                    backend,
+                    "UPDATE report_definitions \
+                     SET name = $1, name_ar = $2, domain = $3, category = $4, description = $5, description_ar = $6, \
+                         parameters_json = $7, required_permissions = $8, supported_formats = $9, data_provider_key = $10, \
+                         is_system = TRUE, is_active = TRUE, updated_at = $11 \
+                     WHERE id = $12 AND org_id = $13",
+                    vec![
+                        entry.name.into(),
+                        entry.name_ar.into(),
+                        entry.domain.into(),
+                        entry.category.into(),
+                        entry.description.into(),
+                        entry.description_ar.into(),
+                        expected_params.into(),
+                        expected_perms.into(),
+                        expected_formats.into(),
+                        entry.provider_key.into(),
+                        now.to_string().into(),
+                        id.into(),
+                        org_id.into(),
+                    ],
+                ))
+                .await
+                .map_err(|error| {
+                    DomainError::Internal(format!("Failed to repair report {}: {error}", entry.code))
+                })?;
+                summary.repaired_codes.push(entry.code.to_string());
+            } else {
+                summary.already_healthy_count += 1;
+            }
+        } else {
+            let rid = Uuid::new_v4();
+            db.execute(Statement::from_sql_and_values(
+                backend,
+                "INSERT INTO report_definitions (id, org_id, code, name, name_ar, domain, category, description, description_ar, parameters_json, required_permissions, supported_formats, data_provider_key, is_system, is_active, sort_order, version, created_at, updated_at) \
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, TRUE, TRUE, $14, 1, $15, $16)",
+                vec![
+                    rid.into(),
+                    org_id.into(),
+                    entry.code.into(),
+                    entry.name.into(),
+                    entry.name_ar.into(),
+                    entry.domain.into(),
+                    entry.category.into(),
+                    entry.description.into(),
+                    entry.description_ar.into(),
+                    expected_params.into(),
+                    expected_perms.into(),
+                    expected_formats.into(),
+                    entry.provider_key.into(),
+                    (idx as i32).into(),
+                    now.to_string().into(),
+                    now.to_string().into(),
+                ],
+            ))
+            .await
+            .map_err(|error| {
+                DomainError::Internal(format!("Failed to insert report {}: {error}", entry.code))
+            })?;
+            summary.inserted_codes.push(entry.code.to_string());
+        }
+    }
+
+    Ok(summary)
 }

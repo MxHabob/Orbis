@@ -102,6 +102,127 @@ impl From<AcademicOverrideRequest> for OverrideRequestDto {
     }
 }
 
+fn non_empty_trimmed(s: Option<&str>) -> Option<String> {
+    s.map(str::trim)
+        .filter(|v| !v.is_empty())
+        .map(ToOwned::to_owned)
+}
+
+async fn resolve_user_display_name(state: &AppState, user_id: Uuid) -> Option<String> {
+    let user = state.user_repo.find_by_id(user_id).await.ok().flatten()?;
+    if let Ok(Some(person)) = state.person_repo.find_by_id(user.person_id).await {
+        if let Some(dn) = non_empty_trimmed(person.display_name.as_deref()) {
+            return Some(dn);
+        }
+        let ar_parts: Vec<&str> = [
+            person.first_name_ar.as_deref(),
+            person.middle_name_ar.as_deref(),
+            person.last_name_ar.as_deref(),
+        ]
+        .into_iter()
+        .flatten()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .collect();
+        if !ar_parts.is_empty() {
+            return Some(ar_parts.join(" "));
+        }
+        let en_parts: Vec<&str> = [
+            Some(person.first_name.as_str()),
+            person.middle_name.as_deref(),
+            Some(person.last_name.as_str()),
+        ]
+        .into_iter()
+        .flatten()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .collect();
+        if !en_parts.is_empty() {
+            return Some(en_parts.join(" "));
+        }
+    }
+    non_empty_trimmed(user.email.as_deref())
+}
+
+async fn resolve_section_display_name(state: &AppState, section_id: Uuid) -> Option<String> {
+    let section = state
+        .section_repo
+        .find_by_id(section_id)
+        .await
+        .ok()
+        .flatten()?;
+    non_empty_trimmed(section.name_ar.as_deref())
+        .or_else(|| non_empty_trimmed(Some(&section.name)))
+        .or_else(|| non_empty_trimmed(Some(&section.code)))
+}
+
+async fn enrich_override_dtos(state: &AppState, items: &mut [OverrideRequestDto]) {
+    use std::collections::HashMap;
+    let mut user_cache: HashMap<Uuid, Option<String>> = HashMap::new();
+    let mut section_cache: HashMap<Uuid, Option<String>> = HashMap::new();
+
+    for dto in items.iter_mut() {
+        if dto
+            .requested_by_name
+            .as_deref()
+            .map(str::trim)
+            .unwrap_or("")
+            .is_empty()
+        {
+            let name = if let Some(cached) = user_cache.get(&dto.requested_by) {
+                cached.clone()
+            } else {
+                let fetched = resolve_user_display_name(state, dto.requested_by).await;
+                user_cache.insert(dto.requested_by, fetched.clone());
+                fetched
+            };
+            if name.is_some() {
+                dto.requested_by_name = name;
+            }
+        }
+
+        if let Some(resolved_id) = dto.resolved_by {
+            if dto
+                .resolved_by_name
+                .as_deref()
+                .map(str::trim)
+                .unwrap_or("")
+                .is_empty()
+            {
+                let name = if let Some(cached) = user_cache.get(&resolved_id) {
+                    cached.clone()
+                } else {
+                    let fetched = resolve_user_display_name(state, resolved_id).await;
+                    user_cache.insert(resolved_id, fetched.clone());
+                    fetched
+                };
+                if name.is_some() {
+                    dto.resolved_by_name = name;
+                }
+            }
+        }
+
+        if matches!(dto.field_name.as_deref(), Some("section_id" | "section")) {
+            for slot in [&mut dto.old_value, &mut dto.new_value] {
+                if let Some(raw) = slot.as_deref() {
+                    if let Ok(sec_id) = Uuid::parse_str(raw.trim()) {
+                        let name = if let Some(cached) = section_cache.get(&sec_id) {
+                            cached.clone()
+                        } else {
+                            let fetched = resolve_section_display_name(state, sec_id).await;
+                            section_cache.insert(sec_id, fetched.clone());
+                            fetched
+                        };
+                        if let Some(resolved_name) = name {
+                            *slot = Some(resolved_name);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 #[derive(Deserialize, ToSchema)]
 pub struct SubmitOverrideRequest {
     pub override_type: String,
@@ -260,12 +381,14 @@ pub async fn list_overrides(
             },
         )
         .await?;
+    let mut items: Vec<OverrideRequestDto> = reqs
+        .items
+        .into_iter()
+        .map(OverrideRequestDto::from)
+        .collect();
+    enrich_override_dtos(&state, &mut items).await;
     Ok(ApiResponse::ok(PaginatedOverrideRequestsDto {
-        items: reqs
-            .items
-            .into_iter()
-            .map(OverrideRequestDto::from)
-            .collect(),
+        items,
         total_count: reqs.total_count,
         page: reqs.page,
         page_size: reqs.page_size,
@@ -287,7 +410,9 @@ pub async fn get_override(
         .get_override(&ctx, id)
         .await?
         .ok_or_else(|| ApiError::not_found(format!("Override request {} not found", id)))?;
-    Ok(ApiResponse::ok(req.into()))
+    let mut dto: OverrideRequestDto = req.into();
+    enrich_override_dtos(&state, std::slice::from_mut(&mut dto)).await;
+    Ok(ApiResponse::ok(dto))
 }
 
 #[utoipa::path(post, path = "/api/v1/overrides/{id}/approve", request_body = ResolveOverrideRequest,
@@ -488,12 +613,50 @@ pub async fn bulk_approve_overrides(
     }))
 }
 
+#[derive(Serialize, ToSchema)]
+pub struct WorkflowPolicyCatalogItemDto {
+    pub override_type: String,
+    pub risk_level: String,
+    pub default_unit_roles: Vec<String>,
+    pub default_org_roles: Vec<String>,
+    pub default_expires_days: i64,
+    pub unit_roles: Vec<String>,
+    pub org_roles: Vec<String>,
+    pub expires_days: Option<i64>,
+}
+
+#[utoipa::path(get, path = "/api/v1/overrides/policies",
+    responses((status = 200, body = Vec<WorkflowPolicyCatalogItemDto>)),
+    security(("bearer" = [])), tag = "Workflow")]
+pub async fn get_override_policies(
+    ctx: AuthContext,
+    State(state): State<AppState>,
+) -> Result<Json<ApiResponse<Vec<WorkflowPolicyCatalogItemDto>>>, ApiError> {
+    let items = state.workflow_service.get_policy_catalog(&ctx).await?;
+    Ok(ApiResponse::ok(
+        items
+            .into_iter()
+            .map(|item| WorkflowPolicyCatalogItemDto {
+                override_type: item.override_type,
+                risk_level: item.risk_level,
+                default_unit_roles: item.default_unit_roles,
+                default_org_roles: item.default_org_roles,
+                default_expires_days: item.default_expires_days,
+                unit_roles: item.unit_roles,
+                org_roles: item.org_roles,
+                expires_days: item.expires_days,
+            })
+            .collect(),
+    ))
+}
+
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route(
             "/api/v1/overrides",
             post(submit_override).get(list_overrides),
         )
+        .route("/api/v1/overrides/policies", get(get_override_policies))
         .route("/api/v1/overrides/bulk-actions", get(get_bulk_actions))
         .route(
             "/api/v1/overrides/bulk-approve",

@@ -102,6 +102,20 @@ const speechTableDetails = $derived(
   })),
 );
 
+const speechLanguages = $derived(
+  (
+    [
+      { value: "auto", label: m.accessibility_speech_language_auto() },
+      { value: "ar", label: m.accessibility_speech_language_ar() },
+      { value: "en", label: m.accessibility_speech_language_en() },
+    ] as const
+  ).map(({ value, label }) => ({
+    value,
+    label,
+    select: () => speechEngine.setLanguage(value),
+  })),
+);
+
 const speechRates = $derived(
   (
     [
@@ -270,6 +284,16 @@ const upcomingFeatures = $derived([
           checked={speechEngine.readOnCellFocus}
           onCheckedChange={(value) => speechEngine.setReadOnCellFocus(value)}
         />
+      </SettingsRow>
+      <SettingsRow
+        title={m.accessibility_speech_language_label()}
+        labelFor="accessibility-speech-language"
+      >
+        {@render select(
+          "accessibility-speech-language",
+          speechEngine.language,
+          speechLanguages,
+        )}
       </SettingsRow>
       <SettingsRow
         title={m.accessibility_speech_rate_label()}

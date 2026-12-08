@@ -88,6 +88,10 @@ pub struct StudentProgressionItemInput {
     #[serde(default)]
     pub failed_subjects_count: u32,
     #[serde(default)]
+    pub academic_status: Option<String>,
+    #[serde(default)]
+    pub failed_subjects: Vec<String>,
+    #[serde(default)]
     pub financial_balance_due: Decimal,
     #[serde(default)]
     pub has_financial_hold: bool,
@@ -192,6 +196,8 @@ pub async fn evaluate_cohort(
             overall_percentage: i.overall_percentage,
             attendance_rate: i.attendance_rate,
             failed_subjects_count: i.failed_subjects_count,
+            academic_status: i.academic_status,
+            failed_subjects: i.failed_subjects,
             financial_balance_due: i.financial_balance_due,
             has_financial_hold: i.has_financial_hold,
             already_enrolled_in_target: i.already_enrolled_in_target,
@@ -227,6 +233,8 @@ pub async fn promote_cohort(
                 overall_percentage: i.overall_percentage,
                 attendance_rate: i.attendance_rate,
                 failed_subjects_count: i.failed_subjects_count,
+                academic_status: i.academic_status,
+                failed_subjects: i.failed_subjects,
                 financial_balance_due: i.financial_balance_due,
                 has_financial_hold: i.has_financial_hold,
                 already_enrolled_in_target: i.already_enrolled_in_target,

@@ -20,6 +20,8 @@ import { createAllEmployeesQuery } from "$lib/features/employees/queries";
 import * as m from "$lib/paraglide/messages";
 import { localizeHref } from "$lib/paraglide/runtime";
 import SearchableSelect from "$lib/shared/components/searchable-select.svelte";
+import PeriodSelect from "./components/period-select.svelte";
+import TeacherSelect from "./components/teacher-select.svelte";
 import SearchableMultiFilter, {
   type SearchableMultiFilterGroup,
 } from "$lib/shared/components/searchable-multi-filter.svelte";
@@ -1014,13 +1016,11 @@ async function handleCopyPeriod() {
             </div>
 
             <div class="w-40">
-              <SearchableSelect
+              <PeriodSelect
                 items={periodsForYear}
                 value={effectivePeriodId || null}
                 size="sm"
                 placeholder={m.academics_studio_select_period()}
-                getItemValue={(p) => p.id}
-                getItemLabel={(p) => l(p.name_ar, p.name) || p.id}
                 onchange={handlePeriodSelect}
               />
             </div>
@@ -1070,17 +1070,12 @@ async function handleCopyPeriod() {
             {m.academics_studio_selected_count({ count: selectedAssignmentIds.size })}
           </Badge>
           <div class="min-w-[200px] max-w-xs flex-1">
-            <SearchableSelect
+            <TeacherSelect
               items={teachers}
               bind:value={quickBulkTeacherId}
               size="sm"
               disabled={isBulkWorking}
               placeholder={m.common_cs_form_select_teacher()}
-              searchPlaceholder={m.shared_ui_search()}
-              emptyText={m.common_cs_form_no_teachers()}
-              getItemValue={(t) => String(t?.id ?? "")}
-              getItemLabel={getTeacherDisplayName}
-              getItemSubtitle={getTeacherSubtitle}
             />
           </div>
           <Button

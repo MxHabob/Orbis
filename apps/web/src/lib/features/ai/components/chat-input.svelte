@@ -142,10 +142,6 @@ function handleDrop(e: DragEvent) {
   }
 }
 
-function handleInput(e: Event) {
-  value = (e.currentTarget as HTMLTextAreaElement).value;
-}
-
 function handleSubmit(e?: SubmitEvent | KeyboardEvent | Event) {
   if (e) e.preventDefault();
   if (!canSubmit) return;
@@ -166,12 +162,30 @@ function handleSubmit(e?: SubmitEvent | KeyboardEvent | Event) {
   }
   attachments = [];
   value = "";
-  if (inputEl) inputEl.value = "";
 
   onsubmit(trimmed, readyAttachments.length > 0 ? readyAttachments : undefined);
 }
 
 function handleKeyDown(e: KeyboardEvent) {
+  const mod = e.ctrlKey || e.metaKey;
+  if (mod && !e.altKey) {
+    if (e.code === "KeyZ" && e.key.toLowerCase() !== "z") {
+      e.preventDefault();
+      document.execCommand(e.shiftKey ? "redo" : "undo");
+      return;
+    }
+    if (e.code === "KeyY" && !e.shiftKey && e.key.toLowerCase() !== "y") {
+      e.preventDefault();
+      document.execCommand("redo");
+      return;
+    }
+    if (e.code === "KeyA" && !e.shiftKey && e.key.toLowerCase() !== "a") {
+      e.preventDefault();
+      inputEl?.select();
+      return;
+    }
+  }
+
   if (e.key === "Enter" && !e.shiftKey) {
     e.preventDefault();
     handleSubmit(e);
@@ -180,13 +194,8 @@ function handleKeyDown(e: KeyboardEvent) {
 
 function handleNewChat(type: string = "default") {
   value = "";
-  if (inputEl) inputEl.value = "";
   onnewchat(type);
 }
-
-$effect(() => {
-  if (inputEl && inputEl.value !== value) inputEl.value = value;
-});
 
 const showCommands = $derived(value === "/");
 
@@ -219,10 +228,7 @@ const commandOptions = [
 
 function handleCommandSelect(prompt: string) {
   value = prompt;
-  if (inputEl) {
-    inputEl.value = prompt;
-    inputEl.focus();
-  }
+  inputEl?.focus();
 }
 </script>
 
@@ -314,14 +320,13 @@ function handleCommandSelect(prompt: string) {
 
     <textarea
       bind:this={inputEl}
-      value={value}
+      bind:value
       disabled={isThinking}
       onkeydown={handleKeyDown}
-      oninput={handleInput}
       onpaste={handlePaste}
       placeholder={m.ai_ui_chat_input_placeholder()}
       rows="1"
-      class="ai-chat-textarea w-full min-h-[28px] max-h-28 resize-none overflow-y-auto text-[13px] leading-snug px-1 py-0.5 [field-sizing:content] appearance-none shadow-none focus:shadow-none focus-visible:shadow-none !outline-none ring-0 focus:!outline-none focus:ring-0 focus-visible:!outline-none focus-visible:ring-0 border-0 bg-transparent text-card-foreground placeholder:text-muted-foreground/60 scrollbar-thin"
+      class="ai-chat-textarea select-text w-full min-h-[28px] max-h-28 resize-none overflow-y-auto text-[13px] leading-snug px-1 py-0.5 [field-sizing:content] appearance-none shadow-none focus:shadow-none focus-visible:shadow-none !outline-none ring-0 focus:!outline-none focus:ring-0 focus-visible:!outline-none focus-visible:ring-0 border-0 bg-transparent text-card-foreground placeholder:text-muted-foreground/60 scrollbar-thin"
     ></textarea>
 
     <!-- Bottom Actions Toolbar -->

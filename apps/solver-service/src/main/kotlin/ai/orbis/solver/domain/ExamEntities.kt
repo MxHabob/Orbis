@@ -17,6 +17,7 @@ class ExamRule {
     var maxExamsPerDay: Int = 2
     var minDaysBetweenExams: Int? = null
     var preferCoreInMorning: Boolean = false
+    var totalExamCapacity: Int = 0
 }
 
 class ExamUnavailableSlot {
@@ -36,6 +37,7 @@ class ExamAssignment {
     var classId: String = ""
     var conflictGroupId: Int? = null
     var isCore: Boolean = false
+    var studentCount: Int? = null
 
     @PlanningPin
     var pinned: Boolean = false

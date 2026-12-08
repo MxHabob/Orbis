@@ -37,6 +37,7 @@ let {
       </div>
     {:else}
       {#each treasuries.slice(0, 3) as t (t.id)}
+        {@const balEntries = Object.entries(t.balances ?? {}).filter(([, val]) => Number(val) !== 0)}
         <div class="flex items-center justify-between p-2.5 rounded-xl border border-border/40 bg-card hover:bg-muted/20 transition-colors">
           <div class="flex items-center gap-2 text-start min-w-0">
             <div class="h-6 w-6 rounded-lg bg-primary/10 border border-primary/20 flex items-center justify-center text-primary shrink-0 select-none">
@@ -49,16 +50,21 @@ let {
               </span>
             </div>
           </div>
-          
+
           <div class="flex flex-col items-end shrink-0 text-end">
-            <span class="font-bold font-mono text-foreground text-[10px]">{formatCurrency(t.balances?.[t.currency] || 0, t.currency || "YER")}</span>
+            {#if balEntries.length > 0}
+              {#each balEntries.slice(0, 2) as [cur, val] (cur)}
+                <span class="font-bold font-mono text-foreground text-[10px]">{formatCurrency(Number(val), cur)}</span>
+              {/each}
+            {:else}
+              <span class="font-bold font-mono text-foreground text-[10px]">{formatCurrency(0, t.currency || "YER")}</span>
+            {/if}
           </div>
         </div>
       {/each}
     {/if}
   </CardContent>
 
-  <!-- Sentry-style link list inside the footer -->
   <CardFooter class="border-t border-border/40 py-2.5 px-4 text-[10px]">
     <a href={localizeHref(`/${orgId}/finance/accounts`)} class="flex items-center gap-2 hover:underline text-primary font-bold">
       <Document size={12} />

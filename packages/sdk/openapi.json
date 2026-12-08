@@ -3713,25 +3713,13 @@
         "operationId": "get_finance_overview",
         "parameters": [
           {
-            "name": "enrollment_id",
-            "in": "query",
-            "required": false,
-            "schema": { "type": "string", "format": "uuid", "nullable": true }
-          },
-          {
-            "name": "student_id",
-            "in": "query",
-            "required": false,
-            "schema": { "type": "string", "format": "uuid", "nullable": true }
-          },
-          {
-            "name": "period_id",
-            "in": "query",
-            "required": false,
-            "schema": { "type": "string", "format": "uuid", "nullable": true }
-          },
-          {
             "name": "org_unit_id",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string", "format": "uuid", "nullable": true }
+          },
+          {
+            "name": "cost_center_id",
             "in": "query",
             "required": false,
             "schema": { "type": "string", "format": "uuid", "nullable": true }
@@ -3753,58 +3741,6 @@
             "in": "query",
             "required": false,
             "schema": { "type": "string", "format": "date", "nullable": true }
-          },
-          {
-            "name": "status",
-            "in": "query",
-            "required": false,
-            "schema": { "type": "string", "nullable": true }
-          },
-          {
-            "name": "is_overdue",
-            "in": "query",
-            "required": false,
-            "schema": { "type": "boolean", "nullable": true }
-          },
-          {
-            "name": "search",
-            "in": "query",
-            "required": false,
-            "schema": { "type": "string", "nullable": true }
-          },
-          {
-            "name": "sort_by",
-            "in": "query",
-            "required": false,
-            "schema": { "type": "string", "nullable": true }
-          },
-          {
-            "name": "sort_dir",
-            "in": "query",
-            "required": false,
-            "schema": { "type": "string", "nullable": true }
-          },
-          {
-            "name": "page",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "format": "int64",
-              "nullable": true,
-              "minimum": 0
-            }
-          },
-          {
-            "name": "page_size",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "format": "int64",
-              "nullable": true,
-              "minimum": 0
-            }
           }
         ],
         "responses": {
@@ -6034,6 +5970,13 @@
             "description": "Restrict metrics to an authorized unit and its descendants",
             "required": false,
             "schema": { "type": "string", "format": "uuid", "nullable": true }
+          },
+          {
+            "name": "period_id",
+            "in": "query",
+            "description": "Academic period ID (includes descendant sub-periods)",
+            "required": false,
+            "schema": { "type": "string", "format": "uuid", "nullable": true }
           }
         ],
         "responses": {
@@ -6374,6 +6317,64 @@
           "200": {
             "description": "",
             "content": { "text/plain": { "schema": { "type": "boolean" } } }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      }
+    },
+    "/api/v1/persons/{id}": {
+      "get": {
+        "tags": ["Person"],
+        "operationId": "get_person",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Person ID",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/PersonDto" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      },
+      "patch": {
+        "tags": ["Person"],
+        "operationId": "update_person",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Person ID",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/UpdatePersonRequest" }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/PersonDto" }
+              }
+            }
           }
         },
         "security": [{ "bearer": [] }]
@@ -8024,6 +8025,12 @@
             "schema": { "type": "string", "nullable": true }
           },
           {
+            "name": "enrollment_status",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string", "nullable": true }
+          },
+          {
             "name": "standing",
             "in": "query",
             "required": false,
@@ -9419,6 +9426,7 @@
             "format": "uuid",
             "nullable": true
           },
+          "correction_reason": { "type": "string", "nullable": true },
           "learner_id": { "type": "string", "format": "uuid" },
           "org_id": { "type": "string", "format": "uuid" },
           "payload": {},
@@ -9525,7 +9533,7 @@
           "code",
           "name",
           "account_type",
-          "currency",
+          "allow_multi_currency",
           "is_active",
           "is_control_account",
           "is_system_account",
@@ -9537,6 +9545,7 @@
         ],
         "properties": {
           "account_type": { "type": "string" },
+          "allow_multi_currency": { "type": "boolean" },
           "balances": {},
           "code": { "type": "string" },
           "created_at": { "type": "string", "format": "date-time" },
@@ -9545,7 +9554,7 @@
             "format": "uuid",
             "nullable": true
           },
-          "currency": { "type": "string" },
+          "currency": { "type": "string", "nullable": true },
           "entity_id": { "type": "string", "format": "uuid", "nullable": true },
           "entity_type": { "type": "string", "nullable": true },
           "id": { "type": "string", "format": "uuid" },
@@ -9556,6 +9565,11 @@
           "name": { "type": "string" },
           "name_ar": { "type": "string", "nullable": true },
           "org_id": { "type": "string", "format": "uuid" },
+          "org_unit_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
           "parent_id": { "type": "string", "format": "uuid", "nullable": true },
           "sub_type": { "type": "string", "nullable": true },
           "updated_at": { "type": "string", "format": "date-time" },
@@ -9755,6 +9769,10 @@
         "type": "object",
         "required": ["role", "content"],
         "properties": {
+          "attachments": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/AiAttachment" }
+          },
           "content": { "type": "string" },
           "created_at": {
             "type": "string",
@@ -11476,6 +11494,7 @@
           "default_amount": { "type": "string" },
           "frequency": { "type": "string", "nullable": true },
           "is_mandatory": { "type": "boolean", "nullable": true },
+          "is_tax_inclusive": { "type": "boolean", "nullable": true },
           "name": { "type": "string" },
           "name_ar": { "type": "string", "nullable": true },
           "receivable_account_id": {
@@ -11487,7 +11506,8 @@
             "type": "string",
             "format": "uuid",
             "nullable": true
-          }
+          },
+          "tax_rate": { "type": "string", "nullable": true }
         }
       },
       "CreateFolderRequest": {
@@ -11528,11 +11548,23 @@
         "required": ["account_id", "debit_amount", "credit_amount"],
         "properties": {
           "account_id": { "type": "string", "format": "uuid" },
+          "cost_center_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
           "credit_amount": { "type": "string" },
+          "currency_code": { "type": "string", "nullable": true },
           "debit_amount": { "type": "string" },
           "description": { "type": "string", "nullable": true },
           "entity_id": { "type": "string", "format": "uuid", "nullable": true },
-          "entity_type": { "type": "string", "nullable": true }
+          "entity_type": { "type": "string", "nullable": true },
+          "exchange_rate": { "type": "string", "nullable": true },
+          "org_unit_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          }
         }
       },
       "CreateJournalEntryRequest": {
@@ -11555,12 +11587,18 @@
           "debit_account_id": { "type": "string", "format": "uuid" },
           "description": { "type": "string" },
           "description_ar": { "type": "string", "nullable": true },
+          "document_type": { "type": "string", "nullable": true },
           "exchange_rate": { "type": "string", "nullable": true },
           "lines": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/CreateJournalEntryLineRequest"
             },
+            "nullable": true
+          },
+          "org_unit_id": {
+            "type": "string",
+            "format": "uuid",
             "nullable": true
           },
           "reference_number": { "type": "string", "nullable": true }
@@ -12920,6 +12958,8 @@
           "frequency",
           "is_mandatory",
           "is_active",
+          "tax_rate",
+          "is_tax_inclusive",
           "created_at",
           "updated_at"
         ],
@@ -12943,11 +12983,13 @@
           "id": { "type": "string", "format": "uuid" },
           "is_active": { "type": "boolean" },
           "is_mandatory": { "type": "boolean" },
+          "is_tax_inclusive": { "type": "boolean" },
           "name": { "type": "string" },
           "name_ar": { "type": "string", "nullable": true },
           "org_id": { "type": "string", "format": "uuid" },
           "receivable_account_id": { "type": "string", "format": "uuid" },
           "revenue_account_id": { "type": "string", "format": "uuid" },
+          "tax_rate": { "type": "string" },
           "updated_at": { "type": "string", "format": "date-time" }
         }
       },
@@ -12977,6 +13019,7 @@
       "FinanceOverviewDto": {
         "type": "object",
         "required": [
+          "treasury",
           "summaries_by_currency",
           "branch_receivables",
           "overdue_debtors"
@@ -12996,6 +13039,12 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/FinanceCurrencyOverviewDto"
+            }
+          },
+          "treasury": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/orbis_domain.entities.student_fee.TreasuryCurrencyOverview"
             }
           }
         }
@@ -13156,6 +13205,7 @@
         "required": ["exam_session_id", "student_ids"],
         "properties": {
           "exam_session_id": { "type": "string", "format": "uuid" },
+          "fill_mode": { "type": "string", "nullable": true },
           "prefix": { "type": "string", "nullable": true },
           "room_ids": {
             "type": "array",
@@ -13671,6 +13721,11 @@
           "accounting_date": { "type": "string", "format": "date" },
           "amount": { "type": "string" },
           "base_amount": { "type": "string" },
+          "calendar_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
           "created_at": { "type": "string", "format": "date-time" },
           "created_by": {
             "type": "string",
@@ -13682,6 +13737,7 @@
           "debit_account_id": { "type": "string", "format": "uuid" },
           "description": { "type": "string" },
           "description_ar": { "type": "string", "nullable": true },
+          "document_type": { "type": "string", "nullable": true },
           "exchange_rate": { "type": "string" },
           "id": { "type": "string", "format": "uuid" },
           "is_reversed": { "type": "boolean" },
@@ -13695,6 +13751,7 @@
             "format": "uuid",
             "nullable": true
           },
+          "period_id": { "type": "string", "format": "uuid", "nullable": true },
           "reference_number": { "type": "string" },
           "reversal_reason": { "type": "string", "nullable": true },
           "reversed_by": {
@@ -13716,15 +13773,39 @@
       },
       "JournalEntryLineDto": {
         "type": "object",
-        "required": ["id", "account_id", "debit_amount", "credit_amount"],
+        "required": [
+          "id",
+          "account_id",
+          "debit_amount",
+          "credit_amount",
+          "exchange_rate",
+          "base_debit_amount",
+          "base_credit_amount",
+          "line_index"
+        ],
         "properties": {
           "account_id": { "type": "string", "format": "uuid" },
+          "base_credit_amount": { "type": "string" },
+          "base_debit_amount": { "type": "string" },
+          "cost_center_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
           "credit_amount": { "type": "string" },
+          "currency_code": { "type": "string", "nullable": true },
           "debit_amount": { "type": "string" },
           "description": { "type": "string", "nullable": true },
           "entity_id": { "type": "string", "format": "uuid", "nullable": true },
           "entity_type": { "type": "string", "nullable": true },
-          "id": { "type": "string", "format": "uuid" }
+          "exchange_rate": { "type": "string" },
+          "id": { "type": "string", "format": "uuid" },
+          "line_index": { "type": "integer", "format": "int32" },
+          "org_unit_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          }
         }
       },
       "LinkedDependentDto": {
@@ -14221,6 +14302,11 @@
             "nullable": true
           },
           "children_count": { "type": "integer", "format": "int32" },
+          "clearing_account_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
           "code": { "type": "string", "nullable": true },
           "created_at": { "type": "string", "format": "date-time" },
           "created_by": {
@@ -14277,6 +14363,9 @@
           "security": { "$ref": "#/components/schemas/SecuritySettings" },
           "student_sort": {
             "$ref": "#/components/schemas/StudentSortSettingsDto"
+          },
+          "workflow": {
+            "$ref": "#/components/schemas/orbis_domain.entities.settings.WorkflowApprovalSettings"
           }
         }
       },
@@ -14579,6 +14668,50 @@
           "role": { "type": "string" }
         }
       },
+      "PersonDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "first_name",
+          "last_name",
+          "full_name",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "address": { "type": "string", "nullable": true },
+          "avatar_url": { "type": "string", "nullable": true },
+          "birth_date": {
+            "type": "string",
+            "format": "date",
+            "nullable": true
+          },
+          "blood_type": { "type": "string", "nullable": true },
+          "created_at": { "type": "string", "format": "date-time" },
+          "display_name": { "type": "string", "nullable": true },
+          "email": { "type": "string", "nullable": true },
+          "first_name": { "type": "string" },
+          "first_name_ar": { "type": "string", "nullable": true },
+          "full_name": { "type": "string" },
+          "full_name_ar": { "type": "string", "nullable": true },
+          "gender": { "type": "string", "nullable": true },
+          "id": { "type": "string", "format": "uuid" },
+          "last_name": { "type": "string" },
+          "last_name_ar": { "type": "string", "nullable": true },
+          "marital_status": { "type": "string", "nullable": true },
+          "medical_notes": { "type": "string", "nullable": true },
+          "middle_name": { "type": "string", "nullable": true },
+          "middle_name_ar": { "type": "string", "nullable": true },
+          "national_id": { "type": "string", "nullable": true },
+          "nationality": { "type": "string", "nullable": true },
+          "org_id": { "type": "string", "format": "uuid", "nullable": true },
+          "passport_number": { "type": "string", "nullable": true },
+          "phone": { "type": "string", "nullable": true },
+          "place_of_birth": { "type": "string", "nullable": true },
+          "special_needs_notes": { "type": "string", "nullable": true },
+          "updated_at": { "type": "string", "format": "date-time" }
+        }
+      },
       "PlatformSessionPolicy": {
         "type": "object",
         "properties": {
@@ -14708,6 +14841,12 @@
             "nullable": true
           },
           "amount": { "type": "string" },
+          "cost_center_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "currency_code": { "type": "string", "nullable": true },
           "enrollment_id": {
             "type": "string",
             "format": "uuid",
@@ -14722,6 +14861,11 @@
           },
           "method": { "type": "string" },
           "notes": { "type": "string", "nullable": true },
+          "org_unit_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
           "payer_name": { "type": "string", "nullable": true },
           "payer_phone": { "type": "string", "nullable": true },
           "payment_date": {
@@ -16257,6 +16401,9 @@
           "fee_template_id",
           "original_amount",
           "discount_amount",
+          "subtotal_amount",
+          "tax_rate",
+          "tax_amount",
           "net_amount",
           "paid_amount",
           "balance_due",
@@ -16289,6 +16436,9 @@
           "period_id": { "type": "string", "format": "uuid" },
           "status": { "type": "string" },
           "student_id": { "type": "string", "format": "uuid" },
+          "subtotal_amount": { "type": "string" },
+          "tax_amount": { "type": "string" },
+          "tax_rate": { "type": "string" },
           "updated_at": { "type": "string", "format": "date-time" }
         }
       },
@@ -16362,10 +16512,12 @@
         "type": "object",
         "required": ["student_id", "enrollment_id", "decision"],
         "properties": {
+          "academic_status": { "type": "string", "nullable": true },
           "already_enrolled_in_target": { "type": "boolean" },
           "attendance_rate": { "type": "string", "nullable": true },
           "decision": { "type": "string" },
           "enrollment_id": { "type": "string", "format": "uuid" },
+          "failed_subjects": { "type": "array", "items": { "type": "string" } },
           "failed_subjects_count": {
             "type": "integer",
             "format": "int32",
@@ -16417,7 +16569,8 @@
           "admitted_at",
           "status",
           "birth_date",
-          "gender"
+          "gender",
+          "section"
         ]
       },
       "StudentSortSettingsDto": {
@@ -16769,6 +16922,37 @@
         "required": ["state"],
         "properties": { "state": { "type": "string" } }
       },
+      "TreasuryCurrencyOverview": {
+        "type": "object",
+        "required": ["currency", "totals", "periods", "daily", "chart_max"],
+        "properties": {
+          "chart_max": { "type": "string" },
+          "currency": { "type": "string" },
+          "daily": { "type": "boolean" },
+          "periods": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/TreasuryPeriod" }
+          },
+          "totals": { "$ref": "#/components/schemas/TreasuryMovement" }
+        }
+      },
+      "TreasuryMovement": {
+        "type": "object",
+        "required": ["debits", "credits", "net"],
+        "properties": {
+          "credits": { "type": "string" },
+          "debits": { "type": "string" },
+          "net": { "type": "string" }
+        }
+      },
+      "TreasuryPeriod": {
+        "type": "object",
+        "required": ["date", "movement"],
+        "properties": {
+          "date": { "type": "string" },
+          "movement": { "$ref": "#/components/schemas/TreasuryMovement" }
+        }
+      },
       "UiContext": {
         "type": "object",
         "properties": {
@@ -16952,6 +17136,7 @@
           "frequency": { "type": "string", "nullable": true },
           "is_active": { "type": "boolean", "nullable": true },
           "is_mandatory": { "type": "boolean", "nullable": true },
+          "is_tax_inclusive": { "type": "boolean", "nullable": true },
           "name": { "type": "string" },
           "name_ar": { "type": "string", "nullable": true },
           "receivable_account_id": {
@@ -16963,7 +17148,8 @@
             "type": "string",
             "format": "uuid",
             "nullable": true
-          }
+          },
+          "tax_rate": { "type": "string", "nullable": true }
         }
       },
       "UpdateFolderRequest": {
@@ -17078,6 +17264,36 @@
             "format": "date-time",
             "nullable": true
           }
+        }
+      },
+      "UpdatePersonRequest": {
+        "type": "object",
+        "properties": {
+          "address": { "type": "string", "nullable": true },
+          "avatar_url": { "type": "string", "nullable": true },
+          "birth_date": {
+            "type": "string",
+            "format": "date",
+            "nullable": true
+          },
+          "blood_type": { "type": "string", "nullable": true },
+          "display_name": { "type": "string", "nullable": true },
+          "email": { "type": "string", "nullable": true },
+          "first_name": { "type": "string", "nullable": true },
+          "first_name_ar": { "type": "string", "nullable": true },
+          "gender": { "type": "string", "nullable": true },
+          "last_name": { "type": "string", "nullable": true },
+          "last_name_ar": { "type": "string", "nullable": true },
+          "marital_status": { "type": "string", "nullable": true },
+          "medical_notes": { "type": "string", "nullable": true },
+          "middle_name": { "type": "string", "nullable": true },
+          "middle_name_ar": { "type": "string", "nullable": true },
+          "national_id": { "type": "string", "nullable": true },
+          "nationality": { "type": "string", "nullable": true },
+          "passport_number": { "type": "string", "nullable": true },
+          "phone": { "type": "string", "nullable": true },
+          "place_of_birth": { "type": "string", "nullable": true },
+          "special_needs_notes": { "type": "string", "nullable": true }
         }
       },
       "UpdatePreferencesRequest": {

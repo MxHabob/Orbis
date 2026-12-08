@@ -67,13 +67,20 @@ function toggle(id: string) {
 }
 
 function balance(node: AccountNode) {
-  const value = Object.entries(node.balances ?? {}).find(
-    ([currency]) => currency.toUpperCase() === node.currency?.toUpperCase(),
-  )?.[1];
-  const amount = Number(value);
-  return Number.isFinite(amount) && amount !== 0
-    ? formatCurrency(amount, node.currency)
-    : "";
+  const entries = Object.entries(node.balances ?? {}).filter(
+    ([, val]) => Number.isFinite(Number(val)) && Number(val) !== 0,
+  );
+  if (entries.length === 0) return "";
+  if (node.currency) {
+    const matched = entries.find(
+      ([c]) => c.toUpperCase() === node.currency?.toUpperCase(),
+    );
+    if (matched) return formatCurrency(Number(matched[1]), matched[0]);
+  }
+  return entries
+    .slice(0, 2)
+    .map(([c, v]) => formatCurrency(Number(v), c))
+    .join(" · ");
 }
 </script>
 

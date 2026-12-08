@@ -1,14 +1,24 @@
 /**
- * Normalizes Arabic text to make search insensitive to diacritics, different forms of Alef, Teh Marbuta, and Yeh.
+ * Normalizes Arabic text to make search insensitive to diacritics, different forms of Alef, Hamza seats, Teh Marbuta, and Yeh.
  */
 export function normalizeArabic(text: string): string {
   if (!text) return "";
   return text
-    .replace(/[\u064B-\u0652\u0640]/g, "") // remove diacritics (harakat) and tatweel
-    .replace(/[أإآ]/g, "ا")
+    .replace(/[\u064B-\u065F\u0670\u0640]/g, "") // remove diacritics (harakat) and tatweel
+    .replace(/[أإآٱ]/g, "ا")
+    .replace(/ؤ/g, "و")
+    .replace(/[ئى]/g, "ي")
     .replace(/ة/g, "ه")
-    .replace(/ى/g, "ي")
     .trim();
+}
+
+const arabicBaseCollator = new Intl.Collator("ar", { sensitivity: "base" });
+
+/**
+ * Compares two Arabic/bilingual strings alphabetically, ignoring hamzas and diacritics.
+ */
+export function compareArabicStrings(a: string, b: string): number {
+  return arabicBaseCollator.compare(a, b);
 }
 
 /**
