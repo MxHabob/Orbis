@@ -16,7 +16,7 @@ use crate::state::AppState;
 use orbis_app::ports::gateways::{NotificationPort, NotificationRequest};
 use orbis_app::services::notification_service::CreateNotificationInput;
 use orbis_domain::entities::audit::AuditEvent;
-use orbis_domain::entities::enrollment::{Enrollment, StudyMode};
+use orbis_domain::entities::enrollment::{Enrollment, EnrollmentStatus, StudyMode};
 use orbis_domain::entities::settings::{
     StudentSortCriterion, StudentSortDirection, StudentSortField,
 };
@@ -425,6 +425,7 @@ pub struct StudentQuery {
     pub period_id: Option<Uuid>,
     pub section_id: Option<Uuid>,
     pub status: Option<String>,
+    pub enrollment_status: Option<String>,
     pub standing: Option<String>,
     pub search: Option<String>,
     pub page: Option<u64>,
@@ -722,6 +723,18 @@ pub async fn list_students(
             "transferred_out" => Some(StudentStatus::TransferredOut),
             "graduated" => Some(StudentStatus::Graduated),
             "expelled" => Some(StudentStatus::Expelled),
+            _ => None,
+        }),
+        enrollment_status: q.enrollment_status.as_deref().and_then(|s| match s {
+            "active" => Some(EnrollmentStatus::Active),
+            "pending_approval" => Some(EnrollmentStatus::PendingApproval),
+            "on_hold" => Some(EnrollmentStatus::OnHold),
+            "withdrawn" => Some(EnrollmentStatus::Withdrawn),
+            "transferred" => Some(EnrollmentStatus::Transferred),
+            "completed" => Some(EnrollmentStatus::Completed),
+            "failed" => Some(EnrollmentStatus::Failed),
+            "graduated" => Some(EnrollmentStatus::Graduated),
+            "suspended" => Some(EnrollmentStatus::Suspended),
             _ => None,
         }),
         standing: q.standing.as_deref().and_then(|s| match s {

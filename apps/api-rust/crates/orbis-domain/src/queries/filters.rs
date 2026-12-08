@@ -77,6 +77,8 @@ pub struct StudentFilter {
     pub period_id: Option<Uuid>,
     pub section_id: Option<Uuid>,
     pub status: Option<StudentStatus>,
+    #[serde(default)]
+    pub enrollment_status: Option<EnrollmentStatus>,
     pub standing: Option<AcademicStanding>,
     pub search: Option<String>,
     pub pagination: Option<PaginationParams>,

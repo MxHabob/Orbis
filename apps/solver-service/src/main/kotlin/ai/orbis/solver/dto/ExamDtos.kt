@@ -5,11 +5,19 @@ import com.fasterxml.jackson.databind.PropertyNamingStrategies
 import com.fasterxml.jackson.databind.annotation.JsonNaming
 
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
+data class ExamRoomDto(
+    val id: String,
+    val name: String,
+    val capacity: Int? = null,
+)
+
+@JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
 data class ExamProblemDto(
     val jobId: String,
     val orgId: String,
     val examSessionId: String,
     val slots: List<ExamTimeSlotDto>,
+    val rooms: List<ExamRoomDto> = emptyList(),
     val assignments: List<ExamAssignmentDto>,
     val maxExamsPerDay: Int = 2,
     val unavailableSlots: List<ExamUnavailableSlotDto> = emptyList(),
@@ -30,6 +38,8 @@ data class ExamTimeSlotDto(
     val id: String,
     val date: String,
     val period: String,
+    val startTime: String? = null,
+    val endTime: String? = null,
 )
 
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
@@ -41,6 +51,7 @@ data class ExamAssignmentDto(
     val sectionId: String,
     val conflictGroupId: Int? = null,
     val isCore: Boolean? = null,
+    val studentCount: Int? = null,
     val pinned: Boolean? = null,
     val slotId: String? = null,
 )

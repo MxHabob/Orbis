@@ -42,9 +42,13 @@ const initialSectionId = page.url.searchParams.get("sectionId");
 if (initialSectionId && !directory.selectedSectionId) {
   directory.setSectionFilter(initialSectionId);
 }
-let enrollmentStatusFilter = $state<"all" | "pending_approval">(
-  initialEnrollmentStatus === "pending_approval" ? "pending_approval" : "all",
-);
+if (
+  initialEnrollmentStatus === "pending_approval" &&
+  directory.enrollmentStatusFilter !== "pending_approval"
+) {
+  directory.setStatusFilter("all");
+  directory.setEnrollmentStatusFilter("pending_approval");
+}
 let studyModeFilter = $state<string>("all");
 
 const studentStudyModeById = $derived.by(() => {
@@ -59,17 +63,25 @@ const studentStudyModeById = $derived.by(() => {
 });
 
 const pendingStudentIds = $derived(
-  new Set(
-    enrollments
+  new Set([
+    ...enrollments
       .filter((e) => e.status === "pending_approval")
       .map((e) => e.student_id),
-  ),
+    ...allStudents
+      .filter((row) => row.enrollment?.status === "pending_approval")
+      .map((row) => row.student?.id)
+      .filter((id): id is string => Boolean(id)),
+  ]),
 );
 
 const students = $derived.by(() => {
   let list = allStudents;
-  if (enrollmentStatusFilter === "pending_approval") {
-    list = list.filter((row) => pendingStudentIds.has(row.student?.id ?? ""));
+  if (directory.enrollmentStatusFilter === "pending_approval") {
+    list = list.filter(
+      (row) =>
+        row.enrollment?.status === "pending_approval" ||
+        pendingStudentIds.has(row.student?.id ?? ""),
+    );
   }
   if (studyModeFilter !== "all") {
     list = list.filter((row) => {
@@ -165,41 +177,41 @@ async function deleteSelectedStudents() {
             items: [
               {
                 label: m.common_filter_all(),
-                isActive: directory.statusFilter === 'all' && enrollmentStatusFilter === 'all',
+                isActive: directory.statusFilter === 'all' && directory.enrollmentStatusFilter === 'all',
                 onclick: () => {
-                  enrollmentStatusFilter = 'all';
+                  directory.setEnrollmentStatusFilter('all');
                   directory.setStatusFilter('all');
                 }
               },
               {
                 label: m.common_filter_active(),
-                isActive: directory.statusFilter === 'active' && enrollmentStatusFilter === 'all',
+                isActive: directory.statusFilter === 'active' && directory.enrollmentStatusFilter === 'all',
                 onclick: () => {
-                  enrollmentStatusFilter = 'all';
+                  directory.setEnrollmentStatusFilter('all');
                   directory.setStatusFilter('active');
                 }
               },
               {
                 label: m.students_enrollment_pending_approval(),
-                isActive: enrollmentStatusFilter === "pending_approval",
+                isActive: directory.enrollmentStatusFilter === "pending_approval",
                 onclick: () => {
                   directory.setStatusFilter('all');
-                  enrollmentStatusFilter = "pending_approval";
+                  directory.setEnrollmentStatusFilter("pending_approval");
                 }
               },
               {
                 label: m.operations_ui_inactive(),
-                isActive: directory.statusFilter === 'inactive' && enrollmentStatusFilter === 'all',
+                isActive: directory.statusFilter === 'inactive' && directory.enrollmentStatusFilter === 'all',
                 onclick: () => {
-                  enrollmentStatusFilter = 'all';
+                  directory.setEnrollmentStatusFilter('all');
                   directory.setStatusFilter('inactive');
                 }
               },
               {
                 label: m.common_filter_withdrawn(),
-                isActive: directory.statusFilter === 'withdrawn' && enrollmentStatusFilter === 'all',
+                isActive: directory.statusFilter === 'withdrawn' && directory.enrollmentStatusFilter === 'all',
                 onclick: () => {
-                  enrollmentStatusFilter = 'all';
+                  directory.setEnrollmentStatusFilter('all');
                   directory.setStatusFilter('withdrawn');
                 }
               }
@@ -249,10 +261,11 @@ async function deleteSelectedStudents() {
             aria-label={m.common_filter_clear()}
             title={m.common_filter_clear()}
             onclick={() => {
-              enrollmentStatusFilter = "all";
+              studyModeFilter = "all";
+              directory.setEnrollmentStatusFilter("all");
               directory.clearFilters();
             }}
-            disabled={!directory.hasActiveFilters && enrollmentStatusFilter === "all"}
+            disabled={!directory.hasActiveFilters && studyModeFilter === "all"}
           >
             <XMark size={14} />
           </Button>
@@ -282,10 +295,10 @@ async function deleteSelectedStudents() {
               bind:selectedIds={selectedStudentIds}
               search={directory.search}
               onsearchchange={directory.updateSearch}
-              hasDirectoryFilters={directory.hasActiveFilters || enrollmentStatusFilter !== "all" || studyModeFilter !== "all"}
+              hasDirectoryFilters={directory.hasActiveFilters || studyModeFilter !== "all"}
               onClearDirectoryFilters={() => {
-                enrollmentStatusFilter = "all";
                 studyModeFilter = "all";
+                directory.setEnrollmentStatusFilter("all");
                 directory.clearFilters();
               }}
               hasMore={directory.hasMore}
@@ -293,7 +306,7 @@ async function deleteSelectedStudents() {
               {orgId}
             >
               {#snippet extraToolbarActions()}
-                {#if enrollmentStatusFilter === "pending_approval" && pendingStudentIds.size > 0}
+                {#if directory.enrollmentStatusFilter === "pending_approval" && (pendingStudentIds.size > 0 || students.length > 0)}
                   <Button
                     href={localizeHref(`/${orgId}/approvals`)}
                     variant="outline"

@@ -40,6 +40,7 @@ object ExamProblemMapper {
                 classId = dto.sectionId
                 conflictGroupId = dto.conflictGroupId
                 isCore = dto.isCore ?: false
+                studentCount = dto.studentCount
                 pinned = dto.pinned == true && dto.slotId != null && slotById.containsKey(dto.slotId)
                 slot = dto.slotId?.let { slotById[it] }
             }
@@ -49,6 +50,7 @@ object ExamProblemMapper {
             maxExamsPerDay = problem.maxExamsPerDay.coerceAtLeast(1)
             minDaysBetweenExams = problem.minDaysBetweenExams?.coerceAtLeast(1)
             preferCoreInMorning = problem.preferCoreInMorning
+            totalExamCapacity = problem.rooms.sumOf { (it.capacity ?: 0).coerceAtLeast(0) }
         }
 
         val unavailable = problem.unavailableSlots.mapIndexed { index, dto ->

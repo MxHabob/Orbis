@@ -17,6 +17,7 @@ class ExamConstraintProvider : ConstraintProvider {
         conflictGroupConflict(factory),
         maxExamsPerDayPerClass(factory),
         unavailableExamSlot(factory),
+        parallelExamCapacity(factory),
         examSpacingPerClass(factory),
         preferCoreInMorning(factory),
     )
@@ -72,6 +73,22 @@ class ExamConstraintProvider : ConstraintProvider {
             }
             .penalize(HardSoftScore.ONE_HARD)
             .asConstraint("Exam slot unavailable")
+
+    private fun parallelExamCapacity(factory: ConstraintFactory): Constraint =
+        factory.forEach(ExamAssignment::class.java)
+            .filter { it.slot != null && (it.studentCount ?: 0) > 0 }
+            .groupBy(
+                { a -> a.slot!! },
+                ConstraintCollectors.sum { a: ExamAssignment -> a.studentCount ?: 0 },
+            )
+            .join(ExamRule::class.java)
+            .filter { _, totalStudents, rule ->
+                rule.totalExamCapacity > 0 && totalStudents > rule.totalExamCapacity
+            }
+            .penalize(HardSoftScore.ONE_HARD) { _, totalStudents, rule ->
+                totalStudents - rule.totalExamCapacity
+            }
+            .asConstraint("Parallel exam hall capacity exceeded")
 
     private fun examSpacingPerClass(factory: ConstraintFactory): Constraint =
         factory.forEachUniquePair(

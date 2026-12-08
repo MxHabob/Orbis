@@ -863,6 +863,7 @@ impl SchedulingService {
 
     async fn session_exam_sections(
         &self,
+        ctx: &RequestContext,
         session: &ExamSession,
     ) -> Result<HashSet<Uuid>, DomainError> {
         let scheduled: HashSet<Uuid> = self
@@ -875,16 +876,19 @@ impl SchedulingService {
         if scheduled.is_empty() {
             return Ok(HashSet::new());
         }
-        let offerings = self
-            .section_subject_repo
-            .find_by_period(session.period_id)
-            .await?;
-        let matching = offerings
-            .into_iter()
-            .filter(|offering| {
-                offering.org_id == session.org_id && scheduled.contains(&offering.id)
-            })
-            .collect::<Vec<_>>();
+        let period_chain = self.session_period_chain(ctx, session.period_id).await?;
+        let mut matching = Vec::new();
+        let mut seen_offering_ids = HashSet::new();
+        for period_id in period_chain {
+            for offering in self.section_subject_repo.find_by_period(period_id).await? {
+                if offering.org_id == session.org_id
+                    && scheduled.contains(&offering.id)
+                    && seen_offering_ids.insert(offering.id)
+                {
+                    matching.push(offering);
+                }
+            }
+        }
         if matching.len() != scheduled.len() {
             return Err(DomainError::Conflict(
                 "An exam schedule no longer matches a subject in its session period".into(),
@@ -1092,7 +1096,7 @@ impl SchedulingService {
                 "Exam numbers cannot be issued after grading begins".into(),
             ));
         }
-        let sections = self.session_exam_sections(&session).await?;
+        let sections = self.session_exam_sections(ctx, &session).await?;
         self.validate_exam_candidates(ctx, session.period_id, &sections, &[student_id])
             .await?;
         if let Some(room_id) = room_id {
@@ -1233,6 +1237,7 @@ impl SchedulingService {
         room_ids: Vec<Uuid>,
         prefix: Option<String>,
         start_number: Option<u32>,
+        fill_mode: Option<String>,
     ) -> Result<Vec<SeatingNumber>, DomainError> {
         self.permission_checker
             .check(ctx, Permission::SeatingNumberGenerate)
@@ -1261,7 +1266,7 @@ impl SchedulingService {
                 requested_students.insert(*student_id) && !assigned_students.contains(student_id)
             })
             .collect();
-        let sections = self.session_exam_sections(&session).await?;
+        let sections = self.session_exam_sections(ctx, &session).await?;
         self.validate_exam_candidates(ctx, session.period_id, &sections, &student_ids)
             .await?;
         if !student_ids.is_empty() && self.student_repo.is_some() {
@@ -1309,22 +1314,30 @@ impl SchedulingService {
             room_capacity.push((room_id, room.capacity.max(0), used));
         }
 
+        let sequential_fill = matches!(fill_mode.as_deref(), Some("sequential"));
         let mut next_room = 0;
         let mut seatings = Vec::with_capacity(student_ids.len());
         for student_id in student_ids {
             let room_id = if room_capacity.is_empty() {
                 None
             } else {
-                let available_room = (0..room_capacity.len())
-                    .map(|offset| (next_room + offset) % room_capacity.len())
-                    .find(|&index| room_capacity[index].2 < room_capacity[index].1)
-                    .ok_or_else(|| {
-                        DomainError::Validation(
-                            "Selected exam halls do not have enough remaining capacity".into(),
-                        )
-                    })?;
+                let available_room = if sequential_fill {
+                    (0..room_capacity.len())
+                        .find(|&index| room_capacity[index].2 < room_capacity[index].1)
+                } else {
+                    (0..room_capacity.len())
+                        .map(|offset| (next_room + offset) % room_capacity.len())
+                        .find(|&index| room_capacity[index].2 < room_capacity[index].1)
+                }
+                .ok_or_else(|| {
+                    DomainError::Validation(
+                        "Selected exam halls do not have enough remaining capacity".into(),
+                    )
+                })?;
                 room_capacity[available_room].2 += 1;
-                next_room = (available_room + 1) % room_capacity.len();
+                if !sequential_fill {
+                    next_room = (available_room + 1) % room_capacity.len();
+                }
                 Some(room_capacity[available_room].0)
             };
 

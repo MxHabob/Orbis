@@ -2009,6 +2009,7 @@ export type GenerateReportResponse = {
 
 export type GenerateSeatingRequest = {
   exam_session_id: string;
+  fill_mode?: string | null;
   prefix?: string | null;
   room_ids?: Array<string>;
   start_number?: number | null;

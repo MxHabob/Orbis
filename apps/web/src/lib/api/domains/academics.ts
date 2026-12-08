@@ -153,6 +153,8 @@ import type {
   UpdateTimeSlotRequest,
   ScheduleLessonRequest,
   BulkScheduleLessonsRequest,
+  ExamProblem,
+  ExamSolveStatusDto,
   TimetableProblem,
   TimetableSolveStatusDto,
   SolverSidecarStatusDto,
@@ -828,6 +830,30 @@ export function createAcademicsApi(transport: ApiTransport) {
       }
       throw new Error(
         "The timetable solver is only available in local desktop mode.",
+      );
+    },
+
+    async submitExam(problem: ExamProblem): Promise<void> {
+      if (isDesktopApp && transport.mode === "ipc") {
+        await transport.invokeDesktop<void>("solver_submit_exam", {
+          problem,
+        });
+        return;
+      }
+      throw new Error(
+        "The exam solver is only available in local desktop mode.",
+      );
+    },
+
+    async getExamSolveStatus(jobId: string): Promise<ExamSolveStatusDto> {
+      if (isDesktopApp && transport.mode === "ipc") {
+        return transport.invokeDesktop<ExamSolveStatusDto>(
+          "solver_get_exam_status",
+          { jobId },
+        );
+      }
+      throw new Error(
+        "The exam solver is only available in local desktop mode.",
       );
     },
 

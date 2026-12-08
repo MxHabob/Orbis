@@ -525,6 +525,63 @@ export interface TimetableSolveStatusDto {
   error: string | null;
 }
 
+export interface ExamTimeSlotDto {
+  id: string;
+  date: string;
+  period: "morning" | "afternoon" | string;
+  start_time?: string | null;
+  end_time?: string | null;
+}
+
+export interface ExamRoomDto {
+  id: string;
+  name: string;
+  capacity?: number | null;
+}
+
+export interface ExamAssignmentDto {
+  id: string;
+  exam_subject_id: string;
+  subject_id: string;
+  section_id: string;
+  conflict_group_id?: number | null;
+  is_core?: boolean | null;
+  student_count?: number | null;
+  pinned?: boolean | null;
+  slot_id?: string | null;
+}
+
+export interface ExamUnavailableSlotDto {
+  date: string;
+  period?: string | null;
+  section_id?: string | null;
+}
+
+export interface ExamProblem {
+  job_id: string;
+  org_id: string;
+  exam_session_id: string;
+  slots: ExamTimeSlotDto[];
+  rooms?: ExamRoomDto[];
+  assignments: ExamAssignmentDto[];
+  max_exams_per_day: number;
+  unavailable_slots?: ExamUnavailableSlotDto[];
+  min_days_between_exams?: number | null;
+  prefer_core_in_morning?: boolean;
+}
+
+export interface ExamSolveStatusDto {
+  job_id: string;
+  status: TimetableSolveStatus;
+  score: string | null;
+  best_solution: {
+    job_id: string;
+    assignments: ExamAssignmentDto[];
+    score: string | null;
+  } | null;
+  error: string | null;
+}
+
 export interface TimetableSolverWireStatusDto {
   job_id: string;
   status: TimetableSolveStatus;
@@ -632,6 +689,7 @@ export interface StudentFilterParams {
   period_id?: string;
   class_id?: string;
   status?: string;
+  enrollment_status?: string;
   standing?: string;
   search?: string;
   page?: number;
@@ -2659,6 +2717,8 @@ export interface OrbisApiClient {
   checkSolverUpdate(): Promise<SolverSetupStatusDto>;
   submitTimetable(problem: TimetableProblem): Promise<void>;
   getTimetableSolveStatus(jobId: string): Promise<TimetableSolveStatusDto>;
+  submitExam(problem: ExamProblem): Promise<void>;
+  getExamSolveStatus(jobId: string): Promise<ExamSolveStatusDto>;
 
   // ── Assessment ──────────────────────────────────────────────
   createAssessmentScheme(

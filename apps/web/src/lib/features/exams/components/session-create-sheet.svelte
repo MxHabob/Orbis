@@ -335,7 +335,7 @@ async function handleSubmit(e: SubmitEvent) {
           {#if form.isSubmitting}
             {m.operations_ui_saving()}
           {:else}
-            {m.common_exams_create_submit()}
+            {session ? m.common_action_save() : m.common_exams_create_submit()}
           {/if}
         </Button>
       </div>

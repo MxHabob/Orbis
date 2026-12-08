@@ -1,7 +1,8 @@
 <script lang="ts">
 import * as m from "$lib/paraglide/messages";
+import { useQueryClient } from "@tanstack/svelte-query";
 import { toast } from "@orbis/ui";
-import { extractErrorMessage } from "$lib/api";
+import { extractErrorMessage, queryKeys } from "$lib/api";
 import {
   createOrganizationQuery,
   createOrgSettingsQuery,
@@ -11,6 +12,7 @@ import RegistrationSettingsForm from "./components/registration-settings-form.sv
 import SettingsFormSkeleton from "$lib/shared/skeletons/settings-form-skeleton.svelte";
 
 let { orgId }: { orgId: string } = $props();
+const queryClient = useQueryClient();
 
 // Query & Mutation
 const orgQuery = createOrganizationQuery(() => orgId);
@@ -33,6 +35,10 @@ async function handleSave(registrationConfig: any): Promise<boolean> {
         registrationConfig.student_sort ?? currentSettings?.student_sort,
     };
     await updateSettingsMutation.mutateAsync(updatedSettings as any);
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: queryKeys.student.all }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.academic.all }),
+    ]);
     toast.success(m.settings_registration_save_success());
     return true;
   } catch (e: unknown) {

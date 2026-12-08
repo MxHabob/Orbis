@@ -43,6 +43,10 @@ export function createStudentDirectoryQuery(orgId: () => string) {
       studentsStore.statusFilter === "all"
         ? undefined
         : studentsStore.statusFilter,
+    enrollment_status:
+      studentsStore.enrollmentStatusFilter === "all"
+        ? undefined
+        : studentsStore.enrollmentStatusFilter,
     search: studentsStore.searchQuery.trim() || undefined,
   });
 
@@ -239,6 +243,9 @@ export function createStudentDirectoryQuery(orgId: () => string) {
     get statusFilter() {
       return studentsStore.statusFilter;
     },
+    get enrollmentStatusFilter() {
+      return studentsStore.enrollmentStatusFilter;
+    },
     get search() {
       return studentsStore.searchQuery;
     },
@@ -252,6 +259,7 @@ export function createStudentDirectoryQuery(orgId: () => string) {
       return (
         studentsStore.selectedSectionId !== null ||
         studentsStore.statusFilter !== "active" ||
+        studentsStore.enrollmentStatusFilter !== "all" ||
         studentsStore.searchQuery !== ""
       );
     },
@@ -260,6 +268,9 @@ export function createStudentDirectoryQuery(orgId: () => string) {
     },
     updateSearch,
     setStatusFilter,
+    setEnrollmentStatusFilter(status: "all" | "pending_approval") {
+      studentsStore.enrollmentStatusFilter = status;
+    },
     setSectionFilter,
     clearFilters,
     loadMoreStudents,

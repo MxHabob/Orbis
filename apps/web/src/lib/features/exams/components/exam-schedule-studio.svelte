@@ -63,7 +63,7 @@ let {
 const queryClient = useQueryClient();
 const isArabic = $derived(getLocale() === "ar");
 
-let viewMode = $state<"timeline" | "studio" | "table">("timeline");
+let viewMode = $state<"studio" | "timeline" | "table">("studio");
 let selectedSectionId = $state<string>("");
 let selectedScheduleIdSet = $state<Set<string>>(new Set());
 let isUpdatingStatus = $state(false);
@@ -129,31 +129,24 @@ const dateIndexMap = $derived(
 
 const gridWeekdays = $derived(
   uniqueDates.map((date, index) => ({
-    value: index,
+    value: index + 1,
+    day: index + 1,
     label: formatDate(date),
   })),
 );
 
-const gridTimeSlots = $derived.by(() => {
+const uniqueTimeRanges = $derived.by(() => {
   const byKey = new Map<
     string,
-    {
-      id: string;
-      start_time: string;
-      end_time: string;
-      name: string;
-      is_break: boolean;
-    }
+    { key: string; start_time: string; end_time: string }
   >();
   for (const s of filteredSchedules) {
     const key = `${s.start_time}-${s.end_time}`;
     if (!byKey.has(key)) {
       byKey.set(key, {
-        id: key,
+        key,
         start_time: s.start_time,
         end_time: s.end_time,
-        name: `${s.start_time} – ${s.end_time}`,
-        is_break: false,
       });
     }
   }
@@ -162,13 +155,42 @@ const gridTimeSlots = $derived.by(() => {
   );
 });
 
+const gridTimeSlots = $derived.by(() => {
+  const slots: Array<{
+    id: string;
+    slot_index: number;
+    day_of_week: number;
+    start_time: string;
+    end_time: string;
+    name: string;
+    is_break: boolean;
+  }> = [];
+  for (let dayIdx = 0; dayIdx < uniqueDates.length; dayIdx += 1) {
+    const dayValue = dayIdx + 1;
+    for (let rangeIdx = 0; rangeIdx < uniqueTimeRanges.length; rangeIdx += 1) {
+      const range = uniqueTimeRanges[rangeIdx];
+      slots.push({
+        id: `${dayValue}:${range.key}`,
+        slot_index: rangeIdx + 1,
+        day_of_week: dayValue,
+        start_time: range.start_time,
+        end_time: range.end_time,
+        name: `${range.start_time.slice(0, 5)} – ${range.end_time.slice(0, 5)}`,
+        is_break: false,
+      });
+    }
+  }
+  return slots;
+});
+
 const studioLessons = $derived.by(() =>
   filteredSchedules.map((s) => {
     const ss = sectionSubjectMap.get(s.section_subject_id);
+    const dayValue = (dateIndexMap.get(s.exam_date) ?? 0) + 1;
     return {
       id: s.id,
-      time_slot_id: `${s.start_time}-${s.end_time}`,
-      weekday: dateIndexMap.get(s.exam_date) ?? 0,
+      time_slot_id: `${dayValue}:${s.start_time}-${s.end_time}`,
+      day_of_week: dayValue,
       section_subject_id: s.section_subject_id,
       subject_id: ss?.subject_id ?? "",
       section_id: ss?.section_id ?? "",
@@ -327,14 +349,6 @@ const scheduleSplitActions = $derived.by<SplitActionItem[]>(() => {
     <div class="flex flex-wrap items-center gap-2">
       <div class="flex items-center rounded-md border border-border/80 bg-card p-0.5">
         <Button
-          variant={viewMode === "timeline" ? "secondary" : "ghost"}
-          size="xs"
-          class="h-7 px-2.5 text-xs"
-          onclick={() => (viewMode = "timeline")}
-        >
-          {m.academic_calendar_timeline_chart_title()}
-        </Button>
-        <Button
           variant={viewMode === "studio" ? "secondary" : "ghost"}
           size="xs"
           class="h-7 gap-1 px-2.5 text-xs"
@@ -342,6 +356,14 @@ const scheduleSplitActions = $derived.by<SplitActionItem[]>(() => {
         >
           <Calendar class="size-3" />
           {m.common_exams_detail_schedule()}
+        </Button>
+        <Button
+          variant={viewMode === "timeline" ? "secondary" : "ghost"}
+          size="xs"
+          class="h-7 px-2.5 text-xs"
+          onclick={() => (viewMode = "timeline")}
+        >
+          {m.exams_timeline_title()}
         </Button>
         <Button
           variant={viewMode === "table" ? "secondary" : "ghost"}
@@ -359,6 +381,8 @@ const scheduleSplitActions = $derived.by<SplitActionItem[]>(() => {
           {orgId}
           items={sections}
           value={selectedSectionId || null}
+          placeholder={m.exams_bulk_subjects_all_sections()}
+          allOptionLabel={m.exams_bulk_subjects_all_sections()}
           size="sm"
           showAllOption
           class="h-8 w-56 bg-card text-xs"
@@ -368,29 +392,16 @@ const scheduleSplitActions = $derived.by<SplitActionItem[]>(() => {
     </div>
 
     <div class="flex items-center gap-2">
-      {#if session.status === "draft" && canActivate && schedules.length > 0}
+      {#if canEdit && selectedScheduleIdSet.size > 0}
         <Button
-          variant="outline"
+          variant="destructive"
           size="sm"
           class="h-8 gap-1.5 text-xs"
-          disabled={isUpdatingStatus}
-          onclick={handleApproveDraft}
+          onclick={handleDeleteSelected}
         >
-          <Check size={13} />
-          {m.academics_schedule_apply_proposed()}
+          <Trash size={13} />
+          <span>{m.common_action_delete()} ({selectedScheduleIdSet.size})</span>
         </Button>
-      {/if}
-
-      {#if canEdit}
-        <SplitActionMenu
-          label={m.common_exams_subjects_add()}
-          menuLabel={m.operations_ui_actions()}
-          icon={Plus}
-          variant="lime"
-          size="sm"
-          actions={scheduleSplitActions}
-          onprimary={onAddSubject}
-        />
       {/if}
     </div>
   </div>
@@ -414,7 +425,7 @@ const scheduleSplitActions = $derived.by<SplitActionItem[]>(() => {
       <div class="flex shrink-0 items-center justify-between border-b border-border/60 bg-muted/30 px-4 py-2 font-sans tabular-nums text-[11px] text-muted-foreground">
         <span>{formatDate(session.start_date)}</span>
         <span class="font-medium text-foreground">
-          {filteredSchedules.length} {m.common_exams_detail_schedule()}
+          {m.exams_count_schedules({ count: filteredSchedules.length })}
         </span>
         <span>{formatDate(session.end_date)}</span>
       </div>

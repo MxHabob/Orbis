@@ -401,6 +401,33 @@ const readinessIssues = $derived.by(() => {
       }),
     );
   }
+  for (const teacher of teachers) {
+    const assigned = teacherAssignedHours.get(teacher.id) ?? 0;
+    if (assigned <= 0) continue;
+    const override = teacherConstraints[teacher.id];
+    const empType = teacher.employment_type ?? override?.employment_type;
+    const empRule = empType
+      ? employmentTypeRules.find((r) => r.employment_type === empType)
+      : undefined;
+    const maxWeekly = override?.max_weekly_hours ?? empRule?.max_weekly_hours;
+    if (maxWeekly != null && maxWeekly > 0 && assigned > maxWeekly) {
+      issues.push(
+        m.exams_studio_teacher_quota_exceeded({
+          name: getTeacherDisplayName(teacher),
+          assigned,
+          max: maxWeekly,
+        }),
+      );
+    }
+  }
+  if (rooms.length > 0 && classesWithCurriculum.length > rooms.length) {
+    issues.push(
+      m.exams_studio_rooms_shortage({
+        rooms: rooms.length,
+        sections: classesWithCurriculum.length,
+      }),
+    );
+  }
   if (isPeriodReadOnly) {
     issues.push(m.academics_studio_locked_period());
   }

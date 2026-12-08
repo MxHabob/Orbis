@@ -32,9 +32,7 @@ use orbis_domain::entities::gpa_record::CumulativeGpaRecord;
 use orbis_domain::entities::grade::Grade;
 use orbis_domain::entities::grade_import::{GradeImportJob, GradeImportRow, GradeImportStatus};
 use orbis_domain::entities::section_subject::SectionSubject;
-use orbis_domain::entities::settings::{
-    StudentSortDirection, StudentSortField, StudentSortSettings,
-};
+use orbis_domain::entities::settings::StudentSortSettings;
 use orbis_domain::entities::student::{AcademicStanding, Student, StudentDetail};
 use orbis_domain::errors::{DomainError, PeriodOverrideTarget};
 use orbis_domain::iam::permission::Permission;
