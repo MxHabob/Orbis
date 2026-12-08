@@ -2,8 +2,26 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "1.2.23",
+      "releaseDate": "2026-12-08",
+      "title": "Orbis v1.2.23",
+      "subtitle": "Orbis v1.2.23 maintenance and stability release.",
+      "sections": [
+        {
+          "type": "improvement",
+          "title": "Changes",
+          "items": [
+            {
+              "title": "Changes",
+              "description": "Maintenance and stability improvements."
+            }
+          ]
+        }
+      ]
+    },
+    {
       "version": "1.2.22",
-      "releaseDate": "2026-12-07",
+      "releaseDate": "2026-12-08",
       "title": "Orbis v1.2.22",
       "subtitle": "Orbis v1.2.22 introduces configurable approval policy management in settings and enhances the workflow inbox and notification popover experience across the backend API and web interface.",
       "sections": [
@@ -25,7 +43,7 @@
     },
     {
       "version": "1.2.21",
-      "releaseDate": "2026-12-07",
+      "releaseDate": "2026-12-08",
       "title": "Orbis v1.2.21",
       "subtitle": "Orbis v1.2.21 hardens local license storage with OS-keyring-backed AES-256-GCM encryption, unifies the Mulverse licensing and activation experience across the backend and web UI, removes legacy GitHub release links in favor of Mulverse updates (`https://updates.mulverse.com`), and automates desktop release-notes synchronization.",
       "sections": [
