@@ -312,6 +312,8 @@ import type {
   GetOverrideResponses,
   GetPeriodData,
   GetPeriodResponses,
+  GetPersonData,
+  GetPersonResponses,
   GetPreferencesData,
   GetPreferencesErrors,
   GetPreferencesResponses,
@@ -676,6 +678,8 @@ import type {
   UpdateOrgUnitResponses,
   UpdatePeriodData,
   UpdatePeriodResponses,
+  UpdatePersonData,
+  UpdatePersonResponses,
   UpdatePreferencesData,
   UpdatePreferencesErrors,
   UpdatePreferencesResponses,
@@ -3567,6 +3571,30 @@ export const deletePayment = <ThrowOnError extends boolean = false>(
     unknown,
     ThrowOnError
   >({ url: "/api/v1/payments/{id}", ...options });
+
+export const getPerson = <ThrowOnError extends boolean = false>(
+  options: Options<GetPersonData, ThrowOnError>,
+): RequestResult<GetPersonResponses, unknown, ThrowOnError> =>
+  (options.client ?? client).get<GetPersonResponses, unknown, ThrowOnError>({
+    url: "/api/v1/persons/{id}",
+    ...options,
+  });
+
+export const updatePerson = <ThrowOnError extends boolean = false>(
+  options: Options<UpdatePersonData, ThrowOnError>,
+): RequestResult<UpdatePersonResponses, unknown, ThrowOnError> =>
+  (options.client ?? client).patch<
+    UpdatePersonResponses,
+    unknown,
+    ThrowOnError
+  >({
+    url: "/api/v1/persons/{id}",
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...options.headers,
+    },
+  });
 
 export const evaluateCohort = <ThrowOnError extends boolean = false>(
   options: Options<EvaluateCohortData, ThrowOnError>,
