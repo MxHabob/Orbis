@@ -4141,7 +4141,9 @@ impl ReportDataProvider for TermResultDataProvider {
     fn supports_report_code(&self, report_code: &str) -> bool {
         matches!(
             report_code,
-            "rep.academic.student-grades-summary" | "rep.academic.student-term-report-card"
+            "rep.academic.student-grades-summary"
+                | "rep.academic.student-term-report-card"
+                | "rep.exam.result-master-sheet"
         )
     }
 

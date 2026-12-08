@@ -51,6 +51,7 @@ import {
   type SortSpec,
 } from "@orbis/svelte-grid";
 import SearchableSelect from "$lib/shared/components/searchable-select.svelte";
+import PeriodSelect from "$lib/features/academics/components/period-select.svelte";
 import {
   buildInstallmentDates,
   hasOrderedInstallmentDates,
@@ -881,12 +882,10 @@ async function exportCsv() {
 
               <div class="min-w-0">
                 <Label for="fee-academic-period" class="text-xs font-semibold text-foreground mb-1 block">{m.finance_ui_academic_period()}</Label>
-                <SearchableSelect id="fee-academic-period"
+                <PeriodSelect id="fee-academic-period"
                   value={formPeriodId}
                   placeholder={m.finance_ui_period_placeholder()}
                   items={periods}
-                  getItemValue={(p) => p.id}
-                  getItemLabel={(p) => p.name_ar || p.name}
                   onchange={(val) => { if (val) formPeriodId = val; }}
                   class="w-full h-8 text-xs bg-background border-border/60"
                 />

@@ -26,6 +26,7 @@ import {
 } from "@orbis/svelte-grid";
 import FinanceInlineFormCard from "./components/finance-inline-form-card.svelte";
 import SearchableSelect from "$lib/shared/components/searchable-select.svelte";
+import BranchSelect from "./components/branch-select.svelte";
 import { confirmStore } from "$lib/stores";
 
 let { orgId }: { orgId: string } = $props();
@@ -308,14 +309,12 @@ function handleGridAction(event: GridActionEvent) {
           </div>
           <div>
             <Label class="text-xs font-semibold mb-1 block">{m.finance_ui_cc_linked_branch()}</Label>
-            <SearchableSelect
+            <BranchSelect
               size="sm"
               bind:value={orgUnitId}
               items={branches}
               allowClear
               placeholder={m.finance_ui_cc_general_placeholder()}
-              getItemValue={(b) => b.id ?? ""}
-              getItemLabel={(b) => l(b.name_ar, b.name) ?? ""}
             />
           </div>
         </div>

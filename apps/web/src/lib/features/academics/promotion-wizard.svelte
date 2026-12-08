@@ -81,10 +81,29 @@ const periods = $derived(periodsQuery.data ?? []);
 const sections = $derived(
   (sectionsQuery.data ?? []).filter((section) => section.is_active),
 );
+const isSubPeriodType = (periodType?: string | null) =>
+  ["month", "monthly", "module", "block"].includes(
+    String(periodType ?? "").toLowerCase(),
+  );
+const sourcePeriods = $derived(
+  periods.filter((period) => !isSubPeriodType(period.period_type)),
+);
+const selectedSourcePeriod = $derived(
+  periods.find((period) => period.id === form.values.source_period_id),
+);
 const targetPeriods = $derived(
-  periods.filter(
-    (period) => period.id !== form.values.source_period_id && !period.is_locked,
-  ),
+  periods.filter((period) => {
+    if (period.id === form.values.source_period_id || period.is_locked) {
+      return false;
+    }
+    if (isSubPeriodType(period.period_type)) {
+      return false;
+    }
+    if (selectedSourcePeriod?.start_date && period.end_date) {
+      return period.end_date > selectedSourcePeriod.start_date;
+    }
+    return true;
+  }),
 );
 const targetSections = $derived(
   [...sections].sort((a, b) => {
@@ -131,6 +150,9 @@ const promotedCount = $derived(
 );
 const retainedCount = $derived(
   cohort.filter((item) => item.decision === "retain").length,
+);
+const resitPendingCount = $derived(
+  cohort.filter((item) => item.decision === "resit_pending").length,
 );
 const graduatedCount = $derived(
   cohort.filter((item) => item.decision === "graduate").length,
@@ -312,6 +334,8 @@ async function executePromotion() {
         overall_percentage: item.overall_percentage,
         attendance_rate: item.attendance_rate,
         failed_subjects_count: item.failed_subjects_count,
+        academic_status: item.academic_status,
+        failed_subjects: item.failed_subjects,
         financial_balance_due: item.financial_balance_due,
         has_financial_hold: item.has_financial_hold,
         already_enrolled_in_target: item.already_enrolled_in_target,
@@ -370,7 +394,7 @@ function changeItemDecision(index: number, value: string | undefined) {
               <PeriodSelect
                 id="promotion-source-period"
                 {orgId}
-                items={periods}
+                items={sourcePeriods}
                 value={form.values.source_period_id || null}
                 placeholder={m.common_metrics_period()}
                 onchange={setSourcePeriod}
@@ -459,11 +483,12 @@ function changeItemDecision(index: number, value: string | undefined) {
       </div>
     {:else if step === "review"}
       <section class="flex flex-col gap-5">
-        <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+        <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
           {#each [
             { label: m.common_promo_total(), value: cohort.length },
             { label: m.common_promo_promoted(), value: promotedCount },
             { label: m.common_promo_retained(), value: retainedCount },
+            { label: m.common_promo_resit_short(), value: resitPendingCount },
             { label: m.common_form_status_graduated(), value: graduatedCount },
             { label: m.common_promo_excluded(), value: excludedCount },
           ] as stat (stat.label)}
@@ -511,6 +536,11 @@ function changeItemDecision(index: number, value: string | undefined) {
           {#if missingTargetCount > 0}
             <div class="rounded-md border border-amber-500/30 bg-amber-500/5 px-4 py-3 text-sm text-amber-800 dark:text-amber-200" role="status">
               {m.common_form_error_required_fields()} ({missingTargetCount})
+            </div>
+          {/if}
+          {#if resitPendingCount > 0}
+            <div class="rounded-md border border-amber-500/30 bg-amber-500/5 px-4 py-3 text-sm text-amber-800 dark:text-amber-200" role="status">
+              {m.common_promo_resit_warning({ count: resitPendingCount })}
             </div>
           {/if}
 
@@ -580,6 +610,11 @@ function changeItemDecision(index: number, value: string | undefined) {
                     {#if item.reason}
                       <p class="mt-1 text-xs text-muted-foreground">{item.reason}</p>
                     {/if}
+                    {#if item.failed_subjects && item.failed_subjects.length > 0}
+                      <p class="mt-1 text-xs text-destructive">
+                        {m.common_promo_failed_subjects()} {item.failed_subjects.join(m.common_promo_list_separator())}
+                      </p>
+                    {/if}
                     {#if item.manual_override}
                       <Input
                         class="mt-2 h-8 max-w-md text-xs"
@@ -600,13 +635,16 @@ function changeItemDecision(index: number, value: string | undefined) {
                         ? m.common_promo_promoted()
                         : item.decision === "retain"
                           ? m.common_promo_retained()
-                          : item.decision === "graduate"
-                            ? m.common_form_status_graduated()
-                            : m.common_promo_excluded()}
+                          : item.decision === "resit_pending"
+                            ? m.common_promo_resit_pending()
+                            : item.decision === "graduate"
+                              ? m.common_form_status_graduated()
+                              : m.common_promo_excluded()}
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value="promote">{m.common_promo_promoted()}</SelectItem>
                       <SelectItem value="retain">{m.common_promo_retained()}</SelectItem>
+                      <SelectItem value="resit_pending">{m.common_promo_resit_pending()}</SelectItem>
                       <SelectItem value="graduate">{m.common_form_status_graduated()}</SelectItem>
                       <SelectItem value="exclude">{m.common_promo_excluded()}</SelectItem>
                     </SelectContent>
@@ -639,7 +677,7 @@ function changeItemDecision(index: number, value: string | undefined) {
           </Button>
           <Button
             variant="lime"
-            disabled={cohort.length === 0 || missingTargetCount > 0 || form.isSubmitting}
+            disabled={cohort.length === 0 || missingTargetCount > 0 || resitPendingCount > 0 || form.isSubmitting}
             onclick={() => (showExecuteConfirm = true)}
           >
             {#if form.isSubmitting}

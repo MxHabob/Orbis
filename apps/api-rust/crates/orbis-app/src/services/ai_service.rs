@@ -256,6 +256,7 @@ fn tool_supports_unit_scoping(tool_name: &str) -> bool {
             | "get_student_grades"
             | "get_student_attendance"
             | "get_student_fees"
+            | "query_student_fees"
             | "analyze_at_risk_students"
             | "analyze_class_performance"
             | "draft_parent_notice"
@@ -606,7 +607,7 @@ impl AiOrchestrationService {
             }
             match check_tool_permission(self.permission_checker.as_ref(), ctx, &tool).await {
                 Ok(()) => authorized.push(tool),
-                Err(DomainError::Unauthorized(_)) => {}
+                Err(DomainError::Unauthorized(_) | DomainError::Forbidden(_)) => {}
                 Err(error) => return Err(error),
             }
         }
@@ -742,19 +743,119 @@ impl AiOrchestrationService {
         }))
     }
 
+    async fn check_any_permission(
+        &self,
+        ctx: &RequestContext,
+        perms: &[Permission],
+    ) -> Result<(), DomainError> {
+        for perm in perms {
+            if self
+                .permission_checker
+                .check(ctx, perm.clone())
+                .await
+                .is_ok()
+            {
+                return Ok(());
+            }
+        }
+        self.permission_checker
+            .check(
+                ctx,
+                perms.first().cloned().unwrap_or(Permission::ExportData),
+            )
+            .await
+    }
+
     async fn check_report_domain_permission(
         &self,
         ctx: &RequestContext,
         definition: &orbis_domain::entities::report::ReportDefinition,
     ) -> Result<(), DomainError> {
-        if matches!(
-            definition.domain,
-            orbis_domain::entities::report::ReportDomain::Finance
-        ) {
-            self.permission_checker
-                .check(ctx, Permission::FinanceRead)
+        use orbis_domain::entities::report::ReportDomain;
+
+        match definition.domain {
+            ReportDomain::Finance => {
+                self.check_any_permission(
+                    ctx,
+                    &[Permission::FinanceRead, Permission::FinanceReport],
+                )
                 .await?;
+            }
+            ReportDomain::Academic => {
+                self.check_any_permission(ctx, &[Permission::GradeReport, Permission::GradeRead])
+                    .await?;
+            }
+            ReportDomain::Exam => {
+                self.check_any_permission(
+                    ctx,
+                    &[Permission::ExamSessionRead, Permission::GradeRead],
+                )
+                .await?;
+            }
+            ReportDomain::Attendance => {
+                self.check_any_permission(
+                    ctx,
+                    &[Permission::AttendanceReport, Permission::AttendanceRead],
+                )
+                .await?;
+            }
+            ReportDomain::Student | ReportDomain::Admission => {
+                self.permission_checker
+                    .check(ctx, Permission::StudentRead)
+                    .await?;
+            }
+            ReportDomain::Staff | ReportDomain::Hr => {
+                self.check_any_permission(
+                    ctx,
+                    &[Permission::EmployeeRead, Permission::EmployeeReport],
+                )
+                .await?;
+            }
+            ReportDomain::Document => {
+                self.permission_checker
+                    .check(ctx, Permission::DocumentRead)
+                    .await?;
+            }
+            ReportDomain::Organization | ReportDomain::Administration => {
+                self.check_any_permission(
+                    ctx,
+                    &[Permission::OrganizationRead, Permission::StudentRead],
+                )
+                .await?;
+            }
+            ReportDomain::System => {
+                self.check_any_permission(
+                    ctx,
+                    &[Permission::AuditRead, Permission::OrganizationRead],
+                )
+                .await?;
+            }
         }
+
+        for perm_str in &definition.required_permissions {
+            let perm = Permission::from_str(perm_str).ok_or_else(|| {
+                DomainError::Forbidden(format!(
+                    "Unrecognized required permission '{}' on report '{}'",
+                    perm_str, definition.code
+                ))
+            })?;
+            self.permission_checker.check(ctx, perm).await?;
+        }
+
+        match definition.code.as_str() {
+            "rep.exam.secret-marking-roster" => {
+                self.permission_checker
+                    .check(ctx, Permission::GradeWrite)
+                    .await?;
+            }
+            "rep.exam.secret-mapping" => {
+                self.permission_checker
+                    .check(ctx, Permission::SecretNumberReveal)
+                    .await?;
+            }
+            _ => {}
+        }
+
         Ok(())
     }
 
@@ -846,6 +947,27 @@ impl AiOrchestrationService {
                 category: ToolCategory::Read,
             },
             AiToolDefinition {
+                name: "query_student_fees".into(),
+                description: "Query student fees filtered by payment status (paid, partially_paid, unpaid, overdue, pending, or all), currency code, period, or student search. Returns per-student fee rows with currency and balance due, plus per-currency totals.".into(),
+                parameters_schema: json!({
+                    "type": "object",
+                    "properties": {
+                        "status": {
+                            "type": "string",
+                            "enum": ["all", "paid", "partially_paid", "unpaid", "overdue", "pending"],
+                            "description": "Filter by payment status (default: all)"
+                        },
+                        "currency_code": {"type": "string", "description": "Optional ISO currency code filter (e.g. YER, SAR, USD)"},
+                        "period_id": {"type": "string", "description": "Optional UUID of the academic period"},
+                        "search": {"type": "string", "description": "Optional student name or student number search"},
+                        "limit": {"type": "integer", "minimum": 1, "maximum": 50, "description": "Maximum rows to return (default: 25)"}
+                    }
+                }),
+                required_permission: Some("finance:read".into()),
+                is_consequential: false,
+                category: ToolCategory::Read,
+            },
+            AiToolDefinition {
                 name: "get_unpaid_fees".into(),
                 description: "Find students with unpaid fee balances. Results are shown securely in the application; large result sets are exported as a background XLSX report.".into(),
                 parameters_schema: json!({
@@ -913,6 +1035,32 @@ impl AiOrchestrationService {
                     "required": ["report_code", "title", "columns", "output_format"]
                 }),
                 required_permission: Some("data:export".into()),
+                is_consequential: true,
+                category: ToolCategory::Action,
+            },
+            AiToolDefinition {
+                name: "diagnose_report_definitions".into(),
+                description: "Inspect report definitions in the organization to detect missing, inactive, or provider-mismatched report definitions (such as 'Report definition not found' errors). Read-only diagnostic tool.".into(),
+                parameters_schema: json!({
+                    "type": "object",
+                    "properties": {
+                        "report_code": {"type": "string", "description": "Optional specific report code (e.g. rep.exam.result-master-sheet) to diagnose"}
+                    }
+                }),
+                required_permission: Some("template:read".into()),
+                is_consequential: false,
+                category: ToolCategory::Read,
+            },
+            AiToolDefinition {
+                name: "repair_report_definitions".into(),
+                description: "Propose repairing missing, inactive, or drifted system report definitions from the master report catalog. Preserves custom non-system reports. Requires user confirmation.".into(),
+                parameters_schema: json!({
+                    "type": "object",
+                    "properties": {
+                        "report_code": {"type": "string", "description": "Optional specific system report code to repair; omit to repair all system report definitions in the catalog"}
+                    }
+                }),
+                required_permission: Some("template:write".into()),
                 is_consequential: true,
                 category: ToolCategory::Action,
             },
@@ -1719,7 +1867,7 @@ impl AiOrchestrationService {
         let mut proposed_actions_all = Vec::new();
         let mut ui_data_all = Vec::new();
 
-        const MAX_REACT_TURNS: usize = 5;
+        const MAX_REACT_TURNS: usize = 8;
         let mut final_response = String::new();
         let mut template_design_summary = None;
 
@@ -1901,7 +2049,24 @@ impl AiOrchestrationService {
         }
 
         if final_response.is_empty() {
-            final_response = "I have completed processing the requested operations.".to_string();
+            let synthesis_output = self
+                .llm_gateway
+                .chat_with_tools(
+                    ctx,
+                    target_model,
+                    &system_prompt,
+                    &conversation_history,
+                    &[],
+                    0.2,
+                )
+                .await?;
+            final_response = synthesis_output
+                .content
+                .map(|c| c.trim().to_string())
+                .filter(|c| !c.is_empty())
+                .unwrap_or_else(|| {
+                    "I have completed processing the requested operations.".to_string()
+                });
         }
 
         Ok(AiChatResponse {
@@ -1996,7 +2161,7 @@ impl AiOrchestrationService {
                 let profile_opt = self.student_service.get_student(sid).await?;
                 let profile =
                     profile_opt.ok_or_else(|| DomainError::NotFound("Student not found".into()))?;
-                ensure_tenant_matches(profile.student.org_id, ctx.tenant_id)?;
+                self.ensure_student_tenant(ctx, sid).await?;
                 Ok(json!({
                     "id": profile.student.id,
                     "student_number": profile.student.student_number,
@@ -2080,14 +2245,30 @@ impl AiOrchestrationService {
                     .finance_service
                     .list_fee_templates(ctx.tenant_id)
                     .await?;
+                let cost_centers = self
+                    .finance_service
+                    .list_cost_centers(ctx, ctx.tenant_id)
+                    .await
+                    .unwrap_or_default();
                 Ok(json!({
                     "accounts_count": accounts.len(),
                     "fee_templates_count": templates.len(),
-                    "accounts": accounts.into_iter().take(10).map(|a| json!({
+                    "cost_centers_count": cost_centers.len(),
+                    "accounts": accounts.into_iter().take(20).map(|a| json!({
                         "code": a.code,
                         "name": a.name,
+                        "name_ar": a.name_ar,
                         "type": a.account_type,
-                        "currency": a.currency_code
+                        "currency": a.currency_code,
+                        "allow_multi_currency": a.allow_multi_currency,
+                        "balances": a.balances
+                    })).collect::<Vec<_>>(),
+                    "cost_centers": cost_centers.into_iter().take(20).map(|cc| json!({
+                        "id": cc.id,
+                        "code": cc.code,
+                        "name": cc.name,
+                        "name_ar": cc.name_ar,
+                        "center_type": cc.center_type
                     })).collect::<Vec<_>>()
                 }))
             }
@@ -2101,6 +2282,14 @@ impl AiOrchestrationService {
                 self.ensure_student_tenant(ctx, sid).await?;
                 let mut filter = StudentFeeFilter::default();
                 filter.student_id = Some(sid);
+                let templates = self
+                    .finance_service
+                    .list_fee_templates(ctx.tenant_id)
+                    .await?;
+                let template_currencies: HashMap<Uuid, String> = templates
+                    .into_iter()
+                    .map(|t| (t.id, t.currency_code))
+                    .collect();
                 let fees = self
                     .finance_service
                     .list_student_fees(ctx.tenant_id, filter)
@@ -2109,11 +2298,153 @@ impl AiOrchestrationService {
                     "total_count": fees.total_count,
                     "fees": fees.items.into_iter().map(|f| json!({
                         "id": f.id,
+                        "fee_template_id": f.fee_template_id,
+                        "currency_code": template_currencies.get(&f.fee_template_id).cloned().unwrap_or_default(),
                         "original_amount": f.original_amount,
+                        "net_amount": f.net_amount,
                         "paid_amount": f.paid_amount,
+                        "balance_due": f.balance_due,
                         "status": f.status,
                         "due_date": f.due_date
                     })).collect::<Vec<_>>()
+                }))
+            }
+            "query_student_fees" => {
+                let status_arg = arguments
+                    .get("status")
+                    .and_then(|v| v.as_str())
+                    .map(str::trim)
+                    .unwrap_or("all");
+                let currency_code = arguments
+                    .get("currency_code")
+                    .and_then(|v| v.as_str())
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(|s| s.to_ascii_uppercase());
+                let period_id = arguments
+                    .get("period_id")
+                    .and_then(|v| v.as_str())
+                    .and_then(|s| Uuid::parse_str(s.trim()).ok());
+                let search = arguments
+                    .get("search")
+                    .and_then(|v| v.as_str())
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_string);
+                let limit = arguments
+                    .get("limit")
+                    .and_then(|v| v.as_u64())
+                    .unwrap_or(25)
+                    .clamp(1, 50);
+
+                let mut filter = StudentFeeFilter {
+                    period_id,
+                    currency_code,
+                    search,
+                    pagination: Some(PaginationParams {
+                        page: Some(1),
+                        page_size: Some(limit),
+                        ..Default::default()
+                    }),
+                    ..Default::default()
+                };
+                match status_arg {
+                    "paid" => filter.status = Some("paid".into()),
+                    "partially_paid" => filter.status = Some("partially_paid".into()),
+                    "pending" => filter.status = Some("pending".into()),
+                    "overdue" => filter.is_overdue = Some(true),
+                    "unpaid" => filter.only_unpaid = Some(true),
+                    _ => {}
+                }
+
+                let templates = self
+                    .finance_service
+                    .list_fee_templates(ctx.tenant_id)
+                    .await?;
+                let template_currencies: HashMap<Uuid, String> = templates
+                    .into_iter()
+                    .map(|t| (t.id, t.currency_code))
+                    .collect();
+
+                let fees = self
+                    .finance_service
+                    .list_student_fees(ctx.tenant_id, filter)
+                    .await?;
+
+                let mut rows = Vec::with_capacity(fees.items.len());
+                let mut by_currency: HashMap<String, (Decimal, Decimal, Decimal, usize)> =
+                    HashMap::new();
+                let mut student_cache = HashMap::new();
+
+                for fee in fees.items {
+                    if self
+                        .ensure_student_tenant(ctx, fee.student_id)
+                        .await
+                        .is_err()
+                    {
+                        continue;
+                    }
+                    let student = if let Some(cached) = student_cache.get(&fee.student_id) {
+                        cached
+                    } else {
+                        let Some(loaded) = self.student_service.get_student(fee.student_id).await?
+                        else {
+                            continue;
+                        };
+                        student_cache.insert(fee.student_id, loaded);
+                        &student_cache[&fee.student_id]
+                    };
+
+                    let fee_currency = template_currencies
+                        .get(&fee.fee_template_id)
+                        .cloned()
+                        .unwrap_or_else(|| "UNKNOWN".to_string());
+                    let entry = by_currency.entry(fee_currency.clone()).or_insert((
+                        Decimal::ZERO,
+                        Decimal::ZERO,
+                        Decimal::ZERO,
+                        0,
+                    ));
+                    entry.0 += fee.net_amount;
+                    entry.1 += fee.paid_amount;
+                    entry.2 += fee.balance_due;
+                    entry.3 += 1;
+
+                    rows.push(json!({
+                        "fee_id": fee.id,
+                        "student_id": fee.student_id,
+                        "student_number": student.student.student_number,
+                        "student_name": student.person.full_name(),
+                        "status": fee.status,
+                        "currency_code": fee_currency,
+                        "original_amount": fee.original_amount.to_string(),
+                        "net_amount": fee.net_amount.to_string(),
+                        "paid_amount": fee.paid_amount.to_string(),
+                        "balance_due": fee.balance_due.to_string(),
+                        "due_date": fee.due_date
+                    }));
+                }
+
+                let currency_totals: Vec<serde_json::Value> = by_currency
+                    .into_iter()
+                    .map(|(code, (net, paid, balance, count))| {
+                        json!({
+                            "currency_code": code,
+                            "count": count,
+                            "total_net_amount": net.to_string(),
+                            "total_paid_amount": paid.to_string(),
+                            "total_balance_due": balance.to_string()
+                        })
+                    })
+                    .collect();
+
+                Ok(json!({
+                    "status_filter": status_arg,
+                    "total_count": fees.total_count,
+                    "returned_count": rows.len(),
+                    "has_more": fees.total_count > rows.len() as u64,
+                    "currency_totals": currency_totals,
+                    "fees": rows
                 }))
             }
             "get_unpaid_fees" => {
@@ -2175,7 +2506,10 @@ impl AiOrchestrationService {
                 for definition in definitions {
                     if let Err(error) = self.check_report_domain_permission(ctx, &definition).await
                     {
-                        if matches!(error, DomainError::Unauthorized(_)) {
+                        if matches!(
+                            error,
+                            DomainError::Unauthorized(_) | DomainError::Forbidden(_)
+                        ) {
                             continue;
                         }
                         return Err(error);
@@ -2216,6 +2550,40 @@ impl AiOrchestrationService {
                 }))
             }
             "inspect_report_source" => self.inspect_report_source(ctx, arguments).await,
+            "diagnose_report_definitions" => {
+                let report_code = arguments
+                    .get("report_code")
+                    .and_then(|v| v.as_str())
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty());
+                let issues = self
+                    .report_service
+                    .diagnose_report_definitions(ctx.tenant_id, report_code)
+                    .await?;
+                Ok(json!({
+                    "issues_count": issues.len(),
+                    "issues": issues
+                }))
+            }
+            "repair_report_definitions" => {
+                let report_code = arguments
+                    .get("report_code")
+                    .and_then(|v| v.as_str())
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty());
+                let summary = self
+                    .report_service
+                    .repair_report_definitions(ctx, report_code)
+                    .await?;
+                Ok(json!({
+                    "status": "repaired",
+                    "inserted_count": summary.inserted_codes.len(),
+                    "inserted_codes": summary.inserted_codes,
+                    "repaired_count": summary.repaired_codes.len(),
+                    "repaired_codes": summary.repaired_codes,
+                    "already_healthy_count": summary.already_healthy_count
+                }))
+            }
             "get_org_overview" => {
                 let org = self.org_service.get_organization(ctx.tenant_id).await?;
                 let units = self.org_service.list_org_units(ctx).await?;
@@ -2697,26 +3065,25 @@ impl AiOrchestrationService {
                 let period_id = arguments
                     .get("period_id")
                     .and_then(|v| v.as_str())
-                    .and_then(|s| Uuid::parse_str(s).ok());
+                    .and_then(|s| Uuid::parse_str(s.trim()).ok());
 
-                let fee_filter = StudentFeeFilter::default();
+                let mut fee_filter = StudentFeeFilter::default();
+                fee_filter.period_id = period_id;
+
+                let overview = self
+                    .finance_service
+                    .get_finance_overview(ctx.tenant_id, fee_filter.clone())
+                    .await?;
                 let fees_list = self
                     .finance_service
                     .list_student_fees(ctx.tenant_id, fee_filter)
                     .await?;
-                let mut total_billed = rust_decimal::Decimal::ZERO;
-                let mut total_collected = rust_decimal::Decimal::ZERO;
-                let mut total_outstanding = rust_decimal::Decimal::ZERO;
                 let mut paid_count = 0;
                 let mut partial_count = 0;
                 let mut overdue_count = 0;
                 let mut pending_count = 0;
 
                 for f in &fees_list.items {
-                    total_billed += f.original_amount;
-                    total_collected += f.paid_amount;
-                    total_outstanding += f.balance_due;
-
                     match f.status {
                         orbis_domain::entities::student_fee::FeeStatus::Paid => paid_count += 1,
                         orbis_domain::entities::student_fee::FeeStatus::PartiallyPaid => {
@@ -2729,25 +3096,35 @@ impl AiOrchestrationService {
                     }
                 }
 
-                let collection_efficiency = if total_billed > rust_decimal::Decimal::ZERO {
-                    format!(
-                        "{:.1}%",
-                        (total_collected / total_billed * rust_decimal::Decimal::from(100))
-                            .to_string()
-                            .parse::<f64>()
-                            .unwrap_or(0.0)
-                    )
-                } else {
-                    "100%".to_string()
-                };
-
                 Ok(json!({
                     "total_fee_records": fees_list.total_count,
                     "period_id": period_id,
-                    "total_billed_amount": total_billed.to_string(),
-                    "total_collected_revenue": total_collected.to_string(),
-                    "total_outstanding_balance": total_outstanding.to_string(),
-                    "collection_efficiency_rate": collection_efficiency,
+                    "summaries_by_currency": overview.summaries_by_currency.into_iter().map(|s| json!({
+                        "currency": s.currency,
+                        "due": s.due.to_string(),
+                        "paid": s.paid.to_string(),
+                        "balance": s.balance.to_string(),
+                        "receipts_total": s.receipts_total.to_string(),
+                        "collection_rate": s.collection_rate
+                    })).collect::<Vec<_>>(),
+                    "branch_receivables": overview.branch_receivables.into_iter().map(|b| json!({
+                        "id": b.id,
+                        "name": b.name,
+                        "name_ar": b.name_ar,
+                        "balance": b.balance.to_string(),
+                        "currency": b.currency
+                    })).collect::<Vec<_>>(),
+                    "overdue_debtors_count": overview.overdue_debtors.len(),
+                    "overdue_debtors": overview.overdue_debtors.into_iter().take(20).map(|d| json!({
+                        "student_id": d.student_id,
+                        "student_number": d.student_number,
+                        "student_name": d.student_name,
+                        "student_name_ar": d.student_name_ar,
+                        "remaining": d.remaining.to_string(),
+                        "days_late": d.days_late,
+                        "due_date": d.due_date,
+                        "currency": d.currency
+                    })).collect::<Vec<_>>(),
                     "status_breakdown": {
                         "fully_paid_count": paid_count,
                         "partially_paid_count": partial_count,
@@ -2859,10 +3236,9 @@ impl AiOrchestrationService {
                 let period_id = arguments
                     .get("period_id")
                     .and_then(|v| v.as_str())
-                    .filter(|s| !s.trim().is_empty())
-                    .map(Uuid::parse_str)
-                    .transpose()
-                    .map_err(|_| DomainError::Validation("Invalid period_id UUID".into()))?;
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .and_then(|s| Uuid::parse_str(s).ok());
                 let search = arguments
                     .get("search")
                     .and_then(|v| v.as_str())
@@ -3558,7 +3934,20 @@ impl AiOrchestrationService {
                     .map(|s| s.trim().to_string())
                     .filter(|s| !s.is_empty());
 
-                self.ensure_class_access(ctx, target_section_id, None)
+                let enrollment = self
+                    .student_service
+                    .enrollment_repo
+                    .find_by_id(enrollment_id)
+                    .await?
+                    .ok_or_else(|| DomainError::NotFound("Enrollment not found".into()))?;
+                ensure_tenant_matches(enrollment.org_id, ctx.tenant_id)?;
+                self.ensure_student_tenant(ctx, enrollment.student_id)
+                    .await?;
+                if let Some(source_section_id) = enrollment.section_id {
+                    self.ensure_class_access(ctx, source_section_id, Some(enrollment.period_id))
+                        .await?;
+                }
+                self.ensure_class_access(ctx, target_section_id, Some(enrollment.period_id))
                     .await?;
                 let updated = self
                     .student_service
@@ -3806,7 +4195,8 @@ impl AiOrchestrationService {
              4. For educational assessments, generate structured blueprints and draft questions adhering to Bloom's taxonomy; final publication and subjective grading suggestions always require teacher review and sign-off.\n\
              5. For PDF report proposals, call list_available_reports and inspect_report_source, choose a published template from published_templates, and include its ID as template_id. If no published report template is available, explain that one must be published before a PDF can be generated; do not propose an incomplete PDF action.\n\
              6. When the user attaches an image or document (or OCR text is provided), extract student names/numbers and scores accurately, resolve curriculum subjects and assessment components via list_academic_sections / list_section_subjects (or active academic context), and propose record_student_grades for user confirmation before saving.\n\
-             7. Respond in Arabic or English matching the user's conversation language."
+             7. When a user encounters missing, inactive, or broken system report definitions (e.g. 'Report definition not found'), call diagnose_report_definitions first to inspect the exact issue, then propose repair_report_definitions for user confirmation.\n\
+             8. Respond in Arabic or English matching the user's conversation language."
         );
 
         prompt

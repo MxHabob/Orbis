@@ -7,7 +7,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@orbis/ui/popover";
 import { Button } from "@orbis/ui/button";
 import { Badge } from "@orbis/ui/badge";
 import { LoadingIndicator } from "@orbis/ui";
-import { ArrowPath, Calendar, Sparkles } from "@orbis/icons";
+import { ArrowPath, Calendar, Megaphone } from "@orbis/icons";
 import ReleaseMarkdown from "$lib/features/system/release-markdown.svelte";
 import EmptyState from "$lib/shared/components/empty-state.svelte";
 
@@ -62,13 +62,13 @@ function handleOpenChange(open: boolean) {
     {#snippet child({ props }: { props: any })}
       <Button
         {...props}
-        variant="outline"
+        variant="ghost"
         size="icon-sm"
-        class="cursor-pointer"
+        class="size-7 text-muted-foreground hover:text-foreground cursor-pointer"
         title={m.common_whats_new_header_title()}
         aria-label={m.common_whats_new_header_title()}
       >
-        <Sparkles size={14} class="text-foreground stroke-[2px]" />
+        <Megaphone size={15} />
       </Button>
     {/snippet}
   </PopoverTrigger>
@@ -149,7 +149,7 @@ function handleOpenChange(open: boolean) {
         </article>
       {:else}
         <EmptyState
-          icon={Sparkles}
+          icon={Megaphone}
           title={m.ui_changelog_no_releases()}
           description={m.ui_changelog_no_release_notes()}
           actionLabel={m.common_retry()}

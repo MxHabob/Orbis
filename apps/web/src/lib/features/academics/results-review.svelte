@@ -430,6 +430,8 @@ function formatResultStatus(status?: string | null): string {
       return m.student_grades_status_honors();
     case "failed":
       return m.student_grades_status_failed();
+    case "conditional_pass":
+      return m.student_grades_status_conditional_pass();
     case "conditional":
     case "conditional_retake":
     case "retake":

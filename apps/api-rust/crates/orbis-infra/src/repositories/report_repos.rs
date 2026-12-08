@@ -248,6 +248,16 @@ impl ReportDefinitionRepository for ReportDefinitionRepoImpl {
         super::report_catalog::provision_master_report_definitions(&self.db, org_id, &now).await?;
         Ok(count)
     }
+
+    async fn repair_catalog(
+        &self,
+        org_id: Uuid,
+        report_code: Option<&str>,
+    ) -> Result<orbis_app::ports::reporting::ReportRepairSummary, DomainError> {
+        let now = chrono::Utc::now().to_rfc3339();
+        super::report_catalog::repair_master_report_definitions(&self.db, org_id, &now, report_code)
+            .await
+    }
 }
 
 // ═══════════════════════════════════════════════════════════════

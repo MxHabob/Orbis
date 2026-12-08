@@ -356,17 +356,15 @@ async function deleteSelectedStudents() {
     message={m.operations_ui_students_selected({ count: formatNumber(selectedStudentIds.size) })}
   >
     {#snippet actions()}
-      {#if selectedStudent?.student?.id}
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          class="h-7 px-2.5 text-xs font-medium"
-          onclick={() => goto(localizeHref(`/${orgId}/students/${selectedStudent.student?.id}`))}
-        >
-          {m.operations_ui_student_profile()}
-        </Button>
-      {/if}
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        class="h-7 px-2 text-xs font-medium text-muted-foreground hover:text-foreground"
+        onclick={() => selectedStudentIds = new Set()}
+      >
+        {m.common_action_cancel()}
+      </Button>
 
       <Button
         type="button"
@@ -397,16 +395,6 @@ async function deleteSelectedStudents() {
         onclick={() => printDialogOpen = true}
       >
         {m.common_print_templates()}
-      </Button>
-
-      <Button
-        type="button"
-        variant="ghost"
-        size="sm"
-        class="h-7 px-2 text-xs font-medium text-muted-foreground hover:text-foreground"
-        onclick={() => selectedStudentIds = new Set()}
-      >
-        {m.common_action_cancel()}
       </Button>
     {/snippet}
   </SettingsBottomBar>

@@ -1043,36 +1043,38 @@ async function handleFormSave() {
 }
 </script>
 
-<div class="flex flex-col gap-4 text-start pb-24">
+<div class="flex flex-col gap-5 text-start pb-24">
   <!-- Tabs Navigation -->
   <Tabs value={activeTab} onValueChange={(v) => (activeTab = v as any)}>
-    <TabsList class="h-10 w-full justify-start gap-1 overflow-x-auto rounded-lg border border-border/60 bg-muted/40 p-1">
-      <TabsTrigger value="policies" class="h-8 rounded-lg px-3 text-xs font-semibold gap-1.5">
-        <UserBadgeCheck class="w-3.5 h-3.5" />
-        <span>{m.ui_copy_admission_numbering_eca11847()}</span>
-      </TabsTrigger>
-      <TabsTrigger value="documents" class="h-8 rounded-lg px-3 text-xs font-semibold gap-1.5">
-        <DocumentCheck class="w-3.5 h-3.5" />
-        <span>{m.ui_copy_class_requirements_studio_f2d57d31()}</span>
-        <Badge variant="secondary" class="ms-1 px-1.5 py-0 text-[10px] font-mono">
-          {requiredDocuments.length}
-        </Badge>
-      </TabsTrigger>
-      <TabsTrigger value="fields" class="h-8 rounded-lg px-3 text-xs font-semibold gap-1.5">
-        <AdjustmentsHorizontal class="w-3.5 h-3.5" />
-        <span>{m.ui_copy_form_fields_matrix_960721da()}</span>
-      </TabsTrigger>
-      <TabsTrigger value="sorting" class="h-8 rounded-lg px-3 text-xs font-semibold gap-1.5">
-        <Funnel class="w-3.5 h-3.5" />
-        <span>{m.settings_student_sort_tab()}</span>
-      </TabsTrigger>
-    </TabsList>
+    <div class="border-b border-border/60 overflow-x-auto scrollbar-hide">
+      <TabsList variant="line" class="h-10 gap-2 p-0">
+        <TabsTrigger value="policies" class="gap-2 px-3 text-xs font-medium">
+          <UserBadgeCheck class="size-3.5" />
+          <span>{m.ui_copy_admission_numbering_eca11847()}</span>
+        </TabsTrigger>
+        <TabsTrigger value="documents" class="gap-2 px-3 text-xs font-medium">
+          <DocumentCheck class="size-3.5" />
+          <span>{m.ui_copy_class_requirements_studio_f2d57d31()}</span>
+          <Badge variant="secondary" class="ms-1 px-1.5 py-0 text-[10px] font-mono">
+            {requiredDocuments.length}
+          </Badge>
+        </TabsTrigger>
+        <TabsTrigger value="fields" class="gap-2 px-3 text-xs font-medium">
+          <AdjustmentsHorizontal class="size-3.5" />
+          <span>{m.ui_copy_form_fields_matrix_960721da()}</span>
+        </TabsTrigger>
+        <TabsTrigger value="sorting" class="gap-2 px-3 text-xs font-medium">
+          <Funnel class="size-3.5" />
+          <span>{m.settings_student_sort_tab()}</span>
+        </TabsTrigger>
+      </TabsList>
+    </div>
 
     <!-- TAB 1: Policies & Student Numbering -->
-    <TabsContent value="policies" class="space-y-4 pt-4">
+    <TabsContent value="policies" class="space-y-5 pt-5">
       <!-- Student Numbering Card -->
       <Card class="overflow-hidden border-border/70 shadow-xs">
-        <CardHeader class="border-b border-border/50 px-4 py-3">
+        <CardHeader class="border-b border-border/50 px-5 py-3.5">
           <CardTitle class="text-xs font-semibold">
             {m.ui_copy_student_id_numbering_format_347fd4b4()}
           </CardTitle>
@@ -1150,13 +1152,13 @@ async function handleFormSave() {
 
       <!-- Admission Policies Toggles Card -->
       <Card class="overflow-hidden border-border/70 shadow-xs">
-        <CardHeader class="border-b border-border/50 px-4 py-3">
+        <CardHeader class="border-b border-border/50 px-5 py-3.5">
           <CardTitle class="text-xs font-semibold">
             {m.ui_copy_admission_enrollment_governance_rules_71d20dd7()}
           </CardTitle>
         </CardHeader>
 
-        <CardContent class="flex flex-col divide-y divide-border px-4 py-1">
+        <CardContent class="flex flex-col divide-y divide-border/50 px-5 py-1">
           <!-- Enable Registration Portal -->
           <div class="py-2.5 flex items-center justify-between gap-4 first:pt-2">
             <div class="flex flex-col gap-0.5 text-start">
@@ -1235,9 +1237,6 @@ async function handleFormSave() {
             <div class="flex flex-col gap-0.5 text-start">
               <span class="text-xs font-bold text-foreground">
                 {m.settings_students_prevent_duplicate_full_name()}
-              </span>
-              <span class="text-[11px] text-muted-foreground">
-                {m.settings_students_prevent_duplicate_full_name_hint()}
               </span>
             </div>
             <Switch bind:checked={preventDuplicateFullName} />
@@ -1325,15 +1324,12 @@ async function handleFormSave() {
       </div>
     </TabsContent>
 
-    <TabsContent value="sorting" class="space-y-4 pt-4">
+    <TabsContent value="sorting" class="space-y-5 pt-5">
       <Card class="overflow-hidden border-border/70 shadow-xs">
-        <CardHeader class="border-b border-border/50 px-4 py-3">
+        <CardHeader class="border-b border-border/50 px-5 py-3.5">
           <CardTitle class="text-xs font-semibold">
             {m.settings_student_sort_title()}
           </CardTitle>
-          <p class="text-xs text-muted-foreground">
-            {m.settings_student_sort_description()}
-          </p>
         </CardHeader>
         <CardContent class="grid grid-cols-1 gap-4 p-6 text-start sm:grid-cols-2">
           <div class="flex flex-col gap-1.5">

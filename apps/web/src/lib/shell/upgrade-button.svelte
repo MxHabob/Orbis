@@ -2,7 +2,7 @@
 import * as m from "$lib/paraglide/messages";
 import { Button } from "@orbis/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@orbis/ui";
-import { Bolt } from "@orbis/icons";
+import { Mulverse } from "@orbis/icons";
 import { uiStore, licenseStore } from "$lib/stores";
 
 const dotColor = $derived.by(() => {
@@ -23,7 +23,7 @@ const dotColor = $derived.by(() => {
 						onclick={() => uiStore.setUpgradeDialog(true)}
 						aria-label={m.common_upgrade_title()}
 					>
-						<Bolt size={16} strokeWidth={1.8} class="text-foreground" />
+						<Mulverse size={18} class="text-foreground" />
 						<span class="absolute -top-0.5 -inset-e-0.5 w-1.5 h-1.5 rounded-full {dotColor} border border-background"></span>
 					</Button>
 		{/snippet}

@@ -1444,6 +1444,39 @@ impl SchedulingService {
         self.secret_number_repo.find_by_schedule(schedule_id).await
     }
 
+    /// Resolve `(academic_period_id, section_subject_id, [(secret_number, student_id)])`
+    /// for blind grading without exposing student identities externally.
+    pub async fn list_anonymous_secret_candidates(
+        &self,
+        ctx: &RequestContext,
+        schedule_id: Uuid,
+    ) -> Result<(Uuid, Uuid, Vec<(String, Uuid)>), DomainError> {
+        if self
+            .permission_checker
+            .check(ctx, Permission::GradeRead)
+            .await
+            .is_err()
+        {
+            self.permission_checker
+                .check(ctx, Permission::GradeWrite)
+                .await?;
+        }
+        let schedule = self.exam_schedule_in_tenant(ctx, schedule_id).await?;
+        let session = self
+            .exam_session_in_tenant(ctx, schedule.exam_session_id)
+            .await?;
+        let mut secrets = self
+            .secret_number_repo
+            .find_by_schedule(schedule_id)
+            .await?;
+        secrets.sort_by(|a, b| a.secret_number.cmp(&b.secret_number));
+        let candidates = secrets
+            .into_iter()
+            .map(|secret| (secret.secret_number, secret.student_id))
+            .collect();
+        Ok((session.period_id, schedule.section_subject_id, candidates))
+    }
+
     pub async fn generate_secret_numbers(
         &self,
         ctx: &RequestContext,

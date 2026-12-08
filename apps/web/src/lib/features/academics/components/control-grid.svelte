@@ -13,6 +13,7 @@ import {
 } from "@orbis/svelte-grid";
 import SearchableSelect from "$lib/shared/components/searchable-select.svelte";
 import SectionSelect from "./section-select.svelte";
+import PeriodSelect from "./period-select.svelte";
 import type { SheetRow, SheetSubject } from "../../exams/section-grade-sheet";
 import {
   handleGridActiveCellSpeech,
@@ -114,14 +115,13 @@ const hasSheet = $derived(Boolean(configuredSubjects.length && rows.length));
   <div class="grid shrink-0 gap-3 {hideClassFilter && hideStudentFilter ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-2 xl:grid-cols-4'}">
     <div class="flex min-w-0 flex-col gap-1.5">
       <label for="grade-sheet-period" class="text-xs font-medium">{m.common_lesson_label_period()}</label>
-      <SearchableSelect
+      <PeriodSelect
         id="grade-sheet-period"
         bind:value={periodId}
         items={periods}
         disabled={busy || isDirty}
         placeholder={m.common_lesson_label_period()}
-        getItemValue={(item) => item.id}
-        getItemLabel={periodLabel}
+        class="w-full"
       />
     </div>
     {#if !hideClassFilter}

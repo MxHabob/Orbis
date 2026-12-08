@@ -6,25 +6,25 @@ use crate::ports::repositories::{
     GradeRepository, OrganizationRepository, PolicyRepository, PromotionRepository,
     SectionRepository, StudentFeeRepository, StudentRepository,
 };
+use crate::services::assessment_service::AssessmentService;
 use crate::services::finance_service::FinanceService;
 use chrono::Utc;
 use orbis_domain::entities::academic_period::AcademicPeriod;
-use orbis_domain::entities::country_profile::CountryProfile;
+use orbis_domain::entities::academic_policy::AcademicStatus;
+use orbis_domain::entities::country_profile::{CountryProfile, EducationLevel};
 use orbis_domain::entities::enrollment::{Enrollment, EnrollmentStatus};
 use orbis_domain::entities::organization::InstitutionType;
 use orbis_domain::entities::progression::{
     ProgressionDetail, ProgressionJob, ProgressionJobStatus, PromotionDecision,
 };
 use orbis_domain::entities::section::Section;
-use orbis_domain::entities::settings::{
-    AcademicSettings, FinancialClearanceMode, OrganizationSettings,
-};
+use orbis_domain::entities::settings::{FinancialClearanceMode, OrganizationSettings};
 use orbis_domain::entities::student::{AcademicStanding, Student, StudentStatus};
 use orbis_domain::entities::student_fee::FeeStatus;
 use orbis_domain::errors::DomainError;
 use orbis_domain::events::DomainEvent;
 use orbis_domain::iam::permission::Permission;
-use orbis_domain::queries::filters::{AttendanceFilter, GradeFilter, PaginationParams};
+use orbis_domain::queries::filters::{AttendanceFilter, PaginationParams};
 use rust_decimal::Decimal;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -45,6 +45,7 @@ pub struct ProgressionService {
     pub gpa_repo: Option<Arc<dyn GpaRecordRepository>>,
     pub fee_repo: Option<Arc<dyn StudentFeeRepository>>,
     pub finance_service: Option<Arc<FinanceService>>,
+    pub assessment_service: Option<Arc<AssessmentService>>,
 }
 
 #[derive(Debug, Clone)]
@@ -62,6 +63,8 @@ pub struct StudentProgressionItem {
     pub overall_percentage: Option<Decimal>,
     pub attendance_rate: Option<Decimal>,
     pub failed_subjects_count: u32,
+    pub academic_status: Option<String>,
+    pub failed_subjects: Vec<String>,
     pub financial_balance_due: Decimal,
     pub has_financial_hold: bool,
     pub already_enrolled_in_target: bool,
@@ -76,11 +79,22 @@ pub struct ProgressionFeeAssessmentSummary {
     pub invoices_created: u32,
 }
 
+#[derive(Debug, Clone)]
+struct OfficialStudentOutcome {
+    overall_percentage: Option<Decimal>,
+    gpa: Option<Decimal>,
+    status: AcademicStatus,
+    failed_subjects_count: u32,
+    failed_subjects: Vec<String>,
+}
+
 struct EvaluatedMetrics {
     final_gpa: Option<Decimal>,
     overall_percentage: Option<Decimal>,
     attendance_rate: Option<Decimal>,
     failed_subjects_count: u32,
+    academic_status: Option<String>,
+    failed_subjects: Vec<String>,
     financial_balance_due: Decimal,
     has_financial_hold: bool,
 }
@@ -108,7 +122,13 @@ impl ProgressionService {
             gpa_repo: None,
             fee_repo: None,
             finance_service: None,
+            assessment_service: None,
         }
+    }
+
+    pub fn with_assessment_service(mut self, assessment_service: Arc<AssessmentService>) -> Self {
+        self.assessment_service = Some(assessment_service);
+        self
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -272,6 +292,11 @@ impl ProgressionService {
                     new_enrollments.push(next_enrollment);
                     target_section
                 }
+                PromotionDecision::ResitPending => {
+                    return Err(DomainError::BusinessRule(
+                        "Cannot commit promotion while students are pending resit exams (resit_pending)".into(),
+                    ));
+                }
                 PromotionDecision::Graduate => {
                     graduated_count += 1;
                     None
@@ -320,6 +345,48 @@ impl ProgressionService {
             updated_at: now,
         };
 
+        // Pre-flight validation for automatic target fee assessment BEFORE committing promotion.
+        let fee_context = if auto_assess_fees && !new_enrollments.is_empty() {
+            let finance_service = self.finance_service.as_ref().ok_or_else(|| {
+                DomainError::Internal(
+                    "Automatic fee assessment is enabled, but FinanceService is unavailable".into(),
+                )
+            })?;
+            let sections = self
+                .section_repo
+                .as_ref()
+                .ok_or_else(|| {
+                    DomainError::Internal(
+                        "Automatic fee assessment requires the section repository".into(),
+                    )
+                })?
+                .find_by_org(org_id)
+                .await
+                .map_err(|error| {
+                    DomainError::Internal(format!(
+                        "Sections could not be loaded for fee assessment: {error}"
+                    ))
+                })?;
+            let sections_map: HashMap<Uuid, Section> = sections
+                .into_iter()
+                .map(|section| (section.id, section))
+                .collect();
+            for new_enr in &new_enrollments {
+                if new_enr
+                    .section_id
+                    .is_some_and(|section_id| !sections_map.contains_key(&section_id))
+                {
+                    return Err(DomainError::NotFound(format!(
+                        "Target section for enrollment {} could not be found for fee assessment",
+                        new_enr.id
+                    )));
+                }
+            }
+            Some((finance_service, sections_map))
+        } else {
+            None
+        };
+
         self.progression_repo
             .commit_promotion(&job, &details, &new_enrollments)
             .await?;
@@ -338,44 +405,11 @@ impl ProgressionService {
             .await;
 
         // Post-commit ERP hook: assess mandatory target period fees via FinanceService
-        // so every generated StudentFee has an atomic double-entry JournalEntry.
-        if auto_assess_fees && !new_enrollments.is_empty() {
-            let finance_service = self.finance_service.as_ref().ok_or_else(|| {
-                DomainError::Internal(format!(
-                    "Promotion {job_id} committed, but automatic fee assessment is enabled and FinanceService is unavailable"
-                ))
-            })?;
-            let sections = self
-                .section_repo
-                .as_ref()
-                .ok_or_else(|| {
-                    DomainError::Internal(format!(
-                        "Promotion {job_id} committed, but automatic fee assessment requires the section repository"
-                    ))
-                })?
-                .find_by_org(org_id)
-                .await
-                .map_err(|error| {
-                    DomainError::Internal(format!(
-                        "Promotion {job_id} committed, but sections could not be loaded for fee assessment: {error}"
-                    ))
-                })?;
-            let sections_map: HashMap<Uuid, Section> = sections
-                .into_iter()
-                .map(|section| (section.id, section))
-                .collect();
+        // with compensating rollback if fee assessment fails before completion.
+        if let Some((finance_service, sections_map)) = fee_context {
             for new_enr in &new_enrollments {
-                if new_enr
-                    .section_id
-                    .is_some_and(|section_id| !sections_map.contains_key(&section_id))
-                {
-                    return Err(DomainError::Internal(format!(
-                        "Promotion {job_id} committed, but target section for enrollment {} could not be loaded for fee assessment",
-                        new_enr.id
-                    )));
-                }
                 let section = new_enr.section_id.and_then(|id| sections_map.get(&id));
-                finance_service
+                if let Err(error) = finance_service
                     .assess_enrollment_fees(
                         ctx,
                         org_id,
@@ -387,12 +421,22 @@ impl ProgressionService {
                         section.and_then(|section| section.org_unit_id),
                     )
                     .await
-                    .map_err(|error| {
-                        DomainError::Internal(format!(
-                            "Promotion {job_id} committed, but fee assessment failed for enrollment {}: {error}",
-                            new_enr.id
-                        ))
-                    })?;
+                {
+                    let rollback_note = match self
+                        .progression_repo
+                        .rollback_promotion(job_id, org_id, Utc::now())
+                        .await
+                    {
+                        Ok(_) => "Promotion was automatically rolled back".to_string(),
+                        Err(rb_err) => format!(
+                            "Automatic rollback failed ({rb_err}); use retry_target_fee_assessment"
+                        ),
+                    };
+                    return Err(DomainError::Internal(format!(
+                        "Promotion {job_id} fee assessment failed for enrollment {}: {error}. {rollback_note}",
+                        new_enr.id
+                    )));
+                }
             }
         }
 
@@ -619,6 +663,11 @@ impl ProgressionService {
         let settings = self.load_settings(org_id).await?;
         let institution_type = self.load_institution_type(org_id).await?;
         let source_period = self.load_period(org_id, source_period_id).await?;
+        if self.period_repo.is_some() && source_period.is_none() {
+            return Err(DomainError::NotFound(
+                "Source academic period not found".into(),
+            ));
+        }
 
         // Batch-load all required cohort datasets in O(1) queries per entity type.
         let enrollments = self
@@ -644,19 +693,35 @@ impl ProgressionService {
             HashSet::new()
         };
 
-        let student_details_by_id = self.load_student_details_map(org_id).await;
-        let sections_by_id = self.load_sections_map(org_id).await;
-        let grades_by_student = self
-            .load_grades_by_student(org_id, source_period.as_ref(), source_period_id)
-            .await;
+        let student_details_by_id = self.load_student_details_map(org_id).await?;
+        let sections_by_id = self.load_sections_map(org_id).await?;
+        let scoped_period_ids = self
+            .resolve_scoped_period_ids(source_period.as_ref(), source_period_id)
+            .await?;
+        let section_ids: Vec<Uuid> = enrollments
+            .iter()
+            .filter(|e| e.org_id == org_id)
+            .filter_map(|e| e.section_id)
+            .collect::<HashSet<_>>()
+            .into_iter()
+            .collect();
+        let outcomes_by_student = self
+            .load_official_outcomes_by_student(
+                ctx,
+                org_id,
+                source_period.as_ref(),
+                source_period_id,
+                &section_ids,
+            )
+            .await?;
         let attendance_by_student = self
             .load_attendance_by_student(org_id, source_period.as_ref())
-            .await;
+            .await?;
         let unpaid_balance_by_student = self
-            .load_unpaid_balances_by_student(org_id, source_period_id)
-            .await;
+            .load_unpaid_balances_by_student(org_id, &scoped_period_ids)
+            .await?;
 
-        let level_order = resolve_level_order(&settings);
+        let level_graph = resolve_level_graph(&settings, &institution_type);
         let mut items = Vec::new();
 
         for enr in enrollments.into_iter().filter(|e| e.org_id == org_id) {
@@ -677,11 +742,11 @@ impl ProgressionService {
                     org_id,
                     institution_type.clone(),
                     &settings,
-                    &level_order,
+                    &level_graph,
                     &enr,
                     student_opt,
                     source_section,
-                    grades_by_student.get(&enr.student_id),
+                    outcomes_by_student.get(&enr.student_id),
                     attendance_by_student.get(&enr.student_id),
                     unpaid_balance_by_student
                         .get(&enr.student_id)
@@ -693,10 +758,12 @@ impl ProgressionService {
 
             let target_section_id = match decision {
                 PromotionDecision::Promote => {
-                    suggest_target_section(source_section, &level_order, sections_by_id.values())
+                    suggest_target_section(source_section, &level_graph, sections_by_id.values())
                 }
                 PromotionDecision::Retain => enr.section_id,
-                PromotionDecision::Graduate | PromotionDecision::Exclude => None,
+                PromotionDecision::ResitPending
+                | PromotionDecision::Graduate
+                | PromotionDecision::Exclude => None,
             };
 
             items.push(StudentProgressionItem {
@@ -713,6 +780,8 @@ impl ProgressionService {
                 overall_percentage: metrics.overall_percentage,
                 attendance_rate: metrics.attendance_rate,
                 failed_subjects_count: metrics.failed_subjects_count,
+                academic_status: metrics.academic_status,
+                failed_subjects: metrics.failed_subjects,
                 financial_balance_due: metrics.financial_balance_due,
                 has_financial_hold: metrics.has_financial_hold,
                 already_enrolled_in_target,
@@ -730,11 +799,11 @@ impl ProgressionService {
         org_id: Uuid,
         institution_type: InstitutionType,
         settings: &OrganizationSettings,
-        level_order: &[String],
+        level_graph: &LevelGraph,
         enrollment: &Enrollment,
         student_opt: Option<&Student>,
         source_section: Option<&Section>,
-        grades_opt: Option<&Vec<orbis_domain::entities::grade::Grade>>,
+        outcome_opt: Option<&OfficialStudentOutcome>,
         attendance_opt: Option<&Vec<orbis_domain::entities::attendance::Attendance>>,
         financial_balance_due: Decimal,
         already_enrolled_in_target: bool,
@@ -747,16 +816,33 @@ impl ProgressionService {
             compute_attendance_rate(attendance_opt)
         };
 
-        let (overall_percentage, failed_subjects_count) =
-            if enrollment.is_grade_exempt || enrollment.study_mode.default_grade_exempt() {
-                (None, 0)
-            } else {
-                compute_grade_summary(grades_opt, &settings.academic)
-            };
+        let (
+            overall_percentage,
+            failed_subjects_count,
+            academic_status,
+            failed_subjects,
+            outcome_gpa,
+        ) = if enrollment.is_grade_exempt || enrollment.study_mode.default_grade_exempt() {
+            (None, 0, Some("exempt".to_string()), Vec::new(), None)
+        } else if let Some(outcome) = outcome_opt {
+            (
+                outcome.overall_percentage,
+                outcome.failed_subjects_count,
+                Some(outcome.status.to_string()),
+                outcome.failed_subjects.clone(),
+                outcome.gpa,
+            )
+        } else {
+            (None, 0, None, Vec::new(), None)
+        };
 
-        let final_gpa = self
-            .resolve_student_gpa(org_id, enrollment.student_id, enrollment.period_id)
-            .await;
+        let final_gpa = match outcome_gpa {
+            Some(gpa) => Some(gpa),
+            None => {
+                self.resolve_student_gpa(org_id, enrollment.student_id, enrollment.period_id)
+                    .await
+            }
+        };
 
         let has_financial_hold = financial_balance_due > Decimal::ZERO
             && settings.promotion.financial_clearance_mode != FinancialClearanceMode::Ignore;
@@ -766,6 +852,8 @@ impl ProgressionService {
             overall_percentage,
             attendance_rate,
             failed_subjects_count,
+            academic_status,
+            failed_subjects,
             financial_balance_due,
             has_financial_hold,
         };
@@ -881,23 +969,23 @@ impl ProgressionService {
             }
         }
 
-        // Institution-aware academic decision
-        let (passed, pass_reason) = evaluate_academic_rule(
-            institution_type,
-            &settings.academic,
-            student_opt,
-            overall_percentage,
-            failed_subjects_count,
-            final_gpa,
-        );
+        // Institution-aware academic decision using official AssessmentService outcomes
+        let (academic_outcome, pass_reason) =
+            evaluate_academic_rule(institution_type, student_opt, outcome_opt, final_gpa);
 
-        if !passed {
-            return (metrics, PromotionDecision::Retain, pass_reason);
+        match academic_outcome {
+            AcademicEvaluationOutcome::Retain => {
+                return (metrics, PromotionDecision::Retain, pass_reason);
+            }
+            AcademicEvaluationOutcome::ResitPending => {
+                return (metrics, PromotionDecision::ResitPending, pass_reason);
+            }
+            AcademicEvaluationOutcome::EligibleForPromotion => {}
         }
 
         // Check final-level graduation when enabled
         if settings.academic.auto_graduate_final_level
-            && is_final_level(source_section, level_order)
+            && is_final_level(source_section, level_graph)
         {
             return (
                 metrics,
@@ -964,99 +1052,209 @@ impl ProgressionService {
     async fn load_student_details_map(
         &self,
         org_id: Uuid,
-    ) -> HashMap<Uuid, orbis_domain::entities::student::StudentDetail> {
-        if let Ok(details) = self.student_repo.find_active_details_by_org(org_id).await {
-            if !details.is_empty() {
-                return details.into_iter().map(|d| (d.student.id, d)).collect();
-            }
-        }
-        HashMap::new()
+    ) -> Result<HashMap<Uuid, orbis_domain::entities::student::StudentDetail>, DomainError> {
+        let details = self.student_repo.find_active_details_by_org(org_id).await?;
+        Ok(details.into_iter().map(|d| (d.student.id, d)).collect())
     }
 
-    async fn load_sections_map(&self, org_id: Uuid) -> HashMap<Uuid, Section> {
-        if let Some(repo) = &self.section_repo {
-            repo.find_by_org(org_id)
-                .await
-                .unwrap_or_default()
-                .into_iter()
-                .filter(|s| !s.is_deleted)
-                .map(|s| (s.id, s))
-                .collect()
-        } else {
-            HashMap::new()
-        }
+    async fn load_sections_map(&self, org_id: Uuid) -> Result<HashMap<Uuid, Section>, DomainError> {
+        let Some(repo) = &self.section_repo else {
+            return Ok(HashMap::new());
+        };
+        let sections = repo.find_by_org(org_id).await?;
+        Ok(sections
+            .into_iter()
+            .filter(|s| !s.is_deleted)
+            .map(|s| (s.id, s))
+            .collect())
     }
 
-    async fn load_grades_by_student(
+    async fn resolve_scoped_period_ids(
         &self,
-        org_id: Uuid,
         source_period: Option<&AcademicPeriod>,
         source_period_id: Uuid,
-    ) -> HashMap<Uuid, Vec<orbis_domain::entities::grade::Grade>> {
-        let Some(repo) = &self.grade_repo else {
-            return HashMap::new();
-        };
-
-        let mut period_ids = vec![source_period_id];
+    ) -> Result<HashSet<Uuid>, DomainError> {
+        let mut period_ids = HashSet::from([source_period_id]);
         if let (Some(period), Some(period_repo)) = (source_period, &self.period_repo) {
+            let year_periods = period_repo.find_by_year(period.year_id).await?;
             if period.period_type.is_annual() {
-                if let Ok(year_periods) = period_repo.find_by_year(period.year_id).await {
-                    for yp in year_periods {
-                        if !period_ids.contains(&yp.id) {
-                            period_ids.push(yp.id);
+                for yp in year_periods {
+                    period_ids.insert(yp.id);
+                }
+            } else {
+                // Include direct and nested child sub-periods of the source period
+                let mut frontier = vec![source_period_id];
+                while let Some(parent_id) = frontier.pop() {
+                    for yp in &year_periods {
+                        if yp.parent_id == Some(parent_id) && period_ids.insert(yp.id) {
+                            frontier.push(yp.id);
                         }
                     }
                 }
             }
         }
+        Ok(period_ids)
+    }
 
-        let mut grouped: HashMap<Uuid, Vec<orbis_domain::entities::grade::Grade>> = HashMap::new();
-        for pid in period_ids {
-            let mut page = 1u64;
-            loop {
-                let Ok(list) = repo
-                    .list(
+    async fn load_official_outcomes_by_student(
+        &self,
+        ctx: &RequestContext,
+        org_id: Uuid,
+        source_period: Option<&AcademicPeriod>,
+        source_period_id: Uuid,
+        section_ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, OfficialStudentOutcome>, DomainError> {
+        let Some(assessment_service) = &self.assessment_service else {
+            return Ok(HashMap::new());
+        };
+        let Some(period) = source_period else {
+            return Ok(HashMap::new());
+        };
+
+        let mut outcomes: HashMap<Uuid, OfficialStudentOutcome> = HashMap::new();
+        for &section_id in section_ids {
+            if period.period_type.is_annual() {
+                let cards = assessment_service
+                    .calculate_class_annual_report_cards(
+                        ctx,
                         org_id,
-                        GradeFilter {
-                            period_id: Some(pid),
-                            pagination: Some(PaginationParams {
-                                page: Some(page),
-                                page_size: Some(PaginationParams::MAX_PAGE_SIZE),
-                                ..Default::default()
-                            }),
-                            ..Default::default()
-                        },
+                        section_id,
+                        period.year_id,
+                        None,
                     )
-                    .await
-                else {
-                    break;
-                };
-                let count = list.items.len();
-                for g in list.items {
-                    grouped.entry(g.student_id).or_default().push(g);
+                    .await?;
+                for card in cards {
+                    let failed_subjects: Vec<String> = card
+                        .subjects
+                        .iter()
+                        .filter(|s| {
+                            s.counts_in_total
+                                && matches!(
+                                    s.status,
+                                    AcademicStatus::Failed
+                                        | AcademicStatus::ResitEligible
+                                        | AcademicStatus::Deprived
+                                        | AcademicStatus::Absent
+                                )
+                        })
+                        .map(|s| {
+                            s.subject_name_ar
+                                .clone()
+                                .unwrap_or_else(|| s.subject_name.clone())
+                        })
+                        .collect();
+                    outcomes.insert(
+                        card.student_id,
+                        OfficialStudentOutcome {
+                            overall_percentage: Some(card.overall_percentage),
+                            gpa: card.cumulative_gpa,
+                            status: card.status,
+                            failed_subjects_count: card.failed_subjects_count as u32,
+                            failed_subjects,
+                        },
+                    );
                 }
-                if (count as u64) < PaginationParams::MAX_PAGE_SIZE {
-                    break;
+            } else if period.period_type.is_term() {
+                let cards = assessment_service
+                    .calculate_class_term_report_cards(
+                        ctx,
+                        org_id,
+                        section_id,
+                        source_period_id,
+                        None,
+                    )
+                    .await?;
+                for card in cards {
+                    let failed_subjects: Vec<String> = card
+                        .subjects
+                        .iter()
+                        .filter(|s| {
+                            s.counts_in_total
+                                && matches!(
+                                    s.status,
+                                    AcademicStatus::Failed
+                                        | AcademicStatus::ResitEligible
+                                        | AcademicStatus::Deprived
+                                        | AcademicStatus::Absent
+                                )
+                        })
+                        .map(|s| {
+                            s.subject_name_ar
+                                .clone()
+                                .unwrap_or_else(|| s.subject_name.clone())
+                        })
+                        .collect();
+                    outcomes.insert(
+                        card.student_id,
+                        OfficialStudentOutcome {
+                            overall_percentage: Some(card.overall_percentage),
+                            gpa: card.gpa,
+                            status: card.status,
+                            failed_subjects_count: card.failed_subjects_count as u32,
+                            failed_subjects,
+                        },
+                    );
                 }
-                page += 1;
+            } else {
+                let cards = assessment_service
+                    .calculate_class_period_report_cards(
+                        ctx,
+                        org_id,
+                        section_id,
+                        source_period_id,
+                        None,
+                    )
+                    .await?;
+                for card in cards {
+                    let failed_subjects: Vec<String> = card
+                        .subjects
+                        .iter()
+                        .filter(|s| {
+                            s.counts_in_total
+                                && matches!(
+                                    s.status,
+                                    AcademicStatus::Failed
+                                        | AcademicStatus::ResitEligible
+                                        | AcademicStatus::Deprived
+                                        | AcademicStatus::Absent
+                                )
+                        })
+                        .map(|s| {
+                            s.subject_name_ar
+                                .clone()
+                                .unwrap_or_else(|| s.subject_name.clone())
+                        })
+                        .collect();
+                    outcomes.insert(
+                        card.student_id,
+                        OfficialStudentOutcome {
+                            overall_percentage: Some(card.overall_percentage),
+                            gpa: None,
+                            status: card.status,
+                            failed_subjects_count: failed_subjects.len() as u32,
+                            failed_subjects,
+                        },
+                    );
+                }
             }
         }
-        grouped
+        Ok(outcomes)
     }
 
     async fn load_attendance_by_student(
         &self,
         org_id: Uuid,
         source_period: Option<&AcademicPeriod>,
-    ) -> HashMap<Uuid, Vec<orbis_domain::entities::attendance::Attendance>> {
+    ) -> Result<HashMap<Uuid, Vec<orbis_domain::entities::attendance::Attendance>>, DomainError>
+    {
         let Some(repo) = &self.attendance_repo else {
-            return HashMap::new();
+            return Ok(HashMap::new());
         };
         let mut grouped: HashMap<Uuid, Vec<orbis_domain::entities::attendance::Attendance>> =
             HashMap::new();
         let mut page = 1u64;
         loop {
-            let Ok(list) = repo
+            let list = repo
                 .list(
                     org_id,
                     AttendanceFilter {
@@ -1068,10 +1266,7 @@ impl ProgressionService {
                         ..Default::default()
                     },
                 )
-                .await
-            else {
-                break;
-            };
+                .await?;
             let count = list.items.len();
             for att in list.items {
                 if let Some(period) = source_period {
@@ -1088,23 +1283,21 @@ impl ProgressionService {
             }
             page += 1;
         }
-        grouped
+        Ok(grouped)
     }
 
     async fn load_unpaid_balances_by_student(
         &self,
         org_id: Uuid,
-        source_period_id: Uuid,
-    ) -> HashMap<Uuid, Decimal> {
+        scoped_period_ids: &HashSet<Uuid>,
+    ) -> Result<HashMap<Uuid, Decimal>, DomainError> {
         let Some(repo) = &self.fee_repo else {
-            return HashMap::new();
+            return Ok(HashMap::new());
         };
-        let Ok(fees) = repo.find_by_org(org_id).await else {
-            return HashMap::new();
-        };
+        let fees = repo.find_by_org(org_id).await?;
         let mut balances: HashMap<Uuid, Decimal> = HashMap::new();
         for fee in fees {
-            if fee.period_id == source_period_id
+            if scoped_period_ids.contains(&fee.period_id)
                 && !matches!(
                     fee.status,
                     FeeStatus::Cancelled | FeeStatus::Refunded | FeeStatus::Paid
@@ -1114,7 +1307,7 @@ impl ProgressionService {
                 *balances.entry(fee.student_id).or_default() += fee.balance_due;
             }
         }
-        balances
+        Ok(balances)
     }
 
     async fn resolve_student_gpa(
@@ -1156,59 +1349,26 @@ fn compute_attendance_rate(
     Some(pct.round_dp(2))
 }
 
-fn compute_grade_summary(
-    grades: Option<&Vec<orbis_domain::entities::grade::Grade>>,
-    academic: &AcademicSettings,
-) -> (Option<Decimal>, u32) {
-    let Some(grades) = grades else {
-        return (None, 0);
-    };
-    let mut by_subject: HashMap<Uuid, (Decimal, Decimal)> = HashMap::new();
-    for g in grades {
-        if g.is_exempt || g.is_excused || g.max_score <= Decimal::ZERO {
-            continue;
-        }
-        let entry = by_subject
-            .entry(g.section_subject_id)
-            .or_insert((Decimal::ZERO, Decimal::ZERO));
-        entry.0 += g.score;
-        entry.1 += g.max_score;
-    }
-    if by_subject.is_empty() {
-        return (None, 0);
-    }
-
-    let mut total_pct = Decimal::ZERO;
-    let mut failed_subjects = 0u32;
-    for (score, max_score) in by_subject.values() {
-        if *max_score <= Decimal::ZERO {
-            continue;
-        }
-        let pct = (*score / *max_score) * Decimal::from(100);
-        total_pct += pct;
-        if pct < academic.passing_threshold_percentage {
-            failed_subjects += 1;
-        }
-    }
-    let avg = (total_pct / Decimal::from(by_subject.len() as u32)).round_dp(2);
-    (Some(avg), failed_subjects)
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum AcademicEvaluationOutcome {
+    EligibleForPromotion,
+    ResitPending,
+    Retain,
 }
 
 fn evaluate_academic_rule(
     institution_type: InstitutionType,
-    academic: &AcademicSettings,
     student_opt: Option<&Student>,
-    overall_percentage: Option<Decimal>,
-    failed_subjects_count: u32,
+    outcome_opt: Option<&OfficialStudentOutcome>,
     final_gpa: Option<Decimal>,
-) -> (bool, String) {
+) -> (AcademicEvaluationOutcome, String) {
     if let Some(student) = student_opt {
         if matches!(
             student.standing,
             AcademicStanding::AcademicWarning3 | AcademicStanding::Probation
         ) {
             return (
-                false,
+                AcademicEvaluationOutcome::Retain,
                 format!(
                     "Academic standing requires retention or review ({})",
                     student.standing
@@ -1217,118 +1377,292 @@ fn evaluate_academic_rule(
         }
     }
 
-    match institution_type {
-        InstitutionType::University => {
+    if matches!(institution_type, InstitutionType::General) {
+        return (
+            AcademicEvaluationOutcome::Retain,
+            "Academic progression is not configured for a general ERP organization".into(),
+        );
+    }
+
+    let Some(outcome) = outcome_opt else {
+        if matches!(institution_type, InstitutionType::University) {
             if let Some(gpa) = final_gpa {
-                if gpa <= Decimal::ZERO && overall_percentage.is_none() {
+                if gpa > Decimal::ZERO {
                     return (
-                        false,
-                        "GPA is zero — review before academic progression".into(),
+                        AcademicEvaluationOutcome::EligibleForPromotion,
+                        "Eligible for university level/term progression".into(),
                     );
                 }
             }
-            if let Some(avg) = overall_percentage {
-                if avg < academic.passing_threshold_percentage {
-                    return (
-                        false,
-                        format!(
-                            "Overall average ({}%) is below passing threshold ({}%)",
-                            avg, academic.passing_threshold_percentage
-                        ),
-                    );
-                }
-            }
-            (
-                true,
-                "Eligible for university level/term progression".into(),
-            )
         }
-        InstitutionType::School | InstitutionType::Institute => {
-            if failed_subjects_count as usize > academic.max_failed_subjects_for_conditional_pass {
-                return (
-                    false,
-                    format!(
-                        "Failed {} subject(s) (maximum allowed: {})",
-                        failed_subjects_count, academic.max_failed_subjects_for_conditional_pass
-                    ),
-                );
-            }
-            if let Some(avg) = overall_percentage {
-                if avg < academic.passing_threshold_percentage {
-                    return (
-                        false,
-                        format!(
-                            "Overall average ({}%) is below passing threshold ({}%)",
-                            avg, academic.passing_threshold_percentage
-                        ),
-                    );
-                }
-            }
-            if failed_subjects_count > 0 {
-                (
-                    true,
-                    format!(
-                        "Eligible for conditional promotion ({} failed subject(s))",
-                        failed_subjects_count
-                    ),
+        return (
+            AcademicEvaluationOutcome::Retain,
+            "No evaluated grades found for this period — cannot promote".into(),
+        );
+    };
+
+    match outcome.status {
+        AcademicStatus::Passed | AcademicStatus::PassedWithHonors | AcademicStatus::Promoted => (
+            AcademicEvaluationOutcome::EligibleForPromotion,
+            "Eligible for advancement to next level".into(),
+        ),
+        AcademicStatus::ConditionalPass => (
+            AcademicEvaluationOutcome::EligibleForPromotion,
+            format!(
+                "Eligible for conditional promotion ({} failed subject(s))",
+                outcome.failed_subjects_count
+            ),
+        ),
+        AcademicStatus::ResitEligible => (
+            AcademicEvaluationOutcome::ResitPending,
+            if outcome.failed_subjects.is_empty() {
+                format!(
+                    "Pending resit / second-round exam ({} failed subject(s))",
+                    outcome.failed_subjects_count
                 )
             } else {
-                (true, "Eligible for advancement to next level".into())
-            }
-        }
-        InstitutionType::General => (
-            false,
-            "Academic progression is not configured for a general ERP organization".into(),
+                format!(
+                    "Pending resit / second-round exam: {}",
+                    outcome.failed_subjects.join(", ")
+                )
+            },
+        ),
+        AcademicStatus::Deprived => (
+            AcademicEvaluationOutcome::Retain,
+            "Deprived due to attendance or eligibility policy".into(),
+        ),
+        AcademicStatus::Absent => (
+            AcademicEvaluationOutcome::Retain,
+            "Absent from required examinations".into(),
+        ),
+        AcademicStatus::Incomplete => (
+            AcademicEvaluationOutcome::Retain,
+            "Incomplete academic grades — cannot promote".into(),
+        ),
+        AcademicStatus::Failed
+        | AcademicStatus::Probation
+        | AcademicStatus::Withdrawn
+        | AcademicStatus::Repeated => (
+            AcademicEvaluationOutcome::Retain,
+            if outcome.failed_subjects.is_empty() {
+                format!("Academic status '{}' requires retention", outcome.status)
+            } else {
+                format!(
+                    "Failed {} subject(s): {}",
+                    outcome.failed_subjects_count,
+                    outcome.failed_subjects.join(", ")
+                )
+            },
         ),
     }
 }
 
-fn resolve_level_order(settings: &OrganizationSettings) -> Vec<String> {
+#[derive(Debug, Clone)]
+struct LevelNode {
+    code: String,
+    stage_idx: usize,
+    order: u32,
+    track: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+struct LevelGraph {
+    nodes: Vec<LevelNode>,
+    is_custom: bool,
+}
+
+fn resolve_level_graph(
+    settings: &OrganizationSettings,
+    institution_type: &InstitutionType,
+) -> LevelGraph {
     if !settings.promotion.level_progression_order.is_empty() {
-        return settings
+        let nodes = settings
             .promotion
             .level_progression_order
             .iter()
             .map(|l| l.trim().to_string())
             .filter(|l| !l.is_empty())
+            .enumerate()
+            .map(|(idx, code)| LevelNode {
+                code,
+                stage_idx: 0,
+                order: (idx as u32) + 1,
+                track: None,
+            })
             .collect();
+        return LevelGraph {
+            nodes,
+            is_custom: true,
+        };
     }
+
     let profile = CountryProfile::yemen();
-    let mut levels: Vec<String> = profile
-        .stages
-        .into_iter()
-        .flat_map(|stage| stage.levels.into_iter().map(|l| l.code))
-        .collect();
-    // Deduplicate while preserving order
+    let allowed_stages: &[&str] = match institution_type {
+        InstitutionType::School => &["BASIC", "SECONDARY"],
+        InstitutionType::University => &["HIGHER_ED"],
+        InstitutionType::Institute => &["VOCATIONAL"],
+        InstitutionType::General => &[],
+    };
+
+    let mut nodes = Vec::new();
     let mut seen = HashSet::new();
-    levels.retain(|l| seen.insert(l.to_ascii_lowercase()));
-    levels
+    let mut stage_idx = 0usize;
+    for stage in profile.stages {
+        if !allowed_stages.is_empty()
+            && !allowed_stages
+                .iter()
+                .any(|s| s.eq_ignore_ascii_case(&stage.code))
+        {
+            continue;
+        }
+        for lvl in stage.levels {
+            let EducationLevel {
+                code, order, track, ..
+            } = lvl;
+            if seen.insert(code.to_ascii_lowercase()) {
+                nodes.push(LevelNode {
+                    code,
+                    stage_idx,
+                    order,
+                    track,
+                });
+            }
+        }
+        stage_idx += 1;
+    }
+
+    LevelGraph {
+        nodes,
+        is_custom: false,
+    }
 }
 
-fn is_final_level(source_section: Option<&Section>, level_order: &[String]) -> bool {
-    let Some(level) = source_section.and_then(|s| s.level.as_deref()) else {
+fn find_next_level_candidates<'a>(
+    source_level: &str,
+    source_track: Option<&str>,
+    graph: &'a LevelGraph,
+) -> Vec<&'a LevelNode> {
+    let normalized = source_level.trim().to_ascii_lowercase();
+    let Some(current) = graph
+        .nodes
+        .iter()
+        .find(|n| n.code.to_ascii_lowercase() == normalized)
+    else {
+        return Vec::new();
+    };
+
+    if graph.is_custom {
+        return graph
+            .nodes
+            .iter()
+            .filter(|n| n.order == current.order + 1)
+            .collect();
+    }
+
+    let same_stage_higher: Vec<&LevelNode> = graph
+        .nodes
+        .iter()
+        .filter(|n| n.stage_idx == current.stage_idx && n.order > current.order)
+        .collect();
+
+    if !same_stage_higher.is_empty() {
+        let effective_track = source_track.or(current.track.as_deref());
+        if let Some(track) = effective_track {
+            let mut track_matched: Vec<&LevelNode> = same_stage_higher
+                .iter()
+                .copied()
+                .filter(|n| {
+                    n.track
+                        .as_deref()
+                        .is_some_and(|t| t.eq_ignore_ascii_case(track))
+                })
+                .collect();
+            track_matched.sort_by_key(|n| n.order);
+            if let Some(first_order) = track_matched.first().map(|n| n.order) {
+                return track_matched
+                    .into_iter()
+                    .filter(|n| n.order == first_order)
+                    .collect();
+            }
+            // A tracked level (e.g. G12_SCI) with no higher level in the same track is final.
+            if current
+                .track
+                .as_deref()
+                .is_some_and(|t| !t.eq_ignore_ascii_case("general"))
+            {
+                return Vec::new();
+            }
+        }
+
+        if let Some(min_order) = same_stage_higher.iter().map(|n| n.order).min() {
+            return same_stage_higher
+                .into_iter()
+                .filter(|n| n.order == min_order)
+                .collect();
+        }
+    }
+
+    // Transition from the last order of one stage (e.g. BASIC G09) to the entry order of the next stage (SECONDARY G10)
+    let max_stage_order = graph
+        .nodes
+        .iter()
+        .filter(|n| n.stage_idx == current.stage_idx)
+        .map(|n| n.order)
+        .max()
+        .unwrap_or(current.order);
+    if current.order == max_stage_order {
+        if let Some(next_entry_order) = graph
+            .nodes
+            .iter()
+            .filter(|n| n.stage_idx == current.stage_idx + 1)
+            .map(|n| n.order)
+            .min()
+        {
+            return graph
+                .nodes
+                .iter()
+                .filter(|n| n.stage_idx == current.stage_idx + 1 && n.order == next_entry_order)
+                .collect();
+        }
+    }
+
+    Vec::new()
+}
+
+fn is_final_level(source_section: Option<&Section>, graph: &LevelGraph) -> bool {
+    let Some(section) = source_section else {
+        return false;
+    };
+    let Some(level) = section.level.as_deref() else {
         return false;
     };
     let normalized = level.trim().to_ascii_lowercase();
-    level_order
-        .last()
-        .is_some_and(|last| last.trim().to_ascii_lowercase() == normalized)
+    if !graph
+        .nodes
+        .iter()
+        .any(|n| n.code.to_ascii_lowercase() == normalized)
+    {
+        return false;
+    }
+    find_next_level_candidates(level, section.track.as_deref(), graph).is_empty()
 }
 
 fn suggest_target_section<'a>(
     source_section: Option<&Section>,
-    level_order: &[String],
+    graph: &LevelGraph,
     all_sections: impl Iterator<Item = &'a Section>,
 ) -> Option<Uuid> {
     let source = source_section?;
-    let source_level = source.level.as_deref()?.trim().to_ascii_lowercase();
-    let current_idx = level_order
+    let source_level = source.level.as_deref()?;
+    let next_levels = find_next_level_candidates(source_level, source.track.as_deref(), graph);
+    if next_levels.is_empty() {
+        return None;
+    }
+
+    let next_codes: HashSet<String> = next_levels
         .iter()
-        .position(|l| l.trim().to_ascii_lowercase() == source_level)?;
-    let next_level = level_order
-        .get(current_idx + 1)?
-        .trim()
-        .to_ascii_lowercase();
+        .map(|n| n.code.to_ascii_lowercase())
+        .collect();
 
     let candidates: Vec<&Section> = all_sections
         .filter(|s| {
@@ -1336,7 +1670,7 @@ fn suggest_target_section<'a>(
                 && !s.is_deleted
                 && s.level
                     .as_deref()
-                    .is_some_and(|l| l.trim().to_ascii_lowercase() == next_level)
+                    .is_some_and(|l| next_codes.contains(&l.trim().to_ascii_lowercase()))
         })
         .collect();
 
@@ -1347,4 +1681,101 @@ fn suggest_target_section<'a>(
         .or_else(|| candidates.iter().find(|s| s.track == source.track))
         .or_else(|| candidates.first())
         .map(|s| s.id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn make_section(code: &str, level: &str, track: Option<&str>) -> Section {
+        let now = Utc::now();
+        Section {
+            id: Uuid::new_v4(),
+            org_id: Uuid::new_v4(),
+            org_unit_id: None,
+            section_type: "class".into(),
+            code: code.into(),
+            name: code.into(),
+            name_ar: None,
+            level: Some(level.into()),
+            track: track.map(str::to_string),
+            capacity: Some(40),
+            color: None,
+            is_active: true,
+            is_deleted: false,
+            deleted_at: None,
+            created_at: now,
+            updated_at: now,
+        }
+    }
+
+    #[test]
+    fn school_level_graph_preserves_scientific_and_literary_tracks() {
+        let settings = OrganizationSettings::default();
+        let graph = resolve_level_graph(&settings, &InstitutionType::School);
+
+        let g09 = make_section("9A", "G09", None);
+        let g10 = make_section("10A", "G10", None);
+        let g11_sci = make_section("11S", "G11_SCI", Some("scientific"));
+        let g11_lit = make_section("11L", "G11_LIT", Some("literary"));
+        let g12_sci = make_section("12S", "G12_SCI", Some("scientific"));
+        let g12_lit = make_section("12L", "G12_LIT", Some("literary"));
+        let all = [&g09, &g10, &g11_sci, &g11_lit, &g12_sci, &g12_lit];
+
+        // G09 -> G10
+        assert_eq!(
+            suggest_target_section(Some(&g09), &graph, all.iter().copied()),
+            Some(g10.id)
+        );
+        // G11_SCI -> G12_SCI (never G11_LIT)
+        assert_eq!(
+            suggest_target_section(Some(&g11_sci), &graph, all.iter().copied()),
+            Some(g12_sci.id)
+        );
+        // G11_LIT -> G12_LIT
+        assert_eq!(
+            suggest_target_section(Some(&g11_lit), &graph, all.iter().copied()),
+            Some(g12_lit.id)
+        );
+        // Both G12_SCI and G12_LIT are final graduating levels
+        assert!(!is_final_level(Some(&g09), &graph));
+        assert!(!is_final_level(Some(&g11_sci), &graph));
+        assert!(is_final_level(Some(&g12_sci), &graph));
+        assert!(is_final_level(Some(&g12_lit), &graph));
+    }
+
+    #[test]
+    fn evaluate_academic_rule_handles_resit_and_missing_grades() {
+        // Missing grades -> Retain (never Promote)
+        let (outcome_none, _) = evaluate_academic_rule(InstitutionType::School, None, None, None);
+        assert_eq!(outcome_none, AcademicEvaluationOutcome::Retain);
+
+        // ResitEligible -> ResitPending
+        let resit = OfficialStudentOutcome {
+            overall_percentage: Some(Decimal::from(65)),
+            gpa: None,
+            status: AcademicStatus::ResitEligible,
+            failed_subjects_count: 2,
+            failed_subjects: vec!["الرياضيات".into(), "الفيزياء".into()],
+        };
+        let (outcome_resit, reason) =
+            evaluate_academic_rule(InstitutionType::School, None, Some(&resit), None);
+        assert_eq!(outcome_resit, AcademicEvaluationOutcome::ResitPending);
+        assert!(reason.contains("الرياضيات"));
+
+        // Passed -> EligibleForPromotion
+        let passed = OfficialStudentOutcome {
+            overall_percentage: Some(Decimal::from(82)),
+            gpa: None,
+            status: AcademicStatus::Passed,
+            failed_subjects_count: 0,
+            failed_subjects: vec![],
+        };
+        let (outcome_pass, _) =
+            evaluate_academic_rule(InstitutionType::School, None, Some(&passed), None);
+        assert_eq!(
+            outcome_pass,
+            AcademicEvaluationOutcome::EligibleForPromotion
+        );
+    }
 }

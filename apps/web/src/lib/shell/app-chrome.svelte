@@ -144,7 +144,7 @@ function handleKeyDown(e: KeyboardEvent) {
 				{#key page.url.searchParams.get("ask_orbis")}
 					<button
 						type="button"
-						class="absolute inset-0 z-40 cursor-default border-0 bg-background/30 backdrop-blur-[2px]"
+						class="absolute inset-0 z-40 cursor-default"
 						aria-label={m.ai_ui_close()}
 						onclick={() => uiStore.setAskOrbis(false)}
 					></button>

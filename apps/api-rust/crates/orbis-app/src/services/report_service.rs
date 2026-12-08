@@ -192,6 +192,76 @@ impl ReportService {
         Ok(active)
     }
 
+    /// Diagnose report definitions in the organization for inactive or unsupported provider entries
+    pub async fn diagnose_report_definitions(
+        &self,
+        org_id: Uuid,
+        report_code: Option<&str>,
+    ) -> Result<Vec<serde_json::Value>, DomainError> {
+        let target = report_code.map(str::trim).filter(|s| !s.is_empty());
+        let defs = self.definition_repo.list_by_org(org_id, None, None).await?;
+        let mut issues = Vec::new();
+        let mut found_target = false;
+
+        for def in defs {
+            if let Some(code) = target {
+                if def.code != code {
+                    continue;
+                }
+                found_target = true;
+            }
+            if !def.is_active {
+                issues.push(serde_json::json!({
+                    "code": def.code,
+                    "name": def.name,
+                    "name_ar": def.name_ar,
+                    "issue": "inactive",
+                    "data_provider_key": def.data_provider_key,
+                    "is_system": def.is_system
+                }));
+                continue;
+            }
+            let supported = self
+                .provider_registry
+                .get_provider(&def.data_provider_key)
+                .is_some_and(|p| p.supports_report_code(&def.code));
+            if !supported {
+                issues.push(serde_json::json!({
+                    "code": def.code,
+                    "name": def.name,
+                    "name_ar": def.name_ar,
+                    "issue": "unsupported_provider",
+                    "data_provider_key": def.data_provider_key,
+                    "is_system": def.is_system
+                }));
+            }
+        }
+
+        if let Some(code) = target {
+            if !found_target {
+                issues.push(serde_json::json!({
+                    "code": code,
+                    "issue": "missing",
+                    "is_system": true
+                }));
+            }
+        }
+
+        Ok(issues)
+    }
+
+    /// Repair missing, inactive, or drifted system report definitions from the master catalog
+    pub async fn repair_report_definitions(
+        &self,
+        ctx: &RequestContext,
+        report_code: Option<&str>,
+    ) -> Result<crate::ports::reporting::ReportRepairSummary, DomainError> {
+        let target = report_code.map(str::trim).filter(|s| !s.is_empty());
+        self.definition_repo
+            .repair_catalog(ctx.tenant_id, target)
+            .await
+    }
+
     /// Get report definition by code
     pub async fn get_report_by_code(
         &self,

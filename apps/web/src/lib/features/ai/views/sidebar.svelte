@@ -50,7 +50,10 @@ let {
 
 const queryClient = useQueryClient();
 const currentOrgId = $derived(
-  page.params.orgId || authStore.orgId || "default",
+  page.params.orgId ||
+    page.url.searchParams.get("orgId") ||
+    authStore.orgId ||
+    "default",
 );
 
 // File-based Sessions & Active State
@@ -60,6 +63,13 @@ let isLoadingSessions = $state(true);
 let viewMode = $state<"chat" | "cockpit">("chat");
 let isThinking = $state(false);
 let inputValue = $state(page.url.searchParams.get("ask_orbis") || "");
+
+$effect(() => {
+  const queryPrompt = page.url.searchParams.get("ask_orbis");
+  if (queryPrompt) {
+    inputValue = queryPrompt;
+  }
+});
 const aiPreferences = $derived(uiStore.getAiProviderModel(currentOrgId));
 const selectedModel = $derived(aiPreferences.model);
 const selectedProvider = $derived(aiPreferences.provider);
@@ -250,6 +260,7 @@ async function executeChatStream(
 ) {
   isThinking = true;
   scrollToBottom();
+  void saveFileSession(current);
 
   try {
     const aiMessages: import("$lib/api/types").AiMessage[] = current.messages

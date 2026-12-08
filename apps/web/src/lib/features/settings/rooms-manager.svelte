@@ -43,7 +43,7 @@ const deleteRoomMutation = createDeleteRoomMutation(() => orgId);
 
 const rooms = $derived(roomsQuery.data ?? []);
 const orgUnits = $derived(orgUnitsQuery.data ?? []);
-const isLoading = $derived(roomsQuery.isPending || orgUnitsQuery.isPending);
+const isLoading = $derived(roomsQuery.isLoading);
 const loadError = $derived(
   roomsQuery.error
     ? extractErrorMessage(roomsQuery.error)
@@ -306,21 +306,22 @@ async function handleBulkDelete() {
 
   isBulkWorking = true;
   try {
-    const results = await Promise.allSettled(
-      ids.map((id) => deleteRoomMutation.mutateAsync(id)),
-    );
-    const succeeded = results.filter((r) => r.status === "fulfilled").length;
+    let succeeded = 0;
+    let firstError: unknown = null;
+    for (const id of ids) {
+      try {
+        await deleteRoomMutation.mutateAsync(id);
+        succeeded++;
+      } catch (err) {
+        firstError ??= err;
+      }
+    }
     if (succeeded > 0) {
       toast.success(m.common_rooms_bulk_deleted_success({ count: succeeded }));
       selectedIds = new Set();
       await loadRooms();
     } else {
-      const rejected = results.find((r) => r.status === "rejected");
-      toast.error(
-        extractErrorMessage(
-          rejected && rejected.status === "rejected" ? rejected.reason : null,
-        ),
-      );
+      toast.error(extractErrorMessage(firstError));
     }
   } finally {
     isBulkWorking = false;
@@ -334,10 +335,12 @@ async function handleBulkAssignLocation() {
   isBulkWorking = true;
   try {
     const roomById = new Map(rooms.map((r) => [String(r.id), r]));
-    const results = await Promise.allSettled(
-      ids.map((id) => {
-        const room = roomById.get(id);
-        return api.updateRoom(id, {
+    let succeeded = 0;
+    let firstError: unknown = null;
+    for (const id of ids) {
+      const room = roomById.get(id);
+      try {
+        await api.updateRoom(id, {
           name: room?.name || room?.name_ar || id,
           name_ar: room?.name_ar || undefined,
           capacity: room?.capacity ?? 30,
@@ -346,20 +349,17 @@ async function handleBulkAssignLocation() {
           floor: room?.floor ?? undefined,
           org_unit_id: bulkTargetOrgUnitId || null,
         });
-      }),
-    );
-    const succeeded = results.filter((r) => r.status === "fulfilled").length;
+        succeeded++;
+      } catch (err) {
+        firstError ??= err;
+      }
+    }
     if (succeeded > 0) {
       toast.success(m.common_rooms_bulk_moved_success({ count: succeeded }));
       selectedIds = new Set();
       await loadRooms();
     } else {
-      const rejected = results.find((r) => r.status === "rejected");
-      toast.error(
-        extractErrorMessage(
-          rejected && rejected.status === "rejected" ? rejected.reason : null,
-        ),
-      );
+      toast.error(extractErrorMessage(firstError));
     }
   } finally {
     isBulkWorking = false;

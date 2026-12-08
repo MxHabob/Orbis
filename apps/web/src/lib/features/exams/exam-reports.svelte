@@ -35,7 +35,15 @@ import { openPrintDialog } from "$lib/stores/print.svelte";
 import PdfReportViewer from "$lib/shared/components/pdf-report-viewer.svelte";
 import PeriodSelect from "$lib/features/academics/components/period-select.svelte";
 
-let { orgId }: { orgId: string } = $props();
+let {
+  orgId,
+  initialSessionId = "",
+  initialPeriodId = "",
+}: {
+  orgId: string;
+  initialSessionId?: string;
+  initialPeriodId?: string;
+} = $props();
 
 // ── Search & Filter State ─────────────────────────────────────────────
 let searchQuery = $state("");
@@ -45,6 +53,14 @@ let selectedCode = $state<string>("");
 // ── Parameters State ──────────────────────────────────────────────────
 let selectedSessionId = $state<string>("");
 let selectedPeriodId = $state<string>("");
+$effect(() => {
+  if (initialPeriodId && !selectedPeriodId) {
+    selectedPeriodId = initialPeriodId;
+  }
+  if (initialSessionId && !selectedSessionId) {
+    selectedSessionId = initialSessionId;
+  }
+});
 let selectedScheduleId = $state<string>("");
 let selectedRoomId = $state<string>("");
 let selectedSectionId = $state<string>("");

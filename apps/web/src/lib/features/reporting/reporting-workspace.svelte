@@ -37,6 +37,7 @@ import {
   createClassesQuery,
 } from "$lib/features/academics/queries";
 import { createStudentsQuery } from "$lib/features/students/queries";
+import { saveExportedFile } from "$lib/shared/utils/download";
 
 let { orgId, reportId }: { orgId: string; reportId?: string } = $props();
 
@@ -68,7 +69,7 @@ const isLoading = $derived(
 
 let selectedDefinition = $state<ReportDefinitionDto | null>(null);
 let isSheetOpen = $state(false);
-let selectedFormat = $state<"PDF" | "HTML">("PDF");
+let selectedFormat = $state<"PDF" | "XLSX" | "CSV" | "HTML">("PDF");
 let selectedPeriodId = $state<string>("");
 let selectedSectionId = $state<string>("");
 let selectedStudentId = $state<string>("");
@@ -139,55 +140,69 @@ async function handleExecuteReport() {
   isGenerating = true;
   jobStatus = m.operations_ui_report_processing();
 
-  try {
-    const params: Record<string, unknown> = {
-      period_id: selectedPeriodId || undefined,
-      class_id: selectedSectionId || undefined,
-      student_id: selectedStudentId || undefined,
-      date_from: dateFrom || undefined,
-      date_to: dateTo || undefined,
-      org_id: orgId,
-    };
+  const params: Record<string, unknown> = {
+    period_id: selectedPeriodId || undefined,
+    class_id: selectedSectionId || undefined,
+    student_id: selectedStudentId || undefined,
+    date_from: dateFrom || undefined,
+    date_to: dateTo || undefined,
+    org_id: orgId,
+  };
 
+  const generatePromise = (async () => {
     const jobId = await generateMutation.mutateAsync({
       reportCode: selectedDefinition.code,
       format: selectedFormat,
       parameters: params,
     });
 
-    let attempts = 0;
-    activePollTimer = setInterval(async () => {
-      attempts++;
-      try {
-        const status = await api.getReportJobStatus(jobId);
-        if (status.status === "completed" || status.status === "ready") {
-          stopPolling();
-          isGenerating = false;
-          jobStatus = m.operations_ui_report_completed();
-          toast.success(m.operations_ui_report_generated_success());
-          await handlePreviewReport(jobId);
-        } else if (status.status === "failed") {
-          stopPolling();
-          isGenerating = false;
-          jobStatus = m.operations_ui_report_failed();
-          toast.error(
-            status.error_message || m.operations_ui_report_create_error(),
-          );
+    await new Promise<void>((resolve, reject) => {
+      let attempts = 0;
+      activePollTimer = setInterval(async () => {
+        attempts++;
+        try {
+          const status = await api.getReportJobStatus(jobId);
+          if (status.status === "completed" || status.status === "ready") {
+            stopPolling();
+            jobStatus = m.operations_ui_report_completed();
+            resolve();
+          } else if (status.status === "failed") {
+            stopPolling();
+            jobStatus = m.operations_ui_report_failed();
+            reject(
+              new Error(
+                status.error_message || m.operations_ui_report_create_error(),
+              ),
+            );
+          }
+        } catch (err) {
+          if (attempts > 15) {
+            stopPolling();
+            reject(new Error(m.operations_ui_report_create_timeout()));
+          } else {
+            void err;
+          }
         }
-      } catch {
-        if (attempts > 15) {
-          stopPolling();
-          isGenerating = false;
-          toast.error(m.operations_ui_report_create_timeout());
-        }
-      }
-    }, 1000);
+      }, 1000);
+    });
+
+    return jobId;
+  })();
+
+  toast.promise(generatePromise, {
+    loading: m.operations_ui_report_generating(),
+    success: m.operations_ui_report_generated_success(),
+    error: (err) =>
+      extractErrorMessage(err) || m.operations_ui_report_execution_error(),
+  });
+
+  try {
+    const jobId = await generatePromise;
+    await handlePreviewReport(jobId);
   } catch (e) {
-    isGenerating = false;
     console.error("Failed to execute report:", e);
-    toast.error(
-      extractErrorMessage(e) || m.operations_ui_report_execution_error(),
-    );
+  } finally {
+    isGenerating = false;
   }
 }
 
@@ -209,13 +224,30 @@ async function handlePreviewReport(jobId: string) {
       : selectedFormat === "PDF"
         ? "html"
         : selectedFormat.toLowerCase();
+    const filename = `${selectedDefinition?.code ?? "report"}_${new Date().toISOString().slice(0, 10)}.${ext}`;
+    if (selectedFormat === "XLSX" || selectedFormat === "CSV") {
+      const mime =
+        selectedFormat === "XLSX"
+          ? "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+          : "text/csv;charset=utf-8";
+      await saveExportedFile({
+        data: bytes,
+        filename,
+        mimeType: mime,
+        filterName: selectedFormat,
+        extensions: [ext],
+        successMessage: m.operations_ui_report_generated_success(),
+      });
+      isSheetOpen = false;
+      return;
+    }
     previewBytes = bytes;
     previewMime = isPdf
       ? "application/pdf"
       : selectedFormat === "PDF" || selectedFormat === "HTML"
         ? "text/html;charset=utf-8"
         : "application/octet-stream";
-    previewFilename = `${selectedDefinition?.code ?? "report"}_${new Date().toISOString().slice(0, 10)}.${ext}`;
+    previewFilename = filename;
     isPreviewOpen = true;
     isSheetOpen = false;
   } catch (e) {

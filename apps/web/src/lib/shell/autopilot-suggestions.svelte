@@ -25,38 +25,40 @@ const sortedTasks = $derived(
 );
 </script>
 
-<div class="flex flex-col gap-3 px-4 py-3">
+<div class="flex flex-col gap-2 px-3.5 py-3">
   {#if sortedTasks.length > 0 || isLoading}
     <div class="flex items-center justify-between">
-      <h4 class="text-[11px] font-bold text-muted-foreground leading-normal text-start uppercase tracking-wider">
+      <h4 class="text-[11px] font-semibold text-muted-foreground leading-normal text-start">
         {m.common_autopilot_popover_tasks_section()}
       </h4>
       {#if sortedTasks.length > 0}
-        <span class="text-[10px] font-mono text-muted-foreground bg-muted/40 px-1.5 py-0.5 rounded">
+        <Badge variant="secondary" class="h-4 px-1.5 text-[10px] font-mono">
           {sortedTasks.length}
-        </span>
+        </Badge>
       {/if}
     </div>
   {/if}
 
   {#if isLoading}
     <div class="space-y-2">
-      <Skeleton class="h-10 w-full rounded-md" />
-      <Skeleton class="h-10 w-full rounded-md" />
+      <Skeleton class="h-10 w-full" />
+      <Skeleton class="h-10 w-full" />
     </div>
   {:else}
     {#if sortedTasks.length === 0}
-      <div class="flex min-h-[140px] flex-col items-center justify-center gap-2 rounded-md border border-border bg-muted/20 px-4 py-6 text-center">
-        <div class="flex size-10 items-center justify-center rounded-md bg-primary/10 text-primary">
-          <Sparkles size={20} />
+      <div class="flex items-start gap-2.5 py-2 text-start">
+        <div class="flex size-8 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
+          <Sparkles size={15} />
         </div>
-        <span class="flex items-center gap-1.5 text-xs font-semibold text-foreground">
-          <span class="size-1.5 rounded-full bg-emerald-500" aria-hidden="true"></span>
-          {m.common_phase_active()}
-        </span>
-        <p class="max-w-[240px] text-[11px] leading-relaxed text-muted-foreground">
-          {m.common_autopilot_popover_no_tasks()}
-        </p>
+        <div class="flex flex-col gap-0.5 min-w-0">
+          <span class="inline-flex items-center gap-1.5 text-xs font-semibold text-foreground">
+            <span class="size-1.5 rounded-full bg-success" aria-hidden="true"></span>
+            {m.common_phase_active()}
+          </span>
+          <p class="text-[11px] leading-relaxed text-muted-foreground">
+            {m.common_autopilot_popover_no_tasks()}
+          </p>
+        </div>
       </div>
     {:else}
       <div class="max-h-[220px] overflow-y-auto scrollbar-hide space-y-2 text-start">
@@ -71,7 +73,7 @@ const sortedTasks = $derived(
             <div class="flex items-center justify-between gap-1.5 text-xs">
               <div class="flex items-center gap-1.5 min-w-0">
                 {#if isCompleted}
-                  <span class="size-1.5 rounded-full bg-emerald-500 shrink-0"></span>
+                  <span class="size-1.5 rounded-full bg-success shrink-0"></span>
                 {:else if isFailed}
                   <span class="size-1.5 rounded-full bg-destructive shrink-0"></span>
                 {:else if isExecuting}
@@ -87,7 +89,7 @@ const sortedTasks = $derived(
               </div>
               
               <Badge 
-                variant={isCompleted ? 'lime' : isFailed ? 'destructive' : isExecuting ? 'default' : isSuggested ? 'warning' : 'secondary'} 
+                variant={isCompleted ? 'success' : isFailed ? 'destructive' : isExecuting ? 'default' : isSuggested ? 'warning' : 'secondary'} 
                 class="text-[9px] h-4 px-1.5 shrink-0"
               >
                 {#if isCompleted}

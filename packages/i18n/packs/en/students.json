@@ -207,6 +207,7 @@
   "student_grades_state_excused": "Excused",
   "student_grades_state_exempt": "Exempt",
   "student_grades_status": "Status",
+  "student_grades_status_conditional_pass": "Conditional pass",
   "student_grades_status_conditional_retake": "Conditional / retake",
   "student_grades_status_failed": "Failed",
   "student_grades_status_honors": "Passed with honors",

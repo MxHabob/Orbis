@@ -195,6 +195,24 @@ pub struct SecretGradeReceiptDto {
     pub recorded_at: chrono::DateTime<chrono::Utc>,
 }
 
+#[derive(Deserialize, utoipa::IntoParams)]
+pub struct SecretGradesQuery {
+    pub component_code: Option<String>,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct SecretGradeEntryDto {
+    pub secret_number: String,
+    pub component_code: Option<String>,
+    pub score: Option<Decimal>,
+    pub max_score: Option<Decimal>,
+    pub is_absent: bool,
+    pub is_excused: bool,
+    pub is_exempt: bool,
+    pub is_deprived: bool,
+    pub recorded_at: Option<chrono::DateTime<chrono::Utc>>,
+}
+
 #[derive(Deserialize, ToSchema)]
 pub struct SecretGradeBatchItemRequest {
     pub secret_number: String,
@@ -982,6 +1000,93 @@ pub async fn bulk_record_grades(
         .await?
         .len();
     Ok(ApiResponse::ok(BulkGradeCountDto { count }))
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/v1/exams/schedules/{schedule_id}/secret-grades",
+    params(
+        ("schedule_id" = Uuid, Path, description = "Exam schedule"),
+        SecretGradesQuery
+    ),
+    responses((status = 200, body = Vec<SecretGradeEntryDto>)),
+    security(("bearer" = [])),
+    tag = "Assessment"
+)]
+pub async fn list_secret_grades(
+    ctx: AuthContext,
+    Path(schedule_id): Path<Uuid>,
+    Query(query): Query<SecretGradesQuery>,
+    State(state): State<AppState>,
+) -> Result<Json<ApiResponse<Vec<SecretGradeEntryDto>>>, ApiError> {
+    let (period_id, section_subject_id, candidates) = state
+        .scheduling_service
+        .list_anonymous_secret_candidates(&ctx.0, schedule_id)
+        .await?;
+    let grades = state
+        .assessment_service
+        .grade_repo
+        .find_by_org_and_section_subject(ctx.tenant_id, section_subject_id)
+        .await?;
+
+    let target_component = query
+        .component_code
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
+
+    let mut grade_by_student = HashMap::new();
+    for grade in grades {
+        if grade.period_id != period_id {
+            continue;
+        }
+        if let Some(comp) = target_component {
+            if grade.component_code.as_deref() != Some(comp) {
+                continue;
+            }
+        }
+        let student_id = grade.student_id;
+        let updated_at = grade.updated_at;
+        if let Some(prev) = grade_by_student.insert(student_id, grade) {
+            if prev.updated_at > updated_at {
+                grade_by_student.insert(student_id, prev);
+            }
+        }
+    }
+
+    // Never expose student_id or student names from the blind-grading API.
+    let entries = candidates
+        .into_iter()
+        .map(|(secret_number, student_id)| {
+            if let Some(grade) = grade_by_student.get(&student_id) {
+                SecretGradeEntryDto {
+                    secret_number,
+                    component_code: grade.component_code.clone(),
+                    score: Some(grade.score),
+                    max_score: Some(grade.max_score),
+                    is_absent: grade.is_absent,
+                    is_excused: grade.is_excused,
+                    is_exempt: grade.is_exempt,
+                    is_deprived: grade.is_deprived,
+                    recorded_at: Some(grade.updated_at),
+                }
+            } else {
+                SecretGradeEntryDto {
+                    secret_number,
+                    component_code: target_component.map(str::to_owned),
+                    score: None,
+                    max_score: None,
+                    is_absent: false,
+                    is_excused: false,
+                    is_exempt: false,
+                    is_deprived: false,
+                    recorded_at: None,
+                }
+            }
+        })
+        .collect();
+
+    Ok(ApiResponse::ok(entries))
 }
 
 #[utoipa::path(
@@ -2522,7 +2627,7 @@ pub fn routes() -> Router<AppState> {
         )
         .route(
             "/api/v1/exams/schedules/:schedule_id/secret-grades",
-            post(record_secret_grade),
+            get(list_secret_grades).post(record_secret_grade),
         )
         .route(
             "/api/v1/exams/schedules/:schedule_id/secret-grades/batch",

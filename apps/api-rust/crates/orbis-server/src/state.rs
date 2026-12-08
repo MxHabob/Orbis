@@ -327,37 +327,6 @@ impl AppState {
             .with_finance_service(finance_service.clone()),
         );
 
-        let progression_service = Arc::new(
-            orbis_app::services::ProgressionService::new(
-                progression_repo.clone(),
-                student_repo.clone(),
-                student_repo.clone(),
-                event_bus.clone(),
-                permission_checker.clone(),
-            )
-            .with_erp_dependencies(
-                org_repo.clone(),
-                calendar_repo.clone(),
-                academic_repo.clone(),
-                policy_repo.clone(),
-                assessment_repo.clone(),
-                assessment_repo.clone(),
-                assessment_repo.clone(),
-                finance_repo.clone(),
-                finance_service.clone(),
-            ),
-        );
-
-        let academic_service = Arc::new(orbis_app::services::AcademicService::new(
-            academic_repo.clone(),
-            academic_repo.clone(),
-            academic_repo.clone(),
-            academic_repo.clone(),
-            assessment_repo.clone(),
-            event_bus.clone(),
-            permission_checker.clone(),
-        ));
-
         let assessment_service = Arc::new(
             orbis_app::services::AssessmentService::new(
                 assessment_repo.clone(),
@@ -388,6 +357,38 @@ impl AppState {
                 exam_repo.clone(),
             ),
         );
+
+        let progression_service = Arc::new(
+            orbis_app::services::ProgressionService::new(
+                progression_repo.clone(),
+                student_repo.clone(),
+                student_repo.clone(),
+                event_bus.clone(),
+                permission_checker.clone(),
+            )
+            .with_erp_dependencies(
+                org_repo.clone(),
+                calendar_repo.clone(),
+                academic_repo.clone(),
+                policy_repo.clone(),
+                assessment_repo.clone(),
+                assessment_repo.clone(),
+                assessment_repo.clone(),
+                finance_repo.clone(),
+                finance_service.clone(),
+            )
+            .with_assessment_service(assessment_service.clone()),
+        );
+
+        let academic_service = Arc::new(orbis_app::services::AcademicService::new(
+            academic_repo.clone(),
+            academic_repo.clone(),
+            academic_repo.clone(),
+            academic_repo.clone(),
+            assessment_repo.clone(),
+            event_bus.clone(),
+            permission_checker.clone(),
+        ));
 
         let auth_service = Arc::new(
             orbis_app::services::AuthService::new(

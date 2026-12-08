@@ -104,6 +104,10 @@ const form = untrack(
           ? initialTemplate.is_mandatory === 1 ||
             initialTemplate.is_mandatory === true
           : true,
+        is_active: initialTemplate
+          ? initialTemplate.is_active === true ||
+            initialTemplate.is_active === 1
+          : true,
         tax_rate: Number(initialTemplate?.tax_rate ?? 0),
         is_tax_inclusive: Boolean(initialTemplate?.is_tax_inclusive ?? false),
       },
@@ -250,7 +254,8 @@ async function handleSubmit() {
       await api.updateFeeTemplate(template.id, request);
       toast.success(m.common_ft_update_success());
     } else {
-      await api.createFeeTemplate(request);
+      const { is_active: _isActive, ...createRequest } = request;
+      await api.createFeeTemplate(createRequest);
       toast.success(m.common_ft_create_success());
     }
     await queryClient.invalidateQueries({
@@ -488,8 +493,9 @@ async function handleSubmit() {
       <div class="flex items-center gap-2">
         <Checkbox 
           id="ft_active_chk" 
-                  checked={template ? template.is_active === 1 : true} 
-                  disabled={form.isSubmitting}
+          checked={form.values.is_active} 
+          onCheckedChange={(val) => form.values.is_active = !!val} 
+          disabled={form.isSubmitting}
         />
         <Label for="ft_active_chk" class="text-xs cursor-pointer">
           {m.common_phase_active()}

@@ -257,7 +257,7 @@ onMount(() => {
             title={m.common_titlebar_standalone_window()}
             aria-label={m.common_titlebar_standalone_window()}
           >
-            <ArrowsPointingOut size={14} />
+            <ArrowsPointingOut size={15} />
           </Button>
         {/if}
       {/if}
@@ -271,9 +271,9 @@ onMount(() => {
         aria-label={m.common_titlebar_theme_toggle()}
       >
         {#if themeStore.resolved === "dark"}
-          <Sun size={14} />
+          <Sun size={15} />
         {:else}
-          <Moon size={14} />
+          <Moon size={15} />
         {/if}
       </Button>
     </div>

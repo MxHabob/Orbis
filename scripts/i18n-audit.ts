@@ -255,9 +255,12 @@ async function main() {
         normalizedFile.endsWith(
           "src/lib/features/academics/components/section-bulk-form.svelte",
         ) ||
-        (normalizedFile.endsWith(
+        ((normalizedFile.endsWith(
           "src/lib/features/academics/components/studio-sidebar.svelte",
-        ) &&
+        ) ||
+          normalizedFile.endsWith(
+            "src/lib/features/exams/components/control-studio-sidebar.svelte",
+          )) &&
           /["'][٠-٩]+["']/.test(line)) ||
         ((normalizedFile.endsWith(
           "src/lib/features/exams/exam-reports.svelte",

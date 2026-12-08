@@ -24,7 +24,7 @@ import {
   SupportDialog,
 } from "../features/system";
 import {
-  AppNotification,
+  BookOpen,
   ChatBubbles,
   CodeBracket,
   DocumentPage,
@@ -35,6 +35,7 @@ import {
   Lock,
   QuestionMarkCircle,
   Scale,
+  ShoppingBag,
   Sparkles,
   Users,
 } from "@orbis/icons";
@@ -78,10 +79,10 @@ const iconClass = "text-muted-foreground shrink-0";
     {#snippet child({ props }: { props: any })}
       <Tooltip>
         <TooltipTrigger>
-          <Button 
+          <Button
             {...props}
-            variant="outline" 
-            size="icon-sm" 
+            variant="outline"
+            size="icon-sm"
             class="relative cursor-pointer"
             aria-label={m.ui_copy_more_options_2179e961()}
           >
@@ -94,30 +95,38 @@ const iconClass = "text-muted-foreground shrink-0";
       </Tooltip>
     {/snippet}
   </DropdownMenuTrigger>
-    <DropdownMenuPortal>
+  <DropdownMenuPortal>
     <DropdownMenuContent align="end" side="inline-end" sideOffset={12} class="w-64 p-1 z-50 select-none overflow-visible">
-    <!-- Resources Submenu -->
-    <DropdownMenuSub>
-      <DropdownMenuSubTrigger class={subTriggerClass}>
-        <div class="flex items-center gap-2.5">
-          <QuestionMarkCircle size={14} class={iconClass} />
-          <span>{m.ui_copy_resources_8bacd643()}</span>
-        </div>
-      </DropdownMenuSubTrigger>
-      <DropdownMenuSubContent align="end" sideOffset={4} class="w-48 text-start">
+      <!-- Mulverse Store (Prominent Top Entry) -->
+      <DropdownMenuItem class={menuItemClass} onclick={() => openUrl("https://store.mulverse.com/")}>
+        <ShoppingBag size={14} class={iconClass} />
+        <span class="font-medium">{m.ui_shell_mulverse_store()}</span>
+      </DropdownMenuItem>
+
+      <DropdownMenuSeparator />
+
+      <!-- Resources Submenu -->
+      <DropdownMenuSub>
+        <DropdownMenuSubTrigger class={subTriggerClass}>
+          <div class="flex items-center gap-2.5">
+            <BookOpen size={14} class={iconClass} />
+            <span>{m.ui_copy_resources_8bacd643()}</span>
+          </div>
+        </DropdownMenuSubTrigger>
+        <DropdownMenuSubContent align="end" sideOffset={4} class="w-48 text-start">
           <DropdownMenuItem class={menuItemClass} onclick={() => openUrl(MULVERSE_URLS.website)}>
             <GlobeAlt size={13} class={iconClass} />
             <span>{m.ui_copy_welcome_page_e980d673()}</span>
           </DropdownMenuItem>
-          <DropdownMenuItem class={menuItemClass} onclick={() => openUrl('https://docs.orbis.edu')}>
+          <DropdownMenuItem class={menuItemClass} onclick={() => openUrl("https://docs.orbis.edu")}>
             <DocumentPage size={13} class={iconClass} />
             <span>{m.ui_copy_documentation_9102cd83()}</span>
           </DropdownMenuItem>
-          <DropdownMenuItem class={menuItemClass} onclick={() => openUrl('https://docs.orbis.edu/api')}>
+          <DropdownMenuItem class={menuItemClass} onclick={() => openUrl("https://docs.orbis.edu/api")}>
             <CodeBracket size={13} class={iconClass} />
             <span>{m.ui_copy_api_docs_d987cdbd()}</span>
           </DropdownMenuItem>
-          <DropdownMenuItem class={menuItemClass} onclick={() => openUrl('https://help.orbis.edu')}>
+          <DropdownMenuItem class={menuItemClass} onclick={() => openUrl("https://help.orbis.edu")}>
             <QuestionMarkCircle size={13} class={iconClass} />
             <span>{m.ui_copy_help_center_5494ae10()}</span>
           </DropdownMenuItem>
@@ -125,19 +134,19 @@ const iconClass = "text-muted-foreground shrink-0";
             <Headphone size={13} class={iconClass} />
             <span>{m.ui_copy_contact_support_834f3ed7()}</span>
           </DropdownMenuItem>
-      </DropdownMenuSubContent>
-    </DropdownMenuSub>
+        </DropdownMenuSubContent>
+      </DropdownMenuSub>
 
-    <!-- Community Submenu -->
-    <DropdownMenuSub>
-      <DropdownMenuSubTrigger class={subTriggerClass}>
-        <div class="flex items-center gap-2.5">
-          <Users size={14} class={iconClass} />
-          <span>{m.common_sidebar_help_community()}</span>
-        </div>
-      </DropdownMenuSubTrigger>
-      <DropdownMenuSubContent align="end" sideOffset={4} class="w-48 text-start">
-          <DropdownMenuItem class={menuItemClass} onclick={() => openUrl('https://discord.gg/e64gRQZhP')}>
+      <!-- Community Submenu -->
+      <DropdownMenuSub>
+        <DropdownMenuSubTrigger class={subTriggerClass}>
+          <div class="flex items-center gap-2.5">
+            <Users size={14} class={iconClass} />
+            <span>{m.common_sidebar_help_community()}</span>
+          </div>
+        </DropdownMenuSubTrigger>
+        <DropdownMenuSubContent align="end" sideOffset={4} class="w-48 text-start">
+          <DropdownMenuItem class={menuItemClass} onclick={() => openUrl("https://discord.gg/e64gRQZhP")}>
             <ChatBubbles size={13} class={iconClass} />
             <span>Discord</span>
           </DropdownMenuItem>
@@ -151,18 +160,18 @@ const iconClass = "text-muted-foreground shrink-0";
             <Github size={13} class={iconClass} />
             <span>GitHub</span>
           </DropdownMenuItem>
-      </DropdownMenuSubContent>
-    </DropdownMenuSub>
+        </DropdownMenuSubContent>
+      </DropdownMenuSub>
 
-    <!-- Legal Submenu -->
-    <DropdownMenuSub>
-      <DropdownMenuSubTrigger class={subTriggerClass}>
-        <div class="flex items-center gap-2.5">
-          <Scale size={14} class={iconClass} />
-          <span>{m.ui_copy_legal_4ddb3d47()}</span>
-        </div>
-      </DropdownMenuSubTrigger>
-      <DropdownMenuSubContent align="end" sideOffset={4} class="w-48 text-start">
+      <!-- Legal Submenu -->
+      <DropdownMenuSub>
+        <DropdownMenuSubTrigger class={subTriggerClass}>
+          <div class="flex items-center gap-2.5">
+            <Scale size={14} class={iconClass} />
+            <span>{m.ui_copy_legal_4ddb3d47()}</span>
+          </div>
+        </DropdownMenuSubTrigger>
+        <DropdownMenuSubContent align="end" sideOffset={4} class="w-48 text-start">
           <DropdownMenuItem class={menuItemClass} onclick={() => openUrl(MULVERSE_URLS.orbisTerms)}>
             <DocumentPage size={13} class={iconClass} />
             <span>{m.common_sidebar_help_terms()}</span>
@@ -171,52 +180,51 @@ const iconClass = "text-muted-foreground shrink-0";
             <Lock size={13} class={iconClass} />
             <span>{m.common_login_privacy_policy()}</span>
           </DropdownMenuItem>
-      </DropdownMenuSubContent>
-    </DropdownMenuSub>
+        </DropdownMenuSubContent>
+      </DropdownMenuSub>
 
-    <DropdownMenuSeparator />
+      <DropdownMenuSeparator />
 
-    <DropdownMenuItem class={menuItemClass} onclick={() => (isSupportOpen = true)}>
-      <AppNotification size={14} class={iconClass} />
-      <span>{m.ui_copy_give_feedback_bca18e8d()}</span>
-    </DropdownMenuItem>
+      <DropdownMenuItem class={menuItemClass} onclick={() => (isSupportOpen = true)}>
+        <ChatBubbles size={14} class={iconClass} />
+        <span>{m.ui_copy_give_feedback_bca18e8d()}</span>
+      </DropdownMenuItem>
 
-    <DropdownMenuSub>
-      <DropdownMenuSubTrigger class={subTriggerClass}>
-        <div class="flex items-center gap-2.5">
-          <CodeBracket size={14} class={iconClass} />
-          <span>{m.ui_shell_system_tools()}</span>
-        </div>
-      </DropdownMenuSubTrigger>
-      <DropdownMenuSubContent align="end" sideOffset={4} class="w-48 text-start">
-        <DropdownMenuItem class={menuItemClass} onclick={() => (isSupportOpen = true)}>
-          <Headphone size={13} class={iconClass} />
-          <span>{m.ui_shell_open_support()}</span>
-        </DropdownMenuItem>
-        <DropdownMenuItem class={menuItemClass} onclick={() => (isAboutOpen = true)}>
-          <QuestionMarkCircle size={13} class={iconClass} />
-          <span>{m.ui_shell_app_info()}</span>
-        </DropdownMenuItem>
-        <DropdownMenuItem class={menuItemClass} onclick={() => (isBackupCliOpen = true)}>
-          <CodeBracket size={13} class={iconClass} />
-          <span>{m.ui_shell_cli()}</span>
-        </DropdownMenuItem>
-        {#if effectiveContext.isAdmin && authStore.orgId}
-          <DropdownMenuItem class={menuItemClass} onclick={() => (isMulverseIntroOpen = true)}>
-            <Sparkles size={13} class={iconClass} />
-            <span>{m.mulverse_intro_form_title()}</span>
+      <DropdownMenuSub>
+        <DropdownMenuSubTrigger class={subTriggerClass}>
+          <div class="flex items-center gap-2.5">
+            <CodeBracket size={14} class={iconClass} />
+            <span>{m.ui_shell_system_tools()}</span>
+          </div>
+        </DropdownMenuSubTrigger>
+        <DropdownMenuSubContent align="end" sideOffset={4} class="w-48 text-start">
+          <DropdownMenuItem class={menuItemClass} onclick={() => (isSupportOpen = true)}>
+            <Headphone size={13} class={iconClass} />
+            <span>{m.ui_shell_open_support()}</span>
           </DropdownMenuItem>
-        {/if}
-      </DropdownMenuSubContent>
-    </DropdownMenuSub>
+          <DropdownMenuItem class={menuItemClass} onclick={() => (isAboutOpen = true)}>
+            <QuestionMarkCircle size={13} class={iconClass} />
+            <span>{m.ui_shell_app_info()}</span>
+          </DropdownMenuItem>
+          <DropdownMenuItem class={menuItemClass} onclick={() => (isBackupCliOpen = true)}>
+            <CodeBracket size={13} class={iconClass} />
+            <span>{m.ui_shell_cli()}</span>
+          </DropdownMenuItem>
+          {#if effectiveContext.isAdmin && authStore.orgId}
+            <DropdownMenuItem class={menuItemClass} onclick={() => (isMulverseIntroOpen = true)}>
+              <Sparkles size={13} class={iconClass} />
+              <span>{m.mulverse_intro_form_title()}</span>
+            </DropdownMenuItem>
+          {/if}
+        </DropdownMenuSubContent>
+      </DropdownMenuSub>
 
-    <DropdownMenuItem class={menuItemClass} onclick={() => window.open("https://store.mulverse.com/", "_blank", "noopener,noreferrer")}><GlobeAlt size={14} class={iconClass} /><span>{m.ui_shell_mulverse_store()}</span></DropdownMenuItem>
-    <!-- Tour Navigation -->
-    <DropdownMenuItem class={menuItemClass} onclick={() => alert('Tour is coming soon!')}>
-      <GlobeAlt size={14} class={iconClass} />
-      <span>{m.ui_copy_tour_the_new_navigation_a187027e()}</span>
-    </DropdownMenuItem>
-  </DropdownMenuContent>
+      <!-- Tour Navigation -->
+      <DropdownMenuItem class={menuItemClass} onclick={() => alert("Tour is coming soon!")}>
+        <Sparkles size={14} class={iconClass} />
+        <span>{m.ui_copy_tour_the_new_navigation_a187027e()}</span>
+      </DropdownMenuItem>
+    </DropdownMenuContent>
   </DropdownMenuPortal>
 </DropdownMenu>
 

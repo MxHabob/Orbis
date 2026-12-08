@@ -1765,8 +1765,8 @@ impl BootstrapService {
                     "period:write",
                     "period:activate",
                     "org_unit:read",
-                    "class:read",
-                    "class:write",
+                    "section:read",
+                    "section:write",
                     "subject:read",
                     "subject:write",
                     "schedule:read",
@@ -1844,7 +1844,7 @@ impl BootstrapService {
                 "المعلمون",
                 "teacher",
                 vec![
-                    "class:read",
+                    "section:read",
                     "subject:read",
                     "schedule:read",
                     "assessment:read",
@@ -1897,7 +1897,7 @@ impl BootstrapService {
                 "الموظفون",
                 "staff",
                 vec![
-                    "class:read",
+                    "section:read",
                     "subject:read",
                     "schedule:read",
                     "attendance:read",
@@ -1912,7 +1912,7 @@ impl BootstrapService {
                 "registrar",
                 vec![
                     "period:read",
-                    "class:read",
+                    "section:read",
                     "subject:read",
                     "student:read",
                     "student:create",

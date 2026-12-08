@@ -1,7 +1,7 @@
 export { default as ExamsDashboard } from "./exams-dashboard.svelte";
 export { default as ExamControl } from "./exam-control.svelte";
 export { default as ExamReports } from "./exam-reports.svelte";
-export { default as ExamSessions } from "./exam-sessions.svelte";
+export { default as ExamSessions } from "./exams-dashboard.svelte";
 export { default as ExamSessionDetails } from "./exam-session-details.svelte";
 
 export { default as ExamReadinessGauge } from "./components/readiness-gauge.svelte";

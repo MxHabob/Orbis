@@ -253,13 +253,13 @@ function getOverrideStatusLabel(status: string): string {
     {#snippet child({ props }: { props: any })}
       <Button
         {...props}
-        variant="outline"
+        variant="ghost"
         size="icon-sm"
-        class="relative cursor-pointer"
+        class="relative size-7 text-muted-foreground hover:text-foreground cursor-pointer"
         title={m.common_nav_notifications()}
         aria-label={m.common_nav_notifications()}
       >
-        <AppNotification size={16} class="text-foreground" />
+        <AppNotification size={15} />
         {#if notificationStore.hasUnread}
           <span
             class="absolute -top-1 -inset-e-1 flex min-w-4 items-center justify-center rounded-full border border-background bg-destructive px-1 text-[10px] font-bold text-destructive-foreground shadow-xs"

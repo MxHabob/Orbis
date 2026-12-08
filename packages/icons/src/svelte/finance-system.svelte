@@ -31,8 +31,7 @@ let {
 	stroke-linejoin="round"
 	aria-hidden="true"
 	{...restProps}>
-	<path d="M4.25 4.25h10.5v15.5H4.25A1.25 1.25 0 0 1 3 18.5V5.5a1.25 1.25 0 0 1 1.25-1.25Z" />
-	<path d="M6.5 8h5.75m-5.75 3.25h4.5m-4.5 3.25h3" />
-	<circle cx="17.25" cy="16.75" r="4.25" />
-	<path d="M16 15.75h2.5m-2.5 2h2.5" />
+	<path d="M3 9.5 12 4l9 5.5H3Z" />
+	<path d="M5.5 13v5M9.83 13v5M14.17 13v5M18.5 13v5" />
+	<path d="M3.5 20h17" />
 </svg>

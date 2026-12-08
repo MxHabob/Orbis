@@ -21,7 +21,7 @@ function handleOpenChange(open: boolean) {
 </script>
 
 <Dialog open={confirmStore.isOpen} onOpenChange={handleOpenChange}>
-  <DialogContent class="sm:max-w-md">
+  <DialogContent class="z-[70] sm:max-w-md" overlayClass="z-[70]">
     {#if confirmStore.options}
       <div
         class="flex flex-col gap-4"

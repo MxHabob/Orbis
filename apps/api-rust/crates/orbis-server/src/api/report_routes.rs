@@ -2088,15 +2088,18 @@ pub async fn sync_default_templates(
         .await
         .map_err(|e| ApiError::internal(e.to_string()))?;
 
-    orbis_infra::repositories::report_catalog::provision_master_report_definitions(
-        &state.db,
-        ctx.tenant_id,
-        &now,
-    )
-    .await
-    .map_err(|e| ApiError::internal(e.to_string()))?;
-    let reports_synced =
-        orbis_infra::repositories::report_catalog::get_master_report_catalog().len() as u64;
+    let repair_summary =
+        orbis_infra::repositories::report_catalog::repair_master_report_definitions(
+            &state.db,
+            ctx.tenant_id,
+            &now,
+            None,
+        )
+        .await
+        .map_err(|e| ApiError::internal(e.to_string()))?;
+    let reports_synced = (repair_summary.inserted_codes.len()
+        + repair_summary.repaired_codes.len()
+        + repair_summary.already_healthy_count) as u64;
 
     Ok(ApiResponse::ok_with_id(
         SyncDefaultsResponse {

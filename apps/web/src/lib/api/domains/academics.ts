@@ -61,6 +61,7 @@ import {
   batchRecordGrades as sdk_batchRecordGrades,
   bulkRecordGrades as sdk_bulkRecordGrades,
   previewSecretGradeImportFile as sdk_previewSecretGradeImportFile,
+  batchRecordSecretGrades as sdk_batchRecordSecretGrades,
   getGradeImport as sdk_getGradeImport,
   commitGradeImport as sdk_commitGradeImport,
   approveSecretGradeImport as sdk_approveSecretGradeImport,
@@ -159,6 +160,8 @@ import type {
   AssessmentSchemeDto,
   GradeDto,
   SecretGradeImportFileRequest,
+  SecretGradeBatchRequest,
+  SecretGradeBatchReceiptDto,
   GradeImportDto,
   GradeImportCommitDto,
   AttendanceDto,
@@ -209,6 +212,7 @@ import type {
   progressionJobDto,
   PromoteCohortInput,
   StudentCertificateReportCard,
+  SecretGradeEntryDto,
 } from "../types";
 
 export function createAcademicsApi(transport: ApiTransport) {
@@ -889,6 +893,32 @@ export function createAcademicsApi(transport: ApiTransport) {
     ): Promise<GradeImportDto> {
       return transport.call(
         sdk_previewSecretGradeImportFile({
+          client: transport.client,
+          path: { schedule_id: scheduleId },
+          body: req,
+        }),
+      );
+    },
+
+    async listSecretGrades(
+      scheduleId: string,
+      componentCode?: string,
+    ): Promise<SecretGradeEntryDto[]> {
+      const params = componentCode?.trim()
+        ? `?component_code=${encodeURIComponent(componentCode.trim())}`
+        : "";
+      return transport.requestJson<SecretGradeEntryDto[]>(
+        "GET",
+        `/api/v1/exams/schedules/${encodeURIComponent(scheduleId)}/secret-grades${params}`,
+      );
+    },
+
+    async batchRecordSecretGrades(
+      scheduleId: string,
+      req: SecretGradeBatchRequest,
+    ): Promise<SecretGradeBatchReceiptDto> {
+      return transport.call(
+        sdk_batchRecordSecretGrades({
           client: transport.client,
           path: { schedule_id: scheduleId },
           body: req,

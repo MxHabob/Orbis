@@ -7,6 +7,7 @@ use uuid::Uuid;
 pub enum PromotionDecision {
     Promote,
     Retain,
+    ResitPending,
     Graduate,
     Exclude,
 }
@@ -18,6 +19,7 @@ impl std::str::FromStr for PromotionDecision {
         match value.trim().to_ascii_lowercase().as_str() {
             "promote" | "promoted" => Ok(Self::Promote),
             "retain" | "retained" => Ok(Self::Retain),
+            "resit_pending" | "resit" | "resit_eligible" => Ok(Self::ResitPending),
             "graduate" | "graduated" => Ok(Self::Graduate),
             "exclude" | "excluded" => Ok(Self::Exclude),
             _ => Err(crate::errors::DomainError::Validation(
@@ -32,6 +34,7 @@ impl std::fmt::Display for PromotionDecision {
         match self {
             PromotionDecision::Promote => write!(f, "promote"),
             PromotionDecision::Retain => write!(f, "retain"),
+            PromotionDecision::ResitPending => write!(f, "resit_pending"),
             PromotionDecision::Graduate => write!(f, "graduate"),
             PromotionDecision::Exclude => write!(f, "exclude"),
         }

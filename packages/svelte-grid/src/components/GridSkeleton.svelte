@@ -1,4 +1,5 @@
 <script lang="ts">
+import { Skeleton } from "@orbis/ui/skeleton";
 import type { HeaderCellModel } from "../engine/headers";
 import { columnId, type OrbisColumnDef } from "../types";
 
@@ -37,16 +38,16 @@ let {
           style:grid-column={`${hc.colStart + 1} / span ${hc.colSpan}`}
           style:grid-row={`${hc.rowStart + 1} / span ${hc.rowSpan}`}
         >
-          <div class="orbis-skeleton-bar" style:width="70%"></div>
+          <Skeleton class="h-3 w-[70%] rounded-sm" />
         </div>
       {/each}
     {:else}
       {#each visibleCols as col (columnId(col))}
         <div class="orbis-hcell" style:width="{widthOf(col)}px">
-          <div
-            class="orbis-skeleton-bar"
-            style:width="{Math.min(widthOf(col) * 0.7, 90)}px"
-          ></div>
+          <Skeleton
+            class="h-3 rounded-sm"
+            style="width: {Math.min(widthOf(col) * 0.7, 90)}px"
+          />
         </div>
       {/each}
     {/if}
@@ -55,10 +56,10 @@ let {
   {#each Array(8) as _, i (i)}
     <div class="orbis-skeleton-row" style:opacity={1 - i * 0.1}>
       {#each visibleCols as col, j (columnId(col) || j)}
-        <div
-          class="orbis-skeleton-bar"
-          style:width="{Math.min(widthOf(col) * (j === 0 ? 0.4 : 0.75), 110)}px"
-        ></div>
+        <Skeleton
+          class="h-3.5 rounded-sm"
+          style="width: {Math.min(widthOf(col) * (j === 0 ? 0.4 : 0.75), 110)}px"
+        />
       {/each}
     </div>
   {/each}

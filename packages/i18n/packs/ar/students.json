@@ -207,6 +207,7 @@
   "student_grades_state_excused": "معذور",
   "student_grades_state_exempt": "معفى",
   "student_grades_status": "النتيجة",
+  "student_grades_status_conditional_pass": "ناجح بشرط / مكمل",
   "student_grades_status_conditional_retake": "دور ثان / مكمل",
   "student_grades_status_failed": "راسب",
   "student_grades_status_honors": "ناجح بتفوق",

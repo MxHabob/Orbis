@@ -235,34 +235,6 @@ function roundingLabel(mode: CalculationRoundingMode): string {
   }
 }
 
-function scopeLabel(
-  scope: "class" | "grade_level" | "org_unit" | "cohort",
-): string {
-  switch (scope) {
-    case "class":
-      return m.settings_academic_policy_scope_class();
-    case "grade_level":
-      return m.settings_academic_policy_scope_grade();
-    case "org_unit":
-      return m.settings_academic_policy_scope_org();
-    case "cohort":
-      return m.settings_academic_policy_scope_cohort();
-  }
-}
-
-function tieLabel(
-  policy: "standard_competition" | "dense" | "fractional",
-): string {
-  switch (policy) {
-    case "standard_competition":
-      return m.settings_academic_policy_tie_standard();
-    case "dense":
-      return m.settings_academic_policy_tie_dense();
-    case "fractional":
-      return m.settings_academic_policy_tie_fractional();
-  }
-}
-
 function buildOutcomePolicy(): CalculationOutcomePolicy | null {
   if (!form.outcomeEnabled) return null;
   return {
@@ -431,7 +403,7 @@ function replaceCustomPlan() {
 
 <div class="h-full w-full flex flex-col overflow-hidden bg-background">
   <main class="min-h-0 flex-1 overflow-y-auto p-6 scrollbar-hide pb-28">
-    <div class="w-full flex flex-col gap-6">
+    <div class="w-full max-w-7xl mx-auto flex flex-col gap-6">
       {#if policyQuery.isLoading}
         <SettingsFormSkeleton />
       {:else if policyQuery.error}
@@ -577,37 +549,7 @@ function replaceCustomPlan() {
                 </div>
 
                 {#if form.outcomeEnabled}
-                  <div class="grid grid-cols-1 gap-5 sm:grid-cols-2">
-                    <div class="flex flex-col gap-1.5">
-                      <Label for="passing-threshold" class="text-xs font-medium text-foreground">
-                        {m.settings_academic_policy_passing_threshold()}
-                      </Label>
-                      <Input
-                        id="passing-threshold"
-                        type="number"
-                        step="any"
-                        class="h-9 text-xs"
-                        bind:value={form.passThreshold}
-                        disabled={isSaving}
-                      />
-                    </div>
-
-                    <div class="flex flex-col gap-1.5">
-                      <Label for="honors-threshold" class="text-xs font-medium text-foreground">
-                        {m.settings_academic_policy_honors_threshold()}
-                      </Label>
-                      <Input
-                        id="honors-threshold"
-                        type="number"
-                        step="any"
-                        class="h-9 text-xs"
-                        bind:value={form.honorsThreshold}
-                        disabled={isSaving}
-                      />
-                    </div>
-                  </div>
-
-                  <div class="flex flex-col gap-4 border-t border-border/40 pt-4">
+                  <div class="flex flex-col gap-4">
                     <div class="flex items-center justify-between">
                       <div class="flex items-center gap-2">
                         <span class="text-xs font-semibold text-foreground">
@@ -694,117 +636,8 @@ function replaceCustomPlan() {
             </Card>
           {/if}
 
-          <!-- Ranking Rules & Preview Column -->
+          <!-- Preview Column -->
           <div class="flex flex-col gap-6">
-            <!-- Ranking Policy Card -->
-            <Card class="overflow-hidden border-border/70 shadow-xs">
-              <CardContent class="flex flex-col gap-5 p-6">
-                <div class="flex items-center justify-between {form.rankingEnabled ? 'border-b border-border/40 pb-4' : ''}">
-                  <span class="text-xs font-semibold text-foreground">
-                    {m.settings_academic_policy_ranking_enabled()}
-                  </span>
-                  <Switch
-                    id="ranking-enabled"
-                    checked={form.rankingEnabled}
-                    onCheckedChange={(checked) => (form.rankingEnabled = checked)}
-                    disabled={isSaving}
-                  />
-                </div>
-
-                {#if form.rankingEnabled}
-                  <div class="grid grid-cols-1 gap-5 sm:grid-cols-2">
-                    <div class="flex flex-col gap-1.5">
-                      <Label class="text-xs font-medium text-foreground">
-                        {m.settings_academic_policy_ranking_scope()}
-                      </Label>
-                      <Select
-                        type="single"
-                        value={form.rankingScope}
-                        onValueChange={(val) => {
-                          if (val)
-                            form.rankingScope = val as
-                              | "class"
-                              | "grade_level"
-                              | "org_unit"
-                              | "cohort";
-                        }}
-                        disabled={isSaving}
-                      >
-                        <SelectTrigger class="h-9 w-full text-xs">
-                          {scopeLabel(form.rankingScope)}
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="class">{m.settings_academic_policy_scope_class()}</SelectItem>
-                          <SelectItem value="grade_level">{m.settings_academic_policy_scope_grade()}</SelectItem>
-                          <SelectItem value="org_unit">{m.settings_academic_policy_scope_org()}</SelectItem>
-                          <SelectItem value="cohort">{m.settings_academic_policy_scope_cohort()}</SelectItem>
-                        </SelectContent>
-                      </Select>
-                    </div>
-
-                    <div class="flex flex-col gap-1.5">
-                      <Label class="text-xs font-medium text-foreground">
-                        {m.settings_academic_policy_tie_policy()}
-                      </Label>
-                      <Select
-                        type="single"
-                        value={form.tiePolicy}
-                        onValueChange={(val) => {
-                          if (val)
-                            form.tiePolicy = val as
-                              | "standard_competition"
-                              | "dense"
-                              | "fractional";
-                        }}
-                        disabled={isSaving}
-                      >
-                        <SelectTrigger class="h-9 w-full text-xs">
-                          {tieLabel(form.tiePolicy)}
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="standard_competition">{m.settings_academic_policy_tie_standard()}</SelectItem>
-                          <SelectItem value="dense">{m.settings_academic_policy_tie_dense()}</SelectItem>
-                          <SelectItem value="fractional">{m.settings_academic_policy_tie_fractional()}</SelectItem>
-                        </SelectContent>
-                      </Select>
-                    </div>
-
-                    <div class="flex flex-col gap-1.5 sm:col-span-2">
-                      <Label for="calc-max-rank" class="text-xs font-medium text-foreground">
-                        {m.settings_academic_policy_max_rank()}
-                      </Label>
-                      <Input
-                        id="calc-max-rank"
-                        type="number"
-                        min="1"
-                        step="1"
-                        class="h-9 text-xs"
-                        bind:value={form.maxDisplayedRank}
-                        disabled={isSaving}
-                      />
-                    </div>
-
-                    <div class="flex items-center justify-between gap-3 sm:col-span-2 rounded-md border border-border/50 bg-muted/20 px-3 py-2.5">
-                      <div class="space-y-0.5 text-start">
-                        <Label for="calc-show-tied-rank" class="text-xs font-medium text-foreground">
-                          {m.settings_academic_policy_show_tied_rank()}
-                        </Label>
-                        <p class="text-[11px] text-muted-foreground">
-                          {m.settings_academic_policy_show_tied_rank_desc()}
-                        </p>
-                      </div>
-                      <Switch
-                        id="calc-show-tied-rank"
-                        checked={form.showTiedRankLabel}
-                        onCheckedChange={(checked) => (form.showTiedRankLabel = checked)}
-                        disabled={isSaving}
-                      />
-                    </div>
-                  </div>
-                {/if}
-              </CardContent>
-            </Card>
-
             <!-- Preview Trigger & Results -->
             {#if !customPlanReadOnly}
               <div class="flex flex-col gap-4">

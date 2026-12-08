@@ -16,6 +16,7 @@ import {
 } from "@orbis/ui";
 import {
   AiCenter,
+  ApprovalInbox,
   BookOpen,
   EmployeeAffairs,
   FinanceSystem,
@@ -33,6 +34,7 @@ import MoreActionsDropdown from "./more-actions-dropdown.svelte";
 import OnboardingPopover from "$lib/features/onboarding-wizard/onboarding-popover.svelte";
 
 import { deLocalizeUrl, localizeHref } from "$lib/paraglide/runtime";
+import { createOverrideRequestsQuery } from "$lib/features/workflow/queries";
 import { createOrganizationQuery } from "$lib/features/settings/queries";
 import { effectiveContext } from "$lib/stores";
 import { MODULE_PERMISSIONS } from "$lib/core/iam/route-permissions";
@@ -54,6 +56,14 @@ const orgNameDisplay = $derived(
 const orgNameArabic = $derived(orgQuery.data?.name_ar ?? null);
 const orgPrimaryColor = $derived(
   orgQuery.data?.primary_color ?? "var(--primary)",
+);
+
+const pendingApprovalsQuery = createOverrideRequestsQuery(
+  () => orgId,
+  () => ({ status: "pending" }),
+);
+const pendingApprovalsCount = $derived(
+  pendingApprovalsQuery.data?.pages?.[0]?.total_count ?? 0,
 );
 
 const navItems = $derived(
@@ -99,6 +109,13 @@ const navItems = $derived(
       label: m.settings_nav_templates(),
       match: "prefix" as const,
       anyOf: MODULE_PERMISSIONS.templates,
+    },
+    {
+      href: `/${orgId}/approvals`,
+      icon: ApprovalInbox,
+      label: m.settings_nav_approvals(),
+      match: "prefix" as const,
+      anyOf: ["workflow:read", "workflow:approve"],
     },
     {
       href: `/${orgId}/ai-center`,
@@ -155,7 +172,7 @@ function isActive(href: string, match: "exact" | "prefix"): boolean {
                 href={localizeHref(item.href)}
                 variant={isActive(item.href, item.match) ? "default" : "ghost"}
                 size="icon"
-                class="rounded-[10px]"
+                class="relative rounded-[10px]"
                 aria-label={item.label}
                 aria-current={isActive(item.href, item.match) ? "page" : undefined}
                 onmouseenter={() => {
@@ -165,6 +182,13 @@ function isActive(href: string, match: "exact" | "prefix"): boolean {
                 }}
               >
                 <item.icon size={20} />
+                {#if item.href.endsWith("/approvals") && pendingApprovalsCount > 0}
+                  <span
+                    class="absolute -top-0.5 -end-0.5 min-w-4 h-4 px-1 rounded-full bg-destructive text-destructive-foreground text-[9px] font-bold leading-4 text-center tabular-nums"
+                  >
+                    {pendingApprovalsCount > 99 ? "99+" : pendingApprovalsCount}
+                  </span>
+                {/if}
               </Button>
             </TooltipTrigger>
             <TooltipContent side="inline-end" sideOffset={12}>

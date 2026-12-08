@@ -22,6 +22,8 @@ import { OrbisGrid, type OrbisColumnDef } from "@orbis/svelte-grid";
 import AccountSearchInput from "./components/account-search-input.svelte";
 import FinanceInlineFormCard from "./components/finance-inline-form-card.svelte";
 import SearchableSelect from "$lib/shared/components/searchable-select.svelte";
+import BranchSelect from "./components/branch-select.svelte";
+import CostCenterSelect from "./components/cost-center-select.svelte";
 import CurrencySelector from "$lib/shared/components/currency-selector.svelte";
 
 let { orgId }: { orgId: string } = $props();
@@ -179,7 +181,7 @@ const gridSource = $derived(
       ...b,
       __idx: idx + 1,
       account_display: acc
-        ? `${acc.code} · ${l(acc.name_ar, acc.name)}`
+        ? l(acc.name_ar, acc.name) || acc.code
         : b.account_id.slice(0, 8),
       opening_formatted: formatCurrency(openNet, b.currency_code),
       period_dr_formatted: formatCurrency(
@@ -334,26 +336,22 @@ const columns = $derived<OrbisColumnDef[]>([
           />
         </div>
         <div class="w-36">
-          <SearchableSelect
+          <BranchSelect
             size="sm"
             bind:value={filterOrgUnitId}
             items={branches}
             showAllOption
             allOptionLabel={m.finance_ui_oc_all_branches()}
-            getItemValue={(b) => b.id ?? ""}
-            getItemLabel={(b) => l(b.name_ar, b.name) ?? ""}
             onchange={() => loadAll()}
           />
         </div>
         <div class="w-40">
-          <SearchableSelect
+          <CostCenterSelect
             size="sm"
             bind:value={filterCostCenterId}
             items={costCenters}
             showAllOption
             allOptionLabel={m.finance_ui_oc_all_cost_centers()}
-            getItemValue={(cc) => cc.id}
-            getItemLabel={(cc) => `${cc.code} · ${l(cc.name_ar, cc.name) ?? ""}`}
             onchange={() => loadAll()}
           />
         </div>
@@ -422,26 +420,22 @@ const columns = $derived<OrbisColumnDef[]>([
           </div>
           <div>
             <Label class="text-xs font-semibold mb-1 block">{m.finance_ui_cc_branch()}</Label>
-            <SearchableSelect
+            <BranchSelect
               size="sm"
               bind:value={opOrgUnitId}
               items={branches}
               allowClear
               placeholder={m.finance_ui_oc_any_branch()}
-              getItemValue={(b) => b.id ?? ""}
-              getItemLabel={(b) => l(b.name_ar, b.name) ?? ""}
             />
           </div>
           <div>
             <Label class="text-xs font-semibold mb-1 block">{m.finance_ui_je_cost_center()}</Label>
-            <SearchableSelect
+            <CostCenterSelect
               size="sm"
               bind:value={opCostCenterId}
               items={costCenters}
               allowClear
               placeholder={m.finance_ui_oc_no_cost_center()}
-              getItemValue={(cc) => cc.id}
-              getItemLabel={(cc) => `${cc.code} · ${l(cc.name_ar, cc.name) ?? ""}`}
             />
           </div>
         </div>

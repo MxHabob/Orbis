@@ -139,6 +139,11 @@ const navGroups = $derived([
     title: m.settings_sidebar_finance(),
     items: [
       {
+        path: "finance",
+        label: m.settings_nav_finance_tax(),
+        icon: Scale,
+      },
+      {
         path: "currencies",
         label: m.settings_nav_currencies(),
         icon: GlobeAlt,

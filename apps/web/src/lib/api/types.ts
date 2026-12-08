@@ -156,6 +156,9 @@ import type {
   BatchRecordGradesResponseDto,
   BulkGradeCountDto,
   SecretGradeImportFileRequest,
+  SecretGradeBatchItemRequest,
+  SecretGradeBatchRequest,
+  SecretGradeBatchReceiptDto,
   GradeImportDto,
   GradeImportCommitDto,
   MarkAttendanceRequest,
@@ -242,6 +245,18 @@ import type {
 // ═══════════════════════════════════════════════════════════════
 // SHARED ENVELOPES & ALIASES
 // ═══════════════════════════════════════════════════════════════
+
+export type SecretGradeEntryDto = {
+  secret_number: string;
+  component_code?: string | null;
+  score?: number | string | null;
+  max_score?: number | string | null;
+  is_absent: boolean;
+  is_excused: boolean;
+  is_exempt: boolean;
+  is_deprived: boolean;
+  recorded_at?: string | null;
+};
 
 export type CostCenterDto = {
   id: string;
@@ -1167,6 +1182,8 @@ export interface StudentProgressionItemDto {
   overall_percentage?: string | number | null;
   attendance_rate?: string | number | null;
   failed_subjects_count?: number;
+  academic_status?: string | null;
+  failed_subjects?: string[];
   financial_balance_due?: string | number;
   has_financial_hold?: boolean;
   already_enrolled_in_target?: boolean;
@@ -2645,6 +2662,14 @@ export interface OrbisApiClient {
     scheduleId: string,
     req: SecretGradeImportFileRequest,
   ): Promise<GradeImportDto>;
+  listSecretGrades(
+    scheduleId: string,
+    componentCode?: string,
+  ): Promise<SecretGradeEntryDto[]>;
+  batchRecordSecretGrades(
+    scheduleId: string,
+    req: SecretGradeBatchRequest,
+  ): Promise<SecretGradeBatchReceiptDto>;
   getGradeImport(id: string): Promise<GradeImportDto>;
   commitGradeImport(id: string): Promise<GradeImportCommitDto>;
   approveSecretGradeImport(id: string): Promise<GradeImportDto>;

@@ -18,6 +18,7 @@ import type {
   AssignSecretRequest,
   GenerateSecretsRequest,
   AssignProctorRequest,
+  SecretGradeBatchRequest,
 } from "$lib/api/types";
 
 /** Get all exam sessions for a period. */
@@ -75,6 +76,43 @@ export function createExamSecretsQuery(scheduleId: string | (() => string)) {
     queryFn: () => api.listSecrets(getScheduleId()),
     enabled: !!getScheduleId(),
     staleTime: 5 * 60 * 1000,
+  }));
+}
+
+/** Get anonymous secret-grading rows for a schedule (and optional component). */
+export function createSecretGradesQuery(
+  scheduleId: string | (() => string),
+  componentCode?: string | (() => string | undefined),
+) {
+  const getScheduleId =
+    typeof scheduleId === "function" ? scheduleId : () => scheduleId;
+  const getComponentCode =
+    typeof componentCode === "function" ? componentCode : () => componentCode;
+  return createQuery(() => ({
+    queryKey: queryKeys.exam.secretGrades(getScheduleId(), getComponentCode()),
+    queryFn: () => api.listSecretGrades(getScheduleId(), getComponentCode()),
+    enabled: !!getScheduleId(),
+    staleTime: 60 * 1000,
+  }));
+}
+
+/** Batch record anonymous secret grades for a schedule. */
+export function createBatchRecordSecretGradesMutation() {
+  const queryClient = useQueryClient();
+  return createMutation(() => ({
+    mutationFn: (variables: {
+      scheduleId: string;
+      data: SecretGradeBatchRequest;
+    }) => api.batchRecordSecretGrades(variables.scheduleId, variables.data),
+    onSuccess: (_data, variables) => {
+      queryClient.invalidateQueries({
+        queryKey: [
+          ...queryKeys.exam.all,
+          "secret-grades",
+          variables.scheduleId,
+        ],
+      });
+    },
   }));
 }
 

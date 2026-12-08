@@ -46,16 +46,18 @@ async function handleSave(registrationConfig: any): Promise<boolean> {
 
 <div class="h-full w-full flex flex-col overflow-hidden bg-background">
   <main class="min-h-0 flex-1 overflow-y-auto p-6 scrollbar-hide">
-    {#if isLoading}
-      <SettingsFormSkeleton />
-    {:else if orgQuery.data}
-      {#key orgQuery.data}
-        <RegistrationSettingsForm
-          org={orgQuery.data}
-          {isSaving}
-          onsave={handleSave}
-        />
-      {/key}
-    {/if}
+    <div class="w-full max-w-7xl mx-auto flex flex-col gap-6">
+      {#if isLoading}
+        <SettingsFormSkeleton />
+      {:else if orgQuery.data}
+        {#key orgQuery.data}
+          <RegistrationSettingsForm
+            org={orgQuery.data}
+            {isSaving}
+            onsave={handleSave}
+          />
+        {/key}
+      {/if}
+    </div>
   </main>
 </div>
