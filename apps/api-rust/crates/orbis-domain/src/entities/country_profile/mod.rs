@@ -141,6 +141,64 @@ fn canonical_education_institution_type(value: &str) -> Option<&'static str> {
     }
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct CountryTaxPolicy {
+    pub tax_name: &'static str,
+    pub tax_name_ar: &'static str,
+    pub standard_rate: f64,
+    pub requires_zatca_qr: bool,
+    pub currency_decimals: u8,
+}
+
+fn base64_encode(bytes: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let b0 = chunk[0] as u32;
+        let b1 = chunk.get(1).copied().unwrap_or(0) as u32;
+        let b2 = chunk.get(2).copied().unwrap_or(0) as u32;
+        let n = (b0 << 16) | (b1 << 8) | b2;
+        out.push(TABLE[((n >> 18) & 0x3F) as usize] as char);
+        out.push(TABLE[((n >> 12) & 0x3F) as usize] as char);
+        out.push(if chunk.len() > 1 {
+            TABLE[((n >> 6) & 0x3F) as usize] as char
+        } else {
+            '='
+        });
+        out.push(if chunk.len() > 2 {
+            TABLE[(n & 0x3F) as usize] as char
+        } else {
+            '='
+        });
+    }
+    out
+}
+
+/// Encode ZATCA Phase-1 e-invoice QR payload as Base64 TLV (Tags 1..5).
+pub fn encode_zatca_tlv_qr(
+    seller_name: &str,
+    vat_number: &str,
+    timestamp_iso: &str,
+    total_with_vat: &str,
+    vat_amount: &str,
+) -> String {
+    let mut buf = Vec::new();
+    for (tag, val) in [
+        (1u8, seller_name),
+        (2u8, vat_number),
+        (3u8, timestamp_iso),
+        (4u8, total_with_vat),
+        (5u8, vat_amount),
+    ] {
+        let bytes = val.as_bytes();
+        let len = bytes.len().min(u8::MAX as usize) as u8;
+        buf.push(tag);
+        buf.push(len);
+        buf.extend_from_slice(&bytes[..len as usize]);
+    }
+    base64_encode(&buf)
+}
+
 impl CountryProfile {
     /// Factory for the official Yemeni educational profile (YE).
     pub fn yemen() -> Self {
@@ -198,6 +256,78 @@ impl CountryProfile {
         }
     }
 
+    /// Standard VAT / sales tax rate (%) for a given country code.
+    /// Jurisdiction-specific: e.g. SA=15%, EG=14%, AE/OM=5%, BH=10%, JO=16%, YE=0%.
+    pub fn default_tax_rate_for_country(country_code: &str) -> f64 {
+        Self::tax_policy_for_country(country_code).standard_rate
+    }
+
+    /// Country-specific tax & currency formatting policy (VAT rate, label, ZATCA QR, decimals).
+    pub fn tax_policy_for_country(country_code: &str) -> CountryTaxPolicy {
+        match country_code.trim().to_ascii_uppercase().as_str() {
+            "SA" => CountryTaxPolicy {
+                tax_name: "VAT",
+                tax_name_ar: "ضريبة القيمة المضافة",
+                standard_rate: 15.0,
+                requires_zatca_qr: true,
+                currency_decimals: 2,
+            },
+            "EG" => CountryTaxPolicy {
+                tax_name: "VAT",
+                tax_name_ar: "ضريبة القيمة المضافة",
+                standard_rate: 14.0,
+                requires_zatca_qr: false,
+                currency_decimals: 2,
+            },
+            "BH" => CountryTaxPolicy {
+                tax_name: "VAT",
+                tax_name_ar: "ضريبة القيمة المضافة",
+                standard_rate: 10.0,
+                requires_zatca_qr: false,
+                currency_decimals: 3,
+            },
+            "AE" => CountryTaxPolicy {
+                tax_name: "VAT",
+                tax_name_ar: "ضريبة القيمة المضافة",
+                standard_rate: 5.0,
+                requires_zatca_qr: false,
+                currency_decimals: 2,
+            },
+            "OM" => CountryTaxPolicy {
+                tax_name: "VAT",
+                tax_name_ar: "ضريبة القيمة المضافة",
+                standard_rate: 5.0,
+                requires_zatca_qr: false,
+                currency_decimals: 3,
+            },
+            "JO" => CountryTaxPolicy {
+                tax_name: "Sales Tax",
+                tax_name_ar: "ضريبة المبيعات",
+                standard_rate: 16.0,
+                requires_zatca_qr: false,
+                currency_decimals: 3,
+            },
+            "KW" => CountryTaxPolicy {
+                tax_name: "None",
+                tax_name_ar: "معفى",
+                standard_rate: 0.0,
+                requires_zatca_qr: false,
+                currency_decimals: 3,
+            },
+            _ => CountryTaxPolicy {
+                tax_name: "None",
+                tax_name_ar: "معفى",
+                standard_rate: 0.0,
+                requires_zatca_qr: false,
+                currency_decimals: 2,
+            },
+        }
+    }
+
+    pub fn tax_policy(&self) -> CountryTaxPolicy {
+        Self::tax_policy_for_country(&self.country_code)
+    }
+
     /// Apply country- & institution-specific Day-1 operational defaults
     /// (registration rules, student sorting, academic/enrollment flags, finance,
     /// notifications, autopilot, and workflow policies).
@@ -221,6 +351,7 @@ impl CountryProfile {
                 currency_override,
             ),
         }
+        settings.finance.tax_rate = Self::default_tax_rate_for_country(&self.country_code);
     }
 
     /// Filter applicable education stages for an institution type under this country profile.
@@ -381,5 +512,60 @@ mod tests {
         assert_eq!(saudi.default_currency, "SAR");
         assert!(saudi.grading_policy.is_some());
         assert!(!saudi.stages.is_empty());
+    }
+
+    #[test]
+    fn country_tax_rates_match_regional_vat_policies() {
+        let cases = [
+            ("YE", 0.0, "YER"),
+            ("SA", 15.0, "SAR"),
+            ("EG", 14.0, "EGP"),
+            ("AE", 5.0, "AED"),
+            ("OM", 5.0, "OMR"),
+            ("BH", 10.0, "BHD"),
+            ("JO", 16.0, "JOD"),
+            ("US", 0.0, "USD"),
+        ];
+        for (code, expected_rate, expected_currency) in cases {
+            let profile = CountryProfile::resolve(Some(code));
+            assert_eq!(profile.default_currency, expected_currency);
+            let mut settings = super::super::settings::OrganizationSettings::default();
+            profile.apply_operational_defaults(&mut settings, "school", None);
+            assert_eq!(
+                settings.finance.tax_rate, expected_rate,
+                "unexpected tax_rate for {code}"
+            );
+            assert_eq!(settings.finance.currency, expected_currency);
+        }
+        assert!(
+            CountryProfile::resolve(Some("SA"))
+                .tax_policy()
+                .requires_zatca_qr
+        );
+        assert!(
+            !CountryProfile::resolve(Some("YE"))
+                .tax_policy()
+                .requires_zatca_qr
+        );
+        assert_eq!(
+            CountryProfile::resolve(Some("OM"))
+                .tax_policy()
+                .currency_decimals,
+            3
+        );
+    }
+
+    #[test]
+    fn zatca_phase1_tlv_qr_encodes_expected_tags() {
+        let encoded = super::encode_zatca_tlv_qr(
+            "Orbis School",
+            "300000000000003",
+            "2026-12-08T15:00:00Z",
+            "1150.00",
+            "150.00",
+        );
+        // "Orbis School" starts with tag 0x01, len 0x0c -> base64 starts with "AQxPcmJp"
+        assert!(encoded.starts_with("AQxPcmJp"));
+        assert!(!encoded.contains(' '));
     }
 }

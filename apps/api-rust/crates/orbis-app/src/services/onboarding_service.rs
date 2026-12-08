@@ -2719,6 +2719,8 @@ impl OnboardingService {
                 frequency: FeeFrequency::Annual,
                 is_mandatory: true,
                 is_active: true,
+                tax_rate: Decimal::ZERO,
+                is_tax_inclusive: false,
                 created_at: now,
                 updated_at: now,
             };

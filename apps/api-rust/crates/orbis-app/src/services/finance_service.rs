@@ -380,10 +380,11 @@ fn resolve_default_account_from_accounts(
             .iter()
             .copied()
             .find(|account| account.code == "110306"),
-        AccountPurpose::VatInputRecoverable => posting_accounts
-            .iter()
-            .copied()
-            .find(|account| account.code == "110401"),
+        AccountPurpose::VatInputRecoverable => posting_accounts.iter().copied().find(|account| {
+            matches!(account.code.as_str(), "110401" | "1108" | "110501")
+                || (account.account_type == AccountType::Asset
+                    && account.sub_type.as_deref() == Some("vat_input"))
+        }),
         AccountPurpose::VendorPayable => posting_accounts.iter().copied().find(|account| {
             account.code == "210101"
                 || account.code == "2101"
@@ -422,7 +423,17 @@ fn resolve_default_account_from_accounts(
         AccountPurpose::VatOutputPayable => posting_accounts
             .iter()
             .copied()
-            .find(|account| account.code == "210401"),
+            .filter(|account| {
+                matches!(account.code.as_str(), "210501" | "210401" | "210506")
+                    || (account.account_type == AccountType::Liability
+                        && account.sub_type.as_deref() == Some("vat_output"))
+            })
+            .min_by_key(|account| match account.code.as_str() {
+                "210501" => 0,
+                "210506" => 1,
+                "210401" => 2,
+                _ => 3,
+            }),
         AccountPurpose::TuitionRevenue => posting_accounts.iter().copied().find(|account| {
             account.code == "410101"
                 || account.code == "4101"
@@ -2511,7 +2522,13 @@ impl FinanceService {
                 discount, template.default_amount
             )));
         }
-        let net_amount = template.default_amount - discount;
+        let (subtotal_amount, tax_amount, net_amount) =
+            orbis_domain::entities::fee_template::calculate_fee_tax_breakdown(
+                template.default_amount,
+                discount,
+                template.tax_rate,
+                template.is_tax_inclusive,
+            );
 
         let now = Utc::now();
         let current_date = self.current_financial_date(org_id).await?;
@@ -2541,6 +2558,9 @@ impl FinanceService {
             fee_template_id: template.id,
             original_amount: template.default_amount,
             discount_amount: discount,
+            subtotal_amount,
+            tax_rate: template.tax_rate,
+            tax_amount,
             net_amount,
             paid_amount: Decimal::ZERO,
             balance_due: net_amount,
@@ -2646,15 +2666,16 @@ impl FinanceService {
             });
         }
 
+        let revenue_credit_amount = subtotal_amount + discount;
         lines.push(JournalEntryLine {
             id: Uuid::new_v4(),
             account_id: template.revenue_account_id,
             debit_amount: Decimal::ZERO,
-            credit_amount: template.default_amount,
+            credit_amount: revenue_credit_amount,
             currency_code: Some(template.currency_code.clone()),
             exchange_rate,
             base_debit_amount: Decimal::ZERO,
-            base_credit_amount: template.default_amount * exchange_rate,
+            base_credit_amount: revenue_credit_amount * exchange_rate,
             org_unit_id: resolved_org_unit_id,
             cost_center_id: None,
             line_index: 3,
@@ -2663,6 +2684,33 @@ impl FinanceService {
             entity_id: Some(student_id),
         });
 
+        if tax_amount > Decimal::ZERO {
+            let vat_acct = self
+                .resolve_default_account(org_id, AccountPurpose::VatOutputPayable)
+                .await?
+                .id;
+            lines.push(JournalEntryLine {
+                id: Uuid::new_v4(),
+                account_id: vat_acct,
+                debit_amount: Decimal::ZERO,
+                credit_amount: tax_amount,
+                currency_code: Some(template.currency_code.clone()),
+                exchange_rate,
+                base_debit_amount: Decimal::ZERO,
+                base_credit_amount: tax_amount * exchange_rate,
+                org_unit_id: resolved_org_unit_id,
+                cost_center_id: None,
+                line_index: 4,
+                description: Some(format!(
+                    "VAT ({}%) on fee: {}",
+                    template.tax_rate, template.name
+                )),
+                entity_type: Some("student".into()),
+                entity_id: Some(student_id),
+            });
+        }
+
+        let gross_entry_amount = net_amount + discount;
         let invoice_entry = JournalEntry {
             id: journal_entry_id,
             org_id,
@@ -2671,10 +2719,10 @@ impl FinanceService {
                 fee_id.to_string().chars().take(8).collect::<String>()
             ),
             accounting_date: current_date,
-            amount: template.default_amount,
+            amount: gross_entry_amount,
             currency_code: template.currency_code.clone(),
             exchange_rate,
-            base_amount: template.default_amount * exchange_rate,
+            base_amount: gross_entry_amount * exchange_rate,
             debit_account_id: receivable_account_id,
             credit_account_id: template.revenue_account_id,
             description: format!("Tuition fee invoice for student: {}", template.name),
@@ -2729,6 +2777,8 @@ impl FinanceService {
         applicable_levels: Option<Vec<String>>,
         frequency: Option<String>,
         is_mandatory: Option<bool>,
+        tax_rate: Option<Decimal>,
+        is_tax_inclusive: Option<bool>,
     ) -> Result<FeeTemplate, DomainError> {
         self.permission_checker
             .check(ctx, Permission::FinanceWrite)
@@ -2778,6 +2828,12 @@ impl FinanceService {
             }
         };
         let frequency = parse_fee_frequency(frequency.as_deref().unwrap_or("yearly"))?;
+        let tax_rate = tax_rate.unwrap_or(Decimal::ZERO);
+        if tax_rate < Decimal::ZERO || tax_rate > Decimal::from(100) {
+            return Err(DomainError::Validation(
+                "Tax rate must be between 0 and 100".into(),
+            ));
+        }
         let now = Utc::now();
         let tmpl_id = Uuid::new_v4();
 
@@ -2802,6 +2858,8 @@ impl FinanceService {
             applicable_study_modes: None,
             is_mandatory: is_mandatory.unwrap_or(true),
             is_active: true,
+            tax_rate,
+            is_tax_inclusive: is_tax_inclusive.unwrap_or(false),
             created_at: now,
             updated_at: now,
         };
@@ -2849,6 +2907,8 @@ impl FinanceService {
         frequency: Option<String>,
         is_mandatory: Option<bool>,
         is_active: Option<bool>,
+        tax_rate: Option<Decimal>,
+        is_tax_inclusive: Option<bool>,
     ) -> Result<FeeTemplate, DomainError> {
         self.permission_checker
             .check(ctx, Permission::FinanceWrite)
@@ -2897,6 +2957,17 @@ impl FinanceService {
         }
         if let Some(act) = is_active {
             tmpl.is_active = act;
+        }
+        if let Some(rate) = tax_rate {
+            if rate < Decimal::ZERO || rate > Decimal::from(100) {
+                return Err(DomainError::Validation(
+                    "Tax rate must be between 0 and 100".into(),
+                ));
+            }
+            tmpl.tax_rate = rate;
+        }
+        if let Some(incl) = is_tax_inclusive {
+            tmpl.is_tax_inclusive = incl;
         }
         tmpl.applicable_levels = applicable_levels;
         tmpl.updated_at = Utc::now();
@@ -3781,6 +3852,9 @@ impl FinanceService {
                 fee_template_id: base_fee.fee_template_id,
                 original_amount: installment_amount + installment_discount,
                 discount_amount: installment_discount,
+                subtotal_amount: installment_amount,
+                tax_rate: base_fee.tax_rate,
+                tax_amount: Decimal::ZERO,
                 net_amount: installment_amount,
                 paid_amount: Decimal::ZERO,
                 balance_due: installment_amount,

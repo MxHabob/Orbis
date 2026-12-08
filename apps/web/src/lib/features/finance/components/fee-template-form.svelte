@@ -1,7 +1,7 @@
 <script lang="ts">
 import { untrack } from "svelte";
 import * as m from "$lib/paraglide/messages";
-import { l } from "$lib/core/i18n";
+import { l, formatDecimal } from "$lib/core/i18n";
 import { api, queryKeys } from "$lib/api";
 import { useQueryClient } from "@tanstack/svelte-query";
 import { feeTemplateInputSchema } from "@orbis/schemas";
@@ -29,6 +29,7 @@ import { toast } from "@orbis/ui";
 import { orgContext } from "$lib/stores/org-context.svelte";
 import { BilingualNameFields } from "@orbis/ui/bilingual-name-fields";
 import { suggestLocalTranslation } from "$lib/shared/translation/local-engine";
+import { calculateTaxPreview } from "../tax-preview";
 
 let {
   orgId,
@@ -103,6 +104,8 @@ const form = untrack(
           ? initialTemplate.is_mandatory === 1 ||
             initialTemplate.is_mandatory === true
           : true,
+        tax_rate: Number(initialTemplate?.tax_rate ?? 0),
+        is_tax_inclusive: Boolean(initialTemplate?.is_tax_inclusive ?? false),
       },
       schema: feeTemplateInputSchema,
     }),
@@ -219,6 +222,13 @@ const frequencyLabels = $derived(
 const selectedFrequencyLabel = $derived(
   frequencyLabels[form.values.frequency] ?? form.values.frequency,
 );
+const taxPreview = $derived(
+  calculateTaxPreview(
+    Number(form.values.default_amount ?? 0),
+    Number(form.values.tax_rate ?? 0),
+    Boolean(form.values.is_tax_inclusive),
+  ),
+);
 
 async function handleSubmit() {
   const applicableLevels =
@@ -231,6 +241,8 @@ async function handleSubmit() {
     const request = {
       ...payload,
       default_amount: String(payload.default_amount),
+      tax_rate: String(payload.tax_rate ?? 0),
+      is_tax_inclusive: Boolean(payload.is_tax_inclusive),
       currency: template?.currency || orgContext.baseCurrency || undefined,
       applicable_levels: applicableLevels,
     };
@@ -357,6 +369,46 @@ async function handleSubmit() {
       />
       {/snippet}
     </FormField>
+
+    <!-- Tax Rate & Inclusive Toggle -->
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
+      <FormField id="ft_form_tax_rate" label={m.finance_ui_tax_rate()} error={form.errors.tax_rate?.[0]}>
+        {#snippet children()}
+        <Input
+          id="ft_form_tax_rate"
+          type="number"
+          min="0"
+          max="100"
+          step="0.01"
+          bind:value={form.values.tax_rate}
+          onblur={() => form.markTouched("tax_rate")}
+          disabled={form.isSubmitting}
+        />
+        {/snippet}
+      </FormField>
+
+      <div class="flex items-center gap-2 pb-2">
+        <Checkbox
+          id="ft_form_tax_inclusive"
+          checked={Boolean(form.values.is_tax_inclusive)}
+          onCheckedChange={(val) => (form.values.is_tax_inclusive = !!val)}
+          disabled={form.isSubmitting}
+        />
+        <Label for="ft_form_tax_inclusive" class="text-xs cursor-pointer">
+          {m.finance_ui_tax_inclusive()}
+        </Label>
+      </div>
+    </div>
+
+    {#if Number(form.values.tax_rate ?? 0) > 0 && Number(form.values.default_amount ?? 0) > 0}
+      <div class="rounded-md border border-border/50 bg-muted/30 px-3 py-2 text-xs text-muted-foreground font-mono">
+        {m.finance_ui_tax_preview({
+          subtotal: formatDecimal(taxPreview.subtotal),
+          tax: formatDecimal(taxPreview.tax),
+          total: formatDecimal(taxPreview.total),
+        })}
+      </div>
+    {/if}
 
         </AccordionContent>
       </AccordionItem>

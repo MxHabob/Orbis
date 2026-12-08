@@ -279,7 +279,7 @@ function handleGridAction(event: GridActionEvent) {
           </div>
           <div>
             <Label class="text-xs font-semibold mb-1 block">{m.finance_ui_cc_name_ar()}</Label>
-            <Input bind:value={nameAr} placeholder="العمليات الأكاديمية" class="h-8 text-xs" />
+            <Input bind:value={nameAr} placeholder={m.finance_ui_cc_name_ar_placeholder()} class="h-8 text-xs" />
           </div>
           <div>
             <Label class="text-xs font-semibold mb-1 block">{m.finance_ui_cc_type()}</Label>

@@ -1,12 +1,12 @@
 <script lang="ts">
 import CostCentersManager from "$lib/features/finance/cost-centers-manager.svelte";
-import { isAr } from "$lib/core/i18n";
+import * as m from "$lib/paraglide/messages";
 
 let { data }: { data: { orgId: string } } = $props();
 </script>
 
 <svelte:head>
-  <title>{isAr() ? "مراكز التكلفة" : "Cost Centers"} | Orbis</title>
+  <title>{m.finance_layout_nav_cost_centers()} | Orbis</title>
 </svelte:head>
 
 <CostCentersManager orgId={data.orgId} />

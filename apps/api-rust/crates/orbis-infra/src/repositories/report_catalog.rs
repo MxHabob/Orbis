@@ -70,6 +70,8 @@ fn default_parameters_json(provider_key: &str) -> &'static str {
             | "finance.general_ledger"
             | "finance.journal_entries"
             | "finance.expenses"
+            | "finance.vat_summary"
+            | "finance.cost_center_summary"
     ) {
         r#"[{"key":"date_range","label":"Date range","labelAr":"الفترة الزمنية","paramType":"date_range","required":false,"sortOrder":0}]"#
     } else {
@@ -609,6 +611,26 @@ pub fn get_master_report_catalog() -> Vec<ReportDefEntry> {
             description: "Institutional operational revenues, expenditures, and net surplus/deficit",
             description_ar: "بيان الإيرادات التشغيلية والمصروفات وصافي الفائض أو العجز المالي",
             provider_key: "finance.income_statement",
+        },
+        ReportDefEntry {
+            code: "rep.finance.vat-summary",
+            name: "VAT & Tax Summary Report",
+            name_ar: "تقرير ملخص ضريبة القيمة المضافة والضرائب",
+            domain: "finance",
+            category: "accounting",
+            description: "Output VAT collected, recoverable Input VAT, and net tax liability",
+            description_ar: "ملخص ضريبة المخرجات المحصلة وضريبة المدخلات وصافي الضريبة المستحقة",
+            provider_key: "finance.vat_summary",
+        },
+        ReportDefEntry {
+            code: "rep.finance.cost-center-summary",
+            name: "Cost Center Performance Summary",
+            name_ar: "تقرير ملخص أداء مراكز التكلفة",
+            domain: "finance",
+            category: "accounting",
+            description: "Debits, credits, and net activity grouped by cost center",
+            description_ar: "حركات المدين والدائن وصافي النشاط المالي مجمعة حسب مراكز التكلفة",
+            provider_key: "finance.cost_center_summary",
         },
         ReportDefEntry {
             code: "rep.finance.balance-sheet",

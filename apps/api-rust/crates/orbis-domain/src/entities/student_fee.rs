@@ -37,6 +37,12 @@ pub struct StudentFee {
     pub fee_template_id: Uuid,
     pub original_amount: Decimal,
     pub discount_amount: Decimal,
+    #[serde(default)]
+    pub subtotal_amount: Decimal,
+    #[serde(default)]
+    pub tax_rate: Decimal,
+    #[serde(default)]
+    pub tax_amount: Decimal,
     pub net_amount: Decimal,
     pub paid_amount: Decimal,
     pub balance_due: Decimal,

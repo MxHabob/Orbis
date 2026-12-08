@@ -12,6 +12,10 @@ pub fn format_value(name: &str, value: &Value, args: &[String]) -> Value {
         "date" => format_date(value, args.first().map(|s| s.as_str())),
         "hijri" => format_hijri(value),
         "number" => format_number(value, args.first().map(|s| s.as_str())),
+        "currency" => format_number(
+            value,
+            Some(args.first().map(|s| s.as_str()).unwrap_or("0.00")),
+        ),
         "arabic_number" => format_arabic_number(value),
         "percent" => format_percent(value),
         "uppercase" => Value::String(to_string_or_empty(value).to_uppercase()),

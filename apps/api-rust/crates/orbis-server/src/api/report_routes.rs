@@ -314,6 +314,10 @@ pub async fn list_templates(
     Query(query): Query<ListTemplatesQuery>,
 ) -> Result<Json<ApiResponse<Vec<TemplateDto>>>, ApiError> {
     let ctx = auth.0;
+    state
+        .permission_checker
+        .check(&ctx, Permission::TemplateRead)
+        .await?;
     let items = state
         .report_template_repo
         .list_by_org(
@@ -343,6 +347,10 @@ pub async fn create_template(
     Json(req): Json<CreateTemplateRequest>,
 ) -> Result<Json<ApiResponse<TemplateDto>>, ApiError> {
     let ctx = auth.0;
+    state
+        .permission_checker
+        .check(&ctx, Permission::TemplateWrite)
+        .await?;
 
     let template = ReportTemplate {
         id: Uuid::new_v4(),
@@ -437,6 +445,10 @@ pub async fn update_template(
     Json(req): Json<UpdateTemplateRequest>,
 ) -> Result<Json<ApiResponse<TemplateDto>>, ApiError> {
     let ctx = auth.0;
+    state
+        .permission_checker
+        .check(&ctx, Permission::TemplateWrite)
+        .await?;
     let mut template = state
         .report_template_repo
         .find_by_id(id)
@@ -510,6 +522,10 @@ pub async fn delete_template(
 ) -> Result<axum::http::StatusCode, ApiError> {
     let ctx = auth.0;
     state
+        .permission_checker
+        .check(&ctx, Permission::TemplateDelete)
+        .await?;
+    state
         .report_service
         .delete_template(&ctx, id)
         .await
@@ -531,6 +547,10 @@ pub async fn publish_template(
     Path(id): Path<Uuid>,
 ) -> Result<Json<ApiResponse<TemplateDto>>, ApiError> {
     let ctx = auth.0;
+    state
+        .permission_checker
+        .check(&ctx, Permission::TemplatePublish)
+        .await?;
     let template = state
         .report_service
         .publish_template(&ctx, id)
@@ -557,6 +577,10 @@ pub async fn archive_template(
 ) -> Result<axum::http::StatusCode, ApiError> {
     let ctx = auth.0;
     state
+        .permission_checker
+        .check(&ctx, Permission::TemplateWrite)
+        .await?;
+    state
         .report_service
         .archive_template(&ctx, id)
         .await
@@ -578,6 +602,10 @@ pub async fn get_template_versions(
     Path(id): Path<Uuid>,
 ) -> Result<Json<ApiResponse<Vec<TemplateVersionDto>>>, ApiError> {
     let ctx = auth.0;
+    state
+        .permission_checker
+        .check(&ctx, Permission::TemplateRead)
+        .await?;
     let versions = state
         .report_template_repo
         .find_versions(id)
@@ -614,6 +642,10 @@ pub async fn revert_template_version(
     Json(req): Json<RevertVersionRequest>,
 ) -> Result<Json<ApiResponse<TemplateDto>>, ApiError> {
     let ctx = auth.0;
+    state
+        .permission_checker
+        .check(&ctx, Permission::TemplateWrite)
+        .await?;
     let template = state
         .report_service
         .revert_template_version(&ctx, id, req.version)
@@ -639,6 +671,10 @@ pub async fn preview_template(
     auth: AuthContext,
     Json(req): Json<PreviewTemplateRequest>,
 ) -> Result<impl IntoResponse, ApiError> {
+    state
+        .permission_checker
+        .check(&auth.0, Permission::TemplateRead)
+        .await?;
     use docforge_engine::layout::engine::LayoutEngine;
     use docforge_engine::model::document::TemplateDocument;
     use docforge_engine::render::font_cache::FontCache;
@@ -690,11 +726,15 @@ pub async fn preview_template(
     security(("bearer" = []))
 )]
 pub async fn validate_template(
-    State(_state): State<AppState>,
+    State(state): State<AppState>,
     auth: AuthContext,
     Json(req): Json<ValidateTemplateRequest>,
 ) -> Result<Json<ApiResponse<ValidationResultDto>>, ApiError> {
     let ctx = auth.0;
+    state
+        .permission_checker
+        .check(&ctx, Permission::TemplateRead)
+        .await?;
     let parse_result: Result<docforge_engine::model::document::TemplateDocument, _> =
         serde_json::from_str(&req.document_json);
 
@@ -758,6 +798,16 @@ pub async fn list_report_definitions(
     Query(query): Query<ListReportDefinitionsQuery>,
 ) -> Result<Json<ApiResponse<Vec<ReportDefinitionDto>>>, ApiError> {
     let ctx = auth.0;
+    require_any_permission(
+        &state,
+        &ctx,
+        &[
+            Permission::ReportRead,
+            Permission::ExportData,
+            Permission::TemplateRead,
+        ],
+    )
+    .await?;
     let items = state
         .report_definition_repo
         .list_by_org(
@@ -786,6 +836,16 @@ pub async fn get_report_definition(
     Path(code): Path<String>,
 ) -> Result<Json<ApiResponse<ReportDefinitionDto>>, ApiError> {
     let ctx = auth.0;
+    require_any_permission(
+        &state,
+        &ctx,
+        &[
+            Permission::ReportRead,
+            Permission::ExportData,
+            Permission::TemplateRead,
+        ],
+    )
+    .await?;
     let d = state
         .report_definition_repo
         .find_by_code(ctx.tenant_id, &code)
@@ -1096,6 +1156,12 @@ pub async fn create_custom_report(
     Json(request): Json<AiCustomReportRequest>,
 ) -> Result<Json<ApiResponse<AiCustomReportResponse>>, ApiError> {
     let ctx = auth.0;
+    require_any_permission(
+        &state,
+        &ctx,
+        &[Permission::ReportCustomCreate, Permission::ExportData],
+    )
+    .await?;
     let response = state
         .ai_service
         .create_custom_report(&ctx, request)
@@ -1282,6 +1348,31 @@ pub async fn download_report_file(
     ))
 }
 
+async fn require_any_permission(
+    state: &AppState,
+    ctx: &orbis_app::context::RequestContext,
+    perms: &[Permission],
+) -> Result<(), ApiError> {
+    for perm in perms {
+        if state
+            .permission_checker
+            .check(ctx, perm.clone())
+            .await
+            .is_ok()
+        {
+            return Ok(());
+        }
+    }
+    state
+        .permission_checker
+        .check(
+            ctx,
+            perms.first().unwrap_or(&Permission::ExportData).clone(),
+        )
+        .await?;
+    Ok(())
+}
+
 async fn check_report_permissions(
     state: &AppState,
     ctx: &orbis_app::context::RequestContext,
@@ -1299,21 +1390,91 @@ async fn check_report_permissions(
             ));
         }
     }
-    state
-        .permission_checker
-        .check(ctx, Permission::ExportData)
-        .await?;
+    require_any_permission(
+        state,
+        ctx,
+        &[
+            Permission::ExportData,
+            Permission::TemplateGenerateSingle,
+            Permission::FinanceReport,
+        ],
+    )
+    .await?;
     let definition = state
         .report_service
         .get_report_by_code(ctx.tenant_id, report_code)
         .await
         .map_err(|error| ApiError::internal(error.to_string()))?
         .ok_or_else(|| ApiError::not_found("Report definition not found"))?;
-    if matches!(definition.domain, ReportDomain::Finance) {
-        state
-            .permission_checker
-            .check(ctx, Permission::FinanceRead)
+    match definition.domain {
+        ReportDomain::Finance => {
+            require_any_permission(
+                state,
+                ctx,
+                &[Permission::FinanceRead, Permission::FinanceReport],
+            )
             .await?;
+        }
+        ReportDomain::Academic => {
+            require_any_permission(
+                state,
+                ctx,
+                &[Permission::GradeReport, Permission::GradeRead],
+            )
+            .await?;
+        }
+        ReportDomain::Exam => {
+            require_any_permission(
+                state,
+                ctx,
+                &[Permission::ExamSessionRead, Permission::GradeRead],
+            )
+            .await?;
+        }
+        ReportDomain::Attendance => {
+            require_any_permission(
+                state,
+                ctx,
+                &[Permission::AttendanceReport, Permission::AttendanceRead],
+            )
+            .await?;
+        }
+        ReportDomain::Student | ReportDomain::Admission => {
+            state
+                .permission_checker
+                .check(ctx, Permission::StudentRead)
+                .await?;
+        }
+        ReportDomain::Staff | ReportDomain::Hr => {
+            require_any_permission(
+                state,
+                ctx,
+                &[Permission::EmployeeRead, Permission::EmployeeReport],
+            )
+            .await?;
+        }
+        ReportDomain::Document => {
+            state
+                .permission_checker
+                .check(ctx, Permission::DocumentRead)
+                .await?;
+        }
+        ReportDomain::Organization | ReportDomain::Administration => {
+            require_any_permission(
+                state,
+                ctx,
+                &[Permission::OrganizationRead, Permission::StudentRead],
+            )
+            .await?;
+        }
+        ReportDomain::System => {
+            require_any_permission(
+                state,
+                ctx,
+                &[Permission::AuditRead, Permission::OrganizationRead],
+            )
+            .await?;
+        }
     }
     match report_code {
         "rep.exam.secret-marking-roster" => {
@@ -1454,6 +1615,13 @@ pub async fn batch_print(
             title = Some(template.name.clone());
             document_json = Some(published_template_document(&state, &template).await?);
         }
+    } else {
+        require_any_permission(
+            &state,
+            &ctx,
+            &[Permission::TemplateGenerateBatch, Permission::ExportData],
+        )
+        .await?;
     }
 
     if contexts.is_none()

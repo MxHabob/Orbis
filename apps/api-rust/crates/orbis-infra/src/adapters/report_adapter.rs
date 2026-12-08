@@ -2551,6 +2551,62 @@ pub async fn enrich_batch_print_contexts_from_db(
         obj.insert("tableColumns".into(), cols);
     }
 
+    // Enrich financial receipt contexts with ZATCA Phase-1 TLV QR when applicable
+    if let Some(tax_id) = org_context
+        .tax_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        let is_saudi = org_context
+            .currency_code
+            .as_deref()
+            .is_some_and(|c| c.eq_ignore_ascii_case("SAR"))
+            || org_context
+                .country_name
+                .as_deref()
+                .is_some_and(|n| n.contains("Saudi") || n.contains("السعودية"));
+        if is_saudi {
+            let seller = if org_context.name_ar.trim().is_empty() {
+                org_context.name.as_str()
+            } else {
+                org_context.name_ar.as_str()
+            };
+            for ctx_val in contexts.iter_mut() {
+                if let Some(receipt) = ctx_val.get_mut("receipt").and_then(|v| v.as_object_mut()) {
+                    let has_qr = receipt
+                        .get("zatca_qr")
+                        .and_then(|v| v.as_str())
+                        .is_some_and(|s| !s.trim().is_empty());
+                    if !has_qr {
+                        let ts = receipt.get("date").and_then(|v| v.as_str()).unwrap_or("");
+                        let total = receipt
+                            .get("amount")
+                            .map(|v| match v {
+                                serde_json::Value::Number(n) => n.to_string(),
+                                serde_json::Value::String(s) => s.clone(),
+                                _ => "0.00".into(),
+                            })
+                            .unwrap_or_else(|| "0.00".into());
+                        let vat = receipt
+                            .get("tax_amount")
+                            .or_else(|| receipt.get("taxAmount"))
+                            .map(|v| match v {
+                                serde_json::Value::Number(n) => n.to_string(),
+                                serde_json::Value::String(s) => s.clone(),
+                                _ => "0.00".into(),
+                            })
+                            .unwrap_or_else(|| "0.00".into());
+                        let qr = orbis_domain::entities::country_profile::encode_zatca_tlv_qr(
+                            seller, tax_id, ts, &total, &vat,
+                        );
+                        receipt.insert("zatca_qr".into(), serde_json::Value::String(qr));
+                    }
+                }
+            }
+        }
+    }
+
     Ok(())
 }
 
@@ -2665,6 +2721,11 @@ impl ReportDataProvider for FinanceReportDataProvider {
                 | ("finance.general_ledger", "rep.finance.general-ledger")
                 | ("finance.journal_entries", "rep.finance.journal-entries")
                 | ("finance.expenses", "rep.finance.expenses")
+                | ("finance.vat_summary", "rep.finance.vat-summary")
+                | (
+                    "finance.cost_center_summary",
+                    "rep.finance.cost-center-summary"
+                )
         )
     }
 
@@ -2897,37 +2958,89 @@ impl ReportDataProvider for FinanceReportDataProvider {
             ("finance.trial_balance", _) => {
                 r#"SELECT CAST(a.id AS text) AS record_id,
                 a.code || ' — ' || COALESCE(a.name_ar, a.name) AS label, '' AS entry_date,
-                a.account_type AS category, COALESCE(SUM(CASE WHEN j.id IS NOT NULL THEN l.debit_amount ELSE 0 END), 0) AS debit,
-                COALESCE(SUM(CASE WHEN j.id IS NOT NULL THEN l.credit_amount ELSE 0 END), 0) AS credit, CAST(NULL AS DECIMAL) AS balance, a.currency_code AS currency,
+                a.account_type AS category,
+                COALESCE((SELECT SUM(ab.base_opening_debit) FROM account_balances ab WHERE ab.org_id = a.org_id AND ab.account_id = a.id), 0)
+                  + COALESCE(SUM(CASE WHEN j.id IS NOT NULL THEN COALESCE(NULLIF(l.base_debit_amount, 0), l.debit_amount) ELSE 0 END), 0) AS debit,
+                COALESCE((SELECT SUM(ab.base_opening_credit) FROM account_balances ab WHERE ab.org_id = a.org_id AND ab.account_id = a.id), 0)
+                  + COALESCE(SUM(CASE WHEN j.id IS NOT NULL THEN COALESCE(NULLIF(l.base_credit_amount, 0), l.credit_amount) ELSE 0 END), 0) AS credit,
+                CAST(NULL AS DECIMAL) AS balance, COALESCE(a.currency_code, 'BASE') AS currency,
                 'posted' AS status, a.code AS reference
                 FROM accounts a LEFT JOIN journal_entry_lines l ON l.account_id = a.id
                 LEFT JOIN journal_entries j ON j.id = l.journal_entry_id AND j.org_id = a.org_id
                     AND COALESCE(j.status, 'posted') = 'posted' AND COALESCE(j.is_reversed, FALSE) = FALSE
                     AND ($2 IS NULL OR j.accounting_date >= $2) AND ($3 IS NULL OR j.accounting_date <= $3)
                 WHERE a.org_id = $1 AND a.is_active = TRUE
-                GROUP BY a.id, a.code, a.name, a.name_ar, a.account_type, a.currency_code
+                GROUP BY a.id, a.org_id, a.code, a.name, a.name_ar, a.account_type, a.currency_code
                 ORDER BY a.code LIMIT 5000"#
             }
             ("finance.income_statement" | "finance.balance_sheet" | "finance.expenses", _) => {
                 r#"SELECT CAST(a.id AS text) AS record_id,
                 a.code || ' — ' || COALESCE(a.name_ar, a.name) AS label, '' AS entry_date,
-                a.account_type AS category, COALESCE(SUM(l.debit_amount), 0) AS debit,
-                COALESCE(SUM(l.credit_amount), 0) AS credit,
-                CASE WHEN a.account_type IN ('expense', 'asset')
-                    THEN COALESCE(SUM(l.debit_amount - l.credit_amount), 0)
-                    ELSE COALESCE(SUM(l.credit_amount - l.debit_amount), 0) END AS balance,
-                a.currency_code AS currency, 'posted' AS status, a.code AS reference
-                FROM accounts a JOIN journal_entry_lines l ON l.account_id = a.id
-                JOIN journal_entries j ON j.id = l.journal_entry_id AND j.org_id = a.org_id
+                a.account_type AS category,
+                (CASE WHEN $2 = 'balance' THEN COALESCE((SELECT SUM(ab.base_opening_debit) FROM account_balances ab WHERE ab.org_id = a.org_id AND ab.account_id = a.id), 0) ELSE 0 END)
+                  + COALESCE(SUM(CASE WHEN j.id IS NOT NULL THEN COALESCE(NULLIF(l.base_debit_amount, 0), l.debit_amount) ELSE 0 END), 0) AS debit,
+                (CASE WHEN $2 = 'balance' THEN COALESCE((SELECT SUM(ab.base_opening_credit) FROM account_balances ab WHERE ab.org_id = a.org_id AND ab.account_id = a.id), 0) ELSE 0 END)
+                  + COALESCE(SUM(CASE WHEN j.id IS NOT NULL THEN COALESCE(NULLIF(l.base_credit_amount, 0), l.credit_amount) ELSE 0 END), 0) AS credit,
+                CASE WHEN LOWER(a.account_type) IN ('expense', 'asset')
+                    THEN ((CASE WHEN $2 = 'balance' THEN COALESCE((SELECT SUM(ab.base_opening_debit - ab.base_opening_credit) FROM account_balances ab WHERE ab.org_id = a.org_id AND ab.account_id = a.id), 0) ELSE 0 END)
+                          + COALESCE(SUM(CASE WHEN j.id IS NOT NULL THEN COALESCE(NULLIF(l.base_debit_amount, 0), l.debit_amount) - COALESCE(NULLIF(l.base_credit_amount, 0), l.credit_amount) ELSE 0 END), 0))
+                    ELSE ((CASE WHEN $2 = 'balance' THEN COALESCE((SELECT SUM(ab.base_opening_credit - ab.base_opening_debit) FROM account_balances ab WHERE ab.org_id = a.org_id AND ab.account_id = a.id), 0) ELSE 0 END)
+                          + COALESCE(SUM(CASE WHEN j.id IS NOT NULL THEN COALESCE(NULLIF(l.base_credit_amount, 0), l.credit_amount) - COALESCE(NULLIF(l.base_debit_amount, 0), l.debit_amount) ELSE 0 END), 0)) END AS balance,
+                COALESCE(a.currency_code, 'BASE') AS currency, 'posted' AS status, a.code AS reference
+                FROM accounts a
+                LEFT JOIN journal_entry_lines l ON l.account_id = a.id
+                LEFT JOIN journal_entries j ON j.id = l.journal_entry_id AND j.org_id = a.org_id
                     AND COALESCE(j.status, 'posted') = 'posted' AND COALESCE(j.is_reversed, FALSE) = FALSE
-                WHERE a.org_id = $1 AND a.is_active = TRUE
                     AND (( $2 = 'balance' AND ($4 IS NULL OR j.accounting_date <= $4)) OR
-                         ($2 <> 'balance' AND ($3 IS NULL OR j.accounting_date >= $3) AND ($4 IS NULL OR j.accounting_date <= $4))) AND (
+                         ($2 <> 'balance' AND ($3 IS NULL OR j.accounting_date >= $3) AND ($4 IS NULL OR j.accounting_date <= $4)))
+                WHERE a.org_id = $1 AND a.is_active = TRUE AND (
                     ($2 = 'income' AND LOWER(a.account_type) IN ('income', 'revenue', 'expense')) OR
                     ($2 = 'expense' AND LOWER(a.account_type) = 'expense') OR
                     ($2 = 'balance' AND LOWER(a.account_type) IN ('asset', 'liability', 'equity')))
-                GROUP BY a.id, a.code, a.name, a.name_ar, a.account_type, a.currency_code
+                GROUP BY a.id, a.org_id, a.code, a.name, a.name_ar, a.account_type, a.currency_code
+                HAVING
+                    (CASE WHEN $2 = 'balance' THEN COALESCE((SELECT SUM(ab.base_opening_debit + ab.base_opening_credit) FROM account_balances ab WHERE ab.org_id = a.org_id AND ab.account_id = a.id), 0) ELSE 0 END)
+                    + COALESCE(SUM(CASE WHEN j.id IS NOT NULL THEN COALESCE(NULLIF(l.base_debit_amount, 0), l.debit_amount) + COALESCE(NULLIF(l.base_credit_amount, 0), l.credit_amount) ELSE 0 END), 0) <> 0
                 ORDER BY a.account_type, a.code LIMIT 5000"#
+            }
+            ("finance.vat_summary", _) => {
+                r#"SELECT CAST(a.id AS text) AS record_id,
+                a.code || ' — ' || COALESCE(a.name_ar, a.name) AS label, '' AS entry_date,
+                CASE WHEN LOWER(a.account_type) = 'liability' THEN 'vat_output' ELSE 'vat_input' END AS category,
+                COALESCE(SUM(CASE WHEN j.id IS NOT NULL THEN COALESCE(NULLIF(l.base_debit_amount, 0), l.debit_amount) ELSE 0 END), 0) AS debit,
+                COALESCE(SUM(CASE WHEN j.id IS NOT NULL THEN COALESCE(NULLIF(l.base_credit_amount, 0), l.credit_amount) ELSE 0 END), 0) AS credit,
+                CASE WHEN LOWER(a.account_type) = 'liability'
+                    THEN COALESCE(SUM(CASE WHEN j.id IS NOT NULL THEN COALESCE(NULLIF(l.base_credit_amount, 0), l.credit_amount) - COALESCE(NULLIF(l.base_debit_amount, 0), l.debit_amount) ELSE 0 END), 0)
+                    ELSE COALESCE(SUM(CASE WHEN j.id IS NOT NULL THEN COALESCE(NULLIF(l.base_debit_amount, 0), l.debit_amount) - COALESCE(NULLIF(l.base_credit_amount, 0), l.credit_amount) ELSE 0 END), 0) END AS balance,
+                COALESCE(a.currency_code, 'BASE') AS currency, 'posted' AS status, a.code AS reference
+                FROM accounts a
+                LEFT JOIN journal_entry_lines l ON l.account_id = a.id
+                LEFT JOIN journal_entries j ON j.id = l.journal_entry_id AND j.org_id = a.org_id
+                    AND COALESCE(j.status, 'posted') = 'posted' AND COALESCE(j.is_reversed, FALSE) = FALSE
+                    AND ($2 IS NULL OR j.accounting_date >= $2) AND ($3 IS NULL OR j.accounting_date <= $3)
+                WHERE a.org_id = $1 AND a.is_active = TRUE
+                    AND (a.code IN ('210501', '210506', '210401', '110401', '110501', '1108') OR a.sub_type IN ('vat_output', 'vat_input'))
+                GROUP BY a.id, a.code, a.name, a.name_ar, a.account_type, a.currency_code
+                ORDER BY a.code LIMIT 500"#
+            }
+            ("finance.cost_center_summary", _) => {
+                r#"SELECT CAST(cc.id AS text) AS record_id,
+                cc.code || ' — ' || COALESCE(cc.name_ar, cc.name) AS label, '' AS entry_date,
+                cc.center_type AS category,
+                COALESCE(SUM(CASE WHEN j.id IS NOT NULL THEN COALESCE(NULLIF(l.base_debit_amount, 0), l.debit_amount) ELSE 0 END), 0) AS debit,
+                COALESCE(SUM(CASE WHEN j.id IS NOT NULL THEN COALESCE(NULLIF(l.base_credit_amount, 0), l.credit_amount) ELSE 0 END), 0) AS credit,
+                COALESCE(SUM(CASE WHEN j.id IS NOT NULL THEN COALESCE(NULLIF(l.base_debit_amount, 0), l.debit_amount) - COALESCE(NULLIF(l.base_credit_amount, 0), l.credit_amount) ELSE 0 END), 0) AS balance,
+                'BASE' AS currency,
+                CASE WHEN cc.is_active THEN 'active' ELSE 'inactive' END AS status,
+                cc.code AS reference
+                FROM cost_centers cc
+                LEFT JOIN journal_entry_lines l ON l.cost_center_id = cc.id
+                LEFT JOIN journal_entries j ON j.id = l.journal_entry_id AND j.org_id = cc.org_id
+                    AND COALESCE(j.status, 'posted') = 'posted' AND COALESCE(j.is_reversed, FALSE) = FALSE
+                    AND ($2 IS NULL OR j.accounting_date >= $2) AND ($3 IS NULL OR j.accounting_date <= $3)
+                WHERE cc.org_id = $1
+                GROUP BY cc.id, cc.code, cc.name, cc.name_ar, cc.center_type, cc.is_active
+                ORDER BY cc.code LIMIT 1000"#
             }
             ("finance.general_ledger" | "finance.journal_entries", _) => {
                 r#"SELECT CAST(j.id AS text) AS record_id,
@@ -7097,6 +7210,8 @@ pub fn register_default_providers(
         "finance.general_ledger",
         "finance.journal_entries",
         "finance.expenses",
+        "finance.vat_summary",
+        "finance.cost_center_summary",
     ] {
         registry.register_provider(Box::new(FinanceReportDataProvider {
             db: db.clone(),

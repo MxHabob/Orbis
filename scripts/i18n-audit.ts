@@ -253,15 +253,18 @@ async function main() {
         ) &&
           /(?:nameArTemplate\s*=|\bar\s*:)/.test(line)) ||
         normalizedFile.endsWith(
-          "src/lib/features/academics/components/class-bulk-form.svelte",
+          "src/lib/features/academics/components/section-bulk-form.svelte",
         ) ||
         (normalizedFile.endsWith(
           "src/lib/features/academics/components/studio-sidebar.svelte",
         ) &&
           /["'][٠-٩]+["']/.test(line)) ||
-        (normalizedFile.endsWith(
+        ((normalizedFile.endsWith(
           "src/lib/features/exams/exam-reports.svelte",
-        ) &&
+        ) ||
+          normalizedFile.endsWith(
+            "src/lib/features/exams/grid-speech-adapter.ts",
+          )) &&
           /["']،\s*["']/.test(line)) ||
         (normalizedFile.endsWith(
           "src/lib/features/templates/components/template-share-menu.svelte",

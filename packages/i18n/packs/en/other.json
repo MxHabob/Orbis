@@ -1781,8 +1781,6 @@
   "ui_branch_set_default_success": "Set \"{branchName}\" as default branch",
   "ui_changelog_check_for_updates": "Check for Updates",
   "ui_changelog_checking": "Checking...",
-  "ui_changelog_fetching_live_release_data_from_github": "Fetching live release data from GitHub...",
-  "ui_changelog_github_release": "GitHub Release",
   "ui_changelog_latest": "Latest",
   "ui_changelog_loading_release_changelog": "Loading release information...",
   "ui_changelog_no_release_notes": "No release notes were provided for this version.",

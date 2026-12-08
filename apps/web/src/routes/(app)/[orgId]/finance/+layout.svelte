@@ -25,7 +25,6 @@ import ArchivedBanner from "$lib/features/academics/archived-banner.svelte";
 import { effectiveContext } from "$lib/stores";
 import { MODULE_PERMISSIONS } from "$lib/core/iam/route-permissions";
 import { localizeHref } from "$lib/paraglide/runtime";
-import { isAr } from "$lib/core/i18n";
 
 import type { Snippet } from "svelte";
 
@@ -98,7 +97,7 @@ const navGroups = $derived([
       },
       {
         path: "cost-centers",
-        label: isAr() ? "مراكز التكلفة" : "Cost Centers",
+        label: m.finance_layout_nav_cost_centers(),
         icon: BuildingLibrary,
       },
       {
@@ -108,7 +107,7 @@ const navGroups = $derived([
       },
       {
         path: "balances",
-        label: isAr() ? "الأرصدة والإقفال" : "Balances & Closing",
+        label: m.finance_layout_nav_balances(),
         icon: DocumentChartBar,
       },
       {

@@ -1242,10 +1242,12 @@ export type CreateFeeTemplateRequest = {
   default_amount: string;
   frequency?: string | null;
   is_mandatory?: boolean | null;
+  is_tax_inclusive?: boolean | null;
   name: string;
   name_ar?: string | null;
   receivable_account_id?: string | null;
   revenue_account_id?: string | null;
+  tax_rate?: string | number | null;
 };
 
 export type CreateFolderRequest = {
@@ -1919,11 +1921,13 @@ export type FeeTemplateDto = {
   id: string;
   is_active: boolean;
   is_mandatory: boolean;
+  is_tax_inclusive?: boolean;
   name: string;
   name_ar?: string | null;
   org_id: string;
   receivable_account_id: string;
   revenue_account_id: string;
+  tax_rate?: string;
   updated_at: string;
 };
 
@@ -3592,6 +3596,9 @@ export type StudentFeeDto = {
   period_id: string;
   status: string;
   student_id: string;
+  subtotal_amount?: string;
+  tax_amount?: string;
+  tax_rate?: string;
   updated_at: string;
 };
 
@@ -4004,10 +4011,12 @@ export type UpdateFeeTemplateRequest = {
   frequency?: string | null;
   is_active?: boolean | null;
   is_mandatory?: boolean | null;
+  is_tax_inclusive?: boolean | null;
   name: string;
   name_ar?: string | null;
   receivable_account_id?: string | null;
   revenue_account_id?: string | null;
+  tax_rate?: string | number | null;
 };
 
 export type UpdateFolderRequest = {

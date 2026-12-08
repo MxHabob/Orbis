@@ -1186,6 +1186,7 @@ pub fn get_master_template_definitions() -> Vec<(
     templates.extend(default_grade_certificate_templates());
     templates.push(default_class_schedule_template());
     templates.push(default_account_statement_template());
+    templates.push(default_accounting_report_template());
     templates.extend(build_school_period_certificates());
     templates.push(build_gov_official_certificate());
     templates.extend(default_exam_envelope_form_templates());
@@ -1614,7 +1615,7 @@ fn finance_document(
         ),
         text_box(
             "amount",
-            &format!("{{{{{amount_key} | default:'—'}}}}  {{{{{currency_key} | default:$org.currency}}}}"),
+            &format!("{{{{{amount_key} | currency | default:'—'}}}}  {{{{{currency_key} | default:$org.currency}}}}"),
             16.0,
             42.5,
             132.0,
@@ -1628,11 +1629,45 @@ fn finance_document(
         divider("footer-divider", 107.0),
     ]);
 
+    if entity == "finance_journal" {
+        children.push(json!({
+            "type": "Table",
+            "id": "journal-lines-table",
+            "props": {
+                "dataSource": "lines",
+                "showHeader": true,
+                "striped": true,
+                "headerBackground": "#f8fafc",
+                "borderColor": "#cbd5e1",
+                "fontSize": 7.5,
+                "columns": [
+                    { "key": "accountName", "label": "الحساب", "width": 86, "align": "right" },
+                    { "key": "debit", "label": "مدين", "width": 35, "align": "left" },
+                    { "key": "credit", "label": "دائن", "width": 35, "align": "left" },
+                    { "key": "currency", "label": "العملة", "width": 30, "align": "center" }
+                ]
+            },
+            "position": { "x": 12, "y": 83, "width": 186, "height": 22 }
+        }));
+    }
+
     if receipt {
+        variables.insert(
+            "$org.tax_id".into(),
+            json!({ "source": "$org.tax_id", "type": "string", "label": "Tax ID", "labelAr": "الرقم الضريبي" }),
+        );
+        variables.insert(
+            "receipt.taxAmount".into(),
+            json!({ "source": "receipt.tax_amount", "type": "number", "label": "Tax Amount", "labelAr": "الضريبة" }),
+        );
+        variables.insert(
+            "receipt.zatcaQr".into(),
+            json!({ "source": "receipt.zatca_qr", "type": "string", "label": "ZATCA QR", "labelAr": "رمز الفاتورة الضريبية" }),
+        );
         children.push(json!({
             "type": "QRCode",
             "id": "receipt-reference-code",
-            "props": { "data": "{{receipt.number}}", "size": 20, "errorCorrection": "M" },
+            "props": { "data": "{{receipt.zatca_qr | default:receipt.number}}", "size": 20, "errorCorrection": "M" },
             "position": { "x": 14, "y": 112, "width": 20, "height": 20 }
         }));
         children.push(text_box(
@@ -3050,6 +3085,93 @@ fn default_class_schedule_template() -> (
                         "id": "sched-sig-3",
                         "props": { "content": "مدير المدرسة / الاعتماد\n...................................", "fontSize": 8.0, "fontFamily": "Rubik", "fontWeight": "bold", "color": "#0f172a", "textAlign": "center", "direction": "rtl" },
                         "position": { "x": 20, "y": 184, "width": 80, "height": 14 }
+                    }
+                ]
+            }]
+        }),
+    )
+}
+
+fn default_accounting_report_template() -> (
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+    serde_json::Value,
+) {
+    (
+        "finance.accounting-report",
+        "Official Financial & Tax Accounting Statement",
+        "التقرير المالي والمحاسبي والضريبي المعتمد",
+        "finance",
+        "ACCOUNTING_REPORT",
+        "A4",
+        "portrait",
+        json!({
+            "version": "2.0",
+            "meta": {
+                "name": "Official Financial & Tax Accounting Statement",
+                "nameAr": "التقرير المالي والمحاسبي والضريبي المعتمد",
+                "documentType": "ACCOUNTING_REPORT",
+                "entityType": "finance",
+                "locale": "ar",
+                "pageSetup": {
+                    "size": "A4",
+                    "orientation": "portrait",
+                    "margins": { "top": 10, "bottom": 10, "left": 10, "right": 10 },
+                    "unit": "mm"
+                }
+            },
+            "variables": {
+                "report.title": { "source": "report.title", "type": "string", "label": "Report Title", "labelAr": "عنوان التقرير" },
+                "report.fromDate": { "source": "report.from_date", "type": "string", "label": "From Date", "labelAr": "من تاريخ" },
+                "report.toDate": { "source": "report.to_date", "type": "string", "label": "To Date", "labelAr": "إلى تاريخ" },
+                "org.taxId": { "source": "$org.tax_id", "type": "string", "label": "Tax ID", "labelAr": "الرقم الضريبي" }
+            },
+            "assets": {},
+            "pages": [{
+                "type": "Page",
+                "id": "p1",
+                "children": [
+                    {
+                        "type": "Shape",
+                        "id": "acc-rep-header-band",
+                        "props": { "shapeType": "rectangle", "fillColor": "#0f2942", "strokeColor": "#0f2942", "strokeWidth": 0, "borderRadius": 2 },
+                        "position": { "x": 10, "y": 10, "width": 190, "height": 22 }
+                    },
+                    {
+                        "type": "Text",
+                        "id": "acc-rep-org",
+                        "props": { "content": "{{$org.name}}", "fontSize": 14, "fontWeight": "bold", "color": "#ffffff", "textAlign": "center" },
+                        "position": { "x": 14, "y": 12, "width": 182, "height": 8 }
+                    },
+                    {
+                        "type": "Text",
+                        "id": "acc-rep-title",
+                        "props": { "content": "{{report.title}}", "fontSize": 11, "fontWeight": "bold", "color": "#e2e8f0", "textAlign": "center" },
+                        "position": { "x": 14, "y": 21, "width": 182, "height": 7 }
+                    },
+                    {
+                        "type": "Table",
+                        "id": "acc-rep-table",
+                        "props": {
+                            "dataSource": "rows",
+                            "showHeader": true,
+                            "striped": true,
+                            "headerBackground": "#f1f5f9",
+                            "borderColor": "#cbd5e1",
+                            "columns": [
+                                { "key": "reference", "label": "الرمز / المرجع", "width": 28, "align": "center" },
+                                { "key": "label", "label": "الحساب / البند", "width": 74, "align": "right" },
+                                { "key": "debit", "label": "مدين", "width": 28, "align": "left" },
+                                { "key": "credit", "label": "دائن", "width": 28, "align": "left" },
+                                { "key": "balance", "label": "الرصيد", "width": 32, "align": "left" }
+                            ]
+                        },
+                        "position": { "x": 10, "y": 38, "width": 190, "height": 235 }
                     }
                 ]
             }]

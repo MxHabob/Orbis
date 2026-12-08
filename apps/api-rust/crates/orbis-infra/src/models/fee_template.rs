@@ -19,6 +19,8 @@ pub struct Model {
     pub frequency: Option<String>,
     pub is_mandatory: bool,
     pub is_active: Option<bool>,
+    pub tax_rate: Decimal,
+    pub is_tax_inclusive: bool,
     pub created_at: DateTimeWithTimeZone,
     pub updated_at: DateTimeWithTimeZone,
 }

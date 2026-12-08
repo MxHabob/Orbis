@@ -16,11 +16,11 @@ import { orgContext } from "$lib/stores/org-context.svelte";
 import { Button } from "@orbis/ui/button";
 import { Input } from "@orbis/ui/input";
 import { Label } from "@orbis/ui/label";
-import { Card, CardContent, CardHeader, CardTitle } from "@orbis/ui/card";
 import { toast, LoadingIndicator, HoldButton } from "@orbis/ui";
-import { Refresh } from "@orbis/icons";
+import { LockClosed, Plus, Refresh, XMark } from "@orbis/icons";
 import { OrbisGrid, type OrbisColumnDef } from "@orbis/svelte-grid";
 import AccountSearchInput from "./components/account-search-input.svelte";
+import FinanceInlineFormCard from "./components/finance-inline-form-card.svelte";
 import SearchableSelect from "$lib/shared/components/searchable-select.svelte";
 import CurrencySelector from "$lib/shared/components/currency-selector.svelte";
 
@@ -34,11 +34,15 @@ let orgUnits = $state<OrgUnitDto[]>([]);
 let calendars = $state<AcademicCalendarDto[]>([]);
 let isLoading = $state(true);
 
-// Filters
-let filterCalendarId = $state<string | null>(null);
-let filterOrgUnitId = $state<string | null>(null);
-let filterCostCenterId = $state<string | null>(null);
-let filterCurrency = $state<string>("");
+// Active inline panel: null | "opening" | "closing"
+let activePanel = $state<"opening" | "closing" | null>(null);
+let formError = $state("");
+
+// Filters ("all" sentinel from SearchableSelect must map to undefined)
+let filterCalendarId = $state<string | null>("all");
+let filterOrgUnitId = $state<string | null>("all");
+let filterCostCenterId = $state<string | null>("all");
+let filterCurrency = $state<string | null>("all");
 
 // Opening Balance Form
 let opAccountId = $state<string | null>(null);
@@ -65,6 +69,11 @@ const equityAccounts = $derived(
 );
 const accountsById = $derived(new Map(accounts.map((a) => [a.id, a])));
 
+function normalizeFilter(val: string | null | undefined): string | undefined {
+  if (!val || val === "all") return undefined;
+  return val;
+}
+
 onMount(() => {
   void loadAll();
 });
@@ -75,10 +84,10 @@ async function loadAll() {
     const [balList, accList, curList, ccList, ouList, calList] =
       await Promise.all([
         api.listAccountBalances({
-          calendar_id: filterCalendarId || undefined,
-          org_unit_id: filterOrgUnitId || undefined,
-          cost_center_id: filterCostCenterId || undefined,
-          currency_code: filterCurrency || undefined,
+          calendar_id: normalizeFilter(filterCalendarId),
+          org_unit_id: normalizeFilter(filterOrgUnitId),
+          cost_center_id: normalizeFilter(filterCostCenterId),
+          currency_code: normalizeFilter(filterCurrency),
         }),
         api.listAccounts(),
         api.listCurrencies(),
@@ -92,8 +101,9 @@ async function loadAll() {
     costCenters = ccList;
     orgUnits = ouList;
     calendars = calList;
-    if (!opCurrency)
+    if (!opCurrency) {
       opCurrency = orgContext.baseCurrency || currencies[0]?.code || "YER";
+    }
   } catch (err) {
     toast.error(extractErrorMessage(err));
   } finally {
@@ -101,46 +111,56 @@ async function loadAll() {
   }
 }
 
-async function handleSaveOpening(e: SubmitEvent) {
-  e.preventDefault();
+function clearOpeningForm() {
+  opAccountId = null;
+  opDebit = 0;
+  opCredit = 0;
+  formError = "";
+}
+
+async function handleSaveOpening(continueEntry: boolean) {
+  if (isSavingOpening) return;
+  formError = "";
   if (!opAccountId) {
-    toast.error(m.finance_ui_oc_select_account_first());
+    formError = m.finance_ui_oc_select_account_first();
     return;
   }
   isSavingOpening = true;
   try {
     await api.setOpeningBalance({
       account_id: opAccountId,
-      calendar_id: opCalendarId || null,
-      org_unit_id: opOrgUnitId || null,
-      cost_center_id: opCostCenterId || null,
+      calendar_id: normalizeFilter(opCalendarId) ?? null,
+      org_unit_id: normalizeFilter(opOrgUnitId) ?? null,
+      cost_center_id: normalizeFilter(opCostCenterId) ?? null,
       currency_code: opCurrency,
       opening_debit: opDebit || 0,
       opening_credit: opCredit || 0,
     });
     toast.success(m.finance_ui_oc_opening_saved());
-    opDebit = 0;
-    opCredit = 0;
+    clearOpeningForm();
+    if (!continueEntry) activePanel = null;
     await loadAll();
   } catch (err) {
-    toast.error(extractErrorMessage(err));
+    formError = extractErrorMessage(err);
   } finally {
     isSavingOpening = false;
   }
 }
 
 async function handleCloseCalendar() {
+  formError = "";
   if (!closeCalendarId || !retainedEarningsId) {
-    toast.error(m.finance_ui_oc_close_required());
+    formError = m.finance_ui_oc_close_required();
     return;
   }
   isClosing = true;
   try {
     await api.closeCalendarAccounting(closeCalendarId, retainedEarningsId);
     toast.success(m.finance_ui_oc_closed_success());
+    activePanel = null;
     await loadAll();
   } catch (err) {
-    toast.error(extractErrorMessage(err));
+    formError = extractErrorMessage(err);
   } finally {
     isClosing = false;
   }
@@ -194,7 +214,7 @@ const columns = $derived<OrbisColumnDef[]>([
     prop: "account_display",
     header: m.finance_ui_account(),
     name: "account",
-    minWidth: 200,
+    minWidth: 220,
     readonly: true,
   },
   {
@@ -202,8 +222,8 @@ const columns = $derived<OrbisColumnDef[]>([
     prop: "currency_code",
     header: m.finance_ui_currency(),
     name: "currency",
-    width: 80,
-    size: 80,
+    width: 85,
+    size: 85,
     readonly: true,
   },
   {
@@ -211,8 +231,8 @@ const columns = $derived<OrbisColumnDef[]>([
     prop: "opening_formatted",
     header: m.finance_ui_oc_col_opening(),
     name: "opening",
-    width: 120,
-    size: 120,
+    width: 130,
+    size: 130,
     align: "end",
     readonly: true,
   },
@@ -221,8 +241,8 @@ const columns = $derived<OrbisColumnDef[]>([
     prop: "period_dr_formatted",
     header: m.finance_ui_oc_col_period_dr(),
     name: "period_dr",
-    width: 120,
-    size: 120,
+    width: 130,
+    size: 130,
     align: "end",
     readonly: true,
   },
@@ -231,8 +251,8 @@ const columns = $derived<OrbisColumnDef[]>([
     prop: "period_cr_formatted",
     header: m.finance_ui_oc_col_period_cr(),
     name: "period_cr",
-    width: 120,
-    size: 120,
+    width: 130,
+    size: 130,
     align: "end",
     readonly: true,
   },
@@ -241,8 +261,8 @@ const columns = $derived<OrbisColumnDef[]>([
     prop: "net_formatted",
     header: m.finance_ui_oc_col_net(),
     name: "net",
-    width: 130,
-    size: 130,
+    width: 140,
+    size: 140,
     align: "end",
     readonly: true,
   },
@@ -251,142 +271,55 @@ const columns = $derived<OrbisColumnDef[]>([
     prop: "base_net_formatted",
     header: m.finance_ui_oc_col_base_net(),
     name: "base_net",
-    width: 130,
-    size: 130,
+    width: 140,
+    size: 140,
     align: "end",
     readonly: true,
   },
 ]);
 </script>
 
-<div class="flex h-full min-h-0 w-full flex-col gap-4 overflow-y-auto p-6 font-sans bg-background/50">
-  <header class="flex items-center justify-between">
-    <div>
-      <h1 class="text-base font-bold text-foreground">
-        {m.finance_ui_oc_title()}
-      </h1>
-      <p class="text-xs text-muted-foreground">
-        {m.finance_ui_oc_subtitle()}
-      </p>
-    </div>
-    <Button variant="ghost" size="icon-sm" onclick={loadAll} disabled={isLoading}>
-      {#if isLoading}<LoadingIndicator size={14} />{:else}<Refresh size={14} />{/if}
-    </Button>
-  </header>
+<div class="flex h-full min-h-0 w-full flex-col overflow-hidden p-6 font-sans bg-background/50">
+  <div class="flex min-h-0 w-full flex-1 flex-col gap-4">
+    <header class="flex shrink-0 flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-2">
+        <Button
+          variant={activePanel === "opening" ? "secondary" : "default"}
+          size="sm"
+          class="h-8 px-3 text-xs font-bold shrink-0 gap-1.5"
+          onclick={() => {
+            formError = "";
+            activePanel = activePanel === "opening" ? null : "opening";
+          }}
+        >
+          {#if activePanel === "opening"}
+            <XMark size={14} />
+            <span>{m.finance_ui_cancel()}</span>
+          {:else}
+            <Plus size={14} />
+            <span>{m.finance_ui_oc_set_opening()}</span>
+          {/if}
+        </Button>
 
-  <div class="grid grid-cols-1 gap-4 lg:grid-cols-2">
-    <Card>
-      <CardHeader class="py-3 px-4 border-b border-border/40">
-        <CardTitle class="text-xs font-bold">
-          {m.finance_ui_oc_set_opening()}
-        </CardTitle>
-      </CardHeader>
-      <CardContent class="p-4">
-        <form onsubmit={handleSaveOpening} class="space-y-3">
-          <div>
-            <Label class="text-xs font-semibold mb-1 block">{m.finance_ui_account()}</Label>
-            <AccountSearchInput inlineResults bind:value={opAccountId} {accounts} />
-          </div>
-          <div class="grid grid-cols-2 gap-2 sm:grid-cols-3">
-            <div>
-              <CurrencySelector
-                compact
-                title={m.finance_ui_currency()}
-                description=""
-                bind:currentCurrency={opCurrency}
-                currencyOptions={currencies}
-              />
-            </div>
-            <div>
-              <Label class="text-xs font-semibold mb-1 block">{m.finance_ui_oc_opening_dr()}</Label>
-              <Input type="number" step="any" min="0" bind:value={opDebit} class="h-8 text-xs font-mono" />
-            </div>
-            <div>
-              <Label class="text-xs font-semibold mb-1 block">{m.finance_ui_oc_opening_cr()}</Label>
-              <Input type="number" step="any" min="0" bind:value={opCredit} class="h-8 text-xs font-mono" />
-            </div>
-          </div>
-          <div class="grid grid-cols-1 gap-2 sm:grid-cols-3">
-            <SearchableSelect
-              size="sm"
-              bind:value={opCalendarId}
-              items={calendars}
-              allowClear
-              placeholder={m.finance_ui_oc_any_calendar()}
-              getItemValue={(c) => c.id ?? ""}
-              getItemLabel={(c) => l(c.name_ar, c.name) ?? ""}
-            />
-            <SearchableSelect
-              size="sm"
-              bind:value={opOrgUnitId}
-              items={branches}
-              allowClear
-              placeholder={m.finance_ui_oc_any_branch()}
-              getItemValue={(b) => b.id ?? ""}
-              getItemLabel={(b) => l(b.name_ar, b.name) ?? ""}
-            />
-            <SearchableSelect
-              size="sm"
-              bind:value={opCostCenterId}
-              items={costCenters}
-              allowClear
-              placeholder={m.finance_ui_oc_no_cost_center()}
-              getItemValue={(cc) => cc.id}
-              getItemLabel={(cc) => `${cc.code} · ${l(cc.name_ar, cc.name) ?? ""}`}
-            />
-          </div>
-          <div class="flex justify-end">
-            <Button type="submit" size="sm" class="h-8 text-xs font-bold" disabled={isSavingOpening}>
-              {isSavingOpening ? m.finance_ui_saving() : m.finance_ui_oc_save_opening()}
-            </Button>
-          </div>
-        </form>
-      </CardContent>
-    </Card>
+        <Button
+          variant={activePanel === "closing" ? "secondary" : "outline"}
+          size="sm"
+          class="h-8 px-3 text-xs font-bold shrink-0 gap-1.5"
+          onclick={() => {
+            formError = "";
+            activePanel = activePanel === "closing" ? null : "closing";
+          }}
+        >
+          {#if activePanel === "closing"}
+            <XMark size={14} />
+            <span>{m.finance_ui_cancel()}</span>
+          {:else}
+            <LockClosed size={14} />
+            <span>{m.finance_ui_oc_close_calendar_title()}</span>
+          {/if}
+        </Button>
+      </div>
 
-    <Card>
-      <CardHeader class="py-3 px-4 border-b border-border/40">
-        <CardTitle class="text-xs font-bold">
-          {m.finance_ui_oc_close_calendar_title()}
-        </CardTitle>
-      </CardHeader>
-      <CardContent class="p-4 space-y-3">
-        <p class="text-xs text-muted-foreground">
-          {m.finance_ui_oc_close_calendar_desc()}
-        </p>
-        <div>
-          <Label class="text-xs font-semibold mb-1 block">{m.finance_ui_oc_calendar_label()}</Label>
-          <SearchableSelect
-            size="sm"
-            bind:value={closeCalendarId}
-            items={calendars.filter((c) => c.status !== "closed")}
-            placeholder={m.finance_ui_oc_select_calendar()}
-            getItemValue={(c) => c.id ?? ""}
-            getItemLabel={(c) => l(c.name_ar, c.name) ?? ""}
-          />
-        </div>
-        <div>
-          <Label class="text-xs font-semibold mb-1 block">{m.finance_ui_oc_retained_earnings()}</Label>
-          <AccountSearchInput inlineResults bind:value={retainedEarningsId} accounts={equityAccounts} />
-        </div>
-        <div class="flex justify-end pt-1">
-          <HoldButton
-            variant="destructive"
-            disabled={isClosing || !closeCalendarId || !retainedEarningsId}
-            oncomplete={handleCloseCalendar}
-          >
-            {m.finance_ui_oc_hold_to_close()}
-          </HoldButton>
-        </div>
-      </CardContent>
-    </Card>
-  </div>
-
-  <Card class="flex flex-1 min-h-[280px] flex-col overflow-hidden">
-    <CardHeader class="py-3 px-4 border-b border-border/40 flex flex-row flex-wrap items-center justify-between gap-2">
-      <CardTitle class="text-xs font-bold">
-        {m.finance_ui_oc_balances_title({ count: String(balances.length) })}
-      </CardTitle>
       <div class="flex flex-wrap items-center gap-2">
         <div class="w-40">
           <SearchableSelect
@@ -400,7 +333,7 @@ const columns = $derived<OrbisColumnDef[]>([
             onchange={() => loadAll()}
           />
         </div>
-        <div class="w-40">
+        <div class="w-36">
           <SearchableSelect
             size="sm"
             bind:value={filterOrgUnitId}
@@ -412,7 +345,7 @@ const columns = $derived<OrbisColumnDef[]>([
             onchange={() => loadAll()}
           />
         </div>
-        <div class="w-44">
+        <div class="w-40">
           <SearchableSelect
             size="sm"
             bind:value={filterCostCenterId}
@@ -424,7 +357,7 @@ const columns = $derived<OrbisColumnDef[]>([
             onchange={() => loadAll()}
           />
         </div>
-        <div class="w-32">
+        <div class="w-28">
           <SearchableSelect
             size="sm"
             bind:value={filterCurrency}
@@ -436,9 +369,139 @@ const columns = $derived<OrbisColumnDef[]>([
             onchange={() => loadAll()}
           />
         </div>
+        <Button variant="ghost" size="icon-sm" onclick={loadAll} disabled={isLoading}>
+          {#if isLoading}<LoadingIndicator size={14} />{:else}<Refresh size={14} />{/if}
+        </Button>
       </div>
-    </CardHeader>
-    <CardContent class="flex-1 min-h-0 p-0 overflow-hidden">
+    </header>
+
+    {#if activePanel === "opening"}
+      <FinanceInlineFormCard
+        title={m.finance_ui_oc_set_opening()}
+        busy={isSavingOpening}
+        errorMessage={formError}
+        repeatable
+        onsave={handleSaveOpening}
+        onclose={() => { activePanel = null; formError = ""; }}
+      >
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-12">
+          <div class="sm:col-span-5">
+            <Label class="text-xs font-semibold mb-1 block">{m.finance_ui_account()}</Label>
+            <AccountSearchInput inlineResults bind:value={opAccountId} {accounts} />
+          </div>
+          <div class="sm:col-span-3">
+            <CurrencySelector
+              compact
+              title={m.finance_ui_currency()}
+              description=""
+              bind:currentCurrency={opCurrency}
+              currencyOptions={currencies}
+            />
+          </div>
+          <div class="sm:col-span-2">
+            <Label class="text-xs font-semibold mb-1 block">{m.finance_ui_oc_opening_dr()}</Label>
+            <Input type="number" step="any" min="0" bind:value={opDebit} class="h-8 text-xs font-mono" />
+          </div>
+          <div class="sm:col-span-2">
+            <Label class="text-xs font-semibold mb-1 block">{m.finance_ui_oc_opening_cr()}</Label>
+            <Input type="number" step="any" min="0" bind:value={opCredit} class="h-8 text-xs font-mono" />
+          </div>
+        </div>
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <div>
+            <Label class="text-xs font-semibold mb-1 block">{m.finance_ui_oc_calendar_label()}</Label>
+            <SearchableSelect
+              size="sm"
+              bind:value={opCalendarId}
+              items={calendars}
+              allowClear
+              placeholder={m.finance_ui_oc_any_calendar()}
+              getItemValue={(c) => c.id ?? ""}
+              getItemLabel={(c) => l(c.name_ar, c.name) ?? ""}
+            />
+          </div>
+          <div>
+            <Label class="text-xs font-semibold mb-1 block">{m.finance_ui_cc_branch()}</Label>
+            <SearchableSelect
+              size="sm"
+              bind:value={opOrgUnitId}
+              items={branches}
+              allowClear
+              placeholder={m.finance_ui_oc_any_branch()}
+              getItemValue={(b) => b.id ?? ""}
+              getItemLabel={(b) => l(b.name_ar, b.name) ?? ""}
+            />
+          </div>
+          <div>
+            <Label class="text-xs font-semibold mb-1 block">{m.finance_ui_je_cost_center()}</Label>
+            <SearchableSelect
+              size="sm"
+              bind:value={opCostCenterId}
+              items={costCenters}
+              allowClear
+              placeholder={m.finance_ui_oc_no_cost_center()}
+              getItemValue={(cc) => cc.id}
+              getItemLabel={(cc) => `${cc.code} · ${l(cc.name_ar, cc.name) ?? ""}`}
+            />
+          </div>
+        </div>
+
+        {#snippet actions(continueButton)}
+          <div class="flex justify-end gap-2">
+            <Button type="button" variant="ghost" size="sm" class="h-8 text-xs" onclick={clearOpeningForm}>
+              {m.finance_ui_clear()}
+            </Button>
+            <Button type="submit" size="sm" class="h-8 text-xs font-bold px-4" disabled={isSavingOpening}>
+              {isSavingOpening ? m.finance_ui_saving() : m.finance_ui_oc_save_opening()}
+            </Button>
+            {@render continueButton?.()}
+          </div>
+        {/snippet}
+      </FinanceInlineFormCard>
+    {:else if activePanel === "closing"}
+      <FinanceInlineFormCard
+        title={m.finance_ui_oc_close_calendar_title()}
+        busy={isClosing}
+        errorMessage={formError}
+        onsave={async () => { await handleCloseCalendar(); }}
+        onclose={() => { activePanel = null; formError = ""; }}
+      >
+        <p class="text-xs text-muted-foreground">
+          {m.finance_ui_oc_close_calendar_desc()}
+        </p>
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div>
+            <Label class="text-xs font-semibold mb-1 block">{m.finance_ui_oc_calendar_label()}</Label>
+            <SearchableSelect
+              size="sm"
+              bind:value={closeCalendarId}
+              items={calendars.filter((c) => c.status !== "closed")}
+              placeholder={m.finance_ui_oc_select_calendar()}
+              getItemValue={(c) => c.id ?? ""}
+              getItemLabel={(c) => l(c.name_ar, c.name) ?? ""}
+            />
+          </div>
+          <div>
+            <Label class="text-xs font-semibold mb-1 block">{m.finance_ui_oc_retained_earnings()}</Label>
+            <AccountSearchInput inlineResults bind:value={retainedEarningsId} accounts={equityAccounts} />
+          </div>
+        </div>
+
+        {#snippet actions()}
+          <div class="flex justify-end">
+            <HoldButton
+              variant="destructive"
+              disabled={isClosing || !closeCalendarId || !retainedEarningsId}
+              oncomplete={handleCloseCalendar}
+            >
+              {m.finance_ui_oc_hold_to_close()}
+            </HoldButton>
+          </div>
+        {/snippet}
+      </FinanceInlineFormCard>
+    {/if}
+
+    <div class="flex-1 min-h-0 overflow-hidden">
       <OrbisGrid
         {columns}
         source={gridSource}
@@ -449,6 +512,6 @@ const columns = $derived<OrbisColumnDef[]>([
         readonly
         emptyTitle={m.finance_ui_oc_empty()}
       />
-    </CardContent>
-  </Card>
+    </div>
+  </div>
 </div>

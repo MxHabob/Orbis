@@ -58,6 +58,7 @@ mod m20261210_000002_employee_compensation;
 mod m20261211_000001_accounting_engine_rebuild;
 mod m20261211_000002_fix_sqlite_numeric_defaults;
 mod m20261211_000003_sqlite_real_affinity;
+mod m20261211_000004_tax_support;
 
 pub struct Migrator;
 
@@ -158,6 +159,7 @@ impl MigratorTrait for Migrator {
             Box::new(m20261211_000001_accounting_engine_rebuild::Migration),
             Box::new(m20261211_000002_fix_sqlite_numeric_defaults::Migration),
             Box::new(m20261211_000003_sqlite_real_affinity::Migration),
+            Box::new(m20261211_000004_tax_support::Migration),
         ]
     }
 }

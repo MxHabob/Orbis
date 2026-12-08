@@ -1781,8 +1781,6 @@
   "ui_branch_set_default_success": "تم تعيين \"{branchName}\" كفرع افتراضي للمؤسسة",
   "ui_changelog_check_for_updates": "التحقق من التحديثات",
   "ui_changelog_checking": "جارٍ الفحص...",
-  "ui_changelog_fetching_live_release_data_from_github": "جارٍ تحميل البيانات الحقيقية من جيت هب...",
-  "ui_changelog_github_release": "عرض الإصدار في جيت هب",
   "ui_changelog_latest": "الأحدث",
   "ui_changelog_loading_release_changelog": "جارٍ تحميل معلومات الإصدار...",
   "ui_changelog_no_release_notes": "لا توجد ملاحظات إصدار لهذا الإصدار.",

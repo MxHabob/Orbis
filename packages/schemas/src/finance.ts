@@ -27,6 +27,8 @@ export const feeTemplateInputSchema = z.object({
     "annual",
   ]),
   is_mandatory: z.boolean(),
+  tax_rate: z.coerce.number().finite().min(0).max(100).default(0),
+  is_tax_inclusive: z.boolean().default(false),
 });
 
 export const feeAssignmentInputSchema = z.object({

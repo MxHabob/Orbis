@@ -571,13 +571,14 @@ pub fn list_docforge_data_sources() -> Vec<DocForgeDataSourceSchema> {
                 field("class_name", "Class", "الصف", "text"),
                 field("billed_amount", "Billed", "المستحق", "currency"),
                 field("discount_amount", "Discount", "الخصم", "currency"),
+                field("tax_amount", "Tax", "الضريبة", "currency"),
                 field("paid_amount", "Paid", "المدفوع", "currency"),
                 field("balance", "Balance", "المتبقي", "currency"),
                 field("status", "Status", "الحالة", "status"),
             ],
             groupable_fields: vec!["class_name".into(), "status".into()],
             sortable_fields: vec!["balance".into(), "student_name".into()],
-            aggregatable_fields: vec!["billed_amount".into(), "discount_amount".into(), "paid_amount".into(), "balance".into()],
+            aggregatable_fields: vec!["billed_amount".into(), "discount_amount".into(), "tax_amount".into(), "paid_amount".into(), "balance".into()],
         }],
     });
 
@@ -634,7 +635,11 @@ pub fn list_docforge_data_sources() -> Vec<DocForgeDataSourceSchema> {
             f.extend(student_identity_fields());
             f.push(field("receipt.number", "Receipt / Invoice #", "رقم الإيصال / الفاتورة", "text"));
             f.push(field("receipt.date", "Payment Date", "تاريخ الدفع", "date"));
+            f.push(field("receipt.subtotal", "Subtotal", "المبلغ قبل الضريبة", "currency"));
+            f.push(field("receipt.tax_rate", "Tax Rate (%)", "نسبة الضريبة (%)", "number"));
+            f.push(field("receipt.tax_amount", "Tax Amount", "قيمة الضريبة", "currency"));
             f.push(field("receipt.amount", "Amount Paid", "المبلغ المدفوع", "currency"));
+            f.push(field("$org.tax_id", "Organization Tax ID", "الرقم الضريبي للمنشأة", "text"));
             f.push(field("receipt.amount_in_words", "Amount in Words", "المبلغ كتابةً", "text"));
             f.push(field("receipt.payment_method", "Payment Method", "طريقة الدفع", "text"));
             f.push(field("receipt.cashier_name", "Cashier", "أمين الصندوق", "text"));
@@ -651,11 +656,12 @@ pub fn list_docforge_data_sources() -> Vec<DocForgeDataSourceSchema> {
                 field("quantity", "Qty", "الكمية", "number"),
                 field("unit_amount", "Unit Price", "سعر الوحدة", "currency"),
                 field("discount", "Discount", "الخصم", "currency"),
+                field("tax_amount", "Tax", "الضريبة", "currency"),
                 field("total", "Total", "الإجمالي", "currency"),
             ],
             groupable_fields: vec![],
             sortable_fields: vec![],
-            aggregatable_fields: vec!["discount".into(), "total".into()],
+            aggregatable_fields: vec!["discount".into(), "tax_amount".into(), "total".into()],
         }],
     });
 

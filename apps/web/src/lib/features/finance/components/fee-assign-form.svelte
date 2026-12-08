@@ -2,6 +2,7 @@
 import { onMount } from "svelte";
 import { api, extractErrorMessage } from "$lib/api";
 import { formatDateKey } from "$lib/core/i18n/format";
+import { formatDecimal } from "$lib/core/i18n";
 import type { EnrollmentDto, FeeTemplateDto } from "@orbis/sdk";
 import * as m from "$lib/paraglide/messages";
 import { FormController } from "$lib/shared/forms/form-controller.svelte";
@@ -10,6 +11,7 @@ import { FormField, toast } from "@orbis/ui";
 import { Button } from "@orbis/ui/button";
 import { Input } from "@orbis/ui/input";
 import SearchableSelect from "$lib/shared/components/searchable-select.svelte";
+import { calculateTaxPreview } from "../tax-preview";
 
 let {
   orgId,
@@ -37,6 +39,15 @@ const form = new FormController({
 
 const selectedTemplate = $derived(
   templates.find((item) => item.id === form.values.fee_template_id),
+);
+const taxPreview = $derived(
+  selectedTemplate
+    ? calculateTaxPreview(
+        Number(selectedTemplate.default_amount ?? 0),
+        Number(selectedTemplate.tax_rate ?? 0),
+        Boolean(selectedTemplate.is_tax_inclusive),
+      )
+    : null,
 );
 let dueDate = $state(formatDateKey(new Date()));
 
@@ -162,6 +173,15 @@ async function handleSubmit(e: SubmitEvent) {
         value={selectedTemplate?.default_amount ?? ""}
         readonly
       />
+      {#if taxPreview && Number(selectedTemplate?.tax_rate ?? 0) > 0}
+        <p class="mt-1.5 text-xs text-muted-foreground font-mono">
+          {m.finance_ui_tax_preview({
+            subtotal: formatDecimal(taxPreview.subtotal),
+            tax: formatDecimal(taxPreview.tax),
+            total: formatDecimal(taxPreview.total),
+          })}
+        </p>
+      {/if}
     {/snippet}
   </FormField>
 

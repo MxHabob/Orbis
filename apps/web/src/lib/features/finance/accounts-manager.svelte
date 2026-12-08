@@ -433,9 +433,7 @@ const treasurySource = $derived(
       balance_formatted: balFormatted,
       currency_code:
         account.allow_multi_currency !== false || !account.currency
-          ? isAr()
-            ? "متعدد العملات"
-            : "Multi-currency"
+          ? m.finance_ui_multi_currency()
           : account.currency,
       status: account.is_active ? "active" : "inactive",
       status_display: account.is_active

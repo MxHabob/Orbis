@@ -15,7 +15,13 @@ import * as m from "$lib/paraglide/messages";
 import { onMount } from "svelte";
 import { api, extractErrorMessage, queryClient, queryKeys } from "$lib/api";
 import { formatDateKey } from "$lib/core/i18n/format";
-import { formatCurrency, formatDate, l, isAr } from "$lib/core/i18n";
+import {
+  formatCurrency,
+  formatDate,
+  formatDecimal,
+  l,
+  isAr,
+} from "$lib/core/i18n";
 import type {
   JournalEntryDto,
   AccountDto,
@@ -362,7 +368,7 @@ async function handleSaveNew(continueEntry: boolean) {
       }
       if (!compoundTotals.isBalanced) {
         formError = m.finance_ui_je_unbalanced_error({
-          diff: compoundTotals.diff.toFixed(2),
+          diff: formatDecimal(compoundTotals.diff),
         });
         return;
       }
@@ -917,12 +923,12 @@ async function exportCsv() {
                     </Button>
                   </div>
                   <div class="flex flex-wrap items-center gap-3 font-mono text-[11px]">
-                    <span>{m.finance_ui_je_base_dr()} <strong>{compoundTotals.baseDebit.toFixed(2)}</strong></span>
-                    <span>{m.finance_ui_je_base_cr()} <strong>{compoundTotals.baseCredit.toFixed(2)}</strong></span>
+                    <span>{m.finance_ui_je_base_dr()} <strong>{formatDecimal(compoundTotals.baseDebit)}</strong></span>
+                    <span>{m.finance_ui_je_base_cr()} <strong>{formatDecimal(compoundTotals.baseCredit)}</strong></span>
                     <span class={compoundTotals.isBalanced ? "text-emerald-600 font-bold" : "text-destructive font-bold"}>
                       {compoundTotals.isBalanced
                         ? m.finance_ui_je_balanced()
-                        : `${m.finance_ui_je_diff()} ${compoundTotals.diff.toFixed(2)}`}
+                        : `${m.finance_ui_je_diff()} ${formatDecimal(compoundTotals.diff)}`}
                     </span>
                   </div>
                 </div>

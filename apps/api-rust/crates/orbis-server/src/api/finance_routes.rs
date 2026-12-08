@@ -90,6 +90,8 @@ pub struct FeeTemplateDto {
     pub frequency: String,
     pub is_mandatory: bool,
     pub is_active: bool,
+    pub tax_rate: Decimal,
+    pub is_tax_inclusive: bool,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
@@ -129,6 +131,8 @@ pub struct CreateFeeTemplateRequest {
     )]
     pub frequency: Option<String>,
     pub is_mandatory: Option<bool>,
+    pub tax_rate: Option<Decimal>,
+    pub is_tax_inclusive: Option<bool>,
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -145,6 +149,8 @@ pub struct UpdateFeeTemplateRequest {
     pub frequency: Option<String>,
     pub is_mandatory: Option<bool>,
     pub is_active: Option<bool>,
+    pub tax_rate: Option<Decimal>,
+    pub is_tax_inclusive: Option<bool>,
 }
 
 #[derive(Serialize, Deserialize, ToSchema, Clone)]
@@ -230,6 +236,9 @@ pub struct StudentFeeDto {
     pub fee_template_id: Uuid,
     pub original_amount: Decimal,
     pub discount_amount: Decimal,
+    pub subtotal_amount: Decimal,
+    pub tax_rate: Decimal,
+    pub tax_amount: Decimal,
     pub net_amount: Decimal,
     pub paid_amount: Decimal,
     pub balance_due: Decimal,
@@ -988,6 +997,8 @@ pub async fn create_fee_template(
             p.applicable_levels,
             p.frequency,
             p.is_mandatory,
+            p.tax_rate,
+            p.is_tax_inclusive,
         )
         .await?;
 
@@ -1007,6 +1018,8 @@ pub async fn create_fee_template(
         frequency: t.frequency.to_string(),
         is_mandatory: t.is_mandatory,
         is_active: t.is_active,
+        tax_rate: t.tax_rate,
+        is_tax_inclusive: t.is_tax_inclusive,
         created_at: t.created_at,
         updated_at: t.updated_at,
     }))
@@ -1044,6 +1057,8 @@ pub async fn list_fee_templates(
             frequency: t.frequency.to_string(),
             is_mandatory: t.is_mandatory,
             is_active: t.is_active,
+            tax_rate: t.tax_rate,
+            is_tax_inclusive: t.is_tax_inclusive,
             created_at: t.created_at,
             updated_at: t.updated_at,
         })
@@ -1080,6 +1095,9 @@ pub async fn generate_fee(
         fee_template_id: f.fee_template_id,
         original_amount: f.original_amount,
         discount_amount: f.discount_amount,
+        subtotal_amount: f.subtotal_amount,
+        tax_rate: f.tax_rate,
+        tax_amount: f.tax_amount,
         net_amount: f.net_amount,
         paid_amount: f.paid_amount,
         balance_due: f.balance_due,
@@ -1140,6 +1158,9 @@ pub async fn list_fees(
                 fee_template_id: f.fee_template_id,
                 original_amount: f.original_amount,
                 discount_amount: f.discount_amount,
+                subtotal_amount: f.subtotal_amount,
+                tax_rate: f.tax_rate,
+                tax_amount: f.tax_amount,
                 net_amount: f.net_amount,
                 paid_amount: f.paid_amount,
                 balance_due: f.balance_due,
@@ -1828,6 +1849,9 @@ pub async fn split_fee(
             fee_template_id: f.fee_template_id,
             original_amount: f.original_amount,
             discount_amount: f.discount_amount,
+            subtotal_amount: f.subtotal_amount,
+            tax_rate: f.tax_rate,
+            tax_amount: f.tax_amount,
             net_amount: f.net_amount,
             paid_amount: f.paid_amount,
             balance_due: f.balance_due,
@@ -1873,6 +1897,9 @@ pub async fn refund_fee(
         fee_template_id: f.fee_template_id,
         original_amount: f.original_amount,
         discount_amount: f.discount_amount,
+        subtotal_amount: f.subtotal_amount,
+        tax_rate: f.tax_rate,
+        tax_amount: f.tax_amount,
         net_amount: f.net_amount,
         paid_amount: f.paid_amount,
         balance_due: f.balance_due,
@@ -1918,6 +1945,8 @@ pub async fn get_fee_template(
         frequency: t.frequency.to_string(),
         is_mandatory: t.is_mandatory,
         is_active: t.is_active,
+        tax_rate: t.tax_rate,
+        is_tax_inclusive: t.is_tax_inclusive,
         created_at: t.created_at,
         updated_at: t.updated_at,
     }))
@@ -1951,6 +1980,8 @@ pub async fn update_fee_template(
             p.frequency,
             p.is_mandatory,
             p.is_active,
+            p.tax_rate,
+            p.is_tax_inclusive,
         )
         .await?;
 
@@ -1970,6 +2001,8 @@ pub async fn update_fee_template(
         frequency: t.frequency.to_string(),
         is_mandatory: t.is_mandatory,
         is_active: t.is_active,
+        tax_rate: t.tax_rate,
+        is_tax_inclusive: t.is_tax_inclusive,
         created_at: t.created_at,
         updated_at: t.updated_at,
     }))
