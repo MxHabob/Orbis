@@ -2,11 +2,13 @@ use async_trait::async_trait;
 use chrono::Utc;
 use orbis_app::context::RequestContext;
 use orbis_app::ports::repositories::{
-    AccountRepository, CurrencyRepository, DiscountTemplateRepository, FeeTemplateRepository,
-    GatewayPaymentPlan, JournalEntryRepository, LedgerAccountBalances, PaymentRepository,
-    StudentFeeRepository,
+    AccountBalanceRepository, AccountRepository, CostCenterRepository, CurrencyRepository,
+    DiscountTemplateRepository, FeeTemplateRepository, GatewayPaymentPlan, JournalEntryRepository,
+    LedgerAccountBalances, PaymentRepository, StudentFeeRepository,
 };
 use orbis_domain::entities::account::{Account as DomainAccount, AccountType};
+use orbis_domain::entities::account_balance::AccountBalance as DomainAccountBalance;
+use orbis_domain::entities::cost_center::CostCenter as DomainCostCenter;
 use orbis_domain::entities::currency::Currency as DomainCurrency;
 use orbis_domain::entities::discount_template::{
     DiscountTemplate as DomainDiscountTemplate, DiscountType,
@@ -36,6 +38,8 @@ use uuid::Uuid;
 
 use crate::models::{
     account::{self, Entity as AccountEntity},
+    account_balance::{self, Entity as AccountBalanceEntity},
+    cost_center::{self, Entity as CostCenterEntity},
     currency::{self, Entity as CurrencyEntity},
     discount_template::{self, Entity as DiscountTemplateEntity},
     exchange_rate::{self, Entity as ExchangeRateEntity},
@@ -95,7 +99,17 @@ impl AccountRepository for FinanceRepoImpl {
             .one(&self.db)
             .await
             .map_err(|e| DomainError::Internal(e.to_string()))?;
-        Ok(model.map(map_account_model_to_domain))
+        match model {
+            Some(m) => {
+                let mut map = load_account_balances_json(&self.db, m.org_id, &[m.id]).await?;
+                let mut acc = map_account_model_to_domain(m);
+                if let Some(bal) = map.remove(&acc.id) {
+                    acc.balances = bal;
+                }
+                Ok(Some(acc))
+            }
+            None => Ok(None),
+        }
     }
 
     async fn find_by_org(&self, org_id: Uuid) -> Result<Vec<DomainAccount>, DomainError> {
@@ -104,9 +118,17 @@ impl AccountRepository for FinanceRepoImpl {
             .all(&self.db)
             .await
             .map_err(|e| DomainError::Internal(e.to_string()))?;
+        let ids: Vec<Uuid> = models.iter().map(|m| m.id).collect();
+        let mut map = load_account_balances_json(&self.db, org_id, &ids).await?;
         Ok(models
             .into_iter()
-            .map(map_account_model_to_domain)
+            .map(|m| {
+                let mut acc = map_account_model_to_domain(m);
+                if let Some(bal) = map.remove(&acc.id) {
+                    acc.balances = bal;
+                }
+                acc
+            })
             .collect())
     }
 
@@ -121,7 +143,17 @@ impl AccountRepository for FinanceRepoImpl {
             .one(&self.db)
             .await
             .map_err(|e| DomainError::Internal(e.to_string()))?;
-        Ok(model.map(map_account_model_to_domain))
+        match model {
+            Some(m) => {
+                let mut map = load_account_balances_json(&self.db, m.org_id, &[m.id]).await?;
+                let mut acc = map_account_model_to_domain(m);
+                if let Some(bal) = map.remove(&acc.id) {
+                    acc.balances = bal;
+                }
+                Ok(Some(acc))
+            }
+            None => Ok(None),
+        }
     }
 
     async fn save(&self, ctx: &RequestContext, a: &DomainAccount) -> Result<(), DomainError> {
@@ -229,10 +261,9 @@ impl AccountRepository for FinanceRepoImpl {
             entity_type: Set(a.entity_type.clone()),
             entity_id: Set(a.entity_id),
             currency_code: Set(a.currency_code.clone()),
+            allow_multi_currency: Set(a.allow_multi_currency),
+            org_unit_id: Set(a.org_unit_id),
             is_active: Set(a.is_active),
-            balances: Set(existing
-                .as_ref()
-                .map_or_else(|| a.balances.clone(), |stored| stored.balances.clone())),
             created_by: Set(a.created_by),
             updated_by: Set(a.updated_by),
             version: Set(a.version),
@@ -353,19 +384,61 @@ fn map_account_model_to_domain(m: account::Model) -> DomainAccount {
         parent_id: m.parent_id,
         path: "/".to_string(),
         depth: 0,
-        currency_code: m.currency_code,
+        currency_code: m.currency_code.filter(|c| !c.trim().is_empty()),
+        allow_multi_currency: m.allow_multi_currency,
+        org_unit_id: m.org_unit_id,
         entity_type: m.entity_type,
         entity_id: m.entity_id,
         is_control_account: false,
         is_system_account: false,
         is_active: m.is_active,
-        balances: m.balances,
+        balances: serde_json::json!({}),
         created_by: m.created_by,
         updated_by: m.updated_by,
         version: m.version,
         created_at: m.created_at.into(),
         updated_at: m.updated_at.into(),
     }
+}
+
+async fn load_account_balances_json(
+    db: &impl ConnectionTrait,
+    org_id: Uuid,
+    account_ids: &[Uuid],
+) -> Result<HashMap<Uuid, serde_json::Value>, DomainError> {
+    if account_ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let rows = AccountBalanceEntity::find()
+        .filter(account_balance::Column::OrgId.eq(org_id))
+        .filter(account_balance::Column::AccountId.is_in(account_ids.iter().copied()))
+        .all(db)
+        .await
+        .map_err(|e| DomainError::Internal(e.to_string()))?;
+    let mut by_acc: HashMap<Uuid, HashMap<String, Decimal>> = HashMap::new();
+    for r in rows {
+        let net = (r.opening_debit + r.period_debit) - (r.opening_credit + r.period_credit);
+        *by_acc
+            .entry(r.account_id)
+            .or_default()
+            .entry(r.currency_code.to_uppercase())
+            .or_default() += net;
+    }
+    Ok(by_acc
+        .into_iter()
+        .map(|(acc_id, cur_map)| {
+            let obj: serde_json::Map<String, serde_json::Value> = cur_map
+                .into_iter()
+                .map(|(k, v)| {
+                    (
+                        k,
+                        serde_json::json!(v.to_string().parse::<f64>().unwrap_or(0.0)),
+                    )
+                })
+                .collect();
+            (acc_id, serde_json::Value::Object(obj))
+        })
+        .collect())
 }
 
 async fn insert_journal_lines(
@@ -375,13 +448,47 @@ async fn insert_journal_lines(
     if entry.lines.is_empty() {
         return Ok(());
     }
-    JournalEntryLineEntity::insert_many(entry.lines.iter().map(|line| {
+    JournalEntryLineEntity::insert_many(entry.lines.iter().enumerate().map(|(idx, line)| {
+        let line_currency = line
+            .currency_code
+            .clone()
+            .unwrap_or_else(|| entry.currency_code.clone());
+        let rate = if line.exchange_rate > Decimal::ZERO {
+            line.exchange_rate
+        } else {
+            entry.exchange_rate
+        };
+        let base_debit = if line.base_debit_amount > Decimal::ZERO {
+            line.base_debit_amount
+        } else if line.debit_amount > Decimal::ZERO {
+            line.debit_amount * rate
+        } else {
+            Decimal::ZERO
+        };
+        let base_credit = if line.base_credit_amount > Decimal::ZERO {
+            line.base_credit_amount
+        } else if line.credit_amount > Decimal::ZERO {
+            line.credit_amount * rate
+        } else {
+            Decimal::ZERO
+        };
         journal_entry_line::ActiveModel {
             id: Set(line.id),
             journal_entry_id: Set(entry.id),
             account_id: Set(line.account_id),
             debit_amount: Set(line.debit_amount),
             credit_amount: Set(line.credit_amount),
+            currency_code: Set(Some(line_currency)),
+            exchange_rate: Set(rate),
+            base_debit_amount: Set(base_debit),
+            base_credit_amount: Set(base_credit),
+            org_unit_id: Set(line.org_unit_id.or(entry.org_unit_id)),
+            cost_center_id: Set(line.cost_center_id),
+            line_index: Set(if line.line_index > 0 {
+                line.line_index
+            } else {
+                idx as i32 + 1
+            }),
             description: Set(line.description.clone()),
             entity_type: Set(line.entity_type.clone()),
             entity_id: Set(line.entity_id),
@@ -390,6 +497,124 @@ async fn insert_journal_lines(
     .exec(db)
     .await
     .map_err(|error| DomainError::Internal(error.to_string()))?;
+    Ok(())
+}
+
+async fn apply_account_balance_deltas(
+    db: &impl ConnectionTrait,
+    entry: &DomainJournalEntry,
+) -> Result<(), DomainError> {
+    if !matches!(
+        entry.status,
+        JournalPostingStatus::Posted | JournalPostingStatus::Reconciled
+    ) {
+        return Ok(());
+    }
+
+    if entry.lines.is_empty() {
+        return Ok(());
+    }
+
+    let now = Utc::now();
+    for line in &entry.lines {
+        let currency = line
+            .currency_code
+            .as_deref()
+            .unwrap_or(&entry.currency_code)
+            .to_uppercase();
+        let org_unit_id = line.org_unit_id.or(entry.org_unit_id);
+        let cost_center_id = line.cost_center_id;
+        let calendar_id = entry.calendar_id;
+        let balance_key =
+            DomainAccountBalance::make_key(calendar_id, org_unit_id, cost_center_id, &currency);
+        let rate = if line.exchange_rate > Decimal::ZERO {
+            line.exchange_rate
+        } else {
+            entry.exchange_rate
+        };
+        let base_debit = if line.base_debit_amount > Decimal::ZERO {
+            line.base_debit_amount
+        } else if line.debit_amount > Decimal::ZERO {
+            line.debit_amount * rate
+        } else {
+            Decimal::ZERO
+        };
+        let base_credit = if line.base_credit_amount > Decimal::ZERO {
+            line.base_credit_amount
+        } else if line.credit_amount > Decimal::ZERO {
+            line.credit_amount * rate
+        } else {
+            Decimal::ZERO
+        };
+
+        let active = account_balance::ActiveModel {
+            id: Set(Uuid::new_v4()),
+            org_id: Set(entry.org_id),
+            account_id: Set(line.account_id),
+            calendar_id: Set(calendar_id),
+            org_unit_id: Set(org_unit_id),
+            cost_center_id: Set(cost_center_id),
+            currency_code: Set(currency),
+            balance_key: Set(balance_key),
+            opening_debit: Set(Decimal::ZERO),
+            opening_credit: Set(Decimal::ZERO),
+            period_debit: Set(line.debit_amount),
+            period_credit: Set(line.credit_amount),
+            base_opening_debit: Set(Decimal::ZERO),
+            base_opening_credit: Set(Decimal::ZERO),
+            base_period_debit: Set(base_debit),
+            base_period_credit: Set(base_credit),
+            updated_at: Set(now),
+        };
+
+        AccountBalanceEntity::insert(active)
+            .on_conflict(
+                OnConflict::columns([
+                    account_balance::Column::OrgId,
+                    account_balance::Column::AccountId,
+                    account_balance::Column::BalanceKey,
+                ])
+                .values([
+                    (
+                        account_balance::Column::PeriodDebit,
+                        Expr::col((
+                            account_balance::Entity,
+                            account_balance::Column::PeriodDebit,
+                        ))
+                        .add(line.debit_amount),
+                    ),
+                    (
+                        account_balance::Column::PeriodCredit,
+                        Expr::col((
+                            account_balance::Entity,
+                            account_balance::Column::PeriodCredit,
+                        ))
+                        .add(line.credit_amount),
+                    ),
+                    (
+                        account_balance::Column::BasePeriodDebit,
+                        Expr::col((
+                            account_balance::Entity,
+                            account_balance::Column::BasePeriodDebit,
+                        ))
+                        .add(base_debit),
+                    ),
+                    (
+                        account_balance::Column::BasePeriodCredit,
+                        Expr::col((
+                            account_balance::Entity,
+                            account_balance::Column::BasePeriodCredit,
+                        ))
+                        .add(base_credit),
+                    ),
+                    (account_balance::Column::UpdatedAt, Expr::value(now)),
+                ])
+                .to_owned(),
+            )
+            .exec(db)
+            .await
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+    }
     Ok(())
 }
 
@@ -417,6 +642,13 @@ async fn load_journal_lines(
                     account_id: line.account_id,
                     debit_amount: line.debit_amount,
                     credit_amount: line.credit_amount,
+                    currency_code: line.currency_code,
+                    exchange_rate: line.exchange_rate,
+                    base_debit_amount: line.base_debit_amount,
+                    base_credit_amount: line.base_credit_amount,
+                    org_unit_id: line.org_unit_id,
+                    cost_center_id: line.cost_center_id,
+                    line_index: line.line_index,
                     description: line.description,
                     entity_type: line.entity_type,
                     entity_id: line.entity_id,
@@ -489,6 +721,9 @@ fn journal_header(entry: &DomainJournalEntry) -> journal_entry::ActiveModel {
         created_by: Set(entry.created_by),
         updated_by: Set(entry.updated_by),
         org_unit_id: Set(entry.org_unit_id),
+        calendar_id: Set(entry.calendar_id),
+        period_id: Set(entry.period_id),
+        document_type: Set(entry.document_type.clone()),
         version: Set(entry.version),
         created_at: Set(entry.created_at.into()),
         updated_at: Set(Some(entry.updated_at.into())),
@@ -497,28 +732,8 @@ fn journal_header(entry: &DomainJournalEntry) -> journal_entry::ActiveModel {
 
 fn map_journal_entry_model_to_domain(
     m: journal_entry::Model,
-    mut lines: Vec<JournalEntryLine>,
+    lines: Vec<JournalEntryLine>,
 ) -> DomainJournalEntry {
-    if lines.is_empty() && m.amount > Decimal::ZERO {
-        if let (Some(debit), Some(credit)) = (m.debit_account_id, m.credit_account_id) {
-            if debit != credit {
-                for (account_id, debit_amount, credit_amount) in [
-                    (debit, m.amount, Decimal::ZERO),
-                    (credit, Decimal::ZERO, m.amount),
-                ] {
-                    lines.push(JournalEntryLine {
-                        id: account_id,
-                        account_id,
-                        debit_amount,
-                        credit_amount,
-                        description: Some(m.description.clone()),
-                        entity_type: None,
-                        entity_id: None,
-                    });
-                }
-            }
-        }
-    }
     DomainJournalEntry {
         id: m.id,
         org_id: m.org_id,
@@ -552,6 +767,9 @@ fn map_journal_entry_model_to_domain(
             .unwrap_or_else(|| m.created_at.into()),
         updated_by: m.updated_by,
         org_unit_id: m.org_unit_id,
+        calendar_id: m.calendar_id,
+        period_id: m.period_id,
+        document_type: m.document_type,
         version: m.version,
     }
 }
@@ -647,21 +865,13 @@ impl JournalEntryRepository for FinanceRepoImpl {
         // SQLite sums NUMERIC values using floating point, so sum its decimal rows in Rust.
         let sql = format!(
             "WITH posted AS (
-                SELECT id, currency_code, amount, debit_account_id, credit_account_id
+                SELECT id, currency_code
                 FROM journal_entries
                 WHERE org_id = {org_param} AND accounting_date <= {date_param}
                     AND COALESCE(status, 'posted') <> 'draft'
              ), movements AS (
-                SELECT line.account_id, p.currency_code, line.debit_amount AS debit, line.credit_amount AS credit
+                SELECT line.account_id, COALESCE(line.currency_code, p.currency_code) AS currency_code, line.debit_amount AS debit, line.credit_amount AS credit
                 FROM posted p JOIN journal_entry_lines line ON line.journal_entry_id = p.id
-                UNION ALL
-                SELECT p.debit_account_id, p.currency_code, p.amount, 0 FROM posted p
-                WHERE p.debit_account_id <> p.credit_account_id AND p.amount > 0
-                    AND NOT EXISTS (SELECT 1 FROM journal_entry_lines l WHERE l.journal_entry_id = p.id)
-                UNION ALL
-                SELECT p.credit_account_id, p.currency_code, 0, p.amount FROM posted p
-                WHERE p.debit_account_id <> p.credit_account_id AND p.amount > 0
-                    AND NOT EXISTS (SELECT 1 FROM journal_entry_lines l WHERE l.journal_entry_id = p.id)
              )
              SELECT account_id, currency_code, CAST({debit} AS TEXT) AS debit,
                 CAST({credit} AS TEXT) AS credit FROM movements {group}"
@@ -766,6 +976,7 @@ impl JournalEntryRepository for FinanceRepoImpl {
             .await
             .map_err(|error| DomainError::Internal(error.to_string()))?;
         insert_journal_lines(&txn, entry).await?;
+        apply_account_balance_deltas(&txn, entry).await?;
         let event = if entry.status == JournalPostingStatus::Posted {
             DomainEvent::JournalEntryPosted {
                 entry_id: entry.id,
@@ -868,6 +1079,7 @@ impl JournalEntryRepository for FinanceRepoImpl {
             .await
             .map_err(|error| DomainError::Internal(error.to_string()))?;
         insert_journal_lines(&txn, entry).await?;
+        apply_account_balance_deltas(&txn, entry).await?;
         super::domain_event_persistence::insert_event(
             &txn,
             ctx,
@@ -2284,6 +2496,7 @@ impl StudentFeeRepository for FinanceRepoImpl {
             .await
             .map_err(|error| DomainError::Internal(error.to_string()))?;
         insert_journal_lines(&txn, entry).await?;
+        apply_account_balance_deltas(&txn, entry).await?;
         super::domain_event_persistence::insert_event(
             &txn,
             ctx,
@@ -2393,6 +2606,7 @@ impl StudentFeeRepository for FinanceRepoImpl {
             .await
             .map_err(|error| DomainError::Internal(error.to_string()))?;
         insert_journal_lines(&txn, entry).await?;
+        apply_account_balance_deltas(&txn, entry).await?;
         let journal_event = DomainEvent::JournalEntryPosted {
             entry_id: entry.id,
             amount: entry.amount,
@@ -2916,6 +3130,7 @@ impl PaymentRepository for FinanceRepoImpl {
                 .map_err(|error| DomainError::Internal(error.to_string()))?;
 
             insert_journal_lines(&txn, entry).await?;
+            apply_account_balance_deltas(&txn, entry).await?;
 
             payment_model(payment_record)
                 .insert(&txn)
@@ -3388,6 +3603,263 @@ fn map_payment_model_to_domain(m: payment::Model) -> DomainPayment {
     }
 }
 
+fn map_cost_center_model_to_domain(m: cost_center::Model) -> DomainCostCenter {
+    DomainCostCenter {
+        id: m.id,
+        org_id: m.org_id,
+        parent_id: m.parent_id,
+        path: m.path,
+        depth: m.depth,
+        code: m.code,
+        name: m.name,
+        name_ar: m.name_ar,
+        center_type: m.center_type,
+        org_unit_id: m.org_unit_id,
+        is_active: m.is_active,
+        created_by: m.created_by,
+        updated_by: m.updated_by,
+        created_at: m.created_at,
+        updated_at: m.updated_at,
+    }
+}
+
+#[async_trait]
+impl CostCenterRepository for FinanceRepoImpl {
+    async fn find_by_id(&self, id: Uuid) -> Result<Option<DomainCostCenter>, DomainError> {
+        let model = CostCenterEntity::find_by_id(id)
+            .one(&self.db)
+            .await
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        Ok(model.map(map_cost_center_model_to_domain))
+    }
+
+    async fn find_by_org(&self, org_id: Uuid) -> Result<Vec<DomainCostCenter>, DomainError> {
+        let models = CostCenterEntity::find()
+            .filter(cost_center::Column::OrgId.eq(org_id))
+            .order_by_asc(cost_center::Column::Code)
+            .all(&self.db)
+            .await
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        Ok(models
+            .into_iter()
+            .map(map_cost_center_model_to_domain)
+            .collect())
+    }
+
+    async fn find_by_code(
+        &self,
+        org_id: Uuid,
+        code: &str,
+    ) -> Result<Option<DomainCostCenter>, DomainError> {
+        let model = CostCenterEntity::find()
+            .filter(cost_center::Column::OrgId.eq(org_id))
+            .filter(cost_center::Column::Code.eq(code))
+            .one(&self.db)
+            .await
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        Ok(model.map(map_cost_center_model_to_domain))
+    }
+
+    async fn save(&self, ctx: &RequestContext, cc: &DomainCostCenter) -> Result<(), DomainError> {
+        if ctx.tenant_id != cc.org_id {
+            return Err(DomainError::Unauthorized("Organization mismatch".into()));
+        }
+        let existing = CostCenterEntity::find_by_id(cc.id)
+            .one(&self.db)
+            .await
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        let active = cost_center::ActiveModel {
+            id: Set(cc.id),
+            org_id: Set(cc.org_id),
+            parent_id: Set(cc.parent_id),
+            path: Set(cc.path.clone()),
+            depth: Set(cc.depth),
+            code: Set(cc.code.clone()),
+            name: Set(cc.name.clone()),
+            name_ar: Set(cc.name_ar.clone()),
+            center_type: Set(cc.center_type.clone()),
+            org_unit_id: Set(cc.org_unit_id),
+            is_active: Set(cc.is_active),
+            created_by: Set(cc.created_by),
+            updated_by: Set(cc.updated_by),
+            created_at: Set(cc.created_at),
+            updated_at: Set(cc.updated_at),
+        };
+        if existing.is_some() {
+            active
+                .update(&self.db)
+                .await
+                .map_err(|e| DomainError::Internal(e.to_string()))?;
+        } else {
+            active
+                .insert(&self.db)
+                .await
+                .map_err(|e| DomainError::Internal(e.to_string()))?;
+        }
+        Ok(())
+    }
+
+    async fn delete(&self, ctx: &RequestContext, cc: &DomainCostCenter) -> Result<(), DomainError> {
+        if ctx.tenant_id != cc.org_id {
+            return Err(DomainError::Unauthorized("Organization mismatch".into()));
+        }
+        if CostCenterEntity::find()
+            .filter(cost_center::Column::OrgId.eq(cc.org_id))
+            .filter(cost_center::Column::ParentId.eq(cc.id))
+            .one(&self.db)
+            .await
+            .map_err(|e| DomainError::Internal(e.to_string()))?
+            .is_some()
+        {
+            return Err(DomainError::Validation(
+                "Cannot delete cost center with children".into(),
+            ));
+        }
+        CostCenterEntity::delete_many()
+            .filter(cost_center::Column::Id.eq(cc.id))
+            .filter(cost_center::Column::OrgId.eq(cc.org_id))
+            .exec(&self.db)
+            .await
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        Ok(())
+    }
+}
+
+fn map_account_balance_model_to_domain(m: account_balance::Model) -> DomainAccountBalance {
+    DomainAccountBalance {
+        id: m.id,
+        org_id: m.org_id,
+        account_id: m.account_id,
+        calendar_id: m.calendar_id,
+        org_unit_id: m.org_unit_id,
+        cost_center_id: m.cost_center_id,
+        currency_code: m.currency_code,
+        balance_key: m.balance_key,
+        opening_debit: m.opening_debit,
+        opening_credit: m.opening_credit,
+        period_debit: m.period_debit,
+        period_credit: m.period_credit,
+        base_opening_debit: m.base_opening_debit,
+        base_opening_credit: m.base_opening_credit,
+        base_period_debit: m.base_period_debit,
+        base_period_credit: m.base_period_credit,
+        updated_at: m.updated_at,
+    }
+}
+
+#[async_trait]
+impl AccountBalanceRepository for FinanceRepoImpl {
+    async fn find_by_org(
+        &self,
+        org_id: Uuid,
+        calendar_id: Option<Uuid>,
+        org_unit_id: Option<Uuid>,
+        cost_center_id: Option<Uuid>,
+        currency_code: Option<&str>,
+    ) -> Result<Vec<DomainAccountBalance>, DomainError> {
+        let mut q = AccountBalanceEntity::find().filter(account_balance::Column::OrgId.eq(org_id));
+        if let Some(cal) = calendar_id {
+            q = q.filter(account_balance::Column::CalendarId.eq(cal));
+        }
+        if let Some(ou) = org_unit_id {
+            q = q.filter(account_balance::Column::OrgUnitId.eq(ou));
+        }
+        if let Some(cc) = cost_center_id {
+            q = q.filter(account_balance::Column::CostCenterId.eq(cc));
+        }
+        if let Some(cur) = currency_code {
+            q = q.filter(account_balance::Column::CurrencyCode.eq(cur.to_uppercase()));
+        }
+        let rows = q
+            .all(&self.db)
+            .await
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        Ok(rows
+            .into_iter()
+            .map(map_account_balance_model_to_domain)
+            .collect())
+    }
+
+    async fn find_by_account(
+        &self,
+        org_id: Uuid,
+        account_id: Uuid,
+        calendar_id: Option<Uuid>,
+    ) -> Result<Vec<DomainAccountBalance>, DomainError> {
+        let mut q = AccountBalanceEntity::find()
+            .filter(account_balance::Column::OrgId.eq(org_id))
+            .filter(account_balance::Column::AccountId.eq(account_id));
+        if let Some(cal) = calendar_id {
+            q = q.filter(account_balance::Column::CalendarId.eq(cal));
+        }
+        let rows = q
+            .all(&self.db)
+            .await
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        Ok(rows
+            .into_iter()
+            .map(map_account_balance_model_to_domain)
+            .collect())
+    }
+
+    async fn upsert_opening_balance(&self, b: &DomainAccountBalance) -> Result<(), DomainError> {
+        let active = account_balance::ActiveModel {
+            id: Set(b.id),
+            org_id: Set(b.org_id),
+            account_id: Set(b.account_id),
+            calendar_id: Set(b.calendar_id),
+            org_unit_id: Set(b.org_unit_id),
+            cost_center_id: Set(b.cost_center_id),
+            currency_code: Set(b.currency_code.to_uppercase()),
+            balance_key: Set(b.balance_key.clone()),
+            opening_debit: Set(b.opening_debit),
+            opening_credit: Set(b.opening_credit),
+            period_debit: Set(b.period_debit),
+            period_credit: Set(b.period_credit),
+            base_opening_debit: Set(b.base_opening_debit),
+            base_opening_credit: Set(b.base_opening_credit),
+            base_period_debit: Set(b.base_period_debit),
+            base_period_credit: Set(b.base_period_credit),
+            updated_at: Set(b.updated_at),
+        };
+        AccountBalanceEntity::insert(active)
+            .on_conflict(
+                OnConflict::columns([
+                    account_balance::Column::OrgId,
+                    account_balance::Column::AccountId,
+                    account_balance::Column::BalanceKey,
+                ])
+                .values([
+                    (
+                        account_balance::Column::OpeningDebit,
+                        Expr::value(b.opening_debit),
+                    ),
+                    (
+                        account_balance::Column::OpeningCredit,
+                        Expr::value(b.opening_credit),
+                    ),
+                    (
+                        account_balance::Column::BaseOpeningDebit,
+                        Expr::value(b.base_opening_debit),
+                    ),
+                    (
+                        account_balance::Column::BaseOpeningCredit,
+                        Expr::value(b.base_opening_credit),
+                    ),
+                    (
+                        account_balance::Column::UpdatedAt,
+                        Expr::value(b.updated_at),
+                    ),
+                ])
+                .to_owned(),
+            )
+            .exec(&self.db)
+            .await
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3720,23 +4192,59 @@ mod tests {
     }
 
     fn test_entry(org_id: Uuid, id: Uuid, now: chrono::DateTime<Utc>) -> DomainJournalEntry {
+        let debit_account_id = Uuid::new_v4();
+        let credit_account_id = Uuid::new_v4();
+        let amount = Decimal::new(4000, 2);
         DomainJournalEntry {
             id,
             org_id,
             reference_number: format!("PAY-{}", id),
             accounting_date: now.date_naive(),
-            amount: Decimal::new(4000, 2),
+            amount,
             currency_code: "SAR".into(),
             exchange_rate: Decimal::ONE,
-            base_amount: Decimal::new(4000, 2),
-            debit_account_id: Uuid::new_v4(),
-            credit_account_id: Uuid::new_v4(),
+            base_amount: amount,
+            debit_account_id,
+            credit_account_id,
             description: "Test payment".into(),
             description_ar: None,
             source_type: "student_payment".into(),
             source_id: Some(id),
             status: JournalPostingStatus::Posted,
-            lines: Vec::new(),
+            lines: vec![
+                JournalEntryLine {
+                    id: Uuid::new_v4(),
+                    account_id: debit_account_id,
+                    debit_amount: amount,
+                    credit_amount: Decimal::ZERO,
+                    currency_code: Some("SAR".into()),
+                    exchange_rate: Decimal::ONE,
+                    base_debit_amount: amount,
+                    base_credit_amount: Decimal::ZERO,
+                    org_unit_id: None,
+                    cost_center_id: None,
+                    line_index: 1,
+                    description: Some("Test payment".into()),
+                    entity_type: None,
+                    entity_id: None,
+                },
+                JournalEntryLine {
+                    id: Uuid::new_v4(),
+                    account_id: credit_account_id,
+                    debit_amount: Decimal::ZERO,
+                    credit_amount: amount,
+                    currency_code: Some("SAR".into()),
+                    exchange_rate: Decimal::ONE,
+                    base_debit_amount: Decimal::ZERO,
+                    base_credit_amount: amount,
+                    org_unit_id: None,
+                    cost_center_id: None,
+                    line_index: 2,
+                    description: Some("Test payment".into()),
+                    entity_type: None,
+                    entity_id: None,
+                },
+            ],
             is_reversed: false,
             reversed_by: None,
             reversal_reason: None,
@@ -3745,6 +4253,9 @@ mod tests {
             updated_at: now,
             updated_by: None,
             org_unit_id: None,
+            calendar_id: None,
+            period_id: None,
+            document_type: None,
             version: 1,
         }
     }
@@ -3820,6 +4331,14 @@ mod tests {
                 .if_not_exists()
                 .to_owned(),
             schema
+                .create_table_from_entity(AccountBalanceEntity)
+                .if_not_exists()
+                .to_owned(),
+            schema
+                .create_table_from_entity(CostCenterEntity)
+                .if_not_exists()
+                .to_owned(),
+            schema
                 .create_table_from_entity(crate::models::jobs::Entity)
                 .if_not_exists()
                 .to_owned(),
@@ -3832,6 +4351,11 @@ mod tests {
                 .await
                 .unwrap();
         }
+        db.execute_unprepared(
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_account_balances_unique_key ON account_balances (org_id, account_id, balance_key);",
+        )
+        .await
+        .unwrap();
     }
 
     #[tokio::test]
@@ -3852,6 +4376,13 @@ mod tests {
             account_id,
             debit_amount: Decimal::ONE,
             credit_amount: Decimal::ZERO,
+            currency_code: None,
+            exchange_rate: Decimal::ONE,
+            base_debit_amount: Decimal::ONE,
+            base_credit_amount: Decimal::ZERO,
+            org_unit_id: None,
+            cost_center_id: None,
+            line_index: 1,
             description: None,
             entity_type: None,
             entity_id: None,
@@ -3861,6 +4392,13 @@ mod tests {
             account_id: detailed.credit_account_id,
             debit_amount: Decimal::ZERO,
             credit_amount: Decimal::ONE,
+            currency_code: None,
+            exchange_rate: Decimal::ONE,
+            base_debit_amount: Decimal::ZERO,
+            base_credit_amount: Decimal::ONE,
+            org_unit_id: None,
+            cost_center_id: None,
+            line_index: 2,
             description: None,
             entity_type: None,
             entity_id: None,
@@ -4135,7 +4673,9 @@ mod tests {
             parent_id: None,
             path: "/1001/".into(),
             depth: 0,
-            currency_code: "YER".into(),
+            currency_code: Some("YER".into()),
+            allow_multi_currency: true,
+            org_unit_id: None,
             entity_type: None,
             entity_id: None,
             is_control_account: false,
@@ -4595,6 +5135,13 @@ mod tests {
             account_id,
             debit_amount,
             credit_amount,
+            currency_code: None,
+            exchange_rate: Decimal::ONE,
+            base_debit_amount: debit_amount,
+            base_credit_amount: credit_amount,
+            org_unit_id: None,
+            cost_center_id: None,
+            line_index: 0,
             description: None,
             entity_type: None,
             entity_id: None,
@@ -4894,6 +5441,9 @@ mod tests {
             .unwrap();
         assert_eq!(stored.paid_amount, paid_fee.paid_amount);
         refund.id = Uuid::new_v4();
+        for line in &mut refund.lines {
+            line.id = Uuid::new_v4();
+        }
         repo.save_fee_refund(&test_context(org_id), &paid_fee, &updated, &refund)
             .await
             .unwrap();

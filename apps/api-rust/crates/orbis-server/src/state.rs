@@ -299,7 +299,11 @@ impl AppState {
             .with_student_repo(student_repo.clone())
             .with_enrollment_repo(student_repo.clone())
             .with_employee_repo(employee_repo.clone())
-            .with_period_repo(calendar_repo.clone()),
+            .with_period_repo(calendar_repo.clone())
+            .with_cost_center_repo(finance_repo.clone())
+            .with_calendar_repo(calendar_repo.clone())
+            .with_account_balance_repo(finance_repo.clone())
+            .with_org_unit_repo(org_unit_repo.clone()),
         );
 
         let student_service = Arc::new(
@@ -609,24 +613,27 @@ impl AppState {
             permission_checker.clone(),
         ));
 
-        let bootstrap_service = Arc::new(orbis_app::services::BootstrapService::new(
-            org_repo.clone(),
-            user_repo.clone(),
-            person_repo.clone(),
-            identity_repo.clone(),
-            group_repo.clone(),
-            Arc::new(orbis_infra::repositories::role_repo::RoleRepoImpl::new(
-                db.clone(),
-            )),
-            settings_repo.clone(),
-            Arc::new(orbis_infra::repositories::system_repo::SystemRepoImpl { db: db.clone() }),
-            finance_repo.clone(),
-            finance_repo.clone(),
-            report_definition_repo.clone(),
-            report_template_repo.clone(),
-            password_hasher.clone(),
-            event_bus.clone(),
-        ));
+        let bootstrap_service = Arc::new(
+            orbis_app::services::BootstrapService::new(
+                org_repo.clone(),
+                user_repo.clone(),
+                person_repo.clone(),
+                identity_repo.clone(),
+                group_repo.clone(),
+                Arc::new(orbis_infra::repositories::role_repo::RoleRepoImpl::new(
+                    db.clone(),
+                )),
+                settings_repo.clone(),
+                Arc::new(orbis_infra::repositories::system_repo::SystemRepoImpl { db: db.clone() }),
+                finance_repo.clone(),
+                finance_repo.clone(),
+                report_definition_repo.clone(),
+                report_template_repo.clone(),
+                password_hasher.clone(),
+                event_bus.clone(),
+            )
+            .with_cost_center_repo(finance_repo.clone()),
+        );
 
         let onboarding_service = Arc::new(orbis_app::services::OnboardingService::new(
             org_repo.clone(),

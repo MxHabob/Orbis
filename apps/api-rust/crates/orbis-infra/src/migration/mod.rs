@@ -55,6 +55,9 @@ mod m20261209_000007_group_uniqueness;
 mod m20261209_000008_exam_control_accuracy;
 mod m20261210_000001_person_ledger_accounts;
 mod m20261210_000002_employee_compensation;
+mod m20261211_000001_accounting_engine_rebuild;
+mod m20261211_000002_fix_sqlite_numeric_defaults;
+mod m20261211_000003_sqlite_real_affinity;
 
 pub struct Migrator;
 
@@ -152,6 +155,9 @@ impl MigratorTrait for Migrator {
             Box::new(m20261209_000008_exam_control_accuracy::Migration),
             Box::new(m20261210_000001_person_ledger_accounts::Migration),
             Box::new(m20261210_000002_employee_compensation::Migration),
+            Box::new(m20261211_000001_accounting_engine_rebuild::Migration),
+            Box::new(m20261211_000002_fix_sqlite_numeric_defaults::Migration),
+            Box::new(m20261211_000003_sqlite_real_affinity::Migration),
         ]
     }
 }
@@ -212,5 +218,162 @@ mod sqlite_tests {
                 .await
                 .unwrap_or_else(|error| panic!("desktop SQLite migration {name} failed: {error}"));
         }
+    }
+
+    #[tokio::test]
+    async fn sqlite_journal_entries_decode_decimal_one_without_integer_mismatch() {
+        use crate::models::{journal_entry, journal_entry_line};
+        use sea_orm::{ActiveModelTrait, EntityTrait, Set, prelude::Decimal};
+
+        let db = sea_orm::Database::connect("sqlite::memory:")
+            .await
+            .expect("connect to SQLite");
+        Migrator::up(&db, None).await.expect("apply migrations");
+
+        let je_id = uuid::Uuid::new_v4();
+        let org_id = uuid::Uuid::new_v4();
+        let acc_id = uuid::Uuid::new_v4();
+        let line_id = uuid::Uuid::new_v4();
+
+        journal_entry::ActiveModel {
+            id: Set(je_id),
+            org_id: Set(org_id),
+            reference_number: Set("JE-TEST-1".to_string()),
+            accounting_date: Set(chrono::NaiveDate::from_ymd_opt(2026, 12, 8).unwrap()),
+            amount: Set(Decimal::from(100)),
+            currency_code: Set("YER".to_string()),
+            exchange_rate: Set(Decimal::ONE),
+            base_amount: Set(Decimal::from(100)),
+            debit_account_id: Set(Some(acc_id)),
+            credit_account_id: Set(Some(acc_id)),
+            description: Set("Test".to_string()),
+            description_ar: Set(None),
+            source_type: Set(Some("manual".to_string())),
+            source_id: Set(None),
+            status: Set(Some("posted".to_string())),
+            is_reversed: Set(Some(false)),
+            reversed_by: Set(None),
+            reversal_reason: Set(None),
+            created_by: Set(None),
+            created_at: Set(chrono::Utc::now().into()),
+            updated_at: Set(None),
+            updated_by: Set(None),
+            org_unit_id: Set(None),
+            calendar_id: Set(None),
+            period_id: Set(None),
+            document_type: Set(Some("journal".to_string())),
+            version: Set(1),
+        }
+        .insert(&db)
+        .await
+        .expect("insert journal_entry");
+
+        journal_entry_line::ActiveModel {
+            id: Set(line_id),
+            journal_entry_id: Set(je_id),
+            account_id: Set(acc_id),
+            debit_amount: Set(Decimal::from(100)),
+            credit_amount: Set(Decimal::ZERO),
+            currency_code: Set(Some("YER".to_string())),
+            exchange_rate: Set(Decimal::ONE),
+            base_debit_amount: Set(Decimal::from(100)),
+            base_credit_amount: Set(Decimal::ZERO),
+            org_unit_id: Set(None),
+            cost_center_id: Set(None),
+            line_index: Set(0),
+            description: Set(None),
+            entity_type: Set(None),
+            entity_id: Set(None),
+        }
+        .insert(&db)
+        .await
+        .expect("insert journal_entry_line");
+
+        let entries = journal_entry::Entity::find()
+            .all(&db)
+            .await
+            .expect("decode journal_entries");
+        assert_eq!(entries.len(), 1);
+        let lines = journal_entry_line::Entity::find()
+            .all(&db)
+            .await
+            .expect("decode journal_entry_lines");
+        assert_eq!(lines.len(), 1);
+
+        // Also test when SQLite stores integer 1 in exchange_rate (e.g., from legacy/migrated rows)
+        use sea_orm::ConnectionTrait;
+        db.execute_unprepared("UPDATE journal_entries SET exchange_rate = 1; UPDATE journal_entry_lines SET exchange_rate = 1;")
+            .await
+            .expect("update exchange_rate to integer 1");
+
+        let entries2 = journal_entry::Entity::find()
+            .all(&db)
+            .await
+            .expect("decode journal_entries with integer 1 exchange_rate");
+        assert_eq!(entries2.len(), 1);
+
+        let lines2 = journal_entry_line::Entity::find()
+            .all(&db)
+            .await
+            .expect("decode journal_entry_lines with integer 1 exchange_rate");
+        assert_eq!(lines2.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn sqlite_real_affinity_migration_fixes_numeric_exchange_rate() {
+        use crate::models::journal_entry_line;
+        use sea_orm::{ConnectionTrait, EntityTrait};
+
+        let db = sea_orm::Database::connect("sqlite::memory:")
+            .await
+            .expect("connect to SQLite");
+        let je_id = uuid::Uuid::new_v4();
+        let acc_id = uuid::Uuid::new_v4();
+        let line_id = uuid::Uuid::new_v4();
+        db.execute_unprepared(
+            "CREATE TABLE journal_entry_lines (
+                id BLOB NOT NULL PRIMARY KEY,
+                journal_entry_id BLOB NOT NULL,
+                account_id BLOB NOT NULL,
+                debit_amount NUMERIC NOT NULL DEFAULT 0.0,
+                credit_amount NUMERIC NOT NULL DEFAULT 0.0,
+                currency_code TEXT NULL,
+                exchange_rate NUMERIC NOT NULL DEFAULT 1.0,
+                base_debit_amount NUMERIC NOT NULL DEFAULT 0.0,
+                base_credit_amount NUMERIC NOT NULL DEFAULT 0.0,
+                org_unit_id BLOB NULL,
+                cost_center_id BLOB NULL,
+                line_index INTEGER NOT NULL DEFAULT 0,
+                description TEXT NULL,
+                entity_type TEXT NULL,
+                entity_id BLOB NULL
+            );",
+        )
+        .await
+        .unwrap();
+
+        let to_hex =
+            |u: uuid::Uuid| -> String { u.as_bytes().iter().map(|b| format!("{b:02X}")).collect() };
+        db.execute_unprepared(&format!(
+            "INSERT INTO journal_entry_lines (id, journal_entry_id, account_id, debit_amount, credit_amount, exchange_rate, base_debit_amount, base_credit_amount, line_index)
+             VALUES (X'{}', X'{}', X'{}', 100, 0, 1, 100, 0, 0);",
+            to_hex(line_id),
+            to_hex(je_id),
+            to_hex(acc_id),
+        ))
+        .await
+        .unwrap();
+
+        let manager = SchemaManager::new(&db);
+        m20261211_000003_sqlite_real_affinity::Migration
+            .up(&manager)
+            .await
+            .unwrap();
+
+        let lines = journal_entry_line::Entity::find()
+            .all(&db)
+            .await
+            .expect("decode journal_entry_lines after real affinity migration");
+        assert_eq!(lines.len(), 1);
     }
 }

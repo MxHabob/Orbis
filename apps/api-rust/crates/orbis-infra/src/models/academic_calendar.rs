@@ -27,6 +27,7 @@ pub struct Model {
     pub locked_by: Option<Uuid>,
     pub lock_reason: Option<String>,
     pub current_period_id: Option<Uuid>,
+    pub closing_entry_id: Option<Uuid>,
     pub archived_at: Option<DateTime<Utc>>,
     pub archived_by: Option<Uuid>,
     pub notes: Option<String>,

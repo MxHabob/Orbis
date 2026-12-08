@@ -27,6 +27,9 @@ pub struct Model {
     pub updated_at: Option<DateTimeWithTimeZone>,
     pub updated_by: Option<Uuid>,
     pub org_unit_id: Option<Uuid>,
+    pub calendar_id: Option<Uuid>,
+    pub period_id: Option<Uuid>,
+    pub document_type: Option<String>,
     pub version: i32,
 }
 

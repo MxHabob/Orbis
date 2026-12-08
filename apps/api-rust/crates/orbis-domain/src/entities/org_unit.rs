@@ -28,6 +28,7 @@ pub struct OrgUnit {
     pub settings: Option<serde_json::Value>,
     pub local_policies: Option<serde_json::Value>,
     pub data_isolation: String, // shared, isolated, read_only
+    pub clearing_account_id: Option<Uuid>,
 
     // Denormalized Hierarchy Counts
     pub children_count: i32,

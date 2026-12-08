@@ -34,6 +34,14 @@ import {
   type SettleGatewayPayoutRequest,
   type PostPayrollRequest,
   type DisbursePayrollRequest,
+  type CostCenterDto,
+  type CreateCostCenterRequest,
+  type UpdateCostCenterRequest,
+  type AccountBalanceDto,
+  type AccountBalancesQuery,
+  type SetOpeningBalanceRequest,
+  type DualCurrencyEntryRequest,
+  type InterBranchEntryRequest,
 } from "$lib/api";
 
 import { authStore } from "$lib/stores";
@@ -643,6 +651,128 @@ export function createDisbursePayrollMutation() {
       queryClient.invalidateQueries({
         queryKey: queryKeys.finance.statement(),
       });
+    },
+  }));
+}
+
+/** Cost Centers queries & mutations */
+export function createCostCentersQuery(
+  orgId: () => string,
+  enabled: () => boolean = () => true,
+) {
+  return createQuery<CostCenterDto[]>(() => ({
+    queryKey: queryKeys.finance.costCenters(orgId()),
+    queryFn: () => api.listCostCenters(),
+    enabled: Boolean(orgId()) && enabled(),
+    staleTime: 5 * 60 * 1000,
+  }));
+}
+
+export function createCreateCostCenterMutation() {
+  const queryClient = useQueryClient();
+  return createMutation(() => ({
+    mutationFn: (req: CreateCostCenterRequest) => api.createCostCenter(req),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.finance.all });
+    },
+  }));
+}
+
+export function createUpdateCostCenterMutation() {
+  const queryClient = useQueryClient();
+  return createMutation(() => ({
+    mutationFn: ({ id, req }: { id: string; req: UpdateCostCenterRequest }) =>
+      api.updateCostCenter(id, req),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.finance.all });
+    },
+  }));
+}
+
+export function createDeleteCostCenterMutation() {
+  const queryClient = useQueryClient();
+  return createMutation(() => ({
+    mutationFn: (id: string) => api.deleteCostCenter(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.finance.all });
+    },
+  }));
+}
+
+/** Normalized Account Balances query & Opening Balance mutation */
+export function createAccountBalancesQuery(
+  orgId: () => string,
+  params?: () => AccountBalancesQuery | undefined,
+  enabled: () => boolean = () => true,
+) {
+  return createQuery<AccountBalanceDto[]>(() => {
+    const q = params?.();
+    return {
+      queryKey: queryKeys.finance.accountBalances(orgId(), q),
+      queryFn: () => api.listAccountBalances(q),
+      enabled: Boolean(orgId()) && enabled(),
+      staleTime: 60 * 1000,
+    };
+  });
+}
+
+export function createSetOpeningBalanceMutation() {
+  const queryClient = useQueryClient();
+  return createMutation(() => ({
+    mutationFn: (req: SetOpeningBalanceRequest) => api.setOpeningBalance(req),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.finance.all });
+    },
+  }));
+}
+
+export function createDualCurrencyEntryMutation() {
+  const queryClient = useQueryClient();
+  return createMutation(() => ({
+    mutationFn: (req: DualCurrencyEntryRequest) =>
+      api.createDualCurrencyEntry(req),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.finance.all });
+    },
+  }));
+}
+
+export function createInterBranchEntryMutation() {
+  const queryClient = useQueryClient();
+  return createMutation(() => ({
+    mutationFn: (req: InterBranchEntryRequest) =>
+      api.createInterBranchEntry(req),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.finance.all });
+    },
+  }));
+}
+
+export function createCloseCalendarAccountingMutation() {
+  const queryClient = useQueryClient();
+  return createMutation(() => ({
+    mutationFn: ({
+      calendarId,
+      retainedEarningsAccountId,
+    }: {
+      calendarId: string;
+      retainedEarningsAccountId: string;
+    }) => api.closeCalendarAccounting(calendarId, retainedEarningsAccountId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.finance.all });
+      queryClient.invalidateQueries({ queryKey: ["academic"] });
+    },
+  }));
+}
+
+export function createEnsureBranchClearingAccountMutation() {
+  const queryClient = useQueryClient();
+  return createMutation(() => ({
+    mutationFn: (orgUnitId: string) =>
+      api.ensureBranchClearingAccount(orgUnitId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.finance.all });
+      queryClient.invalidateQueries({ queryKey: ["org"] });
     },
   }));
 }

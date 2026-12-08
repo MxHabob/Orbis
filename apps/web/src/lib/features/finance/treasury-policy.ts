@@ -9,6 +9,17 @@ export function treasuryKind(account: AccountDto): "cash" | "bank" | undefined {
   if (["110102", "110103", "110104"].includes(account.code)) return "bank";
 }
 
+export function accountAcceptsCurrency(
+  account: Pick<AccountDto, "currency" | "allow_multi_currency">,
+  currency?: string,
+): boolean {
+  if (!currency) return true;
+  if (account.allow_multi_currency !== false || !account.currency) {
+    return true;
+  }
+  return account.currency.toUpperCase() === currency.toUpperCase();
+}
+
 export function eligibleTreasuries(
   accounts: AccountDto[],
   method: string,
@@ -21,7 +32,7 @@ export function eligibleTreasuries(
     (account) =>
       treasuryKind(account) === (isCash ? "cash" : "bank") &&
       (!isCash || !cashAssignment || account.id === cashAssignment) &&
-      (!currency || account.currency.toUpperCase() === currency.toUpperCase()),
+      accountAcceptsCurrency(account, currency),
   );
 }
 

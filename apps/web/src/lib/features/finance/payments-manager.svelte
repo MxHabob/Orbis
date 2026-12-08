@@ -13,7 +13,11 @@ import JournalLineDetails from "./components/journal-line-details.svelte";
 import VoucherMetadata from "./components/voucher-metadata.svelte";
 import { authStore } from "$lib/stores";
 import { createCashierAssignmentQuery } from "./queries";
-import { eligibleTreasuries, resolveTreasury } from "./treasury-policy";
+import {
+  accountAcceptsCurrency,
+  eligibleTreasuries,
+  resolveTreasury,
+} from "./treasury-policy";
 import { LoadingIndicator } from "@orbis/ui";
 import * as m from "$lib/paraglide/messages";
 import { localizeHref } from "$lib/paraglide/runtime";
@@ -148,7 +152,7 @@ const availableCurrencies = $derived([
     new Set(
       treasuries
         .map((account) => account.currency)
-        .filter((currency) => Boolean(currency))
+        .filter((currency): currency is string => Boolean(currency))
         .filter(
           (currency) =>
             !currencies.some(
@@ -179,9 +183,8 @@ const methodTreasuries = $derived(
   eligibleTreasuries(treasuries, paymentMethod, cashAssignment),
 );
 const treasuryAccountsForCurrency = $derived(
-  methodTreasuries.filter(
-    (account) =>
-      account.currency.toUpperCase() === selectedCurrency.toUpperCase(),
+  methodTreasuries.filter((account) =>
+    accountAcceptsCurrency(account, selectedCurrency),
   ),
 );
 const activeTreasuryId = $derived(
@@ -205,8 +208,7 @@ const receivableAccounts = $derived(
     (account) =>
       account.is_active &&
       !isCashOrBankAccount(account) &&
-      String(account.currency).toUpperCase() ===
-        String(selectedCurrency).toUpperCase(),
+      accountAcceptsCurrency(account, selectedCurrency),
   ),
 );
 const calculatedTotal = $derived(
@@ -322,10 +324,15 @@ async function loadData(refreshPayments = true) {
 function handleCurrencyChange(currency: string | undefined) {
   if (!currency || currency === selectedCurrency) return;
   selectedCurrency = currency.toUpperCase();
-  const matchingTreasury = methodTreasuries.find(
-    (account) =>
-      String(account.currency).toUpperCase() === String(currency).toUpperCase(),
-  );
+  const matchingTreasury =
+    methodTreasuries.find(
+      (account) =>
+        String(account.id) === selectedTreasuryId &&
+        accountAcceptsCurrency(account, currency),
+    ) ??
+    methodTreasuries.find((account) =>
+      accountAcceptsCurrency(account, currency),
+    );
   if (matchingTreasury) handleTreasuryChange(String(matchingTreasury.id));
   else {
     selectedTreasuryId = "";
@@ -335,19 +342,23 @@ function handleCurrencyChange(currency: string | undefined) {
 
 function handleTreasuryChange(accountId: string) {
   selectedTreasuryId = accountId;
-  const currency = treasuries.find(
+  const treasury = treasuries.find(
     (account) => String(account.id) === accountId,
-  )?.currency;
-  if (currency) selectedCurrency = currency.toUpperCase();
+  );
+  const restrictedCurrency =
+    treasury && treasury.allow_multi_currency === false
+      ? treasury.currency
+      : null;
+  if (restrictedCurrency) selectedCurrency = restrictedCurrency.toUpperCase();
+  const targetCurrency = restrictedCurrency || selectedCurrency;
   for (const line of receiptLines) {
     const receivableAccount = accounts.find(
       (account) => String(account.id) === line.accountId,
     );
     if (
       receivableAccount &&
-      currency &&
-      String(receivableAccount.currency).toUpperCase() !==
-        String(currency).toUpperCase()
+      targetCurrency &&
+      !accountAcceptsCurrency(receivableAccount, targetCurrency)
     ) {
       line.accountId = "";
     }
@@ -506,6 +517,7 @@ async function handleSavePayment(continueEntry: boolean) {
     if (storageKey) gatewayAttemptId = persistentGatewayAttempt(storageKey);
     await api.processPayment({
       ...request,
+      currency_code: selectedCurrency || undefined,
       idempotency_key:
         gatewayAttemptId ?? (await getPaymentAttemptKey(request)),
     });

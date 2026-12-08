@@ -243,6 +243,105 @@ import type {
 // SHARED ENVELOPES & ALIASES
 // ═══════════════════════════════════════════════════════════════
 
+export type CostCenterDto = {
+  id: string;
+  org_id: string;
+  parent_id?: string | null;
+  path: string;
+  depth: number;
+  code: string;
+  name: string;
+  name_ar?: string | null;
+  center_type: string;
+  org_unit_id?: string | null;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+};
+
+export type CreateCostCenterRequest = {
+  code: string;
+  name: string;
+  name_ar?: string | null;
+  center_type?: string;
+  parent_id?: string | null;
+  org_unit_id?: string | null;
+};
+
+export type UpdateCostCenterRequest = {
+  name?: string;
+  name_ar?: string | null;
+  center_type?: string;
+  org_unit_id?: string | null;
+  is_active?: boolean;
+};
+
+export type AccountBalanceDto = {
+  id: string;
+  org_id: string;
+  account_id: string;
+  calendar_id?: string | null;
+  org_unit_id?: string | null;
+  cost_center_id?: string | null;
+  currency_code: string;
+  balance_key: string;
+  opening_debit: string;
+  opening_credit: string;
+  period_debit: string;
+  period_credit: string;
+  base_opening_debit: string;
+  base_opening_credit: string;
+  base_period_debit: string;
+  base_period_credit: string;
+  updated_at: string;
+};
+
+export type AccountBalancesQuery = {
+  calendar_id?: string;
+  org_unit_id?: string;
+  cost_center_id?: string;
+  currency_code?: string;
+};
+
+export type SetOpeningBalanceRequest = {
+  account_id: string;
+  calendar_id?: string | null;
+  org_unit_id?: string | null;
+  cost_center_id?: string | null;
+  currency_code: string;
+  opening_debit: number | string;
+  opening_credit: number | string;
+};
+
+export type DualCurrencyEntryRequest = {
+  debit_account_id: string;
+  debit_currency: string;
+  debit_amount: number | string;
+  credit_account_id: string;
+  credit_currency: string;
+  credit_amount: number | string;
+  accounting_date?: string;
+  description: string;
+  org_unit_id?: string | null;
+  debit_cost_center_id?: string | null;
+  credit_cost_center_id?: string | null;
+  entity_type?: string | null;
+  entity_id?: string | null;
+};
+
+export type InterBranchEntryRequest = {
+  from_org_unit_id: string;
+  to_org_unit_id: string;
+  from_account_id: string;
+  to_account_id: string;
+  currency_code: string;
+  amount: number | string;
+  accounting_date?: string;
+  description: string;
+  from_cost_center_id?: string | null;
+  to_cost_center_id?: string | null;
+};
+
 export type AiAttachment = {
   document_id?: string | null;
   mime_type?: string | null;
@@ -2742,6 +2841,28 @@ export interface OrbisApiClient {
   previewPayroll(period: string): Promise<PayrollItemInputDto[]>;
   postPayrollAccrual(req: PostPayrollRequest): Promise<JournalEntryDto>;
   disbursePayroll(req: DisbursePayrollRequest): Promise<JournalEntryDto>;
+  listCostCenters(): Promise<CostCenterDto[]>;
+  createCostCenter(req: CreateCostCenterRequest): Promise<CostCenterDto>;
+  updateCostCenter(
+    id: string,
+    req: UpdateCostCenterRequest,
+  ): Promise<CostCenterDto>;
+  deleteCostCenter(id: string): Promise<boolean>;
+  closeCalendarAccounting(
+    calendarId: string,
+    retainedEarningsAccountId: string,
+  ): Promise<JournalEntryDto>;
+  listAccountBalances(
+    query?: AccountBalancesQuery,
+  ): Promise<AccountBalanceDto[]>;
+  setOpeningBalance(req: SetOpeningBalanceRequest): Promise<AccountBalanceDto>;
+  createDualCurrencyEntry(
+    req: DualCurrencyEntryRequest,
+  ): Promise<JournalEntryDto>;
+  createInterBranchEntry(
+    req: InterBranchEntryRequest,
+  ): Promise<JournalEntryDto>;
+  ensureBranchClearingAccount(orgUnitId: string): Promise<AccountDto>;
 
   // ── Document & Storage Management ───────────────────────────
   uploadDocument(req: UploadDocumentRequest): Promise<DocumentDto>;

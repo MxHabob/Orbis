@@ -7,15 +7,8 @@ import { academicContext } from "$lib/stores/academic-context.svelte";
 import { effectiveContext } from "$lib/stores/effective-context.svelte";
 
 import type { DashboardAccessDto, DashboardCountsDto } from "$lib/api/types";
-
-export function dashboardBranch(
-  access: DashboardAccessDto | undefined,
-  saved: string | null,
-): string | undefined {
-  if (!access) return undefined;
-  if (saved && access.units.some((unit) => unit.id === saved)) return saved;
-  return access.organization_wide ? undefined : access.units[0]?.id;
-}
+import { dashboardBranch } from "./branch-selection";
+export { dashboardBranch };
 
 export function createDashboardAccessQuery(
   orgId: () => string,

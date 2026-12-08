@@ -1,5 +1,7 @@
 export { default as AccountStatement } from "./account-statement.svelte";
 export { default as AccountsManager } from "./accounts-manager.svelte";
+export { default as CostCentersManager } from "./cost-centers-manager.svelte";
+export { default as OpeningClosingManager } from "./opening-closing-manager.svelte";
 export { default as AccountSearchInput } from "./components/account-search-input.svelte";
 export { default as AccountTree } from "./components/account-tree.svelte";
 export { default as DiscountTemplateForm } from "./components/discount-template-form.svelte";

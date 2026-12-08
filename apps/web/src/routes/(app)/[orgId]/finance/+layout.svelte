@@ -24,6 +24,9 @@ import PermissionGate from "$lib/shell/permission-gate.svelte";
 import ArchivedBanner from "$lib/features/academics/archived-banner.svelte";
 import { effectiveContext } from "$lib/stores";
 import { MODULE_PERMISSIONS } from "$lib/core/iam/route-permissions";
+import { localizeHref } from "$lib/paraglide/runtime";
+import { isAr } from "$lib/core/i18n";
+
 import type { Snippet } from "svelte";
 
 let { data, children }: { data: { orgId: string }; children: Snippet } =
@@ -94,9 +97,19 @@ const navGroups = $derived([
         icon: BuildingLibrary,
       },
       {
+        path: "cost-centers",
+        label: isAr() ? "مراكز التكلفة" : "Cost Centers",
+        icon: BuildingLibrary,
+      },
+      {
         path: "journal-entries",
         label: m.common_je_title(),
         icon: BookOpen,
+      },
+      {
+        path: "balances",
+        label: isAr() ? "الأرصدة والإقفال" : "Balances & Closing",
+        icon: DocumentChartBar,
       },
       {
         path: "statement",

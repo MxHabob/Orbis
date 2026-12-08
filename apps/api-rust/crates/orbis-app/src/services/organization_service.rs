@@ -273,6 +273,7 @@ impl OrganizationService {
             settings: req.settings.or_else(|| Some(serde_json::json!({}))),
             local_policies: req.local_policies,
             data_isolation: req.data_isolation.unwrap_or_else(|| "shared".to_string()),
+            clearing_account_id: None,
             children_count: 0,
             descendant_count: 0,
             sort_order: req.sort_order.or(Some(0)),

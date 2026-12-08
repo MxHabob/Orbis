@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { dashboardBranch } from "./queries";
+import { dashboardBranch } from "./branch-selection";
 
 it("restores a saved branch only while it remains authorized", () => {
   const units = [

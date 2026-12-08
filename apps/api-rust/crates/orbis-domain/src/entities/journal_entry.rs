@@ -29,6 +29,13 @@ pub struct JournalEntryLine {
     pub account_id: Uuid,
     pub debit_amount: Decimal,
     pub credit_amount: Decimal,
+    pub currency_code: Option<String>,
+    pub exchange_rate: Decimal,
+    pub base_debit_amount: Decimal,
+    pub base_credit_amount: Decimal,
+    pub org_unit_id: Option<Uuid>,
+    pub cost_center_id: Option<Uuid>,
+    pub line_index: i32,
     pub description: Option<String>,
     pub entity_type: Option<String>,
     pub entity_id: Option<Uuid>,
@@ -60,14 +67,25 @@ pub struct JournalEntry {
     pub updated_at: DateTime<Utc>,
     pub updated_by: Option<Uuid>,
     pub org_unit_id: Option<Uuid>,
+    pub calendar_id: Option<Uuid>,
+    pub period_id: Option<Uuid>,
+    pub document_type: Option<String>,
     pub version: i32,
 }
 
 impl JournalEntry {
     pub fn is_balanced(&self) -> bool {
         if self.lines.is_empty() {
-            // Simple 2-legged entry
-            return self.amount > Decimal::ZERO;
+            return false;
+        }
+        let has_base = self
+            .lines
+            .iter()
+            .any(|l| l.base_debit_amount > Decimal::ZERO || l.base_credit_amount > Decimal::ZERO);
+        if has_base {
+            let total_base_debit: Decimal = self.lines.iter().map(|l| l.base_debit_amount).sum();
+            let total_base_credit: Decimal = self.lines.iter().map(|l| l.base_credit_amount).sum();
+            return total_base_debit == total_base_credit && total_base_debit > Decimal::ZERO;
         }
         let total_debit: Decimal = self.lines.iter().map(|l| l.debit_amount).sum();
         let total_credit: Decimal = self.lines.iter().map(|l| l.credit_amount).sum();
@@ -76,17 +94,36 @@ impl JournalEntry {
 
     pub fn validate_balance(&self) -> Result<(), String> {
         if self.lines.is_empty() {
-            if self.amount <= Decimal::ZERO {
-                return Err("Transaction amount must be strictly greater than zero".into());
-            }
-            return Ok(());
+            return Err("Journal entry must contain at least one debit and credit line".into());
         }
         if self.lines.iter().any(|line| {
             line.debit_amount < Decimal::ZERO
                 || line.credit_amount < Decimal::ZERO
+                || line.base_debit_amount < Decimal::ZERO
+                || line.base_credit_amount < Decimal::ZERO
                 || (line.debit_amount > Decimal::ZERO && line.credit_amount > Decimal::ZERO)
+                || (line.base_debit_amount > Decimal::ZERO
+                    && line.base_credit_amount > Decimal::ZERO)
         }) {
             return Err("Journal lines must use one side with a nonnegative amount".into());
+        }
+        let has_base = self
+            .lines
+            .iter()
+            .any(|l| l.base_debit_amount > Decimal::ZERO || l.base_credit_amount > Decimal::ZERO);
+        if has_base {
+            let total_base_debit: Decimal = self.lines.iter().map(|l| l.base_debit_amount).sum();
+            let total_base_credit: Decimal = self.lines.iter().map(|l| l.base_credit_amount).sum();
+            if total_base_debit <= Decimal::ZERO {
+                return Err("Transaction base amount must be strictly greater than zero".into());
+            }
+            if total_base_debit != total_base_credit {
+                return Err(format!(
+                    "Unbalanced multi-currency journal entry (base): Total Base Debit ({}) != Total Base Credit ({})",
+                    total_base_debit, total_base_credit
+                ));
+            }
+            return Ok(());
         }
         let total_debit: Decimal = self.lines.iter().map(|l| l.debit_amount).sum();
         let total_credit: Decimal = self.lines.iter().map(|l| l.credit_amount).sum();

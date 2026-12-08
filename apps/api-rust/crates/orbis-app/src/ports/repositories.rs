@@ -13,9 +13,11 @@ use orbis_domain::{
         academic_calendar::AcademicCalendar,
         academic_period::AcademicPeriod,
         account::Account,
+        account_balance::AccountBalance,
         assessment_scheme::AssessmentScheme,
         attendance::Attendance,
         behavior_record::BehaviorRecord,
+        cost_center::CostCenter,
         currency::Currency,
         device::UserDevice,
         discount_template::DiscountTemplate,
@@ -1144,6 +1146,43 @@ pub trait AccountRepository: Send + Sync {
     async fn find_by_code(&self, org_id: Uuid, code: &str) -> Result<Option<Account>, DomainError>;
     async fn save(&self, ctx: &RequestContext, account: &Account) -> Result<(), DomainError>;
     async fn delete(&self, ctx: &RequestContext, account: &Account) -> Result<(), DomainError>;
+}
+
+#[async_trait]
+pub trait CostCenterRepository: Send + Sync {
+    async fn find_by_id(&self, id: Uuid) -> Result<Option<CostCenter>, DomainError>;
+    async fn find_by_org(&self, org_id: Uuid) -> Result<Vec<CostCenter>, DomainError>;
+    async fn find_by_code(
+        &self,
+        org_id: Uuid,
+        code: &str,
+    ) -> Result<Option<CostCenter>, DomainError>;
+    async fn save(&self, ctx: &RequestContext, cost_center: &CostCenter)
+    -> Result<(), DomainError>;
+    async fn delete(
+        &self,
+        ctx: &RequestContext,
+        cost_center: &CostCenter,
+    ) -> Result<(), DomainError>;
+}
+
+#[async_trait]
+pub trait AccountBalanceRepository: Send + Sync {
+    async fn find_by_org(
+        &self,
+        org_id: Uuid,
+        calendar_id: Option<Uuid>,
+        org_unit_id: Option<Uuid>,
+        cost_center_id: Option<Uuid>,
+        currency_code: Option<&str>,
+    ) -> Result<Vec<AccountBalance>, DomainError>;
+    async fn find_by_account(
+        &self,
+        org_id: Uuid,
+        account_id: Uuid,
+        calendar_id: Option<Uuid>,
+    ) -> Result<Vec<AccountBalance>, DomainError>;
+    async fn upsert_opening_balance(&self, balance: &AccountBalance) -> Result<(), DomainError>;
 }
 
 pub type LedgerAccountBalances =

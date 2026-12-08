@@ -653,6 +653,7 @@ pub struct BootstrapService {
     pub system_repo: Arc<dyn SystemRepository>,
     pub currency_repo: Arc<dyn CurrencyRepository>,
     pub account_repo: Arc<dyn AccountRepository>,
+    pub cost_center_repo: Option<Arc<dyn crate::ports::repositories::CostCenterRepository>>,
     pub report_definition_repo: Arc<dyn ReportDefinitionRepository>,
     pub report_template_repo: Arc<dyn ReportTemplateRepository>,
     pub password_hasher: Arc<dyn PasswordHasher>,
@@ -688,12 +689,21 @@ impl BootstrapService {
             system_repo,
             currency_repo,
             account_repo,
+            cost_center_repo: None,
             report_definition_repo,
             report_template_repo,
             password_hasher,
             event_bus,
             bootstrap_lock: Arc::new(tokio::sync::Mutex::new(())),
         }
+    }
+
+    pub fn with_cost_center_repo(
+        mut self,
+        repo: Arc<dyn crate::ports::repositories::CostCenterRepository>,
+    ) -> Self {
+        self.cost_center_repo = Some(repo);
+        self
     }
 
     // ─────────────────────────────────────────────────────────
@@ -1605,6 +1615,69 @@ impl BootstrapService {
             }
             self.account_repo.save(&ctx, &account).await?;
             persisted_ids.insert(blueprint_id, account.id);
+        }
+
+        // Seed Inter-Branch Clearing Control account (1109) if absent
+        if self
+            .account_repo
+            .find_by_code(org_id, "1109")
+            .await?
+            .is_none()
+        {
+            let now = Utc::now();
+            let clearing_ctrl = orbis_domain::entities::account::Account {
+                id: Uuid::new_v4(),
+                org_id,
+                code: "1109".into(),
+                name: "Inter-Branch Clearing".into(),
+                name_ar: Some("جاري الفروع".into()),
+                account_type: orbis_domain::entities::account::AccountType::Asset,
+                sub_type: Some("branch_clearing".into()),
+                parent_id: None,
+                path: "/1109/".into(),
+                depth: 1,
+                currency_code: None,
+                allow_multi_currency: true,
+                org_unit_id: None,
+                entity_type: None,
+                entity_id: None,
+                is_control_account: true,
+                is_system_account: true,
+                is_active: true,
+                balances: serde_json::json!({}),
+                created_by: None,
+                updated_by: None,
+                version: 1,
+                created_at: now,
+                updated_at: now,
+            };
+            self.account_repo.save(&ctx, &clearing_ctrl).await?;
+        }
+
+        // Seed default Cost Center (CC-001) if repository is configured
+        if let Some(ref cc_repo) = self.cost_center_repo {
+            if cc_repo.find_by_code(org_id, "CC-001").await?.is_none() {
+                let now = Utc::now();
+                let cc_id = Uuid::new_v4();
+                let cc = orbis_domain::entities::cost_center::CostCenter {
+                    id: cc_id,
+                    org_id,
+                    parent_id: None,
+                    path: orbis_domain::entities::cost_center::CostCenter::root_path(cc_id),
+                    depth: 0,
+                    code: "CC-001".into(),
+                    name: "General Administration".into(),
+                    name_ar: Some("الإدارة العامة".into()),
+                    center_type: "general".into(),
+                    org_unit_id: None,
+                    is_active: true,
+                    created_by: None,
+                    updated_by: None,
+                    created_at: now,
+                    updated_at: now,
+                };
+                cc_repo.save(&ctx, &cc).await?;
+            }
         }
 
         Ok(())

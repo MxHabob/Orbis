@@ -20,8 +20,11 @@ import type {
   JournalEntryDto,
   AccountDto,
   CurrencyDto,
+  CostCenterDto,
+  OrgUnitDto,
   CreateJournalEntryRequest,
 } from "$lib/api/types";
+import { accountAcceptsCurrency } from "./treasury-policy";
 import { Button } from "@orbis/ui/button";
 import { Input } from "@orbis/ui/input";
 import { Label } from "@orbis/ui/label";
@@ -42,6 +45,13 @@ import FinanceInlineFormCard from "$lib/features/finance/components/finance-inli
 import DateRangeFilter from "$lib/shared/components/date-range-filter.svelte";
 import { createDefaultDateRange } from "$lib/shared/components/date-range";
 import CurrencySelector from "$lib/shared/components/currency-selector.svelte";
+import SearchableSelect from "$lib/shared/components/searchable-select.svelte";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+} from "@orbis/ui/select";
 import PrintDialog from "$lib/shared/components/print-dialog.svelte";
 import { confirmStore } from "$lib/stores";
 import { orgContext } from "$lib/stores/org-context.svelte";
@@ -53,31 +63,108 @@ let { orgId }: { orgId: string } = $props();
 let journalEntries = $state<JournalEntryDto[]>([]);
 let accounts = $state<AccountDto[]>([]);
 let currencies = $state<CurrencyDto[]>([]);
+let costCenters = $state<CostCenterDto[]>([]);
+let orgUnits = $state<OrgUnitDto[]>([]);
 let isLoading = $state(true);
 let isSubmitting = $state(false);
 let formError = $state("");
 let showAddForm = $state(false);
 
-// Form Fields
+type EntryMode = "compound" | "dual_currency" | "inter_branch";
+let entryMode = $state<EntryMode>("compound");
+
+interface DraftLine {
+  id: string;
+  accountId: string;
+  currencyCode: string;
+  exchangeRate: string;
+  debitAmount: string;
+  creditAmount: string;
+  costCenterId: string | null;
+  orgUnitId: string;
+  description: string;
+}
+
+function defaultRate(code: string): string {
+  const found = currencies.find(
+    (c) => c.code.toUpperCase() === code.toUpperCase(),
+  );
+  return found?.exchange_rate ? String(found.exchange_rate) : "1";
+}
+
+function makeDraftLine(currency = ""): DraftLine {
+  const cur =
+    currency || orgContext.baseCurrency || currencies[0]?.code || "YER";
+  return {
+    id: crypto.randomUUID(),
+    accountId: "",
+    currencyCode: cur,
+    exchangeRate: defaultRate(cur),
+    debitAmount: "",
+    creditAmount: "",
+    costCenterId: "",
+    orgUnitId: "",
+    description: "",
+  };
+}
+
+// Form Fields (Shared + Compound + Dual + Inter-Branch)
 let referenceNumber = $state("");
 let accountingDate = $state(formatDateKey(new Date()));
-let amount = $state<number | null>(null);
 let selectedCurrency = $state(orgContext.baseCurrency || "");
-let debitAccountId = $state("");
-let creditAccountId = $state("");
 let notes = $state("");
+let headerOrgUnitId = $state<string | null>(null);
+
+// Compound lines
+let draftLines = $state<DraftLine[]>([makeDraftLine(), makeDraftLine()]);
+
+// Dual-currency fields
+let dualDebitAccountId = $state("");
+let dualDebitCurrency = $state(orgContext.baseCurrency || "YER");
+let dualDebitAmount = $state<number | null>(null);
+let dualDebitCostCenterId = $state<string | null>(null);
+let dualCreditAccountId = $state("");
+let dualCreditCurrency = $state(orgContext.baseCurrency || "YER");
+let dualCreditAmount = $state<number | null>(null);
+let dualCreditCostCenterId = $state<string | null>(null);
+
+// Inter-branch fields
+let fromBranchId = $state<string | null>(null);
+let toBranchId = $state<string | null>(null);
+let fromBranchAccountId = $state("");
+let toBranchAccountId = $state("");
+let fromBranchCostCenterId = $state<string | null>(null);
+let toBranchCostCenterId = $state<string | null>(null);
+let interBranchAmount = $state<number | null>(null);
+let provisioningBranchId = $state<string | null>(null);
 
 // Filters
 let searchQuery = $state("");
 let dateRange = $state(createDefaultDateRange());
 
-const journalAccounts = $derived(
-  accounts.filter(
-    (account) =>
-      account.is_active &&
-      account.currency.toUpperCase() === selectedCurrency.toUpperCase(),
-  ),
+const activeAccounts = $derived(accounts.filter((a) => a.is_active));
+const branches = $derived(
+  orgUnits.filter((u) => u.is_active && u.unit_type === "branch"),
 );
+const fromBranch = $derived(branches.find((b) => b.id === fromBranchId));
+const toBranch = $derived(branches.find((b) => b.id === toBranchId));
+
+const compoundTotals = $derived.by(() => {
+  let baseDebit = 0;
+  let baseCredit = 0;
+  for (const line of draftLines) {
+    const rate = Number(line.exchangeRate) || 1;
+    baseDebit += (Number(line.debitAmount) || 0) * rate;
+    baseCredit += (Number(line.creditAmount) || 0) * rate;
+  }
+  const diff = Math.abs(baseDebit - baseCredit);
+  return {
+    baseDebit,
+    baseCredit,
+    diff,
+    isBalanced: baseDebit > 0 && diff < 0.005,
+  };
+});
 
 // Print
 let printReportOpen = $state(false);
@@ -95,7 +182,13 @@ onMount(async () => {
 async function loadData(reloadCatalogs = true) {
   if (reloadCatalogs) isLoading = true;
   try {
-    const [entriesList, accountsList, currenciesList] = await Promise.all([
+    const [
+      entriesList,
+      accountsList,
+      currenciesList,
+      costCentersList,
+      orgUnitsList,
+    ] = await Promise.all([
       api.listJournalEntries(),
       reloadCatalogs
         ? queryClient.fetchQuery(accountQueryOptions(orgId))
@@ -107,14 +200,32 @@ async function loadData(reloadCatalogs = true) {
             staleTime: 10 * 60 * 1000,
           })
         : Promise.resolve(currencies),
+      reloadCatalogs
+        ? api.listCostCenters().catch(() => [])
+        : Promise.resolve(costCenters),
+      reloadCatalogs
+        ? api.listOrgUnits().catch(() => [])
+        : Promise.resolve(orgUnits),
     ]);
 
     journalEntries = entriesList;
-    if (reloadCatalogs) accounts = accountsList;
-    if (reloadCatalogs) currencies = currenciesList;
+    if (reloadCatalogs) {
+      accounts = accountsList;
+      currencies = currenciesList;
+      costCenters = costCentersList;
+      orgUnits = orgUnitsList;
+    }
 
     if (!currencies.some((currency) => currency.code === selectedCurrency)) {
       selectedCurrency = orgContext.baseCurrency || currencies[0]?.code || "";
+    }
+    if (!dualDebitCurrency) dualDebitCurrency = selectedCurrency;
+    if (!dualCreditCurrency) dualCreditCurrency = selectedCurrency;
+    for (const l of draftLines) {
+      if (!l.currencyCode) {
+        l.currencyCode = selectedCurrency;
+        l.exchangeRate = defaultRate(selectedCurrency);
+      }
     }
   } catch (e) {
     console.error("Failed to load journal entries master data:", e);
@@ -127,20 +238,84 @@ async function loadData(reloadCatalogs = true) {
 function clearForm() {
   referenceNumber = "";
   accountingDate = formatDateKey(new Date());
-  amount = null;
-  debitAccountId = "";
-  creditAccountId = "";
   notes = "";
   formError = "";
+  headerOrgUnitId = "";
+  draftLines = [
+    makeDraftLine(selectedCurrency),
+    makeDraftLine(selectedCurrency),
+  ];
+  dualDebitAccountId = "";
+  dualDebitAmount = null;
+  dualDebitCostCenterId = "";
+  dualCreditAccountId = "";
+  dualCreditAmount = null;
+  dualCreditCostCenterId = "";
+  fromBranchId = "";
+  toBranchId = "";
+  fromBranchAccountId = "";
+  toBranchAccountId = "";
+  fromBranchCostCenterId = "";
+  toBranchCostCenterId = "";
+  interBranchAmount = null;
 }
 
-function handleCurrencyChange(currency: string | undefined) {
-  if (!currency || currency === selectedCurrency) return;
-  selectedCurrency = currency;
-  if (!journalAccounts.some((account) => account.id === debitAccountId))
-    debitAccountId = "";
-  if (!journalAccounts.some((account) => account.id === creditAccountId))
-    creditAccountId = "";
+function addDraftLine() {
+  draftLines = [...draftLines, makeDraftLine(selectedCurrency)];
+}
+
+function removeDraftLine(id: string) {
+  if (draftLines.length <= 2) return;
+  draftLines = draftLines.filter((l) => l.id !== id);
+}
+
+function handleLineCurrencyChange(line: DraftLine, code: string) {
+  line.currencyCode = code;
+  line.exchangeRate = defaultRate(code);
+  const acc = accountsById.get(line.accountId);
+  if (acc && !accountAcceptsCurrency(acc, code)) {
+    line.accountId = "";
+  }
+}
+
+function autoBalanceLastLine() {
+  if (draftLines.length < 2) return;
+  const last = draftLines[draftLines.length - 1]!;
+  let otherDebit = 0;
+  let otherCredit = 0;
+  for (let i = 0; i < draftLines.length - 1; i++) {
+    const l = draftLines[i]!;
+    const r = Number(l.exchangeRate) || 1;
+    otherDebit += (Number(l.debitAmount) || 0) * r;
+    otherCredit += (Number(l.creditAmount) || 0) * r;
+  }
+  const diffBase = otherDebit - otherCredit;
+  const lastRate = Number(last.exchangeRate) || 1;
+  if (diffBase > 0) {
+    last.debitAmount = "0";
+    last.creditAmount = (diffBase / lastRate).toFixed(2);
+  } else if (diffBase < 0) {
+    last.creditAmount = "0";
+    last.debitAmount = (Math.abs(diffBase) / lastRate).toFixed(2);
+  }
+}
+
+async function handleProvisionBranchClearing(branchId: string) {
+  provisioningBranchId = branchId;
+  try {
+    await api.ensureBranchClearingAccount(branchId);
+    const [updatedUnits, updatedAccounts] = await Promise.all([
+      api.listOrgUnits(),
+      api.listAccounts(),
+    ]);
+    orgUnits = updatedUnits;
+    accounts = updatedAccounts;
+    toast.success(m.finance_ui_je_clearing_provisioned());
+  } catch (err) {
+    toast.error(extractErrorMessage(err));
+  } finally {
+    provisioningBranchId = null;
+  }
 }
 
 const accountsById = $derived(
@@ -157,76 +332,128 @@ function getAccountName(id?: string | null): string {
 async function handleSaveNew(continueEntry: boolean) {
   if (isSubmitting) return;
   formError = "";
-  if (amount == null || !Number.isFinite(amount) || amount <= 0) {
-    formError = m.finance_ui_journal_amount_invalid();
-    return;
-  }
-  if (!debitAccountId) {
-    formError = m.finance_ui_debit_account_required();
-    return;
-  }
-  if (!creditAccountId) {
-    formError = m.finance_ui_credit_account_required();
-    return;
-  }
-  if (debitAccountId === creditAccountId) {
-    formError = m.finance_ui_journal_accounts_must_differ();
-    return;
-  }
-  if (!selectedCurrency) {
-    formError = m.finance_ui_currency_select_placeholder();
-    return;
-  }
-  if (
-    !journalAccounts.some((account) => account.id === debitAccountId) ||
-    !journalAccounts.some((account) => account.id === creditAccountId)
-  ) {
-    formError = m.finance_ui_journal_accounts_must_differ();
-    return;
-  }
+
+  const description =
+    notes.trim() ||
+    (referenceNumber
+      ? m.finance_ui_journal_entry_numbered_description({
+          number: referenceNumber,
+        })
+      : m.finance_ui_journal_entry_default_description());
 
   isSubmitting = true;
   try {
-    const amountValue = String(amount);
-    const description =
-      notes.trim() ||
-      (referenceNumber
-        ? m.finance_ui_journal_entry_numbered_description({
-            number: referenceNumber,
-          })
-        : m.finance_ui_journal_entry_default_description());
-    const payload: CreateJournalEntryRequest = {
-      reference_number: referenceNumber.trim() || undefined,
-      accounting_date: accountingDate,
-      amount: amountValue,
-      currency_code: selectedCurrency,
-      debit_account_id: debitAccountId,
-      credit_account_id: creditAccountId,
-      description,
-      description_ar: description,
-      lines: [
-        {
-          account_id: debitAccountId,
-          debit_amount: amountValue,
-          credit_amount: "0",
-          description:
-            notes.trim() || m.finance_ui_journal_from_account_description(),
-        },
-        {
-          account_id: creditAccountId,
-          debit_amount: "0",
-          credit_amount: amountValue,
-          description:
-            notes.trim() || m.finance_ui_journal_to_account_description(),
-        },
-      ],
-    };
+    if (entryMode === "compound") {
+      if (draftLines.length < 2) {
+        formError = m.finance_ui_journal_amount_invalid();
+        return;
+      }
+      for (const line of draftLines) {
+        if (!line.accountId) {
+          formError = m.finance_ui_debit_account_required();
+          return;
+        }
+        const d = Number(line.debitAmount) || 0;
+        const c = Number(line.creditAmount) || 0;
+        if ((d <= 0 && c <= 0) || (d > 0 && c > 0)) {
+          formError = m.finance_ui_journal_amount_invalid();
+          return;
+        }
+      }
+      if (!compoundTotals.isBalanced) {
+        formError = m.finance_ui_je_unbalanced_error({
+          diff: compoundTotals.diff.toFixed(2),
+        });
+        return;
+      }
+      const firstDebit = draftLines.find(
+        (l) => (Number(l.debitAmount) || 0) > 0,
+      );
+      const firstCredit = draftLines.find(
+        (l) => (Number(l.creditAmount) || 0) > 0,
+      );
+      const payload: CreateJournalEntryRequest = {
+        reference_number: referenceNumber.trim() || undefined,
+        accounting_date: accountingDate,
+        amount: compoundTotals.baseDebit.toFixed(4),
+        currency_code: selectedCurrency || orgContext.baseCurrency || "YER",
+        debit_account_id: firstDebit?.accountId || draftLines[0]!.accountId,
+        credit_account_id: firstCredit?.accountId || draftLines[1]!.accountId,
+        org_unit_id: headerOrgUnitId || undefined,
+        document_type: draftLines.length > 2 ? "compound" : "manual",
+        description,
+        description_ar: description,
+        lines: draftLines.map((l) => ({
+          account_id: l.accountId,
+          debit_amount: String(Number(l.debitAmount) || 0),
+          credit_amount: String(Number(l.creditAmount) || 0),
+          currency_code: l.currencyCode,
+          exchange_rate: l.exchangeRate || "1",
+          org_unit_id: l.orgUnitId || headerOrgUnitId || undefined,
+          cost_center_id: l.costCenterId || undefined,
+          description: l.description.trim() || description,
+        })),
+      };
+      await api.createJournalEntry(payload);
+    } else if (entryMode === "dual_currency") {
+      if (!dualDebitAccountId || !dualCreditAccountId) {
+        formError = m.finance_ui_debit_account_required();
+        return;
+      }
+      if (
+        !dualDebitAmount ||
+        dualDebitAmount <= 0 ||
+        !dualCreditAmount ||
+        dualCreditAmount <= 0
+      ) {
+        formError = m.finance_ui_journal_amount_invalid();
+        return;
+      }
+      await api.createDualCurrencyEntry({
+        debit_account_id: dualDebitAccountId,
+        debit_currency: dualDebitCurrency,
+        debit_amount: dualDebitAmount,
+        credit_account_id: dualCreditAccountId,
+        credit_currency: dualCreditCurrency,
+        credit_amount: dualCreditAmount,
+        accounting_date: accountingDate,
+        description,
+        org_unit_id: headerOrgUnitId || undefined,
+        debit_cost_center_id: dualDebitCostCenterId || undefined,
+        credit_cost_center_id: dualCreditCostCenterId || undefined,
+      });
+    } else {
+      if (!fromBranchId || !toBranchId || fromBranchId === toBranchId) {
+        formError = m.finance_ui_je_distinct_branches_required();
+        return;
+      }
+      if (!fromBranchAccountId || !toBranchAccountId) {
+        formError = m.finance_ui_debit_account_required();
+        return;
+      }
+      if (!interBranchAmount || interBranchAmount <= 0) {
+        formError = m.finance_ui_journal_amount_invalid();
+        return;
+      }
+      await api.createInterBranchEntry({
+        from_org_unit_id: fromBranchId,
+        to_org_unit_id: toBranchId,
+        from_account_id: fromBranchAccountId,
+        to_account_id: toBranchAccountId,
+        currency_code: selectedCurrency || orgContext.baseCurrency || "YER",
+        amount: interBranchAmount,
+        accounting_date: accountingDate,
+        description,
+        from_cost_center_id: fromBranchCostCenterId || undefined,
+        to_cost_center_id: toBranchCostCenterId || undefined,
+      });
+    }
 
-    await api.createJournalEntry(payload);
     toast.success(m.finance_ui_journal_entry_posted_success());
     clearForm();
     if (!continueEntry) showAddForm = false;
     await loadData(false);
+    await queryClient.invalidateQueries({ queryKey: queryKeys.finance.all });
   } catch (err) {
     console.error("Failed to post journal entry:", err);
     formError =
@@ -568,58 +795,274 @@ async function exportCsv() {
           {#snippet metadata()}
             <VoucherMetadata bind:number={referenceNumber} bind:date={accountingDate} />
           {/snippet}
-            <div class="grid min-w-0 grid-cols-1 gap-3 @min-[30rem]/workspace:grid-cols-2 @min-[54rem]/workspace:grid-cols-[minmax(8rem,1fr)_minmax(7rem,0.8fr)_repeat(2,minmax(0,1.4fr))]">
-              <div class="min-w-0">
-                <CurrencySelector
-                  compact
-                  title={m.finance_ui_currency()}
-                  description=""
-                  bind:currentCurrency={selectedCurrency}
-                  currencyOptions={currencies}
-                  onchange={handleCurrencyChange}
-                  disabled={isLoading || isSubmitting}
-                />
-              </div>
-              <div class="min-w-0">
-                <Label for="journal-amount" class="text-xs font-semibold text-foreground mb-1 block">{m.finance_ui_amount()}</Label>
-                <Input id="journal-amount"
-                  type="number"
-                  step="any"
-                  min="0.01"
-                  required
-                  bind:value={amount}
-                  placeholder="0.00"
-                  class="h-8 text-xs font-mono font-bold text-primary bg-background border-border/60"
-                />
-              </div>
-              <div class="min-w-0">
-                <Label for="journal-debit-account" class="text-xs font-semibold text-foreground mb-1 block">{m.finance_ui_debit_account()}</Label>
-                <AccountSearchInput inlineResults id="journal-debit-account"
-                  bind:value={debitAccountId}
-                  accounts={journalAccounts}
-                  placeholder={m.finance_ui_debit_account_select_placeholder()}
-                />
-              </div>
 
-              <div class="min-w-0">
-                <Label for="journal-credit-account" class="text-xs font-semibold text-foreground mb-1 block">{m.finance_ui_credit_account()}</Label>
-                <AccountSearchInput inlineResults id="journal-credit-account"
-                  bind:value={creditAccountId}
-                  accounts={journalAccounts}
-                  placeholder={m.finance_ui_credit_account_select_placeholder()}
-                />
-              </div>
+            <!-- Mode Selector -->
+            <div class="flex flex-wrap items-center gap-2 border-b border-border/50 pb-2">
+              <Button
+                type="button"
+                size="sm"
+                variant={entryMode === "compound" ? "default" : "outline"}
+                class="h-7 text-xs"
+                onclick={() => { entryMode = "compound"; formError = ""; }}
+              >
+                {m.finance_ui_je_mode_compound()}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant={entryMode === "dual_currency" ? "default" : "outline"}
+                class="h-7 text-xs"
+                onclick={() => { entryMode = "dual_currency"; formError = ""; }}
+              >
+                {m.finance_ui_je_mode_dual()}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant={entryMode === "inter_branch" ? "default" : "outline"}
+                class="h-7 text-xs"
+                onclick={() => { entryMode = "inter_branch"; formError = ""; }}
+              >
+                {m.finance_ui_je_mode_inter_branch()}
+              </Button>
             </div>
 
-            <div>
-              <Label for="journal-description-notes" class="text-xs font-semibold text-foreground mb-1 block">{m.finance_ui_description_notes()}</Label>
-              <Input id="journal-description-notes"
-                type="text"
-                bind:value={notes}
-                placeholder={m.finance_ui_journal_notes_placeholder()}
-                class="h-8 text-xs bg-background border-border/60"
-              />
-            </div>
+            {#if entryMode === "compound"}
+              <div class="space-y-2">
+                <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <div>
+                    <Label class="text-xs font-semibold mb-1 block">{m.finance_ui_je_default_branch()}</Label>
+                    <SearchableSelect
+                      bind:value={headerOrgUnitId}
+                      items={branches}
+                      getItemValue={(b) => b.id}
+                      getItemLabel={(b) => b.name_ar || b.name}
+                      placeholder={m.finance_ui_je_default_branch_placeholder()}
+                      allowClear
+                      size="sm"
+                    />
+                  </div>
+                  <div>
+                    <Label for="journal-description-notes" class="text-xs font-semibold mb-1 block">{m.finance_ui_description_notes()}</Label>
+                    <Input id="journal-description-notes" type="text" bind:value={notes} placeholder={m.finance_ui_journal_notes_placeholder()} class="h-8 text-xs bg-background border-border/60" />
+                  </div>
+                </div>
+
+                <div class="space-y-2 rounded-md border border-border/50 p-2 bg-muted/10">
+                  {#each draftLines as line, idx (line.id)}
+                    {@const lineAccounts = activeAccounts.filter((a) => accountAcceptsCurrency(a, line.currencyCode))}
+                    <div class="grid grid-cols-1 gap-2 border-b border-border/30 pb-2 last:border-b-0 last:pb-0 md:grid-cols-[minmax(12rem,2fr)_5.5rem_4.5rem_6.5rem_6.5rem_minmax(7rem,1fr)_auto] items-end">
+                      <div>
+                        <Label class="text-[11px] text-muted-foreground mb-0.5 block">#{idx + 1} {m.finance_ui_account()}</Label>
+                        <AccountSearchInput inlineResults bind:value={line.accountId} accounts={lineAccounts} placeholder={m.finance_ui_account_search_placeholder()} />
+                      </div>
+                      <div>
+                        <Label class="text-[11px] text-muted-foreground mb-0.5 block">{m.finance_ui_currency()}</Label>
+                        <Select
+                          type="single"
+                          value={line.currencyCode}
+                          onValueChange={(v) => { if (v) handleLineCurrencyChange(line, v); }}
+                        >
+                          <SelectTrigger class="h-8 w-full text-xs">
+                            <span>{line.currencyCode || m.finance_ui_currency()}</span>
+                          </SelectTrigger>
+                          <SelectContent>
+                            {#each currencies as c (c.code)}
+                              <SelectItem value={c.code}>{c.code}</SelectItem>
+                            {/each}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                      <div>
+                        <Label class="text-[11px] text-muted-foreground mb-0.5 block">{m.finance_ui_je_rate()}</Label>
+                        <Input type="number" step="any" min="0.0001" bind:value={line.exchangeRate} class="h-8 text-xs font-mono" />
+                      </div>
+                      <div>
+                        <Label class="text-[11px] text-muted-foreground mb-0.5 block">{m.finance_ui_debit()}</Label>
+                        <Input type="number" step="any" min="0" bind:value={line.debitAmount} oninput={() => { if (Number(line.debitAmount) > 0) line.creditAmount = ""; }} placeholder="0.00" class="h-8 text-xs font-mono" />
+                      </div>
+                      <div>
+                        <Label class="text-[11px] text-muted-foreground mb-0.5 block">{m.finance_ui_credit()}</Label>
+                        <Input type="number" step="any" min="0" bind:value={line.creditAmount} oninput={() => { if (Number(line.creditAmount) > 0) line.debitAmount = ""; }} placeholder="0.00" class="h-8 text-xs font-mono" />
+                      </div>
+                      <div>
+                        <Label class="text-[11px] text-muted-foreground mb-0.5 block">{m.finance_ui_je_cost_center()}</Label>
+                        <SearchableSelect
+                          bind:value={line.costCenterId}
+                          items={costCenters.filter((c) => c.is_active)}
+                          getItemValue={(cc) => cc.id}
+                          getItemLabel={(cc) => `${cc.code} · ${cc.name_ar || cc.name}`}
+                          placeholder="—"
+                          allowClear
+                          size="sm"
+                        />
+                      </div>
+                      <div class="flex items-center gap-1">
+                        <Button type="button" variant="ghost" size="icon-sm" disabled={draftLines.length <= 2} onclick={() => removeDraftLine(line.id)} aria-label="Remove line">
+                          <XMark size={14} />
+                        </Button>
+                      </div>
+                    </div>
+                  {/each}
+                </div>
+
+                <div class="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs">
+                  <div class="flex items-center gap-2">
+                    <Button type="button" variant="outline" size="sm" class="h-7 text-xs gap-1" onclick={addDraftLine}>
+                      <Plus size={12} />
+                      <span>{m.finance_ui_je_add_line()}</span>
+                    </Button>
+                    <Button type="button" variant="outline" size="sm" class="h-7 text-xs" onclick={autoBalanceLastLine}>
+                      {m.finance_ui_je_auto_balance()}
+                    </Button>
+                  </div>
+                  <div class="flex flex-wrap items-center gap-3 font-mono text-[11px]">
+                    <span>{m.finance_ui_je_base_dr()} <strong>{compoundTotals.baseDebit.toFixed(2)}</strong></span>
+                    <span>{m.finance_ui_je_base_cr()} <strong>{compoundTotals.baseCredit.toFixed(2)}</strong></span>
+                    <span class={compoundTotals.isBalanced ? "text-emerald-600 font-bold" : "text-destructive font-bold"}>
+                      {compoundTotals.isBalanced
+                        ? m.finance_ui_je_balanced()
+                        : `${m.finance_ui_je_diff()} ${compoundTotals.diff.toFixed(2)}`}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            {:else if entryMode === "dual_currency"}
+              <div class="grid grid-cols-1 gap-3 md:grid-cols-2">
+                <div class="space-y-2 rounded-md border border-border/50 p-3">
+                  <div class="text-xs font-bold text-primary">{m.finance_ui_je_debit_side()}</div>
+                  <AccountSearchInput inlineResults bind:value={dualDebitAccountId} accounts={activeAccounts.filter((a) => accountAcceptsCurrency(a, dualDebitCurrency))} placeholder={m.finance_ui_debit_account_select_placeholder()} />
+                  <div class="grid grid-cols-2 gap-2">
+                    <Select type="single" bind:value={dualDebitCurrency}>
+                      <SelectTrigger class="h-8 w-full text-xs">
+                        <span>{dualDebitCurrency}</span>
+                      </SelectTrigger>
+                      <SelectContent>
+                        {#each currencies as c (c.code)}
+                          <SelectItem value={c.code}>{c.code}</SelectItem>
+                        {/each}
+                      </SelectContent>
+                    </Select>
+                    <Input type="number" step="any" min="0.01" bind:value={dualDebitAmount} placeholder="0.00" class="h-8 text-xs font-mono font-bold" />
+                  </div>
+                  <SearchableSelect
+                    bind:value={dualDebitCostCenterId}
+                    items={costCenters.filter((c) => c.is_active)}
+                    getItemValue={(cc) => cc.id}
+                    getItemLabel={(cc) => `${cc.code} · ${cc.name_ar || cc.name}`}
+                    placeholder={m.finance_ui_je_cost_center_optional()}
+                    allowClear
+                    size="sm"
+                  />
+                </div>
+
+                <div class="space-y-2 rounded-md border border-border/50 p-3">
+                  <div class="text-xs font-bold text-primary">{m.finance_ui_je_credit_side()}</div>
+                  <AccountSearchInput inlineResults bind:value={dualCreditAccountId} accounts={activeAccounts.filter((a) => accountAcceptsCurrency(a, dualCreditCurrency))} placeholder={m.finance_ui_credit_account_select_placeholder()} />
+                  <div class="grid grid-cols-2 gap-2">
+                    <Select type="single" bind:value={dualCreditCurrency}>
+                      <SelectTrigger class="h-8 w-full text-xs">
+                        <span>{dualCreditCurrency}</span>
+                      </SelectTrigger>
+                      <SelectContent>
+                        {#each currencies as c (c.code)}
+                          <SelectItem value={c.code}>{c.code}</SelectItem>
+                        {/each}
+                      </SelectContent>
+                    </Select>
+                    <Input type="number" step="any" min="0.01" bind:value={dualCreditAmount} placeholder="0.00" class="h-8 text-xs font-mono font-bold" />
+                  </div>
+                  <SearchableSelect
+                    bind:value={dualCreditCostCenterId}
+                    items={costCenters.filter((c) => c.is_active)}
+                    getItemValue={(cc) => cc.id}
+                    getItemLabel={(cc) => `${cc.code} · ${cc.name_ar || cc.name}`}
+                    placeholder={m.finance_ui_je_cost_center_optional()}
+                    allowClear
+                    size="sm"
+                  />
+                </div>
+              </div>
+              <div>
+                <Label for="dual-notes" class="text-xs font-semibold mb-1 block">{m.finance_ui_description_notes()}</Label>
+                <Input id="dual-notes" type="text" bind:value={notes} placeholder={m.finance_ui_journal_notes_placeholder()} class="h-8 text-xs" />
+              </div>
+            {:else}
+              <div class="grid grid-cols-1 gap-3 md:grid-cols-2">
+                <div class="space-y-2 rounded-md border border-border/50 p-3">
+                  <div class="flex items-center justify-between">
+                    <span class="text-xs font-bold">{m.finance_ui_je_from_branch()}</span>
+                    {#if fromBranch && !fromBranch.clearing_account_id}
+                      <Button type="button" size="sm" variant="outline" class="h-6 text-[11px]" disabled={provisioningBranchId === fromBranch.id} onclick={() => handleProvisionBranchClearing(fromBranch.id)}>
+                        {m.finance_ui_je_provision_clearing()}
+                      </Button>
+                    {/if}
+                  </div>
+                  <SearchableSelect
+                    bind:value={fromBranchId}
+                    items={branches}
+                    getItemValue={(b) => b.id}
+                    getItemLabel={(b) => b.name_ar || b.name}
+                    placeholder={m.finance_ui_je_select_source_branch()}
+                    allowClear
+                    size="sm"
+                  />
+                  <AccountSearchInput inlineResults bind:value={fromBranchAccountId} accounts={activeAccounts.filter((a) => accountAcceptsCurrency(a, selectedCurrency))} placeholder={m.finance_ui_je_source_account()} />
+                  <SearchableSelect
+                    bind:value={fromBranchCostCenterId}
+                    items={costCenters.filter((c) => c.is_active)}
+                    getItemValue={(cc) => cc.id}
+                    getItemLabel={(cc) => `${cc.code} · ${cc.name_ar || cc.name}`}
+                    placeholder={m.finance_ui_je_cost_center_optional()}
+                    allowClear
+                    size="sm"
+                  />
+                </div>
+
+                <div class="space-y-2 rounded-md border border-border/50 p-3">
+                  <div class="flex items-center justify-between">
+                    <span class="text-xs font-bold">{m.finance_ui_je_to_branch()}</span>
+                    {#if toBranch && !toBranch.clearing_account_id}
+                      <Button type="button" size="sm" variant="outline" class="h-6 text-[11px]" disabled={provisioningBranchId === toBranch.id} onclick={() => handleProvisionBranchClearing(toBranch.id)}>
+                        {m.finance_ui_je_provision_clearing()}
+                      </Button>
+                    {/if}
+                  </div>
+                  <SearchableSelect
+                    bind:value={toBranchId}
+                    items={branches}
+                    getItemValue={(b) => b.id}
+                    getItemLabel={(b) => b.name_ar || b.name}
+                    placeholder={m.finance_ui_je_select_dest_branch()}
+                    allowClear
+                    size="sm"
+                  />
+                  <AccountSearchInput inlineResults bind:value={toBranchAccountId} accounts={activeAccounts.filter((a) => accountAcceptsCurrency(a, selectedCurrency))} placeholder={m.finance_ui_je_dest_account()} />
+                  <SearchableSelect
+                    bind:value={toBranchCostCenterId}
+                    items={costCenters.filter((c) => c.is_active)}
+                    getItemValue={(cc) => cc.id}
+                    getItemLabel={(cc) => `${cc.code} · ${cc.name_ar || cc.name}`}
+                    placeholder={m.finance_ui_je_cost_center_optional()}
+                    allowClear
+                    size="sm"
+                  />
+                </div>
+              </div>
+              <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <div>
+                  <CurrencySelector compact title={m.finance_ui_currency()} description="" bind:currentCurrency={selectedCurrency} currencyOptions={currencies} disabled={isLoading || isSubmitting} />
+                </div>
+                <div>
+                  <Label for="ibr-amount" class="text-xs font-semibold mb-1 block">{m.finance_ui_amount()}</Label>
+                  <Input id="ibr-amount" type="number" step="any" min="0.01" bind:value={interBranchAmount} placeholder="0.00" class="h-8 text-xs font-mono font-bold" />
+                </div>
+                <div>
+                  <Label for="ibr-notes" class="text-xs font-semibold mb-1 block">{m.finance_ui_description_notes()}</Label>
+                  <Input id="ibr-notes" type="text" bind:value={notes} placeholder={m.finance_ui_journal_notes_placeholder()} class="h-8 text-xs" />
+                </div>
+              </div>
+            {/if}
 
           {#snippet actions(continueButton)}
             <div class="flex flex-wrap items-center justify-end gap-2">

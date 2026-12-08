@@ -257,6 +257,15 @@ export const queryKeys = {
     all: ["finance"] as const,
     accounts: (orgId?: string) =>
       [...queryKeys.finance.all, "accounts", orgId ?? "current"] as const,
+    costCenters: (orgId?: string) =>
+      [...queryKeys.finance.all, "costCenters", orgId ?? "current"] as const,
+    accountBalances: (orgId?: string, params?: unknown) =>
+      [
+        ...queryKeys.finance.all,
+        "accountBalances",
+        orgId ?? "current",
+        params ?? {},
+      ] as const,
     feeTemplates: (orgId?: string) =>
       [...queryKeys.finance.all, "feeTemplates", orgId ?? "current"] as const,
     studentDirectory: (orgId?: string) =>

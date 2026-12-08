@@ -42,6 +42,7 @@ import {
   SelectTrigger,
 } from "@orbis/ui/select";
 import { orgContext } from "$lib/stores/org-context.svelte";
+import { accountAcceptsCurrency } from "./treasury-policy";
 
 let { orgId }: { orgId: string } = $props();
 let dateRange = $state<DateRangeFilterValue>(
@@ -214,7 +215,9 @@ const recentPayments = $derived(
 );
 const visibleTreasuries = $derived(
   activeCurrency
-    ? treasuries.filter((account) => account.currency === activeCurrency)
+    ? treasuries.filter((account) =>
+        accountAcceptsCurrency(account, activeCurrency),
+      )
     : treasuries,
 );
 </script>

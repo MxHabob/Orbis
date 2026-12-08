@@ -2,13 +2,17 @@ use crate::context::RequestContext;
 use crate::ports::gateways::{NotificationPort, PaymentGatewayPort};
 use crate::ports::iam::PermissionCheckerPort;
 use crate::ports::repositories::{
-    AcademicPeriodRepository, AccountRepository, CurrencyRepository, DiscountTemplateRepository,
+    AcademicCalendarRepository, AcademicPeriodRepository, AccountBalanceRepository,
+    AccountRepository, CostCenterRepository, CurrencyRepository, DiscountTemplateRepository,
     EmployeeFilter, EmployeeRepository, EnrollmentRepository, FeeTemplateRepository,
-    GatewayPaymentPlan, JournalEntryRepository, OrganizationRepository, PaymentRepository,
-    PolicyRepository, StudentFeeRepository, StudentRepository,
+    GatewayPaymentPlan, JournalEntryRepository, OrgUnitRepository, OrganizationRepository,
+    PaymentRepository, PolicyRepository, StudentFeeRepository, StudentRepository,
 };
 use chrono::{NaiveDate, TimeZone, Utc};
+use orbis_domain::entities::academic_calendar::AcademicCalendarStatus;
 use orbis_domain::entities::account::{Account, AccountType};
+use orbis_domain::entities::account_balance::AccountBalance;
+use orbis_domain::entities::cost_center::CostCenter;
 use orbis_domain::entities::discount_template::{DiscountTemplate, DiscountType};
 use orbis_domain::entities::enrollment::{EnrollmentStatus, StudyMode};
 use orbis_domain::entities::fee_template::{FeeFrequency, FeeTemplate};
@@ -172,11 +176,30 @@ fn is_gateway_clearing_account(account: &Account) -> bool {
         && (account.code == "110107" || account.sub_type.as_deref() == Some("gateway_clearing"))
 }
 
+fn account_accepts_currency(account: &Account, currency_code: &str) -> bool {
+    if account.allow_multi_currency {
+        return true;
+    }
+    match account.currency_code.as_deref() {
+        Some(c) if !c.trim().is_empty() => c.eq_ignore_ascii_case(currency_code),
+        _ => true,
+    }
+}
+
+fn resolve_account_currency(account: &Account, fallback: &str) -> String {
+    account
+        .currency_code
+        .as_deref()
+        .filter(|c| !c.trim().is_empty())
+        .unwrap_or(fallback)
+        .to_string()
+}
+
 fn is_receivable_account(account: &Account, org_id: Uuid, currency_code: &str) -> bool {
     account.org_id == org_id
         && account.is_active
         && !is_cash_or_bank_treasury(account, org_id)
-        && account.currency_code.eq_ignore_ascii_case(currency_code)
+        && account_accepts_currency(account, currency_code)
 }
 
 fn parse_fee_frequency(value: &str) -> Result<FeeFrequency, DomainError> {
@@ -207,23 +230,19 @@ async fn validate_fee_template_accounts(
     if receivable.org_id != template.org_id
         || receivable.account_type != AccountType::Asset
         || !receivable.is_active
-        || !receivable
-            .currency_code
-            .eq_ignore_ascii_case(&template.currency_code)
+        || !account_accepts_currency(&receivable, &template.currency_code)
     {
         return Err(DomainError::Validation(
-            "The receivable account must be active, an asset, and use the fee currency in this organization".into(),
+            "The receivable account must be active, an asset, and accept the fee currency in this organization".into(),
         ));
     }
     if revenue.org_id != template.org_id
         || revenue.account_type != AccountType::Revenue
         || !revenue.is_active
-        || !revenue
-            .currency_code
-            .eq_ignore_ascii_case(&template.currency_code)
+        || !account_accepts_currency(&revenue, &template.currency_code)
     {
         return Err(DomainError::Validation(
-            "The revenue account must be active, revenue, and use the fee currency in this organization".into()));
+            "The revenue account must be active, revenue, and accept the fee currency in this organization".into()));
     }
     Ok(())
 }
@@ -482,6 +501,8 @@ pub struct DisbursementLineInput {
     pub beneficiary_account_id: Uuid,
     pub amount: Decimal,
     pub notes: Option<String>,
+    #[serde(default)]
+    pub cost_center_id: Option<Uuid>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -499,6 +520,10 @@ pub struct DisbursementInput {
     pub beneficiary_id: Option<Uuid>,
     pub notes: Option<String>,
     pub voucher_date: Option<chrono::NaiveDate>,
+    #[serde(default)]
+    pub org_unit_id: Option<Uuid>,
+    #[serde(default)]
+    pub cost_center_id: Option<Uuid>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -739,6 +764,13 @@ fn legacy_payroll_statement_line(
         account_id: payable.account_id,
         debit_amount: *allocations.get(&employee_id)?,
         credit_amount: Decimal::ZERO,
+        currency_code: Some(voucher.currency_code.clone()),
+        exchange_rate: voucher.exchange_rate,
+        base_debit_amount: *allocations.get(&employee_id)? * voucher.exchange_rate,
+        base_credit_amount: Decimal::ZERO,
+        org_unit_id: voucher.org_unit_id,
+        cost_center_id: None,
+        line_index: 0,
         description: None,
         entity_type: Some("employee".into()),
         entity_id: Some(employee_id),
@@ -768,6 +800,10 @@ pub struct FinanceService {
     enrollment_repo: Option<Arc<dyn EnrollmentRepository>>,
     employee_repo: Option<Arc<dyn EmployeeRepository>>,
     period_repo: Option<Arc<dyn AcademicPeriodRepository>>,
+    pub cost_center_repo: Option<Arc<dyn CostCenterRepository>>,
+    pub calendar_repo: Option<Arc<dyn AcademicCalendarRepository>>,
+    pub account_balance_repo: Option<Arc<dyn AccountBalanceRepository>>,
+    pub org_unit_repo: Option<Arc<dyn OrgUnitRepository>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -844,9 +880,10 @@ impl FinanceService {
                 && account.entity_id == Some(entity_id)
                 && account.entity_type.as_deref() == Some(entity_type)
                 && account.account_type == base.account_type
-                && account
+                && base
                     .currency_code
-                    .eq_ignore_ascii_case(&base.currency_code)
+                    .as_deref()
+                    .is_none_or(|c| account_accepts_currency(account, c))
                 && account.is_active
         };
         if let Some(existing) = self.account_repo.find_by_id(id).await? {
@@ -884,6 +921,8 @@ impl FinanceService {
             path: format!("/{code}/"),
             depth: base.depth,
             currency_code: base.currency_code.clone(),
+            allow_multi_currency: true,
+            org_unit_id: None,
             entity_type: Some(entity_type.into()),
             entity_id: Some(entity_id),
             is_control_account: false,
@@ -1053,7 +1092,31 @@ impl FinanceService {
             enrollment_repo: None,
             employee_repo: None,
             period_repo: None,
+            cost_center_repo: None,
+            calendar_repo: None,
+            account_balance_repo: None,
+            org_unit_repo: None,
         }
+    }
+
+    pub fn with_cost_center_repo(mut self, repo: Arc<dyn CostCenterRepository>) -> Self {
+        self.cost_center_repo = Some(repo);
+        self
+    }
+
+    pub fn with_calendar_repo(mut self, repo: Arc<dyn AcademicCalendarRepository>) -> Self {
+        self.calendar_repo = Some(repo);
+        self
+    }
+
+    pub fn with_account_balance_repo(mut self, repo: Arc<dyn AccountBalanceRepository>) -> Self {
+        self.account_balance_repo = Some(repo);
+        self
+    }
+
+    pub fn with_org_unit_repo(mut self, repo: Arc<dyn OrgUnitRepository>) -> Self {
+        self.org_unit_repo = Some(repo);
+        self
     }
 
     pub fn with_student_repo(mut self, student_repo: Arc<dyn StudentRepository>) -> Self {
@@ -1128,6 +1191,56 @@ impl FinanceService {
         payment_date: Option<NaiveDate>,
         notes: Option<String>,
         idempotency_key: Option<Uuid>,
+    ) -> Result<Payment, DomainError> {
+        self.process_payment_with_dimensions(
+            ctx,
+            org_id,
+            fee_id,
+            student_id,
+            enrollment_id,
+            account_id,
+            receivable_account_id,
+            amount,
+            additional_allocations,
+            method,
+            payer_name,
+            payer_phone,
+            reference,
+            source,
+            receipt_number,
+            payment_date,
+            notes,
+            idempotency_key,
+            None,
+            None,
+            None,
+        )
+        .await
+    }
+
+    pub async fn process_payment_with_dimensions(
+        &self,
+        ctx: &RequestContext,
+        org_id: Uuid,
+        fee_id: Option<Uuid>,
+        student_id: Option<Uuid>,
+        enrollment_id: Option<Uuid>,
+        account_id: Uuid,
+        receivable_account_id: Option<Uuid>,
+        amount: Decimal,
+        additional_allocations: Vec<ReceiptAllocationInput>,
+        method: PaymentMethod,
+        payer_name: Option<String>,
+        payer_phone: Option<String>,
+        reference: Option<String>,
+        source: Option<String>,
+        receipt_number: Option<String>,
+        payment_date: Option<NaiveDate>,
+        notes: Option<String>,
+        idempotency_key: Option<Uuid>,
+        requested_currency: Option<String>,
+        requested_org_unit_id: Option<Uuid>,
+        requested_cost_center_id: Option<Uuid>,
     ) -> Result<Payment, DomainError> {
         self.permission_checker
             .check(ctx, Permission::ProcessPayment)
@@ -1213,7 +1326,17 @@ impl FinanceService {
         }
         validate_treasury_method(&account, method)?;
         validate_cashier_account(&account, assignment)?;
-        let transaction_currency = account.currency_code;
+        let settings = self.policy_repo.get_settings(org_id).await?;
+        let transaction_currency = requested_currency
+            .filter(|c| !c.trim().is_empty())
+            .map(|c| c.to_uppercase())
+            .unwrap_or_else(|| resolve_account_currency(&account, &settings.finance.currency));
+        if !account_accepts_currency(&account, &transaction_currency) {
+            return Err(DomainError::Validation(format!(
+                "Treasury account {} does not accept currency {}",
+                account.code, transaction_currency
+            )));
+        }
 
         if let Some(existing) = self.payment_repo.find_by_id(payment_id).await? {
             if existing.org_id != org_id {
@@ -1414,12 +1537,9 @@ impl FinanceService {
                 let advance = self
                     .resolve_default_account(org_id, AccountPurpose::UnearnedTuition)
                     .await?;
-                if !advance
-                    .currency_code
-                    .eq_ignore_ascii_case(&transaction_currency)
-                {
+                if !account_accepts_currency(&advance, &transaction_currency) {
                     return Err(DomainError::Validation(
-                        "Student advance account currency must match the payment".into(),
+                        "Student advance account must accept the payment currency".into(),
                     ));
                 }
                 advance.id
@@ -1447,6 +1567,13 @@ impl FinanceService {
                 account_id: account.id,
                 debit_amount: Decimal::ZERO,
                 credit_amount: allocation.amount,
+                currency_code: Some(transaction_currency.clone()),
+                exchange_rate: exchange_rate_value,
+                base_debit_amount: Decimal::ZERO,
+                base_credit_amount: allocation.amount * exchange_rate_value,
+                org_unit_id: requested_org_unit_id,
+                cost_center_id: requested_cost_center_id,
+                line_index: 0,
                 description: allocation.notes,
                 entity_type: None,
                 entity_id: None,
@@ -1491,6 +1618,13 @@ impl FinanceService {
                 account_id: posting_treasury_id,
                 debit_amount: amount,
                 credit_amount: Decimal::ZERO,
+                currency_code: Some(transaction_currency.clone()),
+                exchange_rate: exchange_rate_value,
+                base_debit_amount: base_amount,
+                base_credit_amount: Decimal::ZERO,
+                org_unit_id: requested_org_unit_id,
+                cost_center_id: requested_cost_center_id,
+                line_index: 1,
                 description: Some(receipt_description.into()),
                 entity_type: entity_type.clone(),
                 entity_id: student_resolved_id,
@@ -1500,6 +1634,13 @@ impl FinanceService {
                 account_id: receivable_acct, // Credit Accounts Receivable / Revenue
                 debit_amount: Decimal::ZERO,
                 credit_amount: first_amount,
+                currency_code: Some(transaction_currency.clone()),
+                exchange_rate: exchange_rate_value,
+                base_debit_amount: Decimal::ZERO,
+                base_credit_amount: first_amount * exchange_rate_value,
+                org_unit_id: requested_org_unit_id,
+                cost_center_id: requested_cost_center_id,
+                line_index: 2,
                 description: Some(
                     if is_account_receipt {
                         "General account receipt"
@@ -1515,9 +1656,16 @@ impl FinanceService {
 
         lines.extend(allocation_lines);
 
-        let resolved_org_unit_id = self
-            .resolve_student_org_unit_id(org_id, student_resolved_id)
-            .await;
+        let resolved_org_unit_id = match requested_org_unit_id {
+            Some(ou) => Some(ou),
+            None => {
+                self.resolve_student_org_unit_id(org_id, student_resolved_id)
+                    .await
+            }
+        };
+        let calendar_id = self
+            .validate_and_resolve_calendar(org_id, accounting_date)
+            .await?;
 
         let entry = JournalEntry {
             id: journal_entry_id,
@@ -1551,6 +1699,13 @@ impl FinanceService {
             updated_at: now,
             updated_by: ctx.user_id(),
             org_unit_id: resolved_org_unit_id,
+            calendar_id,
+            period_id: None,
+            document_type: Some(if is_account_receipt {
+                "account_receipt".into()
+            } else {
+                "receipt".into()
+            }),
             version: 1,
         };
 
@@ -2452,6 +2607,13 @@ impl FinanceService {
                 account_id: receivable_account_id,
                 debit_amount: net_amount,
                 credit_amount: Decimal::ZERO,
+                currency_code: Some(template.currency_code.clone()),
+                exchange_rate,
+                base_debit_amount: net_amount * exchange_rate,
+                base_credit_amount: Decimal::ZERO,
+                org_unit_id: resolved_org_unit_id,
+                cost_center_id: None,
+                line_index: 1,
                 description: Some(format!("Student fee invoice: {}", template.name)),
                 entity_type: Some("student".into()),
                 entity_id: Some(student_id),
@@ -2471,6 +2633,13 @@ impl FinanceService {
                 account_id: discount_acct,
                 debit_amount: discount,
                 credit_amount: Decimal::ZERO,
+                currency_code: Some(template.currency_code.clone()),
+                exchange_rate,
+                base_debit_amount: discount * exchange_rate,
+                base_credit_amount: Decimal::ZERO,
+                org_unit_id: resolved_org_unit_id,
+                cost_center_id: None,
+                line_index: 2,
                 description: Some("Fee concession / discount applied".into()),
                 entity_type: Some("student".into()),
                 entity_id: Some(student_id),
@@ -2482,6 +2651,13 @@ impl FinanceService {
             account_id: template.revenue_account_id,
             debit_amount: Decimal::ZERO,
             credit_amount: template.default_amount,
+            currency_code: Some(template.currency_code.clone()),
+            exchange_rate,
+            base_debit_amount: Decimal::ZERO,
+            base_credit_amount: template.default_amount * exchange_rate,
+            org_unit_id: resolved_org_unit_id,
+            cost_center_id: None,
+            line_index: 3,
             description: Some(format!("Educational revenue: {}", template.name)),
             entity_type: Some("student".into()),
             entity_id: Some(student_id),
@@ -2521,6 +2697,9 @@ impl FinanceService {
             updated_at: now,
             updated_by: ctx.user_id(),
             org_unit_id: resolved_org_unit_id,
+            calendar_id: None,
+            period_id: None,
+            document_type: Some("student_fee".into()),
             version: 1,
         };
 
@@ -2764,7 +2943,7 @@ impl FinanceService {
         name_ar: Option<String>,
         account_type: orbis_domain::entities::account::AccountType,
         sub_type: Option<String>,
-        currency_code: String,
+        currency_code: Option<String>,
         parent_id: Option<Uuid>,
     ) -> Result<Account, DomainError> {
         self.permission_checker
@@ -2815,7 +2994,9 @@ impl FinanceService {
             parent_id,
             path,
             depth,
-            currency_code,
+            currency_code: currency_code.clone(),
+            allow_multi_currency: currency_code.is_none(),
+            org_unit_id: None,
             entity_type: None,
             entity_id: None,
             is_control_account: false,
@@ -2860,7 +3041,7 @@ impl FinanceService {
         account_type: orbis_domain::entities::account::AccountType,
         sub_type: Option<String>,
         parent_id: Option<Uuid>,
-        currency_code: String,
+        currency_code: Option<String>,
         is_active: bool,
     ) -> Result<Account, DomainError> {
         self.permission_checker
@@ -2891,6 +3072,7 @@ impl FinanceService {
         if account.account_type != account_type || account.sub_type != sub_type {
             validate_account_subtype(account_type, sub_type.as_deref())?;
         }
+        let currency_code = currency_code.filter(|c| !c.trim().is_empty());
         let changes_posting_structure = account.code != code
             || account.account_type != account_type
             || account.sub_type != sub_type
@@ -2988,6 +3170,7 @@ impl FinanceService {
         };
         account.depth = parent.map_or(0, |parent| parent.depth + 1);
         account.currency_code = currency_code;
+        account.allow_multi_currency = account.currency_code.is_none();
         account.is_active = is_active;
         account.updated_by = ctx.user_id();
         account.updated_at = Utc::now();
@@ -3260,6 +3443,13 @@ impl FinanceService {
                 account_id: l.account_id,
                 debit_amount: l.credit_amount,
                 credit_amount: l.debit_amount,
+                currency_code: l.currency_code,
+                exchange_rate: l.exchange_rate,
+                base_debit_amount: l.base_credit_amount,
+                base_credit_amount: l.base_debit_amount,
+                org_unit_id: l.org_unit_id,
+                cost_center_id: l.cost_center_id,
+                line_index: l.line_index,
                 description: Some(format!("Reversal: {}", l.description.unwrap_or_default())),
                 entity_type: l.entity_type,
                 entity_id: l.entity_id,
@@ -3294,6 +3484,9 @@ impl FinanceService {
             updated_at: now,
             updated_by: Some(user_id),
             org_unit_id: original_entry.org_unit_id,
+            calendar_id: original_entry.calendar_id,
+            period_id: original_entry.period_id,
+            document_type: Some("reversal".into()),
             version: 1,
         };
 
@@ -3396,12 +3589,10 @@ impl FinanceService {
             .await?
             .ok_or_else(|| DomainError::NotFound("Refund treasury account not found".into()))?;
         if !is_cash_or_bank_treasury(&treasury, org_id)
-            || !treasury
-                .currency_code
-                .eq_ignore_ascii_case(&payment.currency_code)
+            || !account_accepts_currency(&treasury, &payment.currency_code)
         {
             return Err(DomainError::Validation(
-                "Refund requires an active treasury in the original payment currency".into(),
+                "Refund requires an active treasury accepting the original payment currency".into(),
             ));
         }
         self.validate_cashier_posting_accounts(
@@ -3426,7 +3617,7 @@ impl FinanceService {
             reference_number: format!("RFND-{}", id.simple()),
             accounting_date: self.current_financial_date(org_id).await?,
             amount: refund_amount,
-            currency_code: payment.currency_code,
+            currency_code: payment.currency_code.clone(),
             exchange_rate: original.exchange_rate,
             base_amount: refund_amount * original.exchange_rate,
             debit_account_id: receivable.id,
@@ -3447,6 +3638,13 @@ impl FinanceService {
                     account_id,
                     debit_amount,
                     credit_amount,
+                    currency_code: Some(payment.currency_code.clone()),
+                    exchange_rate: original.exchange_rate,
+                    base_debit_amount: debit_amount * original.exchange_rate,
+                    base_credit_amount: credit_amount * original.exchange_rate,
+                    org_unit_id: original.org_unit_id,
+                    cost_center_id: None,
+                    line_index: 0,
                     description: notes.clone(),
                     entity_type: Some("student".into()),
                     entity_id: Some(fee.student_id),
@@ -3461,6 +3659,9 @@ impl FinanceService {
             updated_at: now,
             updated_by: ctx.user_id(),
             org_unit_id: original.org_unit_id,
+            calendar_id: original.calendar_id,
+            period_id: original.period_id,
+            document_type: Some("refund".into()),
             version: 1,
         };
 
@@ -3746,6 +3947,13 @@ impl FinanceService {
                     account_id: line.account_id,
                     debit_amount: line.credit_amount,
                     credit_amount: line.debit_amount,
+                    currency_code: line.currency_code.clone(),
+                    exchange_rate: line.exchange_rate,
+                    base_debit_amount: line.base_credit_amount,
+                    base_credit_amount: line.base_debit_amount,
+                    org_unit_id: line.org_unit_id,
+                    cost_center_id: line.cost_center_id,
+                    line_index: line.line_index,
                     description: Some(format!(
                         "Reversal: {}",
                         line.description.clone().unwrap_or_default()
@@ -3782,6 +3990,9 @@ impl FinanceService {
                 updated_at: now,
                 updated_by: ctx.user_id(),
                 org_unit_id: orig.org_unit_id,
+                calendar_id: orig.calendar_id,
+                period_id: orig.period_id,
+                document_type: Some("reversal".into()),
                 version: 1,
             };
 
@@ -3955,7 +4166,11 @@ impl FinanceService {
         let accounts = self.account_repo.find_by_org(org_id).await?;
         let currency_accounts: Vec<Account> = accounts
             .iter()
-            .filter(|a| a.currency_code.eq_ignore_ascii_case(currency_code))
+            .filter(|a| {
+                a.currency_code
+                    .as_deref()
+                    .is_some_and(|c| c.eq_ignore_ascii_case(currency_code))
+            })
             .cloned()
             .collect();
         if let Some(matched) = resolve_default_account_from_accounts(&currency_accounts, purpose) {
@@ -4034,12 +4249,15 @@ impl FinanceService {
                 })?;
             if account.org_id != org_id
                 || !account.is_active
-                || !account
-                    .currency_code
-                    .eq_ignore_ascii_case(&entry.currency_code)
+                || !account_accepts_currency(
+                    &account,
+                    line.currency_code
+                        .as_deref()
+                        .unwrap_or(&entry.currency_code),
+                )
             {
                 return Err(DomainError::Validation(
-                    "Journal accounts must be active, belong to the same organization, and use the entry currency".into(),
+                    "Journal accounts must be active, belong to the same organization, and accept the line currency".into(),
                 ));
             }
 
@@ -4168,12 +4386,12 @@ impl FinanceService {
 
         let currency = input
             .currency_code
-            .unwrap_or_else(|| treasury.currency_code.clone());
-        if !treasury.currency_code.eq_ignore_ascii_case(&currency)
-            || !beneficiary.currency_code.eq_ignore_ascii_case(&currency)
+            .unwrap_or_else(|| resolve_account_currency(&treasury, &settings.finance.currency));
+        if !account_accepts_currency(&treasury, &currency)
+            || !account_accepts_currency(&beneficiary, &currency)
         {
             return Err(DomainError::Validation(
-                "Disbursement accounts and voucher must use the same currency".into(),
+                "Disbursement accounts must accept the voucher currency".into(),
             ));
         }
 
@@ -4192,6 +4410,13 @@ impl FinanceService {
             account_id: input.beneficiary_account_id,
             debit_amount: input.amount,
             credit_amount: Decimal::ZERO,
+            currency_code: Some(currency.clone()),
+            exchange_rate,
+            base_debit_amount: input.amount * exchange_rate,
+            base_credit_amount: Decimal::ZERO,
+            org_unit_id: input.org_unit_id,
+            cost_center_id: input.cost_center_id,
+            line_index: 1,
             description: input
                 .notes
                 .clone()
@@ -4210,7 +4435,7 @@ impl FinanceService {
                 .ok_or_else(|| {
                     DomainError::NotFound("Disbursement beneficiary account not found".into())
                 })?;
-            if !account.is_active || !account.currency_code.eq_ignore_ascii_case(&currency) {
+            if !account.is_active || !account_accepts_currency(&account, &currency) {
                 return Err(DomainError::Validation(
                     "Disbursement requires active beneficiaries in the voucher currency".into(),
                 ));
@@ -4224,6 +4449,13 @@ impl FinanceService {
                 account_id: account.id,
                 debit_amount: line.amount,
                 credit_amount: Decimal::ZERO,
+                currency_code: Some(currency.clone()),
+                exchange_rate,
+                base_debit_amount: line.amount * exchange_rate,
+                base_credit_amount: Decimal::ZERO,
+                org_unit_id: input.org_unit_id,
+                cost_center_id: line.cost_center_id.or(input.cost_center_id),
+                line_index: 0,
                 description: line.notes,
                 entity_type: None,
                 entity_id: None,
@@ -4238,6 +4470,13 @@ impl FinanceService {
                     account_id: *account_id,
                     debit_amount: *debit_amount,
                     credit_amount: Decimal::ZERO,
+                    currency_code: Some(currency.clone()),
+                    exchange_rate,
+                    base_debit_amount: *debit_amount * exchange_rate,
+                    base_credit_amount: Decimal::ZERO,
+                    org_unit_id: None,
+                    cost_center_id: None,
+                    line_index: 0,
                     description: input.notes.clone(),
                     entity_type: Some("employee".into()),
                     entity_id: Some(*employee_id),
@@ -4249,6 +4488,13 @@ impl FinanceService {
             account_id: input.treasury_account_id,
             debit_amount: Decimal::ZERO,
             credit_amount: amount,
+            currency_code: Some(currency.clone()),
+            exchange_rate,
+            base_debit_amount: Decimal::ZERO,
+            base_credit_amount: amount * exchange_rate,
+            org_unit_id: None,
+            cost_center_id: None,
+            line_index: 0,
             description: Some("Disbursement - Treasury / Cashbox".into()),
             entity_type: Some("treasury".into()),
             entity_id: Some(input.treasury_account_id),
@@ -4297,7 +4543,12 @@ impl FinanceService {
             created_at: now,
             updated_at: now,
             updated_by: ctx.user_id(),
-            org_unit_id: None,
+            org_unit_id: input.org_unit_id,
+            calendar_id: self
+                .validate_and_resolve_calendar(org_id, accounting_date)
+                .await?,
+            period_id: None,
+            document_type: Some("disbursement".into()),
             version: 1,
         };
 
@@ -4359,12 +4610,14 @@ impl FinanceService {
             ));
         }
 
+        let settings = self.policy_repo.get_settings(org_id).await?;
+        let bank_currency = resolve_account_currency(&bank, &settings.finance.currency);
         let clearing = if let Some(id) = input.clearing_account_id {
             self.get_account(org_id, id)
                 .await?
                 .filter(|account| {
                     is_gateway_clearing_account(account)
-                        && is_receivable_account(account, org_id, &bank.currency_code)
+                        && is_receivable_account(account, org_id, &bank_currency)
                 })
                 .ok_or_else(|| {
                     DomainError::Validation(
@@ -4373,14 +4626,13 @@ impl FinanceService {
                     )
                 })?
         } else {
-            self.gateway_clearing_account(org_id, &bank.currency_code)
+            self.gateway_clearing_account(org_id, &bank_currency)
                 .await?
         };
-        let settings = self.policy_repo.get_settings(org_id).await?;
         let exchange_rate = self
             .rate_to_base(
                 org_id,
-                &bank.currency_code,
+                &bank_currency,
                 &settings.finance.currency,
                 accounting_date,
             )
@@ -4393,6 +4645,13 @@ impl FinanceService {
                 account_id: bank.id,
                 debit_amount: input.net_amount,
                 credit_amount: Decimal::ZERO,
+                currency_code: Some(bank_currency.clone()),
+                exchange_rate,
+                base_debit_amount: input.net_amount * exchange_rate,
+                base_credit_amount: Decimal::ZERO,
+                org_unit_id: None,
+                cost_center_id: None,
+                line_index: 1,
                 description: Some(format!(
                     "Gateway settlement deposit: {}",
                     input.payout_reference
@@ -4407,12 +4666,9 @@ impl FinanceService {
             let fee_acct = self
                 .resolve_default_account(org_id, AccountPurpose::BankGatewayFeesExpense)
                 .await?;
-            if !fee_acct
-                .currency_code
-                .eq_ignore_ascii_case(&bank.currency_code)
-            {
+            if !account_accepts_currency(&fee_acct, &bank_currency) {
                 return Err(DomainError::Validation(
-                    "Gateway fee account must use the bank currency".into(),
+                    "Gateway fee account must accept the bank currency".into(),
                 ));
             }
             lines.push(JournalEntryLine {
@@ -4420,6 +4676,13 @@ impl FinanceService {
                 account_id: fee_acct.id,
                 debit_amount: input.fee_amount,
                 credit_amount: Decimal::ZERO,
+                currency_code: Some(bank_currency.clone()),
+                exchange_rate,
+                base_debit_amount: input.fee_amount * exchange_rate,
+                base_credit_amount: Decimal::ZERO,
+                org_unit_id: None,
+                cost_center_id: None,
+                line_index: 2,
                 description: Some(format!(
                     "Gateway processing commission: {}",
                     input.payout_reference
@@ -4435,6 +4698,13 @@ impl FinanceService {
             account_id: clearing.id,
             debit_amount: Decimal::ZERO,
             credit_amount: input.gross_amount,
+            currency_code: Some(bank_currency.clone()),
+            exchange_rate,
+            base_debit_amount: Decimal::ZERO,
+            base_credit_amount: input.gross_amount * exchange_rate,
+            org_unit_id: None,
+            cost_center_id: None,
+            line_index: 3,
             description: Some(format!(
                 "Electronic clearing settlement: {}",
                 input.payout_reference
@@ -4456,7 +4726,7 @@ impl FinanceService {
             reference_number: format!("PAYOUT-{}", input.payout_reference),
             accounting_date,
             amount: input.gross_amount,
-            currency_code: bank.currency_code.clone(),
+            currency_code: bank_currency,
             exchange_rate,
             base_amount: input.gross_amount * exchange_rate,
             debit_account_id: bank.id,
@@ -4481,6 +4751,9 @@ impl FinanceService {
             updated_at: now,
             updated_by: ctx.user_id(),
             org_unit_id: None,
+            calendar_id: None,
+            period_id: None,
+            document_type: Some("gateway_settlement".into()),
             version: 1,
         };
 
@@ -4578,9 +4851,10 @@ impl FinanceService {
                 && account.is_active
                 && account.account_type == AccountType::Liability
                 && account.entity_id.is_none()
-                && account
+                && payable
                     .currency_code
-                    .eq_ignore_ascii_case(&payable.currency_code)
+                    .as_deref()
+                    .is_none_or(|c| account_accepts_currency(account, c))
         };
         if let Some(account) = self.account_repo.find_by_code(ctx.tenant_id, code).await? {
             return if matches(&account) {
@@ -4608,6 +4882,8 @@ impl FinanceService {
             path: format!("/{code}/"),
             depth: payable.depth,
             currency_code: payable.currency_code.clone(),
+            allow_multi_currency: payable.allow_multi_currency,
+            org_unit_id: payable.org_unit_id,
             entity_type: None,
             entity_id: None,
             is_control_account: false,
@@ -4767,19 +5043,19 @@ impl FinanceService {
         } else {
             None
         };
-        let currency = &academic_expense.currency_code;
+        let settings = self.policy_repo.get_settings(org_id).await?;
+        let currency = &resolve_account_currency(&academic_expense, &settings.finance.currency);
         if [&admin_expense, &salaries_payable]
             .into_iter()
             .chain(gosi_payable.iter())
             .chain(advance_receivable.iter())
             .chain(withholdings.iter())
-            .any(|account| !account.currency_code.eq_ignore_ascii_case(currency))
+            .any(|account| !account_accepts_currency(account, currency))
         {
             return Err(DomainError::Validation(
-                "Payroll posting accounts must use the same currency".into(),
+                "Payroll posting accounts must accept the payroll currency".into(),
             ));
         }
-        let settings = self.policy_repo.get_settings(org_id).await?;
         let exchange_rate = self
             .rate_to_base(
                 org_id,
@@ -4807,6 +5083,13 @@ impl FinanceService {
                 account_id: expense_acct.id,
                 debit_amount: gross,
                 credit_amount: Decimal::ZERO,
+                currency_code: Some(currency.to_string()),
+                exchange_rate,
+                base_debit_amount: gross * exchange_rate,
+                base_credit_amount: Decimal::ZERO,
+                org_unit_id: None,
+                cost_center_id: None,
+                line_index: 0,
                 description: Some(format!(
                     "Salary: {} ({})",
                     item.employee_name, input.payroll_period
@@ -4825,6 +5108,13 @@ impl FinanceService {
                     account_id: account.id,
                     debit_amount: Decimal::ZERO,
                     credit_amount: item.gosi_deduction,
+                    currency_code: Some(currency.to_string()),
+                    exchange_rate,
+                    base_debit_amount: Decimal::ZERO,
+                    base_credit_amount: item.gosi_deduction * exchange_rate,
+                    org_unit_id: None,
+                    cost_center_id: None,
+                    line_index: 0,
                     description: Some(format!(
                         "GOSI Social Security deduction: {}",
                         item.employee_name
@@ -4844,6 +5134,13 @@ impl FinanceService {
                     account_id: account.id,
                     debit_amount: Decimal::ZERO,
                     credit_amount: item.deductions,
+                    currency_code: Some(currency.to_string()),
+                    exchange_rate,
+                    base_debit_amount: Decimal::ZERO,
+                    base_credit_amount: item.deductions * exchange_rate,
+                    org_unit_id: None,
+                    cost_center_id: None,
+                    line_index: 0,
                     description: Some(format!(
                         "Salary loan / advance deduction: {}",
                         item.employee_name
@@ -4862,6 +5159,13 @@ impl FinanceService {
                     account_id: account.id,
                     debit_amount: Decimal::ZERO,
                     credit_amount: item.other_withholdings,
+                    currency_code: Some(currency.to_string()),
+                    exchange_rate,
+                    base_debit_amount: Decimal::ZERO,
+                    base_credit_amount: item.other_withholdings * exchange_rate,
+                    org_unit_id: None,
+                    cost_center_id: None,
+                    line_index: 0,
                     description: Some(format!(
                         "Other payroll withholdings: {}",
                         item.employee_name
@@ -4887,6 +5191,13 @@ impl FinanceService {
                 account_id: employee_account.id,
                 debit_amount: Decimal::ZERO,
                 credit_amount: item.net_salary,
+                currency_code: Some(currency.to_string()),
+                exchange_rate,
+                base_debit_amount: Decimal::ZERO,
+                base_credit_amount: item.net_salary * exchange_rate,
+                org_unit_id: None,
+                cost_center_id: None,
+                line_index: 0,
                 description: Some(format!("Net salary payable: {}", item.employee_name)),
                 entity_type: Some("employee".into()),
                 entity_id: Some(item.employee_id),
@@ -4899,7 +5210,7 @@ impl FinanceService {
             reference_number: payroll_reference,
             accounting_date: input.accounting_date,
             amount: total_gross,
-            currency_code: academic_expense.currency_code.clone(),
+            currency_code: currency.to_string(),
             exchange_rate,
             base_amount: total_gross * exchange_rate,
             debit_account_id: academic_expense.id,
@@ -4921,6 +5232,9 @@ impl FinanceService {
             updated_at: now,
             updated_by: ctx.user_id(),
             org_unit_id: None,
+            calendar_id: None,
+            period_id: None,
+            document_type: Some("payroll_accrual".into()),
             version: 1,
         };
 
@@ -5011,9 +5325,7 @@ impl FinanceService {
             }
             if !account.is_active
                 || account.account_type != AccountType::Liability
-                || !account
-                    .currency_code
-                    .eq_ignore_ascii_case(&accrual.currency_code)
+                || !account_accepts_currency(&account, &accrual.currency_code)
                 || !employees.insert(employee_id)
             {
                 return Err(DomainError::Conflict(
@@ -5074,6 +5386,8 @@ impl FinanceService {
                 ))
             }),
             voucher_date: None,
+            org_unit_id: None,
+            cost_center_id: None,
         };
 
         self.post_disbursement(ctx, org_id, input, Some(settlement))
@@ -5168,7 +5482,7 @@ impl FinanceService {
         let currency = filter.currency_code.unwrap_or_else(|| {
             target_account
                 .as_ref()
-                .map(|account| account.currency_code.clone())
+                .map(|account| resolve_account_currency(&account, "YER"))
                 .unwrap_or(org_settings.finance.currency)
         });
 
@@ -5267,6 +5581,21 @@ impl FinanceService {
                     } else {
                         Decimal::ZERO
                     },
+                    currency_code: Some(entry.currency_code.clone()),
+                    exchange_rate: entry.exchange_rate,
+                    base_debit_amount: if id == entry.debit_account_id {
+                        entry.base_amount
+                    } else {
+                        Decimal::ZERO
+                    },
+                    base_credit_amount: if id == entry.credit_account_id {
+                        entry.base_amount
+                    } else {
+                        Decimal::ZERO
+                    },
+                    org_unit_id: entry.org_unit_id,
+                    cost_center_id: None,
+                    line_index: 1,
                     description: None,
                     entity_type: None,
                     entity_id: None,
@@ -5413,7 +5742,7 @@ impl FinanceService {
 
         let path = format!("{}/{}/", parent.path.trim_end_matches('/'), code);
         let depth = parent.depth + 1;
-        let currency_code = input.currency_code.unwrap_or(parent.currency_code);
+        let currency_code = input.currency_code.or(parent.currency_code);
 
         let sub_account = Account {
             id: sub_id,
@@ -5426,7 +5755,9 @@ impl FinanceService {
             parent_id: Some(parent.id),
             path,
             depth,
-            currency_code,
+            currency_code: currency_code.clone(),
+            allow_multi_currency: currency_code.is_none(),
+            org_unit_id: parent.org_unit_id,
             entity_type: input.entity_type,
             entity_id: input.entity_id,
             is_control_account: false,
@@ -5443,6 +5774,834 @@ impl FinanceService {
         self.account_repo.save(ctx, &sub_account).await?;
 
         Ok(sub_account)
+    }
+
+    // =========================================================================
+    // Fiscal Years, Cost Centers, Account Balances & Inter-Branch Engine
+    // =========================================================================
+
+    pub async fn validate_and_resolve_calendar(
+        &self,
+        org_id: Uuid,
+        date: NaiveDate,
+    ) -> Result<Option<Uuid>, DomainError> {
+        let Some(ref cal_repo) = self.calendar_repo else {
+            return Ok(None);
+        };
+        let calendars = cal_repo.find_by_org(org_id).await?;
+        if let Some(cal) = calendars.into_iter().find(|c| c.contains_date(date)) {
+            cal.can_post_accounting(date)
+                .map_err(DomainError::Validation)?;
+            return Ok(Some(cal.id));
+        }
+        Ok(None)
+    }
+
+    pub async fn list_cost_centers(
+        &self,
+        ctx: &RequestContext,
+        org_id: Uuid,
+    ) -> Result<Vec<CostCenter>, DomainError> {
+        self.permission_checker
+            .check(ctx, Permission::FinanceRead)
+            .await?;
+        let repo = self
+            .cost_center_repo
+            .as_ref()
+            .ok_or_else(|| DomainError::Internal("Cost center repository not configured".into()))?;
+        repo.find_by_org(org_id).await
+    }
+
+    pub async fn create_cost_center(
+        &self,
+        ctx: &RequestContext,
+        org_id: Uuid,
+        code: String,
+        name: String,
+        name_ar: Option<String>,
+        center_type: String,
+        parent_id: Option<Uuid>,
+        org_unit_id: Option<Uuid>,
+    ) -> Result<CostCenter, DomainError> {
+        self.permission_checker
+            .check(ctx, Permission::FinanceWrite)
+            .await?;
+        let repo = self
+            .cost_center_repo
+            .as_ref()
+            .ok_or_else(|| DomainError::Internal("Cost center repository not configured".into()))?;
+        let code = code.trim().to_owned();
+        let name = name.trim().to_owned();
+        if code.is_empty() || name.is_empty() {
+            return Err(DomainError::Validation(
+                "Cost center code and name are required".into(),
+            ));
+        }
+        if repo.find_by_code(org_id, &code).await?.is_some() {
+            return Err(DomainError::Conflict(
+                "A cost center with this code already exists".into(),
+            ));
+        }
+        let id = Uuid::new_v4();
+        let (path, depth) = if let Some(pid) = parent_id {
+            let parent = repo
+                .find_by_id(pid)
+                .await?
+                .ok_or_else(|| DomainError::NotFound("Parent cost center not found".into()))?;
+            if parent.org_id != org_id {
+                return Err(DomainError::Unauthorized("Organization mismatch".into()));
+            }
+            (CostCenter::child_path(&parent.path, id), parent.depth + 1)
+        } else {
+            (CostCenter::root_path(id), 0)
+        };
+        let now = Utc::now();
+        let cc = CostCenter {
+            id,
+            org_id,
+            parent_id,
+            path,
+            depth,
+            code,
+            name,
+            name_ar,
+            center_type,
+            org_unit_id,
+            is_active: true,
+            created_by: ctx.user_id(),
+            updated_by: ctx.user_id(),
+            created_at: now,
+            updated_at: now,
+        };
+        repo.save(ctx, &cc).await?;
+        Ok(cc)
+    }
+
+    pub async fn update_cost_center(
+        &self,
+        ctx: &RequestContext,
+        org_id: Uuid,
+        id: Uuid,
+        name: Option<String>,
+        name_ar: Option<String>,
+        center_type: Option<String>,
+        org_unit_id: Option<Uuid>,
+        is_active: Option<bool>,
+    ) -> Result<CostCenter, DomainError> {
+        self.permission_checker
+            .check(ctx, Permission::FinanceWrite)
+            .await?;
+        let repo = self
+            .cost_center_repo
+            .as_ref()
+            .ok_or_else(|| DomainError::Internal("Cost center repository not configured".into()))?;
+        let mut cc = repo
+            .find_by_id(id)
+            .await?
+            .ok_or_else(|| DomainError::NotFound("Cost center not found".into()))?;
+        if cc.org_id != org_id {
+            return Err(DomainError::Unauthorized("Organization mismatch".into()));
+        }
+        if let Some(n) = name {
+            cc.name = n.trim().to_owned();
+        }
+        if name_ar.is_some() {
+            cc.name_ar = name_ar;
+        }
+        if let Some(t) = center_type {
+            cc.center_type = t;
+        }
+        if org_unit_id.is_some() {
+            cc.org_unit_id = org_unit_id;
+        }
+        if let Some(active) = is_active {
+            cc.is_active = active;
+        }
+        cc.updated_by = ctx.user_id();
+        cc.updated_at = Utc::now();
+        repo.save(ctx, &cc).await?;
+        Ok(cc)
+    }
+
+    pub async fn delete_cost_center(
+        &self,
+        ctx: &RequestContext,
+        org_id: Uuid,
+        id: Uuid,
+    ) -> Result<(), DomainError> {
+        self.permission_checker
+            .check(ctx, Permission::FinanceWrite)
+            .await?;
+        let repo = self
+            .cost_center_repo
+            .as_ref()
+            .ok_or_else(|| DomainError::Internal("Cost center repository not configured".into()))?;
+        let cc = repo
+            .find_by_id(id)
+            .await?
+            .ok_or_else(|| DomainError::NotFound("Cost center not found".into()))?;
+        if cc.org_id != org_id {
+            return Err(DomainError::Unauthorized("Organization mismatch".into()));
+        }
+        repo.delete(ctx, &cc).await
+    }
+
+    /// Close an AcademicCalendar financially by transferring Revenue & Expense net balances
+    /// into Retained Earnings and locking the calendar.
+    pub async fn close_calendar_accounting(
+        &self,
+        ctx: &RequestContext,
+        org_id: Uuid,
+        calendar_id: Uuid,
+        retained_earnings_account_id: Uuid,
+    ) -> Result<JournalEntry, DomainError> {
+        self.permission_checker
+            .check(ctx, Permission::FinanceWrite)
+            .await?;
+        let cal_repo = self
+            .calendar_repo
+            .as_ref()
+            .ok_or_else(|| DomainError::Internal("Calendar repository not configured".into()))?;
+        let mut cal = cal_repo
+            .find_by_id(calendar_id)
+            .await?
+            .ok_or_else(|| DomainError::NotFound("Calendar not found".into()))?;
+        if cal.org_id != org_id {
+            return Err(DomainError::Unauthorized("Organization mismatch".into()));
+        }
+        if cal.closing_entry_id.is_some() || cal.status == AcademicCalendarStatus::Closed {
+            return Err(DomainError::Conflict(
+                "Calendar is already financially closed".into(),
+            ));
+        }
+        let retained = self
+            .account_repo
+            .find_by_id(retained_earnings_account_id)
+            .await?
+            .ok_or_else(|| DomainError::NotFound("Retained earnings account not found".into()))?;
+        if retained.org_id != org_id || retained.account_type != AccountType::Equity {
+            return Err(DomainError::Validation(
+                "Closing requires an active equity (retained earnings) account".into(),
+            ));
+        }
+
+        let bal_repo = self.account_balance_repo.as_ref().ok_or_else(|| {
+            DomainError::Internal("Account balance repository not configured".into())
+        })?;
+        let accounts = self.account_repo.find_by_org(org_id).await?;
+        let account_map: std::collections::HashMap<Uuid, Account> =
+            accounts.into_iter().map(|a| (a.id, a)).collect();
+        let balances = bal_repo
+            .find_by_org(org_id, Some(calendar_id), None, None, None)
+            .await?;
+        let settings = self.policy_repo.get_settings(org_id).await?;
+        let base_currency = settings.finance.currency.clone();
+
+        let mut lines = Vec::new();
+        let mut net_base_income = Decimal::ZERO;
+        let mut idx = 1i32;
+
+        for b in balances {
+            let Some(acc) = account_map.get(&b.account_id) else {
+                continue;
+            };
+            if !matches!(
+                acc.account_type,
+                AccountType::Revenue | AccountType::Expense
+            ) {
+                continue;
+            }
+            let net = b.net_balance();
+            let base_net = b.base_net_balance();
+            if net == Decimal::ZERO && base_net == Decimal::ZERO {
+                continue;
+            }
+            let rate = if net != Decimal::ZERO {
+                (base_net / net).abs()
+            } else {
+                Decimal::ONE
+            };
+            // Reverse the account's net balance to zero it out for the period
+            let (debit, credit, base_debit, base_credit) = if net > Decimal::ZERO {
+                // Net debit (typically Expense) -> Credit to close
+                net_base_income -= base_net;
+                (Decimal::ZERO, net, Decimal::ZERO, base_net)
+            } else {
+                // Net credit (typically Revenue) -> Debit to close
+                let abs_net = -net;
+                let abs_base = -base_net;
+                net_base_income += abs_base;
+                (abs_net, Decimal::ZERO, abs_base, Decimal::ZERO)
+            };
+            lines.push(JournalEntryLine {
+                id: Uuid::new_v4(),
+                account_id: acc.id,
+                debit_amount: debit,
+                credit_amount: credit,
+                currency_code: Some(b.currency_code),
+                exchange_rate: rate,
+                base_debit_amount: base_debit,
+                base_credit_amount: base_credit,
+                org_unit_id: b.org_unit_id,
+                cost_center_id: b.cost_center_id,
+                line_index: idx,
+                description: Some(format!("Closing {}: {}", cal.name, acc.name)),
+                entity_type: None,
+                entity_id: None,
+            });
+            idx += 1;
+        }
+
+        if lines.is_empty() {
+            return Err(DomainError::Validation(
+                "No revenue or expense balances found to close for this calendar".into(),
+            ));
+        }
+
+        // Plug net profit/loss into Retained Earnings in base currency
+        let (re_debit, re_credit) = if net_base_income >= Decimal::ZERO {
+            (Decimal::ZERO, net_base_income)
+        } else {
+            (-net_base_income, Decimal::ZERO)
+        };
+        lines.push(JournalEntryLine {
+            id: Uuid::new_v4(),
+            account_id: retained.id,
+            debit_amount: re_debit,
+            credit_amount: re_credit,
+            currency_code: Some(base_currency.clone()),
+            exchange_rate: Decimal::ONE,
+            base_debit_amount: re_debit,
+            base_credit_amount: re_credit,
+            org_unit_id: None,
+            cost_center_id: None,
+            line_index: idx,
+            description: Some(format!("Net profit/loss closing for {}", cal.name)),
+            entity_type: None,
+            entity_id: None,
+        });
+
+        let total_base: Decimal = lines.iter().map(|l| l.base_debit_amount).sum();
+        let now = Utc::now();
+        let entry = JournalEntry {
+            id: Uuid::new_v4(),
+            org_id,
+            reference_number: format!("CLOSE-{}", now.timestamp_millis()),
+            accounting_date: cal.end_date.date_naive(),
+            amount: total_base,
+            currency_code: base_currency,
+            exchange_rate: Decimal::ONE,
+            base_amount: total_base,
+            debit_account_id: retained.id,
+            credit_account_id: retained.id,
+            description: format!("Year-end closing entry for {}", cal.name),
+            description_ar: Some(format!("قيد إقفال نهاية الفترة: {}", cal.name)),
+            source_type: "closing".into(),
+            source_id: Some(cal.id),
+            status: JournalPostingStatus::Posted,
+            lines,
+            is_reversed: false,
+            reversed_by: None,
+            reversal_reason: None,
+            created_by: ctx.user_id(),
+            created_at: now,
+            updated_at: now,
+            updated_by: ctx.user_id(),
+            org_unit_id: None,
+            calendar_id: Some(cal.id),
+            period_id: None,
+            document_type: Some("closing".into()),
+            version: 1,
+        };
+        self.journal_repo.save(ctx, &entry).await?;
+
+        cal.closing_entry_id = Some(entry.id);
+        cal.status = AcademicCalendarStatus::Closed;
+        cal.is_locked = true;
+        cal.locked_at = Some(now);
+        cal.locked_by = ctx.user_id();
+        cal.updated_at = now;
+        cal_repo.save(ctx, &cal).await?;
+
+        Ok(entry)
+    }
+
+    /// Create a dual-currency journal entry (equivalent to tblDualTies / multi-currency vouchers)
+    /// Debit side and Credit side can have different currencies, balanced in base currency.
+    pub async fn create_dual_currency_entry(
+        &self,
+        ctx: &RequestContext,
+        org_id: Uuid,
+        debit_account_id: Uuid,
+        debit_currency: String,
+        debit_amount: Decimal,
+        credit_account_id: Uuid,
+        credit_currency: String,
+        credit_amount: Decimal,
+        accounting_date: NaiveDate,
+        description: String,
+        org_unit_id: Option<Uuid>,
+        debit_cost_center_id: Option<Uuid>,
+        credit_cost_center_id: Option<Uuid>,
+        entity_type: Option<String>,
+        entity_id: Option<Uuid>,
+    ) -> Result<JournalEntry, DomainError> {
+        self.permission_checker
+            .check(ctx, Permission::FinanceWrite)
+            .await?;
+        if debit_amount <= Decimal::ZERO || credit_amount <= Decimal::ZERO {
+            return Err(DomainError::Validation(
+                "Debit and credit amounts must be positive".into(),
+            ));
+        }
+        let calendar_id = self
+            .validate_and_resolve_calendar(org_id, accounting_date)
+            .await?;
+        let debit_acc = self
+            .account_repo
+            .find_by_id(debit_account_id)
+            .await?
+            .ok_or_else(|| DomainError::NotFound("Debit account not found".into()))?;
+        let credit_acc = self
+            .account_repo
+            .find_by_id(credit_account_id)
+            .await?
+            .ok_or_else(|| DomainError::NotFound("Credit account not found".into()))?;
+        if debit_acc.org_id != org_id || credit_acc.org_id != org_id {
+            return Err(DomainError::Unauthorized("Organization mismatch".into()));
+        }
+        if !account_accepts_currency(&debit_acc, &debit_currency) {
+            return Err(DomainError::Validation(format!(
+                "Account {} does not accept {}",
+                debit_acc.code, debit_currency
+            )));
+        }
+        if !account_accepts_currency(&credit_acc, &credit_currency) {
+            return Err(DomainError::Validation(format!(
+                "Account {} does not accept {}",
+                credit_acc.code, credit_currency
+            )));
+        }
+
+        let settings = self.policy_repo.get_settings(org_id).await?;
+        let base_currency = &settings.finance.currency;
+        let debit_rate = self
+            .rate_to_base(org_id, &debit_currency, base_currency, accounting_date)
+            .await?;
+        let base_amount = debit_amount * debit_rate;
+        let credit_rate = if credit_currency.eq_ignore_ascii_case(&debit_currency) {
+            if credit_amount != debit_amount {
+                return Err(DomainError::Validation(
+                    "Same-currency debit and credit amounts must match".into(),
+                ));
+            }
+            debit_rate
+        } else {
+            base_amount / credit_amount
+        };
+
+        let now = Utc::now();
+        let entry = JournalEntry {
+            id: Uuid::new_v4(),
+            org_id,
+            reference_number: format!("DUAL-{}", now.timestamp_millis()),
+            accounting_date,
+            amount: debit_amount,
+            currency_code: debit_currency.clone(),
+            exchange_rate: debit_rate,
+            base_amount,
+            debit_account_id,
+            credit_account_id,
+            description: description.clone(),
+            description_ar: None,
+            source_type: "dual_currency".into(),
+            source_id: None,
+            status: JournalPostingStatus::Posted,
+            lines: vec![
+                JournalEntryLine {
+                    id: Uuid::new_v4(),
+                    account_id: debit_account_id,
+                    debit_amount,
+                    credit_amount: Decimal::ZERO,
+                    currency_code: Some(debit_currency),
+                    exchange_rate: debit_rate,
+                    base_debit_amount: base_amount,
+                    base_credit_amount: Decimal::ZERO,
+                    org_unit_id,
+                    cost_center_id: debit_cost_center_id,
+                    line_index: 1,
+                    description: Some(description.clone()),
+                    entity_type: entity_type.clone(),
+                    entity_id,
+                },
+                JournalEntryLine {
+                    id: Uuid::new_v4(),
+                    account_id: credit_account_id,
+                    debit_amount: Decimal::ZERO,
+                    credit_amount,
+                    currency_code: Some(credit_currency),
+                    exchange_rate: credit_rate,
+                    base_debit_amount: Decimal::ZERO,
+                    base_credit_amount: base_amount,
+                    org_unit_id,
+                    cost_center_id: credit_cost_center_id,
+                    line_index: 2,
+                    description: Some(description),
+                    entity_type,
+                    entity_id,
+                },
+            ],
+            is_reversed: false,
+            reversed_by: None,
+            reversal_reason: None,
+            created_by: ctx.user_id(),
+            created_at: now,
+            updated_at: now,
+            updated_by: ctx.user_id(),
+            org_unit_id,
+            calendar_id,
+            period_id: None,
+            document_type: Some("dual_currency".into()),
+            version: 1,
+        };
+        self.journal_repo.save(ctx, &entry).await?;
+        Ok(entry)
+    }
+
+    pub async fn list_account_balances(
+        &self,
+        ctx: &RequestContext,
+        org_id: Uuid,
+        calendar_id: Option<Uuid>,
+        org_unit_id: Option<Uuid>,
+        cost_center_id: Option<Uuid>,
+        currency_code: Option<String>,
+    ) -> Result<Vec<AccountBalance>, DomainError> {
+        self.permission_checker
+            .check(ctx, Permission::FinanceRead)
+            .await?;
+        let repo = self.account_balance_repo.as_ref().ok_or_else(|| {
+            DomainError::Internal("Account balance repository not configured".into())
+        })?;
+        repo.find_by_org(
+            org_id,
+            calendar_id,
+            org_unit_id,
+            cost_center_id,
+            currency_code.as_deref(),
+        )
+        .await
+    }
+
+    pub async fn set_opening_balance(
+        &self,
+        ctx: &RequestContext,
+        org_id: Uuid,
+        account_id: Uuid,
+        calendar_id: Option<Uuid>,
+        org_unit_id: Option<Uuid>,
+        cost_center_id: Option<Uuid>,
+        currency_code: String,
+        opening_debit: Decimal,
+        opening_credit: Decimal,
+    ) -> Result<AccountBalance, DomainError> {
+        self.permission_checker
+            .check(ctx, Permission::FinanceWrite)
+            .await?;
+        if opening_debit < Decimal::ZERO || opening_credit < Decimal::ZERO {
+            return Err(DomainError::Validation(
+                "Opening balances must be non-negative".into(),
+            ));
+        }
+        let account = self
+            .account_repo
+            .find_by_id(account_id)
+            .await?
+            .ok_or_else(|| DomainError::NotFound("Account not found".into()))?;
+        if account.org_id != org_id {
+            return Err(DomainError::Unauthorized("Organization mismatch".into()));
+        }
+        if !account_accepts_currency(&account, &currency_code) {
+            return Err(DomainError::Validation(format!(
+                "Account {} does not accept currency {}",
+                account.code, currency_code
+            )));
+        }
+        let settings = self.policy_repo.get_settings(org_id).await?;
+        let base_currency = &settings.finance.currency;
+        let rate = self
+            .rate_to_base(
+                org_id,
+                &currency_code,
+                base_currency,
+                Utc::now().date_naive(),
+            )
+            .await?;
+        let cur = currency_code.to_uppercase();
+        let balance_key = AccountBalance::make_key(calendar_id, org_unit_id, cost_center_id, &cur);
+        let balance = AccountBalance {
+            id: Uuid::new_v4(),
+            org_id,
+            account_id,
+            calendar_id,
+            org_unit_id,
+            cost_center_id,
+            currency_code: cur,
+            balance_key,
+            opening_debit,
+            opening_credit,
+            period_debit: Decimal::ZERO,
+            period_credit: Decimal::ZERO,
+            base_opening_debit: opening_debit * rate,
+            base_opening_credit: opening_credit * rate,
+            base_period_debit: Decimal::ZERO,
+            base_period_credit: Decimal::ZERO,
+            updated_at: Utc::now(),
+        };
+        let repo = self.account_balance_repo.as_ref().ok_or_else(|| {
+            DomainError::Internal("Account balance repository not configured".into())
+        })?;
+        repo.upsert_opening_balance(&balance).await?;
+        Ok(balance)
+    }
+
+    /// Create an inter-branch transfer entry (equivalent to tblBranchesEntries in reference system)
+    /// Automatically posts balanced legs across both branches using each branch's clearing_account_id.
+    pub async fn create_inter_branch_entry(
+        &self,
+        ctx: &RequestContext,
+        org_id: Uuid,
+        from_org_unit_id: Uuid,
+        to_org_unit_id: Uuid,
+        from_account_id: Uuid,
+        to_account_id: Uuid,
+        currency_code: String,
+        amount: Decimal,
+        accounting_date: NaiveDate,
+        description: String,
+        from_cost_center_id: Option<Uuid>,
+        to_cost_center_id: Option<Uuid>,
+    ) -> Result<JournalEntry, DomainError> {
+        self.permission_checker
+            .check(ctx, Permission::FinanceWrite)
+            .await?;
+        if amount <= Decimal::ZERO {
+            return Err(DomainError::Validation(
+                "Amount must be greater than zero".into(),
+            ));
+        }
+        if from_org_unit_id == to_org_unit_id {
+            return Err(DomainError::Validation(
+                "Source and destination branches must differ for inter-branch entries".into(),
+            ));
+        }
+        let calendar_id = self
+            .validate_and_resolve_calendar(org_id, accounting_date)
+            .await?;
+        let ou_repo = self
+            .org_unit_repo
+            .as_ref()
+            .ok_or_else(|| DomainError::Internal("OrgUnit repository not configured".into()))?;
+        let from_branch = ou_repo
+            .find_by_id(from_org_unit_id)
+            .await?
+            .ok_or_else(|| DomainError::NotFound("Source branch not found".into()))?;
+        let to_branch = ou_repo
+            .find_by_id(to_org_unit_id)
+            .await?
+            .ok_or_else(|| DomainError::NotFound("Destination branch not found".into()))?;
+        let from_clearing = from_branch.clearing_account_id.ok_or_else(|| {
+            DomainError::Validation(format!(
+                "Branch '{}' has no clearing account configured",
+                from_branch.name
+            ))
+        })?;
+        let to_clearing = to_branch.clearing_account_id.ok_or_else(|| {
+            DomainError::Validation(format!(
+                "Branch '{}' has no clearing account configured",
+                to_branch.name
+            ))
+        })?;
+        let settings = self.policy_repo.get_settings(org_id).await?;
+        let rate = self
+            .rate_to_base(
+                org_id,
+                &currency_code,
+                &settings.finance.currency,
+                accounting_date,
+            )
+            .await?;
+        let base_amount = amount * rate;
+        let now = Utc::now();
+        let entry = JournalEntry {
+            id: Uuid::new_v4(),
+            org_id,
+            reference_number: format!("IBR-{}", now.timestamp_millis()),
+            accounting_date,
+            amount,
+            currency_code: currency_code.clone(),
+            exchange_rate: rate,
+            base_amount,
+            debit_account_id: to_account_id,
+            credit_account_id: from_account_id,
+            description: description.clone(),
+            description_ar: None,
+            source_type: "inter_branch".into(),
+            source_id: None,
+            status: JournalPostingStatus::Posted,
+            lines: vec![
+                // Source branch: Dr. Destination Branch Clearing / Cr. Source Account
+                JournalEntryLine {
+                    id: Uuid::new_v4(),
+                    account_id: to_clearing,
+                    debit_amount: amount,
+                    credit_amount: Decimal::ZERO,
+                    currency_code: Some(currency_code.clone()),
+                    exchange_rate: rate,
+                    base_debit_amount: base_amount,
+                    base_credit_amount: Decimal::ZERO,
+                    org_unit_id: Some(from_org_unit_id),
+                    cost_center_id: from_cost_center_id,
+                    line_index: 1,
+                    description: Some(format!("Inter-branch to {}", to_branch.name)),
+                    entity_type: None,
+                    entity_id: None,
+                },
+                JournalEntryLine {
+                    id: Uuid::new_v4(),
+                    account_id: from_account_id,
+                    debit_amount: Decimal::ZERO,
+                    credit_amount: amount,
+                    currency_code: Some(currency_code.clone()),
+                    exchange_rate: rate,
+                    base_debit_amount: Decimal::ZERO,
+                    base_credit_amount: base_amount,
+                    org_unit_id: Some(from_org_unit_id),
+                    cost_center_id: from_cost_center_id,
+                    line_index: 2,
+                    description: Some(description.clone()),
+                    entity_type: None,
+                    entity_id: None,
+                },
+                // Destination branch: Dr. Destination Account / Cr. Source Branch Clearing
+                JournalEntryLine {
+                    id: Uuid::new_v4(),
+                    account_id: to_account_id,
+                    debit_amount: amount,
+                    credit_amount: Decimal::ZERO,
+                    currency_code: Some(currency_code.clone()),
+                    exchange_rate: rate,
+                    base_debit_amount: base_amount,
+                    base_credit_amount: Decimal::ZERO,
+                    org_unit_id: Some(to_org_unit_id),
+                    cost_center_id: to_cost_center_id,
+                    line_index: 3,
+                    description: Some(description),
+                    entity_type: None,
+                    entity_id: None,
+                },
+                JournalEntryLine {
+                    id: Uuid::new_v4(),
+                    account_id: from_clearing,
+                    debit_amount: Decimal::ZERO,
+                    credit_amount: amount,
+                    currency_code: Some(currency_code),
+                    exchange_rate: rate,
+                    base_debit_amount: Decimal::ZERO,
+                    base_credit_amount: base_amount,
+                    org_unit_id: Some(to_org_unit_id),
+                    cost_center_id: to_cost_center_id,
+                    line_index: 4,
+                    description: Some(format!("Inter-branch from {}", from_branch.name)),
+                    entity_type: None,
+                    entity_id: None,
+                },
+            ],
+            is_reversed: false,
+            reversed_by: None,
+            reversal_reason: None,
+            created_by: ctx.user_id(),
+            created_at: now,
+            updated_at: now,
+            updated_by: ctx.user_id(),
+            org_unit_id: Some(from_org_unit_id),
+            calendar_id,
+            period_id: None,
+            document_type: Some("inter_branch".into()),
+            version: 1,
+        };
+        self.journal_repo.save(ctx, &entry).await?;
+        Ok(entry)
+    }
+
+    /// Ensure an OrgUnit (branch) has an inter-branch clearing account in the Chart of Accounts.
+    pub async fn ensure_branch_clearing_account(
+        &self,
+        ctx: &RequestContext,
+        org_id: Uuid,
+        org_unit_id: Uuid,
+    ) -> Result<Account, DomainError> {
+        self.permission_checker
+            .check(ctx, Permission::FinanceWrite)
+            .await?;
+        let ou_repo = self
+            .org_unit_repo
+            .as_ref()
+            .ok_or_else(|| DomainError::Internal("OrgUnit repository not configured".into()))?;
+        let mut unit = ou_repo
+            .find_by_id(org_unit_id)
+            .await?
+            .ok_or_else(|| DomainError::NotFound("Branch / OrgUnit not found".into()))?;
+        if unit.org_id != org_id {
+            return Err(DomainError::Unauthorized("Organization mismatch".into()));
+        }
+        if let Some(acc_id) = unit.clearing_account_id {
+            if let Some(existing) = self.account_repo.find_by_id(acc_id).await? {
+                return Ok(existing);
+            }
+        }
+        let code = format!("1109-BR-{}", unit.id.simple());
+        if let Some(existing) = self.account_repo.find_by_code(org_id, &code).await? {
+            unit.clearing_account_id = Some(existing.id);
+            unit.updated_at = Utc::now();
+            ou_repo.save(ctx, &unit).await?;
+            return Ok(existing);
+        }
+        let now = Utc::now();
+        let account = Account {
+            id: Uuid::new_v4(),
+            org_id,
+            code: code.clone(),
+            name: format!("Branch Clearing - {}", unit.name),
+            name_ar: Some(format!(
+                "جاري الفرع - {}",
+                unit.name_ar.clone().unwrap_or_else(|| unit.name.clone())
+            )),
+            account_type: AccountType::Asset,
+            sub_type: Some("branch_clearing".into()),
+            parent_id: None,
+            path: format!("/{code}/"),
+            depth: 1,
+            currency_code: None,
+            allow_multi_currency: true,
+            org_unit_id: Some(unit.id),
+            entity_type: Some("branch".into()),
+            entity_id: Some(unit.id),
+            is_control_account: false,
+            is_system_account: true,
+            is_active: true,
+            balances: serde_json::json!({}),
+            created_by: ctx.user_id(),
+            updated_by: ctx.user_id(),
+            version: 1,
+            created_at: now,
+            updated_at: now,
+        };
+        self.account_repo.save(ctx, &account).await?;
+        unit.clearing_account_id = Some(account.id);
+        unit.updated_at = Utc::now();
+        ou_repo.save(ctx, &unit).await?;
+        Ok(account)
     }
 }
 
@@ -5489,6 +6648,13 @@ mod treasury_account_tests {
                 account_id,
                 debit_amount,
                 credit_amount,
+                currency_code: Some("YER".into()),
+                exchange_rate: Decimal::ONE,
+                base_debit_amount: debit_amount,
+                base_credit_amount: credit_amount,
+                org_unit_id: None,
+                cost_center_id: None,
+                line_index: 0,
                 description: (entity_type == "employee")
                     .then(|| "Net salary payable: Employee".into()),
                 entity_type: Some(entity_type.into()),
@@ -5535,6 +6701,9 @@ mod treasury_account_tests {
             updated_at: now,
             updated_by: None,
             org_unit_id: None,
+            calendar_id: None,
+            period_id: None,
+            document_type: None,
             version: 1,
         };
         let voucher = JournalEntry {
@@ -5641,7 +6810,9 @@ mod treasury_account_tests {
             parent_id: None,
             path: "/CUSTOM-1/".into(),
             depth: 1,
-            currency_code: "YER".into(),
+            currency_code: None,
+            allow_multi_currency: true,
+            org_unit_id: None,
             entity_type: None,
             entity_id: None,
             is_control_account: false,
@@ -5715,8 +6886,15 @@ mod treasury_account_tests {
         let org_id = Uuid::new_v4();
         let mut account = account(org_id);
 
+        // Multi-currency receivable accepts any currency
         assert!(is_receivable_account(&account, org_id, "yer"));
+        assert!(is_receivable_account(&account, org_id, "SAR"));
         assert!(!is_receivable_account(&account, Uuid::new_v4(), "YER"));
+
+        // Restricted single-currency receivable rejects mismatched currency
+        account.currency_code = Some("YER".into());
+        account.allow_multi_currency = false;
+        assert!(is_receivable_account(&account, org_id, "yer"));
         assert!(!is_receivable_account(&account, org_id, "SAR"));
 
         account.is_active = false;

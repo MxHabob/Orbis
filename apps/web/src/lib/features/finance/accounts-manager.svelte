@@ -416,17 +416,27 @@ const leafAccounts = $derived(
 
 const treasurySource = $derived(
   leafAccounts.map((account, i) => {
-    const bal = Number(
-      (account.balances as Record<string, number | string> | null)?.[
-        account.currency || baseCurrency
-      ] || 0,
-    );
+    const entries = Object.entries(
+      (account.balances as Record<string, number | string> | null) ?? {},
+    ).filter(([, v]) => Number(v) !== 0);
+    const balFormatted =
+      entries.length > 0
+        ? entries
+            .slice(0, 2)
+            .map(([c, v]) => formatCurrency(Number(v), c))
+            .join(" · ")
+        : formatCurrency(0, account.currency || baseCurrency);
     return {
       ...account,
       __idx: i + 1,
       name_display: l(account.name_ar, account.name) || "—",
-      balance_formatted: formatCurrency(bal, account.currency || baseCurrency),
-      currency_code: account.currency || baseCurrency,
+      balance_formatted: balFormatted,
+      currency_code:
+        account.allow_multi_currency !== false || !account.currency
+          ? isAr()
+            ? "متعدد العملات"
+            : "Multi-currency"
+          : account.currency,
       status: account.is_active ? "active" : "inactive",
       status_display: account.is_active
         ? m.finance_ui_active()

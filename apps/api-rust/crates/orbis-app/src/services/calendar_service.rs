@@ -106,6 +106,7 @@ impl CalendarService {
             locked_by: None,
             lock_reason: None,
             current_period_id: None,
+            closing_entry_id: None,
             archived_at: None,
             archived_by: None,
             notes: None,
