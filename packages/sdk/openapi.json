@@ -14302,6 +14302,11 @@
             "nullable": true
           },
           "children_count": { "type": "integer", "format": "int32" },
+          "clearing_account_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
           "code": { "type": "string", "nullable": true },
           "created_at": { "type": "string", "format": "date-time" },
           "created_by": {

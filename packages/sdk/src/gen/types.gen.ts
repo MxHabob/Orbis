@@ -2554,6 +2554,7 @@ export type OrgUnitDto = {
   building?: string | null;
   capacity?: number | null;
   children_count: number;
+  clearing_account_id?: string | null;
   code?: string | null;
   created_at: string;
   created_by?: string | null;
