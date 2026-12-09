@@ -15,14 +15,15 @@ export default defineConfig(() => {
       tailwindcss(),
       {
         name: "orbis-webkit-route-loading",
-        apply: "serve",
         enforce: "pre",
         transform(code, id) {
           const nodesStart = "export const nodes = [";
+          const cleanId = id.split("?")[0].replace(/\\/g, "/");
           if (
-            !id
-              .split("?")[0]
-              .endsWith("/.svelte-kit/generated/client/app.js") ||
+            (!cleanId.endsWith("/.svelte-kit/generated/client/app.js") &&
+              !cleanId.endsWith(
+                "/.svelte-kit/generated/client-optimized/app.js",
+              )) ||
             !code.includes(nodesStart)
           )
             return;
