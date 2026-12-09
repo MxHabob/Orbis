@@ -2,6 +2,24 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "1.2.25",
+      "releaseDate": "2026-12-09",
+      "title": "Orbis v1.2.25",
+      "subtitle": "Orbis v1.2.25 fixes the blank/black startup screen in Linux production builds by enabling the WebKitGTK route loading guard during production Vite builds.",
+      "sections": [
+        {
+          "type": "fix",
+          "title": "Fixed",
+          "items": [
+            {
+              "title": "Linux Production Startup",
+              "description": "Enabled `orbis-webkit-route-loading` during production builds and matched SvelteKit's `client-optimized/app.js` entry so WebKitGTK / JavaScriptCore reliably boots the application."
+            }
+          ]
+        }
+      ]
+    },
+    {
       "version": "1.2.24",
       "releaseDate": "2026-12-09",
       "title": "Orbis v1.2.24",
