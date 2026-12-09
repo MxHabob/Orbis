@@ -17,6 +17,7 @@ import {
 } from "$lib/features/students/queries";
 import * as m from "$lib/paraglide/messages";
 import { getLocale } from "$lib/paraglide/runtime";
+import { l } from "$lib/core/i18n";
 import PdfReportViewer from "$lib/shared/components/pdf-report-viewer.svelte";
 import RelatedActions, {
   type ActionGroup,
@@ -83,15 +84,14 @@ const student = $derived(studentDetail?.student);
 const person = $derived(studentDetail?.person);
 const enrollment = $derived(studentDetail?.enrollment);
 
-const studentFullName = $derived(
-  (person?.first_name && person?.last_name
-    ? `${person.first_name} ${person.last_name}`
-    : "") ||
-    person?.full_name_ar ||
+const studentFullName = $derived.by(() => {
+  const englishName =
     person?.full_name ||
-    person?.full_name ||
-    "",
-);
+    (person?.first_name && person?.last_name
+      ? `${person.first_name} ${person.last_name}`
+      : "");
+  return l(person?.full_name_ar, englishName) || "";
+});
 
 function handleAskOrbis() {
   const newUrl = new URL(page.url.href);

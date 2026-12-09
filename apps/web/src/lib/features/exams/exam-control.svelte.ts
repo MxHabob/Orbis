@@ -240,6 +240,25 @@ export function createExamControlState(
   );
   onDestroy(() => unregisterDraftCleanup());
 
+  function resetPendingEdits() {
+    clearDraftForTab();
+    stagedBySection = new Map();
+    stagedInvalidCells = new Map();
+    spotlightCellId = null;
+    invalidCursor = -1;
+    pendingFocusTarget = null;
+    rows = rows.map((row) => {
+      const reset: SheetRow = { ...row };
+      for (const subject of subjects) {
+        for (const component of subject.components) {
+          if (component.historical) continue;
+          reset[component.field] = savedScore(row.savedGrades[component.field]);
+        }
+      }
+      return withSheetTotals(reset, subjects, academicContext.gradeScaleItems);
+    });
+  }
+
   const guard = useUnsavedGuard({
     title: m.common_unsaved_changes(),
     preserveDraftOnTabSwitch: true,
@@ -247,7 +266,7 @@ export function createExamControlState(
       await save();
       return !isDirty;
     },
-    onDiscard: clearDraftForTab,
+    onDiscard: resetPendingEdits,
   });
   const invalidList = $derived(Array.from(stagedInvalidCells.values()));
   const period = $derived(
@@ -539,12 +558,7 @@ export function createExamControlState(
       }))
     )
       return;
-    clearDraftForTab();
-    stagedBySection = new Map();
-    stagedInvalidCells = new Map();
-    spotlightCellId = null;
-    invalidCursor = -1;
-    pendingFocusTarget = null;
+    resetPendingEdits();
     await refresh();
   }
 
