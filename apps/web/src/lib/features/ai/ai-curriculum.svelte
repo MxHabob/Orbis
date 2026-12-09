@@ -1,6 +1,6 @@
 <!--
   @component AiCurriculum
-  Curriculum Linking ("ربط المنهج") workspace for AI Center.
+  Curriculum Linking workspace for AI Center.
   Connects `/Curriculum` knowledge-base folders with academic calendars, terms,
   subjects, and uploaded textbooks/lesson plans for AI agent retrieval.
 -->
@@ -123,12 +123,14 @@ async function handleCreateFolder() {
     if (selectedSubject) {
       metadata.subject_id = selectedSubject.id;
       metadata.subject_name =
-        l(selectedSubject.name_ar, selectedSubject.name) || selectedSubject.name;
+        l(selectedSubject.name_ar, selectedSubject.name) ||
+        selectedSubject.name;
     }
     if (selectedSection) {
       metadata.section_id = selectedSection.id;
       metadata.section_name =
-        l(selectedSection.name_ar, selectedSection.name) || selectedSection.name;
+        l(selectedSection.name_ar, selectedSection.name) ||
+        selectedSection.name;
     }
     const created = await api.getOrCreateCurriculumFolder({
       name: trimmed,

@@ -352,15 +352,16 @@ impl SectionRepository for AcademicRepoImpl {
             .query_one(org_agg_stmt)
             .await
             .map_err(|e| DomainError::Internal(e.to_string()))?;
-        let read_count = |row: &Option<sea_orm::QueryResult>, col: &str| -> Result<u64, DomainError> {
-            let Some(r) = row.as_ref() else {
-                return Ok(0);
+        let read_count =
+            |row: &Option<sea_orm::QueryResult>, col: &str| -> Result<u64, DomainError> {
+                let Some(r) = row.as_ref() else {
+                    return Ok(0);
+                };
+                let cnt: i64 = r
+                    .try_get("", col)
+                    .map_err(|e| DomainError::Internal(e.to_string()))?;
+                Ok(u64::try_from(cnt).unwrap_or(0))
             };
-            let cnt: i64 = r
-                .try_get("", col)
-                .map_err(|e| DomainError::Internal(e.to_string()))?;
-            Ok(u64::try_from(cnt).unwrap_or(0))
-        };
         let total_subjects = read_count(&org_agg_row, "total_subjects")?;
         let total_rooms = read_count(&org_agg_row, "total_rooms")?;
         let rooms_capacity = read_count(&org_agg_row, "rooms_capacity")?;

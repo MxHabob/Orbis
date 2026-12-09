@@ -156,7 +156,9 @@ const tickerSubtitles = $derived.by(() => {
     items.push(
       m.greeting_rotating_summary({
         students: formatNumber(stats.total_students ?? 0),
-        classes: formatNumber(stats.active_sections ?? stats.total_classes ?? 0),
+        classes: formatNumber(
+          stats.active_sections ?? stats.total_classes ?? 0,
+        ),
       }),
     );
   }

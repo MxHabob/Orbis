@@ -9,6 +9,7 @@ import { getLocale } from "$lib/paraglide/runtime";
 import { LoadingIndicator } from "@orbis/ui";
 import { page } from "$app/state";
 import { goto } from "$app/navigation";
+import { resolve } from "$app/paths";
 import { onMount } from "svelte";
 import * as m from "$lib/paraglide/messages";
 import {
@@ -54,7 +55,13 @@ import {
   type ActionItem,
   type GridActionEvent,
 } from "@orbis/svelte-grid";
-import { l, isAr, formatDate, formatNumber } from "$lib/core/i18n";
+import {
+  l,
+  isAr,
+  formatDate,
+  formatNumber,
+  formatPercent,
+} from "$lib/core/i18n";
 import { confirmStore } from "$lib/stores";
 import BranchSheet from "$lib/features/settings/components/branch-sheet.svelte";
 
@@ -127,7 +134,7 @@ onMount(() => {
 const branches = $derived(allUnits.filter((u) => u.unit_type === "branch"));
 
 // Read default branch ID from settings
-const defaultBranchId = $derived(() => {
+const defaultBranchId = $derived.by(() => {
   const s = currentOrg?.metadata ?? currentOrg?.settings;
   const parsed =
     typeof s === "string"
@@ -150,7 +157,7 @@ const activeBranchesCount = $derived(
 const totalCapacity = $derived(
   branches.reduce((sum, b) => sum + (b.capacity || 0), 0),
 );
-const branchPolicyIsolation = $derived(() => {
+const branchPolicyIsolation = $derived.by(() => {
   const s = currentOrg?.metadata ?? currentOrg?.settings;
   const parsed =
     typeof s === "string"
@@ -212,14 +219,14 @@ const gridSource = $derived(
     const mgr = b.head_id ? employeeMap.get(b.head_id) : null;
     return {
       ...b,
-      __idx: i + 1,
+      __idx: formatNumber(i + 1),
       displayName: b.name_ar || b.name,
       displayCode: b.code || "—",
       managerName: mgr ? formatEmployeeName(mgr) : m.common_unassigned(),
       displayCapacity: b.capacity
         ? formatNumber(b.capacity)
         : m.ui_copy_uncapped_eb8a96f3(),
-      subUnitsCount: b.children_count || 0,
+      subUnitsCount: formatNumber(b.children_count || 0),
       isolationLabel:
         b.data_isolation === "isolated"
           ? m.ui_copy_isolated_09d34bff()
@@ -351,7 +358,12 @@ function handleGridAction(event: GridActionEvent) {
   if (!branch) return;
 
   if (actionId === "details" || actionId === "dblclick") {
-    goto(`/${orgId}/settings/branches/${branch.id}`);
+    goto(
+      resolve("/(app)/[orgId]/settings/branches/[branchId]", {
+        orgId,
+        branchId: branch.id,
+      }),
+    );
   } else if (actionId === "edit") {
     openEditBranch(branch);
   } else if (actionId === "delete") {
@@ -438,76 +450,57 @@ async function setDefaultBranch(branch: OrgUnitDto) {
   <title>{m.ui_copy_branches_directory_cf4c7981()} | Orbis</title>
 </svelte:head>
 
-<div class="h-full w-full overflow-y-auto p-3 @lg/workspace:p-6 scrollbar-hide text-start font-sans flex flex-col gap-6">
+<div class="h-full w-full overflow-y-auto p-6 flex flex-col gap-6 scrollbar-hide text-start font-sans">
   <!-- 1. Top KPI Summary Metric Cards (Matching FinanceOverview Style) -->
-  <div class="grid grid-cols-1 @min-[30rem]/workspace:grid-cols-2 @min-[60rem]/workspace:grid-cols-4 gap-4">
-    <!-- Total Branches -->
-    <Card class="border border-border/50 bg-card/60 shadow-xs">
-      <CardContent class="p-4 flex items-center justify-between">
-        <div class="space-y-1">
-          <span class="text-xs font-medium text-muted-foreground">{m.ui_copy_total_branches_4da6c8fb()}</span>
-          <div class="text-2xl font-bold tabular-nums text-foreground">{totalBranchesCount}</div>
+  <Card class="shrink-0">
+    <CardContent class="p-0">
+      <div class="grid grid-cols-1 @min-[30rem]/workspace:grid-cols-2 @min-[60rem]/workspace:grid-cols-4 divide-y @min-[30rem]/workspace:divide-y-0 @min-[30rem]/workspace:divide-x rtl:@min-[30rem]/workspace:divide-x-reverse divide-border">
+        <div class="px-4 py-3 flex flex-col gap-1 text-start">
+          <span class="text-xs font-semibold text-foreground">{m.ui_copy_total_branches_4da6c8fb()}</span>
+          <span class="text-2xl font-semibold tabular-nums"><bdi dir="ltr">{formatNumber(totalBranchesCount)}</bdi></span>
           <span class="text-[11px] text-muted-foreground">{m.ui_copy_registered_campuses_d360c39e()}</span>
         </div>
-      </CardContent>
-    </Card>
-
-    <!-- Active Branches -->
-    <Card class="border border-border/50 bg-card/60 shadow-xs">
-      <CardContent class="p-4 flex items-center justify-between">
-        <div class="space-y-1">
-          <span class="text-xs font-medium text-muted-foreground">{m.ui_copy_active_branches_b8974004()}</span>
-          <div class="text-2xl font-bold tabular-nums text-emerald-600 dark:text-emerald-400">{activeBranchesCount}</div>
+        <div class="px-4 py-3 flex flex-col gap-1 text-start">
+          <span class="text-xs font-semibold text-foreground">{m.ui_copy_active_branches_b8974004()}</span>
+          <span class="text-2xl font-semibold tabular-nums text-emerald-600 dark:text-emerald-400"><bdi dir="ltr">{formatNumber(activeBranchesCount)}</bdi></span>
           <span class="text-[11px] text-muted-foreground">
-            {totalBranchesCount > 0 ? `${Math.round((activeBranchesCount / totalBranchesCount) * 100)}% ${m.ui_copy_readiness_953368e7()}` : m.ui_copy_no_branches_30da1591()}
+            {totalBranchesCount > 0 ? `${formatPercent((activeBranchesCount / totalBranchesCount) * 100)} ${m.ui_copy_readiness_953368e7()}` : m.ui_copy_no_branches_30da1591()}
           </span>
         </div>
-      </CardContent>
-    </Card>
-
-    <!-- Total Student Capacity -->
-    <Card class="border border-border/50 bg-card/60 shadow-xs">
-      <CardContent class="p-4 flex items-center justify-between">
-        <div class="space-y-1">
-          <span class="text-xs font-medium text-muted-foreground">{m.ui_copy_total_capacity_31f26962()}</span>
-          <div class="text-2xl font-bold tabular-nums text-foreground">{formatNumber(totalCapacity)}</div>
+        <div class="px-4 py-3 flex flex-col gap-1 text-start">
+          <span class="text-xs font-semibold text-foreground">{m.ui_copy_total_capacity_31f26962()}</span>
+          <span class="text-2xl font-semibold tabular-nums"><bdi dir="ltr">{formatNumber(totalCapacity)}</bdi></span>
           <span class="text-[11px] text-muted-foreground">{m.ui_copy_available_seats_1a55ae77()}</span>
         </div>
-      </CardContent>
-    </Card>
-
-    <!-- Isolation Policy Scope -->
-    <Card class="border border-border/50 bg-card/60 shadow-xs">
-      <CardContent class="p-4 flex items-center justify-between">
-        <div class="space-y-1">
-          <span class="text-xs font-medium text-muted-foreground">{m.ui_copy_governance_scope_2634f5c1()}</span>
-          <div class="text-base font-bold text-foreground truncate mt-0.5">
-            {branchPolicyIsolation() === "isolated" ? m.ui_copy_strict_isolated_85a49f59() : m.ui_copy_shared_domain_398dfdba()}
-          </div>
+        <div class="px-4 py-3 flex flex-col gap-1 text-start">
+          <span class="text-xs font-semibold text-foreground">{m.ui_copy_governance_scope_2634f5c1()}</span>
+          <span class="text-2xl font-semibold truncate">
+            {branchPolicyIsolation === "isolated" ? m.ui_copy_strict_isolated_85a49f59() : m.ui_copy_shared_domain_398dfdba()}
+          </span>
           <span class="text-[11px] text-muted-foreground">
-            {branchPolicyIsolation() === "isolated" ? m.ui_copy_per_branch_silos_a3ad4f5c() : m.ui_copy_multi_branch_7bd0b46a()}
+            {branchPolicyIsolation === "isolated" ? m.ui_copy_per_branch_silos_a3ad4f5c() : m.ui_copy_multi_branch_7bd0b46a()}
           </span>
         </div>
-      </CardContent>
-    </Card>
-  </div>
+      </div>
+    </CardContent>
+  </Card>
 
   <!-- 2. Actions & Filters Toolbar -->
-  <div class="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
+  <div class="flex items-center justify-between gap-4 flex-nowrap shrink-0">
     <div class="flex flex-1 items-center gap-2.5">
-      <div class="relative flex-1 max-w-sm">
-        <Search size={14} class="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
+      <div class="relative flex-1 max-w-xs">
+        <Search size={14} class="absolute inset-s-2.5 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
         <Input
           type="text"
           bind:value={searchQuery}
           placeholder={m.ui_copy_search_branches_24f7a872()}
-          class="h-9 text-xs pr-9 pl-3 bg-card border-border/60"
+          class="h-8 ps-8 text-xs bg-card border-border/60"
         />
       </div>
 
       <!-- Status Filter -->
       <Select type="single" value={statusFilter} onValueChange={(val: any) => (statusFilter = val || "all")}>
-        <SelectTrigger class="h-9 text-xs w-36 bg-card border-border/60">
+        <SelectTrigger class="h-8 text-xs w-36 bg-card border-border/60">
           {statusFilter === "active" ? m.ui_copy_active_only_327db595() : statusFilter === "inactive" ? m.ui_copy_inactive_only_acc30677() : m.ui_copy_all_statuses_384fd23c()}
         </SelectTrigger>
         <SelectContent class="text-xs">
@@ -519,7 +512,7 @@ async function setDefaultBranch(branch: OrgUnitDto) {
 
       <!-- Isolation Filter -->
       <Select type="single" value={isolationFilter} onValueChange={(val: any) => (isolationFilter = val || "all")}>
-        <SelectTrigger class="h-9 text-xs w-36 bg-card border-border/60">
+        <SelectTrigger class="h-8 text-xs w-36 bg-card border-border/60">
           {isolationFilter === "isolated" ? m.ui_copy_isolated_09d34bff() : isolationFilter === "read_only" ? m.ui_copy_read_only_05cda70d() : isolationFilter === "shared" ? m.ui_copy_shared_cdf39825() : m.ui_copy_all_isolations_7849dd7e()}
         </SelectTrigger>
         <SelectContent class="text-xs">
@@ -531,23 +524,21 @@ async function setDefaultBranch(branch: OrgUnitDto) {
       </Select>
     </div>
 
-    <div class="flex items-center gap-2">
+    <div class="flex items-center gap-2 flex-nowrap shrink-0">
       <Button
-        variant="outline"
-        size="sm"
+        variant="ghost"
+        size="icon-sm"
         onclick={refreshData}
         disabled={isRefreshing || isLoading}
-        class="h-9 px-3 text-xs gap-1.5 cursor-pointer"
+        class="text-muted-foreground cursor-pointer"
       >
         {#if isRefreshing}<LoadingIndicator  size={13} />{:else}<Refresh size={13}   />{/if}
-        <span>{m.common_refresh()}</span>
       </Button>
 
       <Button
-        variant="default"
-        size="sm"
+        variant="lime"
         onclick={openCreateBranch}
-        class="h-9 px-4 text-xs font-semibold gap-1.5 shadow-sm cursor-pointer"
+        class="h-8 px-4 text-xs font-semibold shrink-0 gap-1.5 cursor-pointer"
       >
         <Plus size={15} />
         <span>{m.ui_copy_add_branch_bbb91ff4()}</span>
@@ -557,11 +548,11 @@ async function setDefaultBranch(branch: OrgUnitDto) {
 
   <!-- 3. Main Content (OrbisGrid / Cards) -->
   {#if isLoading}
-    <div class="h-[clamp(16rem,58dvh,35rem)] shrink-0 w-full rounded-xl border border-border/50 bg-muted/10 flex items-center justify-center">
+    <div class="flex-1 min-h-64 w-full rounded-xl border border-border/50 bg-muted/10 flex items-center justify-center">
       <span class="text-xs text-muted-foreground">{m.ui_copy_loading_branches_bf291b7e()}</span>
     </div>
   {:else if filteredBranches.length === 0}
-    <div class="flex flex-col items-center justify-center py-16 px-4 text-center rounded-2xl border border-dashed border-border/60 bg-card/30">
+    <div class="flex-1 min-h-64 flex flex-col items-center justify-center px-4 text-center rounded-xl border border-dashed border-border/60 bg-card/30">
       <div class="size-16 rounded-2xl bg-muted/40 flex items-center justify-center text-muted-foreground mb-4">
         <BuildingOffice size={32} />
       </div>
@@ -579,11 +570,15 @@ async function setDefaultBranch(branch: OrgUnitDto) {
       {/if}
     </div>
   {:else}
-    <div class="h-[clamp(16rem,58dvh,35rem)] shrink-0 w-full overflow-hidden">
+    <div class="flex-1 min-h-64 w-full overflow-hidden">
       <OrbisGrid
         source={gridSource}
         {columns}
-
+        toolbar={false}
+        clientQuery
+        search={searchQuery}
+        rtl={getLocale() === "ar"}
+        readonly
         onaction={handleGridAction}
       />
     </div>
