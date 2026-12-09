@@ -2,6 +2,24 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "1.2.26",
+      "releaseDate": "2026-12-09",
+      "title": "Orbis v1.2.26",
+      "subtitle": "Orbis v1.2.26 fixes the blank startup screen in Linux production desktop builds caused by `resolve()` throwing on an empty pathname at `tauri://localhost`.",
+      "sections": [
+        {
+          "type": "fix",
+          "title": "Fixed",
+          "items": [
+            {
+              "title": "Linux Production Startup",
+              "description": "Removed redundant `resolve()` wrapping around `localizeHref()` in the root layout (`+layout.svelte`), preventing `kit.start()` from crashing when `page.url.pathname` is empty on `tauri://localhost`."
+            }
+          ]
+        }
+      ]
+    },
+    {
       "version": "1.2.25",
       "releaseDate": "2026-12-09",
       "title": "Orbis v1.2.25",
