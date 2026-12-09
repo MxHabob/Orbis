@@ -316,9 +316,12 @@ async function checkChangelogNotification() {
       ) {
         hasAutoOpenedChangelog = true;
         window.setTimeout(() => {
-          void api.openChangelogWindow().catch((error) => {
-            console.warn("Could not auto-open changelog window", error);
-          });
+          void api
+            .openChangelogWindow()
+            .then(() => api.systemAcknowledgeReleaseNotes(version))
+            .catch((error) => {
+              console.warn("Could not auto-open changelog window", error);
+            });
         }, 1500);
       }
     }
@@ -330,6 +333,7 @@ async function checkChangelogNotification() {
 async function openChangelog() {
   try {
     await api.openChangelogWindow();
+    void dismissChangelogBadge();
   } catch (error) {
     console.error("Failed to open the changelog:", error);
   }
@@ -423,11 +427,32 @@ onMount(() => {
     };
   }
 
+  let previousSolverState: SolverSetupStatusDto["state"] | null = null;
+  const applySolverStatus = (
+    status: SolverSetupStatusDto,
+    fromEvent: boolean,
+  ) => {
+    const transitionedToReady =
+      fromEvent &&
+      status.state === "ready" &&
+      previousSolverState === "preparing";
+    previousSolverState = status.state;
+    if (
+      status.state === "ready" &&
+      !status.update_available &&
+      !transitionedToReady
+    ) {
+      solverSetup = null;
+      return;
+    }
+    solverSetup = status;
+    if (status.state === "ready") scheduleSolverReadyDismissal();
+  };
+
   const listenerPromise = listen<SolverSetupStatusDto>(
     "solver-setup-status-changed",
     ({ payload }) => {
-      solverSetup = payload;
-      if (payload.state === "ready") scheduleSolverReadyDismissal();
+      applySolverStatus(payload, true);
     },
   );
 
@@ -438,10 +463,10 @@ onMount(() => {
     }
     unlistenSolver = unlisten;
     try {
-      solverSetup = await api.getSolverSetupStatus();
-      if (solverSetup.state === "ready") scheduleSolverReadyDismissal();
+      const initial = await api.getSolverSetupStatus();
+      if (!disposed) applySolverStatus(initial, false);
       void api.checkSolverUpdate().then((updated) => {
-        if (!disposed) solverSetup = updated;
+        if (!disposed) applySolverStatus(updated, false);
       });
     } catch (error) {
       console.error("Failed to load solver setup status", error);

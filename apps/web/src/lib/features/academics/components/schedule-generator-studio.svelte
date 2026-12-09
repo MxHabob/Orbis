@@ -180,6 +180,53 @@ const sidecarQuery = createQuery(() => ({
   refetchInterval: 10_000,
 }));
 
+const solverSetupQuery = createQuery(() => ({
+  queryKey: ["solver-setup-status", orgId],
+  queryFn: () => api.getSolverSetupStatus(),
+  enabled: !!orgId && isDesktopApp,
+  staleTime: 30_000,
+}));
+
+const integrationsQuery = createQuery(() => ({
+  queryKey: ["integrations", orgId],
+  queryFn: () => api.listIntegrations(),
+  enabled: !!orgId,
+  staleTime: 30_000,
+}));
+
+const solverIntegration = $derived(
+  (integrationsQuery.data ?? []).find(
+    (item) =>
+      item.provider_name === "solver_service" ||
+      item.provider_name === "solver-service",
+  ),
+);
+const hasRemoteSolverEndpoint = $derived.by(() => {
+  const settings = solverIntegration?.settings as
+    | Record<string, unknown>
+    | null
+    | undefined;
+  return Boolean(
+    solverIntegration?.is_enabled &&
+      typeof settings?.endpoint === "string" &&
+      settings.endpoint.trim().length > 0,
+  );
+});
+const isEmbeddedSolverInstalled = $derived(
+  Boolean(sidecarQuery.data?.version) ||
+    solverSetupQuery.data?.state === "ready",
+);
+const solverHealthy = $derived.by(() => {
+  if (solverIntegration && !solverIntegration.is_enabled) return false;
+  if (hasRemoteSolverEndpoint) return true;
+  if (!isDesktopApp) return false;
+  return sidecarQuery.data?.is_healthy === true || isEmbeddedSolverInstalled;
+});
+const solverStatusPending = $derived(
+  integrationsQuery.isPending ||
+    (isDesktopApp && sidecarQuery.isPending && solverSetupQuery.isPending),
+);
+
 const years = $derived(yearsQuery.data ?? []);
 const periods = $derived(periodsQuery.data ?? []);
 const classes = $derived(classesQuery.data ?? []);
@@ -472,8 +519,8 @@ const isSolveRunning = $derived(
   solveStatus?.status === "pending" || solveStatus?.status === "running",
 );
 const canGenerate = $derived(
-  isDesktopApp &&
-    sidecarQuery.data?.is_healthy === true &&
+  (isDesktopApp || hasRemoteSolverEndpoint) &&
+    solverHealthy &&
     hasSetupData &&
     !isLoading &&
     !yearsQuery.error &&
@@ -1112,8 +1159,8 @@ const pageError = $derived(
     bind:employmentTypeRules
     bind:teacherConstraints
     bind:solverPreferences
-    solverHealthy={Boolean(sidecarQuery.data?.is_healthy)}
-    solverStatusPending={sidecarQuery.isPending}
+    solverHealthy={solverHealthy}
+    solverStatusPending={solverStatusPending}
     {isDesktopApp}
     slotsReady={timeSlots.some((s) => !s.is_break)}
     assignmentsReady={sectionSubjects.length > 0 && unassignedCount === 0}
@@ -1127,7 +1174,11 @@ const pageError = $derived(
     hasActivePeriod={Boolean(effectiveActivePeriodId)}
     errorMessage={generatorErrorMessage}
     onResetRules={resetSolverRules}
-    onRecheckSolver={() => sidecarQuery.refetch()}
+    onRecheckSolver={() => {
+      void sidecarQuery.refetch();
+      void solverSetupQuery.refetch();
+      void integrationsQuery.refetch();
+    }}
     onOpenIntegrations={openIntegrations}
     onOpenSlots={() => (isTimeSlotSheetOpen = true)}
     onOpenCurriculum={() => (activeTab = "curriculum")}

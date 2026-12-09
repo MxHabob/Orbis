@@ -52,6 +52,11 @@ async function loadData() {
     ]);
     releases = releaseList;
     appInfo = info;
+    if (info?.version?.trim()) {
+      void api
+        .systemAcknowledgeReleaseNotes(info.version.trim())
+        .catch(() => {});
+    }
   } catch (error) {
     console.warn("Failed to load changelog data:", error);
     releases = [];

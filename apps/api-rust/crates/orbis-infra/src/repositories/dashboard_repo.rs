@@ -98,7 +98,8 @@ impl DashboardRepoImpl {
                     AND (e.section_id IS NULL OR e.section_id IN (SELECT id FROM scoped_sections) OR {organization_wide})
             )
             SELECT
-                (SELECT COUNT(*) FROM scoped_students) AS total_students,
+                (SELECT COUNT(*) FROM scoped_students
+                    WHERE status NOT IN ('withdrawn', 'transferred_out', 'expelled', 'graduated')) AS total_students,
                 (SELECT COUNT(*) FROM scoped_students WHERE status = 'active') AS eligible_students,
                 (SELECT COUNT(DISTINCT student_id) FROM scoped_enrollments
                     WHERE period_id IN (SELECT id FROM period_tree) AND status IN ('active', 'pending_approval') AND student_status = 'active') AS enrolled_students,

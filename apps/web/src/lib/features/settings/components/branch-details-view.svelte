@@ -137,7 +137,7 @@ const totalStudentsCount = $derived(
   classes.reduce((sum, c) => sum + (c.current_students || 0), 0),
 );
 
-const branchSettings = $derived(() => {
+const branchSettings = $derived.by(() => {
   const s = branch.settings;
   if (typeof s === "object" && s !== null) return s as Record<string, any>;
   return {};
@@ -456,47 +456,36 @@ const staffGridSource = $derived(
   </div>
 
   <!-- Telemetry Metrics Summary (4 Cards) -->
-  <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
-    <!-- Classes Count -->
-    <Card class="border border-border/50 bg-card/60">
-      <CardContent class="p-4">
-        <span class="text-xs text-muted-foreground">{m.ui_copy_classes_2d1babad()}</span>
-        <div class="text-2xl font-bold tabular-nums mt-0.5 text-foreground">{classes.length}</div>
-        <span class="text-[11px] text-muted-foreground mt-0.5 block">{m.ui_copy_assigned_classes_346a061f()}</span>
-      </CardContent>
-    </Card>
-
-    <!-- Rooms Count -->
-    <Card class="border border-border/50 bg-card/60">
-      <CardContent class="p-4">
-        <span class="text-xs text-muted-foreground">{m.ui_copy_rooms_halls_05e4b3ce()}</span>
-        <div class="text-2xl font-bold tabular-nums mt-0.5 text-foreground">{rooms.length}</div>
-        <span class="text-[11px] text-muted-foreground mt-0.5 block">{m.ui_copy_educational_venues_f4dc5ba1()}</span>
-      </CardContent>
-    </Card>
-
-    <!-- Sub-Units Count -->
-    <Card class="border border-border/50 bg-card/60">
-      <CardContent class="p-4">
-        <span class="text-xs text-muted-foreground">{m.ui_copy_sub_units_eb5fa3d8()}</span>
-        <div class="text-2xl font-bold tabular-nums mt-0.5 text-foreground">{childSubUnits.length}</div>
-        <span class="text-[11px] text-muted-foreground mt-0.5 block">{m.ui_copy_stages_and_divisions_50004a37()}</span>
-      </CardContent>
-    </Card>
-
-    <!-- Students & Capacity -->
-    <Card class="border border-border/50 bg-card/60">
-      <CardContent class="p-4">
-        <span class="text-xs text-muted-foreground">{m.ui_copy_enrollment_capacity_1496075d()}</span>
-        <div class="text-xl font-bold tabular-nums mt-0.5 text-foreground">
-          {formatNumber(totalStudentsCount)} <span class="text-xs font-normal text-muted-foreground">/ {branch.capacity ? formatNumber(branch.capacity) : "∞"}</span>
+  <Card>
+    <CardContent class="p-0">
+      <div class="grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x rtl:lg:divide-x-reverse divide-border">
+        <div class="px-4 py-3 flex flex-col gap-1 text-start">
+          <span class="text-xs font-semibold text-foreground">{m.ui_copy_classes_2d1babad()}</span>
+          <span class="text-2xl font-semibold tabular-nums"><bdi dir="ltr">{formatNumber(classes.length)}</bdi></span>
+          <span class="text-[11px] text-muted-foreground">{m.ui_copy_assigned_classes_346a061f()}</span>
         </div>
-        <span class="text-[11px] text-muted-foreground mt-0.5 block">
-          {branch.capacity ? `${Math.min(100, Math.round((totalStudentsCount / branch.capacity) * 100))}% ${m.ui_copy_occupancy_4b03a14e()}` : m.ui_copy_uncapped_capacity_169a4e4e()}
-        </span>
-      </CardContent>
-    </Card>
-  </div>
+        <div class="px-4 py-3 flex flex-col gap-1 text-start">
+          <span class="text-xs font-semibold text-foreground">{m.ui_copy_rooms_halls_05e4b3ce()}</span>
+          <span class="text-2xl font-semibold tabular-nums"><bdi dir="ltr">{formatNumber(rooms.length)}</bdi></span>
+          <span class="text-[11px] text-muted-foreground">{m.ui_copy_educational_venues_f4dc5ba1()}</span>
+        </div>
+        <div class="px-4 py-3 flex flex-col gap-1 text-start">
+          <span class="text-xs font-semibold text-foreground">{m.ui_copy_sub_units_eb5fa3d8()}</span>
+          <span class="text-2xl font-semibold tabular-nums"><bdi dir="ltr">{formatNumber(childSubUnits.length)}</bdi></span>
+          <span class="text-[11px] text-muted-foreground">{m.ui_copy_stages_and_divisions_50004a37()}</span>
+        </div>
+        <div class="px-4 py-3 flex flex-col gap-1 text-start">
+          <span class="text-xs font-semibold text-foreground">{m.ui_copy_enrollment_capacity_1496075d()}</span>
+          <span class="text-2xl font-semibold tabular-nums">
+            <bdi dir="ltr">{formatNumber(totalStudentsCount)} / {branch.capacity ? formatNumber(branch.capacity) : "∞"}</bdi>
+          </span>
+          <span class="text-[11px] text-muted-foreground">
+            {branch.capacity ? `${formatNumber(Math.min(100, Math.round((totalStudentsCount / branch.capacity) * 100)))}% ${m.ui_copy_occupancy_4b03a14e()}` : m.ui_copy_uncapped_capacity_169a4e4e()}
+          </span>
+        </div>
+      </div>
+    </CardContent>
+  </Card>
 
   <!-- Inner Navigation Tabs -->
   <Tabs value={activeTab} onValueChange={(val: any) => (activeTab = val)} class="w-full space-y-4">
@@ -522,69 +511,73 @@ const staffGridSource = $derived(
     <TabsContent value="overview" class="space-y-4">
       <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
         <!-- Branch General Specs -->
-        <Card class="border border-border/50 bg-card/60">
-          <CardHeader class="pb-3">
-            <CardTitle class="text-sm font-bold">{m.ui_copy_organizational_specifications_b47f1867()}</CardTitle>
+        <Card>
+          <CardHeader>
+            <CardTitle>{m.ui_copy_organizational_specifications_b47f1867()}</CardTitle>
           </CardHeader>
-          <CardContent class="space-y-3 text-xs">
-            <div class="flex justify-between py-1.5 border-b border-border/30">
-              <span class="text-muted-foreground">{m.common_org_unit_name_ar()}:</span>
-              <span class="font-semibold">{branch.name_ar || "—"}</span>
+          <CardContent class="text-xs">
+            <div class="grid grid-cols-[minmax(7rem,38%)_minmax(0,1fr)] items-center gap-3 py-2 border-b border-border">
+              <span class="text-muted-foreground">{m.common_org_unit_name_ar()}</span>
+              <span class="font-semibold text-start break-words">{branch.name_ar || "—"}</span>
             </div>
-            <div class="flex justify-between py-1.5 border-b border-border/30">
-              <span class="text-muted-foreground">{m.common_org_unit_name_en()}:</span>
-              <span class="font-semibold">{branch.name || "—"}</span>
+            <div class="grid grid-cols-[minmax(7rem,38%)_minmax(0,1fr)] items-center gap-3 py-2 border-b border-border">
+              <span class="text-muted-foreground">{m.common_org_unit_name_en()}</span>
+              <span class="font-semibold text-start break-words">{branch.name || "—"}</span>
             </div>
-            <div class="flex justify-between py-1.5 border-b border-border/30">
-              <span class="text-muted-foreground">{m.ui_copy_branch_code_4ed70f95()}:</span>
-              <span class="font-mono font-semibold">{branch.code || "—"}</span>
+            <div class="grid grid-cols-[minmax(7rem,38%)_minmax(0,1fr)] items-center gap-3 py-2 border-b border-border">
+              <span class="text-muted-foreground">{m.ui_copy_branch_code_4ed70f95()}</span>
+              <span class="font-mono font-semibold text-start break-all">{branch.code || "—"}</span>
             </div>
-            <div class="flex justify-between py-1.5 border-b border-border/30">
-              <span class="text-muted-foreground">{m.ui_copy_branch_manager_5e90b291()}:</span>
-              <span class="font-semibold text-primary">{manager?.full_name || m.common_unassigned()}</span>
+            <div class="grid grid-cols-[minmax(7rem,38%)_minmax(0,1fr)] items-center gap-3 py-2 border-b border-border">
+              <span class="text-muted-foreground">{m.ui_copy_branch_manager_5e90b291()}</span>
+              <span class="font-semibold text-primary text-start break-words">{manager?.full_name || m.common_unassigned()}</span>
             </div>
-            <div class="flex justify-between py-1.5 border-b border-border/30">
-              <span class="text-muted-foreground">{m.ui_copy_data_isolation_4d35efbe()}:</span>
+            <div class="grid grid-cols-[minmax(7rem,38%)_minmax(0,1fr)] items-center gap-3 py-2 border-b border-border">
+              <span class="text-muted-foreground">{m.ui_copy_data_isolation_4d35efbe()}</span>
               <Badge variant="outline" class="text-[10px]">
                 {branch.data_isolation === "isolated" ? m.ui_copy_isolated_09d34bff() : branch.data_isolation === "read_only" ? m.ui_copy_read_only_05cda70d() : m.ui_copy_shared_cdf39825()}
               </Badge>
             </div>
-            <div class="flex justify-between py-1.5">
-              <span class="text-muted-foreground">{m.ui_copy_created_at_01f6ea5f()}:</span>
-              <span class="font-sans tabular-nums text-muted-foreground">{branch.created_at ? formatDate(branch.created_at, "datetime") : "—"}</span>
+            <div class="grid grid-cols-[minmax(7rem,38%)_minmax(0,1fr)] items-center gap-3 py-2">
+              <span class="text-muted-foreground">{m.ui_copy_created_at_01f6ea5f()}</span>
+              <span class="font-sans tabular-nums text-muted-foreground text-start">
+                <bdi dir="ltr">{branch.created_at ? formatDate(branch.created_at, "datetime") : "—"}</bdi>
+              </span>
             </div>
           </CardContent>
         </Card>
 
         <!-- Location & Contact Specs -->
-        <Card class="border border-border/50 bg-card/60">
-          <CardHeader class="pb-3">
-            <CardTitle class="text-sm font-bold">{m.ui_copy_location_contact_details_8fa7945d()}</CardTitle>
+        <Card>
+          <CardHeader>
+            <CardTitle>{m.ui_copy_location_contact_details_8fa7945d()}</CardTitle>
           </CardHeader>
-          <CardContent class="space-y-3 text-xs">
-            <div class="flex justify-between py-1.5 border-b border-border/30">
-              <span class="text-muted-foreground">{m.ui_copy_building_d3ad3660()}:</span>
-              <span class="font-semibold">{branch.building || "—"}</span>
+          <CardContent class="text-xs">
+            <div class="grid grid-cols-[minmax(7rem,38%)_minmax(0,1fr)] items-center gap-3 py-2 border-b border-border">
+              <span class="text-muted-foreground">{m.ui_copy_building_d3ad3660()}</span>
+              <span class="font-semibold text-start break-words">{branch.building || "—"}</span>
             </div>
-            <div class="flex justify-between py-1.5 border-b border-border/30">
-              <span class="text-muted-foreground">{m.common_rooms_label_floor()}:</span>
-              <span class="font-semibold">{branch.floor ?? "—"}</span>
+            <div class="grid grid-cols-[minmax(7rem,38%)_minmax(0,1fr)] items-center gap-3 py-2 border-b border-border">
+              <span class="text-muted-foreground">{m.common_rooms_label_floor()}</span>
+              <span class="font-semibold text-start">
+                <bdi dir="ltr">{branch.floor == null ? "—" : formatNumber(branch.floor)}</bdi>
+              </span>
             </div>
-            <div class="flex justify-between py-1.5 border-b border-border/30">
-              <span class="text-muted-foreground">{m.ui_copy_office_915f1781()}:</span>
-              <span class="font-semibold">{branch.room_number || "—"}</span>
+            <div class="grid grid-cols-[minmax(7rem,38%)_minmax(0,1fr)] items-center gap-3 py-2 border-b border-border">
+              <span class="text-muted-foreground">{m.ui_copy_office_915f1781()}</span>
+              <span class="font-semibold text-start break-words">{branch.room_number || "—"}</span>
             </div>
-            <div class="flex justify-between py-1.5 border-b border-border/30">
-              <span class="text-muted-foreground">{m.ui_copy_city_address_b50863f7()}:</span>
-              <span class="font-semibold">{branchSettings().city || branchSettings().address || "—"}</span>
+            <div class="grid grid-cols-[minmax(7rem,38%)_minmax(0,1fr)] items-center gap-3 py-2 border-b border-border">
+              <span class="text-muted-foreground">{m.ui_copy_city_address_b50863f7()}</span>
+              <span class="font-semibold text-start break-words">{branchSettings.city || branchSettings.address || "—"}</span>
             </div>
-            <div class="flex justify-between py-1.5 border-b border-border/30">
-              <span class="text-muted-foreground">{m.ui_copy_phone_ac913176()}:</span>
-              <span class="font-mono font-semibold">{branchSettings().phone || "—"}</span>
+            <div class="grid grid-cols-[minmax(7rem,38%)_minmax(0,1fr)] items-center gap-3 py-2 border-b border-border">
+              <span class="text-muted-foreground">{m.ui_copy_phone_ac913176()}</span>
+              <span class="font-mono font-semibold text-start break-words">{branchSettings.phone || "—"}</span>
             </div>
-            <div class="flex justify-between py-1.5">
-              <span class="text-muted-foreground">{m.common_word_email()}:</span>
-              <span class="font-mono">{branchSettings().email || "—"}</span>
+            <div class="grid grid-cols-[minmax(7rem,38%)_minmax(0,1fr)] items-center gap-3 py-2">
+              <span class="text-muted-foreground">{m.common_word_email()}</span>
+              <span class="font-mono text-start break-words">{branchSettings.email || "—"}</span>
             </div>
           </CardContent>
         </Card>

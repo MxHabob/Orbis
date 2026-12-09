@@ -1,15 +1,12 @@
 <script lang="ts">
 import * as m from "$lib/paraglide/messages";
 import { Skeleton } from "@orbis/ui";
-import { ArrowRight, ChartBar, Sparkles } from "@orbis/icons";
-import { localizeHref } from "$lib/paraglide/runtime";
+import { ChartBar, Sparkles } from "@orbis/icons";
 import {
   Card,
   CardHeader,
   CardTitle,
-  CardDescription,
   CardContent,
-  CardFooter,
   CardAction,
 } from "@orbis/ui/card";
 
@@ -78,22 +75,17 @@ function handleMouseLeave() {
 
 <Card class="font-sans">
   {#if isLoading}
-    <CardContent class="p-6 h-64 flex items-center justify-center">
+    <CardContent class="p-5 h-56 flex items-center justify-center">
       <Skeleton class="h-full w-full rounded-lg animate-pulse" />
     </CardContent>
   {:else}
     <!-- Top Row Header + Legend -->
-    <CardHeader>
+    <CardHeader class="py-4 px-5 border-b border-border/40">
       <div class="flex items-center gap-2">
         <Sparkles size={14} class="text-primary" />
-        <div class="flex flex-col text-start">
-          <CardTitle>
-            {m.ai_center_overview_trend_title()}
-          </CardTitle>
-          <CardDescription>
-            {m.ai_center_overview_trend_subtitle()}
-          </CardDescription>
-        </div>
+        <CardTitle class="text-sm font-semibold">
+          {m.ai_center_overview_trend_title()}
+        </CardTitle>
       </div>
 
       <!-- Legends -->
@@ -112,9 +104,9 @@ function handleMouseLeave() {
     </CardHeader>
 
     <!-- Chart Visual Area -->
-    <CardContent class="p-6 relative">
+    <CardContent class="p-5 relative">
       <div
-        class="relative w-full h-44 select-none flex flex-col justify-between"
+        class="relative w-full h-40 select-none flex flex-col justify-between"
         onmouseleave={handleMouseLeave}
         role="region"
         aria-label={m.ai_ui_ai_performance_chart()}
@@ -192,17 +184,5 @@ function handleMouseLeave() {
         {/if}
       </div>
     </CardContent>
-
-    <!-- Footer link -->
-    <CardFooter class="justify-between text-[10px] font-medium">
-      <div class="flex items-center gap-2 text-muted-foreground">
-        <ChartBar size={12} class="text-primary" />
-        <span>{m.ai_ui_monitor_system_performance()}</span>
-      </div>
-      <a href={localizeHref(`/${orgId}/ai-center/ai-logs`)} class="text-primary hover:underline flex items-center gap-1 group font-semibold">
-        <span>{m.ai_ui_view_full_activity_log()}</span>
-        <ArrowRight size={11} class="transition-transform group-hover:translate-x-0.5 rtl:rotate-180" />
-      </a>
-    </CardFooter>
   {/if}
 </Card>

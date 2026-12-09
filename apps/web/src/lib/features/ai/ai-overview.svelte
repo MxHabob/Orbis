@@ -1,6 +1,15 @@
+<!--
+  @component AiOverview
+  Streamlined AI Center command overview focused on system readiness,
+  integrations, curriculum knowledge, performance trend, and recent activity.
+-->
 <script lang="ts">
-import { LoadingIndicator } from "@orbis/ui";
+import { onDestroy } from "svelte";
 import * as m from "$lib/paraglide/messages";
+import { localizeHref } from "$lib/paraglide/runtime";
+import { formatNumber } from "$lib/core/i18n";
+import { api, queryKeys } from "$lib/api";
+import { createQuery } from "@tanstack/svelte-query";
 import {
   createAiStoredSessionsQuery,
   createAutopilotDiagnosticsQuery,
@@ -9,32 +18,30 @@ import {
 } from "./queries";
 import { createOrgSettingsQuery } from "$lib/features/settings/queries";
 import {
-  ArrowRight,
-  Bolt,
-  ChartBar,
-  CheckCircle,
+  Avatar,
+  AvatarController,
+  type AvatarHat,
+  pickNextAvatarHat,
+} from "@orbis/avatar-engine";
+import {
+  BookOpen,
   ClockRotateRight,
   Cube,
-  InfoCircle,
+  Folder,
   Sparkles,
-  UserBadgeCheck,
 } from "@orbis/icons";
-import { Button } from "@orbis/ui/button";
 import {
   Card,
+  CardAction,
+  CardContent,
   CardHeader,
   CardTitle,
-  CardDescription,
-  CardContent,
-  CardFooter,
-  CardAction,
 } from "@orbis/ui/card";
-import { localizeHref } from "$lib/paraglide/runtime";
+import { Skeleton } from "@orbis/ui/skeleton";
 import AiPerformanceTrendCard from "$lib/features/ai/components/overview/ai-performance-trend-card.svelte";
 
 let { orgId }: { orgId: string } = $props();
 
-// ── Queries ─────────────────────────────────────────────────
 const integrationsQuery = createIntegrationsQuery(() => orgId);
 const tasksQuery = createAutopilotTasksQuery(
   () => orgId,
@@ -43,20 +50,26 @@ const tasksQuery = createAutopilotTasksQuery(
 const diagnosticsQuery = createAutopilotDiagnosticsQuery(() => orgId);
 const sessionsQuery = createAiStoredSessionsQuery(() => orgId);
 const settingsQuery = createOrgSettingsQuery(() => orgId);
+const curriculumQuery = createQuery(() => ({
+  queryKey: queryKeys.folder.curriculum(),
+  queryFn: () => api.listCurriculumFolders(),
+  enabled: !!orgId,
+  staleTime: 60_000,
+}));
 
-const healthStatus = $derived<"healthy" | "degraded" | "offline">(
-  diagnosticsQuery.data?.is_healthy === false ? "degraded" : "healthy",
-);
+const isHealthy = $derived(diagnosticsQuery.data?.is_healthy !== false);
 const activeSessions = $derived(
   Array.isArray(sessionsQuery.data) ? sessionsQuery.data : [],
 );
-const sessionCount = $derived(activeSessions.length);
 const connectedIntegrations = $derived(
   Array.isArray(integrationsQuery.data) ? integrationsQuery.data : [],
 );
-const connectedAppsCount = $derived(connectedIntegrations.length);
-const recentLogs = $derived((tasksQuery.data ?? []).slice(0, 5));
-const actionCount = $derived((tasksQuery.data ?? []).length);
+const enabledIntegrationsCount = $derived(
+  connectedIntegrations.filter((i) => i.is_enabled).length,
+);
+const curriculumFolders = $derived(curriculumQuery.data ?? []);
+const recentLogs = $derived((tasksQuery.data ?? []).slice(0, 6));
+
 const autopilotMode = $derived.by(() => {
   const mode = settingsQuery.data?.autopilot?.mode;
   if (!mode) return m.ai_ui_mode_automatic();
@@ -66,259 +79,212 @@ const autopilotMode = $derived.by(() => {
       ? m.ai_ui_mode_manual()
       : m.ai_ui_mode_suggested();
 });
+
 const isLoading = $derived(
   integrationsQuery.isPending &&
     tasksQuery.isPending &&
     sessionsQuery.isPending,
 );
 
-const healthConfig = {
-  healthy: {
-    color: "text-foreground font-semibold",
-    bg: "bg-muted border border-border",
-    label: m.ai_ui_health_healthy(),
-    icon: CheckCircle,
-  },
-  degraded: {
-    color: "text-foreground font-semibold",
-    bg: "bg-muted border border-border",
-    label: m.ai_ui_health_degraded(),
-    icon: InfoCircle,
-  },
-  offline: {
-    color: "text-muted-foreground",
-    bg: "bg-muted border border-border",
-    label: m.ai_ui_health_offline(),
-    icon: ClockRotateRight,
-  },
-};
+const avatarController = new AvatarController();
+let currentHat = $state<AvatarHat>(pickNextAvatarHat());
 
-const healthInfo = $derived(healthConfig[healthStatus]);
+function handleAvatarClick() {
+  currentHat = pickNextAvatarHat(currentHat);
+  avatarController.tapReaction();
+}
+
+onDestroy(() => {
+  avatarController.destroy();
+});
+
+const quickLinks = $derived([
+  { path: `/${orgId}/ai-center/live`, label: m.ai_center_nav_live() },
+  {
+    path: `/${orgId}/ai-center/curriculum`,
+    label: m.ai_center_nav_curriculum(),
+  },
+  {
+    path: `/${orgId}/ai-center/integrations`,
+    label: m.ai_center_nav_integrations(),
+  },
+  {
+    path: `/${orgId}/ai-center/permissions`,
+    label: m.ai_center_nav_permissions(),
+  },
+  { path: `/${orgId}/ai-center/settings`, label: m.ai_center_nav_settings() },
+  { path: `/${orgId}/ai-center/ai-logs`, label: m.ai_center_nav_logs() },
+]);
 </script>
 
-<div class="h-full w-full overflow-y-auto scrollbar-hide p-6 flex flex-col gap-6 font-sans">
+<div class="flex h-full w-full flex-col justify-between gap-5 overflow-y-auto p-6 scrollbar-hide font-sans text-start select-none">
   {#if isLoading}
-    <div class="h-64 flex items-center justify-center">
-      <div class="flex items-center gap-3 text-muted-foreground text-sm font-medium">
-        <LoadingIndicator class="text-primary"  size={18} />
-        <span>{m.ai_ui_loading_ai_center()}</span>
+    <div class="flex flex-col gap-5">
+      <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+        <Skeleton class="h-24 rounded-md" />
+        <Skeleton class="h-24 rounded-md" />
+        <Skeleton class="h-24 rounded-md" />
+        <Skeleton class="h-24 rounded-md" />
       </div>
+      <Skeleton class="h-56 w-full rounded-md" />
     </div>
   {:else}
-    <div class="flex flex-col gap-6">
-      
-      <!-- 1. Full-Width SVG AI Chart Trend Chart at top -->
-      <AiPerformanceTrendCard {orgId} {isLoading} />
-
-      <!-- 2. Middle Section: AI Agents Grid & System Autopilot Health Card -->
-      <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        
-        <!-- Agents List Card (2 cols) -->
-        <Card class="lg:col-span-2 flex flex-col justify-between">
-          <CardHeader>
-            <div class="flex items-center gap-2">
-              <Sparkles size={14} class="text-primary" />
-              <CardTitle>
-                {m.ai_center_overview_agents_title()}
-              </CardTitle>
+    <div class="flex flex-col gap-5">
+      <!-- Compact Command Strip: Status Avatar + 3 Clean Metric Tiles -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 items-stretch">
+        <Card class="flex items-center justify-between px-4 py-3">
+          <div class="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              onclick={handleAvatarClick}
+              class="cursor-pointer focus:outline-none transition-transform duration-150 hover:-translate-y-0.5 shrink-0"
+              aria-label="Interactive Avatar"
+            >
+              <Avatar
+                controller={avatarController}
+                hat={currentHat}
+                width="64px"
+                height="64px"
+              />
+            </button>
+            <div class="flex flex-col gap-1 min-w-0">
+              <div class="flex items-center gap-1.5">
+                <span class="h-2 w-2 rounded-full shrink-0 {isHealthy ? 'bg-emerald-500' : 'bg-amber-500'}"></span>
+                <span class="text-sm font-semibold text-foreground truncate">
+                  {isHealthy ? m.ai_ui_health_healthy() : m.ai_ui_health_degraded()}
+                </span>
+              </div>
+              <span class="text-xs font-mono text-muted-foreground truncate">{autopilotMode}</span>
             </div>
-            <CardAction>
-              <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-muted text-muted-foreground font-semibold">
-                {m.ai_ui_active_session_count({ count: activeSessions.length })}
-              </span>
-            </CardAction>
-          </CardHeader>
-
-          <CardContent class="p-6">
-            {#if activeSessions.length > 0}
-              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {#each activeSessions as session}
-                  <div class="border border-border rounded-lg p-3.5 flex items-start justify-between bg-muted/20 hover:border-foreground/20 transition-colors">
-                    <div class="flex items-start gap-3">
-                      <div class="w-8 h-8 rounded-lg border border-border flex items-center justify-center shrink-0 bg-primary/10 text-primary">
-                        <Sparkles size={16} />
-                      </div>
-                      <div class="text-start">
-                        <h3 class="text-xs font-bold text-foreground mb-0.5">{session.title || session.id}</h3>
-                        <p class="text-[10px] text-muted-foreground">{m.ai_ui_smart_agent()}</p>
-                      </div>
-                    </div>
-                    <span class="px-2 py-0.5 text-[9px] font-bold rounded-full bg-primary/10 text-primary border border-primary/20 shrink-0">
-                      {m.ai_ui_active()}
-                    </span>
-                  </div>
-                {/each}
-              </div>
-            {:else}
-              <div class="border border-border rounded-lg p-6 flex flex-col items-center text-center bg-muted/10 space-y-1.5">
-                <Sparkles size={24} class="text-muted-foreground" />
-                <p class="text-xs font-bold text-foreground">{m.ai_ui_no_active_agent_sessions()}</p>
-                <p class="text-[11px] text-muted-foreground">{m.ai_ui_agent_sessions_empty_description()}</p>
-              </div>
-            {/if}
-          </CardContent>
-
-          <CardFooter class="justify-between text-[10px] text-muted-foreground font-medium">
-            <span>{m.ai_ui_processing_engines_policy_description()}</span>
-            <a href={localizeHref(`/${orgId}/ai-center/settings`)} class="text-primary hover:underline flex items-center gap-1 font-semibold">
-              <span>{m.ai_ui_configure_models()}</span>
-              <ArrowRight size={10} class="rtl:rotate-180" />
-            </a>
-          </CardFooter>
+          </div>
         </Card>
 
-        <!-- System & Autopilot Status Card (1 col) -->
-        <Card class="flex flex-col justify-between">
-          <CardHeader>
-            <div class="flex items-center gap-2">
-              <Bolt size={14} class="text-primary" />
-              <CardTitle>
-                {m.ai_center_overview_health()}
-              </CardTitle>
-            </div>
-            <CardAction>
-              <span class="text-[10px] font-bold px-2 py-0.5 rounded {healthInfo.bg} {healthInfo.color}">
-                {healthInfo.label}
-              </span>
-            </CardAction>
-          </CardHeader>
-
-          <CardContent class="p-6 space-y-3">
-            <div class="flex items-center justify-between p-2.5 rounded-md border border-border bg-muted/20">
-              <div class="flex items-center gap-2">
-                <ChartBar size={14} class="text-muted-foreground" />
-                <span class="text-xs text-foreground font-medium">{m.ai_center_overview_sessions()}</span>
+        <a href={localizeHref(`/${orgId}/ai-center/integrations`)} class="block group">
+          <Card class="h-full transition-colors group-hover:border-primary/40">
+            <CardContent class="p-4 flex items-center justify-between gap-3 h-full">
+              <div class="flex flex-col gap-1">
+                <span class="text-xs font-medium text-muted-foreground">{m.ai_center_overview_integrations()}</span>
+                <span class="text-2xl font-bold font-mono tabular-nums text-foreground">
+                  {formatNumber(enabledIntegrationsCount)}<span class="text-xs font-normal text-muted-foreground"> / {formatNumber(connectedIntegrations.length)}</span>
+                </span>
               </div>
-              <span class="text-sm font-mono font-bold text-foreground">{sessionCount}</span>
-            </div>
+              <Cube size={18} class="text-muted-foreground group-hover:text-primary transition-colors shrink-0" />
+            </CardContent>
+          </Card>
+        </a>
 
-            <div class="flex items-center justify-between p-2.5 rounded-md border border-border bg-muted/20">
-              <div class="flex items-center gap-2">
-                <Bolt size={14} class="text-muted-foreground" />
-                <span class="text-xs text-foreground font-medium">{m.ai_center_overview_autopilot()}</span>
+        <a href={localizeHref(`/${orgId}/ai-center/curriculum`)} class="block group">
+          <Card class="h-full transition-colors group-hover:border-primary/40">
+            <CardContent class="p-4 flex items-center justify-between gap-3 h-full">
+              <div class="flex flex-col gap-1">
+                <span class="text-xs font-medium text-muted-foreground">{m.ai_center_overview_knowledge_title()}</span>
+                <span class="text-2xl font-bold font-mono tabular-nums text-foreground">
+                  {formatNumber(curriculumFolders.length)}
+                </span>
               </div>
-              <span class="text-xs font-bold text-foreground bg-muted px-2 py-0.5 rounded border border-border">{autopilotMode}</span>
-            </div>
+              <BookOpen size={18} class="text-muted-foreground group-hover:text-primary transition-colors shrink-0" />
+            </CardContent>
+          </Card>
+        </a>
 
-            <div class="flex items-center justify-between p-2.5 rounded-md border border-border bg-muted/20">
-              <div class="flex items-center gap-2">
-                <Cube size={14} class="text-muted-foreground" />
-                <span class="text-xs text-foreground font-medium">{m.ai_center_overview_integrations()}</span>
+        <a href={localizeHref(`/${orgId}/ai-center/live`)} class="block group">
+          <Card class="h-full transition-colors group-hover:border-primary/40">
+            <CardContent class="p-4 flex items-center justify-between gap-3 h-full">
+              <div class="flex flex-col gap-1">
+                <span class="text-xs font-medium text-muted-foreground">{m.ai_center_overview_sessions()}</span>
+                <span class="text-2xl font-bold font-mono tabular-nums text-foreground">
+                  {formatNumber(activeSessions.length)}
+                </span>
               </div>
-              <span class="text-sm font-mono font-bold text-foreground">{connectedAppsCount}</span>
-            </div>
-          </CardContent>
-
-          <CardFooter>
-            <a href={localizeHref(`/${orgId}/ai-center/permissions`)} class="w-full">
-              <Button size="sm" variant="outline" class="w-full text-xs font-semibold justify-between">
-                <span>{m.ai_ui_manage_permission_matrix()}</span>
-                <UserBadgeCheck size={12} />
-              </Button>
-            </a>
-          </CardFooter>
-        </Card>
-
+              <Sparkles size={18} class="text-muted-foreground group-hover:text-primary transition-colors shrink-0" />
+            </CardContent>
+          </Card>
+        </a>
       </div>
 
-      <!-- 3. Bottom Section: Recent Action Logs Timeline & Connected Integrations Quick Status -->
-      <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        
-        <!-- Recent Action Logs Timeline (2 cols) -->
-        <Card class="lg:col-span-2">
-          <CardHeader>
-            <div class="flex items-center gap-2">
-              <ClockRotateRight size={14} class="text-primary" />
-              <CardTitle>
-                {m.ai_center_overview_recent_activity()}
-              </CardTitle>
-            </div>
+      <!-- Main Workspace: Trend Chart (2 cols) + Linked Curriculum & Activity (1 col) -->
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-4 items-stretch">
+        <div class="lg:col-span-2">
+          <AiPerformanceTrendCard {orgId} {isLoading} />
+        </div>
+
+        <Card class="flex flex-col">
+          <CardHeader class="flex flex-row items-center justify-between py-4 px-5 border-b border-border/40">
+            <CardTitle class="text-sm font-semibold flex items-center gap-2">
+              {#if curriculumFolders.length > 0}
+                <Folder size={14} class="text-primary" />
+                <span>{m.ai_center_overview_knowledge_title()}</span>
+              {:else}
+                <ClockRotateRight size={14} class="text-primary" />
+                <span>{m.ai_center_overview_recent_activity()}</span>
+              {/if}
+            </CardTitle>
             <CardAction>
-              <a href={localizeHref(`/${orgId}/ai-center/ai-logs`)} class="text-xs text-primary hover:underline flex items-center gap-1 font-semibold">
-                <span>{m.ai_ui_view_all()}</span>
-                <ArrowRight size={10} class="rtl:rotate-180" />
+              <a
+                href={localizeHref(
+                  curriculumFolders.length > 0
+                    ? `/${orgId}/ai-center/curriculum`
+                    : `/${orgId}/ai-center/ai-logs`,
+                )}
+                class="text-xs font-mono text-muted-foreground hover:text-primary transition-colors"
+              >
+                {formatNumber(
+                  curriculumFolders.length > 0
+                    ? curriculumFolders.length
+                    : recentLogs.length,
+                )}
               </a>
             </CardAction>
           </CardHeader>
 
-          <CardContent class="p-6">
-            {#if recentLogs.length > 0}
-              <div class="divide-y divide-border border border-border rounded-md overflow-hidden bg-muted/10">
-                {#each recentLogs as log}
-                  <div class="px-4 py-3 flex items-center justify-between hover:bg-muted/20 transition-colors">
-                    <div class="flex items-center gap-3">
-                      <span class="w-2 h-2 rounded-full {log.status === 'completed' ? 'bg-primary' : log.status === 'failed' ? 'bg-destructive' : 'bg-muted-foreground/60'} shrink-0"></span>
-                      <div class="text-start">
-                        <code class="text-[11px] font-mono font-semibold text-foreground bg-muted px-1.5 py-0.5 rounded">{log.task_type || m.ai_ui_automation_task()}</code>
-                        <p class="text-[11px] text-muted-foreground mt-1 truncate max-w-sm">{log.error_log || log.reason || (log.status === 'completed' ? m.ai_ui_task_executed_period() : m.ai_ui_scheduled_for_next_run())}</p>
-                      </div>
-                    </div>
-                    <span class="text-[10px] text-muted-foreground font-mono shrink-0">{log.scheduled_at || log.executed_at || "—"}</span>
+          <CardContent class="p-4 flex-1 flex flex-col gap-2 overflow-y-auto max-h-[240px] scrollbar-hide">
+            {#if curriculumFolders.length > 0}
+              {#each curriculumFolders.slice(0, 5) as folder (folder.id)}
+                {@const meta = folder.metadata as Record<string, unknown> | null | undefined}
+                {@const subj = typeof meta?.subject_name === "string" ? meta.subject_name : ""}
+                <a
+                  href={localizeHref(`/${orgId}/ai-center/curriculum`)}
+                  class="flex items-center justify-between gap-2 rounded-md border border-border/70 bg-background/50 px-3 py-2 hover:border-primary/40 transition-colors min-w-0"
+                >
+                  <div class="flex items-center gap-2 min-w-0">
+                    <Folder size={14} class="text-primary shrink-0" />
+                    <span class="text-sm font-medium text-foreground truncate">{folder.name}</span>
                   </div>
-                {/each}
-              </div>
+                  {#if subj}
+                    <span class="text-[11px] font-mono text-muted-foreground shrink-0 truncate max-w-[90px]">{subj}</span>
+                  {/if}
+                </a>
+              {/each}
+            {:else if recentLogs.length > 0}
+              {#each recentLogs as log}
+                <div class="flex items-center justify-between gap-2 rounded-md border border-border/60 px-3 py-2">
+                  <div class="flex items-center gap-2 min-w-0">
+                    <span class="w-2 h-2 rounded-full {log.status === 'completed' ? 'bg-primary' : log.status === 'failed' ? 'bg-destructive' : 'bg-muted-foreground/60'} shrink-0"></span>
+                    <code class="text-[11px] font-mono font-semibold text-foreground truncate">{log.task_type || m.ai_ui_automation_task()}</code>
+                  </div>
+                  <span class="text-[10px] text-muted-foreground font-mono shrink-0">{log.scheduled_at || log.executed_at || "—"}</span>
+                </div>
+              {/each}
             {:else}
-              <div class="border border-border rounded-md p-6 flex flex-col items-center text-center bg-muted/10">
-                <ClockRotateRight size={20} class="text-muted-foreground mb-2" />
-                <p class="text-xs font-semibold text-foreground">{m.ai_ui_no_recent_execution_logs()}</p>
-                <p class="text-[11px] text-muted-foreground mt-0.5">{m.ai_ui_execution_logs_empty_description()}</p>
+              <div class="flex-1 flex items-center justify-center text-sm text-muted-foreground">
+                {m.ai_center_curriculum_empty()}
               </div>
             {/if}
           </CardContent>
         </Card>
-
-        <!-- Connected Providers Quick List (1 col) -->
-        <Card class="flex flex-col justify-between">
-          <CardHeader>
-            <div class="flex items-center gap-2">
-              <Cube size={14} class="text-primary" />
-              <CardTitle>
-                {m.ai_center_overview_connected_providers()}
-              </CardTitle>
-            </div>
-            <CardAction>
-              <a href={localizeHref(`/${orgId}/ai-center/integrations`)} class="text-xs text-primary hover:underline font-semibold">
-                {m.ai_ui_store()}
-              </a>
-            </CardAction>
-          </CardHeader>
-
-          <CardContent class="p-6">
-            {#if connectedIntegrations.length > 0}
-              <div class="space-y-2.5">
-                {#each connectedIntegrations as item}
-                  <div class="p-3 border border-border rounded-md bg-muted/20 flex items-center justify-between">
-                    <div class="flex items-center gap-2.5 text-start">
-                      <Cube size={15} class="text-primary" />
-                      <div>
-                        <h4 class="text-xs font-bold text-foreground">{item.provider_name || item.id}</h4>
-                        <p class="text-[10px] text-muted-foreground">{item.category || m.ai_ui_connected_service()}</p>
-                      </div>
-                    </div>
-                    <span class="w-2 h-2 rounded-full bg-primary" title={m.ai_ui_connected()}></span>
-                  </div>
-                {/each}
-              </div>
-            {:else}
-              <div class="border border-border rounded-md p-6 flex flex-col items-center text-center bg-muted/10 space-y-1.5">
-                <Cube size={20} class="text-muted-foreground" />
-                <p class="text-xs font-bold text-foreground">{m.ai_ui_no_linked_services()}</p>
-                <p class="text-[11px] text-muted-foreground">{m.ai_ui_link_providers_from_store()}</p>
-              </div>
-            {/if}
-          </CardContent>
-
-          <CardFooter>
-            <a href={localizeHref(`/${orgId}/ai-center/settings`)} class="w-full">
-              <Button size="sm" variant="ghost" class="w-full text-xs font-semibold justify-center">
-                <span>{m.ai_ui_manage_provider_model_configuration()}</span>
-              </Button>
-            </a>
-          </CardFooter>
-        </Card>
-
       </div>
+    </div>
 
+    <!-- Bottom Centered Action Dock -->
+    <div class="flex flex-wrap items-center justify-center gap-2 pt-2">
+      {#each quickLinks as item (item.path)}
+        <a
+          href={localizeHref(item.path)}
+          class="inline-flex items-center rounded-md border border-border bg-card px-4 py-2 text-xs sm:text-sm font-medium text-muted-foreground hover:border-primary/50 hover:text-foreground transition-colors"
+        >
+          {item.label}
+        </a>
+      {/each}
     </div>
   {/if}
 </div>

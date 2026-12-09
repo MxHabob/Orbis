@@ -335,10 +335,49 @@ impl SectionRepository for AcademicRepoImpl {
             .await
             .map_err(|e| DomainError::Internal(e.to_string()))?;
 
+        let backend = self.db.get_database_backend();
+        let org_agg_stmt = Statement::from_sql_and_values(
+            backend,
+            r#"
+            SELECT
+                (SELECT COUNT(*) FROM subjects WHERE org_id = $1) AS total_subjects,
+                (SELECT COUNT(*) FROM rooms WHERE org_id = $1) AS total_rooms,
+                (SELECT COALESCE(SUM(capacity), 0) FROM rooms WHERE org_id = $1) AS rooms_capacity,
+                (SELECT COALESCE(SUM(COALESCE(capacity, 0)), 0) FROM org_units WHERE org_id = $1 AND is_active = TRUE) AS branch_capacity
+            "#,
+            [org_id.into()],
+        );
+        let org_agg_row = self
+            .db
+            .query_one(org_agg_stmt)
+            .await
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        let read_count =
+            |row: &Option<sea_orm::QueryResult>, col: &str| -> Result<u64, DomainError> {
+                let Some(r) = row.as_ref() else {
+                    return Ok(0);
+                };
+                let cnt: i64 = r
+                    .try_get("", col)
+                    .map_err(|e| DomainError::Internal(e.to_string()))?;
+                Ok(u64::try_from(cnt).unwrap_or(0))
+            };
+        let total_subjects = read_count(&org_agg_row, "total_subjects")?;
+        let total_rooms = read_count(&org_agg_row, "total_rooms")?;
+        let rooms_capacity = read_count(&org_agg_row, "rooms_capacity")?;
+        let branch_capacity = read_count(&org_agg_row, "branch_capacity")?;
+
         if models.is_empty() {
             return Ok(SectionsSummary {
                 period_id: resolved_period_id,
                 total_enrolled_students: 0,
+                total_capacity: 0,
+                branch_capacity,
+                effective_capacity: branch_capacity,
+                occupancy_rate: 0.0,
+                total_subjects,
+                total_rooms,
+                rooms_capacity,
                 items: Vec::new(),
             });
         }
@@ -348,15 +387,22 @@ impl SectionRepository for AcademicRepoImpl {
         let mut total_enrolled_students: u64 = 0;
 
         if let Some(pid) = resolved_period_id {
-            let backend = self.db.get_database_backend();
             let student_counts_stmt = Statement::from_sql_and_values(
                 backend,
                 r#"
+                WITH RECURSIVE period_tree AS (
+                    SELECT id FROM academic_periods
+                    WHERE org_id = $1 AND id = $2
+                    UNION ALL
+                    SELECT p.id FROM academic_periods p
+                    INNER JOIN period_tree pt ON p.parent_id = pt.id
+                    WHERE p.org_id = $1
+                )
                 SELECT e.section_id, COUNT(DISTINCT e.student_id) AS cnt
                 FROM enrollments e
                 JOIN students s ON s.id = e.student_id
                 WHERE e.org_id = $1
-                  AND e.period_id = $2
+                  AND e.period_id IN (SELECT id FROM period_tree)
                   AND e.section_id IS NOT NULL
                   AND e.status IN ('active', 'pending_approval')
                   AND s.status = 'active'
@@ -368,10 +414,18 @@ impl SectionRepository for AcademicRepoImpl {
             let subject_counts_stmt = Statement::from_sql_and_values(
                 backend,
                 r#"
+                WITH RECURSIVE period_tree AS (
+                    SELECT id FROM academic_periods
+                    WHERE org_id = $1 AND id = $2
+                    UNION ALL
+                    SELECT p.id FROM academic_periods p
+                    INNER JOIN period_tree pt ON p.parent_id = pt.id
+                    WHERE p.org_id = $1
+                )
                 SELECT section_id, COUNT(*) AS cnt
                 FROM section_subjects
                 WHERE org_id = $1
-                  AND period_id = $2
+                  AND period_id IN (SELECT id FROM period_tree)
                   AND is_active = TRUE
                 GROUP BY section_id
                 "#,
@@ -380,11 +434,19 @@ impl SectionRepository for AcademicRepoImpl {
             let total_students_stmt = Statement::from_sql_and_values(
                 backend,
                 r#"
+                WITH RECURSIVE period_tree AS (
+                    SELECT id FROM academic_periods
+                    WHERE org_id = $1 AND id = $2
+                    UNION ALL
+                    SELECT p.id FROM academic_periods p
+                    INNER JOIN period_tree pt ON p.parent_id = pt.id
+                    WHERE p.org_id = $1
+                )
                 SELECT COUNT(DISTINCT e.student_id) AS cnt
                 FROM enrollments e
                 JOIN students s ON s.id = e.student_id
                 WHERE e.org_id = $1
-                  AND e.period_id = $2
+                  AND e.period_id IN (SELECT id FROM period_tree)
                   AND e.status IN ('active', 'pending_approval')
                   AND s.status = 'active'
                   AND s.is_deleted = FALSE
@@ -427,6 +489,22 @@ impl SectionRepository for AcademicRepoImpl {
             }
         }
 
+        let total_capacity: u64 = models
+            .iter()
+            .filter(|m| m.is_active)
+            .map(|m| u64::try_from(m.capacity.unwrap_or(0).max(0)).unwrap_or(0))
+            .sum();
+        let effective_capacity = if total_capacity > 0 {
+            total_capacity
+        } else {
+            branch_capacity
+        };
+        let occupancy_rate = if effective_capacity > 0 {
+            (total_enrolled_students as f64 / effective_capacity as f64 * 100.0).round()
+        } else {
+            0.0
+        };
+
         let items = models
             .into_iter()
             .map(|model| {
@@ -444,6 +522,13 @@ impl SectionRepository for AcademicRepoImpl {
         Ok(SectionsSummary {
             period_id: resolved_period_id,
             total_enrolled_students,
+            total_capacity,
+            branch_capacity,
+            effective_capacity,
+            occupancy_rate,
+            total_subjects,
+            total_rooms,
+            rooms_capacity,
             items,
         })
     }

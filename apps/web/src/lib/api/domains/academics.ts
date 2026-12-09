@@ -461,6 +461,13 @@ export function createAcademicsApi(transport: ApiTransport) {
           total_sections: 0,
           total_enrolled_students: 0,
           average_section_size: 0,
+          total_capacity: 0,
+          branch_capacity: 0,
+          effective_capacity: 0,
+          occupancy_rate: 0,
+          total_subjects: 0,
+          total_rooms: 0,
+          rooms_capacity: 0,
           items: [],
         }
       );

@@ -6,9 +6,11 @@
 -->
 <script lang="ts">
 import { onMount, onDestroy } from "svelte";
+import { quadOut } from "svelte/easing";
+import { fly } from "svelte/transition";
 import * as m from "$lib/paraglide/messages";
 import { authStore, orgContext } from "$lib/stores";
-import { l } from "$lib/core/i18n";
+import { formatNumber, l } from "$lib/core/i18n";
 import type { DashboardCountsDto } from "$lib/api/types";
 import {
   Avatar,
@@ -37,12 +39,52 @@ function randomizeHat() {
 function handleAvatarClick() {
   randomizeHat();
   avatarController.tapReaction();
+  if (tickerSubtitles.length > 1) {
+    goToSubtitle((tickerIndex + 1) % tickerSubtitles.length);
+  }
 }
 
 // Time-aware greeting calculations
 let hourState = $state(new Date().getHours());
 let minuteInterval: ReturnType<typeof setInterval> | undefined;
 let hatInterval: ReturnType<typeof setInterval> | undefined;
+
+const TICK_DURATION = 5000;
+let tickerIndex = $state(0);
+let tickerProgress = $state(0);
+let isTickerHovered = $state(false);
+let tickerStart = $state(Date.now());
+let rafId = 0;
+
+function tick() {
+  if (!isTickerHovered && tickerSubtitles.length > 1) {
+    const elapsed = Date.now() - tickerStart;
+    tickerProgress = Math.min(elapsed / TICK_DURATION, 1);
+    if (elapsed >= TICK_DURATION) {
+      tickerIndex = (tickerIndex + 1) % tickerSubtitles.length;
+      tickerStart = Date.now();
+      tickerProgress = 0;
+    }
+  }
+  rafId = requestAnimationFrame(tick);
+}
+
+function goToSubtitle(i: number) {
+  tickerIndex = i;
+  tickerStart = Date.now();
+  tickerProgress = 0;
+}
+
+$effect(() => {
+  if (showSubtitle && tickerSubtitles.length > 1 && !rafId) {
+    tickerStart = Date.now();
+    rafId = requestAnimationFrame(tick);
+  }
+  return () => {
+    if (rafId) cancelAnimationFrame(rafId);
+    rafId = 0;
+  };
+});
 
 onMount(() => {
   minuteInterval = setInterval(() => {
@@ -54,6 +96,7 @@ onMount(() => {
 onDestroy(() => {
   if (minuteInterval) clearInterval(minuteInterval);
   if (hatInterval) clearInterval(hatInterval);
+  if (rafId) cancelAnimationFrame(rafId);
   avatarController.destroy();
 });
 
@@ -107,6 +150,21 @@ const subtitle = $derived.by(() => {
   if (instType === "institute") return m.greeting_institute_evening_sub();
   return m.greeting_school_evening_sub();
 });
+const tickerSubtitles = $derived.by(() => {
+  const items: string[] = [subtitle];
+  if (!isNewOrg && stats && (stats.total_students ?? 0) > 0) {
+    items.push(
+      m.greeting_rotating_summary({
+        students: formatNumber(stats.total_students ?? 0),
+        classes: formatNumber(
+          stats.active_sections ?? stats.total_classes ?? 0,
+        ),
+      }),
+    );
+  }
+  items.push(m.greeting_rotating_copilot());
+  return items;
+});
 </script>
 
 <div class="flex flex-col items-center justify-center text-center select-none gap-2">
@@ -132,10 +190,54 @@ const subtitle = $derived.by(() => {
     </h1>
   </div>
 
-  <!-- Modern Chat / Copilot style conversational subtitle -->
-  {#if showSubtitle}
-    <p class="text-sm font-medium text-muted-foreground max-w-md mx-auto leading-relaxed mt-0.5">
-      {subtitle}
-    </p>
+  <!-- Modern Chat / Copilot style conversational subtitle (matches AcademicsOverview ticker) -->
+  {#if showSubtitle && tickerSubtitles.length > 0}
+    {@const currentText = tickerSubtitles[tickerIndex % tickerSubtitles.length]}
+    <div
+      role="region"
+      aria-live="polite"
+      class="flex flex-col items-center gap-2 w-full max-w-md mx-auto mt-0.5"
+      onmouseenter={() => (isTickerHovered = true)}
+      onmouseleave={() => {
+        isTickerHovered = false;
+        tickerStart = Date.now();
+      }}
+    >
+      <div class="relative h-12 w-full overflow-hidden flex items-center justify-center">
+        {#key tickerIndex}
+          <p
+            in:fly={{ y: 5, opacity: 0, duration: 160, easing: quadOut }}
+            out:fly={{ y: -5, opacity: 0, duration: 160, easing: quadOut }}
+            class="absolute inset-0 flex items-center justify-center text-sm font-medium text-muted-foreground leading-relaxed text-center px-2"
+          >
+            <span class="line-clamp-2">{currentText}</span>
+          </p>
+        {/key}
+      </div>
+
+      {#if tickerSubtitles.length > 1}
+        <div class="flex items-center justify-center gap-1.5">
+          {#each tickerSubtitles as text, i (i)}
+            <button
+              type="button"
+              class="cursor-pointer py-1.5 -my-1.5 focus:outline-none"
+              aria-label={text}
+              onclick={() => {
+                goToSubtitle(i);
+                avatarController.tapReaction();
+              }}
+              onmouseenter={() => goToSubtitle(i)}
+            >
+              <div class="relative h-[2px] w-4 rounded-full bg-primary/15 overflow-hidden">
+                <div
+                  class="absolute inset-0 bg-primary/60 rounded-full origin-left rtl:origin-right"
+                  style="transform: scaleX({i === tickerIndex ? tickerProgress : 0});"
+                ></div>
+              </div>
+            </button>
+          {/each}
+        </div>
+      {/if}
+    </div>
   {/if}
 </div>
