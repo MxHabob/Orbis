@@ -86,10 +86,11 @@ pub struct ReleaseNotesDocument {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
 pub struct ReleaseNotesState {
-    #[serde(default)]
+    #[serde(default, alias = "schema_version")]
     pub schema_version: u32,
-    #[serde(default)]
+    #[serde(default, alias = "last_seen_version")]
     pub last_seen_version: Option<String>,
     #[serde(default)]
     pub initialized: bool,
