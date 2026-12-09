@@ -2,6 +2,44 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "1.2.24",
+      "releaseDate": "2026-12-09",
+      "title": "Orbis v1.2.24",
+      "subtitle": "Orbis v1.2.24 resolves localization, startup/reload stability, scheduler integration detection, grade entry discard behavior, home greeting animations, and Linux WebKitGTK rendering issues.",
+      "sections": [
+        {
+          "type": "fix",
+          "title": "Fixed",
+          "items": [
+            {
+              "title": "Student Details Localization",
+              "description": "Header name and avatar initials in student details now use locale-aware `l()` formatting."
+            },
+            {
+              "title": "Startup & Reload Stability",
+              "description": "Prevented the changelog window/badge from reopening on every reload by acknowledging seen versions, and stopped the \"Orbis Scheduler ready\" banner from flashing on every reload when already installed."
+            },
+            {
+              "title": "Dashboard Greeting",
+              "description": "Fixed Arabic school greeting copy and added smooth rotating contextual subtitles."
+            },
+            {
+              "title": "Grade Entry",
+              "description": "Ensured discarding changes cleanly resets in-memory edits, staged imports, and saved drafts."
+            },
+            {
+              "title": "Orbis Scheduler",
+              "description": "Fixed integration status detection so an installed/enabled embedded or remote scheduler is recognized as active even when idle."
+            },
+            {
+              "title": "Linux Production Rendering",
+              "description": "Enabled `WEBKIT_DISABLE_DMABUF_RENDERER=1` by default on Linux to prevent blank/black WebKitGTK windows across GPU drivers."
+            }
+          ]
+        }
+      ]
+    },
+    {
       "version": "1.2.23",
       "releaseDate": "2026-12-08",
       "title": "Orbis v1.2.23",
