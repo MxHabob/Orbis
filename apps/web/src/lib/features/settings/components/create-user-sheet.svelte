@@ -21,7 +21,6 @@ import {
   type EmployeeDetailDto,
   type StudentDetailDto,
   type GuardianDto,
-  type IntegrationDto,
 } from "$lib/api";
 import { Button } from "@orbis/ui/button";
 import { Input } from "@orbis/ui/input";
@@ -34,6 +33,7 @@ import * as Sheet from "@orbis/ui/sheet";
 import { toast } from "@orbis/ui";
 import { Eye, EyeSlash } from "@orbis/icons";
 import { createQuery, useQueryClient } from "@tanstack/svelte-query";
+import { createIntegrationCapabilitiesQuery } from "$lib/features/ai/queries";
 import { createEmployeesQuery } from "$lib/features/employees/queries";
 import { createStudentsQuery } from "$lib/features/students/queries";
 import { GroupSelector } from "$lib/features/groups";
@@ -115,13 +115,8 @@ const studentsQuery = createStudentsQuery(
   () => ({ pageSize: 300 }),
 );
 
-// Dynamic Integrations Query (determines active SMS, WhatsApp, Email gateways)
-const integrationsQuery = createQuery<IntegrationDto[]>(() => ({
-  queryKey: ["integrations", orgId],
-  queryFn: () => api.listIntegrations(),
-  enabled: !!orgId,
-  staleTime: 60 * 1000,
-}));
+// Dynamic Capabilities Query (discovers active Email, SMS, WhatsApp channels)
+const capabilitiesQuery = createIntegrationCapabilitiesQuery(() => orgId);
 
 const rawEmployees = $derived<EmployeeDetailDto[]>(
   employeesQuery.data?.items ?? [],
@@ -129,40 +124,19 @@ const rawEmployees = $derived<EmployeeDetailDto[]>(
 const rawStudents = $derived<StudentDetailDto[]>(
   studentsQuery.data?.items ?? [],
 );
-const integrations = $derived<IntegrationDto[]>(integrationsQuery.data ?? []);
+const capabilities = $derived(capabilitiesQuery.data ?? []);
 
-// Dynamic Gateway Capabilities
+// Dynamic Gateway Capabilities (provider-agnostic)
 const hasEmailIntegration = $derived(
-  integrations.some(
-    (i) =>
-      i.is_enabled &&
-      (i.category?.toLowerCase() === "email" ||
-        ["smtp", "resend", "sendgrid", "mailgun", "postmark", "email"].includes(
-          i.provider_name?.toLowerCase(),
-        )),
-  ),
+  capabilities.some((c) => c.method_id === "email"),
 );
 
 const hasSmsIntegration = $derived(
-  integrations.some(
-    (i) =>
-      i.is_enabled &&
-      (i.category?.toLowerCase() === "sms" ||
-        ["twilio", "unifonic", "yamamah", "sms"].includes(
-          i.provider_name?.toLowerCase(),
-        )),
-  ),
+  capabilities.some((c) => c.method_id === "sms"),
 );
 
 const hasWhatsAppIntegration = $derived(
-  integrations.some(
-    (i) =>
-      i.is_enabled &&
-      (i.category?.toLowerCase() === "whatsapp" ||
-        ["whatsapp", "meta", "twilio_whatsapp"].includes(
-          i.provider_name?.toLowerCase(),
-        )),
-  ),
+  capabilities.some((c) => c.method_id === "whatsapp"),
 );
 
 // Dynamic Available Delivery Channels

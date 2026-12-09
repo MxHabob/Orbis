@@ -234,14 +234,23 @@ impl AppState {
         let token_service = Arc::new(JwtTokenService::new(jwt_secret));
         let password_hasher = Arc::new(BcryptHasher);
 
-        let integration_resolver = Arc::new(
-            orbis_infra::adapters::resolver::IntegrationResolver::new(integration_repo.clone()),
-        );
+        let storage_root = std::env::var("STORAGE_LOCAL_ROOT")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|_| std::path::PathBuf::from("./storage"));
+        let storage_resolver = Arc::new(orbis_infra::adapters::storage::StorageResolver::new(
+            storage_root,
+            integration_repo.clone(),
+        ));
         let notification_adapter = Arc::new(
             orbis_infra::adapters::notification::NotificationAdapter::new(
                 integration_repo.clone(),
                 settings_repo.clone(),
             ),
+        );
+        let integration_resolver = Arc::new(
+            orbis_infra::adapters::resolver::IntegrationResolver::new(integration_repo.clone())
+                .with_notification_adapter(notification_adapter.clone())
+                .with_storage_resolver(storage_resolver.clone()),
         );
         let permission_checker = Arc::new(DbPermissionChecker::new(db.clone()));
 
@@ -471,13 +480,6 @@ impl AppState {
             permission_checker.clone(),
         ));
 
-        let storage_root = std::env::var("STORAGE_LOCAL_ROOT")
-            .map(std::path::PathBuf::from)
-            .unwrap_or_else(|_| std::path::PathBuf::from("./storage"));
-        let storage_resolver = Arc::new(orbis_infra::adapters::storage::StorageResolver::new(
-            storage_root,
-            integration_repo.clone(),
-        ));
         let file_storage_service = Arc::new(orbis_app::services::FileStorageService::new(
             storage_resolver.clone(),
             document_repo.clone(),

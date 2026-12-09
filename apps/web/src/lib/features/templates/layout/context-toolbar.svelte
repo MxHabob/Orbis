@@ -236,7 +236,7 @@ function handleAlign(
         <div class="w-[110px]">
           <ComboboxDropdown
             items={FONT_FAMILIES}
-            selectedItem={FONT_FAMILIES.find(f => f.value === (nodeProps.fontFamily || "Rubik")) || { id: "custom", label: nodeProps.fontFamily || "Rubik", value: nodeProps.fontFamily || "Rubik" }}
+            selectedItem={FONT_FAMILIES.find(f => f.value === (nodeProps.fontFamily || "IBM Plex Sans Arabic")) || { id: "custom", label: nodeProps.fontFamily || "IBM Plex Sans Arabic", value: nodeProps.fontFamily || "IBM Plex Sans Arabic" }}
             onSelect={(item) => updateProp("fontFamily", item.value)}
             class="h-8"
             placeholder={m.shared_ui_font()}

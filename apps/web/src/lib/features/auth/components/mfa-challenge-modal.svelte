@@ -11,6 +11,7 @@ import {
 } from "@orbis/ui/dialog";
 import { Button } from "@orbis/ui/button";
 import { Input } from "@orbis/ui/input";
+import { OtpInput } from "@orbis/ui/otp-input";
 import { Label } from "@orbis/ui/label";
 import { Checkbox } from "@orbis/ui/checkbox";
 import { toast } from "@orbis/ui";
@@ -28,14 +29,20 @@ interface Props {
 let { open = $bindable(false), mfaToken, onSuccess, onClose }: Props = $props();
 
 const mfaChallenge = createMfaChallengeMutation();
-let code = $state("");
+let otpCode = $state("");
+let recoveryCode = $state("");
 let rememberDevice = $state(true);
 let isSubmitting = $derived(mfaChallenge.isPending);
 let isRecoveryMode = $state(false);
 let errorMessage = $state<string | null>(null);
 
+const code = $derived(isRecoveryMode ? recoveryCode : otpCode);
+const canSubmit = $derived(
+  isRecoveryMode ? recoveryCode.trim().length >= 6 : otpCode.length === 6,
+);
+
 async function handleSubmitChallenge() {
-  if (!code.trim() || !mfaToken) return;
+  if (!canSubmit || !mfaToken) return;
   errorMessage = null;
   try {
     const res = await mfaChallenge.mutateAsync({
@@ -81,13 +88,33 @@ async function handleSubmitChallenge() {
 
     <div class="py-2 flex flex-col gap-4">
       <div class="flex flex-col items-center gap-2 py-2">
-        <Input
-          type="text"
-          maxlength={isRecoveryMode ? 35 : 6}
-          placeholder={isRecoveryMode ? "XXXXXXXX-XXXXXXXX-XXXXXXXX-XXXXXXXX" : "000000"}
-          bind:value={code}
-          class="w-full text-center tracking-[0.35em] font-mono text-xl font-bold h-11"
-        />
+        {#if isRecoveryMode}
+          <Input
+            type="text"
+            maxlength={35}
+            placeholder="XXXXXXXX-XXXXXXXX-XXXXXXXX-XXXXXXXX"
+            bind:value={recoveryCode}
+            dir="ltr"
+            onkeydown={(e) => {
+              if (e.key === "Enter" && canSubmit && !isSubmitting) {
+                e.preventDefault();
+                void handleSubmitChallenge();
+              }
+            }}
+            class="w-full text-center tracking-[0.2em] font-mono text-base font-bold h-11"
+          />
+        {:else}
+          <OtpInput
+            bind:value={otpCode}
+            autofocus={open}
+            invalid={Boolean(errorMessage)}
+            disabled={isSubmitting}
+            onInput={() => { errorMessage = null; }}
+            onSubmit={() => {
+              if (!isSubmitting) void handleSubmitChallenge();
+            }}
+          />
+        {/if}
         <span class="text-[11px] text-muted-foreground">
           {isRecoveryMode ? m.common_mfa_challenge_recovery_hint() : m.common_mfa_enroll_digit_hint()}
         </span>
@@ -114,7 +141,8 @@ async function handleSubmitChallenge() {
           class="text-xs text-primary hover:underline font-medium cursor-pointer"
           onclick={() => {
             isRecoveryMode = !isRecoveryMode;
-            code = "";
+            otpCode = "";
+            recoveryCode = "";
             errorMessage = null;
           }}
         >
@@ -130,7 +158,7 @@ async function handleSubmitChallenge() {
       <Button
         size="sm"
         class="text-xs font-semibold gap-1.5"
-        disabled={code.length < 6 || isSubmitting}
+        disabled={!canSubmit || isSubmitting}
         onclick={handleSubmitChallenge}
       >
         {#if isSubmitting}

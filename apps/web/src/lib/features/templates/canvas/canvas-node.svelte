@@ -346,7 +346,7 @@ function getTotalDisplayText(col: any): string {
               width: {w}px;
               min-height: {h}px;
               font-size: {mmToPx((nodeProps.fontSize ?? 12) * 0.352778, dpi, 1)}px;
-              font-family: {nodeProps.fontFamily || 'Rubik'}, sans-serif;
+              font-family: {nodeProps.fontFamily || 'IBM Plex Sans Arabic'}, sans-serif;
               font-weight: {nodeProps.fontWeight === 'bold' ? 700 : nodeProps.fontWeight === 'light' ? 300 : nodeProps.fontWeight || 400};
               font-style: {nodeProps.fontStyle || 'normal'};
               text-decoration: {nodeProps.textDecoration || 'none'};
@@ -375,7 +375,7 @@ function getTotalDisplayText(col: any): string {
               width: {w}px;
               height: {h}px;
               font-size: {mmToPx((nodeProps.fontSize ?? 12) * 0.352778, dpi, 1)}px;
-              font-family: {nodeProps.fontFamily || 'Rubik'}, sans-serif;
+              font-family: {nodeProps.fontFamily || 'IBM Plex Sans Arabic'}, sans-serif;
               font-weight: {nodeProps.fontWeight === 'bold' ? 700 : nodeProps.fontWeight === 'light' ? 300 : nodeProps.fontWeight || 400};
               font-style: {nodeProps.fontStyle || 'normal'};
               text-decoration: {nodeProps.textDecoration || 'none'};

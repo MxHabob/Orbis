@@ -1302,6 +1302,89 @@ pub async fn get_finance_overview(
     }))
 }
 
+#[derive(Deserialize)]
+pub struct CreateCheckoutLinkRequest {
+    pub fee_id: Option<Uuid>,
+    pub student_id: Option<Uuid>,
+    pub enrollment_id: Option<Uuid>,
+    pub account_id: Uuid,
+    pub receivable_account_id: Option<Uuid>,
+    pub amount: Decimal,
+    pub additional_allocations: Option<Vec<ReceiptAllocationRequest>>,
+    pub method: String,
+    pub payer_name: Option<String>,
+    pub payer_phone: Option<String>,
+    pub notes: Option<String>,
+    pub currency_code: Option<String>,
+    pub description: Option<String>,
+    pub success_url: Option<String>,
+    pub cancel_url: Option<String>,
+}
+
+pub async fn create_checkout_link(
+    ctx: AuthContext,
+    State(state): State<AppState>,
+    Json(p): Json<CreateCheckoutLinkRequest>,
+) -> Result<
+    Json<ApiResponse<orbis_domain::entities::integration_pipeline::CheckoutLinkResult>>,
+    ApiError,
+> {
+    let method = match p.method.to_lowercase().as_str() {
+        "bank_transfer" => PaymentMethod::BankTransfer,
+        "check" => PaymentMethod::Check,
+        "credit_card" => PaymentMethod::CreditCard,
+        "mada" => PaymentMethod::Mada,
+        "apple_pay" => PaymentMethod::ApplePay,
+        "cash" => PaymentMethod::Cash,
+        _ => PaymentMethod::Other,
+    };
+    let description = p
+        .description
+        .filter(|d| !d.trim().is_empty())
+        .unwrap_or_else(|| "Orbis Tuition & Fees Payment".to_string());
+    let success_url = p
+        .success_url
+        .filter(|u| u.starts_with("http://") || u.starts_with("https://"))
+        .unwrap_or_else(|| "https://orbis.app/payment/success".to_string());
+    let cancel_url = p
+        .cancel_url
+        .filter(|u| u.starts_with("http://") || u.starts_with("https://"))
+        .unwrap_or_else(|| "https://orbis.app/payment/cancel".to_string());
+    let link = state
+        .finance_service
+        .create_checkout_link_payment(
+            &ctx,
+            ctx.tenant_id,
+            p.fee_id,
+            p.student_id,
+            p.enrollment_id,
+            p.account_id,
+            p.receivable_account_id,
+            p.amount,
+            p.additional_allocations
+                .unwrap_or_default()
+                .into_iter()
+                .map(
+                    |line| orbis_app::services::finance_service::ReceiptAllocationInput {
+                        account_id: line.account_id,
+                        amount: line.amount,
+                        notes: line.notes,
+                    },
+                )
+                .collect(),
+            method,
+            p.payer_name,
+            p.payer_phone,
+            p.notes,
+            p.currency_code,
+            description,
+            success_url,
+            cancel_url,
+        )
+        .await?;
+    Ok(ApiResponse::ok(link))
+}
+
 #[utoipa::path(post, path = "/api/v1/payments", request_body = ProcessPaymentRequest,
     responses((status = 201, body = PaymentDto)), security(("bearer" = [])), tag = "Finance")]
 pub async fn process_payment(
@@ -2832,6 +2915,7 @@ pub fn routes() -> Router<AppState> {
         .route("/api/v1/student-fees/:id/split", post(split_fee))
         .route("/api/v1/student-fees/:id/refund", post(refund_fee))
         .route("/api/v1/payments", post(process_payment).get(list_payments))
+        .route("/api/v1/payments/checkout-link", post(create_checkout_link))
         .route("/api/v1/payments/attempts/:id", get(gateway_payment_status))
         .route("/api/v1/payments/:id", delete(delete_payment))
         .route(

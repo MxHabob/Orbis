@@ -78,14 +78,7 @@ const displayTitle = $derived.by(() => {
     return headerTitle;
   }
   if (!currentApp) return "Orbis AI";
-  if (currentApp.id === "openrouter") return "OpenRouter";
-  if (currentApp.id === "openai") return "OpenAI";
-  if (currentApp.id === "anthropic") return "Claude";
-  if (currentApp.id === "deepseek") return "DeepSeek";
-  if (currentApp.id === "gemini-ai") return "Gemini";
-  return String(
-    l(currentApp.name_ar, currentApp.name) ?? currentApp.name,
-  ).split(" ")[0];
+  return String(l(currentApp.name_ar, currentApp.name) ?? currentApp.name);
 });
 </script>
 

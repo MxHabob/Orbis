@@ -2,8 +2,14 @@
 
 use axum::{
     Json, Router,
+    body::Bytes,
     extract::{Path, Query, State},
-    routing::{delete, get, put},
+    http::HeaderMap,
+    routing::{delete, get, post, put},
+};
+use orbis_app::ports::integration_pipeline::IntegrationPipelinePort;
+use orbis_domain::entities::integration_pipeline::{
+    DiscoveredCapability, NormalizedWebhookEvent, ProviderManifest,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -14,6 +20,7 @@ use super::extractors::AuthContext;
 use super::{ApiError, ApiResponse};
 use crate::state::AppState;
 use orbis_domain::iam::permission::Permission;
+use sea_orm::EntityTrait;
 
 #[derive(Serialize, ToSchema)]
 pub struct IntegrationDto {
@@ -280,11 +287,82 @@ async fn toggle_integration(
     Ok(ApiResponse::ok(toggled))
 }
 
+#[derive(Deserialize, ToSchema, utoipa::IntoParams)]
+pub struct CapabilityQuery {
+    pub category: Option<String>,
+}
+
+async fn list_manifests(
+    _ctx: AuthContext,
+    Query(query): Query<CapabilityQuery>,
+    State(state): State<AppState>,
+) -> Result<Json<ApiResponse<Vec<ProviderManifest>>>, ApiError> {
+    let manifests = state
+        .integration_resolver
+        .list_manifests(query.category.as_deref());
+    Ok(ApiResponse::ok(manifests))
+}
+
+async fn discover_capabilities(
+    ctx: AuthContext,
+    Query(query): Query<CapabilityQuery>,
+    State(state): State<AppState>,
+) -> Result<Json<ApiResponse<Vec<DiscoveredCapability>>>, ApiError> {
+    let capabilities = state
+        .integration_resolver
+        .discover_capabilities(ctx.tenant_id, query.category.as_deref())
+        .await?;
+    Ok(ApiResponse::ok(capabilities))
+}
+
+async fn ingest_webhook(
+    Path((provider, integration_id)): Path<(String, Uuid)>,
+    headers: HeaderMap,
+    State(state): State<AppState>,
+    body: Bytes,
+) -> Result<Json<ApiResponse<NormalizedWebhookEvent>>, ApiError> {
+    let signature = headers
+        .get("stripe-signature")
+        .or_else(|| headers.get("x-webhook-signature"))
+        .and_then(|v| v.to_str().ok());
+    let event = state
+        .integration_resolver
+        .handle_webhook(&provider, integration_id, signature, &body)
+        .await?;
+    if let Some(payment_id) = event.orbis_payment_id
+        && matches!(
+            event.status.to_ascii_lowercase().as_str(),
+            "succeeded" | "paid" | "captured" | "completed"
+        )
+        && let Ok(Some(job)) = orbis_infra::models::jobs::Entity::find_by_id(payment_id)
+            .one(&state.db)
+            .await
+        && job.org_id == event.org_id
+        && job.job_type == orbis_infra::models::jobs::GATEWAY_PAYMENT_JOB_TYPE
+        && let Ok(plan) = serde_json::from_value(job.payload)
+    {
+        let _ = state
+            .finance_service
+            .recover_gateway_payment(event.org_id, payment_id, plan)
+            .await;
+    }
+    Ok(ApiResponse::ok(event))
+}
+
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route(
             "/api/v1/integrations",
             get(list_integrations).post(connect_app),
+        )
+        .route("/api/v1/integrations/manifests", get(list_manifests))
+        .route(
+            "/api/v1/integrations/capabilities",
+            get(discover_capabilities),
+        )
+        .route(
+            "/api/v1/webhooks/:provider/:integration_id",
+            post(ingest_webhook),
         )
         .route(
             "/api/v1/integrations/notifications",

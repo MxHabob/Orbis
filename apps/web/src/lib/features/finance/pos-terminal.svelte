@@ -934,9 +934,15 @@ const rtl = $derived(getLocale() === "ar");
             <Input id="pos-token" type="text" autocomplete="off" required bind:value={sourceToken} />
           </div>
         {/if}
-        {#if formMethod === "check" || formMethod === "bank_transfer"}
+        {#if formMethod === "check" || formMethod === "bank_transfer" || selectedPaymentMethodObj?.is_digital_gateway}
           <div class="space-y-1.5">
-            <Label for="pos-reference">{formMethod === "check" ? m.finance_ui_check_reference_label() : m.finance_ui_transfer_reference_label()}</Label>
+            <Label for="pos-reference">
+              {formMethod === "check"
+                ? m.finance_ui_check_reference_label()
+                : selectedPaymentMethodObj?.is_digital_gateway
+                  ? m.finance_ui_gateway_reference_label()
+                  : m.finance_ui_transfer_reference_label()}
+            </Label>
             <Input id="pos-reference" type="text" bind:value={referenceNumber} />
           </div>
         {/if}

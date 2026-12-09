@@ -50,6 +50,7 @@ impl NotificationAdapter {
             providers: vec![
                 Arc::new(SendGridNotificationProvider),
                 Arc::new(TwilioNotificationProvider),
+                Arc::new(GenericSmsNotificationProvider),
             ],
         }
     }
@@ -487,6 +488,121 @@ impl NotificationProviderAdapter for TwilioNotificationProvider {
                 request.channel
             ))),
         }
+    }
+}
+
+struct GenericSmsNotificationProvider;
+
+#[async_trait]
+impl NotificationProviderAdapter for GenericSmsNotificationProvider {
+    fn supports(&self, integration: &IntegrationConfig, channel: &str) -> bool {
+        channel.eq_ignore_ascii_case("sms")
+            && (integration
+                .provider_name
+                .eq_ignore_ascii_case("yemen-mobile-sms")
+                || integration
+                    .settings
+                    .as_ref()
+                    .and_then(|s| s.get("api_url"))
+                    .and_then(|v| v.as_str())
+                    .is_some_and(|u| !u.trim().is_empty()))
+    }
+
+    async fn check_connection(
+        &self,
+        integration: &IntegrationConfig,
+        secrets: &[IntegrationSecret],
+    ) -> Result<(), DomainError> {
+        let api_url = integration
+            .settings
+            .as_ref()
+            .and_then(|s| s.get("api_url"))
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|u| u.starts_with("https://") || u.starts_with("http://"))
+            .ok_or_else(|| {
+                DomainError::Validation(format!(
+                    "{} requires a valid api_url in settings",
+                    integration.provider_name
+                ))
+            })?;
+        let _secret = secrets
+            .iter()
+            .find(|s| s.key_name == "secret_key" || s.key_name == "api_key")
+            .map(|s| s.secret_key.as_str())
+            .filter(|s| !s.trim().is_empty())
+            .ok_or_else(|| {
+                DomainError::Validation(format!(
+                    "{} secret_key is not configured",
+                    integration.provider_name
+                ))
+            })?;
+        let _ = api_url;
+        Ok(())
+    }
+
+    async fn send(
+        &self,
+        _ctx: &RequestContext,
+        integration: &IntegrationConfig,
+        secrets: &[IntegrationSecret],
+        request: &NotificationRequest,
+    ) -> Result<(), DomainError> {
+        let api_url = integration
+            .settings
+            .as_ref()
+            .and_then(|s| s.get("api_url"))
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|u| u.starts_with("https://") || u.starts_with("http://"))
+            .ok_or_else(|| {
+                DomainError::Validation(format!(
+                    "{} requires a valid api_url in settings",
+                    integration.provider_name
+                ))
+            })?;
+        let secret = secrets
+            .iter()
+            .find(|s| s.key_name == "secret_key" || s.key_name == "api_key")
+            .map(|s| s.secret_key.as_str())
+            .filter(|s| !s.trim().is_empty())
+            .ok_or_else(|| {
+                DomainError::Validation(format!(
+                    "{} secret_key is not configured",
+                    integration.provider_name
+                ))
+            })?;
+        let sender_id = integration
+            .settings
+            .as_ref()
+            .and_then(|s| s.get("sender_id"))
+            .and_then(|v| v.as_str())
+            .unwrap_or("Orbis");
+        let response = reqwest::Client::new()
+            .post(api_url)
+            .bearer_auth(secret)
+            .timeout(std::time::Duration::from_secs(15))
+            .json(&serde_json::json!({
+                "to": request.recipient,
+                "message": request.body,
+                "sender_id": sender_id,
+            }))
+            .send()
+            .await
+            .map_err(|_| {
+                DomainError::Validation(format!(
+                    "{} SMS delivery failed",
+                    integration.provider_name
+                ))
+            })?;
+        if !response.status().is_success() {
+            return Err(DomainError::Validation(format!(
+                "{} SMS gateway returned HTTP {}",
+                integration.provider_name,
+                response.status()
+            )));
+        }
+        Ok(())
     }
 }
 

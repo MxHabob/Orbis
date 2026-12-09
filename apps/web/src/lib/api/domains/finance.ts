@@ -240,6 +240,17 @@ export function createFinanceApi(transport: ApiTransport) {
       );
     },
 
+    async createPaymentCheckoutLink(
+      req: import("../types").CreateCheckoutLinkRequest,
+    ): Promise<import("../types").CheckoutLinkResultDto> {
+      return (await transport.call(
+        transport.client.post({
+          url: "/api/v1/payments/checkout-link",
+          body: req,
+        }),
+      )) as import("../types").CheckoutLinkResultDto;
+    },
+
     async listPayments(filter?: PaymentFilterParams): Promise<PaymentDto[]> {
       const firstPage = await api.listPaymentsPaginated({
         ...filter,

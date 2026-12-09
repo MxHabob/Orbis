@@ -22,7 +22,10 @@ import {
   type OrganizationSettingsDto,
 } from "$lib/api";
 import { isDesktopApp } from "$lib/api/runtime";
-import { createIntegrationsQuery } from "$lib/features/ai/queries";
+import {
+  createIntegrationCapabilitiesQuery,
+  createIntegrationsQuery,
+} from "$lib/features/ai/queries";
 import SearchableSelect from "$lib/shared/components/searchable-select.svelte";
 import SettingsBottomBar from "$lib/shared/components/settings-bottom-bar.svelte";
 import SettingsRow from "$lib/shared/components/settings-row.svelte";
@@ -42,6 +45,7 @@ let { orgId }: { orgId: string } = $props();
 const queryClient = useQueryClient();
 const settingsQuery = createOrgSettingsQuery(() => orgId);
 const integrationsQuery = createIntegrationsQuery(() => orgId);
+const capabilitiesQuery = createIntegrationCapabilitiesQuery(() => orgId);
 const updateSettingsMutation = createUpdateOrgSettingsMutation();
 
 const prefsQuery = createQuery(() => ({
@@ -64,9 +68,12 @@ const isSaving = $derived(
   updateSettingsMutation.isPending || updatePrefsMutation.isPending,
 );
 const isLoading = $derived(settingsQuery.isPending || prefsQuery.isPending);
-const isLoadingIntegrations = $derived(integrationsQuery.isPending);
+const isLoadingIntegrations = $derived(
+  integrationsQuery.isPending || capabilitiesQuery.isPending,
+);
 const rawSettings = $derived(settingsQuery.data ?? null);
 const integrations = $derived(integrationsQuery.data ?? []);
+const discoveredCapabilities = $derived(capabilitiesQuery.data ?? []);
 
 const NOTIFICATION_CHANNELS = ["email", "sms", "whatsapp"] as const;
 type NotificationChannel = (typeof NOTIFICATION_CHANNELS)[number];
@@ -146,55 +153,18 @@ let initialPrefsSnapshot = $state("");
 let hydratedOrg = $state(false);
 let hydratedPrefs = $state(false);
 
-function channelsForIntegration(
-  integration: IntegrationDto,
-): NotificationChannel[] {
-  const cat = integration.category?.trim().toLowerCase();
-  const provider = integration.provider_name?.trim().toLowerCase() ?? "";
-  const settings =
-    typeof integration.settings === "object" && integration.settings !== null
-      ? (integration.settings as Record<string, unknown>)
-      : {};
-  const declared = settings.__notification_channels;
-  if (Array.isArray(declared)) {
-    return declared
-      .filter((c): c is string => typeof c === "string")
-      .map((c) => c.trim().toLowerCase())
-      .filter((c): c is NotificationChannel =>
-        (NOTIFICATION_CHANNELS as readonly string[]).includes(c),
-      );
-  }
-  const matched: NotificationChannel[] = [];
-  if (
-    cat === "email" ||
-    ["smtp", "resend", "sendgrid", "mailgun", "postmark", "email"].includes(
-      provider,
-    )
-  ) {
-    matched.push("email");
-  }
-  if (
-    cat === "sms" ||
-    ["twilio", "unifonic", "yamamah", "sms"].includes(provider)
-  ) {
-    matched.push("sms");
-  }
-  if (
-    cat === "whatsapp" ||
-    ["whatsapp", "meta", "twilio_whatsapp"].includes(provider)
-  ) {
-    matched.push("whatsapp");
-  }
-  return matched;
-}
-
 function integrationsForChannel(
   channel: NotificationChannel,
 ): IntegrationDto[] {
+  const capableIds = new Set(
+    discoveredCapabilities
+      .filter((cap) => cap.method_id === channel)
+      .map((cap) => cap.integration_id),
+  );
   return integrations.filter(
     (integration) =>
       integration.is_enabled &&
-      (channelsForIntegration(integration).includes(channel) ||
+      (capableIds.has(integration.id) ||
         defaultIntegrationIds[channel] === integration.id),
   );
 }

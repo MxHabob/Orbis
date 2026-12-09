@@ -1,7 +1,8 @@
 <script lang="ts">
 import { untrack } from "svelte";
 import * as m from "$lib/paraglide/messages";
-import { api } from "$lib/api";
+import { api, queryKeys } from "$lib/api";
+import { useQueryClient } from "@tanstack/svelte-query";
 import { Button } from "@orbis/ui/button";
 import { Input } from "@orbis/ui/input";
 import { Label } from "@orbis/ui/label";
@@ -35,6 +36,8 @@ let {
   onCancel: () => void;
 } = $props();
 
+const queryClient = useQueryClient();
+
 const form = untrack(
   () =>
     new FormController({
@@ -42,11 +45,18 @@ const form = untrack(
         name: template?.name ?? "",
         code: template?.code ?? "",
         item_type: template?.item_type ?? "manual",
-        calculation_method: template?.calculation_method ?? "percentage",
+        calculation_method:
+          template?.calculation_method ??
+          (String(template?.discount_type || "").toLowerCase() ===
+          "fixed_amount"
+            ? "fixed"
+            : "percentage"),
         value: Number(template?.value ?? 0),
         priority: template?.priority ?? (null as number | null),
         requires_approval: template
-          ? Number(template.requires_approval ?? 0)
+          ? Number(
+              template.requires_approval ?? template.is_approval_required ?? 0,
+            )
           : 0,
         is_auto_apply: template ? Number(template.is_auto_apply ?? 0) : 0,
         is_stackable: template ? Number(template.is_stackable ?? 0) : 0,
@@ -83,22 +93,19 @@ const selectedCalculationMethodLabel = $derived(
 async function handleSubmit(e: SubmitEvent) {
   e.preventDefault();
   const submitted = await form.submit(async (payload) => {
-    const request = {
-      ...payload,
-      value: Math.round(Number(payload.value)),
-      eligibility_rules: null,
-      limits: null,
-      approver_roles: null,
-    };
+    const discountType =
+      payload.calculation_method === "percentage"
+        ? "percentage"
+        : "fixed_amount";
 
     if (template?.id) {
       toast.info(m.common_dt_update_success());
     } else {
       await api.createDiscountTemplate({
-        code: request.code || undefined,
-        name: request.name,
-        discount_type: request.item_type || "manual",
-        value: String(request.value),
+        code: payload.code || undefined,
+        name: payload.name,
+        discount_type: discountType,
+        value: String(payload.value),
         is_approval_required: Boolean(payload.requires_approval),
         is_auto_apply: Boolean(payload.is_auto_apply),
         is_stackable: Boolean(payload.is_stackable),
@@ -106,6 +113,9 @@ async function handleSubmit(e: SubmitEvent) {
       });
       toast.success(m.common_dt_create_success());
     }
+    await queryClient.invalidateQueries({
+      queryKey: queryKeys.finance.discountTemplates(orgId),
+    });
   });
 
   if (submitted) {
@@ -113,7 +123,8 @@ async function handleSubmit(e: SubmitEvent) {
   } else if (form.formError) {
     toast.error(form.formError);
   } else if (Object.keys(form.errors).length > 0) {
-    toast.error(m.common_dt_error_name_required());
+    const firstError = Object.values(form.errors).flat().find(Boolean);
+    toast.error(firstError || m.common_dt_error_name_required());
   }
 }
 </script>

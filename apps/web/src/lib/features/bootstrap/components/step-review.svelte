@@ -13,7 +13,6 @@ import { getLocale } from "$lib/paraglide/runtime";
 import { Button } from "@orbis/ui/button";
 import { Card, CardContent } from "@orbis/ui/card";
 import StatusStage from "$lib/shared/components/status-stage.svelte";
-import LicenseActivationForm from "$lib/shell/license-activation-form.svelte";
 
 let {
   form,
@@ -96,7 +95,7 @@ const welcomeTitle = $derived(
   >
 
     {#if warnings.length > 0}
-      <div class="mt-7 w-full max-w-xl space-y-2 rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-start text-sm text-amber-800 dark:text-amber-200" role="status">
+      <div class="mt-7 w-full max-w-xl space-y-2 rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-center text-sm text-amber-800 dark:text-amber-200" role="status">
         <p class="font-semibold">{m.ui_onboarding_review_initialization_warnings()}</p>
         <ul class="list-inside list-disc space-y-1">
           {#each warnings as warning (warning)}
@@ -116,21 +115,6 @@ const welcomeTitle = $derived(
         ? m.ui_onboarding_review_continue_to_sign_in()
         : m.ui_onboarding_review_enter_workspace()}
     </Button>
-
-    {#if !authenticationRequired}
-      <div class="mt-9 w-full max-w-xl space-y-4 border-t border-border/60 pt-6 text-start">
-        <div class="space-y-1">
-          <h2 class="text-sm font-semibold text-foreground">
-            {m.license_activation_title()}
-          </h2>
-          <p class="text-xs leading-relaxed text-muted-foreground">
-            {m.license_activation_desc()}
-          </p>
-        </div>
-
-        <LicenseActivationForm showPricingLink={false} />
-      </div>
-    {/if}
   </StatusStage>
 {:else}
   <div class="mx-auto max-w-5xl space-y-6 py-2">

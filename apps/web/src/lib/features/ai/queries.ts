@@ -267,3 +267,22 @@ export function createIntegrationsQuery(orgId: () => string) {
     staleTime: 60 * 1000,
   }));
 }
+
+export function createIntegrationCapabilitiesQuery(
+  orgId: () => string,
+  category?: () => string | undefined,
+) {
+  return createQuery(() => {
+    const cat = category?.();
+    return {
+      queryKey: [
+        ...queryKeys.integration.list(orgId()),
+        "capabilities",
+        cat ?? "all",
+      ] as const,
+      queryFn: () => api.discoverIntegrationCapabilities(cat),
+      enabled: Boolean(orgId()),
+      staleTime: 60 * 1000,
+    };
+  });
+}

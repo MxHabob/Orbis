@@ -21,3 +21,5 @@ export {
   scrollListOptionIntoView,
   type ListKeydownOptions,
 } from "./utils/list-navigation.js";
+
+export { handleEditableShortcutsKeydown } from "./utils/editable-shortcuts.js";

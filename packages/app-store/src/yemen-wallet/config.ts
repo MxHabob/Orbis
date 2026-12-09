@@ -1,4 +1,5 @@
 import type { OrbisApp } from "../types";
+import { genericPaymentGatewaySettings } from "../payment-settings";
 import { Logo } from "./assets/logo";
 
 const config: OrbisApp = {
@@ -7,7 +8,7 @@ const config: OrbisApp = {
   name: "Yemen Wallet for Business",
   name_ar: "محفظة اليمن للأعمال",
   category: "payment-gateway",
-  active: false,
+  active: true,
   beta: false,
   icon: "Banknotes",
   short_description:
@@ -38,7 +39,9 @@ The published merchant app does not document a public API for creating invoice-l
     "استقبال المدفوعات من المحافظ اليمنية",
     "لا يتوفر توثيق عام لواجهة API خاصة بتكامل أوربيس",
   ],
-  settings: [],
+  settings: genericPaymentGatewaySettings(),
+  adapter_name: "yemen-wallet",
+  provider_trait: "PaymentGatewayProvider",
 };
 
 export default config;

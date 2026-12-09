@@ -1348,14 +1348,14 @@ pub trait PaymentRepository: Send + Sync {
         &self,
         ctx: &RequestContext,
         payment: &Payment,
-        fee_update: Option<(&StudentFee, &StudentFee)>,
+        fee_updates: &[(StudentFee, StudentFee)],
     ) -> Result<(), DomainError>;
     async fn save_payment_posting(
         &self,
         ctx: &RequestContext,
         payment: &Payment,
         journal_entry: &JournalEntry,
-        fee_update: Option<(&StudentFee, &StudentFee)>,
+        fee_updates: &[(StudentFee, StudentFee)],
     ) -> Result<(), DomainError>;
 }
 

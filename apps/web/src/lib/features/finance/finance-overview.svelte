@@ -22,7 +22,7 @@ import { FinanceSkeleton } from "$lib/shared/components/skeletons";
 import { orgContext } from "$lib/stores/org-context.svelte";
 
 let { orgId }: { orgId: string } = $props();
-let dateRange = $state(getDateRangeForPreset("this_month"));
+let dateRange = $state(getDateRangeForPreset("year_to_date"));
 let branchId = $state("");
 let centerId = $state("");
 let selectedCurrency = $state("");

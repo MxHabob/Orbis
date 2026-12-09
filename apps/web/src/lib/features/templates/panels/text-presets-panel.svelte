@@ -35,7 +35,7 @@ const presets: TextPreset[] = [
     style: {
       fontSize: 32,
       fontWeight: "700",
-      fontFamily: "Rubik",
+      fontFamily: "IBM Plex Sans Arabic",
       color: "#000000",
       lineHeight: 1.2,
     },
@@ -48,7 +48,7 @@ const presets: TextPreset[] = [
     style: {
       fontSize: 22,
       fontWeight: "600",
-      fontFamily: "Rubik",
+      fontFamily: "IBM Plex Sans Arabic",
       color: "#1a1a1a",
       lineHeight: 1.3,
     },
@@ -61,7 +61,7 @@ const presets: TextPreset[] = [
     style: {
       fontSize: 16,
       fontWeight: "600",
-      fontFamily: "Rubik",
+      fontFamily: "IBM Plex Sans Arabic",
       color: "#333333",
       lineHeight: 1.4,
     },
@@ -74,7 +74,7 @@ const presets: TextPreset[] = [
     style: {
       fontSize: 14,
       fontWeight: "400",
-      fontFamily: "Rubik",
+      fontFamily: "IBM Plex Sans Arabic",
       color: "#333333",
       lineHeight: 1.5,
     },
@@ -87,7 +87,7 @@ const presets: TextPreset[] = [
     style: {
       fontSize: 11,
       fontWeight: "400",
-      fontFamily: "Rubik",
+      fontFamily: "IBM Plex Sans Arabic",
       color: "#555555",
       lineHeight: 1.5,
     },
@@ -100,7 +100,7 @@ const presets: TextPreset[] = [
     style: {
       fontSize: 9,
       fontWeight: "400",
-      fontFamily: "Rubik",
+      fontFamily: "IBM Plex Sans Arabic",
       color: "#777777",
       lineHeight: 1.4,
     },
@@ -113,7 +113,7 @@ const presets: TextPreset[] = [
     style: {
       fontSize: 10,
       fontWeight: "600",
-      fontFamily: "Rubik",
+      fontFamily: "IBM Plex Sans Arabic",
       color: "#555555",
       lineHeight: 1.3,
     },
@@ -126,7 +126,7 @@ const presets: TextPreset[] = [
     style: {
       fontSize: 36,
       fontWeight: "700",
-      fontFamily: "Rubik",
+      fontFamily: "IBM Plex Sans Arabic",
       color: "#1a1a1a",
       lineHeight: 1.1,
     },

@@ -36,6 +36,7 @@ pub mod group;
 pub mod identity;
 pub mod identity_provisioning;
 pub mod integration;
+pub mod integration_pipeline;
 pub mod journal_entry;
 pub mod license;
 pub mod mfa;

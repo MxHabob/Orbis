@@ -2,7 +2,6 @@
   @component FeesWorkspace
   Minimal, elegant, and high-performance Student Fees & Tuition workspace.
   Adheres strictly to Orbis Clean Architecture and the FinanceOverview design system:
-  - Top KPI metric cards for fees, collections, and outstanding balances
   - Sleek top toolbar with search, status filter, and export
   - In-page fee assignment, installment scheduling, and refund cards
   - High-performance OrbisGrid table
@@ -10,7 +9,7 @@
 -->
 <script lang="ts">
 import { createPaymentsQuery, refreshPaymentData } from "./queries";
-import { Card, LoadingIndicator } from "@orbis/ui";
+import { LoadingIndicator } from "@orbis/ui";
 import * as m from "$lib/paraglide/messages";
 import { onMount } from "svelte";
 import { createInfiniteQuery, createQuery } from "@tanstack/svelte-query";
@@ -60,7 +59,7 @@ import { financeRecordColumn } from "./record-presentation";
 import FinanceRecordDialog from "./components/finance-record-dialog.svelte";
 import FinanceInlineFormCard from "$lib/features/finance/components/finance-inline-form-card.svelte";
 import DateRangeFilter from "$lib/shared/components/date-range-filter.svelte";
-import { createDefaultDateRange } from "$lib/shared/components/date-range";
+import type { DateRangeFilterValue } from "$lib/shared/components/date-range";
 
 let { orgId }: { orgId: string } = $props();
 
@@ -109,7 +108,11 @@ let refundNotes = $state("");
 
 // Filters
 let searchQuery = $state("");
-let dateRange = $state(createDefaultDateRange());
+let dateRange = $state<DateRangeFilterValue>({
+  preset: "custom",
+  fromDate: "",
+  toDate: "",
+});
 let statusFilter = $state<
   | "all"
   | "pending"
@@ -184,12 +187,6 @@ const refundPayment = $derived(
     (refundablePayments.length === 1 ? refundablePayments[0] : undefined),
 );
 
-const feeSummaryQuery = createQuery(() => ({
-  queryKey: queryKeys.finance.studentFeeSummary(orgId),
-  queryFn: () => api.getStudentFeeSummary(),
-  enabled: !!orgId,
-  staleTime: 2 * 60 * 1000,
-}));
 const studentDirectoryQuery = createQuery(() => ({
   queryKey: queryKeys.finance.studentDirectory(orgId),
   queryFn: loadAllStudentDetails,
@@ -218,7 +215,6 @@ const students = $derived(
 const fees = $derived(
   feesQuery.data?.pages.flatMap((page) => page.items) ?? [],
 );
-const feeTotals = $derived(feeSummaryQuery.data ?? []);
 const gridLoading = $derived(
   isLoading || (feesQuery.isLoading && !feesQuery.data),
 );
@@ -317,15 +313,6 @@ async function loadData(refreshFees = true) {
     isLoading = false;
   }
 }
-
-// Summary metrics come from the full organization totals, independently of table pagination and filters.
-const feeTotalsWithRate = $derived(
-  feeTotals.map((total) => ({
-    ...total,
-    collectionRate:
-      total.due > 0 ? Math.round((total.paid / total.due) * 100) : 0,
-  })),
-);
 
 // ── Form Actions ───────────────────────────────────────────────────────
 async function handleCreateFee(continueEntry: boolean) {
@@ -686,74 +673,6 @@ async function exportCsv() {
 
 <div class="flex h-full min-h-0 w-full flex-col overflow-hidden p-6 font-sans bg-background/50">
   <div class="flex min-h-0 w-full flex-1 flex-col gap-4">
-    
-    <!-- Top KPI Metric Cards (Matching FinanceOverview Aesthetic) -->
-    <div class="grid grid-cols-1 @min-[30rem]/workspace:grid-cols-2 @min-[60rem]/workspace:grid-cols-4 gap-4 shrink-0">
-      <Card class="p-4 shadow-sm border-border/40 bg-card flex flex-col justify-between">
-        <div class="flex items-center justify-between text-muted-foreground text-xs font-semibold">
-          <span>{m.finance_ui_total_fees_due()}</span>
-          <span class="h-2 w-2 rounded-full bg-primary"></span>
-        </div>
-        <div class="mt-2 text-xl font-mono font-bold text-foreground">
-          {#if feeTotalsWithRate.length}
-            {#each feeTotalsWithRate as totals (totals.currency || "unspecified")}
-              <span class="block">{formatFeeAmount(totals.due, totals.currency)}</span>
-            {/each}
-          {:else}
-            —
-          {/if}
-        </div>
-      </Card>
-
-      <Card class="p-4 shadow-sm border-border/40 bg-card flex flex-col justify-between">
-        <div class="flex items-center justify-between text-muted-foreground text-xs font-semibold">
-          <span>{m.finance_ui_total_collected()}</span>
-          <span class="h-2 w-2 rounded-full bg-emerald-500"></span>
-        </div>
-        <div class="mt-2 text-xl font-mono font-bold text-emerald-600 dark:text-emerald-400">
-          {#if feeTotalsWithRate.length}
-            {#each feeTotalsWithRate as totals (totals.currency || "unspecified")}
-              <span class="block">{formatFeeAmount(totals.paid, totals.currency)}</span>
-            {/each}
-          {:else}
-            —
-          {/if}
-        </div>
-      </Card>
-
-      <Card class="p-4 shadow-sm border-border/40 bg-card flex flex-col justify-between">
-        <div class="flex items-center justify-between text-muted-foreground text-xs font-semibold">
-          <span>{m.finance_ui_remaining_to_collect()}</span>
-          <span class="h-2 w-2 rounded-full bg-rose-500"></span>
-        </div>
-        <div class="mt-2 text-xl font-mono font-bold text-rose-600 dark:text-rose-400">
-          {#if feeTotalsWithRate.length}
-            {#each feeTotalsWithRate as totals (totals.currency || "unspecified")}
-              <span class="block">{formatFeeAmount(totals.balance, totals.currency)}</span>
-            {/each}
-          {:else}
-            —
-          {/if}
-        </div>
-      </Card>
-
-      <Card class="p-4 shadow-sm border-border/40 bg-card flex flex-col justify-between">
-        <div class="flex items-center justify-between text-muted-foreground text-xs font-semibold">
-          <span>{m.finance_ui_collection_rate()}</span>
-          <span class="h-2 w-2 rounded-full bg-indigo-500"></span>
-        </div>
-        <div class="mt-2 text-xl font-mono font-bold text-indigo-600 dark:text-indigo-400">
-          {#if feeTotalsWithRate.length}
-            {#each feeTotalsWithRate as totals (totals.currency || "unspecified")}
-              <span class="block">{totals.collectionRate}%{totals.currency ? ` (${totals.currency})` : ""}</span>
-            {/each}
-          {:else}
-            —
-          {/if}
-        </div>
-      </Card>
-    </div>
-
     <!-- Action Toolbar -->
     <header class="flex shrink-0 items-center justify-between gap-4">
       <div class="flex items-center gap-2">

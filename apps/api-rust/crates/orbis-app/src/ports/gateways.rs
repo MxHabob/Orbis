@@ -66,6 +66,21 @@ pub trait PaymentGatewayPort: Send + Sync {
         idempotency_key: Uuid,
         account_scope: &str,
     ) -> Result<String, DomainError>;
+
+    async fn create_checkout_session(
+        &self,
+        _ctx: &RequestContext,
+        _amount: f64,
+        _currency: &str,
+        _description: &str,
+        _success_url: &str,
+        _cancel_url: &str,
+        _payment_id: Uuid,
+    ) -> Result<orbis_domain::entities::integration_pipeline::CheckoutLinkResult, DomainError> {
+        Err(DomainError::Validation(
+            "Checkout link generation is not supported by this payment provider".into(),
+        ))
+    }
 }
 
 #[async_trait]

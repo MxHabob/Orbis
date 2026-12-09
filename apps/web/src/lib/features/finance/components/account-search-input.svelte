@@ -152,10 +152,38 @@ function clearPendingSearch() {
   }
 }
 
+let floatingStyle = $state("");
+
+function updateFloatingPosition() {
+  if (!inlineResults || !containerElement) return;
+  const rect = containerElement.getBoundingClientRect();
+  const spaceBelow = window.innerHeight - rect.bottom;
+  const spaceAbove = rect.top;
+  const openUp = spaceBelow < 220 && spaceAbove > spaceBelow;
+  if (openUp) {
+    floatingStyle = `position: fixed; left: ${rect.left}px; width: ${rect.width}px; bottom: ${window.innerHeight - rect.top + 4}px; z-index: 60;`;
+  } else {
+    floatingStyle = `position: fixed; left: ${rect.left}px; width: ${rect.width}px; top: ${rect.bottom + 4}px; z-index: 60;`;
+  }
+}
+
+$effect(() => {
+  if (!isOpen || !inlineResults) return;
+  updateFloatingPosition();
+  const onMove = () => updateFloatingPosition();
+  window.addEventListener("scroll", onMove, true);
+  window.addEventListener("resize", onMove);
+  return () => {
+    window.removeEventListener("scroll", onMove, true);
+    window.removeEventListener("resize", onMove);
+  };
+});
+
 function handleInput(event: Event) {
   const target = event.currentTarget as HTMLInputElement;
   searchText = target.value;
   isOpen = Boolean(searchText.trim());
+  if (isOpen) updateFloatingPosition();
   highlightedIndex = -1;
 
   clearPendingSearch();
@@ -297,10 +325,10 @@ function handleFocusOut(event: FocusEvent) {
 
   {#if isOpen}
     <div
-      transition:slide={{ duration: 100 }}
       id={listboxId}
       role="listbox"
-      class="{inlineResults ? 'relative' : 'absolute inset-x-0 top-full z-50'} mt-1 max-h-[min(18rem,40vh)] w-full min-w-0 overflow-y-auto overscroll-contain rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-lg"
+      style={inlineResults ? floatingStyle : undefined}
+      class="{inlineResults ? '' : 'absolute inset-x-0 top-full z-50 mt-1'} max-h-[min(18rem,40vh)] w-full min-w-0 overflow-y-auto overscroll-contain rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-lg"
     >
       {#if isSearching || isLoading}
         <div class="flex justify-center px-3 py-3 text-muted-foreground">

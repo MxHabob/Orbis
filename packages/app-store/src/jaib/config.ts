@@ -1,4 +1,5 @@
 import { Logo } from "./assets/logo";
+import { genericPaymentGatewaySettings } from "../payment-settings";
 import type { OrbisApp } from "../types";
 
 const config: OrbisApp = {
@@ -7,7 +8,7 @@ const config: OrbisApp = {
   name: "JAIB",
   name_ar: "جيب",
   category: "payment-gateway",
-  active: false,
+  active: true,
   beta: false,
   icon: "Wallet",
   short_description:
@@ -24,7 +25,9 @@ const config: OrbisApp = {
     "Money transfers",
   ],
   features_ar: ["خدمات المحفظة الرقمية", "الدفع الإلكتروني", "تحويل الأموال"],
-  settings: [],
+  settings: genericPaymentGatewaySettings(),
+  adapter_name: "jaib",
+  provider_trait: "PaymentGatewayProvider",
 };
 
 export default config;

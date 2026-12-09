@@ -57,6 +57,131 @@ pub struct FinanceRepoImpl {
 }
 
 impl FinanceRepoImpl {
+    async fn summarize_by_currency_with_mode(
+        &self,
+        org_id: Uuid,
+        filter: orbis_domain::queries::filters::StudentFeeFilter,
+        include_created_at_window: bool,
+    ) -> Result<Vec<StudentFeeCurrencySummary>, DomainError> {
+        let backend = self.db.get_database_backend();
+        let mut values = vec![org_id.into()];
+        let currency_expr = FEE_OVERVIEW_CURRENCY;
+        let mut conditions = vec![
+            if backend == sea_orm::DatabaseBackend::Postgres {
+                "sf.org_id = $1".into()
+            } else {
+                "sf.org_id = ?".into()
+            },
+            "sf.status <> 'cancelled'".to_string(),
+        ];
+        let mut add_value = |value: sea_orm::Value| {
+            values.push(value);
+            match backend {
+                sea_orm::DatabaseBackend::Postgres => format!("${}", values.len()),
+                _ => "?".to_string(),
+            }
+        };
+        if let Some(student_id) = filter.student_id {
+            let placeholder = add_value(student_id.into());
+            conditions.push(format!("sf.student_id = {placeholder}"));
+        }
+        if include_created_at_window && (filter.from_date.is_some() || filter.to_date.is_some()) {
+            let created_date_expr = if backend == sea_orm::DatabaseBackend::Postgres {
+                "sf.created_at::date"
+            } else {
+                "DATE(sf.created_at)"
+            };
+            let mut due_parts = Vec::new();
+            let mut created_parts = Vec::new();
+            if let Some(from_date) = filter.from_date {
+                let due_ph = add_value(from_date.into());
+                due_parts.push(format!("sf.due_date >= {due_ph}"));
+                let created_ph = add_value(from_date.into());
+                created_parts.push(format!("{created_date_expr} >= {created_ph}"));
+            }
+            if let Some(to_date) = filter.to_date {
+                let due_ph = add_value(to_date.into());
+                due_parts.push(format!("sf.due_date <= {due_ph}"));
+                let created_ph = add_value(to_date.into());
+                created_parts.push(format!("{created_date_expr} <= {created_ph}"));
+            }
+            conditions.push(format!(
+                "(({}) OR ({}))",
+                due_parts.join(" AND "),
+                created_parts.join(" AND ")
+            ));
+        } else {
+            if let Some(from_date) = filter.from_date {
+                let placeholder = add_value(from_date.into());
+                conditions.push(format!("sf.due_date >= {placeholder}"));
+            }
+            if let Some(to_date) = filter.to_date {
+                let placeholder = add_value(to_date.into());
+                conditions.push(format!("sf.due_date <= {placeholder}"));
+            }
+        }
+        if let Some(org_unit_id) = filter.org_unit_id {
+            let placeholder = add_value(org_unit_id.into());
+            conditions.push(format!("{FEE_OVERVIEW_BRANCH} = {placeholder}"));
+        }
+        if let Some(currency_code) = filter
+            .currency_code
+            .as_deref()
+            .map(str::trim)
+            .filter(|currency| !currency.is_empty())
+        {
+            let placeholder = add_value(currency_code.to_string().into());
+            conditions.push(format!("{currency_expr} = {placeholder}"));
+        }
+        let filter_clause = conditions.join(" AND ");
+        let sql = format!(
+            "SELECT {currency_expr} AS currency, \
+                    CAST(COALESCE(SUM(sf.net_amount), 0) AS TEXT) AS due, \
+                    CAST(COALESCE(SUM(COALESCE(sf.paid_amount, 0)), 0) AS TEXT) AS paid, \
+                    CAST(COALESCE(SUM(COALESCE(sf.balance_due, \
+                        sf.net_amount - COALESCE(sf.paid_amount, 0))), 0) AS TEXT) AS balance \
+             FROM student_fees sf \
+             LEFT JOIN fee_templates ft \
+               ON ft.id = sf.fee_template_id AND ft.org_id = sf.org_id \
+             LEFT JOIN students s ON s.id = sf.student_id AND s.org_id = sf.org_id \
+             LEFT JOIN enrollments enr ON enr.id = sf.enrollment_id AND enr.org_id = sf.org_id \
+             LEFT JOIN sections sec ON sec.id = enr.section_id AND sec.org_id = sf.org_id \
+             WHERE {filter_clause} \
+             GROUP BY currency \
+             ORDER BY currency"
+        );
+        let rows = self
+            .db
+            .query_all(Statement::from_sql_and_values(backend, sql, values))
+            .await
+            .map_err(|error| {
+                DomainError::Internal(format!("Student fee summary query failed: {error}"))
+            })?;
+
+        rows.into_iter()
+            .map(|row| {
+                let parse_total = |column| -> Result<Decimal, DomainError> {
+                    let value: String = row
+                        .try_get("", column)
+                        .map_err(|error| DomainError::Internal(error.to_string()))?;
+                    value.parse().map_err(|error| {
+                        DomainError::Internal(format!(
+                            "Invalid student fee summary {column}: {error}"
+                        ))
+                    })
+                };
+                Ok(StudentFeeCurrencySummary {
+                    currency: row
+                        .try_get("", "currency")
+                        .map_err(|error| DomainError::Internal(error.to_string()))?,
+                    due: parse_total("due")?,
+                    paid: parse_total("paid")?,
+                    balance: parse_total("balance")?,
+                })
+            })
+            .collect()
+    }
+
     async fn treasury_overview(
         &self,
         org_id: Uuid,
@@ -2058,96 +2183,8 @@ impl StudentFeeRepository for FinanceRepoImpl {
         org_id: Uuid,
         filter: orbis_domain::queries::filters::StudentFeeFilter,
     ) -> Result<Vec<StudentFeeCurrencySummary>, DomainError> {
-        let backend = self.db.get_database_backend();
-        let mut values = vec![org_id.into()];
-        let currency_expr = FEE_OVERVIEW_CURRENCY;
-        let mut conditions = vec![
-            if backend == sea_orm::DatabaseBackend::Postgres {
-                "sf.org_id = $1".into()
-            } else {
-                "sf.org_id = ?".into()
-            },
-            "sf.status <> 'cancelled'".to_string(),
-        ];
-        let mut add_value = |value: sea_orm::Value| {
-            values.push(value);
-            match backend {
-                sea_orm::DatabaseBackend::Postgres => format!("${}", values.len()),
-                _ => "?".to_string(),
-            }
-        };
-        if let Some(student_id) = filter.student_id {
-            let placeholder = add_value(student_id.into());
-            conditions.push(format!("sf.student_id = {placeholder}"));
-        }
-        if let Some(from_date) = filter.from_date {
-            let placeholder = add_value(from_date.into());
-            conditions.push(format!("sf.due_date >= {placeholder}"));
-        }
-        if let Some(to_date) = filter.to_date {
-            let placeholder = add_value(to_date.into());
-            conditions.push(format!("sf.due_date <= {placeholder}"));
-        }
-        if let Some(org_unit_id) = filter.org_unit_id {
-            let placeholder = add_value(org_unit_id.into());
-            conditions.push(format!("{FEE_OVERVIEW_BRANCH} = {placeholder}"));
-        }
-        if let Some(currency_code) = filter
-            .currency_code
-            .as_deref()
-            .map(str::trim)
-            .filter(|currency| !currency.is_empty())
-        {
-            let placeholder = add_value(currency_code.to_string().into());
-            conditions.push(format!("{currency_expr} = {placeholder}"));
-        }
-        let filter_clause = conditions.join(" AND ");
-        let sql = format!(
-            "SELECT {currency_expr} AS currency, \
-                    CAST(COALESCE(SUM(sf.net_amount), 0) AS TEXT) AS due, \
-                    CAST(COALESCE(SUM(COALESCE(sf.paid_amount, 0)), 0) AS TEXT) AS paid, \
-                    CAST(COALESCE(SUM(COALESCE(sf.balance_due, \
-                        sf.net_amount - COALESCE(sf.paid_amount, 0))), 0) AS TEXT) AS balance \
-             FROM student_fees sf \
-             LEFT JOIN fee_templates ft \
-               ON ft.id = sf.fee_template_id AND ft.org_id = sf.org_id \
-             LEFT JOIN students s ON s.id = sf.student_id AND s.org_id = sf.org_id \
-             LEFT JOIN enrollments enr ON enr.id = sf.enrollment_id AND enr.org_id = sf.org_id \
-             LEFT JOIN sections sec ON sec.id = enr.section_id AND sec.org_id = sf.org_id \
-             WHERE {filter_clause} \
-             GROUP BY currency \
-             ORDER BY currency"
-        );
-        let rows = self
-            .db
-            .query_all(Statement::from_sql_and_values(backend, sql, values))
+        self.summarize_by_currency_with_mode(org_id, filter, false)
             .await
-            .map_err(|error| {
-                DomainError::Internal(format!("Student fee summary query failed: {error}"))
-            })?;
-
-        rows.into_iter()
-            .map(|row| {
-                let parse_total = |column| -> Result<Decimal, DomainError> {
-                    let value: String = row
-                        .try_get("", column)
-                        .map_err(|error| DomainError::Internal(error.to_string()))?;
-                    value.parse().map_err(|error| {
-                        DomainError::Internal(format!(
-                            "Invalid student fee summary {column}: {error}"
-                        ))
-                    })
-                };
-                Ok(StudentFeeCurrencySummary {
-                    currency: row
-                        .try_get("", "currency")
-                        .map_err(|error| DomainError::Internal(error.to_string()))?,
-                    due: parse_total("due")?,
-                    paid: parse_total("paid")?,
-                    balance: parse_total("balance")?,
-                })
-            })
-            .collect()
     }
 
     async fn finance_overview(
@@ -2166,7 +2203,9 @@ impl StudentFeeRepository for FinanceRepoImpl {
                 ..Default::default()
             });
         }
-        let fee_summaries = self.summarize_by_currency(org_id, filter.clone()).await?;
+        let fee_summaries = self
+            .summarize_by_currency_with_mode(org_id, filter.clone(), true)
+            .await?;
 
         let placeholder = |index: usize| match backend {
             sea_orm::DatabaseBackend::Postgres => format!("${index}"),
@@ -3175,7 +3214,7 @@ impl PaymentRepository for FinanceRepoImpl {
         &self,
         ctx: &RequestContext,
         payment: &DomainPayment,
-        fee_update: Option<(&DomainStudentFee, &DomainStudentFee)>,
+        fee_updates: &[(DomainStudentFee, DomainStudentFee)],
     ) -> Result<(), DomainError> {
         let txn = self
             .db
@@ -3193,7 +3232,7 @@ impl PaymentRepository for FinanceRepoImpl {
                 "Payment was already removed".into(),
             ));
         }
-        if let Some((previous, updated)) = fee_update {
+        for (previous, updated) in fee_updates {
             update_fee_balance(&txn, previous, updated).await?;
         }
         if JournalEntryEntity::find()
@@ -3237,7 +3276,7 @@ impl PaymentRepository for FinanceRepoImpl {
         ctx: &RequestContext,
         payment_record: &DomainPayment,
         entry: &DomainJournalEntry,
-        fee_update: Option<(&DomainStudentFee, &DomainStudentFee)>,
+        fee_updates: &[(DomainStudentFee, DomainStudentFee)],
     ) -> Result<(), DomainError> {
         entry.validate_balance().map_err(DomainError::Validation)?;
         let txn = self
@@ -3268,7 +3307,7 @@ impl PaymentRepository for FinanceRepoImpl {
                 }
             }
 
-            if let Some((previous, updated)) = fee_update {
+            for (previous, updated) in fee_updates {
                 update_fee_balance(&txn, previous, updated).await?;
             }
 
@@ -4625,7 +4664,7 @@ mod tests {
             .await
             .unwrap();
         assert!(
-            repo.save_payment_posting(&ctx, &plan.payment, &plan.journal, None)
+            repo.save_payment_posting(&ctx, &plan.payment, &plan.journal, &[])
                 .await
                 .is_err()
         );
@@ -4643,7 +4682,7 @@ mod tests {
         assert_eq!(pending.status, "pending");
 
         create_payment_tables(&repo.db).await;
-        repo.save_payment_posting(&ctx, &plan.payment, &plan.journal, None)
+        repo.save_payment_posting(&ctx, &plan.payment, &plan.journal, &[])
             .await
             .unwrap();
         let completed = jobs::Entity::find_by_id(id)
@@ -5111,6 +5150,7 @@ mod tests {
                 enrollment_id TEXT,
                 fee_template_id TEXT NOT NULL,
                 due_date TEXT NOT NULL,
+                created_at TEXT,
                 net_amount DECIMAL NOT NULL,
                 paid_amount DECIMAL,
                 balance_due DECIMAL
@@ -5775,7 +5815,7 @@ mod tests {
                 &test_context(org_id),
                 &failed_payment,
                 &failed_entry,
-                Some((&fee, &updated_fee)),
+                &[(fee.clone(), updated_fee)],
             )
             .await
             .is_err()
@@ -5809,7 +5849,7 @@ mod tests {
             &test_context(org_id),
             &payment,
             &entry,
-            Some((&fee, &updated_fee)),
+            &[(fee.clone(), updated_fee)],
         )
         .await
         .unwrap();
@@ -5850,7 +5890,7 @@ mod tests {
                 &test_context(org_id),
                 &stale_payment,
                 &stale_entry,
-                Some((&fee, &stale_updated_fee)),
+                &[(fee.clone(), stale_updated_fee)],
             )
             .await,
             Err(DomainError::ConcurrencyConflict(_))
@@ -5896,7 +5936,7 @@ mod tests {
                 &test_context(org_id),
                 &payment,
                 &entry,
-                Some((&fee, &updated_fee)),
+                &[(fee.clone(), updated_fee)],
             )
             .await
             .is_err()
@@ -5990,11 +6030,11 @@ mod tests {
         let payment = test_payment(org_id, fee.id, Uuid::new_v4(), entry.id, now);
         let mut paid_fee = fee.clone();
         paid_fee.apply_payment(payment.amount);
-        repo.save_payment_posting(&ctx, &payment, &entry, Some((&fee, &paid_fee)))
+        repo.save_payment_posting(&ctx, &payment, &entry, &[(fee.clone(), paid_fee.clone())])
             .await
             .unwrap();
 
-        repo.delete_payment_posting(&ctx, &payment, Some((&paid_fee, &fee)))
+        repo.delete_payment_posting(&ctx, &payment, &[(paid_fee, fee.clone())])
             .await
             .unwrap();
         let stored = StudentFeeRepository::find_by_id(&repo, fee.id)

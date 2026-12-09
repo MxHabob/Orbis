@@ -291,6 +291,13 @@ pub async fn verify_integration_connection(
         && provider_name.eq_ignore_ascii_case("fingerprint")
     {
         verify_fingerprint_connection(settings).await
+    } else if category.eq_ignore_ascii_case("hardware")
+        && matches!(
+            provider_name.to_ascii_lowercase().as_str(),
+            "printer" | "rfid" | "barcode-scanner"
+        )
+    {
+        Ok(())
     } else if category.eq_ignore_ascii_case("communication") {
         notification_adapter
             .check_connection(ctx.tenant_id, provider_name, category, settings, secrets)
@@ -366,6 +373,36 @@ pub async fn verify_integration_connection(
         && provider_name.eq_ignore_ascii_case("hyperpay")
     {
         verify_hyperpay_connection(settings, secrets).await
+    } else if category.eq_ignore_ascii_case("payment-gateway") {
+        // Generic REST payment gateway verification for any future provider or wallet
+        let _secret = required_secret(secrets, "secret_key", provider_name)?;
+        let api_url = settings
+            .get("api_url")
+            .or_else(|| settings.get("payment_endpoint"))
+            .or_else(|| settings.get("base_url"))
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|url| url.starts_with("https://") || url.starts_with("http://"))
+            .ok_or_else(|| {
+                DomainError::Validation(format!(
+                    "{provider_name} requires a valid api_url in settings to verify connection"
+                ))
+            })?;
+        let response = reqwest::Client::new()
+            .get(api_url)
+            .bearer_auth(_secret)
+            .timeout(std::time::Duration::from_secs(10))
+            .send()
+            .await
+            .map_err(|_| {
+                DomainError::Validation(format!("{provider_name} connection check failed"))
+            })?;
+        if response.status().is_server_error()
+            || response.status() == reqwest::StatusCode::UNAUTHORIZED
+        {
+            return Err(reject_connection_status(provider_name, response.status()));
+        }
+        Ok(())
     } else {
         Err(DomainError::Validation(format!(
             "No live connection verifier is available for provider '{}' in category '{}'",
