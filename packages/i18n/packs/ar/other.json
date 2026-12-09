@@ -157,7 +157,6 @@
   "ai_ui_admin_report_label": "إنشاء تقرير إداري شامل",
   "ai_ui_admin_report_prompt": "أنشئ تقريرًا إحصائيًا شاملًا عن أداء المنشأة التعليمية هذا الشعبة.",
   "ai_ui_agent_available_tools": "أدوات النظام المتاحة للوكيل ({count})",
-  "ai_ui_agent_sessions_empty_description": "يتم إنشاء وتفعيل جلسات الوكلاء تلقائياً عند تنفيذ المهام والاستفسارات.",
   "ai_ui_agent_tab_tools": "الأدوات",
   "ai_ui_agents": "الوكلاء",
   "ai_ui_ai_performance_chart": "مخطط أداء الذكاء الاصطناعي",

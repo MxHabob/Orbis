@@ -157,7 +157,6 @@
   "ai_ui_admin_report_label": "Generate a comprehensive administrative report",
   "ai_ui_admin_report_prompt": "Create a comprehensive statistical report on the school's performance this term.",
   "ai_ui_agent_available_tools": "{count} system tools available to the agent",
-  "ai_ui_agent_sessions_empty_description": "Agent sessions are created and activated automatically when tasks or queries are processed.",
   "ai_ui_agent_tab_tools": "Tools",
   "ai_ui_agents": "Agents",
   "ai_ui_ai_performance_chart": "AI performance chart",
