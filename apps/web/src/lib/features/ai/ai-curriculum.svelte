@@ -29,7 +29,6 @@ import {
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -376,111 +375,123 @@ async function handleDeleteDocument(docId: string, docName: string) {
 <input bind:this={fileInput} type="file" class="hidden" onchange={handleFileUpload} />
 
 <Dialog bind:open={createOpen}>
-  <DialogContent class="sm:max-w-md">
-    <DialogHeader>
-      <DialogTitle>{m.ai_center_curriculum_add()}</DialogTitle>
-      <DialogDescription>{m.ai_center_curriculum_desc()}</DialogDescription>
-    </DialogHeader>
+  <DialogContent class="max-w-md text-start font-sans">
+    <form
+      onsubmit={(e) => {
+        e.preventDefault();
+        void handleCreateFolder();
+      }}
+      class="flex flex-col gap-4"
+    >
+      <DialogHeader>
+        <DialogTitle class="flex items-center gap-2">
+          <BookOpen size={16} class="text-primary" />
+          <span>{m.ai_center_curriculum_add()}</span>
+        </DialogTitle>
+      </DialogHeader>
 
-    <div class="flex flex-col gap-3 py-2">
-      <div class="flex flex-col gap-1.5">
-        <Label for="curriculum-folder-name">{m.ai_center_curriculum_folder_name()}</Label>
-        <Input
-          id="curriculum-folder-name"
-          bind:value={folderName}
-          placeholder={m.ai_center_curriculum_folder_placeholder()}
-        />
+      <div class="flex flex-col gap-3">
+        <div class="flex flex-col gap-1.5">
+          <Label for="curriculum-folder-name">{m.ai_center_curriculum_folder_name()}</Label>
+          <Input
+            id="curriculum-folder-name"
+            bind:value={folderName}
+            placeholder={m.ai_center_curriculum_folder_placeholder()}
+            required
+            disabled={isCreating}
+          />
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div class="flex flex-col gap-1.5">
+            <Label>{m.common_form_year()}</Label>
+            <Select type="single" bind:value={calendarId}>
+              <SelectTrigger class="w-full">
+                {calendars.find((c) => c.id === calendarId)
+                  ? l(
+                      calendars.find((c) => c.id === calendarId)?.name_ar,
+                      calendars.find((c) => c.id === calendarId)?.name,
+                    )
+                  : "—"}
+              </SelectTrigger>
+              <SelectContent>
+                {#each calendars as cal (cal.id)}
+                  <SelectItem value={cal.id}>{l(cal.name_ar, cal.name)}</SelectItem>
+                {/each}
+              </SelectContent>
+            </Select>
+          </div>
+
+          <div class="flex flex-col gap-1.5">
+            <Label>{m.common_lesson_label_period()}</Label>
+            <Select type="single" bind:value={termId}>
+              <SelectTrigger class="w-full">
+                {filteredPeriods.find((p) => p.id === termId)
+                  ? l(
+                      filteredPeriods.find((p) => p.id === termId)?.name_ar,
+                      filteredPeriods.find((p) => p.id === termId)?.name,
+                    )
+                  : "—"}
+              </SelectTrigger>
+              <SelectContent>
+                {#each filteredPeriods as period (period.id)}
+                  <SelectItem value={period.id}>{l(period.name_ar, period.name)}</SelectItem>
+                {/each}
+              </SelectContent>
+            </Select>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div class="flex flex-col gap-1.5">
+            <Label>{m.common_search_group_subjects()}</Label>
+            <Select type="single" bind:value={subjectId}>
+              <SelectTrigger class="w-full">
+                {subjects.find((s) => s.id === subjectId)
+                  ? l(
+                      subjects.find((s) => s.id === subjectId)?.name_ar,
+                      subjects.find((s) => s.id === subjectId)?.name,
+                    )
+                  : "—"}
+              </SelectTrigger>
+              <SelectContent>
+                {#each subjects as sub (sub.id)}
+                  <SelectItem value={sub.id}>{l(sub.name_ar, sub.name)}</SelectItem>
+                {/each}
+              </SelectContent>
+            </Select>
+          </div>
+
+          <div class="flex flex-col gap-1.5">
+            <Label>{m.common_search_group_classes()}</Label>
+            <Select type="single" bind:value={sectionId}>
+              <SelectTrigger class="w-full">
+                {sections.find((s) => s.id === sectionId)
+                  ? l(
+                      sections.find((s) => s.id === sectionId)?.name_ar,
+                      sections.find((s) => s.id === sectionId)?.name,
+                    )
+                  : "—"}
+              </SelectTrigger>
+              <SelectContent>
+                {#each sections as sec (sec.id)}
+                  <SelectItem value={sec.id}>{l(sec.name_ar, sec.name)}</SelectItem>
+                {/each}
+              </SelectContent>
+            </Select>
+          </div>
+        </div>
       </div>
 
-      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <div class="flex flex-col gap-1.5">
-          <Label>{m.common_form_year()}</Label>
-          <Select type="single" bind:value={calendarId}>
-            <SelectTrigger class="w-full">
-              {calendars.find((c) => c.id === calendarId)
-                ? l(
-                    calendars.find((c) => c.id === calendarId)?.name_ar,
-                    calendars.find((c) => c.id === calendarId)?.name,
-                  )
-                : "—"}
-            </SelectTrigger>
-            <SelectContent>
-              {#each calendars as cal (cal.id)}
-                <SelectItem value={cal.id}>{l(cal.name_ar, cal.name)}</SelectItem>
-              {/each}
-            </SelectContent>
-          </Select>
-        </div>
-
-        <div class="flex flex-col gap-1.5">
-          <Label>{m.common_lesson_label_period()}</Label>
-          <Select type="single" bind:value={termId}>
-            <SelectTrigger class="w-full">
-              {filteredPeriods.find((p) => p.id === termId)
-                ? l(
-                    filteredPeriods.find((p) => p.id === termId)?.name_ar,
-                    filteredPeriods.find((p) => p.id === termId)?.name,
-                  )
-                : "—"}
-            </SelectTrigger>
-            <SelectContent>
-              {#each filteredPeriods as period (period.id)}
-                <SelectItem value={period.id}>{l(period.name_ar, period.name)}</SelectItem>
-              {/each}
-            </SelectContent>
-          </Select>
-        </div>
-      </div>
-
-      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <div class="flex flex-col gap-1.5">
-          <Label>{m.common_search_group_subjects()}</Label>
-          <Select type="single" bind:value={subjectId}>
-            <SelectTrigger class="w-full">
-              {subjects.find((s) => s.id === subjectId)
-                ? l(
-                    subjects.find((s) => s.id === subjectId)?.name_ar,
-                    subjects.find((s) => s.id === subjectId)?.name,
-                  )
-                : "—"}
-            </SelectTrigger>
-            <SelectContent>
-              {#each subjects as sub (sub.id)}
-                <SelectItem value={sub.id}>{l(sub.name_ar, sub.name)}</SelectItem>
-              {/each}
-            </SelectContent>
-          </Select>
-        </div>
-
-        <div class="flex flex-col gap-1.5">
-          <Label>{m.common_search_group_classes()}</Label>
-          <Select type="single" bind:value={sectionId}>
-            <SelectTrigger class="w-full">
-              {sections.find((s) => s.id === sectionId)
-                ? l(
-                    sections.find((s) => s.id === sectionId)?.name_ar,
-                    sections.find((s) => s.id === sectionId)?.name,
-                  )
-                : "—"}
-            </SelectTrigger>
-            <SelectContent>
-              {#each sections as sec (sec.id)}
-                <SelectItem value={sec.id}>{l(sec.name_ar, sec.name)}</SelectItem>
-              {/each}
-            </SelectContent>
-          </Select>
-        </div>
-      </div>
-    </div>
-
-    <DialogFooter>
-      <Button variant="outline" onclick={() => (createOpen = false)}>
-        {m.common_action_cancel()}
-      </Button>
-      <Button disabled={!folderName.trim() || isCreating} onclick={handleCreateFolder}>
-        {#if isCreating}<LoadingIndicator size={13} />{/if}
-        <span>{m.common_action_save()}</span>
-      </Button>
-    </DialogFooter>
+      <DialogFooter class="border-t border-border pt-4 mt-2">
+        <Button type="button" variant="ghost" size="sm" onclick={() => (createOpen = false)} disabled={isCreating}>
+          {m.common_action_cancel()}
+        </Button>
+        <Button type="submit" variant="lime" size="sm" class="font-bold" disabled={!folderName.trim() || isCreating}>
+          {#if isCreating}<LoadingIndicator size={13} />{/if}
+          <span>{m.common_action_save()}</span>
+        </Button>
+      </DialogFooter>
+    </form>
   </DialogContent>
 </Dialog>
