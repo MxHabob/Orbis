@@ -6,10 +6,9 @@
 -->
 <script lang="ts">
 import { onMount, onDestroy } from "svelte";
-import { fly } from "svelte/transition";
 import * as m from "$lib/paraglide/messages";
 import { authStore, orgContext } from "$lib/stores";
-import { formatNumber, l } from "$lib/core/i18n";
+import { l } from "$lib/core/i18n";
 import type { DashboardCountsDto } from "$lib/api/types";
 import {
   Avatar,
@@ -42,25 +41,19 @@ function handleAvatarClick() {
 
 // Time-aware greeting calculations
 let hourState = $state(new Date().getHours());
-let subtitleIndex = $state(0);
 let minuteInterval: ReturnType<typeof setInterval> | undefined;
 let hatInterval: ReturnType<typeof setInterval> | undefined;
-let subtitleInterval: ReturnType<typeof setInterval> | undefined;
 
 onMount(() => {
   minuteInterval = setInterval(() => {
     hourState = new Date().getHours();
   }, 60000);
   hatInterval = setInterval(randomizeHat, 12000);
-  subtitleInterval = setInterval(() => {
-    subtitleIndex = (subtitleIndex + 1) % Math.max(1, subtitles.length);
-  }, 6500);
 });
 
 onDestroy(() => {
   if (minuteInterval) clearInterval(minuteInterval);
   if (hatInterval) clearInterval(hatInterval);
-  if (subtitleInterval) clearInterval(subtitleInterval);
   avatarController.destroy();
 });
 
@@ -87,7 +80,7 @@ const greeting = $derived.by(() => {
   return m.common_greeting_evening();
 });
 
-const primarySubtitle = $derived.by(() => {
+const subtitle = $derived.by(() => {
   // 1. Initial setup / onboarding phase (meaningful operational directive)
   if (isNewOrg) {
     if (instType === "university") return m.greeting_university_setup_sub();
@@ -114,25 +107,6 @@ const primarySubtitle = $derived.by(() => {
   if (instType === "institute") return m.greeting_institute_evening_sub();
   return m.greeting_school_evening_sub();
 });
-
-const subtitles = $derived.by(() => {
-  const list = [primarySubtitle];
-  if (!isNewOrg && stats && (stats.total_students ?? 0) > 0) {
-    list.push(
-      m.greeting_rotating_summary({
-        students: formatNumber(stats.total_students ?? 0),
-        classes: formatNumber(stats.total_classes ?? 0),
-      }),
-    );
-  }
-  list.push(m.greeting_rotating_copilot());
-  list.push(m.greeting_rotating_operations());
-  return list;
-});
-
-const activeSubtitle = $derived(
-  subtitles[subtitleIndex % Math.max(1, subtitles.length)] ?? primarySubtitle,
-);
 </script>
 
 <div class="flex flex-col items-center justify-center text-center select-none gap-2">
@@ -158,18 +132,10 @@ const activeSubtitle = $derived(
     </h1>
   </div>
 
-  <!-- Modern Chat / Copilot style rotating conversational subtitle -->
+  <!-- Modern Chat / Copilot style conversational subtitle -->
   {#if showSubtitle}
-    <div class="relative min-h-[2.75rem] w-full max-w-md mx-auto flex items-center justify-center overflow-hidden mt-0.5">
-      {#key activeSubtitle}
-        <p
-          in:fly={{ y: 8, duration: 320, delay: 100 }}
-          out:fly={{ y: -8, duration: 220 }}
-          class="text-sm font-medium text-muted-foreground leading-relaxed text-center"
-        >
-          {activeSubtitle}
-        </p>
-      {/key}
-    </div>
+    <p class="text-sm font-medium text-muted-foreground max-w-md mx-auto leading-relaxed mt-0.5">
+      {subtitle}
+    </p>
   {/if}
 </div>
