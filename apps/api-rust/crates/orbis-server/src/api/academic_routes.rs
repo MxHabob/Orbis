@@ -179,6 +179,13 @@ pub struct SectionsSummaryDto {
     pub total_sections: i64,
     pub total_enrolled_students: i64,
     pub average_section_size: i64,
+    pub total_capacity: i64,
+    pub branch_capacity: i64,
+    pub effective_capacity: i64,
+    pub occupancy_rate: f64,
+    pub total_subjects: i64,
+    pub total_rooms: i64,
+    pub rooms_capacity: i64,
     pub items: Vec<SectionSummaryItemDto>,
 }
 
@@ -708,6 +715,13 @@ async fn get_sections_summary(
         total_sections,
         total_enrolled_students,
         average_section_size,
+        total_capacity: summary.total_capacity as i64,
+        branch_capacity: summary.branch_capacity as i64,
+        effective_capacity: summary.effective_capacity as i64,
+        occupancy_rate: summary.occupancy_rate,
+        total_subjects: summary.total_subjects as i64,
+        total_rooms: summary.total_rooms as i64,
+        rooms_capacity: summary.rooms_capacity as i64,
         items,
     }))
 }

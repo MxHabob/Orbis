@@ -3467,10 +3467,17 @@ export type SectionSummaryItemDto = {
 
 export type SectionsSummaryDto = {
   average_section_size: number;
+  branch_capacity?: number;
+  effective_capacity?: number;
   items: Array<SectionSummaryItemDto>;
+  occupancy_rate?: number;
   period_id?: string | null;
+  rooms_capacity?: number;
+  total_capacity?: number;
   total_enrolled_students: number;
+  total_rooms?: number;
   total_sections: number;
+  total_subjects?: number;
 };
 
 export type SecuritySettings = {

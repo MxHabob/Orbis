@@ -6,6 +6,7 @@ Full-width workspace layout for AI Center with a header sub-navigation bar using
 import * as m from "$lib/paraglide/messages";
 import {
   AdjustmentsHorizontal,
+  BookOpen,
   Camera,
   Cube,
   GlobeAlt,
@@ -30,6 +31,11 @@ const navItems = $derived([
     path: "live",
     label: m.ai_center_nav_live(),
     icon: Camera,
+  },
+  {
+    path: "curriculum",
+    label: m.ai_center_nav_curriculum(),
+    icon: BookOpen,
   },
   {
     path: "integrations",

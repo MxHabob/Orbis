@@ -734,6 +734,13 @@ pub struct SectionSummaryItem {
 pub struct SectionsSummary {
     pub period_id: Option<Uuid>,
     pub total_enrolled_students: u64,
+    pub total_capacity: u64,
+    pub branch_capacity: u64,
+    pub effective_capacity: u64,
+    pub occupancy_rate: f64,
+    pub total_subjects: u64,
+    pub total_rooms: u64,
+    pub rooms_capacity: u64,
     pub items: Vec<SectionSummaryItem>,
 }
 

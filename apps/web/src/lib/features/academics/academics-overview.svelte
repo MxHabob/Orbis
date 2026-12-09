@@ -54,25 +54,39 @@ const teachersCount = $derived(
 const totalStudentsCount = $derived(
   Number(summary?.total_enrolled_students ?? 0),
 );
+const sectionsCapacity = $derived(
+  summary?.total_capacity ??
+    sectionItems.reduce(
+      (acc, item) => acc + Number(item.section.capacity || 0),
+      0,
+    ),
+);
+const branchCapacity = $derived(Number(summary?.branch_capacity ?? 0));
 const totalCapacity = $derived(
-  sectionItems.reduce(
-    (acc, item) => acc + Number(item.section.capacity || 0),
-    0,
+  Number(
+    summary?.effective_capacity ??
+      (sectionsCapacity > 0 ? sectionsCapacity : branchCapacity),
   ),
 );
 const occupancyRate = $derived(
-  totalCapacity > 0
-    ? Math.round((totalStudentsCount / totalCapacity) * 100)
-    : 0,
+  summary?.occupancy_rate != null
+    ? Math.round(summary.occupancy_rate)
+    : totalCapacity > 0
+      ? Math.round((totalStudentsCount / totalCapacity) * 100)
+      : 0,
 );
 const totalSubjectsCount = $derived(
-  subjects.length > 0
-    ? subjects.length
-    : sectionItems.reduce(
-        (acc, item) => acc + Number(item.subject_count || 0),
-        0,
-      ),
+  summary?.total_subjects ??
+    (subjects.length > 0
+      ? subjects.length
+      : sectionItems.reduce(
+          (acc, item) => acc + Number(item.subject_count || 0),
+          0,
+        )),
 );
+const averageSectionSize = $derived(Number(summary?.average_section_size ?? 0));
+const totalRooms = $derived(Number(summary?.total_rooms ?? 0));
+const roomsCapacity = $derived(Number(summary?.rooms_capacity ?? 0));
 
 const currentYear = $derived(
   years.find((y) => y.status === "active" || y.is_active) ??
@@ -428,6 +442,16 @@ $effect(() => {
               <div class="text-3xl sm:text-4xl font-bold font-mono text-foreground leading-none">
                 {totalStudentsCount}{#if totalCapacity > 0}<span class="text-sm font-normal text-muted-foreground"> / {totalCapacity}</span>{/if}
               </div>
+              {#if branchCapacity > 0 || roomsCapacity > 0}
+                <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-mono text-muted-foreground">
+                  {#if branchCapacity > 0}
+                    <span>{m.common_header_org_branches()}: {branchCapacity}</span>
+                  {/if}
+                  {#if roomsCapacity > 0}
+                    <span>{m.common_nav_rooms?.() ?? ""}: {totalRooms} ({roomsCapacity})</span>
+                  {/if}
+                </div>
+              {/if}
               {#if sectionItems.length > 0 && totalStudentsCount > 0}
                 <div class="flex h-2 w-full overflow-hidden rounded-full bg-muted gap-0.5">
                   {#each sectionItems as item (item.section.id)}
@@ -453,10 +477,12 @@ $effect(() => {
             <CardContent class="p-5 flex flex-col justify-between gap-4 h-full">
               <div class="flex items-baseline justify-between gap-2">
                 <span class="text-sm font-medium text-muted-foreground">{m.common_search_group_classes()}</span>
-                <span class="text-sm font-mono text-muted-foreground">{totalSubjectsCount} {m.common_search_group_subjects()}</span>
+                <span class="text-sm font-mono text-muted-foreground">
+                  {totalSubjectsCount} {m.common_search_group_subjects()}{#if averageSectionSize > 0} · ~{averageSectionSize}{/if}
+                </span>
               </div>
               <div class="text-3xl sm:text-4xl font-bold font-mono text-foreground leading-none">
-                {sectionItems.length}
+                {summary?.total_sections ?? sectionItems.length}
               </div>
               {#if sectionItems.length > 0}
                 <div class="flex h-2 w-full overflow-hidden rounded-full bg-muted gap-0.5">
