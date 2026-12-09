@@ -37,7 +37,6 @@ import {
   Card,
   CardAction,
   CardContent,
-  CardFooter,
   CardHeader,
   CardTitle,
 } from "@orbis/ui/card";
@@ -356,35 +355,39 @@ const quickLinks = $derived([
 
       <!-- Second Row: Curriculum Knowledge Folders & Recent Activity -->
       <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <Card class="flex flex-col min-h-[240px]">
+        <Card class="flex flex-col min-h-[220px]">
           <CardHeader class="flex flex-row items-center justify-between py-4 px-5 border-b border-border/40">
             <CardTitle class="text-sm font-semibold flex items-center gap-2">
               <BookOpen size={14} class="text-primary" />
               <span>{m.ai_center_overview_knowledge_title()}</span>
             </CardTitle>
             <CardAction>
-              <a href={localizeHref(`/${orgId}/ai-center/curriculum`)} class="text-xs text-primary hover:underline flex items-center gap-1 font-semibold">
-                <span>{m.ai_center_nav_curriculum()}</span>
-                <ArrowRight size={10} class="rtl:rotate-180" />
+              <a href={localizeHref(`/${orgId}/ai-center/curriculum`)} class="text-xs font-mono text-muted-foreground hover:text-primary transition-colors">
+                {formatNumber(curriculumFolders.length)}
               </a>
             </CardAction>
           </CardHeader>
-          <CardContent class="p-5 flex-1">
+          <CardContent class="p-5 flex-1 flex flex-col">
             {#if curriculumFolders.length === 0}
-              <div class="h-full flex flex-col items-center justify-center text-center gap-1.5 py-6">
-                <Folder size={22} class="text-muted-foreground" />
-                <p class="text-sm font-medium text-foreground">{m.ai_center_curriculum_empty()}</p>
-                <p class="text-xs text-muted-foreground max-w-xs">{m.ai_center_curriculum_empty_desc()}</p>
+              <div class="flex-1 flex items-center justify-center text-sm text-muted-foreground">
+                {m.ai_center_curriculum_empty()}
               </div>
             {:else}
-              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-[220px] overflow-y-auto scrollbar-hide">
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-[200px] overflow-y-auto scrollbar-hide">
                 {#each curriculumFolders.slice(0, 8) as folder (folder.id)}
+                  {@const meta = folder.metadata as Record<string, unknown> | null | undefined}
+                  {@const subj = typeof meta?.subject_name === "string" ? meta.subject_name : ""}
                   <a
                     href={localizeHref(`/${orgId}/ai-center/curriculum`)}
-                    class="flex items-center gap-2.5 rounded-md border border-border/70 bg-muted/20 px-3 py-2.5 hover:border-primary/40 transition-colors min-w-0"
+                    class="flex items-center justify-between gap-2 rounded-md border border-border/70 bg-background/50 px-3 py-2.5 hover:border-primary/40 transition-colors min-w-0"
                   >
-                    <Folder size={15} class="text-primary shrink-0" />
-                    <span class="text-sm font-medium text-foreground truncate">{folder.name}</span>
+                    <div class="flex items-center gap-2 min-w-0">
+                      <Folder size={14} class="text-primary shrink-0" />
+                      <span class="text-sm font-medium text-foreground truncate">{folder.name}</span>
+                    </div>
+                    {#if subj}
+                      <span class="text-[11px] font-mono text-muted-foreground shrink-0 truncate max-w-[90px]">{subj}</span>
+                    {/if}
                   </a>
                 {/each}
               </div>
@@ -392,7 +395,7 @@ const quickLinks = $derived([
           </CardContent>
         </Card>
 
-        <Card class="flex flex-col min-h-[240px]">
+        <Card class="flex flex-col min-h-[220px]">
           <CardHeader class="flex flex-row items-center justify-between py-4 px-5 border-b border-border/40">
             <CardTitle class="text-sm font-semibold flex items-center gap-2">
               <ClockRotateRight size={14} class="text-primary" />
@@ -405,9 +408,9 @@ const quickLinks = $derived([
               </a>
             </CardAction>
           </CardHeader>
-          <CardContent class="p-5 flex-1">
+          <CardContent class="p-5 flex-1 flex flex-col">
             {#if recentLogs.length > 0}
-              <div class="divide-y divide-border border border-border rounded-md overflow-hidden bg-muted/10">
+              <div class="divide-y divide-border border border-border/70 rounded-md overflow-hidden">
                 {#each recentLogs as log}
                   <div class="px-4 py-2.5 flex items-center justify-between gap-2 hover:bg-muted/20 transition-colors">
                     <div class="flex items-center gap-2.5 min-w-0">
@@ -422,19 +425,12 @@ const quickLinks = $derived([
                 {/each}
               </div>
             {:else}
-              <div class="h-full flex flex-col items-center justify-center text-center gap-1.5 py-6">
-                <Sparkles size={22} class="text-muted-foreground" />
-                <p class="text-sm font-medium text-foreground">{m.ai_ui_no_active_agent_sessions()}</p>
+              <div class="flex-1 flex items-center justify-center gap-2 text-sm text-muted-foreground">
+                <Sparkles size={15} class="text-muted-foreground" />
+                <span>{m.ai_ui_no_active_agent_sessions()}</span>
               </div>
             {/if}
           </CardContent>
-          <CardFooter class="justify-between text-[11px] text-muted-foreground border-t border-border/40 py-3 px-5">
-            <span>{m.ai_ui_processing_engines_policy_description()}</span>
-            <a href={localizeHref(`/${orgId}/ai-center/settings`)} class="text-primary hover:underline flex items-center gap-1 font-semibold">
-              <span>{m.ai_ui_configure_models()}</span>
-              <ArrowRight size={10} class="rtl:rotate-180" />
-            </a>
-          </CardFooter>
         </Card>
       </div>
     </div>
