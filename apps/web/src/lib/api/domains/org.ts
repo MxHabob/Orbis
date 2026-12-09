@@ -133,6 +133,26 @@ export function createOrgApi(transport: ApiTransport) {
       );
     },
 
+    async discoverIntegrationCapabilities(category?: string) {
+      const response = await transport.call(
+        transport.client.get({
+          url: "/api/v1/integrations/capabilities",
+          query: category ? { category } : undefined,
+        }),
+      );
+      return Array.isArray(response) ? response : [];
+    },
+
+    async listIntegrationManifests(category?: string) {
+      const response = await transport.call(
+        transport.client.get({
+          url: "/api/v1/integrations/manifests",
+          query: category ? { category } : undefined,
+        }),
+      );
+      return Array.isArray(response) ? response : [];
+    },
+
     async getIntegrationStatus(
       providerName: string,
     ): Promise<IntegrationStatusResponse> {

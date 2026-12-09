@@ -2901,6 +2901,9 @@ export interface OrbisApiClient {
   ): Promise<PaginatedList<StudentFeeDto>>;
   deleteStudentFee(id: string): Promise<boolean>;
   processPayment(req: ProcessPaymentRequest): Promise<PaymentDto>;
+  createPaymentCheckoutLink(
+    req: CreateCheckoutLinkRequest,
+  ): Promise<CheckoutLinkResultDto>;
   gatewayPaymentStatus(id: string): Promise<{ status: string | null }>;
   listPayments(filter?: PaymentFilterParams): Promise<PaymentDto[]>;
   listPaymentsPaginated(
@@ -3026,6 +3029,10 @@ export interface OrbisApiClient {
   // ── Integration ─────────────────────────────────────────────
   connectApp(req: ConnectAppRequest): Promise<IntegrationDto>;
   listIntegrations(): Promise<IntegrationDto[]>;
+  discoverIntegrationCapabilities(
+    category?: string,
+  ): Promise<DiscoveredCapabilityDto[]>;
+  listIntegrationManifests(category?: string): Promise<ProviderManifestDto[]>;
   getIntegrationStatus(
     providerName: string,
   ): Promise<IntegrationStatusResponse>;
@@ -3288,4 +3295,65 @@ export interface OrbisApiClient {
   updateNotificationPreferences(
     preferences: NotificationPreferenceDto[],
   ): Promise<NotificationPreferenceResponseDto[]>;
+}
+
+export interface ProviderManifestFieldDto {
+  key: string;
+  label: string;
+  label_ar: string;
+  required: boolean;
+  is_secret: boolean;
+  placeholder?: string | null;
+}
+
+export interface ProviderManifestDto {
+  provider_id: string;
+  display_name: string;
+  display_name_ar: string;
+  category: string;
+  driver_kind: string;
+  capabilities: string[];
+  input_mode: string;
+  fields: ProviderManifestFieldDto[];
+}
+
+export interface DiscoveredCapabilityDto {
+  integration_id: string;
+  provider_id: string;
+  display_name: string;
+  display_name_ar: string;
+  category: string;
+  capability: string;
+  method_id: string;
+  input_mode: string;
+  requires_source_token: boolean;
+}
+
+export interface CreateCheckoutLinkRequest {
+  fee_id?: string;
+  student_id?: string;
+  enrollment_id?: string;
+  account_id: string;
+  receivable_account_id?: string;
+  amount: string;
+  additional_allocations?: Array<{
+    account_id: string;
+    amount: string;
+    notes?: string;
+  }>;
+  method: string;
+  payer_name?: string;
+  payer_phone?: string;
+  notes?: string;
+  currency_code?: string;
+  description?: string;
+  success_url?: string;
+  cancel_url?: string;
+}
+
+export interface CheckoutLinkResultDto {
+  payment_id: string;
+  provider_id: string;
+  checkout_url: string;
+  external_reference: string;
 }

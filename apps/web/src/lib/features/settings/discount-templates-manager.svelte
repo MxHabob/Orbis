@@ -163,7 +163,7 @@ function handleCreate() {
 async function handleGridAction(event: GridActionEvent) {
   const row = event.row as any;
   if (event.actionId === "dblclick" || event.actionId === "edit") {
-    selectedTemplate = row;
+    selectedTemplate = templates.find((t) => t.id === row.id) ?? row;
     isSheetOpen = true;
   } else if (event.actionId === "delete") {
     const templateName = row.name_ar || row.name || "";

@@ -9,6 +9,7 @@ import * as m from "$lib/paraglide/messages";
 import { ArrowRight, Clip, Photo, Plus, XMark } from "@orbis/icons";
 import { toast } from "@orbis/ui";
 import { Button } from "@orbis/ui/button";
+import { handleEditableShortcutsKeydown } from "@orbis/ui/utils";
 import { onDestroy } from "svelte";
 import ProviderModelPicker from "./provider-model-picker.svelte";
 
@@ -167,24 +168,7 @@ function handleSubmit(e?: SubmitEvent | KeyboardEvent | Event) {
 }
 
 function handleKeyDown(e: KeyboardEvent) {
-  const mod = e.ctrlKey || e.metaKey;
-  if (mod && !e.altKey) {
-    if (e.code === "KeyZ" && e.key.toLowerCase() !== "z") {
-      e.preventDefault();
-      document.execCommand(e.shiftKey ? "redo" : "undo");
-      return;
-    }
-    if (e.code === "KeyY" && !e.shiftKey && e.key.toLowerCase() !== "y") {
-      e.preventDefault();
-      document.execCommand("redo");
-      return;
-    }
-    if (e.code === "KeyA" && !e.shiftKey && e.key.toLowerCase() !== "a") {
-      e.preventDefault();
-      inputEl?.select();
-      return;
-    }
-  }
+  if (handleEditableShortcutsKeydown(e, inputEl)) return;
 
   if (e.key === "Enter" && !e.shiftKey) {
     e.preventDefault();

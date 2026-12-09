@@ -196,7 +196,7 @@ async function loadSettings() {
 onMount(loadSettings);
 
 function numericValue(
-  value: string,
+  value: string | number | null | undefined,
   label: string,
   options?: {
     integer?: boolean;
@@ -204,9 +204,10 @@ function numericValue(
     maximum?: number;
   },
 ): number {
-  const number = Number(value);
+  const raw = String(value ?? "").trim();
+  const number = Number(raw);
   if (
-    value.trim() === "" ||
+    raw === "" ||
     !Number.isFinite(number) ||
     (options?.integer && !Number.isInteger(number)) ||
     (options?.minimum !== undefined && number < options.minimum) ||
@@ -218,11 +219,13 @@ function numericValue(
 }
 
 function optionalNumericValue(
-  value: string,
+  value: string | number | null | undefined,
   label: string,
   options?: { integer?: boolean; minimum?: number; maximum?: number },
 ): number | null {
-  return value.trim() === "" ? null : numericValue(value, label, options);
+  return String(value ?? "").trim() === ""
+    ? null
+    : numericValue(value, label, options);
 }
 
 async function savePolicy() {

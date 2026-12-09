@@ -1,4 +1,5 @@
 import { Logo } from "./assets/logo";
+import { genericPaymentGatewaySettings } from "../payment-settings";
 import type { OrbisApp } from "../types";
 
 const config: OrbisApp = {
@@ -7,7 +8,7 @@ const config: OrbisApp = {
   name: "Al-Kuraimi Bank",
   name_ar: "بنك الكريمي للتمويل الأصغر الإسلامي",
   category: "payment-gateway",
-  active: false,
+  active: true,
   beta: false,
   icon: "CreditCard",
   short_description:
@@ -36,7 +37,9 @@ Merchant eligibility, API specifications, credentials, payment confirmation, and
     "تسهيل مدفوعات العملاء من خلال البنك",
     "يتطلب تهيئة التاجر والحصول على مواصفات API من البنك",
   ],
-  settings: [],
+  settings: genericPaymentGatewaySettings(),
+  adapter_name: "alkuraimi",
+  provider_trait: "PaymentGatewayProvider",
 };
 
 export default config;

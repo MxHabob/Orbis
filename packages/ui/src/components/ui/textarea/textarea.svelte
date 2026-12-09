@@ -1,6 +1,7 @@
 <script lang="ts">
 import {
   cn,
+  handleEditableShortcutsKeydown,
   type WithElementRef,
   type WithoutChildren,
 } from "../../../utils.js";
@@ -11,9 +12,17 @@ let {
   value = $bindable(),
   dir = "auto",
   class: className,
+  onkeydown,
   "data-slot": dataSlot = "textarea",
   ...restProps
 }: WithoutChildren<WithElementRef<HTMLTextareaAttributes>> = $props();
+
+function handleKeyDown(
+  e: KeyboardEvent & { currentTarget: EventTarget & HTMLTextAreaElement },
+) {
+  onkeydown?.(e);
+  handleEditableShortcutsKeydown(e, ref ?? e.currentTarget);
+}
 </script>
 
 <textarea
@@ -25,5 +34,6 @@ let {
 	)}
 	{dir}
 	bind:value
+	onkeydown={handleKeyDown}
 	{...restProps}
 ></textarea>

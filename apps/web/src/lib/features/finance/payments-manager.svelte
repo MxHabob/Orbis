@@ -21,7 +21,8 @@ import {
 import { LoadingIndicator } from "@orbis/ui";
 import * as m from "$lib/paraglide/messages";
 import { localizeHref } from "$lib/paraglide/runtime";
-import { onMount } from "svelte";
+import { onDestroy, onMount } from "svelte";
+import QRCode from "qrcode";
 import { createInfiniteQuery, createQuery } from "@tanstack/svelte-query";
 import {
   api,
@@ -141,9 +142,13 @@ let selectedCurrency = $state(orgContext.baseCurrency || "");
 let paymentMethod = $state("cash");
 let sourceToken = $state("");
 let methodReference = $state("");
-const showsMethodReference = $derived(
-  paymentMethod === "bank_transfer" || paymentMethod === "check",
-);
+let gatewayFlowMode = $state<"pos_reference" | "payment_link">("pos_reference");
+let checkoutLinkUrl = $state("");
+let checkoutQrDataUrl = $state("");
+let pendingPaymentId = $state("");
+let isCreatingCheckoutLink = $state(false);
+let isCheckingStatus = $state(false);
+let statusPollTimer: ReturnType<typeof setInterval> | null = null;
 let receiptLines = $state<ReceiptLine[]>([createReceiptLine()]);
 const paymentAttemptKeys = new Map<string, string>();
 const availableCurrencies = $derived([
@@ -397,14 +402,103 @@ function removeReceiptLine(lineId: number) {
   receiptLines = receiptLines.filter((line) => line.id !== lineId);
 }
 
+function stopStatusPoll() {
+  if (statusPollTimer) {
+    clearInterval(statusPollTimer);
+    statusPollTimer = null;
+  }
+}
+
+onDestroy(() => {
+  stopStatusPoll();
+});
+
 function clearForm() {
+  stopStatusPoll();
   receiptNumber = "";
   paymentDate = formatDateKey(new Date());
   sourceToken = "";
   methodReference = "";
+  checkoutLinkUrl = "";
+  checkoutQrDataUrl = "";
+  pendingPaymentId = "";
   paymentAttemptKeys.clear();
   receiptLines = [createReceiptLine()];
   formError = "";
+}
+
+async function checkPendingPaymentStatus(silent = false) {
+  if (!pendingPaymentId || isCheckingStatus) return;
+  isCheckingStatus = true;
+  try {
+    const res = await api.gatewayPaymentStatus(pendingPaymentId);
+    const st = (res?.status ?? "").toLowerCase();
+    if (st === "completed" || st === "posted") {
+      stopStatusPoll();
+      toast.success(m.finance_ui_payment_confirmed_posted());
+      void refreshPaymentData(queryClient, orgId);
+      clearForm();
+      showAddForm = false;
+    } else if (!silent) {
+      toast.info(m.finance_ui_payment_still_pending());
+    }
+  } catch {
+    // Keep silent on background poll
+  } finally {
+    isCheckingStatus = false;
+  }
+}
+
+async function handleCreateCheckoutLink() {
+  if (!activeTreasuryId) {
+    formError = m.finance_ui_treasury_required();
+    return;
+  }
+  const [first, ...additional] = receiptLines
+    .filter((line) => line.accountId && (Number(line.amount) || 0) > 0)
+    .map((line) => ({
+      account_id: line.accountId,
+      amount: String(line.amount),
+      notes: line.notes.trim() || undefined,
+    }));
+  if (!first) {
+    formError = m.finance_ui_amount_must_be_positive();
+    return;
+  }
+  const payer = additional.length
+    ? undefined
+    : accountsById.get(first.account_id);
+  formError = "";
+  isCreatingCheckoutLink = true;
+  stopStatusPoll();
+  try {
+    const res = await api.createPaymentCheckoutLink({
+      account_id: activeTreasuryId,
+      receivable_account_id: first.account_id,
+      amount: first.amount,
+      additional_allocations: additional,
+      method: paymentMethod,
+      payer_name: payer?.name_ar || payer?.name || undefined,
+      notes: first.notes,
+      currency_code: selectedCurrency || undefined,
+      description: first.notes || undefined,
+    });
+    checkoutLinkUrl = res.checkout_url;
+    pendingPaymentId = res.payment_id;
+    checkoutQrDataUrl = await QRCode.toDataURL(res.checkout_url, {
+      width: 160,
+      margin: 1,
+    });
+    statusPollTimer = setInterval(() => {
+      void checkPendingPaymentStatus(true);
+    }, 5000);
+    toast.success(m.finance_ui_checkout_link_created());
+  } catch (error) {
+    formError =
+      extractErrorMessage(error) || m.finance_ui_checkout_link_failed();
+  } finally {
+    isCreatingCheckoutLink = false;
+  }
 }
 
 async function getPaymentAttemptKey(
@@ -506,9 +600,12 @@ async function handleSavePayment(continueEntry: boolean) {
       payer_name: payer?.name_ar || payer?.name || undefined,
       receipt_number: receiptNumber.trim() || undefined,
       payment_date: paymentDate || undefined,
-      reference: showsMethodReference
-        ? methodReference.trim() || undefined
-        : undefined,
+      reference:
+        paymentMethod === "bank_transfer" ||
+        paymentMethod === "check" ||
+        Boolean(selectedPaymentMethodObj?.is_digital_gateway)
+          ? methodReference.trim() || undefined
+          : undefined,
       notes: first.notes,
     };
     const storageKey = request.source
@@ -866,11 +963,14 @@ async function exportCsv() {
       <div>
         <FinanceInlineFormCard
           title={m.finance_ui_receipt_create_heading()}
-          busy={isSubmitting}
+          busy={isSubmitting || isCreatingCheckoutLink}
           errorMessage={formError}
-          repeatable
+          repeatable={!(Boolean(selectedPaymentMethodObj?.supports_checkout_link) && gatewayFlowMode === "payment_link")}
           saveDisabled={!selectedPaymentMethodObj || (selectedPaymentMethodObj.is_digital_gateway && receiptLines.length !== 1)}
-          onsave={handleSavePayment}
+          onsave={(continueEntry) =>
+            selectedPaymentMethodObj?.supports_checkout_link && gatewayFlowMode === "payment_link"
+              ? handleCreateCheckoutLink()
+              : handleSavePayment(continueEntry)}
           onclose={() => { formError = ""; showAddForm = false; }}
         >
           {#snippet metadata()}
@@ -895,7 +995,7 @@ async function exportCsv() {
                 loading={paymentMethodsQuery.isFetching}
                 loadFailed={paymentMethodsQuery.isError}
                 onretry={() => { void paymentMethodsQuery.refetch(); }}
-                onchange={(value) => { paymentMethod = value; selectedTreasuryId = ""; sourceToken = ""; methodReference = ""; }}
+                onchange={(value) => { stopStatusPoll(); paymentMethod = value; selectedTreasuryId = ""; sourceToken = ""; methodReference = ""; checkoutLinkUrl = ""; checkoutQrDataUrl = ""; pendingPaymentId = ""; gatewayFlowMode = "pos_reference"; }}
               />
               <div class="min-w-0">
                 <Label for="receipt-receiving-account" class="mb-1 block text-xs font-semibold text-foreground">{paymentMethod === "cash" ? m.finance_ui_cash_treasury() : m.finance_ui_account_type_bank()}</Label>
@@ -909,17 +1009,102 @@ async function exportCsv() {
                 />
               </div>
             </div>
-            {#if showsMethodReference}
-              <div class="min-w-0">
+            {#if selectedPaymentMethodObj?.supports_checkout_link}
+              <div class="inline-flex w-fit flex-wrap items-center gap-1 rounded-md border border-border bg-muted/50 p-1" role="tablist">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={gatewayFlowMode === "pos_reference"}
+                  class="rounded px-3 py-1.5 text-xs font-medium transition-colors {gatewayFlowMode === 'pos_reference' ? 'bg-background text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'}"
+                  onclick={() => { gatewayFlowMode = "pos_reference"; }}
+                >
+                  {m.finance_ui_gateway_mode_pos()}
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={gatewayFlowMode === "payment_link"}
+                  class="rounded px-3 py-1.5 text-xs font-medium transition-colors {gatewayFlowMode === 'payment_link' ? 'bg-background text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'}"
+                  onclick={() => { gatewayFlowMode = "payment_link"; }}
+                >
+                  {m.finance_ui_gateway_mode_link()}
+                </button>
+              </div>
+            {/if}
+            {#if paymentMethod === "bank_transfer" || paymentMethod === "check" || (selectedPaymentMethodObj?.is_digital_gateway && gatewayFlowMode === "pos_reference")}
+              <div class="min-w-0 space-y-2">
                 <Label for="receipt-method-reference" class="mb-1 block text-xs font-semibold">
-                  {paymentMethod === "check" ? m.finance_ui_check_reference_label() : m.finance_ui_transfer_reference_label()}
+                  {paymentMethod === "check"
+                    ? m.finance_ui_check_reference_label()
+                    : selectedPaymentMethodObj?.is_digital_gateway
+                      ? m.finance_ui_gateway_reference_label()
+                      : m.finance_ui_transfer_reference_label()}
                 </Label>
                 <Input id="receipt-method-reference"
                   bind:value={methodReference}
-                  placeholder={paymentMethod === "check" ? m.finance_ui_check_reference_placeholder() : m.finance_ui_transfer_reference_placeholder()}
+                  placeholder={paymentMethod === "check"
+                    ? m.finance_ui_check_reference_placeholder()
+                    : selectedPaymentMethodObj?.is_digital_gateway
+                      ? m.finance_ui_gateway_reference_placeholder()
+                      : m.finance_ui_transfer_reference_placeholder()}
                   class="h-9 text-xs"
                   disabled={isSubmitting}
                 />
+              </div>
+            {/if}
+            {#if selectedPaymentMethodObj?.supports_checkout_link && gatewayFlowMode === "payment_link"}
+              <div class="space-y-3 rounded-md border border-border bg-muted/20 p-3">
+                <p class="text-xs text-muted-foreground">
+                  {m.finance_ui_awaiting_parent_payment()}
+                </p>
+                {#if checkoutLinkUrl}
+                  <div class="flex flex-col gap-3 rounded-md border border-border bg-background p-3 sm:flex-row sm:items-center">
+                    {#if checkoutQrDataUrl}
+                      <img
+                        src={checkoutQrDataUrl}
+                        alt="Payment QR"
+                        class="h-28 w-28 shrink-0 rounded border border-border bg-white p-1"
+                      />
+                    {/if}
+                    <div class="min-w-0 flex-1 space-y-2 text-xs">
+                      <div class="truncate rounded bg-muted/40 px-2 py-1.5 font-mono text-foreground">
+                        {checkoutLinkUrl}
+                      </div>
+                      <div class="flex flex-wrap items-center gap-2">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          class="h-7 px-2.5 text-xs"
+                          onclick={() => {
+                            void navigator.clipboard?.writeText(checkoutLinkUrl);
+                            toast.success(m.finance_ui_link_copied());
+                          }}
+                        >
+                          {m.finance_ui_copy_link()}
+                        </Button>
+                        <a
+                          href={`https://wa.me/?text=${encodeURIComponent(checkoutLinkUrl)}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          class="inline-flex h-7 items-center rounded border border-border px-2.5 font-medium text-foreground hover:bg-muted"
+                        >
+                          {m.finance_ui_share_whatsapp()}
+                        </a>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          disabled={isCheckingStatus}
+                          class="h-7 px-2.5 text-xs text-primary"
+                          onclick={() => { void checkPendingPaymentStatus(false); }}
+                        >
+                          {m.finance_ui_check_payment_status()}
+                        </Button>
+                      </div>
+                    </div>
+                  </div>
+                {/if}
               </div>
             {/if}
             {#if selectedPaymentMethodObj?.requires_source_token}
@@ -1035,9 +1220,13 @@ async function exportCsv() {
                   variant="default"
                   size="sm"
                   class="h-9 text-xs font-bold"
-                  disabled={isSubmitting || !selectedPaymentMethodObj || (selectedPaymentMethodObj.is_digital_gateway && receiptLines.length !== 1)}
+                  disabled={isSubmitting || isCreatingCheckoutLink || !selectedPaymentMethodObj || (selectedPaymentMethodObj.is_digital_gateway && receiptLines.length !== 1)}
                 >
-                  {isSubmitting ? m.finance_ui_saving() : m.finance_ui_receipt_save()}
+                  {#if selectedPaymentMethodObj?.supports_checkout_link && gatewayFlowMode === "payment_link"}
+                    {isCreatingCheckoutLink ? m.finance_ui_saving() : m.finance_ui_create_checkout_link()}
+                  {:else}
+                    {isSubmitting ? m.finance_ui_saving() : m.finance_ui_receipt_save()}
+                  {/if}
                 </Button>
                 {@render continueButton?.()}
               </div>

@@ -72,7 +72,7 @@ Strict adherence to Saudi Central Bank security architecture and banking interop
       placeholder: "MID...",
     },
     {
-      id: "shared_secret",
+      id: "secret_key",
       label: "Shared Secret",
       label_ar: "مفتاح التشفير المشترك",
       type: "password",
@@ -82,7 +82,7 @@ Strict adherence to Saudi Central Bank security architecture and banking interop
       description_ar: "مفتاح التشفير الخاص بتوقيع حزم المعاملات البنكية.",
     },
     {
-      id: "gateway_host",
+      id: "api_url",
       label: "Bank Gateway Host URL",
       label_ar: "رابط خادم البوابة البنكية",
       type: "url",

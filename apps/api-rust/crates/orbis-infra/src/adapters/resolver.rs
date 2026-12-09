@@ -2,9 +2,16 @@ use async_trait::async_trait;
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64_STANDARD};
 use orbis_app::context::RequestContext;
 use orbis_app::ports::gateways::{
-    LlmGatewayPort, OcrGatewayPort, PaymentGatewayPort, SchedulingSolverPort, SurveillancePort,
+    LlmGatewayPort, NotificationPort, NotificationRequest, OcrGatewayPort, PaymentGatewayPort,
+    SchedulingSolverPort, SurveillancePort,
+};
+use orbis_app::ports::integration_pipeline::{
+    IntegrationPipelinePort, PipelineRequest, PipelineResult,
 };
 use orbis_app::ports::repositories::IntegrationRepository;
+use orbis_domain::entities::integration_pipeline::{
+    DiscoveredCapability, IntegrationCapability, NormalizedWebhookEvent, ProviderManifest,
+};
 use orbis_domain::entities::solver::{
     ExamProblem, ExamSolveJobStatus, SolveJobStatus, TimetableProblem,
 };
@@ -16,17 +23,35 @@ use crate::adapters::{
     authen::AuthenAdapter,
     hikvision::HikvisionAdapter,
     llm_adapter::{LlmAdapter, LlmAdapterConfig, LlmProviderProtocol},
-    moyasar::MoyasarAdapter,
+    notification::NotificationAdapter,
+    payment_driver::PaymentDriver,
     solver_adapter::RemoteTimefoldSolver,
+    storage::StorageResolver,
 };
 
 pub struct IntegrationResolver {
     pub integration_repo: Arc<dyn IntegrationRepository>,
+    pub notification_adapter: Option<Arc<NotificationAdapter>>,
+    pub storage_resolver: Option<Arc<StorageResolver>>,
 }
 
 impl IntegrationResolver {
     pub fn new(integration_repo: Arc<dyn IntegrationRepository>) -> Self {
-        Self { integration_repo }
+        Self {
+            integration_repo,
+            notification_adapter: None,
+            storage_resolver: None,
+        }
+    }
+
+    pub fn with_notification_adapter(mut self, adapter: Arc<NotificationAdapter>) -> Self {
+        self.notification_adapter = Some(adapter);
+        self
+    }
+
+    pub fn with_storage_resolver(mut self, resolver: Arc<StorageResolver>) -> Self {
+        self.storage_resolver = Some(resolver);
+        self
     }
 
     pub async fn check_ocr_connection(
@@ -536,7 +561,7 @@ impl LlmGatewayPort for IntegrationResolver {
 #[async_trait]
 impl PaymentGatewayPort for IntegrationResolver {
     async fn account_scope(&self, ctx: &RequestContext) -> Result<String, DomainError> {
-        self.moyasar_gateway(ctx).await?.account_scope(ctx).await
+        self.payment_gateway(ctx).await?.account_scope(ctx).await
     }
 
     async fn process_payment(
@@ -548,7 +573,7 @@ impl PaymentGatewayPort for IntegrationResolver {
         idempotency_key: Uuid,
         account_scope: &str,
     ) -> Result<String, DomainError> {
-        self.moyasar_gateway(ctx)
+        self.payment_gateway(ctx)
             .await?
             .process_payment(
                 ctx,
@@ -569,42 +594,330 @@ impl PaymentGatewayPort for IntegrationResolver {
         id: Uuid,
         account_scope: &str,
     ) -> Result<Option<String>, DomainError> {
-        self.moyasar_gateway(ctx)
+        self.payment_gateway(ctx)
             .await?
             .lookup_paid_payment(ctx, amount, currency, id, account_scope)
+            .await
+    }
+
+    async fn create_checkout_session(
+        &self,
+        ctx: &RequestContext,
+        amount: f64,
+        currency: &str,
+        description: &str,
+        success_url: &str,
+        cancel_url: &str,
+        payment_id: Uuid,
+    ) -> Result<orbis_domain::entities::integration_pipeline::CheckoutLinkResult, DomainError> {
+        self.payment_gateway(ctx)
+            .await?
+            .create_checkout_session(
+                ctx,
+                amount,
+                currency,
+                description,
+                success_url,
+                cancel_url,
+                payment_id,
+            )
             .await
     }
 }
 
 impl IntegrationResolver {
-    async fn moyasar_gateway(&self, ctx: &RequestContext) -> Result<MoyasarAdapter, DomainError> {
-        let configs = self
-            .integration_repo
-            .find_configs_by_org(ctx.tenant_id)
-            .await?;
+    async fn resolve_active_config_with_secrets(
+        &self,
+        org_id: Uuid,
+        categories: &[&str],
+    ) -> Result<
+        (
+            orbis_domain::entities::integration::IntegrationConfig,
+            Vec<orbis_domain::entities::integration::IntegrationSecret>,
+        ),
+        DomainError,
+    > {
+        let mut configs = self.integration_repo.find_configs_by_org(org_id).await?;
+        configs.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
         let config = configs
             .into_iter()
-            .find(|config| {
-                config.category == "payment-gateway"
-                    && config.is_enabled
-                    && config.provider_name == "moyasar"
+            .find(|c| {
+                c.is_enabled
+                    && categories
+                        .iter()
+                        .any(|cat| c.category.eq_ignore_ascii_case(cat))
             })
             .ok_or_else(|| {
-                DomainError::Validation("No active Moyasar payment gateway found".into())
+                DomainError::Validation(format!(
+                    "No active integration found for category: {}",
+                    categories.join(", ")
+                ))
             })?;
-        let secret_key = self
+        let secrets = self
             .integration_repo
             .get_secrets_by_config(config.id)
+            .await?;
+        Ok((config, secrets))
+    }
+
+    async fn payment_gateway(&self, ctx: &RequestContext) -> Result<PaymentDriver, DomainError> {
+        let (config, secrets) = self
+            .resolve_active_config_with_secrets(ctx.tenant_id, &["payment-gateway"])
+            .await?;
+        let secret_key = [
+            "secret_key",
+            "api_token",
+            "access_token",
+            "access_key",
+            "shared_secret",
+        ]
+        .iter()
+        .find_map(|key_name| {
+            secrets
+                .iter()
+                .find(|secret| secret.key_name == *key_name)
+                .map(|secret| secret.secret_key.clone())
+                .filter(|key| !key.trim().is_empty())
+        })
+        .ok_or_else(|| {
+            DomainError::Validation(format!(
+                "{} secret key is not configured",
+                config.provider_name
+            ))
+        })?;
+
+        PaymentDriver::from_config(
+            &config.provider_name,
+            secret_key,
+            config.settings.as_ref().unwrap_or(&serde_json::Value::Null),
+        )
+    }
+}
+
+#[async_trait]
+impl IntegrationPipelinePort for IntegrationResolver {
+    fn list_manifests(&self, category: Option<&str>) -> Vec<ProviderManifest> {
+        crate::adapters::driver_registry::builtin_manifests()
+            .into_iter()
+            .filter(|m| category.is_none_or(|c| m.category.eq_ignore_ascii_case(c)))
+            .collect()
+    }
+
+    async fn discover_capabilities(
+        &self,
+        org_id: Uuid,
+        category: Option<&str>,
+    ) -> Result<Vec<DiscoveredCapability>, DomainError> {
+        let mut configs = self.integration_repo.find_configs_by_org(org_id).await?;
+        configs.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+        Ok(configs
+            .into_iter()
+            .filter(|c| {
+                c.is_enabled && category.is_none_or(|cat| c.category.eq_ignore_ascii_case(cat))
+            })
+            .flat_map(|c| crate::adapters::driver_registry::discover_config_capabilities(&c))
+            .collect())
+    }
+
+    async fn execute(
+        &self,
+        ctx: &RequestContext,
+        request: &PipelineRequest,
+    ) -> Result<PipelineResult, DomainError> {
+        match request.capability {
+            IntegrationCapability::PaymentCard
+            | IntegrationCapability::PaymentMada
+            | IntegrationCapability::PaymentApplePay
+            | IntegrationCapability::PaymentWallet => {
+                let (config, _) = self
+                    .resolve_active_config_with_secrets(ctx.tenant_id, &["payment-gateway"])
+                    .await?;
+                let amount = request
+                    .amount
+                    .ok_or_else(|| DomainError::Validation("Payment amount is required".into()))?;
+                let currency = request.currency.as_deref().ok_or_else(|| {
+                    DomainError::Validation("Payment currency is required".into())
+                })?;
+                let source = request.source.as_deref().ok_or_else(|| {
+                    DomainError::Validation("Payment source token is required".into())
+                })?;
+                let idempotency_key = request.idempotency_key.unwrap_or_else(Uuid::new_v4);
+                let scope = self.account_scope(ctx).await?;
+                let reference = self
+                    .process_payment(ctx, amount, currency, source, idempotency_key, &scope)
+                    .await?;
+                Ok(PipelineResult {
+                    provider_id: config.provider_name,
+                    integration_id: config.id,
+                    external_reference: reference.clone(),
+                    status: "succeeded".into(),
+                    raw: serde_json::json!({ "reference": reference }),
+                })
+            }
+            IntegrationCapability::AiChat => {
+                let (config, _) = self
+                    .resolve_active_config_with_secrets(ctx.tenant_id, &["ai-provider"])
+                    .await?;
+                let model = request.payload["model"].as_str().unwrap_or("default");
+                let system_prompt = request.payload["system_prompt"].as_str().unwrap_or("");
+                let user_prompt = request.payload["user_prompt"].as_str().unwrap_or("");
+                let temperature = request.payload["temperature"].as_f64().unwrap_or(0.3);
+                let text = self
+                    .generate_text(ctx, model, system_prompt, user_prompt, temperature)
+                    .await?;
+                Ok(PipelineResult {
+                    provider_id: config.provider_name,
+                    integration_id: config.id,
+                    external_reference: Uuid::new_v4().to_string(),
+                    status: "completed".into(),
+                    raw: serde_json::json!({ "text": text }),
+                })
+            }
+            IntegrationCapability::SurveillanceFace => {
+                let (config, _) = self
+                    .resolve_active_config_with_secrets(
+                        ctx.tenant_id,
+                        &["surveillance", "ai-vision"],
+                    )
+                    .await?;
+                let bytes_b64 = request.payload["image_base64"].as_str().ok_or_else(|| {
+                    DomainError::Validation("image_base64 is required for SurveillanceFace".into())
+                })?;
+                let image_data = BASE64_STANDARD.decode(bytes_b64).map_err(|error| {
+                    DomainError::Validation(format!("Invalid base64 image payload: {error}"))
+                })?;
+                let person_id = self.detect_face(ctx, &image_data).await?;
+                Ok(PipelineResult {
+                    provider_id: config.provider_name,
+                    integration_id: config.id,
+                    external_reference: person_id.clone().unwrap_or_default(),
+                    status: if person_id.is_some() {
+                        "matched"
+                    } else {
+                        "unmatched"
+                    }
+                    .into(),
+                    raw: serde_json::json!({ "person_id": person_id }),
+                })
+            }
+            IntegrationCapability::OcrExtract => {
+                let (config, _) = self
+                    .resolve_active_config_with_secrets(ctx.tenant_id, &["ai-service"])
+                    .await?;
+                let bytes_b64 = request.payload["file_base64"].as_str().ok_or_else(|| {
+                    DomainError::Validation("file_base64 is required for OcrExtract".into())
+                })?;
+                let mime_type = request.payload["mime_type"]
+                    .as_str()
+                    .unwrap_or("application/pdf");
+                let bytes = BASE64_STANDARD.decode(bytes_b64).map_err(|error| {
+                    DomainError::Validation(format!("Invalid base64 file payload: {error}"))
+                })?;
+                let text = self.extract_text(ctx, &bytes, mime_type).await?;
+                Ok(PipelineResult {
+                    provider_id: config.provider_name,
+                    integration_id: config.id,
+                    external_reference: config.id.to_string(),
+                    status: "completed".into(),
+                    raw: serde_json::json!({ "text": text }),
+                })
+            }
+            IntegrationCapability::NotificationEmail
+            | IntegrationCapability::NotificationSms
+            | IntegrationCapability::NotificationWhatsapp => {
+                let adapter = self.notification_adapter.as_ref().ok_or_else(|| {
+                    DomainError::Internal("NotificationAdapter is not attached to resolver".into())
+                })?;
+                let (config, _) = self
+                    .resolve_active_config_with_secrets(ctx.tenant_id, &["communication"])
+                    .await?;
+                let channel = match request.capability {
+                    IntegrationCapability::NotificationEmail => "email",
+                    IntegrationCapability::NotificationWhatsapp => "whatsapp",
+                    _ => "sms",
+                };
+                let recipient = request.payload["recipient"]
+                    .as_str()
+                    .ok_or_else(|| DomainError::Validation("recipient is required".into()))?;
+                let body = request.payload["body"]
+                    .as_str()
+                    .ok_or_else(|| DomainError::Validation("body is required".into()))?;
+                let subject = request.payload["subject"].as_str().map(str::to_string);
+                let req = NotificationRequest::new(channel, recipient, subject, body)
+                    .with_integration(config.id);
+                adapter.send(ctx, &req).await?;
+                Ok(PipelineResult {
+                    provider_id: config.provider_name,
+                    integration_id: config.id,
+                    external_reference: Uuid::new_v4().to_string(),
+                    status: "sent".into(),
+                    raw: serde_json::json!({ "channel": channel }),
+                })
+            }
+            IntegrationCapability::StorageObject => {
+                let resolver = self.storage_resolver.as_ref().ok_or_else(|| {
+                    DomainError::Internal("StorageResolver is not attached to resolver".into())
+                })?;
+                let (config, _) = self
+                    .resolve_active_config_with_secrets(ctx.tenant_id, &["storage"])
+                    .await?;
+                resolver
+                    .check_integration_connection(config.org_id, &config.provider_name)
+                    .await?;
+                Ok(PipelineResult {
+                    provider_id: config.provider_name,
+                    integration_id: config.id,
+                    external_reference: config.id.to_string(),
+                    status: "ready".into(),
+                    raw: serde_json::json!({ "category": "storage" }),
+                })
+            }
+            IntegrationCapability::SolverSchedule => {
+                let _solver = self.resolve_solver_adapter(ctx).await?;
+                Ok(PipelineResult {
+                    provider_id: "solver-service".into(),
+                    integration_id: Uuid::nil(),
+                    external_reference: "solver".into(),
+                    status: "ready".into(),
+                    raw: serde_json::json!({ "category": "automation" }),
+                })
+            }
+            _ => Err(DomainError::Validation(format!(
+                "Capability {:?} is not yet wired in the unified pipeline executor",
+                request.capability
+            ))),
+        }
+    }
+
+    async fn handle_webhook(
+        &self,
+        provider_id: &str,
+        integration_id: Uuid,
+        signature_header: Option<&str>,
+        raw_body: &[u8],
+    ) -> Result<NormalizedWebhookEvent, DomainError> {
+        let config = self
+            .integration_repo
+            .find_configs_by_provider(provider_id)
             .await?
             .into_iter()
-            .find(|secret| secret.key_name == "secret_key")
-            .map(|secret| secret.secret_key)
-            .filter(|key| !key.trim().is_empty())
-            .ok_or_else(|| {
-                DomainError::Validation("Moyasar secret key is not configured".into())
-            })?;
-
-        Ok(MoyasarAdapter::new(secret_key))
+            .find(|c| c.id == integration_id)
+            .ok_or_else(|| DomainError::NotFound("Integration not found".into()))?;
+        if !config.is_enabled || !config.provider_name.eq_ignore_ascii_case(provider_id) {
+            return Err(DomainError::Validation(
+                "Integration is disabled or provider mismatch".into(),
+            ));
+        }
+        let secrets = self
+            .integration_repo
+            .get_secrets_by_config(config.id)
+            .await?;
+        crate::adapters::driver_registry::normalize_webhook_payload(
+            &config,
+            &secrets,
+            signature_header,
+            raw_body,
+        )
     }
 }
 
@@ -615,58 +928,37 @@ impl SurveillancePort for IntegrationResolver {
         ctx: &RequestContext,
         image_data: &[u8],
     ) -> Result<Option<String>, DomainError> {
-        let configs = self
-            .integration_repo
-            .find_configs_by_org(ctx.tenant_id)
+        let (config, secrets) = self
+            .resolve_active_config_with_secrets(ctx.tenant_id, &["surveillance", "ai-vision"])
             .await?;
-        let active_camera = configs.into_iter().find(|config| {
-            config.is_enabled
-                && (config.category == "surveillance"
-                    || (config.category == "ai-vision" && config.provider_name == "authen"))
-        });
+        let api_key = secrets
+            .into_iter()
+            .find(|s| s.key_name == "api_key")
+            .map(|s| s.secret_key)
+            .unwrap_or_default();
+        let api_url = config
+            .settings
+            .as_ref()
+            .and_then(|s| s.get("api_url"))
+            .and_then(|v| v.as_str())
+            .unwrap_or_default()
+            .to_string();
 
-        match active_camera {
-            Some(config) => {
-                let secrets = self
-                    .integration_repo
-                    .get_secrets_by_config(config.id)
-                    .await?;
-                let api_key = secrets
-                    .into_iter()
-                    .find(|s| s.key_name == "api_key")
-                    .map(|s| s.secret_key)
-                    .unwrap_or_default();
-
-                if config.provider_name == "hikvision" {
-                    let api_url = config
-                        .settings
-                        .as_ref()
-                        .and_then(|s| s.get("api_url"))
-                        .and_then(|v| v.as_str())
-                        .unwrap_or_default()
-                        .to_string();
-                    let adapter = HikvisionAdapter::new(api_url, api_key);
-                    adapter.detect_face(ctx, image_data).await
-                } else if config.provider_name == "authen" {
-                    let api_url = config
-                        .settings
-                        .as_ref()
-                        .and_then(|s| s.get("api_url"))
-                        .and_then(|v| v.as_str())
-                        .unwrap_or_default()
-                        .to_string();
-                    let adapter = AuthenAdapter::new(api_url, api_key);
-                    adapter.detect_face(ctx, image_data).await
-                } else {
-                    Err(DomainError::Validation(format!(
-                        "Unsupported Surveillance Provider: {}",
-                        config.provider_name
-                    )))
-                }
+        match config.provider_name.to_ascii_lowercase().as_str() {
+            "hikvision" | "hikvision-camera" => {
+                HikvisionAdapter::new(api_url, api_key)
+                    .detect_face(ctx, image_data)
+                    .await
             }
-            None => Err(DomainError::Validation(
-                "No active Surveillance integration found".into(),
-            )),
+            "authen" => {
+                AuthenAdapter::new(api_url, api_key)
+                    .detect_face(ctx, image_data)
+                    .await
+            }
+            _ => Err(DomainError::Validation(format!(
+                "Unsupported Surveillance Provider: {}",
+                config.provider_name
+            ))),
         }
     }
 }
@@ -718,15 +1010,15 @@ impl OcrGatewayPort for IntegrationResolver {
         bytes: &[u8],
         _mime_type: &str,
     ) -> Result<Option<String>, DomainError> {
-        let configs = self
-            .integration_repo
-            .find_configs_by_org(ctx.tenant_id)
-            .await?;
-        let Some(config) = configs.into_iter().find(|c| {
-            c.is_enabled && (c.provider_name == "ocr-service" || c.provider_name.contains("ocr"))
-        }) else {
+        let Ok((config, secrets)) = self
+            .resolve_active_config_with_secrets(ctx.tenant_id, &["ai-service"])
+            .await
+        else {
             return Ok(None);
         };
+        if config.provider_name != "ocr-service" && !config.provider_name.contains("ocr") {
+            return Ok(None);
+        }
 
         let provider = config
             .settings
@@ -735,10 +1027,6 @@ impl OcrGatewayPort for IntegrationResolver {
             .and_then(|v| v.as_str())
             .unwrap_or("tesseract");
 
-        let secrets = self
-            .integration_repo
-            .get_secrets_by_config(config.id)
-            .await?;
         let api_key = secrets
             .into_iter()
             .find(|s| s.key_name == "api_key")

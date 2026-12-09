@@ -141,8 +141,19 @@ const guardiansQuery = createQuery(() => ({
 }));
 
 const integrationsQuery = createQuery<IntegrationDto[]>(() => ({
-  queryKey: ["integrations", orgId],
+  queryKey: queryKeys.integration.list(orgId),
   queryFn: () => api.listIntegrations(),
+  enabled: open && Boolean(orgId),
+  staleTime: 2 * 60 * 1000,
+}));
+
+const capabilitiesQuery = createQuery(() => ({
+  queryKey: [
+    ...queryKeys.integration.list(orgId),
+    "capabilities",
+    "all",
+  ] as const,
+  queryFn: () => api.discoverIntegrationCapabilities(),
   enabled: open && Boolean(orgId),
   staleTime: 2 * 60 * 1000,
 }));
@@ -151,42 +162,28 @@ const activeIntegrations = $derived(
   (integrationsQuery.data ?? []).filter((i) => i.is_enabled),
 );
 
-const whatsappIntegration = $derived(
-  activeIntegrations.find(
-    (i) =>
-      i.category?.toLowerCase() === "whatsapp" ||
-      ["whatsapp", "meta", "twilio_whatsapp"].includes(
-        i.provider_name?.toLowerCase(),
-      ),
+const capabilityKeys = $derived(
+  new Set(
+    (capabilitiesQuery.data ?? []).map(
+      (c) => `${c.integration_id}:${c.method_id}`,
+    ),
   ),
+);
+
+const whatsappIntegration = $derived(
+  activeIntegrations.find((i) => capabilityKeys.has(`${i.id}:whatsapp`)),
 );
 
 const smsIntegration = $derived(
-  activeIntegrations.find(
-    (i) =>
-      i.category?.toLowerCase() === "sms" ||
-      ["twilio", "unifonic", "yamamah", "sms"].includes(
-        i.provider_name?.toLowerCase(),
-      ),
-  ),
+  activeIntegrations.find((i) => capabilityKeys.has(`${i.id}:sms`)),
 );
 
 const emailIntegration = $derived(
-  activeIntegrations.find(
-    (i) =>
-      i.category?.toLowerCase() === "email" ||
-      ["smtp", "resend", "sendgrid", "mailgun", "postmark", "email"].includes(
-        i.provider_name?.toLowerCase(),
-      ),
-  ),
+  activeIntegrations.find((i) => capabilityKeys.has(`${i.id}:email`)),
 );
 
 const meetIntegration = $derived(
-  activeIntegrations.find((i) =>
-    ["google_meet", "meet", "zoom", "teams", "jitsi", "video"].includes(
-      `${i.category || ""} ${i.provider_name || ""}`.toLowerCase(),
-    ),
-  ),
+  activeIntegrations.find((i) => capabilityKeys.has(`${i.id}:video`)),
 );
 
 const meetLaunchUrl = $derived.by(() => {
@@ -196,10 +193,7 @@ const meetLaunchUrl = $derived.by(() => {
     (typeof cfg.meeting_url === "string" && cfg.meeting_url) ||
     (typeof cfg.url === "string" && cfg.url) ||
     "";
-  if (configured) return configured;
-  const provider = `${meetIntegration?.provider_name || ""}`.toLowerCase();
-  if (provider.includes("meet")) return "https://meet.google.com/new";
-  return "";
+  return configured;
 });
 
 interface ResolvedGuardian {

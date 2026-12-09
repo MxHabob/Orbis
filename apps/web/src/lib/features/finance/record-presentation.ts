@@ -27,11 +27,11 @@ export function paymentMethodLabel(value: string) {
     case "check":
       return m.finance_ui_payment_method_check();
     case "credit_card":
-      return m.finance_ui_payment_method_credit_card_moyasar();
+      return m.finance_ui_payment_method_credit_card();
     case "mada":
       return m.finance_ui_payment_method_mada();
     case "apple_pay":
-      return m.finance_ui_payment_moyasar_apple_pay();
+      return m.finance_ui_payment_method_apple_pay();
     default:
       return value;
   }

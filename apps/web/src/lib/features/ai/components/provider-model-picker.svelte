@@ -55,7 +55,7 @@ const switchProviderMutation = useSwitchActiveAiProvider();
 
 // Helper to find matching OrbisApp from @orbis/app-store
 function findAppForProvider(providerNameOrId: string): OrbisApp | undefined {
-  const norm = normalizeProviderName(canonicalProviderId(providerNameOrId));
+  const norm = normalizeProviderName(providerNameOrId);
   return aiApps.find((app) => {
     const identifiers = [app.id, app.adapter_name, app.name]
       .filter((identifier): identifier is string => Boolean(identifier))
@@ -71,16 +71,6 @@ function findAppForProvider(providerNameOrId: string): OrbisApp | undefined {
 
 function normalizeProviderName(value: string): string {
   return value.toLowerCase().replace(/[^a-z0-9]/g, "");
-}
-
-function canonicalProviderId(value: string): string {
-  const normalized = normalizeProviderName(value);
-  const aliases: Record<string, string> = {
-    claude: "anthropic",
-    google: "gemini-ai",
-    gemini: "gemini-ai",
-  };
-  return aliases[normalized] ?? value;
 }
 
 // Extract model options dynamically from app settings

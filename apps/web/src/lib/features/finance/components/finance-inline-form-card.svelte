@@ -64,7 +64,7 @@ onMount(() => {
   <form
     aria-label={title}
     aria-busy={busy}
-    class="flex min-h-0 min-w-0 flex-col text-start {inSheet ? 'h-full' : 'max-h-[min(58dvh,32rem)] overflow-hidden rounded-lg border bg-card'}"
+    class="flex min-h-0 min-w-0 flex-col text-start {inSheet ? 'h-full' : 'max-h-[min(78dvh,48rem)] overflow-hidden rounded-lg border bg-card'}"
     onsubmit={(event) => {
       event.preventDefault();
       if (!busy && !saveDisabled) void onsave(event.submitter?.hasAttribute("data-continue-entry") ?? false);

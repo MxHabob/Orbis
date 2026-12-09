@@ -825,6 +825,22 @@ pub struct StudentFeeSummary {
     pub balance: Decimal,
 }
 
+enum PaymentExecutionMode {
+    Standard {
+        source: Option<String>,
+    },
+    CheckoutLink {
+        description: String,
+        success_url: String,
+        cancel_url: String,
+    },
+}
+
+enum PaymentExecutionOutcome {
+    Posted(Payment),
+    CheckoutLink(orbis_domain::entities::integration_pipeline::CheckoutLinkResult),
+}
+
 impl FinanceService {
     pub(crate) async fn open_registration_account(
         &self,
@@ -1229,6 +1245,63 @@ impl FinanceService {
         .await
     }
 
+    pub async fn create_checkout_link_payment(
+        &self,
+        ctx: &RequestContext,
+        org_id: Uuid,
+        fee_id: Option<Uuid>,
+        student_id: Option<Uuid>,
+        enrollment_id: Option<Uuid>,
+        account_id: Uuid,
+        receivable_account_id: Option<Uuid>,
+        amount: Decimal,
+        additional_allocations: Vec<ReceiptAllocationInput>,
+        method: PaymentMethod,
+        payer_name: Option<String>,
+        payer_phone: Option<String>,
+        notes: Option<String>,
+        requested_currency: Option<String>,
+        description: String,
+        success_url: String,
+        cancel_url: String,
+    ) -> Result<orbis_domain::entities::integration_pipeline::CheckoutLinkResult, DomainError> {
+        match self
+            .execute_payment_flow(
+                ctx,
+                org_id,
+                fee_id,
+                student_id,
+                enrollment_id,
+                account_id,
+                receivable_account_id,
+                amount,
+                additional_allocations,
+                method,
+                payer_name,
+                payer_phone,
+                None,
+                None,
+                None,
+                notes,
+                Some(Uuid::new_v4()),
+                requested_currency,
+                None,
+                None,
+                PaymentExecutionMode::CheckoutLink {
+                    description,
+                    success_url,
+                    cancel_url,
+                },
+            )
+            .await?
+        {
+            PaymentExecutionOutcome::CheckoutLink(link) => Ok(link),
+            PaymentExecutionOutcome::Posted(_) => Err(DomainError::Internal(
+                "Unexpected posted payment for checkout link".into(),
+            )),
+        }
+    }
+
     pub async fn process_payment_with_dimensions(
         &self,
         ctx: &RequestContext,
@@ -1253,6 +1326,63 @@ impl FinanceService {
         requested_org_unit_id: Option<Uuid>,
         requested_cost_center_id: Option<Uuid>,
     ) -> Result<Payment, DomainError> {
+        match self
+            .execute_payment_flow(
+                ctx,
+                org_id,
+                fee_id,
+                student_id,
+                enrollment_id,
+                account_id,
+                receivable_account_id,
+                amount,
+                additional_allocations,
+                method,
+                payer_name,
+                payer_phone,
+                reference,
+                receipt_number,
+                payment_date,
+                notes,
+                idempotency_key,
+                requested_currency,
+                requested_org_unit_id,
+                requested_cost_center_id,
+                PaymentExecutionMode::Standard { source },
+            )
+            .await?
+        {
+            PaymentExecutionOutcome::Posted(payment) => Ok(payment),
+            PaymentExecutionOutcome::CheckoutLink(_) => Err(DomainError::Internal(
+                "Unexpected checkout link for standard payment".into(),
+            )),
+        }
+    }
+
+    async fn execute_payment_flow(
+        &self,
+        ctx: &RequestContext,
+        org_id: Uuid,
+        fee_id: Option<Uuid>,
+        student_id: Option<Uuid>,
+        enrollment_id: Option<Uuid>,
+        account_id: Uuid,
+        receivable_account_id: Option<Uuid>,
+        amount: Decimal,
+        additional_allocations: Vec<ReceiptAllocationInput>,
+        method: PaymentMethod,
+        payer_name: Option<String>,
+        payer_phone: Option<String>,
+        reference: Option<String>,
+        receipt_number: Option<String>,
+        payment_date: Option<NaiveDate>,
+        notes: Option<String>,
+        idempotency_key: Option<Uuid>,
+        requested_currency: Option<String>,
+        requested_org_unit_id: Option<Uuid>,
+        requested_cost_center_id: Option<Uuid>,
+        mode: PaymentExecutionMode,
+    ) -> Result<PaymentExecutionOutcome, DomainError> {
         self.permission_checker
             .check(ctx, Permission::ProcessPayment)
             .await?;
@@ -1299,10 +1429,22 @@ impl FinanceService {
         } else {
             now
         };
-        let requires_gateway = matches!(
-            method,
-            PaymentMethod::CreditCard | PaymentMethod::Mada | PaymentMethod::ApplePay
-        );
+        let has_gateway_source = match &mode {
+            PaymentExecutionMode::Standard { source } => source
+                .as_deref()
+                .is_some_and(|value| !value.trim().is_empty()),
+            PaymentExecutionMode::CheckoutLink { .. } => false,
+        };
+        let is_checkout_link = matches!(mode, PaymentExecutionMode::CheckoutLink { .. });
+        let requires_gateway = is_checkout_link
+            || (has_gateway_source
+                && matches!(
+                    method,
+                    PaymentMethod::CreditCard
+                        | PaymentMethod::Mada
+                        | PaymentMethod::ApplePay
+                        | PaymentMethod::Other
+                ));
         let payment_id = match idempotency_key {
             Some(id) => id,
             None if requires_gateway => {
@@ -1395,7 +1537,7 @@ impl FinanceService {
                     additional_allocations.is_empty()
                 };
                 if matches_allocations {
-                    return Ok(existing);
+                    return Ok(PaymentExecutionOutcome::Posted(existing));
                 }
             }
             return Err(DomainError::ConcurrencyConflict(
@@ -1449,11 +1591,12 @@ impl FinanceService {
             )
             .await?;
 
-        // 3. Validate and prepare StudentFee update if fee_id is provided
+        // 3. Validate and prepare StudentFee update if fee_id is provided,
+        // or FIFO auto-allocate open student fees for direct student account receipts.
         let mut receivable_acct = direct_receivable_account;
         let mut student_resolved_id = student_id;
         let mut enrollment_resolved_id = enrollment_id;
-        let mut fee_update = None;
+        let mut fee_updates: Vec<(StudentFee, StudentFee)> = Vec::new();
 
         if let Some(f_id) = fee_id {
             let mut fee = self
@@ -1490,39 +1633,11 @@ impl FinanceService {
             enrollment_resolved_id = fee.enrollment_id;
             let previous_fee = fee.clone();
             fee.apply_payment(amount);
-            fee_update = Some((previous_fee, fee.clone()));
+            fee_updates.push((previous_fee, fee.clone()));
 
-            let invoice_fee_id = fee
-                .discount_details
-                .as_ref()
-                .and_then(|details| details.get("invoice_fee_id"))
-                .and_then(serde_json::Value::as_str)
-                .and_then(|value| Uuid::parse_str(value).ok())
-                .unwrap_or(f_id);
-            let invoice = self
-                .journal_repo
-                .find_by_source(org_id, "student_fee_invoice", invoice_fee_id)
-                .await?
-                .into_iter()
-                .find(|entry| {
-                    !entry.is_reversed
-                        && matches!(
-                            entry.status,
-                            JournalPostingStatus::Posted | JournalPostingStatus::Reconciled
-                        )
-                });
-            let (invoice_account_id, invoice_currency) = if let Some(invoice) = invoice {
-                (invoice.debit_account_id, invoice.currency_code)
-            } else {
-                // Fees recorded before invoice posting used their template as the counterpart.
-                let template = self
-                    .fee_template_repo
-                    .find_by_id(fee.fee_template_id)
-                    .await?
-                    .filter(|template| template.org_id == org_id)
-                    .ok_or_else(|| DomainError::NotFound("Fee template not found".into()))?;
-                (template.receivable_account_id, template.currency_code)
-            };
+            let (invoice_account_id, invoice_currency) = self
+                .fee_receivable_account_and_currency(org_id, &fee)
+                .await?;
 
             if !invoice_currency.eq_ignore_ascii_case(&transaction_currency) {
                 return Err(DomainError::Validation(
@@ -1563,6 +1678,10 @@ impl FinanceService {
         };
 
         let mut allocation_lines = Vec::with_capacity(additional_allocations.len());
+        let mut direct_account_credits = Vec::with_capacity(1 + additional_allocations.len());
+        if direct_receivable_account.is_some() {
+            direct_account_credits.push((receivable_acct, first_amount));
+        }
         for allocation in additional_allocations {
             let account = self
                 .get_account(org_id, allocation.account_id)
@@ -1572,6 +1691,9 @@ impl FinanceService {
                 })?;
             if !is_receivable_account(&account, org_id, &transaction_currency) {
                 return Err(DomainError::Validation("Receipt allocation requires an active, non-treasury account in the receipt currency".into()));
+            }
+            if direct_receivable_account.is_some() {
+                direct_account_credits.push((account.id, allocation.amount));
             }
             allocation_lines.push(JournalEntryLine {
                 id: Uuid::new_v4(),
@@ -1589,6 +1711,22 @@ impl FinanceService {
                 entity_type: None,
                 entity_id: None,
             });
+        }
+        if fee_id.is_none() && !direct_account_credits.is_empty() {
+            let (auto_updates, resolved_student) = self
+                .auto_allocate_student_fees_fifo(
+                    org_id,
+                    &direct_account_credits,
+                    &transaction_currency,
+                    org_settings.finance.allow_partial_payments,
+                )
+                .await?;
+            if student_resolved_id.is_none() {
+                student_resolved_id = resolved_student;
+            }
+            if !requires_gateway {
+                fee_updates = auto_updates;
+            }
         }
 
         let posting_treasury_id = if requires_gateway {
@@ -1755,11 +1893,6 @@ impl FinanceService {
             org_unit_id: resolved_org_unit_id,
         };
         if requires_gateway {
-            let source = source
-                .filter(|source| !source.trim().is_empty())
-                .ok_or_else(|| {
-                    DomainError::Validation("Electronic payment source token is required".into())
-                })?;
             let descriptor = serde_json::json!({
                 "actor": ctx.user_id(), "fee": fee_id, "account": account_id,
                 "student": student_id, "enrollment": enrollment_id, "amount": amount,
@@ -1780,34 +1913,58 @@ impl FinanceService {
                     gateway_account_scope,
                 })
                 .await?;
-            let gateway_reference = self
-                .payment_gateway
-                .process_payment(
-                    ctx,
-                    gateway_amount(plan.payment.amount)?,
-                    &plan.payment.currency_code,
-                    &source,
-                    plan.payment.id,
-                    &plan.gateway_account_scope,
-                )
-                .await?;
-            return self
-                .post_confirmed_gateway_payment(ctx, plan, gateway_reference)
-                .await;
+            match mode {
+                PaymentExecutionMode::CheckoutLink {
+                    description,
+                    success_url,
+                    cancel_url,
+                } => {
+                    let link = self
+                        .payment_gateway
+                        .create_checkout_session(
+                            ctx,
+                            gateway_amount(plan.payment.amount)?,
+                            &plan.payment.currency_code,
+                            &description,
+                            &success_url,
+                            &cancel_url,
+                            plan.payment.id,
+                        )
+                        .await?;
+                    return Ok(PaymentExecutionOutcome::CheckoutLink(link));
+                }
+                PaymentExecutionMode::Standard { source } => {
+                    let source = source
+                        .filter(|source| !source.trim().is_empty())
+                        .ok_or_else(|| {
+                            DomainError::Validation(
+                                "Electronic payment source token is required".into(),
+                            )
+                        })?;
+                    let gateway_reference = self
+                        .payment_gateway
+                        .process_payment(
+                            ctx,
+                            gateway_amount(plan.payment.amount)?,
+                            &plan.payment.currency_code,
+                            &source,
+                            plan.payment.id,
+                            &plan.gateway_account_scope,
+                        )
+                        .await?;
+                    let posted = self
+                        .post_confirmed_gateway_payment(ctx, plan, gateway_reference)
+                        .await?;
+                    return Ok(PaymentExecutionOutcome::Posted(posted));
+                }
+            }
         }
 
         self.payment_repo
-            .save_payment_posting(
-                ctx,
-                &payment,
-                &entry,
-                fee_update
-                    .as_ref()
-                    .map(|(previous, updated)| (previous, updated)),
-            )
+            .save_payment_posting(ctx, &payment, &entry, &fee_updates)
             .await?;
 
-        Ok(payment)
+        Ok(PaymentExecutionOutcome::Posted(payment))
     }
 
     pub async fn gateway_payment_status(
@@ -1899,7 +2056,7 @@ impl FinanceService {
                 ))
             };
         }
-        let update = if let Some(fee_id) = payment.fee_id {
+        let updates = if let Some(fee_id) = payment.fee_id {
             let fee = self
                 .student_fee_repo
                 .find_by_id(fee_id)
@@ -1919,18 +2076,29 @@ impl FinanceService {
             }
             let mut updated = fee.clone();
             updated.apply_payment(payment.amount);
-            Some((fee, updated))
+            vec![(fee, updated)]
         } else {
-            None
+            let org_settings = self.policy_repo.get_settings(payment.org_id).await?;
+            let credit_lines: Vec<(Uuid, Decimal)> = plan
+                .journal
+                .lines
+                .iter()
+                .filter(|line| line.credit_amount > Decimal::ZERO)
+                .map(|line| (line.account_id, line.credit_amount))
+                .collect();
+            let (auto_updates, _) = self
+                .auto_allocate_student_fees_fifo(
+                    payment.org_id,
+                    &credit_lines,
+                    &payment.currency_code,
+                    org_settings.finance.allow_partial_payments,
+                )
+                .await?;
+            auto_updates
         };
         let result = self
             .payment_repo
-            .save_payment_posting(
-                ctx,
-                payment,
-                &plan.journal,
-                update.as_ref().map(|(old, new)| (old, new)),
-            )
+            .save_payment_posting(ctx, payment, &plan.journal, &updates)
             .await;
         if let Err(error) = result {
             if let Some(existing) =
@@ -1946,6 +2114,181 @@ impl FinanceService {
             return Err(error);
         }
         Ok(plan.payment)
+    }
+
+    async fn fee_receivable_account_and_currency(
+        &self,
+        org_id: Uuid,
+        fee: &StudentFee,
+    ) -> Result<(Uuid, String), DomainError> {
+        let invoice_fee_id = fee
+            .discount_details
+            .as_ref()
+            .and_then(|details| details.get("invoice_fee_id"))
+            .and_then(serde_json::Value::as_str)
+            .and_then(|value| Uuid::parse_str(value).ok())
+            .unwrap_or(fee.id);
+        let invoice = self
+            .journal_repo
+            .find_by_source(org_id, "student_fee_invoice", invoice_fee_id)
+            .await?
+            .into_iter()
+            .find(|entry| {
+                !entry.is_reversed
+                    && matches!(
+                        entry.status,
+                        JournalPostingStatus::Posted | JournalPostingStatus::Reconciled
+                    )
+            });
+        if let Some(invoice) = invoice {
+            Ok((invoice.debit_account_id, invoice.currency_code))
+        } else {
+            let template = self
+                .fee_template_repo
+                .find_by_id(fee.fee_template_id)
+                .await?
+                .filter(|template| template.org_id == org_id)
+                .ok_or_else(|| DomainError::NotFound("Fee template not found".into()))?;
+            Ok((template.receivable_account_id, template.currency_code))
+        }
+    }
+
+    async fn auto_allocate_student_fees_fifo(
+        &self,
+        org_id: Uuid,
+        account_credits: &[(Uuid, Decimal)],
+        currency_code: &str,
+        allow_partial_payments: bool,
+    ) -> Result<(Vec<(StudentFee, StudentFee)>, Option<Uuid>), DomainError> {
+        let mut by_account: BTreeMap<Uuid, Decimal> = BTreeMap::new();
+        for (acct_id, amt) in account_credits {
+            if *amt > Decimal::ZERO {
+                *by_account.entry(*acct_id).or_insert(Decimal::ZERO) += *amt;
+            }
+        }
+        let mut updates = Vec::new();
+        let mut resolved_student = None;
+        for (acct_id, mut remaining) in by_account {
+            let Some(account) = self.account_repo.find_by_id(acct_id).await? else {
+                continue;
+            };
+            if account.org_id != org_id || account.entity_type.as_deref() != Some("student") {
+                continue;
+            }
+            let Some(student_id) = account.entity_id else {
+                continue;
+            };
+            if resolved_student.is_none() {
+                resolved_student = Some(student_id);
+            }
+            let mut open_fees: Vec<StudentFee> = self
+                .student_fee_repo
+                .find_by_student(student_id)
+                .await?
+                .into_iter()
+                .filter(|fee| {
+                    fee.org_id == org_id
+                        && fee.balance_due > Decimal::ZERO
+                        && matches!(
+                            fee.status,
+                            FeeStatus::Pending | FeeStatus::PartiallyPaid | FeeStatus::Overdue
+                        )
+                })
+                .collect();
+            open_fees.sort_by(|a, b| {
+                a.due_date
+                    .cmp(&b.due_date)
+                    .then_with(|| a.created_at.cmp(&b.created_at))
+                    .then_with(|| a.id.cmp(&b.id))
+            });
+            for fee in open_fees {
+                if remaining <= Decimal::ZERO {
+                    break;
+                }
+                let (fee_acct_id, fee_currency) = self
+                    .fee_receivable_account_and_currency(org_id, &fee)
+                    .await?;
+                if fee_acct_id != acct_id || !fee_currency.eq_ignore_ascii_case(currency_code) {
+                    continue;
+                }
+                let apply_amt = remaining.min(fee.balance_due);
+                if !allow_partial_payments && apply_amt < fee.balance_due {
+                    continue;
+                }
+                let mut updated = fee.clone();
+                updated.apply_payment(apply_amt);
+                updates.push((fee, updated));
+                remaining -= apply_amt;
+            }
+        }
+        Ok((updates, resolved_student))
+    }
+
+    async fn reverse_student_fees_lifo(
+        &self,
+        org_id: Uuid,
+        account_credits: &[(Uuid, Decimal)],
+        currency_code: &str,
+    ) -> Result<Vec<(StudentFee, StudentFee)>, DomainError> {
+        let mut by_account: BTreeMap<Uuid, Decimal> = BTreeMap::new();
+        for (acct_id, amt) in account_credits {
+            if *amt > Decimal::ZERO {
+                *by_account.entry(*acct_id).or_insert(Decimal::ZERO) += *amt;
+            }
+        }
+        let mut updates = Vec::new();
+        for (acct_id, mut remaining) in by_account {
+            let Some(account) = self.account_repo.find_by_id(acct_id).await? else {
+                continue;
+            };
+            if account.org_id != org_id || account.entity_type.as_deref() != Some("student") {
+                continue;
+            }
+            let Some(student_id) = account.entity_id else {
+                continue;
+            };
+            let mut paid_fees: Vec<StudentFee> = self
+                .student_fee_repo
+                .find_by_student(student_id)
+                .await?
+                .into_iter()
+                .filter(|fee| {
+                    fee.org_id == org_id
+                        && fee.paid_amount > Decimal::ZERO
+                        && !matches!(fee.status, FeeStatus::Cancelled | FeeStatus::Refunded)
+                })
+                .collect();
+            paid_fees.sort_by(|a, b| {
+                b.due_date
+                    .cmp(&a.due_date)
+                    .then_with(|| b.created_at.cmp(&a.created_at))
+                    .then_with(|| b.id.cmp(&a.id))
+            });
+            for fee in paid_fees {
+                if remaining <= Decimal::ZERO {
+                    break;
+                }
+                let (fee_acct_id, fee_currency) = self
+                    .fee_receivable_account_and_currency(org_id, &fee)
+                    .await?;
+                if fee_acct_id != acct_id || !fee_currency.eq_ignore_ascii_case(currency_code) {
+                    continue;
+                }
+                let reverse_amt = remaining.min(fee.paid_amount);
+                let mut updated = fee.clone();
+                updated.paid_amount -= reverse_amt;
+                updated.balance_due = (updated.net_amount - updated.paid_amount).max(Decimal::ZERO);
+                updated.status = if updated.paid_amount == Decimal::ZERO {
+                    FeeStatus::Pending
+                } else {
+                    FeeStatus::PartiallyPaid
+                };
+                updated.updated_at = Utc::now();
+                updates.push((fee, updated));
+                remaining -= reverse_amt;
+            }
+        }
+        Ok(updates)
     }
 
     /// Generate fee invoice for student
@@ -4128,7 +4471,7 @@ impl FinanceService {
                 "Electronic payments require a gateway refund".into(),
             ));
         }
-        let fee_update = if let Some(fee_id) = payment.fee_id {
+        let fee_updates = if let Some(fee_id) = payment.fee_id {
             let fee = self
                 .student_fee_repo
                 .find_by_id(fee_id)
@@ -4149,18 +4492,25 @@ impl FinanceService {
                 FeeStatus::PartiallyPaid
             };
             updated.updated_at = Utc::now();
-            Some((fee, updated))
+            vec![(fee, updated)]
+        } else if let Some(journal_id) = payment.journal_entry_id {
+            if let Some(entry) = self.journal_repo.find_by_id(journal_id).await? {
+                let credit_lines: Vec<(Uuid, Decimal)> = entry
+                    .lines
+                    .iter()
+                    .filter(|line| line.credit_amount > Decimal::ZERO)
+                    .map(|line| (line.account_id, line.credit_amount))
+                    .collect();
+                self.reverse_student_fees_lifo(org_id, &credit_lines, &payment.currency_code)
+                    .await?
+            } else {
+                Vec::new()
+            }
         } else {
-            None
+            Vec::new()
         };
         self.payment_repo
-            .delete_payment_posting(
-                ctx,
-                &payment,
-                fee_update
-                    .as_ref()
-                    .map(|(previous, updated)| (previous, updated)),
-            )
+            .delete_payment_posting(ctx, &payment, &fee_updates)
             .await?;
 
         Ok(())

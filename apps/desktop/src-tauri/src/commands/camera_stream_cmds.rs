@@ -51,9 +51,8 @@ pub async fn camera_stream_start(
     for integration in integrations.into_iter().filter(|integration| {
         integration.is_enabled && integration.category.eq_ignore_ascii_case("surveillance")
     }) {
-        let Some(provider) = camera_provider_label(&integration.provider_name) else {
-            continue;
-        };
+        let provider = camera_provider_label(&integration.provider_name)
+            .unwrap_or_else(|| integration.provider_name.as_str());
         let settings = integration.settings.unwrap_or(Value::Null);
         let rtsp_url = setting_string(&settings, "rtsp_url");
         let username = setting_string(&settings, "username");

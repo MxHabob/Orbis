@@ -90,16 +90,24 @@ async function handleConnect(values: Record<string, unknown>) {
     const secrets: Record<string, string> = {};
     const settings: Record<string, unknown> = {};
 
+    const isSecretField = (fieldId: string, fieldType?: string) => {
+      if (fieldId === "publishable_key" || fieldId === "public_key") {
+        return false;
+      }
+      if (fieldType === "password") return true;
+      return (
+        fieldId.includes("secret") ||
+        fieldId.includes("key") ||
+        fieldId.includes("token") ||
+        fieldId.includes("password")
+      );
+    };
+
     for (const setting of app.settings) {
       const value = values[setting.id];
       if (setting.id === "use_authentication") continue;
       if (value === undefined || value === null || value === "") continue;
-      if (
-        setting.type === "password" ||
-        setting.id.includes("secret") ||
-        setting.id.includes("key") ||
-        setting.id.includes("token")
-      ) {
+      if (isSecretField(setting.id, setting.type)) {
         secrets[setting.id] = String(value);
       } else {
         settings[setting.id] = value;
@@ -108,12 +116,7 @@ async function handleConnect(values: Record<string, unknown>) {
 
     for (const [key, value] of Object.entries(values)) {
       if (key in secrets || key in settings) continue;
-      if (
-        key.includes("secret") ||
-        key.includes("key") ||
-        key.includes("token") ||
-        key.includes("password")
-      ) {
+      if (isSecretField(key)) {
         secrets[key] = String(value);
       } else {
         settings[key] = value;

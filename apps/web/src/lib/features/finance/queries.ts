@@ -4,6 +4,7 @@ import {
   useQueryClient,
 } from "@tanstack/svelte-query";
 import * as m from "$lib/paraglide/messages";
+import { isAr } from "$lib/core/i18n";
 import {
   api,
   queryKeys,
@@ -314,6 +315,8 @@ export interface AvailablePaymentMethod {
   name: string;
   is_digital_gateway: boolean;
   requires_source_token: boolean;
+  supports_checkout_link: boolean;
+  input_mode: string;
 }
 
 export function manualPaymentMethods(): AvailablePaymentMethod[] {
@@ -323,67 +326,62 @@ export function manualPaymentMethods(): AvailablePaymentMethod[] {
       name: m.finance_ui_payment_method_cash(),
       is_digital_gateway: false,
       requires_source_token: false,
+      supports_checkout_link: false,
+      input_mode: "none",
     },
     {
       id: "bank_transfer",
       name: m.finance_ui_payment_method_bank_transfer(),
       is_digital_gateway: false,
       requires_source_token: false,
+      supports_checkout_link: false,
+      input_mode: "reference",
     },
     {
       id: "check",
       name: m.finance_ui_payment_method_bank_check(),
       is_digital_gateway: false,
       requires_source_token: false,
+      supports_checkout_link: false,
+      input_mode: "reference",
     },
   ];
 }
 
 export function createAvailablePaymentMethodsQuery(orgId: () => string) {
   return createQuery(() => ({
-    queryKey: queryKeys.integration.list(orgId()),
-    queryFn: () => api.listIntegrations(),
+    queryKey: [...queryKeys.integration.list(orgId()), "payment-capabilities"],
+    queryFn: async (): Promise<AvailablePaymentMethod[]> => {
+      const manual = manualPaymentMethods();
+      const methodLabels: Record<string, () => string> = {
+        mada: m.finance_ui_payment_method_mada,
+        credit_card: m.finance_ui_payment_method_credit_card,
+        apple_pay: m.finance_ui_payment_method_apple_pay,
+        other: m.finance_ui_payment_method_wallet,
+      };
+      const capabilities =
+        await api.discoverIntegrationCapabilities("payment-gateway");
+      const byId = new Map<string, AvailablePaymentMethod>();
+      for (const cap of capabilities) {
+        if (byId.has(cap.method_id)) continue;
+        const labelFn = methodLabels[cap.method_id];
+        if (!labelFn) continue;
+        const providerLabel = isAr()
+          ? cap.display_name_ar || cap.display_name
+          : cap.display_name || cap.provider_id;
+        byId.set(cap.method_id, {
+          id: cap.method_id,
+          name: `${labelFn()} (${providerLabel})`,
+          is_digital_gateway: true,
+          requires_source_token: cap.requires_source_token,
+          supports_checkout_link: cap.input_mode === "checkout_redirect",
+          input_mode: cap.input_mode,
+        });
+      }
+      return [...manual, ...byId.values()];
+    },
     enabled: Boolean(orgId()),
     staleTime: 5 * 60 * 1000,
-    select: (integrations): AvailablePaymentMethod[] => {
-      const manual = manualPaymentMethods();
-      const gateway = integrations.find(
-        (item) =>
-          item.category === "payment-gateway" &&
-          item.is_enabled &&
-          item.provider_name === "moyasar",
-      );
-      if (!gateway) return manual;
-
-      const settings = gateway.settings as {
-        supported_methods?: unknown;
-      } | null;
-      const allowed = settings?.supported_methods ?? "all";
-      const methods: AvailablePaymentMethod[] = [
-        ...manual,
-        {
-          id: "mada",
-          name: m.finance_ui_payment_method_mada_moyasar(),
-          is_digital_gateway: true,
-          requires_source_token: true,
-        },
-      ];
-      if (allowed === "all")
-        methods.push({
-          id: "credit_card",
-          name: m.finance_ui_payment_method_credit_card_moyasar(),
-          is_digital_gateway: true,
-          requires_source_token: true,
-        });
-      if (allowed === "all" || allowed === "mada_apple_pay")
-        methods.push({
-          id: "apple_pay",
-          name: m.finance_ui_payment_moyasar_apple_pay(),
-          is_digital_gateway: true,
-          requires_source_token: true,
-        });
-      return methods;
-    },
   }));
 }
 

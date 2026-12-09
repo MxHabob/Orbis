@@ -93,7 +93,9 @@ const form = untrack(
         default_amount: Number(initialTemplate?.default_amount ?? 0),
         revenue_account_id: initialTemplate?.revenue_account_id || null,
         receivable_account_id: initialTemplate?.receivable_account_id || null,
-        applicable_levels: initialTemplate?.applicable_levels || null,
+        applicable_levels: Array.isArray(initialTemplate?.applicable_levels)
+          ? initialTemplate.applicable_levels.join(",")
+          : initialTemplate?.applicable_levels || null,
         frequency:
           initialTemplate?.frequency === "annual"
             ? "yearly"
@@ -264,8 +266,10 @@ async function handleSubmit() {
   });
   if (submitted) onSuccess();
   else if (form.formError) toast.error(form.formError);
-  else if (Object.keys(form.errors).length > 0)
-    toast.error(m.common_ft_error_name_required());
+  else if (Object.keys(form.errors).length > 0) {
+    const firstError = Object.values(form.errors).flat().find(Boolean);
+    toast.error(firstError || m.common_ft_error_name_required());
+  }
 }
 </script>
 

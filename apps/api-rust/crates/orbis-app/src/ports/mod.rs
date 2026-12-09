@@ -2,6 +2,7 @@ pub mod entitlement;
 pub mod event_bus;
 pub mod gateways;
 pub mod iam;
+pub mod integration_pipeline;
 pub mod integrations;
 pub mod license;
 pub mod reporting;

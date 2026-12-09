@@ -3,7 +3,11 @@ import type {
   HTMLInputAttributes,
   HTMLInputTypeAttribute,
 } from "svelte/elements";
-import { cn, type WithElementRef } from "../../../utils.js";
+import {
+  cn,
+  handleEditableShortcutsKeydown,
+  type WithElementRef,
+} from "../../../utils.js";
 
 type InputType = Exclude<HTMLInputTypeAttribute, "file">;
 
@@ -22,9 +26,17 @@ let {
   dir = "auto",
   files = $bindable(),
   class: className,
+  onkeydown,
   "data-slot": dataSlot = "input",
   ...restProps
 }: Props = $props();
+
+function handleKeyDown(
+  e: KeyboardEvent & { currentTarget: EventTarget & HTMLInputElement },
+) {
+  onkeydown?.(e);
+  handleEditableShortcutsKeydown(e, ref ?? e.currentTarget);
+}
 </script>
 
 {#if type === "file"}
@@ -39,6 +51,7 @@ let {
 		{dir}
 		bind:files
 		bind:value
+		onkeydown={handleKeyDown}
 		{...restProps}
 	/>
 {:else}
@@ -52,6 +65,7 @@ let {
 		{type}
 		{dir}
 		bind:value
+		onkeydown={handleKeyDown}
 		{...restProps}
 	/>
 {/if}
