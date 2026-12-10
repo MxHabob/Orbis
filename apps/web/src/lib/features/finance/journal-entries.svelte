@@ -8,6 +8,7 @@
   - Real backend double-entry posting and reversals
 -->
 <script lang="ts">
+import { openPrintDialog } from "$lib/stores/print.svelte";
 import JournalLineDetails from "./components/journal-line-details.svelte";
 import VoucherMetadata from "./components/voucher-metadata.svelte";
 import { LoadingIndicator } from "@orbis/ui";
@@ -58,7 +59,6 @@ import {
   SelectItem,
   SelectTrigger,
 } from "@orbis/ui/select";
-import PrintDialog from "$lib/shared/components/print-dialog.svelte";
 import { confirmStore } from "$lib/stores";
 import { orgContext } from "$lib/stores/org-context.svelte";
 import { accountQueryOptions } from "./queries";
@@ -173,7 +173,6 @@ const compoundTotals = $derived.by(() => {
 });
 
 // Print
-let printReportOpen = $state(false);
 let journalSelection = $state<SelectionSnapshot>({
   mode: "explicit",
   ids: new Set(),
@@ -544,12 +543,15 @@ const selectedJournalEntries = $derived(
       : journalSelection.ids.has(entry.id),
   ),
 );
-let printRows = $state.raw<(typeof gridSource)[number][]>([]);
 
 function openPrint(rows: (typeof gridSource)[number][]) {
   if (!rows.length) return;
-  printRows = rows;
-  printReportOpen = true;
+  openPrintDialog(
+    "finance_journal",
+    rows.map((row) => row.id),
+    rows.map((row) => row.ref_display),
+    { documentType: "VOUCHER", sourceKey: "finance.journal_entries" },
+  );
 }
 
 async function printDetail() {
@@ -559,28 +561,6 @@ async function printDetail() {
   await tick();
   openPrint([row]);
 }
-
-const journalPrintContexts = $derived(
-  printRows.map((entry) => ({
-    voucher: {
-      number: entry.ref_display,
-      date: entry.accounting_date,
-      primaryName: entry.debit_account_display,
-      secondaryName: entry.credit_account_display,
-      amount: Number(entry.amount),
-      currency: entry.currency_code,
-      description: entry.description_ar || entry.description || "",
-      status: entry.status,
-    },
-    $org: {
-      name: orgContext.name,
-      name_ar: orgContext.nameAr,
-      currency: entry.currency_code || orgContext.baseCurrency,
-      logo_url: orgContext.logo,
-      primary_color: orgContext.primaryColor,
-    },
-  })),
-);
 
 function handleJournalSelection(selection: SelectionSnapshot) {
   journalSelection = selection;
@@ -1127,12 +1107,3 @@ async function exportCsv() {
 >
   <JournalLineDetails entry={detailRow} accountName={getAccountName} />
 </FinanceRecordDialog>
-
-<PrintDialog
-  bind:open={printReportOpen}
-  entityType="finance_journal"
-  documentType="VOUCHER"
-  entityIds={printRows.map((entry) => entry.id)}
-  entityLabels={printRows.map((entry) => entry.ref_display)}
-  contexts={journalPrintContexts}
-/>

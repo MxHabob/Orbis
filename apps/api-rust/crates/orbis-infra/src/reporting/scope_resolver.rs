@@ -17,6 +17,26 @@ impl DbScopeResolver {
         Self { db }
     }
 
+    pub async fn sections_in_units(
+        &self,
+        org_id: Uuid,
+        units: &[Uuid],
+    ) -> Result<std::collections::HashSet<Uuid>, DomainError> {
+        let rows = self.db.query_all(Statement::from_sql_and_values(
+            self.db.get_database_backend(),
+            "SELECT s.id FROM sections s JOIN org_units u ON u.id = s.org_unit_id AND u.org_id = s.org_id
+             WHERE s.org_id = $1 AND s.is_active AND NOT s.is_deleted AND EXISTS (
+                SELECT 1 FROM org_units a WHERE a.org_id = s.org_id AND a.id = ANY($2)
+                AND (u.path = a.path OR starts_with(u.path, a.path || '/'))
+             )",
+            vec![org_id.into(), units.to_vec().into()],
+        )).await.map_err(|error| DomainError::Internal(format!("Report unit lookup failed: {error}")))?;
+        Ok(rows
+            .into_iter()
+            .filter_map(|row| row.try_get("", "id").ok())
+            .collect())
+    }
+
     /// Computes the effective organizational-unit path prefix, ensuring a caller
     /// scoped to a branch cannot escalate to a sibling or parent branch.
     pub fn effective_org_unit_prefix(
@@ -82,22 +102,17 @@ impl ScopeResolverPort for DbScopeResolver {
                 student_ids.push(*student_id);
             }
             ExtractionScope::StudentGroup { student_ids: ids } => {
-                for sid in ids {
-                    let row = self
-                        .db
-                        .query_one(Statement::from_sql_and_values(
-                            backend,
-                            "SELECT id FROM students WHERE id = $1 AND org_id = $2 AND is_deleted = FALSE",
-                            vec![(*sid).into(), org_id.into()],
-                        ))
-                        .await
-                        .map_err(|e| {
-                            DomainError::Internal(format!("Scope student group lookup failed: {e}"))
-                        })?;
-                    if row.is_some() {
-                        student_ids.push(*sid);
-                    }
-                }
+                let rows = self.db.query_all(Statement::from_sql_and_values(
+                    backend,
+                    "SELECT s.id FROM unnest($1::uuid[]) WITH ORDINALITY selection(id, position)
+                     JOIN students s ON s.id = selection.id AND s.org_id = $2 AND NOT s.is_deleted
+                     GROUP BY s.id ORDER BY min(selection.position)",
+                    vec![ids.clone().into(), org_id.into()],
+                )).await.map_err(|error| DomainError::Internal(format!("Scope student group lookup failed: {error}")))?;
+                student_ids.extend(
+                    rows.into_iter()
+                        .filter_map(|row| row.try_get::<Uuid>("", "id").ok()),
+                );
                 if student_ids.is_empty() {
                     return Err(DomainError::NotFound(
                         "No matching students found within organization".into(),
@@ -165,6 +180,40 @@ impl ScopeResolverPort for DbScopeResolver {
                     }
                 }
             }
+        }
+
+        if !student_ids.is_empty() {
+            let rows = self
+                .db
+                .query_all(Statement::from_sql_and_values(
+                    backend,
+                    "SELECT DISTINCT e.section_id AS id FROM enrollments e
+                 JOIN sections s ON s.id = e.section_id AND s.org_id = e.org_id
+                 WHERE e.org_id = $1 AND e.student_id = ANY($2) AND NOT s.is_deleted
+                 AND e.status IN ('active', 'pending_approval') ORDER BY e.section_id",
+                    vec![org_id.into(), student_ids.clone().into()],
+                ))
+                .await
+                .map_err(|error| {
+                    DomainError::Internal(format!("Report roster scope lookup failed: {error}"))
+                })?;
+            section_ids.extend(
+                rows.into_iter()
+                    .filter_map(|row| row.try_get::<Uuid>("", "id").ok()),
+            );
+        }
+
+        if let Some(prefix) = effective_prefix.as_deref() {
+            let allowed = self.db.query_all(Statement::from_sql_and_values(
+                backend,
+                "SELECT s.id FROM sections s JOIN org_units u ON u.id = s.org_unit_id AND u.org_id = s.org_id                  WHERE s.org_id = $1 AND s.is_active AND NOT s.is_deleted                  AND (u.path = $2 OR starts_with(u.path, $2 || '/'))",
+                vec![org_id.into(), prefix.into()],
+            )).await.map_err(|error| DomainError::Internal(format!("Report branch lookup failed: {error}")))?;
+            let allowed: std::collections::HashSet<Uuid> = allowed
+                .into_iter()
+                .filter_map(|row| row.try_get("", "id").ok())
+                .collect();
+            section_ids.retain(|id| allowed.contains(id));
         }
 
         Ok(ResolvedScope {

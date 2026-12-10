@@ -13,7 +13,7 @@ import {
   SelectItem,
 } from "@orbis/ui/select";
 import { toast } from "@orbis/ui";
-import { academicContext, effectiveContext } from "$lib/stores";
+import { effectiveContext } from "$lib/stores";
 import {
   createPeriodsQuery,
   createRoomsQuery,
@@ -76,7 +76,6 @@ const periodsQuery = createPeriodsQuery(() => orgId);
 const periods = $derived(periodsQuery.data ?? []);
 
 // Active academic year & period
-const activeYearName = $derived(academicContext.yearLabelAr);
 const activePeriod = $derived(
   periods.find(
     (p) =>
@@ -87,9 +86,6 @@ const activePeriod = $derived(
 );
 const activePeriodId = $derived(
   selectedPeriodId || (activePeriod ? String(activePeriod.id) : ""),
-);
-const activePeriodName = $derived(
-  periods.find((period) => period.id === activePeriodId)?.name ?? null,
 );
 
 // Grade Entry Lock Status
@@ -258,40 +254,14 @@ function handlePreviewAndPrint() {
 
 function handlePrintTemplate() {
   if (!selectedReport || missingParameters.length) return;
-  const session = examSessions.find((s) => String(s.id) === selectedSessionId);
-  const room = rooms.find((r) => String(r.id) === selectedRoomId);
-  const section = sections.find((sec) => String(sec.id) === selectedSectionId);
-
-  const examContext = {
-    report: {
-      code: selectedReport.code,
-      title: selectedReport.name_ar || selectedReport.name,
-      description: selectedReport.description_ar || selectedReport.description,
-      category: selectedReport.category,
-      domain: selectedReport.domain,
-    },
-    exam: {
-      sessionId: selectedSessionId || null,
-      sessionName: session?.name_ar || session?.name || activePeriodName || "",
-      hallId: selectedRoomId || null,
-      hallName: room?.name_ar || room?.name || "",
-      sectionId: selectedSectionId || null,
-      className: section?.name_ar || section?.name || "",
-      examDate: selectedDate || "",
-    },
-    AcademicCalendar: {
-      name: activeYearName || "",
-      periodName: activePeriodName || "",
-    },
-  };
-
   openPrintDialog(
     "exam",
     [selectedReport.code],
     [selectedReport.name_ar || selectedReport.name],
     {
       documentType: selectedReport.code,
-      contexts: [examContext],
+      reportCode: selectedReport.code,
+      parameters: buildParameters(),
     },
   );
 }

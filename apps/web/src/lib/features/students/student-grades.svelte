@@ -5,6 +5,7 @@
   filling the screen cleanly with zero horizontal bloat.
 -->
 <script lang="ts">
+import { openPrintDialog } from "$lib/stores/print.svelte";
 import { api, extractErrorMessage, type AcademicPeriodDto } from "$lib/api";
 import { formatDecimal, formatNumber, formatPercent } from "$lib/core/i18n";
 import { loadClassGradeSheet } from "$lib/features/exams/section-grade-sheet";
@@ -14,7 +15,6 @@ import PeriodSelect from "$lib/features/academics/components/period-select.svelt
 import * as m from "$lib/paraglide/messages";
 import { getLocale } from "$lib/paraglide/runtime";
 import PdfReportViewer from "$lib/shared/components/pdf-report-viewer.svelte";
-import PrintDialog from "$lib/shared/components/print-dialog.svelte";
 import SearchableSelect from "$lib/shared/components/searchable-select.svelte";
 import SplitActionMenu from "$lib/shared/components/split-action-menu.svelte";
 import { academicContext, authStore } from "$lib/stores";
@@ -50,7 +50,6 @@ const periodPref = usePersistedPreference("exams.selectedPeriodId", prefScope, {
 const selectedPeriodId = $derived<string | null>(periodPref.value || null);
 let selectedSubjectId = $state<string | null>("all");
 let showPrintDialog = $state(false);
-let showTemplatesDialog = $state(false);
 let pdfTemplateId = $state("rep.academic.student-term-report-card");
 let pdfReportTitle = $state(m.student_grades_term_report_print_title());
 
@@ -86,7 +85,7 @@ const printActions = $derived([
     id: "multi-templates",
     label: m.common_print_templates(),
     icon: Printer,
-    onSelect: () => (showTemplatesDialog = true),
+    onSelect: openDocumentPrint,
   },
   {
     id: "term-report",
@@ -339,6 +338,12 @@ const printParameters = $derived<Record<string, unknown>>({
   student_ids: [actualStudentId],
   locale: getLocale(),
 });
+
+function openDocumentPrint() {
+  openPrintDialog("student", [actualStudentId], [studentDisplayName], {
+    parameters: printParameters,
+  });
+}
 </script>
 
 <section
@@ -419,7 +424,7 @@ const printParameters = $derived<Record<string, unknown>>({
       icon={Printer}
       variant="outline"
       actions={printActions}
-      onprimary={() => (showTemplatesDialog = true)}
+      onprimary={openDocumentPrint}
     />
   </div>
 
@@ -457,12 +462,4 @@ const printParameters = $derived<Record<string, unknown>>({
   templateId={pdfTemplateId}
   parameters={printParameters}
   reportTitle={pdfReportTitle}
-/>
-
-<PrintDialog
-  bind:open={showTemplatesDialog}
-  entityType="student"
-  entityIds={[actualStudentId]}
-  entityLabels={[studentDisplayName]}
-  parameters={printParameters}
 />

@@ -1,8 +1,9 @@
 ﻿<script lang="ts">
+import { openPrintDialog } from "$lib/stores/print.svelte";
 import { academicContext } from "$lib/stores";
 import { ControlGrid } from "../academics";
 import BulkGradeWorkbooks from "./components/bulk-grade-workbooks.svelte";
-import PrintDialog, {
+import {
   type PrintScopeOption,
   type UnifiedPrintConfig,
 } from "$lib/shared/components/print-dialog.svelte";
@@ -27,7 +28,10 @@ const ctrl = createExamControlState(() => orgId, {
   readonly: () => readonlyMode,
 });
 let importInput: HTMLInputElement;
-let teacherPrintOpen = $state(false);
+
+const selectedOffering = $derived(
+  ctrl.subjects.find((subject) => subject.id === ctrl.subjectId),
+);
 
 const teacherScopes = $derived<PrintScopeOption[]>(
   ctrl.sectionId && ctrl.periodId
@@ -64,8 +68,21 @@ const teacherUnifiedReport = $derived<UnifiedPrintConfig | undefined>(
         scope: { kind: "section", section_id: ctrl.sectionId },
         parameters: {
           period_id: { type: "id", value: ctrl.periodId },
-          ...(ctrl.subjectId && ctrl.subjectId !== "all"
-            ? { subject_id: { type: "id", value: ctrl.subjectId } }
+          ...(ctrl.studentId && ctrl.studentId !== "all"
+            ? { roster_student_id: { type: "id", value: ctrl.studentId } }
+            : {}),
+          ...(selectedOffering
+            ? {
+                subject_id: { type: "id", value: selectedOffering.subjectId },
+                ...(selectedOffering.instructorId
+                  ? {
+                      teacher_id: {
+                        type: "id",
+                        value: selectedOffering.instructorId,
+                      },
+                    }
+                  : {}),
+              }
             : {}),
         },
         filenameBase: m.export_filename_teacher_grade_sheet(),
@@ -105,6 +122,17 @@ function onFileChange(event: Event) {
   input.value = "";
   void ctrl.importWorkbook(file);
 }
+
+function openDocumentPrint() {
+  if (!ctrl.sectionId || !teacherUnifiedReport) return;
+  openPrintDialog("academic", [ctrl.sectionId], undefined, {
+    documentType: "GRADE_SHEET",
+    sourceKey: "academic.teacher_manual_grade_sheet",
+    defaultTemplateCode: "academic.teacher-manual-grade-sheet",
+    scopes: teacherScopes,
+    unifiedReport: teacherUnifiedReport,
+  });
+}
 </script>
 
 <ControlGrid
@@ -135,7 +163,7 @@ function onFileChange(event: Event) {
   onRowsChange={ctrl.applyRows}
   onCalculate={ctrl.calculateRankings}
   onExport={ctrl.exportWorkbook}
-  onOpenTeacherPrintDialog={() => (teacherPrintOpen = true)}
+  onOpenTeacherPrintDialog={openDocumentPrint}
   onImport={() => importInput?.click()}
   onRequestOverride={ctrl.canRequestOverride ? ctrl.requestGradeOverride : undefined}
   hasPendingOverride={ctrl.hasPendingOverride}
@@ -163,12 +191,3 @@ function onFileChange(event: Event) {
   {/snippet}
 </ControlGrid>
 <input bind:this={importInput} type="file" accept=".xlsx,.xls" class="hidden" onchange={onFileChange} />
-<PrintDialog
-  bind:open={teacherPrintOpen}
-  entityType="section"
-  documentType="REPORT"
-  defaultTemplateCode="academic.teacher-manual-grade-sheet"
-  scopes={teacherScopes}
-  entityIds={ctrl.sectionId ? [ctrl.sectionId] : []}
-  unifiedReport={teacherUnifiedReport}
-/>

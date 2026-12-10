@@ -1,4 +1,5 @@
 <script lang="ts">
+import { openPrintDialog } from "$lib/stores/print.svelte";
 import { LoadingIndicator } from "@orbis/ui";
 import * as m from "$lib/paraglide/messages";
 /**
@@ -171,27 +172,11 @@ $effect(() => {
 });
 
 function handleNativePrint() {
-  if (!pdfUrl) return;
-
-  const iframe = document.getElementById(
-    "report-viewer-iframe",
-  ) as HTMLIFrameElement | null;
-  try {
-    if (iframe?.contentWindow) {
-      iframe.contentWindow.focus();
-      iframe.contentWindow.print();
-      return;
-    }
-  } catch {
-    // Fallback below for WebKitGTK / cross-context PDF viewers
-  }
-
-  const popup = window.open(pdfUrl, "_blank");
-  if (popup) {
-    popup.focus();
-    return;
-  }
-  handleDownload();
+  if (!currentBytes || !currentMime.includes("pdf")) return;
+  openPrintDialog("report", [], undefined, {
+    preparedPdf: { bytes: currentBytes, title: reportTitle, filename },
+  });
+  open = false;
 }
 
 function handleDownload() {

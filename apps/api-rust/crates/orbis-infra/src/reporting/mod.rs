@@ -1,6 +1,5 @@
 //! Unified, modular reporting, extraction, and rendering engine.
 
-pub mod extractors;
 pub mod render_pipeline;
 pub mod scope_resolver;
 

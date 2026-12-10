@@ -1,3 +1,7 @@
+import type {
+  PrintScopeOption,
+  UnifiedPrintConfig,
+} from "$lib/shared/components/print-dialog.svelte";
 import type { MultiUpConfig } from "@docforge/core";
 import { preferencesService } from "$lib/core/preferences/preferences.svelte";
 
@@ -11,13 +15,25 @@ export type PrintPreferences = Omit<
   "templateWidthMm" | "templateHeightMm"
 >;
 
+interface PrintRequestOptions {
+  sourceKey?: string;
+  documentType?: string;
+  defaultTemplateCode?: string;
+  parameters?: Record<string, unknown>;
+  reportCode?: string;
+  scopes?: PrintScopeOption[];
+  unifiedReport?: UnifiedPrintConfig;
+  preparedPdf?: { bytes: Uint8Array; title: string; filename?: string };
+  printCurrentPage?: boolean;
+}
+
 export interface PrintDialogState {
   isOpen: boolean;
   entityType: string;
-  documentType?: string;
+  requestId: number;
+  options?: PrintRequestOptions;
   entityIds: string[];
   entityLabels?: string[];
-  contexts?: Record<string, unknown>[];
   preferences: Partial<PrintPreferences>;
 }
 
@@ -142,7 +158,7 @@ function loadPrintPreferences(): Partial<PrintPreferences> {
 export const printState = $state<PrintDialogState>({
   isOpen: false,
   entityType: "",
-  documentType: undefined,
+  requestId: 0,
   entityIds: [],
   preferences: loadPrintPreferences(),
 });
@@ -238,17 +254,14 @@ export function openPrintDialog(
   entityType: string,
   entityIds: string[],
   entityLabels?: string[],
-  options?: {
-    documentType?: string;
-    contexts?: Record<string, unknown>[];
-  },
+  options?: PrintRequestOptions,
 ) {
   printState.preferences = loadPrintPreferences();
   printState.entityType = entityType;
-  printState.documentType = options?.documentType;
+  printState.options = options;
+  printState.requestId += 1;
   printState.entityIds = entityIds;
   printState.entityLabels = entityLabels;
-  printState.contexts = options?.contexts;
   printState.isOpen = true;
 }
 

@@ -130,10 +130,85 @@ fn student_identity_fields() -> Vec<DocForgeFieldDef> {
     ]
 }
 
+/// Registered sources whose data consists of independently printable rosters.
+pub struct RosterSource {
+    pub key: &'static str,
+    pub report_code: &'static str,
+    pub template_code: &'static str,
+    pub document_type: &'static str,
+    pub permission: crate::iam::permission::Permission,
+}
+
+pub const ROSTER_SOURCES: [RosterSource; 2] = [
+    RosterSource {
+        key: "academic.teacher_manual_grade_sheet",
+        report_code: "rep.academic.teacher-manual-grade-sheet",
+        template_code: "academic.teacher-manual-grade-sheet",
+        document_type: "GRADE_SHEET",
+        permission: crate::iam::permission::Permission::GradeRead,
+    },
+    RosterSource {
+        key: "attendance.manual_register",
+        report_code: "rep.attendance.manual-register",
+        template_code: "academic.student-manual-attendance-sheet",
+        document_type: "REPORT",
+        permission: crate::iam::permission::Permission::AttendanceRead,
+    },
+];
+
 /// Returns the authoritative registry of ALL typed DocForge data sources across
 /// Academic, Exams/Control, Organizational, and Financial/Accounting domains.
 pub fn list_docforge_data_sources() -> Vec<DocForgeDataSourceSchema> {
     let mut sources = Vec::new();
+    for source in &ROSTER_SOURCES {
+        let teacher = source.document_type == "GRADE_SHEET";
+        let (name, name_ar) = if teacher {
+            ("Teacher grade roster", "كشف الرصد اليدوي للمعلم")
+        } else {
+            ("Manual attendance register", "كشف التحضير اليدوي")
+        };
+        let mut fields = org_and_context_fields();
+        fields.push(field("sheet.sectionName", "Section", "الشعبة", "text"));
+        if teacher {
+            fields.extend([
+                field("sheet.teacherName", "Teacher", "المعلم", "text"),
+                field("sheet.subjectName", "Subject", "المادة", "text"),
+                field("report.periodName", "Period", "الفترة", "text"),
+            ]);
+        } else {
+            fields.extend([
+                field("sheet.cadenceLabel", "Cadence", "دورية الكشف", "text"),
+                field("sheet.rangeLabel", "Date range", "نطاق التاريخ", "text"),
+                field("sheet.studentCount", "Student count", "عدد الطلاب", "number"),
+            ]);
+        }
+        sources.push(DocForgeDataSourceSchema {
+            key: source.key.into(),
+            category: DocForgeCategory::Academic,
+            document_type: source.document_type.into(),
+            name: name.into(),
+            name_ar: name_ar.into(),
+            description: name.into(),
+            description_ar: name_ar.into(),
+            allowed_relations: vec!["section".into(), "student".into()],
+            fields,
+            tables: vec![DocForgeTableDef {
+                key: "rows".into(),
+                label: "Students".into(),
+                label_ar: "الطلاب".into(),
+                description: name.into(),
+                description_ar: name_ar.into(),
+                columns: vec![
+                    field("index", "Row", "م", "number"),
+                    field("studentName", "Full name", "الاسم الكامل", "text"),
+                    field("studentNumber", "Student number", "رقم الطالب", "text"),
+                ],
+                groupable_fields: Vec::new(),
+                sortable_fields: Vec::new(),
+                aggregatable_fields: Vec::new(),
+            }],
+        });
+    }
 
     // ═══════════════════════════════════════════════════════════════
     // 1. ACADEMIC DOCUMENTS
@@ -703,6 +778,78 @@ pub fn list_docforge_data_sources() -> Vec<DocForgeDataSourceSchema> {
             aggregatable_fields: vec!["debit".into(), "credit".into(), "balance".into()],
         }],
     });
+
+    for (key, document_type, category, name, name_ar, fields, table) in [
+        (
+            "finance.journal_entries",
+            "VOUCHER",
+            DocForgeCategory::Finance,
+            "Journal voucher",
+            "سند القيد",
+            vec![
+                field("voucher.number", "Number", "رقم السند", "text"),
+                field(
+                    "voucher.primaryName",
+                    "Debit account",
+                    "الحساب المدين",
+                    "text",
+                ),
+                field(
+                    "voucher.secondaryName",
+                    "Credit account",
+                    "الحساب الدائن",
+                    "text",
+                ),
+                field("voucher.amount", "Amount", "المبلغ", "currency"),
+            ],
+            None,
+        ),
+        (
+            "academic.class_schedule",
+            "SCHEDULE",
+            DocForgeCategory::Academic,
+            "Timetable",
+            "جدول الحصص",
+            vec![
+                field("schedule.title", "Title", "العنوان", "text"),
+                field(
+                    "schedule.periodName",
+                    "Academic period",
+                    "الفترة الدراسية",
+                    "text",
+                ),
+            ],
+            Some(DocForgeTableDef {
+                key: "matrix".into(),
+                label: "Timetable".into(),
+                label_ar: "جدول الحصص".into(),
+                description: "Lessons by day and time slot".into(),
+                description_ar: "الحصص بحسب اليوم والفترة".into(),
+                columns: vec![
+                    field("slotName", "Slot", "الحصة", "text"),
+                    field("timeRange", "Time", "الوقت", "text"),
+                ],
+                groupable_fields: Vec::new(),
+                sortable_fields: Vec::new(),
+                aggregatable_fields: Vec::new(),
+            }),
+        ),
+    ] {
+        let mut all_fields = org_and_context_fields();
+        all_fields.extend(fields);
+        sources.push(DocForgeDataSourceSchema {
+            key: key.into(),
+            category,
+            document_type: document_type.into(),
+            name: name.into(),
+            name_ar: name_ar.into(),
+            description: name.into(),
+            description_ar: name_ar.into(),
+            allowed_relations: Vec::new(),
+            fields: all_fields,
+            tables: table.into_iter().collect(),
+        });
+    }
 
     sources
 }

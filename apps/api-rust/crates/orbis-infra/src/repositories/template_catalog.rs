@@ -374,6 +374,19 @@ pub async fn provision_master_templates<C: ConnectionTrait>(
     Ok(())
 }
 
+/// Resolve the stock layout for a roster source without materializing the template catalog.
+pub fn stock_roster_layout(code: &str) -> Option<serde_json::Value> {
+    match code {
+        "academic.teacher-manual-grade-sheet" => {
+            Some(default_teacher_manual_grade_sheet_template().7)
+        }
+        "academic.student-manual-attendance-sheet" => {
+            Some(default_student_manual_attendance_sheet_template().7)
+        }
+        _ => None,
+    }
+}
+
 pub fn get_master_template_definitions() -> Vec<(
     &'static str,
     &'static str,

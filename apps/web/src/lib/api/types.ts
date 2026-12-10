@@ -686,6 +686,7 @@ export interface StudentDetailDto {
 }
 
 export interface StudentFilterParams {
+  study_mode?: string;
   period_id?: string;
   class_id?: string;
   status?: string;
@@ -972,9 +973,10 @@ export interface BulkApproveResponse {
 }
 
 export interface BatchPrintParams {
+  sourceKey?: string;
+  entityType?: string;
+  entityIds?: string[];
   templateId?: string;
-  documentJson?: string;
-  contexts?: Record<string, unknown>[];
   title?: string;
   reportCode?: string;
   parameters?: Record<string, unknown>;
@@ -3158,7 +3160,7 @@ export interface OrbisApiClient {
     >;
     format: "pdf" | "xlsx" | "csv" | "html" | "json" | "data_only";
     delivery?: "auto" | "sync" | "async";
-    bundle?: "auto" | "zip";
+    bundle?: "auto" | "zip" | "merged_pdf";
     templateId?: string;
     locale?: "ar" | "en";
   }): Promise<Uint8Array>;

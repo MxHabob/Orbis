@@ -151,6 +151,21 @@ pub trait ReportDataProvider: Send + Sync {
         true
     }
 
+    /// Resolve the actual print contexts from the same provider used for tabular reports.
+    async fn fetch_documents(
+        &self,
+        _ctx: &crate::context::RequestContext,
+        scope: &ResolvedScope,
+        org_context: &OrgReportContext,
+        parameters: &HashMap<String, ParamValue>,
+        locale: &ReportLocale,
+    ) -> Result<Vec<PrintDocumentData>, DomainError> {
+        let dataset = self
+            .fetch_data(scope.org_id, org_context, parameters, locale)
+            .await?;
+        Ok(project_report_documents(dataset, locale))
+    }
+
     /// Fetch data and return a fully populated ReportDataset.
     async fn fetch_data(
         &self,
@@ -159,6 +174,34 @@ pub trait ReportDataProvider: Send + Sync {
         parameters: &HashMap<String, ParamValue>,
         locale: &ReportLocale,
     ) -> Result<ReportDataset, DomainError>;
+}
+
+pub fn project_report_documents(
+    dataset: ReportDataset,
+    locale: &ReportLocale,
+) -> Vec<PrintDocumentData> {
+    let title = if locale.is_rtl() {
+        dataset.report_name_ar
+    } else {
+        dataset.report_name
+    };
+    dataset
+        .rows
+        .into_iter()
+        .map(|row| {
+            let mut context = row.as_object().cloned().unwrap_or_default();
+            context.insert("row".into(), row);
+            PrintDocumentData {
+                folder: String::new(),
+                filename_stem: dataset.report_code.clone(),
+                title: title.clone(),
+                subtitle: String::new(),
+                headers: Vec::new(),
+                rows: Vec::new(),
+                context_data: context.into(),
+            }
+        })
+        .collect()
 }
 
 // ═══════════════════════════════════════════════════════════════

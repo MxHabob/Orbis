@@ -424,6 +424,7 @@ pub struct GuardianDto {
 pub struct StudentQuery {
     pub period_id: Option<Uuid>,
     pub section_id: Option<Uuid>,
+    pub study_mode: Option<orbis_domain::entities::enrollment::StudyMode>,
     pub status: Option<String>,
     pub enrollment_status: Option<String>,
     pub standing: Option<String>,
@@ -683,6 +684,26 @@ pub async fn list_students(
     State(state): State<AppState>,
     Query(q): Query<StudentQuery>,
 ) -> Result<Json<ApiResponse<PaginatedList<StudentDto>>>, ApiError> {
+    let domain_filter = student_list_filter(&state, &ctx.0, q).await?;
+    let paginated = state
+        .student_service
+        .list_students(ctx.tenant_id, domain_filter)
+        .await?;
+    let dtos: Vec<StudentDto> = paginated.items.into_iter().map(Into::into).collect();
+    let response = PaginatedList::new(
+        dtos,
+        paginated.total_count,
+        paginated.page,
+        paginated.page_size,
+    );
+    Ok(ApiResponse::ok(response))
+}
+
+pub(super) async fn student_list_filter(
+    state: &AppState,
+    ctx: &orbis_app::context::RequestContext,
+    q: StudentQuery,
+) -> Result<StudentFilter, ApiError> {
     let has_sort_override = q.sort_by.is_some() || q.sort_dir.is_some();
     let requested_sort_field = q.sort_by.as_deref().and_then(StudentSortField::from_key);
     let requested_sort_direction = q
@@ -711,8 +732,9 @@ pub async fn list_students(
     };
     let primary_sort = sort_criteria[0];
 
-    let domain_filter = StudentFilter {
+    Ok(StudentFilter {
         period_id: q.period_id,
+        study_mode: q.study_mode,
         section_id: q.section_id,
         status: q.status.as_deref().and_then(|s| match s {
             "active" => Some(StudentStatus::Active),
@@ -755,19 +777,7 @@ pub async fn list_students(
             sort_dir: Some(primary_sort.direction.key().to_string()),
         }),
         sort_criteria: Some(sort_criteria),
-    };
-    let paginated = state
-        .student_service
-        .list_students(ctx.tenant_id, domain_filter)
-        .await?;
-    let dtos: Vec<StudentDto> = paginated.items.into_iter().map(Into::into).collect();
-    let response = PaginatedList::new(
-        dtos,
-        paginated.total_count,
-        paginated.page,
-        paginated.page_size,
-    );
-    Ok(ApiResponse::ok(response))
+    })
 }
 
 #[utoipa::path(get, path = "/api/v1/students/me",

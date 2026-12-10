@@ -320,63 +320,17 @@ function exportPeriod() {
 
 function printPeriod() {
   if (!account || failed || !printableStatements.length) return;
-  const selectedAccount = account;
-  const label = `${account.code} · ${l(account.name_ar, account.name)}`;
-  const contexts = printableStatements.map((item) => {
-    const code = item.currency;
-    const monetary = (value: number | string) =>
-      formatCurrency(Number(value), code);
-    const movements = statementRows(item);
-    return {
-      account: {
-        id: selectedAccount.id,
-        code: selectedAccount.code,
-        name: selectedAccount.name,
-        nameAr: selectedAccount.name_ar || selectedAccount.name,
-        currency: code,
-        type: selectedAccount.account_type,
-      },
-      period: {
-        startDate: dateRange.fromDate || null,
-        endDate: dateRange.toDate || null,
-        startDateFormatted: dateRange.fromDate
-          ? formatDate(dateRange.fromDate)
-          : "—",
-        endDateFormatted: dateRange.toDate ? formatDate(dateRange.toDate) : "—",
-      },
-      summary: {
-        currency: code,
-        openingBalance: Number(item.opening_balance),
-        totalDebit: Number(item.total_debit),
-        totalCredit: Number(item.total_credit),
-        closingBalance: Number(item.closing_balance),
-        openingBalanceFormatted: monetary(item.opening_balance),
-        totalDebitFormatted: monetary(item.total_debit),
-        totalCreditFormatted: monetary(item.total_credit),
-        closingBalanceFormatted: monetary(item.closing_balance),
-        movementCount: movements.length,
-      },
-      rows: movements.map((row, index) => ({
-        index: index + 1,
-        date: formatDate(row.date),
-        ref: row.ref,
-        description: row.description,
-        debit: row.debit,
-        credit: row.credit,
-        balance: row.balance,
-        debitFormatted: row.debit === null ? "—" : monetary(row.debit),
-        creditFormatted: row.credit === null ? "—" : monetary(row.credit),
-        balanceFormatted: monetary(row.balance),
-      })),
-    };
-  });
   openPrintDialog(
     "statement",
-    contexts.map(() => selectedAccount.id),
-    contexts.map((context) => `${label} · ${context.summary.currency}`),
+    [account.id],
+    [`${account.code} · ${l(account.name_ar, account.name)}`],
     {
       documentType: "STATEMENT",
-      contexts,
+      sourceKey: "finance.account_statement",
+      parameters: {
+        ...filter,
+        currency_code: currency === allCurrencies ? undefined : currency,
+      },
     },
   );
 }

@@ -4,6 +4,7 @@
   across any period (monthly, midterm, term) or full academic year.
 -->
 <script lang="ts">
+import { openPrintDialog } from "$lib/stores/print.svelte";
 import * as m from "$lib/paraglide/messages";
 import {
   api,
@@ -53,7 +54,7 @@ import {
 import PeriodSelect from "$lib/features/academics/components/period-select.svelte";
 import SectionSelect from "$lib/features/academics/components/section-select.svelte";
 import ResultsLifecycleSheet from "$lib/features/academics/components/results-lifecycle-sheet.svelte";
-import PrintDialog, {
+import {
   type PrintScopeOption,
   type UnifiedPrintConfig,
 } from "$lib/shared/components/print-dialog.svelte";
@@ -106,7 +107,6 @@ let annualResults = $state<StudentAnnualReportCard[]>([]);
 let selectedStudentIds = $state<Set<string>>(new Set());
 
 // Printing dialogs
-let printDialogOpen = $state(false);
 let pdfViewerOpen = $state(false);
 let pdfReportCode = $state("rep.academic.student-term-report-card");
 let pdfReportTitle = $state("");
@@ -609,6 +609,22 @@ const resultsUnifiedZipConfig = $derived<UnifiedPrintConfig>({
     },
   ],
 });
+
+function openDocumentPrint() {
+  openPrintDialog("student", targetStudentIds, targetStudentLabels, {
+    documentType: printDocumentType,
+    scopes: resultsPrintScopes,
+    parameters: printParameters,
+    unifiedReport: {
+      reportCode: resultsUnifiedZipConfig.reportCode,
+      scope: resultsUnifiedZipConfig.scope,
+      parameters: resultsUnifiedZipConfig.parameters,
+      filenameBase: resultsUnifiedZipConfig.filenameBase,
+      preferBatchPrint: true,
+      extraActions: resultsUnifiedZipConfig.extraActions,
+    },
+  });
+}
 </script>
 
 <div class="@container flex h-full min-h-0 w-full flex-col gap-4 overflow-hidden p-4 lg:p-6 font-sans text-start select-none">
@@ -872,7 +888,7 @@ const resultsUnifiedZipConfig = $derived<UnifiedPrintConfig>({
                   variant="default"
                   size="sm"
                   class="h-8 gap-1.5 text-xs font-semibold"
-                  onclick={() => (printDialogOpen = true)}
+                  onclick={openDocumentPrint}
                 >
                   <Printer size={13} />
                   <span>
@@ -893,23 +909,6 @@ const resultsUnifiedZipConfig = $derived<UnifiedPrintConfig>({
     {/if}
 </div>
 
-<PrintDialog
-  bind:open={printDialogOpen}
-  entityType="student"
-  documentType={printDocumentType}
-  scopes={resultsPrintScopes}
-  entityIds={targetStudentIds}
-  entityLabels={targetStudentLabels}
-  parameters={printParameters}
-  unifiedReport={{
-    reportCode: resultsUnifiedZipConfig.reportCode,
-    scope: resultsUnifiedZipConfig.scope,
-    parameters: resultsUnifiedZipConfig.parameters,
-    filenameBase: resultsUnifiedZipConfig.filenameBase,
-    preferBatchPrint: true,
-    extraActions: resultsUnifiedZipConfig.extraActions,
-  }}
-/>
 
 <PdfReportViewer
   bind:open={pdfViewerOpen}

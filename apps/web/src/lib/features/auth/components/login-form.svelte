@@ -194,15 +194,16 @@ async function requestRecovery() {
 		<Button
 			type="submit"
 			variant="default"
-			class="font-semibold h-10 text-xs px-6 cursor-pointer bg-primary text-primary-foreground hover:bg-primary/95"
+			class="h-10 gap-1.5 px-6 cursor-pointer bg-primary text-primary-foreground hover:bg-primary/95"
+			aria-busy={form.isSubmitting}
 			disabled={form.isSubmitting}
 		>
 			{#if form.isSubmitting}
-				<LoadingIndicator class="mr-1.5"  size={13} />
-				{m.auth_login_submitting()}
-			{:else}
-				{m.auth_login_continue()}
+				<LoadingIndicator size={13} />
 			{/if}
+			<span class="whitespace-nowrap font-sans text-xs leading-normal font-medium">
+				{form.isSubmitting ? m.auth_login_submitting() : m.auth_login_continue()}
+			</span>
 		</Button>
 
 		<Button

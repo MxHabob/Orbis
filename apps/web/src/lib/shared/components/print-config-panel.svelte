@@ -27,10 +27,12 @@ let {
   config = $bindable(),
   onConfigChange,
   disabled = false,
+  fullPage = false,
 }: {
   config: MultiUpConfig;
   onConfigChange?: () => void;
   disabled?: boolean;
+  fullPage?: boolean;
 } = $props();
 
 const sheetSizes: { value: SheetSize; label: string }[] = [
@@ -149,6 +151,7 @@ function updateForcedGrid(field: "columns" | "rows", value: number) {
     </Select>
   </div>
 
+  {#if !fullPage}
   <!-- Items per sheet / Forced grid -->
   <div class="flex flex-col gap-1.5">
     <Label class="text-xs font-semibold text-muted-foreground">
@@ -339,4 +342,5 @@ function updateForcedGrid(field: "columns" | "rows", value: number) {
       </AccordionContent>
     </AccordionItem>
   </Accordion>
+  {/if}
 </div>

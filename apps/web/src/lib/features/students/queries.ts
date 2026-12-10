@@ -37,9 +37,13 @@ import { toast } from "@orbis/ui";
 import { academicContext } from "$lib/stores";
 
 /** Query and actions for the students directory screen. */
-export function createStudentDirectoryQuery(orgId: () => string) {
+export function createStudentDirectoryQuery(
+  orgId: () => string,
+  studyMode: () => string = () => "all",
+) {
   const getStudentFilter = () => ({
-    class_id: studentsStore.selectedSectionId ?? undefined,
+    sectionId: studentsStore.selectedSectionId ?? undefined,
+    study_mode: studyMode() === "all" ? undefined : studyMode(),
     status:
       studentsStore.statusFilter === "all"
         ? undefined
@@ -242,6 +246,7 @@ export function createStudentDirectoryQuery(orgId: () => string) {
         ? m.students_load_error({ error: extractErrorMessage(error) })
         : "";
     },
+    getStudentFilter,
     get statusFilter() {
       return studentsStore.statusFilter;
     },

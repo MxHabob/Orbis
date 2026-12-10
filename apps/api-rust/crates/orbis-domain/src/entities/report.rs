@@ -350,6 +350,18 @@ pub struct ReportTemplateBinding {
 // 3. REPORT DATASET (universal data contract)
 // ═══════════════════════════════════════════════════════════════
 
+/// An ordered, source-owned document and its format-independent template context.
+#[derive(Debug, Clone)]
+pub struct PrintDocumentData {
+    pub folder: String,
+    pub filename_stem: String,
+    pub title: String,
+    pub subtitle: String,
+    pub headers: Vec<String>,
+    pub rows: Vec<Vec<String>>,
+    pub context_data: serde_json::Value,
+}
+
 /// Format-agnostic intermediate representation.
 ///
 /// This is the single contract between data providers and renderers.
@@ -1234,6 +1246,7 @@ pub enum BundleMode {
     #[default]
     Auto,
     Zip,
+    MergedPdf,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

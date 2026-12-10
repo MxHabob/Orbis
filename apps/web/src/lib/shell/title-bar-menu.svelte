@@ -1,4 +1,5 @@
 <script lang="ts">
+import { openPrintDialog } from "$lib/stores/print.svelte";
 import * as m from "$lib/paraglide/messages";
 import { goto } from "$app/navigation";
 import { localizeHref } from "$lib/paraglide/runtime";
@@ -112,7 +113,8 @@ function buildMenuItems(): NonNullable<MenuOptions["items"]> {
     {
       text: m.titlebar_menu_print(),
       accelerator: "CmdOrCtrl+P",
-      action: () => window.print(),
+      action: () =>
+        openPrintDialog("page", [], undefined, { printCurrentPage: true }),
     },
     {
       text: m.titlebar_menu_reload(),

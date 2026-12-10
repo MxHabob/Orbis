@@ -99,17 +99,7 @@ fn default_permissions_json(provider_key: &str) -> &'static str {
 }
 
 pub fn get_master_report_catalog() -> Vec<ReportDefEntry> {
-    all_master_report_entries()
-        .into_iter()
-        .filter(|entry| is_core_operational_report(entry.code))
-        .collect()
-}
-
-fn all_master_report_entries() -> Vec<ReportDefEntry> {
     vec![
-        // ═══════════════════════════════════════════════════════════════════════
-        // 1. ACADEMIC & GRADING REPORTS
-        // ═══════════════════════════════════════════════════════════════════════
         ReportDefEntry {
             code: "rep.academic.teacher-manual-grade-sheet",
             name: "Teacher Manual Grade Sheet",
@@ -161,46 +151,6 @@ fn all_master_report_entries() -> Vec<ReportDefEntry> {
             provider_key: "academic.certificate",
         },
         ReportDefEntry {
-            code: "rep.academic.primary-midterm-grade-certificate",
-            name: "Primary School Midterm Grade Certificate",
-            name_ar: "شهادة درجات منتصف الفصل للمرحلة الابتدائية",
-            domain: "academic",
-            category: "certificates",
-            description: "A5 grade certificate for primary-school students, designed for midterm results",
-            description_ar: "شهادة درجات بمقاس A5 لطلاب المرحلة الابتدائية في منتصف الفصل الدراسي",
-            provider_key: "academic.term_result",
-        },
-        ReportDefEntry {
-            code: "rep.academic.primary-final-grade-certificate",
-            name: "Primary School Final Grade Certificate",
-            name_ar: "شهادة درجات نهاية الفصل للمرحلة الابتدائية",
-            domain: "academic",
-            category: "certificates",
-            description: "A5 grade certificate for primary-school students, designed for final results",
-            description_ar: "شهادة درجات بمقاس A5 لطلاب المرحلة الابتدائية في نهاية الفصل الدراسي",
-            provider_key: "academic.term_result",
-        },
-        ReportDefEntry {
-            code: "rep.academic.general-midterm-grade-certificate",
-            name: "General Midterm Grade Certificate",
-            name_ar: "شهادة درجات منتصف الفصل العامة",
-            domain: "academic",
-            category: "certificates",
-            description: "A5 grade certificate for students in any educational stage, designed for midterm results",
-            description_ar: "شهادة درجات عامة بمقاس A5 في منتصف الفصل الدراسي",
-            provider_key: "academic.term_result",
-        },
-        ReportDefEntry {
-            code: "rep.academic.general-final-grade-certificate",
-            name: "General Final Grade Certificate",
-            name_ar: "شهادة درجات نهاية الفصل العامة",
-            domain: "academic",
-            category: "certificates",
-            description: "A5 grade certificate for students in any educational stage, designed for final results",
-            description_ar: "شهادة درجات عامة بمقاس A5 في نهاية الفصل الدراسي",
-            provider_key: "academic.term_result",
-        },
-        ReportDefEntry {
             code: "rep.academic.official-transcript",
             name: "Official Multi-Year Academic Transcript",
             name_ar: "السجل الأكاديمي الشامل وكشف العلامات التراكمي",
@@ -209,16 +159,6 @@ fn all_master_report_entries() -> Vec<ReportDefEntry> {
             description: "Cumulative multi-year official transcript of all completed terms and credit hours",
             description_ar: "سجل أكاديمي رسمي تراكمي لكافة الفصول الدراسية والمواد المجتازة",
             provider_key: "academic.annual_result",
-        },
-        ReportDefEntry {
-            code: "rep.academic.subject-performance-analysis",
-            name: "Subject Performance & Grade Distribution",
-            name_ar: "التحليل الإحصائي لأداء ومخرجات المادة",
-            domain: "academic",
-            category: "analytics",
-            description: "Statistical distribution of subject grades, pass/fail percentages, and standard deviation",
-            description_ar: "توزيع التقديرات والنسب المئوية للنجاح والرسوب والانحراف المعياري للمادة",
-            provider_key: "academic.term_result",
         },
         ReportDefEntry {
             code: "rep.academic.class-roster",
@@ -251,16 +191,6 @@ fn all_master_report_entries() -> Vec<ReportDefEntry> {
             provider_key: "academic.term_result",
         },
         ReportDefEntry {
-            code: "rep.academic.credit-audit",
-            name: "Degree Audit & Graduation Eligibility",
-            name_ar: "تقرير تدقيق الساعات المعتمدة والتخرج",
-            domain: "academic",
-            category: "transcripts",
-            description: "Audit of required vs completed credit hours and graduation requirements",
-            description_ar: "تدقيق استيفاء متطلبات التخرج الإلزامية والاختيارية والساعات المعتمدة",
-            provider_key: "academic.annual_result",
-        },
-        ReportDefEntry {
             code: "rep.academic.master-timetable",
             name: "Master Weekly Timetable Matrix",
             name_ar: "الجدول الدراسي الأسبوعي العام",
@@ -290,99 +220,6 @@ fn all_master_report_entries() -> Vec<ReportDefEntry> {
             description_ar: "جدول إشغال المعامل والقاعات التدريسية على مدار الأسبوع",
             provider_key: "academic.term_result",
         },
-        ReportDefEntry {
-            code: "rep.academic.grade-entry-progress",
-            name: "Grade Entry & Submission Progress Tracker",
-            name_ar: "تقرير متابعة رصد واعتماد الدرجات من المعلمين",
-            domain: "academic",
-            category: "grades",
-            description: "Status of grade submission across all subject teachers and sections",
-            description_ar: "حالة إدخال واعتماد الدرجات الشهرية والفصلية من قبل المعلمين",
-            provider_key: "academic.term_result",
-        },
-        ReportDefEntry {
-            code: "rep.academic.missing-grades-log",
-            name: "Missing Grades & Unrecorded Assessment Log",
-            name_ar: "سجل نواقص الدرجات والتقييمات غير المرصودة",
-            domain: "academic",
-            category: "grades",
-            description: "Audit log of students with unentered grades in active periods",
-            description_ar: "كشف بالمواد والطلاب الذين لم تُسجل درجاتهم في الفترة الحالية",
-            provider_key: "academic.term_result",
-        },
-        ReportDefEntry {
-            code: "rep.academic.annual-consolidation-sheet",
-            name: "Annual Subject Consolidation Master Sheet",
-            name_ar: "المسير السنوي المجمع لدرجات المواد والنتيجة العامة",
-            domain: "academic",
-            category: "grades",
-            description: "Annual combined broadsheet combining Term 1, Term 2, and Final standing",
-            description_ar: "المسير العام لدرجات الفصلين الأول والثاني والنتيجة النهائية السنوية",
-            provider_key: "academic.annual_result",
-        },
-        ReportDefEntry {
-            code: "rep.academic.curriculum-progress",
-            name: "Curriculum Syllabus Completion Progress",
-            name_ar: "متابعة الخطة الدراسية وتغطية المناهج",
-            domain: "academic",
-            category: "curriculum",
-            description: "Tracking delivered lessons against scheduled curriculum plans",
-            description_ar: "نسبة إنجاز المعلمين للدروس المقررة وفق الخطة الفصلية",
-            provider_key: "academic.term_result",
-        },
-        ReportDefEntry {
-            code: "rep.academic.gpa-cohort-distribution",
-            name: "GPA Distribution & Cohort Analytics",
-            name_ar: "توزيع المعدلات التراكمية والمنحنى المعياري للدفعة",
-            domain: "academic",
-            category: "analytics",
-            description: "GPA distribution bell curves and quartile analysis per grade level",
-            description_ar: "المنحنى البياني لتوزيع المعدلات التراكمية ونسب الامتياز والجيد",
-            provider_key: "academic.annual_result",
-        },
-        ReportDefEntry {
-            code: "rep.academic.elective-course-roster",
-            name: "Elective Courses Student Distribution",
-            name_ar: "كشف توزيع الطلاب على المواد الاختيارية",
-            domain: "academic",
-            category: "classes",
-            description: "Enrollment breakdown across elective subjects and specializations",
-            description_ar: "بيان تسجيل الطلاب في المواد والمسارات الاختيارية",
-            provider_key: "students.student_list",
-        },
-        ReportDefEntry {
-            code: "rep.academic.grade-amendment-audit",
-            name: "Grade Change & Correction Audit Trail",
-            name_ar: "سجل تعديل وتصحيح الدرجات المعتمدة",
-            domain: "academic",
-            category: "grades",
-            description: "Audit trail of all grade modifications, reasons, and approving users",
-            description_ar: "سجل حركات تعديل الدرجات بعد الاعتماد مع الأسباب والمستخدم المسؤول",
-            provider_key: "academic.term_result",
-        },
-        ReportDefEntry {
-            code: "rep.academic.student-progression-status",
-            name: "Cohort Progression & Promotion Audit",
-            name_ar: "تقرير ترفيع ونقل الطلاب للعام التالي",
-            domain: "academic",
-            category: "progression",
-            description: "List of promoted, retained, and conditional students by cohort",
-            description_ar: "بيان بالطلاب الناجحين والمنقولين والمعيدين والمشروطين",
-            provider_key: "academic.annual_result",
-        },
-        ReportDefEntry {
-            code: "rep.academic.re-exam-eligibility",
-            name: "Second Round / Makeup Exam Eligibility",
-            name_ar: "كشف المستحقين لاختبارات الدور الثاني / التكميلي",
-            domain: "academic",
-            category: "grades",
-            description: "Students eligible for second-round examination per subject",
-            description_ar: "قوائم الطلاب المستحقين لدخول امتحانات الدور الثاني والمواد المقررة",
-            provider_key: "academic.annual_result",
-        },
-        // ═══════════════════════════════════════════════════════════════════════
-        // 2. ATTENDANCE & CONDUCT REPORTS (28 Reports)
-        // ═══════════════════════════════════════════════════════════════════════
         ReportDefEntry {
             code: "rep.attendance.daily-absence",
             name: "Daily Class Absence Register",
@@ -414,26 +251,6 @@ fn all_master_report_entries() -> Vec<ReportDefEntry> {
             provider_key: "attendance.chronic_truancy",
         },
         ReportDefEntry {
-            code: "rep.attendance.student-attendance-dossier",
-            name: "Individual Student Attendance Dossier",
-            name_ar: "سجل الحضور والمواظبة التفصيلي للطالب",
-            domain: "attendance",
-            category: "student",
-            description: "Detailed breakdown of student check-ins, tardiness, and absences",
-            description_ar: "بيان شامل بتواريخ وأيام الغياب والتأخيرات للطالب خلال الفصل",
-            provider_key: "attendance.monthly_summary",
-        },
-        ReportDefEntry {
-            code: "rep.attendance.period-lesson-absence",
-            name: "Period-Level Lesson Absence Roster",
-            name_ar: "كشف الغياب بالحصة والدرس",
-            domain: "attendance",
-            category: "daily",
-            description: "Lesson-by-lesson attendance recorded by subject teachers",
-            description_ar: "سجل غياب الطلاب في الحصص والدروس الفردية خلال اليوم الدراسي",
-            provider_key: "attendance.daily_absence",
-        },
-        ReportDefEntry {
             code: "rep.attendance.teacher-log",
             name: "Faculty Attendance & Punctuality Register",
             name_ar: "سجل دوام وحضور الكادر التعليمي والإداري",
@@ -463,29 +280,6 @@ fn all_master_report_entries() -> Vec<ReportDefEntry> {
             description_ar: "نقاط التميز السلوكي وشهادات الشكر والمشاركات الإيجابية",
             provider_key: "behavior.positive_merits",
         },
-        ReportDefEntry {
-            code: "rep.attendance.tardiness-frequency",
-            name: "Morning Tardiness Frequency Analysis",
-            name_ar: "تحليل تكرار التأخر الصباحي للطلاب",
-            domain: "attendance",
-            category: "analytics",
-            description: "Frequency of morning assembly and first period tardiness",
-            description_ar: "إحصائية الطلاب الأكثر تأخراً عن الطابور الصباحي والحصة الأولى",
-            provider_key: "attendance.daily_absence",
-        },
-        ReportDefEntry {
-            code: "rep.attendance.excuse-notes-register",
-            name: "Medical & Official Excuses Registry",
-            name_ar: "سجل الأعذار والتقارير الطبية المعتمدة",
-            domain: "attendance",
-            category: "daily",
-            description: "Registry of approved medical leaves and official absence justifications",
-            description_ar: "بيان بالأعذار الطبية والرسمية المقدمة والمعتمدة للغياب",
-            provider_key: "attendance.daily_absence",
-        },
-        // ═══════════════════════════════════════════════════════════════════════
-        // 3. EXAMINATION & CONTROL OPERATIONS (32 Reports)
-        // ═══════════════════════════════════════════════════════════════════════
         ReportDefEntry {
             code: "rep.exam.seating-distribution",
             name: "Exam Hall Seating Distribution Matrix",
@@ -547,69 +341,6 @@ fn all_master_report_entries() -> Vec<ReportDefEntry> {
             provider_key: "exam.unattended_log",
         },
         ReportDefEntry {
-            code: "rep.exam.result-master-sheet",
-            name: "Master Examination Results Broad Sheet",
-            name_ar: "مسير النتائج العامة المعتمدة للامتحانات (شيت الكنترول)",
-            domain: "exam",
-            category: "control",
-            description: "Comprehensive approved broadsheet of all examination scores",
-            description_ar: "المسير العام لدرجات الكنترول النهائي المعتمد قبل النشر",
-            provider_key: "academic.term_result",
-        },
-        ReportDefEntry {
-            code: "rep.exam.student-admission-card",
-            name: "Student Examination Admission Card",
-            name_ar: "بطاقة دخول الاختبار ورقم الجلوس المعتمد",
-            domain: "exam",
-            category: "seating",
-            description: "Individual student exam entry pass with timetable and seating location",
-            description_ar: "بطاقة ورخصة دخول الامتحان للطالب متضمنة جدول الاختبارات ورقم اللجنة والمقعد",
-            provider_key: "exam.seating_plan",
-        },
-        ReportDefEntry {
-            code: "rep.exam.hall-door-roster",
-            name: "Exam Hall Door Identification Roster",
-            name_ar: "كشف أسماء الطلاب المعلق على باب اللجنة",
-            domain: "exam",
-            category: "halls",
-            description: "Door list showing candidates assigned to a specific examination room",
-            description_ar: "قائمة الطلاب التابعة للجنة المعلقة على مدخل قاعة الاختبار",
-            provider_key: "exam.seating_plan",
-        },
-        ReportDefEntry {
-            code: "rep.exam.envelope-opening-form",
-            name: "Exam Paper Envelope Opening Form",
-            name_ar: "استمارة فتح مظروف أوراق الاختبار",
-            domain: "exam",
-            category: "control",
-            description: "Printable schedule-bound opening form with fields for seal, paper count, witness, and signatures",
-            description_ar: "استمارة مرتبطة بجدول الاختبار لتسجيل الختم والعدد والشهود والتوقيعات يدويًا",
-            provider_key: "exam.envelope_opening_form",
-        },
-        ReportDefEntry {
-            code: "rep.exam.envelope-closing-form",
-            name: "Exam Answer Envelope Closing Form",
-            name_ar: "استمارة إغلاق مظروف إجابات الاختبار",
-            domain: "exam",
-            category: "control",
-            description: "Printable schedule-bound closing form for returned answer books, seal, witnesses, and signatures",
-            description_ar: "استمارة مرتبطة بجدول الاختبار لتوثيق دفاتر الإجابة والختم والشهود والتوقيعات يدويًا",
-            provider_key: "exam.envelope_closing_form",
-        },
-        ReportDefEntry {
-            code: "rep.exam.grading-discrepancy-audit",
-            name: "Exam Double-Grading Discrepancy Log",
-            name_ar: "سجل تدقيق وتطابق درجات المصحح والمراجع",
-            domain: "exam",
-            category: "control",
-            description: "Audit of score differences between primary and secondary examiners",
-            description_ar: "تقرير الفروقات بين درجات المصحح الأول والمصحح الثاني للتحكيم",
-            provider_key: "academic.term_result",
-        },
-        // ═══════════════════════════════════════════════════════════════════════
-        // 4. FINANCIAL & ACCOUNTING REPORTS (45 Reports)
-        // ═══════════════════════════════════════════════════════════════════════
-        ReportDefEntry {
             code: "rep.finance.trial-balance",
             name: "General Ledger Trial Balance Report",
             name_ar: "ميزان المراجعة المحاسبي العام للأرصدة والمجاميع",
@@ -628,26 +359,6 @@ fn all_master_report_entries() -> Vec<ReportDefEntry> {
             description: "Institutional operational revenues, expenditures, and net surplus/deficit",
             description_ar: "بيان الإيرادات التشغيلية والمصروفات وصافي الفائض أو العجز المالي",
             provider_key: "finance.income_statement",
-        },
-        ReportDefEntry {
-            code: "rep.finance.vat-summary",
-            name: "VAT & Tax Summary Report",
-            name_ar: "تقرير ملخص ضريبة القيمة المضافة والضرائب",
-            domain: "finance",
-            category: "accounting",
-            description: "Output VAT collected, recoverable Input VAT, and net tax liability",
-            description_ar: "ملخص ضريبة المخرجات المحصلة وضريبة المدخلات وصافي الضريبة المستحقة",
-            provider_key: "finance.vat_summary",
-        },
-        ReportDefEntry {
-            code: "rep.finance.cost-center-summary",
-            name: "Cost Center Performance Summary",
-            name_ar: "تقرير ملخص أداء مراكز التكلفة",
-            domain: "finance",
-            category: "accounting",
-            description: "Debits, credits, and net activity grouped by cost center",
-            description_ar: "حركات المدين والدائن وصافي النشاط المالي مجمعة حسب مراكز التكلفة",
-            provider_key: "finance.cost_center_summary",
         },
         ReportDefEntry {
             code: "rep.finance.balance-sheet",
@@ -700,16 +411,6 @@ fn all_master_report_entries() -> Vec<ReportDefEntry> {
             provider_key: "finance.aged_receivables",
         },
         ReportDefEntry {
-            code: "rep.finance.daily-collection",
-            name: "Daily Cashier & Collection Closeout",
-            name_ar: "التقرير اليومي لحركة الصندوق والمقبوضات",
-            domain: "finance",
-            category: "cash",
-            description: "Daily receipt and refund movements by method and currency; individual receipt vouchers are available separately",
-            description_ar: "حركة الخزينة اليومية وحصر سندات القبض النقدية والبنكية والمحصلين",
-            provider_key: "finance.cash_collection",
-        },
-        ReportDefEntry {
             code: "rep.finance.expenses",
             name: "Posted Operating Expenses",
             name_ar: "تقرير المصروفات المعتمدة",
@@ -720,49 +421,6 @@ fn all_master_report_entries() -> Vec<ReportDefEntry> {
             provider_key: "finance.expenses",
         },
         ReportDefEntry {
-            code: "rep.finance.fee-collection-ledger",
-            name: "Student Fees & Payments Ledger",
-            name_ar: "سجل الرسوم والمدفوعات الطلابية",
-            domain: "finance",
-            category: "billing",
-            description: "Student fee balances, amounts paid, and fee categories from the fee subledger",
-            description_ar: "الرسوم المستحقة والمدفوعة وتصنيفات الرسوم من سجل الرسوم الفرعي",
-            provider_key: "finance.fee_collection",
-        },
-        ReportDefEntry {
-            code: "rep.finance.payment-receipt-slip",
-            name: "Official Payment Receipt Voucher",
-            name_ar: "سند قبض مالي رسمي",
-            domain: "finance",
-            category: "cash",
-            description: "Printable payment receipt showing the transaction amount, currency, and payment details",
-            description_ar: "سند قبض قابل للطباعة يعرض مبلغ العملية وعملتها وتفاصيل الدفع",
-            provider_key: "finance.payment_receipt",
-        },
-        ReportDefEntry {
-            code: "rep.finance.fee-installment-schedules",
-            name: "Tuition Installment Maturity Schedule",
-            name_ar: "جدول استحقاق ومواعيد أقساط الرسوم الدراسية",
-            domain: "finance",
-            category: "billing",
-            description: "Upcoming tuition installment payment due dates by cohort",
-            description_ar: "بيان مواعيد استحقاق الأقساط الدراسية القادمة للطلاب حسب المراحل",
-            provider_key: "finance.installments",
-        },
-        ReportDefEntry {
-            code: "rep.finance.unpaid-students-roster",
-            name: "Overdue Tuition Students Notification List",
-            name_ar: "قائمة الطلاب المتأخرين عن سداد الرسوم",
-            domain: "finance",
-            category: "billing",
-            description: "List of students with overdue fees for payment reminder generation",
-            description_ar: "كشف بأسماء الطلاب المتخلفين عن السداد لإصدار إشعارات المطالبة",
-            provider_key: "finance.student_ar",
-        },
-        // ═══════════════════════════════════════════════════════════════════════
-        // 5. ADMISSIONS, STUDENTS & CAPACITY (36 Reports)
-        // ═══════════════════════════════════════════════════════════════════════
-        ReportDefEntry {
             code: "rep.admission.enrolled-students",
             name: "Enrolled Students Comprehensive Roster",
             name_ar: "كشف الطلاب المقيدين والمستجدين بالمؤسسة",
@@ -770,16 +428,6 @@ fn all_master_report_entries() -> Vec<ReportDefEntry> {
             category: "admissions",
             description: "Official roster of all active and enrolled students by stage and grade",
             description_ar: "القائمة الرسمية الشاملة لكافة الطلاب المنتظمين والمقيدين بالمؤسسة",
-            provider_key: "students.student_list",
-        },
-        ReportDefEntry {
-            code: "rep.admission.capacity-utilization",
-            name: "Classroom Capacity Utilization Analysis",
-            name_ar: "تقرير الطاقة الاستيعابية للشعب والفصول",
-            domain: "student",
-            category: "capacity",
-            description: "Classroom student density, available seats, and utilization percentage",
-            description_ar: "نسب إشغال الفصول والمقاعد المتاحة وشواغر التسجيل لكل مرحلة",
             provider_key: "students.student_list",
         },
         ReportDefEntry {
@@ -793,56 +441,6 @@ fn all_master_report_entries() -> Vec<ReportDefEntry> {
             provider_key: "students.transfer_log",
         },
         ReportDefEntry {
-            code: "rep.admission.documents-compliance",
-            name: "Student Documents & Archival Compliance",
-            name_ar: "تقرير استيفاء ونواقص الوثائق للطلاب",
-            domain: "student",
-            category: "documents",
-            description: "Missing required admissions documents and identification files checklist",
-            description_ar: "حالة تسليم الوثائق الرسمية والمستندات الثبوتية الناقصة لكل طالب",
-            provider_key: "students.student_list",
-        },
-        ReportDefEntry {
-            code: "rep.admission.guardians-directory",
-            name: "Guardians Contact & Emergency Directory",
-            name_ar: "دليل بيانات وهواتف أولياء الأمور وجهات الطوارئ",
-            domain: "student",
-            category: "guardians",
-            description: "Parent contact directory, mobile numbers, and emergency authorized pickups",
-            description_ar: "بيانات التواصل مع أولياء الأمور وأرقام الطوارئ والأشخاص المصرح لهم بالاستلام",
-            provider_key: "students.student_list",
-        },
-        ReportDefEntry {
-            code: "rep.admission.demographics-analysis",
-            name: "Student Demographics & Nationality Breakdown",
-            name_ar: "التحليل الديموغرافي للطلاب والجنسيات والفئات العمرية",
-            domain: "student",
-            category: "analytics",
-            description: "Statistical analysis of enrolled students by nationality, gender, and age",
-            description_ar: "إحصائية الطلاب المصنفة حسب الجنسية والنوع والفئات العمرية والمناطق",
-            provider_key: "students.student_list",
-        },
-        ReportDefEntry {
-            code: "rep.admission.siblings-registry",
-            name: "Registered Siblings & Family Groups Roster",
-            name_ar: "سجل الأخوة والمجموعات الأسرية بالمؤسسة",
-            domain: "student",
-            category: "guardians",
-            description: "Mapping of sibling groups enrolled across educational stages",
-            description_ar: "حصر الأسر والأخوة المسجلين في المؤسسة لمتابعة شؤونهم والخصومات المستحقة",
-            provider_key: "students.student_list",
-        },
-        ReportDefEntry {
-            code: "rep.admission.medical-alerts-dossier",
-            name: "Medical Alerts & Chronic Conditions Roster",
-            name_ar: "سجل الحالات الصحية والتنبيهات الطبية للطلاب",
-            domain: "student",
-            category: "health",
-            description: "Confidential register of student allergies, chronic conditions, and emergency protocols",
-            description_ar: "بيان الحالات الصحية الخاصة والحساسية والأمراض المزمنة للعيادة المدرسية",
-            provider_key: "students.student_list",
-        },
-        ReportDefEntry {
             code: "rep.admission.withdrawal-clearance-log",
             name: "Student Withdrawal Register",
             name_ar: "سجل انسحاب الطلاب",
@@ -851,132 +449,6 @@ fn all_master_report_entries() -> Vec<ReportDefEntry> {
             description: "Recorded withdrawn enrollments and their stored withdrawal reasons; clearance approvals are not represented",
             description_ar: "التسجيلات المنسحبة وأسباب الانسحاب المحفوظة؛ لا يتضمن موافقات إخلاء الطرف",
             provider_key: "students.withdrawal_log",
-        },
-        ReportDefEntry {
-            code: "rep.admission.new-applicants-pipeline",
-            name: "Draft Registrations & Pending Enrollment Approvals",
-            name_ar: "مسودات تسجيل الطلاب والتسجيلات بانتظار الاعتماد",
-            domain: "student",
-            category: "admissions",
-            description: "Existing inactive student drafts and enrollment records awaiting approval; interview outcomes are not stored by this system",
-            description_ar: "مسودات الطلاب غير النشطة وطلبات التسجيل التي تنتظر الاعتماد؛ لا يتضمن مقابلات غير مسجلة في النظام",
-            provider_key: "students.admission_pipeline",
-        },
-        ReportDefEntry {
-            code: "rep.archive.documents-register",
-            name: "Archived Documents Register",
-            name_ar: "سجل الوثائق المؤرشفة",
-            domain: "archive",
-            category: "documents",
-            description: "Metadata register of archived documents, legal holds, and archive reasons; storage paths are never exposed",
-            description_ar: "سجل بيانات الوثائق المؤرشفة والحجز القانوني وأسباب الأرشفة دون كشف مسارات الملفات",
-            provider_key: "documents.archive",
-        },
-        // ═══════════════════════════════════════════════════════════════════════
-        // 6. HR & FACULTY AFFAIRS (24 Reports)
-        // ═══════════════════════════════════════════════════════════════════════
-        ReportDefEntry {
-            code: "rep.hr.faculty-directory",
-            name: "Institutional Faculty & Staff Directory",
-            name_ar: "الدليل الشامل للكادر التعليمي والإداري",
-            domain: "hr",
-            category: "staff",
-            description: "Comprehensive employee roster, job titles, qualifications, and departments",
-            description_ar: "دليل الكادر الوظيفي متضمناً المسميات الوظيفية والمؤهلات والأقسام",
-            provider_key: "hr.faculty_list",
-        },
-        ReportDefEntry {
-            code: "rep.hr.teaching-load",
-            name: "Faculty Teaching Quota & Load Allocation",
-            name_ar: "تقرير توزيع الأنصبة والحصص التدريسية للكادر",
-            domain: "hr",
-            category: "workload",
-            description: "Weekly teaching load and credit hours assigned to each instructor",
-            description_ar: "بيان أنصبة المعلمين من الحصص الأسبوعية والمواد المكلفين بتدريسها",
-            provider_key: "academic.term_result",
-        },
-        ReportDefEntry {
-            code: "rep.hr.payroll-summary",
-            name: "Monthly Payroll & Salary Disbursement Sheet",
-            name_ar: "مسير الرواتب والمستحقات الشهرية للكادر",
-            domain: "hr",
-            category: "payroll",
-            description: "Monthly salary payroll register, basic pay, allowances, and deductions",
-            description_ar: "مسير الرواتب والبدلات والاستقطاعات وصافي المستحقات الشهرية للموظفين",
-            provider_key: "hr.payroll",
-        },
-        ReportDefEntry {
-            code: "rep.hr.contracts-expiration",
-            name: "Employee Contracts Expiration & Renewals",
-            name_ar: "تقرير مواعيد تجديد العقود والإقامات الوظيفية",
-            domain: "hr",
-            category: "contracts",
-            description: "Upcoming contract renewals, probation expirations, and work permit dates",
-            description_ar: "كشف بمواعيد انتهاء عقود العمل والإقامات وفترات التجربة للمتابعة",
-            provider_key: "hr.contracts",
-        },
-        ReportDefEntry {
-            code: "rep.hr.leaves-balance-ledger",
-            name: "Employee Leaves & Vacation Balance Ledger",
-            name_ar: "سجل أرصدة الإجازات السنوية والمرضية للكادر",
-            domain: "hr",
-            category: "leaves",
-            description: "Cumulative leave balances, taken days, and remaining entitlement",
-            description_ar: "بيان بأرصدة الإجازات السنوية والمستهلك والمتبقي لكل موظف",
-            provider_key: "hr.leave_balance",
-        },
-        ReportDefEntry {
-            code: "rep.hr.teacher-substitutions-log",
-            name: "Teacher Substitution & Cover Lessons Log",
-            name_ar: "سجل حصص الاحتياط والتغطية للمعلمين",
-            domain: "hr",
-            category: "workload",
-            description: "Log of covered lessons for absent faculty members",
-            description_ar: "بيان بحصص الاحتياط والانتظار المسندة للمعلمين لتعويض غياب الزملاء",
-            provider_key: "academic.term_result",
-        },
-        // ═══════════════════════════════════════════════════════════════════════
-        // 7. ORGANIZATION, ADMINISTRATION & AUDIT (18 Reports)
-        // ═══════════════════════════════════════════════════════════════════════
-        ReportDefEntry {
-            code: "rep.admin.facility-rooms-inventory",
-            name: "Institutional Facilities & Space Inventory",
-            name_ar: "حصر المرافق والمباني والقاعات التدريسية",
-            domain: "administration",
-            category: "facilities",
-            description: "Inventory of buildings, floors, classrooms, and laboratory equipment",
-            description_ar: "بيان شامل بالمباني والمختبرات والمرافق التدريسية ومساحاتها وسعاتها",
-            provider_key: "admin.facilities",
-        },
-        ReportDefEntry {
-            code: "rep.admin.audit-trail-log",
-            name: "System Security & User Activity Audit Log",
-            name_ar: "سجل الرقابة والأمان وتتبع حركات النظام",
-            domain: "system",
-            category: "security",
-            description: "Recorded report activity and persistent audit events for system changes",
-            description_ar: "سجل عمليات التقارير وأحداث التدقيق الدائمة لتغييرات النظام المسجلة",
-            provider_key: "system.audit_trail",
-        },
-        ReportDefEntry {
-            code: "rep.admin.user-permission-matrix",
-            name: "User Roles & Permissions Assignment Matrix",
-            name_ar: "مصفوفة صلاحيات وأدوار المستخدمين بالنظام",
-            domain: "system",
-            category: "security",
-            description: "Effective permissions and role assignments across all system operators",
-            description_ar: "بيان الصلاحيات الممنوحة للمستخدمين والأدوار الوظيفية المسندة إليهم",
-            provider_key: "system.permissions",
-        },
-        ReportDefEntry {
-            code: "rep.admin.autopilot-execution-log",
-            name: "Orbis Autopilot Engine Execution Audit",
-            name_ar: "سجل مهام الطيار الآلي والعمليات المؤتمتة",
-            domain: "system",
-            category: "autopilot",
-            description: "Log of automated tasks, background schedules, and risk detections",
-            description_ar: "سجل المهام التلقائية والفحوصات الدورية المنفذة عبر محرك الأتمتة",
-            provider_key: "system.autopilot_log",
         },
         ReportDefEntry {
             code: "rep.attendance.manual-register",
@@ -989,56 +461,6 @@ fn all_master_report_entries() -> Vec<ReportDefEntry> {
             provider_key: "attendance.manual_register",
         },
     ]
-}
-
-/// Returns true only for practical, real-world operational reports that should exist
-/// in the active catalog. Non-core reports are excluded and deleted rather than archived.
-pub fn is_core_operational_report(code: &str) -> bool {
-    matches!(
-        code,
-        "rep.academic.teacher-manual-grade-sheet"
-            | "rep.academic.student-grades-summary"
-            | "rep.academic.student-term-report-card"
-            | "rep.administration.enrollment-certificate"
-            | "rep.academic.student-certificate"
-            | "rep.academic.official-transcript"
-            | "rep.academic.class-roster"
-            | "rep.academic.honor-roll"
-            | "rep.academic.remedial-list"
-            | "rep.academic.master-timetable"
-            | "rep.academic.teacher-weekly-schedule"
-            | "rep.academic.room-occupancy-schedule"
-            | "rep.attendance.manual-register"
-            | "rep.attendance.daily-absence"
-            | "rep.attendance.monthly-summary"
-            | "rep.attendance.chronic-truancy"
-            | "rep.attendance.teacher-log"
-            | "rep.behavior.incident-log"
-            | "rep.behavior.positive-merits"
-            | "rep.exam.seating-distribution"
-            | "rep.exam.hall-attendance"
-            | "rep.exam.proctor-roster"
-            | "rep.exam.unattended-log"
-            | "rep.exam.secret-mapping"
-            | "rep.exam.secret-marking-roster"
-            | "rep.admission.enrolled-students"
-            | "rep.admission.transfers-log"
-            | "rep.admission.withdrawal-clearance-log"
-            | "rep.finance.student-statement"
-            | "rep.finance.student-ar"
-            | "rep.finance.aged-receivables"
-            | "rep.finance.installments"
-            | "rep.finance.cash-collection"
-            | "rep.finance.trial-balance"
-            | "rep.finance.income-statement"
-            | "rep.finance.balance-sheet"
-            | "rep.finance.general-ledger"
-            | "rep.finance.journal-entries"
-            | "rep.finance.expenses"
-            | "rep.hr.payroll"
-            | "rep.hr.contracts"
-            | "rep.hr.leave-balance"
-    )
 }
 
 async fn delete_non_catalog_system_reports<C: ConnectionTrait>(
@@ -1096,7 +518,6 @@ pub async fn provision_master_report_definitions<C: ConnectionTrait>(
 
     for (idx, entry) in catalog.into_iter().enumerate() {
         let rid = Uuid::new_v4();
-        let active = is_core_operational_report(entry.code);
         db.execute(Statement::from_sql_and_values(
             db.get_database_backend(),
             "INSERT INTO report_definitions (id, org_id, code, name, name_ar, domain, category, description, description_ar, parameters_json, required_permissions, supported_formats, data_provider_key, is_system, is_active, sort_order, version, created_at, updated_at) \
@@ -1108,7 +529,7 @@ pub async fn provision_master_report_definitions<C: ConnectionTrait>(
                 entry.description.into(), entry.description_ar.into(),
                 default_parameters_json(entry.provider_key).into(),
                 default_permissions_json(entry.provider_key).into(),
-                entry.provider_key.into(), active.into(), (idx as i32).into(),
+                entry.provider_key.into(), true.into(), (idx as i32).into(),
                 now.to_string().into(), now.to_string().into()
             ]
         )).await.map_err(|error| {
@@ -1214,7 +635,7 @@ pub async fn repair_master_report_definitions<C: ConnectionTrait>(
             let current_perms: String = row.try_get("", "required_permissions").unwrap_or_default();
             let current_formats: String = row.try_get("", "supported_formats").unwrap_or_default();
 
-            let expected_active = is_core_operational_report(entry.code);
+            let expected_active = true;
             let needs_repair = (is_system || !is_active)
                 && (is_active != expected_active
                     || current_provider != entry.provider_key
@@ -1257,7 +678,7 @@ pub async fn repair_master_report_definitions<C: ConnectionTrait>(
             }
         } else {
             let rid = Uuid::new_v4();
-            let expected_active = is_core_operational_report(entry.code);
+            let expected_active = true;
             db.execute(Statement::from_sql_and_values(
                 backend,
                 "INSERT INTO report_definitions (id, org_id, code, name, name_ar, domain, category, description, description_ar, parameters_json, required_permissions, supported_formats, data_provider_key, is_system, is_active, sort_order, version, created_at, updated_at) \
@@ -1349,9 +770,30 @@ mod tests {
     #[test]
     fn master_catalog_has_unique_codes_and_valid_template_bindings() {
         let catalog = get_master_report_catalog();
-        assert!(!catalog.is_empty());
+        assert_eq!(catalog.len(), 36);
 
         let templates = crate::repositories::template_catalog::get_master_template_definitions();
+        use crate::adapters::report_adapter::{
+            InMemoryDataProviderRegistry, register_default_providers,
+        };
+        use orbis_app::ports::reporting::DataProviderRegistry;
+
+        let mut providers = InMemoryDataProviderRegistry::new();
+        register_default_providers(&mut providers, sea_orm::DatabaseConnection::Disconnected);
+        let missing: Vec<_> = catalog
+            .iter()
+            .filter(|entry| {
+                !providers
+                    .get_provider(entry.provider_key)
+                    .is_some_and(|provider| provider.supports_report_code(entry.code))
+            })
+            .map(|entry| entry.code)
+            .collect();
+        eprintln!(
+            "Catalog: {} report definitions, {} stock designs; unavailable through general provider registry: {missing:?}",
+            catalog.len(),
+            templates.len()
+        );
         let template_codes: HashSet<&str> = templates.iter().map(|t| t.0).collect();
 
         let mut seen = HashSet::new();

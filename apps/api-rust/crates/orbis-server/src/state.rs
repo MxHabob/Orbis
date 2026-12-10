@@ -287,7 +287,6 @@ impl AppState {
             &mut provider_registry,
             db.clone(),
         );
-        let provider_registry = Arc::new(provider_registry);
 
         let org_context_resolver = Arc::new(DbOrgContextResolver { db: db.clone() });
 
@@ -322,6 +321,12 @@ impl AppState {
             .with_account_balance_repo(finance_repo.clone())
             .with_org_unit_repo(org_unit_repo.clone()),
         );
+
+        use orbis_app::ports::reporting::DataProviderRegistry;
+        provider_registry.register_provider(Box::new(AccountStatementPrintProvider {
+            finance: finance_service.clone(),
+        }));
+        let provider_registry = Arc::new(provider_registry);
 
         let student_service = Arc::new(
             orbis_app::services::StudentService::new(

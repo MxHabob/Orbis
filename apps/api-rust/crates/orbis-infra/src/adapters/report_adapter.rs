@@ -49,9 +49,7 @@ fn student_sort_clause(
                 format!("{student_alias}.student_number"),
             ],
             StudentSortField::Name => vec![
-                "LOWER(COALESCE(NULLIF(TRIM(p.first_name_ar), ''), NULLIF(TRIM(p.first_name), ''), ''))".to_string(),
-                "LOWER(COALESCE(NULLIF(TRIM(p.middle_name_ar), ''), NULLIF(TRIM(p.middle_name), ''), ''))".to_string(),
-                "LOWER(COALESCE(NULLIF(TRIM(p.last_name_ar), ''), NULLIF(TRIM(p.last_name), ''), ''))".to_string(),
+                "COALESCE(p.normalized_name, LOWER(COALESCE(NULLIF(TRIM(p.first_name_ar), ''), NULLIF(TRIM(p.first_name), ''), '')))".to_string(),
             ],
             StudentSortField::CreatedAt => vec![format!("{student_alias}.created_at")],
             StudentSortField::AdmittedAt => vec![format!("{student_alias}.admitted_at")],
@@ -478,7 +476,7 @@ mod xlsx_tests {
 
         assert_eq!(
             student_sort_clause(&settings, "st"),
-            "LOWER(COALESCE(NULLIF(TRIM(p.first_name_ar), ''), NULLIF(TRIM(p.first_name), ''), '')) DESC, LOWER(COALESCE(NULLIF(TRIM(p.middle_name_ar), ''), NULLIF(TRIM(p.middle_name), ''), '')) DESC, LOWER(COALESCE(NULLIF(TRIM(p.last_name_ar), ''), NULLIF(TRIM(p.last_name), ''), '')) DESC, st.created_at ASC, LENGTH(st.student_number) ASC, st.student_number ASC, st.id ASC"
+            "COALESCE(p.normalized_name, LOWER(COALESCE(NULLIF(TRIM(p.first_name_ar), ''), NULLIF(TRIM(p.first_name), ''), ''))) DESC, st.created_at ASC, LENGTH(st.student_number) ASC, st.student_number ASC, st.id ASC"
         );
     }
 
@@ -2389,6 +2387,129 @@ pub fn invalidate_print_config_cache(org_id: uuid::Uuid) {
 /// Enriches all print contexts in a batch before passing them to `docforge-engine`:
 /// - Injects full organization branding (`$org` and `org`).
 /// - Generates `tableColumns` once per distinct table shape from the organization's active `assessment_schemes` in DB.
+struct StudentIdentityPrintProvider {
+    db: DatabaseConnection,
+}
+
+#[async_trait]
+impl ReportDataProvider for StudentIdentityPrintProvider {
+    fn provider_key(&self) -> &str {
+        "org.id_and_badges"
+    }
+    fn supports_report_code(&self, _code: &str) -> bool {
+        false
+    }
+
+    async fn fetch_data(
+        &self,
+        _org_id: Uuid,
+        _org: &OrgReportContext,
+        _params: &HashMap<String, ParamValue>,
+        _locale: &ReportLocale,
+    ) -> Result<ReportDataset, DomainError> {
+        Err(DomainError::Validation(
+            "Use document printing for student identity templates".into(),
+        ))
+    }
+
+    async fn fetch_documents(
+        &self,
+        _ctx: &orbis_app::context::RequestContext,
+        scope: &ResolvedScope,
+        _org: &OrgReportContext,
+        params: &HashMap<String, ParamValue>,
+        locale: &ReportLocale,
+    ) -> Result<Vec<PrintDocumentData>, DomainError> {
+        let allowed_sections = matches!(
+            params.get("restrict_sections"),
+            Some(ParamValue::Boolean(true))
+        )
+        .then_some(scope.section_ids.as_slice());
+        let contexts = student_document_contexts(
+            &self.db,
+            scope.org_id,
+            &scope.student_ids,
+            locale.is_rtl(),
+            allowed_sections,
+        )
+        .await?;
+        Ok(contexts
+            .into_iter()
+            .map(|context| {
+                let title = context
+                    .pointer("/student/name")
+                    .and_then(|name| name.as_str())
+                    .unwrap_or_default()
+                    .to_owned();
+                print_context(title, context)
+            })
+            .collect())
+    }
+}
+
+async fn student_document_contexts(
+    db: &DatabaseConnection,
+    org_id: Uuid,
+    student_ids: &[Uuid],
+    arabic: bool,
+    allowed_sections: Option<&[Uuid]>,
+) -> Result<Vec<serde_json::Value>, DomainError> {
+    use sea_orm::{ConnectionTrait, Statement};
+    let rows = db.query_all(Statement::from_sql_and_values(
+        db.get_database_backend(),
+        r#"
+        SELECT jsonb_build_object(
+            'student', to_jsonb(s) || jsonb_build_object(
+                'name', names.full_name, 'nameAr', COALESCE(names.full_name_ar, names.full_name),
+                'studentNumber', s.student_number,
+                'nationalId', COALESCE(p.national_id, p.passport_number),
+                'national_id', COALESCE(p.national_id, p.passport_number),
+                'avatarUrl', p.avatar_url, 'avatar_url', p.avatar_url,
+                'sectionId', sec.id, 'sectionName', labels.section_name,
+                'sectionNameAr', sec.name_ar, 'section_name', labels.section_name,
+                'section_name_ar', sec.name_ar, 'class_code', sec.code, 'level', sec.level
+            ),
+            'person', (to_jsonb(p) - 'normalized_name') || jsonb_build_object(
+                'full_name', names.full_name, 'full_name_ar', names.full_name_ar
+            ),
+            'enrollment', to_jsonb(e), 'class', to_jsonb(sec)
+        ) AS context
+        FROM unnest($2::uuid[]) WITH ORDINALITY selection(id, ordinal)
+        JOIN students s ON s.id = selection.id AND s.org_id = $1 AND NOT s.is_deleted
+        JOIN persons p ON p.id = s.person_id
+        LEFT JOIN LATERAL (
+            SELECT e.* FROM enrollments e
+            WHERE e.student_id = s.id AND e.org_id = s.org_id
+            AND e.status IN ('active', 'pending_approval')
+            AND ($4::uuid[] IS NULL OR e.section_id = ANY($4))
+            ORDER BY (e.status = 'active') DESC, e.enrollment_date DESC, e.id
+            LIMIT 1
+        ) e ON TRUE
+        LEFT JOIN sections sec ON sec.id = e.section_id AND sec.org_id = s.org_id
+        CROSS JOIN LATERAL (
+            SELECT COALESCE(NULLIF(concat_ws(' ', NULLIF(trim(p.first_name), ''),
+                NULLIF(trim(p.middle_name), ''), NULLIF(trim(p.last_name), '')), ''),
+                NULLIF(trim(p.display_name), ''), s.student_number) AS full_name,
+                NULLIF(concat_ws(' ', NULLIF(trim(p.first_name_ar), ''),
+                NULLIF(trim(p.middle_name_ar), ''), NULLIF(trim(p.last_name_ar), '')), '') AS full_name_ar
+        ) names
+        CROSS JOIN LATERAL (
+            SELECT CASE WHEN $3 THEN COALESCE(NULLIF(sec.name_ar, ''), sec.name)
+                   ELSE sec.name END AS section_name
+        ) labels
+        WHERE $4::uuid[] IS NULL OR e.section_id IS NOT NULL
+        ORDER BY selection.ordinal
+        "#,
+        vec![org_id.into(), student_ids.to_vec().into(), arabic.into(), allowed_sections.map(<[Uuid]>::to_vec).into()],
+    )).await.map_err(|error| DomainError::Internal(format!("Student print context query failed: {error}")))?;
+    rows.into_iter()
+        .map(|row| {
+            row.try_get("", "context")
+                .map_err(|error| DomainError::Internal(error.to_string()))
+        })
+        .collect()
+}
+
 pub async fn enrich_batch_print_contexts_from_db(
     db: &DatabaseConnection,
     contexts: &mut [serde_json::Value],
@@ -2729,6 +2850,99 @@ impl ReportDataProvider for FinanceReportDataProvider {
         )
     }
 
+    async fn fetch_documents(
+        &self,
+        _ctx: &orbis_app::context::RequestContext,
+        scope: &ResolvedScope,
+        org: &OrgReportContext,
+        params: &HashMap<String, ParamValue>,
+        locale: &ReportLocale,
+    ) -> Result<Vec<PrintDocumentData>, DomainError> {
+        if self.key == "finance.journal_entries"
+            && let Some(ParamValue::IdList(ids)) = params.get("record_ids")
+        {
+            use crate::repositories::finance_repos::FinanceRepoImpl;
+            use orbis_app::ports::repositories::{AccountRepository, JournalEntryRepository};
+            let repo = FinanceRepoImpl {
+                db: self.db.clone(),
+            };
+            let mut documents = Vec::with_capacity(ids.len());
+            let mut account_names = HashMap::new();
+            for id in ids {
+                let id = Uuid::parse_str(id)
+                    .map_err(|_| DomainError::Validation("Invalid journal entry ID".into()))?;
+                let entry = JournalEntryRepository::find_by_id(&repo, id)
+                    .await?
+                    .filter(|entry| entry.org_id == scope.org_id)
+                    .ok_or_else(|| DomainError::NotFound("Journal entry not found".into()))?;
+                let is_disbursement =
+                    params.get("voucher_kind").and_then(ParamValue::as_str) == Some("disbursement");
+                let mut beneficiaries = Vec::new();
+                if is_disbursement {
+                    for line in &entry.lines {
+                        if line.debit_amount > rust_decimal::Decimal::ZERO
+                            && !beneficiaries.contains(&line.account_id)
+                        {
+                            beneficiaries.push(line.account_id);
+                        }
+                    }
+                }
+                if beneficiaries.is_empty() {
+                    beneficiaries.push(entry.debit_account_id);
+                }
+                for account_id in beneficiaries
+                    .iter()
+                    .copied()
+                    .chain([entry.credit_account_id])
+                {
+                    if let std::collections::hash_map::Entry::Vacant(slot) =
+                        account_names.entry(account_id)
+                    {
+                        let name = AccountRepository::find_by_id(&repo, account_id)
+                            .await?
+                            .filter(|account| account.org_id == scope.org_id)
+                            .map(|account| {
+                                if locale.is_rtl() {
+                                    account.name_ar.unwrap_or(account.name)
+                                } else {
+                                    account.name
+                                }
+                            })
+                            .unwrap_or_default();
+                        slot.insert(name);
+                    }
+                }
+                let primary = beneficiaries
+                    .iter()
+                    .map(|id| account_names[id].as_str())
+                    .collect::<Vec<_>>()
+                    .join(" / ");
+                let secondary = &account_names[&entry.credit_account_id];
+                let mut org_data = docforge_org_context(org)?;
+                org_data["currency"] = entry.currency_code.clone().into();
+                let description = if locale.is_rtl() {
+                    entry.description_ar.unwrap_or(entry.description)
+                } else {
+                    entry.description
+                };
+                let context = serde_json::json!({
+                    "$org": org_data,
+                    "voucher": {
+                        "number": entry.reference_number, "date": entry.accounting_date,
+                        "primaryName": primary, "secondaryName": secondary, "amount": entry.amount,
+                        "currency": entry.currency_code, "description": description, "status": entry.status,
+                    }
+                });
+                documents.push(print_context(entry.reference_number, context));
+            }
+            return Ok(documents);
+        }
+        Ok(project_report_documents(
+            self.fetch_data(scope.org_id, org, params, locale).await?,
+            locale,
+        ))
+    }
+
     async fn fetch_data(
         &self,
         org_id: Uuid,
@@ -2743,7 +2957,7 @@ impl ReportDataProvider for FinanceReportDataProvider {
         let sql = match (self.key, is_sqlite) {
             ("finance.student_ar", true) => {
                 r#"SELECT CAST(sf.id AS text) AS record_id,
-                COALESCE(NULLIF(TRIM(COALESCE(p.first_name_ar, '') || ' ' || COALESCE(p.last_name_ar, '')), ''), NULLIF(TRIM(COALESCE(p.first_name, '') || ' ' || COALESCE(p.last_name, '')), ''), s.student_number, '') AS label,
+                COALESCE(NULLIF(concat_ws(' ', NULLIF(trim(p.first_name_ar), ''), NULLIF(trim(p.middle_name_ar), ''), NULLIF(trim(p.last_name_ar), '')), ''), NULLIF(concat_ws(' ', NULLIF(trim(p.first_name), ''), NULLIF(trim(p.middle_name), ''), NULLIF(trim(p.last_name), '')), ''), s.student_number, '') AS label,
                 CAST(sf.due_date AS text) AS entry_date, COALESCE(ft.name, '') AS category,
                 CAST(NULL AS DECIMAL) AS debit, CAST(NULL AS DECIMAL) AS credit,
                 CASE WHEN sf.net_amount - COALESCE(sf.paid_amount, 0) > 0 THEN sf.net_amount - COALESCE(sf.paid_amount, 0) ELSE 0 END AS balance,
@@ -2760,7 +2974,7 @@ impl ReportDataProvider for FinanceReportDataProvider {
             }
             ("finance.student_ar", false) => {
                 r#"SELECT CAST(sf.id AS text) AS record_id,
-                COALESCE(NULLIF(TRIM(COALESCE(p.first_name_ar, '') || ' ' || COALESCE(p.last_name_ar, '')), ''), NULLIF(TRIM(COALESCE(p.first_name, '') || ' ' || COALESCE(p.last_name, '')), ''), s.student_number, '') AS label,
+                COALESCE(NULLIF(concat_ws(' ', NULLIF(trim(p.first_name_ar), ''), NULLIF(trim(p.middle_name_ar), ''), NULLIF(trim(p.last_name_ar), '')), ''), NULLIF(concat_ws(' ', NULLIF(trim(p.first_name), ''), NULLIF(trim(p.middle_name), ''), NULLIF(trim(p.last_name), '')), ''), s.student_number, '') AS label,
                 CAST(sf.due_date AS text) AS entry_date, COALESCE(ft.name, '') AS category,
                 CAST(NULL AS DECIMAL) AS debit, CAST(NULL AS DECIMAL) AS credit,
                 CASE WHEN sf.net_amount - COALESCE(sf.paid_amount, 0) > 0 THEN sf.net_amount - COALESCE(sf.paid_amount, 0) ELSE 0 END AS balance,
@@ -2780,7 +2994,7 @@ impl ReportDataProvider for FinanceReportDataProvider {
                     SELECT DATE('now') AS as_of_date
                 ), open_fees AS (
                     SELECT sf.student_id, s.student_number,
-                        COALESCE(NULLIF(TRIM(COALESCE(p.first_name_ar, '') || ' ' || COALESCE(p.last_name_ar, '')), ''), NULLIF(TRIM(COALESCE(p.first_name, '') || ' ' || COALESCE(p.last_name, '')), ''), s.student_number, '') AS label,
+                        COALESCE(NULLIF(concat_ws(' ', NULLIF(trim(p.first_name_ar), ''), NULLIF(trim(p.middle_name_ar), ''), NULLIF(trim(p.last_name_ar), '')), ''), NULLIF(concat_ws(' ', NULLIF(trim(p.first_name), ''), NULLIF(trim(p.middle_name), ''), NULLIF(trim(p.last_name), '')), ''), s.student_number, '') AS label,
                         sf.due_date,
                         sf.net_amount - COALESCE(sf.paid_amount, 0) AS balance,
                         COALESCE(NULLIF(ft.currency_code, ''), 'UNKNOWN') AS currency,
@@ -2816,7 +3030,7 @@ impl ReportDataProvider for FinanceReportDataProvider {
                     SELECT CAST(CURRENT_TIMESTAMP AT TIME ZONE $4 AS DATE) AS as_of_date
                 ), open_fees AS (
                     SELECT sf.student_id, s.student_number,
-                        COALESCE(NULLIF(TRIM(COALESCE(p.first_name_ar, '') || ' ' || COALESCE(p.last_name_ar, '')), ''), NULLIF(TRIM(COALESCE(p.first_name, '') || ' ' || COALESCE(p.last_name, '')), ''), s.student_number, '') AS label,
+                        COALESCE(NULLIF(concat_ws(' ', NULLIF(trim(p.first_name_ar), ''), NULLIF(trim(p.middle_name_ar), ''), NULLIF(trim(p.last_name_ar), '')), ''), NULLIF(concat_ws(' ', NULLIF(trim(p.first_name), ''), NULLIF(trim(p.middle_name), ''), NULLIF(trim(p.last_name), '')), ''), s.student_number, '') AS label,
                         sf.due_date,
                         sf.net_amount - COALESCE(sf.paid_amount, 0) AS balance,
                         COALESCE(NULLIF(ft.currency_code, ''), 'UNKNOWN') AS currency,
@@ -2849,7 +3063,7 @@ impl ReportDataProvider for FinanceReportDataProvider {
             }
             ("finance.installments", true) => {
                 r#"SELECT CAST(sf.id AS text) AS record_id,
-                COALESCE(NULLIF(TRIM(COALESCE(p.first_name_ar, '') || ' ' || COALESCE(p.last_name_ar, '')), ''), NULLIF(TRIM(COALESCE(p.first_name, '') || ' ' || COALESCE(p.last_name, '')), ''), s.student_number, '') AS label,
+                COALESCE(NULLIF(concat_ws(' ', NULLIF(trim(p.first_name_ar), ''), NULLIF(trim(p.middle_name_ar), ''), NULLIF(trim(p.last_name_ar), '')), ''), NULLIF(concat_ws(' ', NULLIF(trim(p.first_name), ''), NULLIF(trim(p.middle_name), ''), NULLIF(trim(p.last_name), '')), ''), s.student_number, '') AS label,
                 CAST(sf.due_date AS text) AS entry_date, COALESCE(ft.name, '') AS category,
                 CAST(NULL AS DECIMAL) AS debit, CAST(NULL AS DECIMAL) AS credit,
                 CASE WHEN sf.net_amount - COALESCE(sf.paid_amount, 0) > 0 THEN sf.net_amount - COALESCE(sf.paid_amount, 0) ELSE 0 END AS balance,
@@ -2867,7 +3081,7 @@ impl ReportDataProvider for FinanceReportDataProvider {
             }
             ("finance.installments", false) => {
                 r#"SELECT CAST(sf.id AS text) AS record_id,
-                COALESCE(NULLIF(TRIM(COALESCE(p.first_name_ar, '') || ' ' || COALESCE(p.last_name_ar, '')), ''), NULLIF(TRIM(COALESCE(p.first_name, '') || ' ' || COALESCE(p.last_name, '')), ''), s.student_number, '') AS label,
+                COALESCE(NULLIF(concat_ws(' ', NULLIF(trim(p.first_name_ar), ''), NULLIF(trim(p.middle_name_ar), ''), NULLIF(trim(p.last_name_ar), '')), ''), NULLIF(concat_ws(' ', NULLIF(trim(p.first_name), ''), NULLIF(trim(p.middle_name), ''), NULLIF(trim(p.last_name), '')), ''), s.student_number, '') AS label,
                 CAST(sf.due_date AS text) AS entry_date, COALESCE(ft.name, '') AS category,
                 CAST(NULL AS DECIMAL) AS debit, CAST(NULL AS DECIMAL) AS credit,
                 CASE WHEN sf.net_amount - COALESCE(sf.paid_amount, 0) > 0 THEN sf.net_amount - COALESCE(sf.paid_amount, 0) ELSE 0 END AS balance,
@@ -3274,7 +3488,7 @@ impl ReportDataProvider for FeeCollectionDataProvider {
                     sf.net_amount as amount,
                     COALESCE(sf.paid_amount, 0) as paid_amount,
                     sf.status,
-                    COALESCE(NULLIF(TRIM(COALESCE(p.first_name_ar, '') || ' ' || COALESCE(p.last_name_ar, '')), ''), NULLIF(TRIM(COALESCE(p.first_name, '') || ' ' || COALESCE(p.last_name, '')), ''), p.display_name, s.student_number, '') as student_name,
+                    COALESCE(NULLIF(concat_ws(' ', NULLIF(trim(p.first_name_ar), ''), NULLIF(trim(p.middle_name_ar), ''), NULLIF(trim(p.last_name_ar), '')), ''), NULLIF(concat_ws(' ', NULLIF(trim(p.first_name), ''), NULLIF(trim(p.middle_name), ''), NULLIF(trim(p.last_name), '')), ''), p.display_name, s.student_number, '') as student_name,
                     COALESCE(ft.name, '') as fee_name,
                     COALESCE(NULLIF(ft.currency_code, ''), 'UNKNOWN') as currency
                 FROM student_fees sf
@@ -3540,7 +3754,7 @@ impl ReportDataProvider for AdmissionPipelineReportDataProvider {
                          AND ($3 IS NULL OR e.section_id = $3)
                    )
                    SELECT s.student_number,
-                          COALESCE(NULLIF(TRIM(COALESCE(p.first_name_ar, '') || ' ' || COALESCE(p.last_name_ar, '')), ''), NULLIF(TRIM(COALESCE(p.first_name, '') || ' ' || COALESCE(p.last_name, '')), ''), p.display_name, s.student_number, '') AS student_name,
+                          COALESCE(NULLIF(concat_ws(' ', NULLIF(trim(p.first_name_ar), ''), NULLIF(trim(p.middle_name_ar), ''), NULLIF(trim(p.last_name_ar), '')), ''), NULLIF(concat_ws(' ', NULLIF(trim(p.first_name), ''), NULLIF(trim(p.middle_name), ''), NULLIF(trim(p.last_name), '')), ''), p.display_name, s.student_number, '') AS student_name,
                           SUBSTR(CAST(s.created_at AS TEXT), 1, 10) AS submitted_at,
                           COALESCE(e.status, 'draft') AS admission_status,
                           COALESCE(ap.name_ar, ap.name, '') AS period_name,
@@ -3680,7 +3894,7 @@ impl ReportDataProvider for StudentListDataProvider {
             r#"SELECT
                     e.id, e.status,
                     COALESCE(s.student_number, '') as student_number,
-                    COALESCE(NULLIF(TRIM(COALESCE(p.first_name_ar, '') || ' ' || COALESCE(p.last_name_ar, '')), ''), NULLIF(TRIM(COALESCE(p.first_name, '') || ' ' || COALESCE(p.last_name, '')), ''), p.display_name, s.student_number, '') as student_name,
+                    COALESCE(NULLIF(concat_ws(' ', NULLIF(trim(p.first_name_ar), ''), NULLIF(trim(p.middle_name_ar), ''), NULLIF(trim(p.last_name_ar), '')), ''), NULLIF(concat_ws(' ', NULLIF(trim(p.first_name), ''), NULLIF(trim(p.middle_name), ''), NULLIF(trim(p.last_name), '')), ''), p.display_name, s.student_number, '') as student_name,
                     COALESCE(sec.name, '') as class_name
                 FROM enrollments e
                 LEFT JOIN students s ON e.student_id = s.id
@@ -3833,7 +4047,7 @@ impl ReportDataProvider for StudentLifecycleReportDataProvider {
             r#"SELECT
                 {date_expr} AS action_at,
                 e.student_number,
-                COALESCE(NULLIF(TRIM(COALESCE(p.first_name_ar, '') || ' ' || COALESCE(p.last_name_ar, '')), ''), NULLIF(TRIM(COALESCE(p.first_name, '') || ' ' || COALESCE(p.last_name, '')), ''), p.display_name, e.student_number, '') AS student_name,
+                COALESCE(NULLIF(concat_ws(' ', NULLIF(trim(p.first_name_ar), ''), NULLIF(trim(p.middle_name_ar), ''), NULLIF(trim(p.last_name_ar), '')), ''), NULLIF(concat_ws(' ', NULLIF(trim(p.first_name), ''), NULLIF(trim(p.middle_name), ''), NULLIF(trim(p.last_name), '')), ''), p.display_name, e.student_number, '') AS student_name,
                 COALESCE(sec.name, '') AS class_name,
                 e.status,
                 COALESCE(e.withdrawal_reason, '') AS reason
@@ -4189,7 +4403,7 @@ impl ReportDataProvider for TermResultDataProvider {
         let mut sql = format!(
             r#"SELECT
             g.id, g.score, COALESCE(g.max_score, 100) as max_score,
-            COALESCE(NULLIF(TRIM(COALESCE(p.first_name_ar, '') || ' ' || COALESCE(p.last_name_ar, '')), ''), NULLIF(TRIM(COALESCE(p.first_name, '') || ' ' || COALESCE(p.last_name, '')), ''), p.display_name, st.student_number, '') as student_name,
+            COALESCE(NULLIF(concat_ws(' ', NULLIF(trim(p.first_name_ar), ''), NULLIF(trim(p.middle_name_ar), ''), NULLIF(trim(p.last_name_ar), '')), ''), NULLIF(concat_ws(' ', NULLIF(trim(p.first_name), ''), NULLIF(trim(p.middle_name), ''), NULLIF(trim(p.last_name), '')), ''), p.display_name, st.student_number, '') as student_name,
             COALESCE(s.name, '') as subject_name,
             COALESCE(s.code, '') as subject_code,
             {class_name_expr},
@@ -4576,7 +4790,7 @@ impl ReportDataProvider for ExamOperationsReportDataProvider {
                           COALESCE(r.name_ar, r.name, '') AS room_name,
                           COALESCE(sec.name_ar, sec.name, '') AS section_name,
                           COALESCE(sub.name_ar, sub.name, '') AS subject_name,
-                          COALESCE(NULLIF(TRIM(COALESCE(p.first_name_ar, '') || ' ' || COALESCE(p.last_name_ar, '')), ''), NULLIF(TRIM(COALESCE(p.first_name, '') || ' ' || COALESCE(p.last_name, '')), ''), p.display_name, e.employee_number, '') AS person_name,
+                          COALESCE(NULLIF(concat_ws(' ', NULLIF(trim(p.first_name_ar), ''), NULLIF(trim(p.middle_name_ar), ''), NULLIF(trim(p.last_name_ar), '')), ''), NULLIF(concat_ws(' ', NULLIF(trim(p.first_name), ''), NULLIF(trim(p.middle_name), ''), NULLIF(trim(p.last_name), '')), ''), p.display_name, e.employee_number, '') AS person_name,
                           e.employee_number AS person_number,
                           ep.is_chief
                    FROM exam_proctors ep
@@ -4602,7 +4816,7 @@ impl ReportDataProvider for ExamOperationsReportDataProvider {
                               COALESCE(sec.name_ar, sec.name, '') AS section_name,
                               COALESCE(sub.name_ar, sub.name, '') AS subject_name,
                               COALESCE(s.student_number, '') AS person_number,
-                              COALESCE(NULLIF(TRIM(COALESCE(p.first_name_ar, '') || ' ' || COALESCE(p.last_name_ar, '')), ''), NULLIF(TRIM(COALESCE(p.first_name, '') || ' ' || COALESCE(p.last_name, '')), ''), p.display_name, s.student_number, '') AS person_name,
+                              COALESCE(NULLIF(concat_ws(' ', NULLIF(trim(p.first_name_ar), ''), NULLIF(trim(p.middle_name_ar), ''), NULLIF(trim(p.last_name_ar), '')), ''), NULLIF(concat_ws(' ', NULLIF(trim(p.first_name), ''), NULLIF(trim(p.middle_name), ''), NULLIF(trim(p.last_name), '')), ''), p.display_name, s.student_number, '') AS person_name,
                               COALESCE(g.notes, '') AS notes,
                               ROW_NUMBER() OVER (
                                   PARTITION BY g.student_id, g.section_subject_id
@@ -4822,7 +5036,7 @@ impl ReportDataProvider for ExamSeatingPlanDataProvider {
                 self.db.get_database_backend(),
                 r#"SELECT
                     sn.id, sn.seating_number,
-                    COALESCE(NULLIF(TRIM(COALESCE(p.first_name_ar, '') || ' ' || COALESCE(p.last_name_ar, '')), ''), NULLIF(TRIM(COALESCE(p.first_name, '') || ' ' || COALESCE(p.last_name, '')), ''), p.display_name, st.student_number, '') as student_name,
+                    COALESCE(NULLIF(concat_ws(' ', NULLIF(trim(p.first_name_ar), ''), NULLIF(trim(p.middle_name_ar), ''), NULLIF(trim(p.last_name_ar), '')), ''), NULLIF(concat_ws(' ', NULLIF(trim(p.first_name), ''), NULLIF(trim(p.middle_name), ''), NULLIF(trim(p.last_name), '')), ''), p.display_name, st.student_number, '') as student_name,
                     COALESCE(r.name, '') as room_name,
                     COALESCE(es.name, '') as session_name
                 FROM seating_numbers sn
@@ -4919,6 +5133,137 @@ impl ReportDataProvider for ExamSeatingPlanDataProvider {
 // PAYMENT RECEIPT DATA PROVIDER
 // ═══════════════════════════════════════════════════════════════
 
+pub struct AccountStatementPrintProvider {
+    pub finance: std::sync::Arc<orbis_app::services::FinanceService>,
+}
+
+#[async_trait]
+impl ReportDataProvider for AccountStatementPrintProvider {
+    fn provider_key(&self) -> &str {
+        "finance.account_statement"
+    }
+    fn supports_report_code(&self, _code: &str) -> bool {
+        false
+    }
+
+    async fn fetch_data(
+        &self,
+        _org_id: Uuid,
+        _org: &OrgReportContext,
+        _params: &HashMap<String, ParamValue>,
+        _locale: &ReportLocale,
+    ) -> Result<ReportDataset, DomainError> {
+        Err(DomainError::Validation(
+            "Use document printing for account statements".into(),
+        ))
+    }
+
+    async fn fetch_documents(
+        &self,
+        ctx: &orbis_app::context::RequestContext,
+        scope: &ResolvedScope,
+        org: &OrgReportContext,
+        params: &HashMap<String, ParamValue>,
+        locale: &ReportLocale,
+    ) -> Result<Vec<PrintDocumentData>, DomainError> {
+        use orbis_app::services::finance_service::StatementFilter;
+        use rust_decimal::Decimal;
+        let account_id = parse_uuid_param(params, "account_id")?
+            .ok_or_else(|| DomainError::Validation("account_id is required".into()))?;
+        let account = self
+            .finance
+            .get_account(scope.org_id, account_id)
+            .await?
+            .ok_or_else(|| DomainError::NotFound("Account not found".into()))?;
+        let parse_date = |key| {
+            params
+                .get(key)
+                .and_then(ParamValue::as_str)
+                .map(|date| {
+                    NaiveDate::parse_from_str(date, "%Y-%m-%d")
+                        .map_err(|_| DomainError::Validation(format!("Invalid {key}")))
+                })
+                .transpose()
+        };
+        let start_date = parse_date("start_date")?;
+        let end_date = parse_date("end_date")?;
+        let currency_filter = params.get("currency_code").and_then(ParamValue::as_str);
+        let statement = self
+            .finance
+            .get_account_statement(
+                ctx,
+                scope.org_id,
+                StatementFilter {
+                    account_id: Some(account_id),
+                    entity_id: None,
+                    entity_type: None,
+                    start_date,
+                    end_date,
+                    currency_code: None,
+                    all_currencies: true,
+                },
+            )
+            .await?;
+        let mut documents = Vec::new();
+        for item in statement.currency_breakdown.unwrap_or_default() {
+            if currency_filter.is_some_and(|currency| currency != item.currency)
+                || (item.transactions.is_empty()
+                    && item.opening_balance.is_zero()
+                    && item.closing_balance.is_zero())
+            {
+                continue;
+            }
+            let money = |amount: Decimal| format!("{amount:.2} {}", item.currency);
+            let movement = |amount: Decimal| {
+                if amount.is_zero() {
+                    "—".to_owned()
+                } else {
+                    money(amount)
+                }
+            };
+            let date = |date: Option<NaiveDate>| {
+                date.map_or_else(|| "—".into(), |value| value.to_string())
+            };
+            let rows: Vec<_> = item.transactions.iter().enumerate().map(|(index, entry)| serde_json::json!({
+                "index": index + 1, "date": entry.date,
+                "ref": entry.reference_number,
+                "description": if locale.is_rtl() { entry.description_ar.as_deref().unwrap_or(&entry.description) } else { &entry.description },
+                "debit": entry.debit, "credit": entry.credit, "balance": entry.running_balance,
+                "debitFormatted": movement(entry.debit), "creditFormatted": movement(entry.credit),
+                "balanceFormatted": money(entry.running_balance),
+            })).collect();
+            documents.push(print_context(account.code.clone(), serde_json::json!({
+                "$org": docforge_org_context(org)?,
+                "account": {"id": account.id, "code": account.code, "name": account.name,
+                    "nameAr": account.name_ar.as_deref().unwrap_or(&account.name),
+                    "type": account.account_type, "currency": item.currency},
+                "period": {"startDate": start_date, "endDate": end_date,
+                    "startDateFormatted": date(start_date), "endDateFormatted": date(end_date)},
+                "summary": {"currency": item.currency, "openingBalance": item.opening_balance,
+                    "totalDebit": item.total_debit, "totalCredit": item.total_credit,
+                    "closingBalance": item.closing_balance,
+                    "openingBalanceFormatted": money(item.opening_balance), "totalDebitFormatted": money(item.total_debit),
+                    "totalCreditFormatted": money(item.total_credit), "closingBalanceFormatted": money(item.closing_balance),
+                    "movementCount": rows.len()},
+                "rows": rows
+            })));
+        }
+        Ok(documents)
+    }
+}
+
+fn print_context(title: String, context_data: serde_json::Value) -> PrintDocumentData {
+    PrintDocumentData {
+        folder: String::new(),
+        filename_stem: title.clone(),
+        title,
+        subtitle: String::new(),
+        headers: Vec::new(),
+        rows: Vec::new(),
+        context_data,
+    }
+}
+
 pub struct PaymentReceiptDataProvider {
     pub db: DatabaseConnection,
 }
@@ -4931,6 +5276,92 @@ impl ReportDataProvider for PaymentReceiptDataProvider {
 
     fn supports_report_code(&self, report_code: &str) -> bool {
         report_code == "rep.finance.payment-receipt-slip"
+    }
+
+    async fn fetch_documents(
+        &self,
+        _ctx: &orbis_app::context::RequestContext,
+        scope: &ResolvedScope,
+        org: &OrgReportContext,
+        params: &HashMap<String, ParamValue>,
+        locale: &ReportLocale,
+    ) -> Result<Vec<PrintDocumentData>, DomainError> {
+        let Some(ParamValue::IdList(ids)) = params.get("record_ids") else {
+            return Ok(project_report_documents(
+                self.fetch_data(scope.org_id, org, params, locale).await?,
+                locale,
+            ));
+        };
+        use crate::repositories::finance_repos::FinanceRepoImpl;
+        use orbis_app::ports::repositories::{AccountRepository, PaymentRepository};
+        let repo = FinanceRepoImpl {
+            db: self.db.clone(),
+        };
+        let mut documents = Vec::with_capacity(ids.len());
+        for id in ids {
+            let id = Uuid::parse_str(id)
+                .map_err(|_| DomainError::Validation("Invalid payment ID".into()))?;
+            let payment = PaymentRepository::find_by_id(&repo, id)
+                .await?
+                .filter(|payment| payment.org_id == scope.org_id)
+                .ok_or_else(|| DomainError::NotFound("Payment not found".into()))?;
+            let student_name = if let Some(student_id) = payment.student_id {
+                let student_repo = StudentRepoImpl {
+                    db: self.db.clone(),
+                };
+                StudentRepository::find_detail_by_id(&student_repo, student_id)
+                    .await?
+                    .filter(|detail| detail.student.org_id == scope.org_id)
+                    .map(|detail| {
+                        if locale.is_rtl() {
+                            detail
+                                .person
+                                .full_name_ar()
+                                .unwrap_or_else(|| detail.person.full_name())
+                        } else {
+                            detail.person.full_name()
+                        }
+                    })
+            } else {
+                None
+            };
+            let payer = if let Some(name) = payment
+                .payer_name
+                .filter(|name| !name.trim().is_empty())
+                .or_else(|| student_name.clone())
+            {
+                name
+            } else {
+                AccountRepository::find_by_id(&repo, payment.account_id)
+                    .await?
+                    .filter(|account| account.org_id == scope.org_id)
+                    .map(|account| {
+                        if locale.is_rtl() {
+                            account.name_ar.unwrap_or(account.name)
+                        } else {
+                            account.name
+                        }
+                    })
+                    .unwrap_or_default()
+            };
+            let mut org_data = docforge_org_context(org)?;
+            org_data["currency"] = payment.currency_code.clone().into();
+            let number = payment
+                .receipt_number
+                .unwrap_or_else(|| id.to_string()[..8].to_owned());
+            let context = serde_json::json!({
+                "$org": org_data,
+                "receipt": {
+                    "number": number, "date": payment.paid_at, "payerName": payer,
+                    "studentName": student_name.unwrap_or_default(), "amount": payment.amount,
+                    "amountWords": "", "description": payment.notes.or_else(|| payment.reference.clone()).unwrap_or_default(),
+                    "paymentMethod": payment.method.to_string(),
+                    "referenceNumber": payment.reference.unwrap_or_default(), "cashierName": ""
+                }
+            });
+            documents.push(print_context(number, context));
+        }
+        Ok(documents)
     }
 
     async fn fetch_data(
@@ -4947,7 +5378,7 @@ impl ReportDataProvider for PaymentReceiptDataProvider {
 
         let mut sql = r#"SELECT
             py.id, py.receipt_number, py.amount, py.currency_code, py.payment_method, py.payment_date, COALESCE(py.notes, '') as notes,
-            COALESCE(NULLIF(TRIM(COALESCE(p.first_name_ar, '') || ' ' || COALESCE(p.last_name_ar, '')), ''), NULLIF(TRIM(COALESCE(p.first_name, '') || ' ' || COALESCE(p.last_name, '')), ''), p.display_name, st.student_number, '') as student_name,
+            COALESCE(NULLIF(concat_ws(' ', NULLIF(trim(p.first_name_ar), ''), NULLIF(trim(p.middle_name_ar), ''), NULLIF(trim(p.last_name_ar), '')), ''), NULLIF(concat_ws(' ', NULLIF(trim(p.first_name), ''), NULLIF(trim(p.middle_name), ''), NULLIF(trim(p.last_name), '')), ''), p.display_name, st.student_number, '') as student_name,
             COALESCE(ft.name, '') as fee_name
         FROM payments py
         LEFT JOIN student_fees sf ON py.fee_id = sf.id
@@ -5119,7 +5550,7 @@ impl ReportDataProvider for AnnualResultDataProvider {
         let mut sql = format!(
             r#"SELECT
             g.id, g.score, COALESCE(g.max_score, 100) as max_score,
-            COALESCE(NULLIF(TRIM(COALESCE(p.first_name_ar, '') || ' ' || COALESCE(p.last_name_ar, '')), ''), NULLIF(TRIM(COALESCE(p.first_name, '') || ' ' || COALESCE(p.last_name, '')), ''), p.display_name, st.student_number, '') as student_name,
+            COALESCE(NULLIF(concat_ws(' ', NULLIF(trim(p.first_name_ar), ''), NULLIF(trim(p.middle_name_ar), ''), NULLIF(trim(p.last_name_ar), '')), ''), NULLIF(concat_ws(' ', NULLIF(trim(p.first_name), ''), NULLIF(trim(p.middle_name), ''), NULLIF(trim(p.last_name), '')), ''), p.display_name, st.student_number, '') as student_name,
             COALESCE(s.name, '') as subject_name,
             COALESCE(s.code, '') as subject_code,
             {class_name_expr},
@@ -5338,7 +5769,7 @@ impl ReportDataProvider for AcademicCertificateDataProvider {
             ap.metadata as period_metadata,
             COALESCE(parent_ap.code, '') as parent_code,
             COALESCE(parent_ap.sort_order, 1) as parent_sort_order,
-            COALESCE(NULLIF(TRIM(COALESCE(p.first_name_ar, '') || ' ' || COALESCE(p.last_name_ar, '')), ''), NULLIF(TRIM(COALESCE(p.first_name, '') || ' ' || COALESCE(p.last_name, '')), ''), p.display_name, st.student_number, '') as student_name,
+            COALESCE(NULLIF(concat_ws(' ', NULLIF(trim(p.first_name_ar), ''), NULLIF(trim(p.middle_name_ar), ''), NULLIF(trim(p.last_name_ar), '')), ''), NULLIF(concat_ws(' ', NULLIF(trim(p.first_name), ''), NULLIF(trim(p.middle_name), ''), NULLIF(trim(p.last_name), '')), ''), p.display_name, st.student_number, '') as student_name,
             COALESCE(sn_agg.seating_number, '') as seat_number,
             COALESCE(s.name, '') as subject_name,
             COALESCE(s.code, '') as subject_code,
@@ -5759,7 +6190,7 @@ impl ReportDataProvider for SecretNumberReportDataProvider {
             DomainError::Validation("exam_schedule_id is required for secret-number reports".into())
         })?;
         let identity_expr = if self.reveal_identity {
-            "COALESCE(NULLIF(TRIM(COALESCE(p.first_name_ar, '') || ' ' || COALESCE(p.last_name_ar, '')), ''), NULLIF(TRIM(COALESCE(p.first_name, '') || ' ' || COALESCE(p.last_name, '')), ''), p.display_name, st.student_number, '')"
+            "COALESCE(NULLIF(concat_ws(' ', NULLIF(trim(p.first_name_ar), ''), NULLIF(trim(p.middle_name_ar), ''), NULLIF(trim(p.last_name_ar), '')), ''), NULLIF(concat_ws(' ', NULLIF(trim(p.first_name), ''), NULLIF(trim(p.middle_name), ''), NULLIF(trim(p.last_name), '')), ''), p.display_name, st.student_number, '')"
         } else {
             "''"
         };
@@ -5924,7 +6355,7 @@ impl ReportDataProvider for ExamAttendanceSheetDataProvider {
                 self.db.get_database_backend(),
                 r#"SELECT
                     sn.id, sn.seating_number,
-                    COALESCE(NULLIF(TRIM(COALESCE(p.first_name_ar, '') || ' ' || COALESCE(p.last_name_ar, '')), ''), NULLIF(TRIM(COALESCE(p.first_name, '') || ' ' || COALESCE(p.last_name, '')), ''), p.display_name, st.student_number, '') as student_name,
+                    COALESCE(NULLIF(concat_ws(' ', NULLIF(trim(p.first_name_ar), ''), NULLIF(trim(p.middle_name_ar), ''), NULLIF(trim(p.last_name_ar), '')), ''), NULLIF(concat_ws(' ', NULLIF(trim(p.first_name), ''), NULLIF(trim(p.middle_name), ''), NULLIF(trim(p.last_name), '')), ''), p.display_name, st.student_number, '') as student_name,
                     COALESCE(r.name, '') as room_name,
                     COALESCE(es.name, '') as session_name
                 FROM seating_numbers sn
@@ -6053,7 +6484,7 @@ impl ReportDataProvider for StudentStatementDataProvider {
             sf.id, sf.net_amount as fee_amount, COALESCE(sf.paid_amount, 0) as paid_amount,
             sf.status, sf.due_date, COALESCE(NULLIF(ft.currency_code, ''), 'UNKNOWN') as currency,
             COALESCE(ft.name, '') as fee_name,
-            COALESCE(NULLIF(TRIM(COALESCE(p.first_name_ar, '') || ' ' || COALESCE(p.last_name_ar, '')), ''), NULLIF(TRIM(COALESCE(p.first_name, '') || ' ' || COALESCE(p.last_name, '')), ''), p.display_name, st.student_number, '') as student_name
+            COALESCE(NULLIF(concat_ws(' ', NULLIF(trim(p.first_name_ar), ''), NULLIF(trim(p.middle_name_ar), ''), NULLIF(trim(p.last_name_ar), '')), ''), NULLIF(concat_ws(' ', NULLIF(trim(p.first_name), ''), NULLIF(trim(p.middle_name), ''), NULLIF(trim(p.last_name), '')), ''), p.display_name, st.student_number, '') as student_name
         FROM student_fees sf
         LEFT JOIN fee_templates ft ON sf.fee_template_id = ft.id AND ft.org_id = sf.org_id
         LEFT JOIN students st ON sf.student_id = st.id AND st.org_id = sf.org_id
@@ -6330,7 +6761,7 @@ impl ReportDataProvider for AttendanceReportDataProvider {
                 a.status,
                 COALESCE(a.notes, '') as notes,
                 COALESCE(s.student_number, '') as student_number,
-                COALESCE(NULLIF(TRIM(COALESCE(p.first_name_ar, '') || ' ' || COALESCE(p.last_name_ar, '')), ''), NULLIF(TRIM(COALESCE(p.first_name, '') || ' ' || COALESCE(p.last_name, '')), ''), p.display_name, s.student_number, '') as student_name,
+                COALESCE(NULLIF(concat_ws(' ', NULLIF(trim(p.first_name_ar), ''), NULLIF(trim(p.middle_name_ar), ''), NULLIF(trim(p.last_name_ar), '')), ''), NULLIF(concat_ws(' ', NULLIF(trim(p.first_name), ''), NULLIF(trim(p.middle_name), ''), NULLIF(trim(p.last_name), '')), ''), p.display_name, s.student_number, '') as student_name,
                 COALESCE(sec.name, '') as class_name
             FROM attendances a
             INNER JOIN students s ON a.student_id = s.id
@@ -6497,7 +6928,7 @@ impl ReportDataProvider for BehaviorReportDataProvider {
                 b.record_type,
                 b.description,
                 b.points,
-                COALESCE(NULLIF(TRIM(COALESCE(p.first_name_ar, '') || ' ' || COALESCE(p.last_name_ar, '')), ''), NULLIF(TRIM(COALESCE(p.first_name, '') || ' ' || COALESCE(p.last_name, '')), ''), p.display_name, s.student_number, '') as student_name
+                COALESCE(NULLIF(concat_ws(' ', NULLIF(trim(p.first_name_ar), ''), NULLIF(trim(p.middle_name_ar), ''), NULLIF(trim(p.last_name_ar), '')), ''), NULLIF(concat_ws(' ', NULLIF(trim(p.first_name), ''), NULLIF(trim(p.middle_name), ''), NULLIF(trim(p.last_name), '')), ''), p.display_name, s.student_number, '') as student_name
             FROM behavior_records b
             INNER JOIN students s ON b.student_id = s.id
             LEFT JOIN persons p ON s.person_id = p.id
@@ -6765,7 +7196,7 @@ impl ReportDataProvider for HrEmployeesDataProvider {
                 self.db.get_database_backend(),
                 r#"SELECT
                     e.employee_number,
-                    COALESCE(NULLIF(TRIM(COALESCE(p.first_name_ar, '') || ' ' || COALESCE(p.last_name_ar, '')), ''), NULLIF(TRIM(COALESCE(p.first_name, '') || ' ' || COALESCE(p.last_name, '')), ''), p.display_name, e.employee_number) as full_name,
+                    COALESCE(NULLIF(concat_ws(' ', NULLIF(trim(p.first_name_ar), ''), NULLIF(trim(p.middle_name_ar), ''), NULLIF(trim(p.last_name_ar), '')), ''), NULLIF(concat_ws(' ', NULLIF(trim(p.first_name), ''), NULLIF(trim(p.middle_name), ''), NULLIF(trim(p.last_name), '')), ''), p.display_name, e.employee_number) as full_name,
                     COALESCE(e.job_title, '') as job_title,
                     COALESCE(e.department, '') as department,
                     e.employment_type,
@@ -7203,10 +7634,1055 @@ impl ReportDataProvider for SystemPermissionsDataProvider {
     }
 }
 
+use crate::reporting::sanitize_path_segment;
+use crate::repositories::{
+    academic_repos::AcademicRepoImpl, assessment_repos::AssessmentRepoImpl,
+    calendar_repos::CalendarRepoImpl, employee_repo::EmployeeRepoImpl, org_repo::OrgRepoImpl,
+    settings_repo::SettingsRepoImpl, student_repos::StudentRepoImpl,
+};
+use chrono::{Datelike, NaiveDate, Utc};
+use orbis_app::ports::repositories::{
+    AcademicCalendarRepository, AcademicPeriodRepository, AssessmentSchemeRepository,
+    EmployeeRepository, OrganizationRepository, SectionRepository, SectionSubjectRepository,
+    SettingsRepository, StudentRepository, SubjectRepository,
+};
+use orbis_domain::queries::filters::{PaginationParams, StudentFilter};
+
+struct ManualRosterProvider {
+    key: &'static str,
+    org_repo: OrgRepoImpl,
+    calendar_repo: CalendarRepoImpl,
+    academic_repo: AcademicRepoImpl,
+    assessment_repo: AssessmentRepoImpl,
+    employee_repo: EmployeeRepoImpl,
+    settings_repo: SettingsRepoImpl,
+    student_repo: StudentRepoImpl,
+}
+
+#[async_trait]
+impl ReportDataProvider for ManualRosterProvider {
+    fn provider_key(&self) -> &str {
+        self.key
+    }
+
+    fn supports_report_code(&self, _report_code: &str) -> bool {
+        // These sources produce a set of printable documents rather than a single flat dataset.
+        false
+    }
+
+    async fn fetch_data(
+        &self,
+        _org_id: Uuid,
+        _org_context: &OrgReportContext,
+        _parameters: &HashMap<String, ParamValue>,
+        _locale: &ReportLocale,
+    ) -> Result<ReportDataset, DomainError> {
+        Err(DomainError::Validation(
+            "Use scoped document execution for manual rosters".into(),
+        ))
+    }
+
+    async fn fetch_documents(
+        &self,
+        _ctx: &orbis_app::context::RequestContext,
+        scope: &ResolvedScope,
+        _org_context: &OrgReportContext,
+        parameters: &HashMap<String, ParamValue>,
+        locale: &ReportLocale,
+    ) -> Result<Vec<PrintDocumentData>, DomainError> {
+        let value = |key| parameters.get(key).and_then(ParamValue::as_str);
+        let mut selected = scope.clone();
+        if let Some(student_id) = parse_uuid_param(parameters, "roster_student_id")? {
+            if !selected.student_ids.is_empty() && !selected.student_ids.contains(&student_id) {
+                return Ok(Vec::new());
+            }
+            selected.student_ids = vec![student_id];
+        }
+        let period_id = parse_uuid_param(parameters, "period_id")?;
+        match self.key {
+            "academic.teacher_manual_grade_sheet" => {
+                let period = period_id
+                    .ok_or_else(|| DomainError::Validation("period_id is required".into()))?;
+                self.teacher_grade_documents(
+                    &selected,
+                    period,
+                    TeacherSheetSelection {
+                        subject_id: parse_uuid_param(parameters, "subject_id")?,
+                        teacher_id: parse_uuid_param(parameters, "teacher_id")?,
+                        section_subject_id: parse_uuid_param(parameters, "section_subject_id")?,
+                    },
+                    value("group_by"),
+                    locale.is_rtl(),
+                )
+                .await
+            }
+            _ => {
+                self.attendance_documents(
+                    &selected,
+                    period_id,
+                    value("cadence"),
+                    value("month"),
+                    value("week_start"),
+                    locale.is_rtl(),
+                )
+                .await
+            }
+        }
+    }
+}
+
+struct ScopedStudentRow {
+    index: usize,
+    student_number: String,
+    full_name: String,
+}
+
+async fn load_sheet_students(
+    repository: &dyn StudentRepository,
+    scope: &ResolvedScope,
+    section_id: Uuid,
+    period_id: Option<Uuid>,
+    sort_criteria: &[orbis_domain::entities::settings::StudentSortCriterion],
+    is_ar: bool,
+) -> Result<Vec<ScopedStudentRow>, DomainError> {
+    let mut students = Vec::new();
+    let mut page = 1;
+    loop {
+        let result = repository
+            .list(
+                scope.org_id,
+                StudentFilter {
+                    period_id,
+                    section_id: Some(section_id),
+                    sort_criteria: Some(sort_criteria.to_vec()),
+                    pagination: Some(PaginationParams {
+                        page: Some(page),
+                        page_size: Some(PaginationParams::MAX_PAGE_SIZE),
+                        ..Default::default()
+                    }),
+                    ..Default::default()
+                },
+            )
+            .await?;
+        for detail in result.items {
+            if !scope.student_ids.is_empty() && !scope.student_ids.contains(&detail.student.id) {
+                continue;
+            }
+            let mut full_name = if is_ar {
+                detail
+                    .person
+                    .full_name_ar()
+                    .unwrap_or_else(|| detail.person.full_name())
+            } else {
+                detail.person.full_name()
+            };
+            if full_name.is_empty() {
+                full_name.clone_from(&detail.student.student_number);
+            }
+            students.push(ScopedStudentRow {
+                index: students.len() + 1,
+                student_number: detail.student.student_number,
+                full_name,
+            });
+        }
+        if page >= result.total_pages {
+            return Ok(students);
+        }
+        page += 1;
+    }
+}
+
+struct TeacherSheetSelection {
+    subject_id: Option<Uuid>,
+    teacher_id: Option<Uuid>,
+    section_subject_id: Option<Uuid>,
+}
+
+impl TeacherSheetSelection {
+    fn matches(&self, offering: &orbis_domain::entities::section_subject::SectionSubject) -> bool {
+        self.subject_id.is_none_or(|id| offering.subject_id == id)
+            && self
+                .teacher_id
+                .is_none_or(|id| offering.instructor_id == Some(id))
+            && self.section_subject_id.is_none_or(|id| offering.id == id)
+    }
+}
+
+impl ManualRosterProvider {
+    async fn teacher_grade_documents(
+        &self,
+        resolved: &ResolvedScope,
+        period_id: Uuid,
+        selection: TeacherSheetSelection,
+        group_by: Option<&str>,
+        is_ar: bool,
+    ) -> Result<Vec<PrintDocumentData>, DomainError> {
+        use rust_decimal::prelude::ToPrimitive;
+
+        let org_id = resolved.org_id;
+        let group_by_section = group_by == Some("section");
+
+        let org = self
+            .org_repo
+            .find_by_id(org_id)
+            .await?
+            .ok_or_else(|| DomainError::NotFound("Organization not found".into()))?;
+        let period = AcademicPeriodRepository::find_by_id(&self.calendar_repo, period_id)
+            .await?
+            .filter(|period| period.org_id == org_id)
+            .ok_or_else(|| DomainError::NotFound("Academic period not found".into()))?;
+        let year =
+            AcademicCalendarRepository::find_by_id(&self.calendar_repo, period.year_id).await?;
+
+        let allowed_sections: std::collections::HashSet<Uuid> =
+            resolved.section_ids.iter().copied().collect();
+        let sections = SectionRepository::find_by_org(&self.academic_repo, org_id).await?;
+        let section_by_id: HashMap<Uuid, _> = sections
+            .into_iter()
+            .filter(|s| allowed_sections.contains(&s.id))
+            .map(|s| (s.id, s))
+            .collect();
+
+        let subjects = SubjectRepository::find_by_org(&self.academic_repo, org_id).await?;
+        let subject_by_id: HashMap<Uuid, _> = subjects.into_iter().map(|s| (s.id, s)).collect();
+        let schemes = self.assessment_repo.find_by_org(org_id).await?;
+        let scheme_by_id: HashMap<Uuid, _> = schemes.iter().map(|s| (s.id, s.clone())).collect();
+        let default_scheme = schemes.iter().find(|s| s.is_default).cloned();
+
+        let mut offerings = Vec::new();
+        let mut remaining_sections = allowed_sections.clone();
+        let mut visited = std::collections::HashSet::new();
+        let mut roster_period = Some(period.clone());
+        while let Some(candidate) = roster_period {
+            if !visited.insert(candidate.id) || remaining_sections.is_empty() {
+                break;
+            }
+            let matches: Vec<_> =
+                SectionSubjectRepository::find_by_period(&self.academic_repo, candidate.id)
+                    .await?
+                    .into_iter()
+                    .filter(|offering| remaining_sections.contains(&offering.section_id))
+                    .collect();
+            for offering in &matches {
+                remaining_sections.remove(&offering.section_id);
+            }
+            offerings.extend(
+                matches
+                    .into_iter()
+                    .filter(|offering| offering.is_active && selection.matches(offering)),
+            );
+            roster_period = match candidate.parent_id {
+                Some(parent) => AcademicPeriodRepository::find_by_id(&self.calendar_repo, parent)
+                    .await?
+                    .filter(|parent| parent.org_id == org_id && parent.year_id == period.year_id),
+                None => None,
+            };
+        }
+        offerings.sort_by_key(|offering| (offering.section_id, offering.subject_id, offering.id));
+
+        if offerings.is_empty() {
+            return Err(DomainError::Validation(
+                "No active subject assignments found for the selected scope/period".into(),
+            ));
+        }
+
+        let org_name_ar = org.name_ar.clone().unwrap_or_else(|| org.name.clone());
+        let year_name = year
+            .as_ref()
+            .map(|y| {
+                if is_ar {
+                    y.name_ar.clone().unwrap_or_else(|| y.name.clone())
+                } else {
+                    y.name.clone()
+                }
+            })
+            .unwrap_or_default();
+        let period_name = if is_ar {
+            period
+                .name_ar
+                .clone()
+                .unwrap_or_else(|| period.name.clone())
+        } else {
+            period.name.clone()
+        };
+
+        let mut teacher_names: HashMap<Uuid, String> = HashMap::new();
+        let mut section_students_cache: HashMap<Uuid, Vec<ScopedStudentRow>> = HashMap::new();
+        let mut artifacts = Vec::with_capacity(offerings.len());
+        let sort_criteria = self
+            .settings_repo
+            .get_settings(org_id)
+            .await?
+            .student_sort
+            .criteria();
+
+        for offering in offerings {
+            let Some(section) = section_by_id.get(&offering.section_id) else {
+                continue;
+            };
+            let section_name = if is_ar {
+                section
+                    .name_ar
+                    .clone()
+                    .unwrap_or_else(|| section.name.clone())
+            } else {
+                section.name.clone()
+            };
+            let subject_name = subject_by_id
+                .get(&offering.subject_id)
+                .map(|s| {
+                    if is_ar {
+                        s.name_ar.clone().unwrap_or_else(|| s.name.clone())
+                    } else {
+                        s.name.clone()
+                    }
+                })
+                .unwrap_or_else(|| offering.subject_id.to_string());
+
+            let teacher_name = if let Some(tid) = offering.instructor_id {
+                if let Some(cached) = teacher_names.get(&tid) {
+                    cached.clone()
+                } else {
+                    let resolved_name = match self.employee_repo.find_detail_by_id(tid).await {
+                        Ok(Some(emp)) => {
+                            if is_ar {
+                                emp.person
+                                    .full_name_ar()
+                                    .unwrap_or_else(|| emp.person.full_name().to_string())
+                            } else {
+                                emp.person.full_name().to_string()
+                            }
+                        }
+                        _ => String::new(),
+                    };
+                    teacher_names.insert(tid, resolved_name.clone());
+                    resolved_name
+                }
+            } else {
+                String::new()
+            };
+
+            if !section_students_cache.contains_key(&section.id) {
+                let loaded = load_sheet_students(
+                    &self.student_repo,
+                    resolved,
+                    section.id,
+                    Some(offering.period_id),
+                    &sort_criteria,
+                    is_ar,
+                )
+                .await?;
+                section_students_cache.insert(section.id, loaded);
+            }
+            let students = &section_students_cache[&section.id];
+            if students.is_empty() {
+                continue;
+            }
+
+            let scheme = offering
+                .scheme_id
+                .and_then(|sid| scheme_by_id.get(&sid))
+                .or(default_scheme.as_ref());
+            let comps: Vec<_> = scheme
+                .map(|s| s.components.iter().collect())
+                .unwrap_or_default();
+
+            let mut table_columns = vec![
+                serde_json::json!({ "header": "#", "headerAr": "م", "field": "index", "width": "5%", "alignment": "center" }),
+                serde_json::json!({ "header": "Student Name", "headerAr": "اسم الطالب", "field": "studentName", "width": "24%", "alignment": "start" }),
+                serde_json::json!({ "header": "Student No.", "headerAr": "الرقم الأكاديمي", "field": "studentNumber", "width": "11%", "alignment": "center" }),
+            ];
+            let mut xlsx_headers = vec![
+                "#".to_string(),
+                if is_ar {
+                    "اسم الطالب"
+                } else {
+                    "Student Name"
+                }
+                .to_string(),
+                if is_ar {
+                    "الرقم الأكاديمي"
+                } else {
+                    "Student No."
+                }
+                .to_string(),
+            ];
+
+            let mut total_max: f64 = 0.0;
+            let comp_width = if comps.is_empty() {
+                "10%".to_string()
+            } else {
+                format!("{:.0}%", (40.0 / comps.len() as f64).clamp(6.0, 14.0))
+            };
+            for comp in &comps {
+                let max_num = comp.max_score.to_f64().unwrap_or(0.0);
+                total_max += max_num;
+                let label = if is_ar {
+                    comp.name_ar.clone().unwrap_or_else(|| comp.name.clone())
+                } else {
+                    comp.name.clone()
+                };
+                let header_text = format!("{label} ({max_num})");
+                table_columns.push(serde_json::json!({
+                    "header": header_text,
+                    "headerAr": header_text,
+                    "field": format!("comp_{}", comp.code),
+                    "width": comp_width,
+                    "alignment": "center"
+                }));
+                xlsx_headers.push(header_text);
+            }
+
+            let total_header = if total_max > 0.0 {
+                format!("{} ({total_max})", if is_ar { "المجموع" } else { "Total" })
+            } else if is_ar {
+                "المجموع".to_string()
+            } else {
+                "Total".to_string()
+            };
+            table_columns.push(serde_json::json!({
+                "header": total_header,
+                "headerAr": total_header,
+                "field": "total",
+                "width": "9%",
+                "alignment": "center"
+            }));
+            table_columns.push(serde_json::json!({
+                "header": "Notes",
+                "headerAr": "الملاحظات",
+                "field": "notes",
+                "width": "11%",
+                "alignment": "start"
+            }));
+            xlsx_headers.push(total_header);
+            xlsx_headers.push(if is_ar { "الملاحظات" } else { "Notes" }.to_string());
+
+            let doc_rows: Vec<serde_json::Value> = students
+                .iter()
+                .map(|s| {
+                    serde_json::json!({
+                        "index": s.index,
+                        "studentName": s.full_name,
+                        "studentNumber": s.student_number,
+                        "total": "",
+                        "notes": ""
+                    })
+                })
+                .collect();
+            let xlsx_rows: Vec<Vec<String>> = students
+                .iter()
+                .map(|s| {
+                    let mut r = vec![
+                        s.index.to_string(),
+                        s.full_name.clone(),
+                        s.student_number.clone(),
+                    ];
+                    r.resize(xlsx_headers.len(), String::new());
+                    r
+                })
+                .collect();
+
+            let teacher_display = if teacher_name.is_empty() {
+                "—".to_string()
+            } else {
+                teacher_name.clone()
+            };
+            let teacher_dir = sanitize_path_segment(
+                if teacher_name.is_empty() {
+                    if is_ar {
+                        "بدون_معلم"
+                    } else {
+                        "Unassigned"
+                    }
+                } else {
+                    &teacher_name
+                },
+                "teacher",
+            );
+            let sec_seg = sanitize_path_segment(&section_name, "section");
+            let sub_seg = sanitize_path_segment(&subject_name, "subject");
+            let (folder, filename_stem) = if group_by_section {
+                (sec_seg, format!("{sub_seg} - {teacher_dir}"))
+            } else {
+                (teacher_dir, format!("{sec_seg} - {sub_seg}"))
+            };
+
+            artifacts.push(PrintDocumentData {
+            folder,
+            filename_stem,
+            title: format!("{section_name} - {subject_name}"),
+            subtitle: if is_ar {
+                format!("الفترة: {period_name} | الأستاذ: {teacher_display}")
+            } else {
+                format!("Period: {period_name} | Teacher: {teacher_display}")
+            },
+            headers: xlsx_headers,
+            rows: xlsx_rows,
+            context_data: serde_json::json!({
+                "$org": { "name": org.name, "name_ar": org_name_ar, "logo_url": org.logo, "logo": org.logo },
+                "AcademicCalendar": { "name": year_name },
+                "report": { "periodName": period_name },
+                "sheet": {
+                    "sectionName": section_name,
+                    "subjectName": subject_name,
+                    "teacherName": teacher_display,
+                },
+                "tableColumns": table_columns,
+                "rows": doc_rows,
+            }),
+        });
+        }
+
+        Ok(artifacts)
+    }
+
+    async fn attendance_documents(
+        &self,
+        resolved: &ResolvedScope,
+        period_id: Option<Uuid>,
+        cadence: Option<&str>,
+        month: Option<&str>,
+        week_start: Option<&str>,
+        is_ar: bool,
+    ) -> Result<Vec<PrintDocumentData>, DomainError> {
+        let org_id = resolved.org_id;
+        let is_monthly = cadence == Some("monthly");
+
+        let org = self
+            .org_repo
+            .find_by_id(org_id)
+            .await?
+            .ok_or_else(|| DomainError::NotFound("Organization not found".into()))?;
+        let period = if let Some(pid) = period_id {
+            Some(
+                AcademicPeriodRepository::find_by_id(&self.calendar_repo, pid)
+                    .await?
+                    .filter(|period| period.org_id == org_id)
+                    .ok_or_else(|| DomainError::NotFound("Academic period not found".into()))?,
+            )
+        } else {
+            None
+        };
+        let year = if let Some(p) = &period {
+            AcademicCalendarRepository::find_by_id(&self.calendar_repo, p.year_id).await?
+        } else {
+            None
+        };
+
+        let allowed_sections: std::collections::HashSet<Uuid> =
+            resolved.section_ids.iter().copied().collect();
+        let mut sections = SectionRepository::find_by_org(&self.academic_repo, org_id).await?;
+        sections.retain(|s| s.is_active && !s.is_deleted && (allowed_sections.contains(&s.id)));
+
+        if sections.is_empty() {
+            return Err(DomainError::Validation("No active sections found".into()));
+        }
+
+        let org_name_ar = org.name_ar.clone().unwrap_or_else(|| org.name.clone());
+        let year_name = year
+            .as_ref()
+            .map(|y| {
+                if is_ar {
+                    y.name_ar.clone().unwrap_or_else(|| y.name.clone())
+                } else {
+                    y.name.clone()
+                }
+            })
+            .unwrap_or_default();
+
+        let today = Utc::now().date_naive();
+        let (cadence_label, range_label, day_headers): (String, String, Vec<String>) = if is_monthly
+        {
+            let (yr, mo) = month
+                .and_then(|m| {
+                    let parts: Vec<&str> = m.split('-').collect();
+                    if parts.len() == 2 {
+                        Some((parts[0].parse::<i32>().ok()?, parts[1].parse::<u32>().ok()?))
+                    } else {
+                        None
+                    }
+                })
+                .unwrap_or((today.year(), today.month()));
+            let days_in_month = if mo == 12 {
+                NaiveDate::from_ymd_opt(yr + 1, 1, 1)
+            } else {
+                NaiveDate::from_ymd_opt(yr, mo + 1, 1)
+            }
+            .and_then(|d| d.pred_opt())
+            .map(|d| d.day())
+            .unwrap_or(30);
+            let headers = (1..=days_in_month).map(|d| d.to_string()).collect();
+            (
+                if is_ar {
+                    "سجل التحضير الشهري"
+                } else {
+                    "Monthly Attendance Register"
+                }
+                .to_string(),
+                format!("{yr:04}-{mo:02}"),
+                headers,
+            )
+        } else {
+            let start = week_start
+                .and_then(|s| NaiveDate::parse_from_str(s, "%Y-%m-%d").ok())
+                .unwrap_or(today);
+            let end = start
+                .checked_add_signed(chrono::Duration::days(5))
+                .ok_or_else(|| {
+                    DomainError::Validation(
+                        "Attendance week exceeds the supported date range".into(),
+                    )
+                })?;
+            let day_names = if is_ar {
+                [
+                    "الأحد",
+                    "الاثنين",
+                    "الثلاثاء",
+                    "الأربعاء",
+                    "الخميس",
+                    "الجمعة",
+                    "السبت",
+                ]
+            } else {
+                ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+            };
+            let first_day = start.weekday().num_days_from_sunday() as usize;
+            let headers = (0..6)
+                .map(|offset| day_names[(first_day + offset) % 7].to_owned())
+                .collect();
+            (
+                if is_ar {
+                    "سجل التحضير الأسبوعي"
+                } else {
+                    "Weekly Attendance Register"
+                }
+                .to_string(),
+                format!("{} .. {}", start.format("%Y-%m-%d"), end.format("%Y-%m-%d")),
+                headers,
+            )
+        };
+
+        let mut table_columns = vec![
+            serde_json::json!({ "header": "#", "headerAr": "م", "field": "index", "width": "4%", "alignment": "center" }),
+            serde_json::json!({ "header": "Student Name", "headerAr": "اسم الطالب", "field": "studentName", "width": if is_monthly { "19%" } else { "26%" }, "alignment": "start" }),
+        ];
+        let mut xlsx_headers = vec![
+            "#".to_string(),
+            if is_ar {
+                "اسم الطالب"
+            } else {
+                "Student Name"
+            }
+            .to_string(),
+        ];
+
+        let day_col_width = if is_monthly {
+            format!("{:.1}%", 61.0 / day_headers.len().max(1) as f64)
+        } else {
+            "9%".to_string()
+        };
+
+        for (idx, dh) in day_headers.iter().enumerate() {
+            table_columns.push(serde_json::json!({
+                "header": dh,
+                "headerAr": dh,
+                "field": format!("d_{idx}"),
+                "width": day_col_width,
+                "alignment": "center"
+            }));
+            xlsx_headers.push(dh.clone());
+        }
+
+        let summary_cols: Vec<(&str, &str)> = if is_monthly {
+            vec![
+                ("ح", "P"),
+                ("غ", "A"),
+                ("م", "E"),
+                ("ت", "L"),
+                ("ملاحظات", "Notes"),
+            ]
+        } else {
+            vec![("ملاحظات", "Notes")]
+        };
+        let sum_width = if is_monthly { "3.2%" } else { "16%" };
+        for (i, (ar_h, en_h)) in summary_cols.iter().enumerate() {
+            let lbl = if is_ar { *ar_h } else { *en_h };
+            table_columns.push(serde_json::json!({
+                "header": en_h,
+                "headerAr": ar_h,
+                "field": format!("sum_{i}"),
+                "width": if i == summary_cols.len() - 1 && is_monthly { "5%" } else { sum_width },
+                "alignment": "center"
+            }));
+            xlsx_headers.push(lbl.to_string());
+        }
+
+        let mut artifacts = Vec::with_capacity(sections.len());
+        let sort_criteria = self
+            .settings_repo
+            .get_settings(org_id)
+            .await?
+            .student_sort
+            .criteria();
+        for section in sections {
+            let section_name = if is_ar {
+                section
+                    .name_ar
+                    .clone()
+                    .unwrap_or_else(|| section.name.clone())
+            } else {
+                section.name.clone()
+            };
+            let students = load_sheet_students(
+                &self.student_repo,
+                resolved,
+                section.id,
+                period_id,
+                &sort_criteria,
+                is_ar,
+            )
+            .await?;
+            if students.is_empty() {
+                continue;
+            }
+            let student_count = students.len();
+
+            let doc_rows: Vec<serde_json::Value> = students
+                .iter()
+                .map(|s| {
+                    serde_json::json!({
+                        "index": s.index,
+                        "studentName": s.full_name,
+                        "studentNumber": s.student_number,
+                    })
+                })
+                .collect();
+            let xlsx_rows: Vec<Vec<String>> = students
+                .iter()
+                .map(|s| {
+                    let mut r = vec![s.index.to_string(), s.full_name.clone()];
+                    r.resize(xlsx_headers.len(), String::new());
+                    r
+                })
+                .collect();
+
+            artifacts.push(PrintDocumentData {
+            folder: String::new(),
+            filename_stem: sanitize_path_segment(&section_name, "section"),
+            title: format!("{cadence_label} - {section_name}"),
+            subtitle: format!(
+                "{range_label} | {}: {student_count}",
+                if is_ar { "الطلاب" } else { "Students" }
+            ),
+            headers: xlsx_headers.clone(),
+            rows: xlsx_rows,
+            context_data: serde_json::json!({
+                "$org": { "name": org.name, "name_ar": org_name_ar, "logo_url": org.logo, "logo": org.logo },
+                "AcademicCalendar": { "name": year_name },
+                "sheet": {
+                    "sectionName": section_name,
+                    "cadenceLabel": cadence_label,
+                    "rangeLabel": range_label,
+                    "advisorName": "—",
+                    "studentCount": student_count,
+                },
+                "tableColumns": table_columns,
+                "rows": doc_rows,
+            }),
+        });
+        }
+
+        Ok(artifacts)
+    }
+}
+
+struct SchedulePrintProvider {
+    db: DatabaseConnection,
+}
+
+#[async_trait]
+impl ReportDataProvider for SchedulePrintProvider {
+    fn provider_key(&self) -> &str {
+        "academic.class_schedule"
+    }
+    fn supports_report_code(&self, _code: &str) -> bool {
+        false
+    }
+
+    async fn fetch_data(
+        &self,
+        _org_id: Uuid,
+        _org: &OrgReportContext,
+        _params: &HashMap<String, ParamValue>,
+        _locale: &ReportLocale,
+    ) -> Result<ReportDataset, DomainError> {
+        Err(DomainError::Validation(
+            "Use document printing for timetables".into(),
+        ))
+    }
+
+    async fn fetch_documents(
+        &self,
+        _ctx: &orbis_app::context::RequestContext,
+        scope: &ResolvedScope,
+        org: &OrgReportContext,
+        params: &HashMap<String, ParamValue>,
+        locale: &ReportLocale,
+    ) -> Result<Vec<PrintDocumentData>, DomainError> {
+        use crate::repositories::scheduling_repos::SchedulingRepoImpl;
+        use orbis_app::ports::repositories::{
+            RoomRepository, ScheduledLessonRepository, TimeSlotRepository,
+        };
+        use std::collections::{BTreeMap, HashSet};
+
+        let period_id = parse_uuid_param(params, "period_id")?
+            .ok_or_else(|| DomainError::Validation("period_id is required".into()))?;
+        let section_id = parse_uuid_param(params, "section_id")?;
+        let teacher_id = parse_uuid_param(params, "teacher_id")?;
+        let room_id = parse_uuid_param(params, "room_id")?;
+        let subject_id = parse_uuid_param(params, "subject_id")?;
+        let period = AcademicPeriodRepository::find_by_id(
+            &CalendarRepoImpl {
+                db: self.db.clone(),
+            },
+            period_id,
+        )
+        .await?
+        .filter(|period| period.org_id == scope.org_id)
+        .ok_or_else(|| DomainError::NotFound("Academic period not found".into()))?;
+        let academic = AcademicRepoImpl {
+            db: self.db.clone(),
+        };
+        let scheduling = SchedulingRepoImpl {
+            db: self.db.clone(),
+        };
+        let employees = EmployeeRepoImpl {
+            db: self.db.clone(),
+        };
+        let (slots, offerings, lessons, sections, subjects, rooms) = tokio::try_join!(
+            TimeSlotRepository::find_by_period(&scheduling, period_id),
+            SectionSubjectRepository::find_by_period(&academic, period_id),
+            ScheduledLessonRepository::find_by_period(&scheduling, period_id),
+            SectionRepository::find_by_org(&academic, scope.org_id),
+            SubjectRepository::find_by_org(&academic, scope.org_id),
+            RoomRepository::find_by_org(&scheduling, scope.org_id),
+        )?;
+        let name = |name: &str, arabic: Option<&str>| {
+            if locale.is_rtl() {
+                arabic
+                    .filter(|value| !value.trim().is_empty())
+                    .unwrap_or(name)
+                    .to_owned()
+            } else {
+                name.to_owned()
+            }
+        };
+        let sections: HashMap<_, _> = sections
+            .into_iter()
+            .map(|item| (item.id, name(&item.name, item.name_ar.as_deref())))
+            .collect();
+        let subjects: HashMap<_, _> = subjects
+            .into_iter()
+            .map(|item| (item.id, name(&item.name, item.name_ar.as_deref())))
+            .collect();
+        let rooms: HashMap<_, _> = rooms
+            .into_iter()
+            .map(|item| (item.id, name(&item.name, item.name_ar.as_deref())))
+            .collect();
+        let allowed: HashSet<_> = scope.section_ids.iter().copied().collect();
+        let offerings: HashMap<_, _> = offerings
+            .into_iter()
+            .filter(|offering| {
+                offering.org_id == scope.org_id && allowed.contains(&offering.section_id)
+            })
+            .map(|offering| (offering.id, offering))
+            .collect();
+        let slot_days: HashMap<_, _> = slots
+            .iter()
+            .map(|slot| (slot.id, slot.day_of_week))
+            .collect();
+        let mut teacher_names = HashMap::new();
+        let mut printable_lessons = Vec::new();
+        let mut cells: HashMap<Uuid, Vec<String>> = HashMap::new();
+        for lesson in lessons {
+            let Some(offering) = offerings.get(&lesson.section_subject_id) else {
+                continue;
+            };
+            let Some(day) = slot_days.get(&lesson.time_slot_id) else {
+                continue;
+            };
+            let teacher = lesson.teacher_id.or(offering.instructor_id);
+            if section_id.is_some_and(|id| id != offering.section_id)
+                || subject_id.is_some_and(|id| id != offering.subject_id)
+                || teacher_id.is_some_and(|id| Some(id) != teacher)
+                || room_id.is_some_and(|id| Some(id) != lesson.room_id)
+            {
+                continue;
+            }
+            let teacher_name = if let Some(id) = teacher {
+                if let std::collections::hash_map::Entry::Vacant(entry) = teacher_names.entry(id) {
+                    let teacher = employees
+                        .find_detail_by_id(id)
+                        .await?
+                        .filter(|detail| detail.employee.org_id == scope.org_id);
+                    entry.insert(teacher.map_or_else(String::new, |detail| {
+                        if locale.is_rtl() {
+                            detail
+                                .person
+                                .full_name_ar()
+                                .unwrap_or_else(|| detail.person.full_name())
+                        } else {
+                            detail.person.full_name()
+                        }
+                    }));
+                }
+                teacher_names[&id].as_str()
+            } else {
+                ""
+            };
+            let subject = subjects
+                .get(&offering.subject_id)
+                .map_or("", String::as_str);
+            let section = sections
+                .get(&offering.section_id)
+                .map_or("", String::as_str);
+            let room = lesson
+                .room_id
+                .and_then(|id| rooms.get(&id))
+                .map_or("", String::as_str);
+            let label = [
+                Some(subject),
+                teacher_id.is_none().then_some(teacher_name),
+                section_id.is_none().then_some(section),
+                room_id.is_none().then_some(room),
+            ]
+            .into_iter()
+            .flatten()
+            .filter(|label| !label.is_empty())
+            .collect::<Vec<_>>()
+            .join(" · ");
+            cells.entry(lesson.time_slot_id).or_default().push(label);
+            printable_lessons.push(serde_json::json!({"subject":subject,"teacher":teacher_name,
+                "class":section,"room":room,"day":day,"slotId":lesson.time_slot_id}));
+        }
+        let week_start = params
+            .get("week_starts_on")
+            .and_then(ParamValue::as_str)
+            .and_then(|value| value.parse::<i16>().ok())
+            .filter(|value| (1..=7).contains(value))
+            .unwrap_or(1);
+        let day_labels = if locale.is_rtl() {
+            [
+                "الأحد",
+                "الاثنين",
+                "الثلاثاء",
+                "الأربعاء",
+                "الخميس",
+                "الجمعة",
+                "السبت",
+            ]
+        } else {
+            [
+                "Sunday",
+                "Monday",
+                "Tuesday",
+                "Wednesday",
+                "Thursday",
+                "Friday",
+                "Saturday",
+            ]
+        };
+        let days: HashSet<_> = slot_days.into_values().collect();
+        let weekdays: Vec<_> = (0..7)
+            .map(|offset| (week_start + offset - 1) % 7 + 1)
+            .filter(|day| days.contains(day))
+            .map(|day| serde_json::json!({"day":day,"label":day_labels[(day - 1) as usize]}))
+            .collect();
+
+        let mut matrix = BTreeMap::new();
+        let mut time_slots = Vec::new();
+        for slot in slots {
+            let range = format!(
+                "{} - {}",
+                slot.start_time.format("%H:%M"),
+                slot.end_time.format("%H:%M")
+            );
+            let label = name(slot.name.as_deref().unwrap_or(""), slot.name_ar.as_deref());
+            let label = if label.is_empty() {
+                format!("P{}", slot.slot_index)
+            } else {
+                label
+            };
+            let row = matrix.entry((slot.slot_index, slot.start_time, slot.end_time)).or_insert_with(|| {
+                let mut row = serde_json::json!({"slotName":format!("{label} ({range})"), "timeRange":range});
+                for day in &days { row[format!("day_{day}")] = "—".into(); }
+                row
+            });
+            let cell = if slot.is_break {
+                label.clone()
+            } else {
+                cells
+                    .remove(&slot.id)
+                    .map_or_else(|| "—".to_owned(), |entries| entries.join(" / "))
+            };
+            row[format!("day_{}", slot.day_of_week)] = cell.into();
+            time_slots.push(serde_json::json!({"id":slot.id,"name":label,"timeRange":range,"isBreak":slot.is_break}));
+        }
+        let title = section_id
+            .and_then(|id| sections.get(&id))
+            .or_else(|| teacher_id.and_then(|id| teacher_names.get(&id)))
+            .or_else(|| room_id.and_then(|id| rooms.get(&id)))
+            .or_else(|| subject_id.and_then(|id| subjects.get(&id)))
+            .cloned()
+            .unwrap_or_else(|| {
+                if locale.is_rtl() {
+                    "جدول الحصص".into()
+                } else {
+                    "Timetable".into()
+                }
+            });
+        let view = if section_id.is_some() {
+            "class"
+        } else if teacher_id.is_some() {
+            "teacher"
+        } else if room_id.is_some() {
+            "room"
+        } else if subject_id.is_some() {
+            "subject"
+        } else {
+            "master"
+        };
+        Ok(vec![print_context(
+            title.clone(),
+            serde_json::json!({
+                "$org":docforge_org_context(org)?,
+                "schedule":{"title":title,"periodName":name(&period.name, period.name_ar.as_deref()),
+                    "exportType":view,"date":Utc::now().date_naive(),"totalSlots":time_slots.len(),"totalDays":weekdays.len()},
+                "weekdays":weekdays,"timeSlots":time_slots,"matrix":matrix.into_values().collect::<Vec<_>>(),
+                "lessons":printable_lessons,
+            }),
+        )])
+    }
+}
+
 pub fn register_default_providers(
     registry: &mut InMemoryDataProviderRegistry,
     db: DatabaseConnection,
 ) {
+    registry.register_provider(Box::new(StudentIdentityPrintProvider { db: db.clone() }));
+    registry.register_provider(Box::new(SchedulePrintProvider { db: db.clone() }));
+    for source in &orbis_domain::entities::docforge_schema::ROSTER_SOURCES {
+        registry.register_provider(Box::new(ManualRosterProvider {
+            key: source.key,
+            org_repo: OrgRepoImpl { db: db.clone() },
+            calendar_repo: CalendarRepoImpl { db: db.clone() },
+            academic_repo: AcademicRepoImpl { db: db.clone() },
+            assessment_repo: AssessmentRepoImpl { db: db.clone() },
+            employee_repo: EmployeeRepoImpl { db: db.clone() },
+            settings_repo: SettingsRepoImpl { db: db.clone() },
+            student_repo: StudentRepoImpl { db: db.clone() },
+        }));
+    }
     registry.register_provider(Box::new(SecretNumberReportDataProvider {
         db: db.clone(),
         key: "exam.secret_marking_roster",

@@ -363,7 +363,7 @@ export function createTemplatesApi(transport: ApiTransport) {
       >;
       format: "pdf" | "xlsx" | "csv" | "html" | "json" | "data_only";
       delivery?: "auto" | "sync" | "async";
-      bundle?: "auto" | "zip";
+      bundle?: "auto" | "zip" | "merged_pdf";
       templateId?: string;
       locale?: "ar" | "en";
     }): Promise<Uint8Array> {

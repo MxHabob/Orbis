@@ -1,4 +1,5 @@
 <script lang="ts">
+import { openPrintDialog } from "$lib/stores/print.svelte";
 import { page } from "$app/state";
 import * as m from "$lib/paraglide/messages";
 import { onMount } from "svelte";
@@ -45,7 +46,7 @@ import {
   type OrbisColumnDef,
 } from "@orbis/svelte-grid";
 import { exportToExcel } from "$lib/shared/utils/export";
-import PrintDialog, {
+import {
   type PrintScopeOption,
   type UnifiedPrintConfig,
 } from "$lib/shared/components/print-dialog.svelte";
@@ -600,8 +601,6 @@ async function handleExport() {
   );
 }
 
-let manualPrintDialogOpen = $state(false);
-
 const attendanceScopes = $derived<PrintScopeOption[]>(
   selectedSectionId
     ? [
@@ -708,6 +707,21 @@ const presentCount = $derived(
 const absentCount = $derived(
   attendanceRows.filter((row) => row.status === "absent").length,
 );
+
+function openDocumentPrint() {
+  openPrintDialog(
+    "section",
+    selectedSectionId ? [selectedSectionId] : [],
+    undefined,
+    {
+      documentType: "REPORT",
+      sourceKey: "attendance.manual_register",
+      defaultTemplateCode: "academic.student-manual-attendance-sheet",
+      scopes: attendanceScopes,
+      unifiedReport: attendanceUnifiedReport,
+    },
+  );
+}
 </script>
 
 <div class="flex h-full min-h-0 w-full flex-col gap-3 p-3 font-sans text-start sm:p-4">
@@ -954,7 +968,7 @@ const absentCount = $derived(
           <Button
             variant="outline"
             size="sm"
-            onclick={() => (manualPrintDialogOpen = true)}
+            onclick={openDocumentPrint}
             disabled={!selectedSectionId}
             class="h-8 gap-1 px-2.5 text-[11px]"
           >
@@ -1006,13 +1020,3 @@ const absentCount = $derived(
     </Card>
   {/if}
 </div>
-
-<PrintDialog
-  bind:open={manualPrintDialogOpen}
-  entityType="section"
-  documentType="REPORT"
-  defaultTemplateCode="academic.student-manual-attendance-sheet"
-  scopes={attendanceScopes}
-  entityIds={selectedSectionId ? [selectedSectionId] : []}
-  unifiedReport={attendanceUnifiedReport}
-/>
