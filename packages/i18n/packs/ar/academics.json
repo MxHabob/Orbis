@@ -413,6 +413,8 @@
   "academics_studio_unknown_subject": "مادة دراسية",
   "academics_studio_unplaced_lessons": "تعذر على المحرك توزيع {count} حصة",
   "academics_studio_weekly_hours": "النصاب الأسبوعي",
+  "academics_teacher_sheet_current_section": "الشعبة الحالية — كل المعلمين",
+  "academics_teacher_sheet_teacher_in_section": "{name} — الشعبة الحالية",
   "academics_teacher_sheet": "كشف المعلم",
   "academics_teacher_sheet_print_pdf": "طباعة / تصدير PDF",
   "academics_teacher_sheet_export_xlsx": "تصدير Excel (.xlsx)",
@@ -425,6 +427,7 @@
   "academics_attendance_zip_monthly": "حزمة كل الشعب — شهري (ZIP)",
   "academics_attendance_zip_weekly": "حزمة كل الشعب — أسبوعي (ZIP)",
   "academics_results_all_classes_certificates_zip": "حزمة شهادات كل الشعب (ZIP)",
+  "academics_results_certificates_zip_by_section": "ملف شهادات لكل شعبة (ZIP)",
   "export_filename_teacher_grade_sheet": "كشف_المعلم",
   "export_filename_teacher_grade_sheets": "كشوف_المعلمين",
   "export_filename_all_sections": "كل_الشعب",
@@ -438,5 +441,6 @@
   "export_filename_period": "فترة",
   "academics_select_template": "القالب",
   "academics_default_template": "القالب الافتراضي",
-  "academics_results_print_all_classes": "طباعة شهادات كل الشعب"
+  "academics_results_print_all_classes": "طباعة شهادات كل الشعب",
+  "academics_results_print_current_grade": "شهائد كل شعب الصف الحالي"
 }

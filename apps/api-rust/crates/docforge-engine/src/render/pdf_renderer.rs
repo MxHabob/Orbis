@@ -91,6 +91,7 @@ fn build_pdf_document(
     };
 
     let mut doc = Document::new();
+    let mut text_fonts = HashMap::new();
 
     // Set metadata
     let mut meta = krilla::metadata::Metadata::new();
@@ -163,7 +164,7 @@ fn build_pdf_document(
                     surface.draw_path(&path);
                 }
                 PositionedElement::Text(text) => {
-                    render_text_to_surface(&mut surface, text, fonts)?;
+                    render_text_to_surface(&mut surface, text, fonts, &mut text_fonts)?;
                 }
                 PositionedElement::Image(img) => {
                     let interpolate = false;
@@ -235,11 +236,23 @@ fn resolve_line_alignment(align: TextAlign, is_rtl: bool) -> cosmic_text::Align 
     }
 }
 
+type TextFontKey = (String, u16, FontStyleKind);
+
+struct PdfTextFont {
+    font_system: cosmic_text::FontSystem,
+    shaping_family: String,
+    weight: u16,
+    style: FontStyleKind,
+    fallback: krilla::text::Font,
+    glyph_fonts: HashMap<cosmic_text::fontdb::ID, krilla::text::Font>,
+}
+
 /// Render a single positioned text element to page surface using cosmic-text + krilla low-level glyphs API.
 fn render_text_to_surface(
     surface: &mut krilla::surface::Surface,
     text_elem: &TextElement,
     fonts: &FontCache,
+    text_fonts: &mut HashMap<TextFontKey, PdfTextFont>,
 ) -> Result<(), DocforgeError> {
     use krilla::{
         color::rgb,
@@ -253,28 +266,45 @@ fn render_text_to_surface(
         FontStyle::Normal => FontStyleKind::Normal,
     };
 
-    let cached_font = fonts
-        .get_font(
-            &text_elem.font_family,
-            text_elem.font_weight.to_css_weight(),
-            style_kind,
-        )
-        .ok_or_else(|| DocforgeError::FontNotFound {
-            family: text_elem.font_family.clone(),
-            weight: format!("{:?}", text_elem.font_weight),
-        })?;
-
-    let krilla_font = krilla::text::Font::new(cached_font.data.as_ref().clone().into(), 0)
-        .ok_or_else(|| DocforgeError::Render("Failed to load font in krilla".to_string()))?;
-
-    let (mut font_system, shaping_family) = create_font_system_with_fallbacks(fonts, cached_font);
-    let mut krilla_fonts: HashMap<cosmic_text::fontdb::ID, krilla::text::Font> = HashMap::new();
-
+    let weight = text_elem.font_weight.to_css_weight();
+    let key = (text_elem.font_family.clone(), weight, style_kind);
+    let text_font = match text_fonts.entry(key) {
+        std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
+        std::collections::hash_map::Entry::Vacant(entry) => {
+            let cached = fonts
+                .get_font(&text_elem.font_family, weight, style_kind)
+                .ok_or_else(|| DocforgeError::FontNotFound {
+                    family: text_elem.font_family.clone(),
+                    weight: format!("{:?}", text_elem.font_weight),
+                })?;
+            let fallback = krilla::text::Font::new(cached.data.as_ref().clone().into(), 0)
+                .ok_or_else(|| {
+                    DocforgeError::Render("Failed to load font in krilla".to_string())
+                })?;
+            let (font_system, shaping_family) = create_font_system_with_fallbacks(fonts, cached);
+            entry.insert(PdfTextFont {
+                font_system,
+                shaping_family,
+                weight: cached.weight,
+                style: cached.style,
+                fallback,
+                glyph_fonts: HashMap::new(),
+            })
+        }
+    };
+    let PdfTextFont {
+        font_system,
+        shaping_family,
+        weight,
+        style,
+        fallback,
+        glyph_fonts,
+    } = text_font;
     let mut attrs = cosmic_text::Attrs::new()
-        .family(cosmic_text::Family::Name(&shaping_family))
-        .weight(cosmic_text::Weight(cached_font.weight));
+        .family(cosmic_text::Family::Name(shaping_family))
+        .weight(cosmic_text::Weight(*weight));
 
-    if cached_font.style == FontStyleKind::Italic {
+    if *style == FontStyleKind::Italic {
         attrs = attrs.style(cosmic_text::Style::Italic);
     }
 
@@ -286,22 +316,13 @@ fn render_text_to_surface(
     };
 
     let metrics = cosmic_text::Metrics::new(font_size, line_height);
-    let mut buffer = cosmic_text::Buffer::new(&mut font_system, metrics);
+    let mut buffer = cosmic_text::Buffer::new(font_system, metrics);
 
-    buffer.set_size(
-        &mut font_system,
-        Some(text_elem.width),
-        Some(text_elem.height),
-    );
+    buffer.set_size(font_system, Some(text_elem.width), Some(text_elem.height));
 
     let content = apply_text_direction(&text_elem.content, text_elem.direction);
 
-    buffer.set_text(
-        &mut font_system,
-        &content,
-        attrs,
-        cosmic_text::Shaping::Advanced,
-    );
+    buffer.set_text(font_system, &content, attrs, cosmic_text::Shaping::Advanced);
 
     for line in buffer.lines.iter_mut() {
         let is_rtl = unicode_bidi::BidiInfo::new(line.text(), None)
@@ -311,7 +332,7 @@ fn render_text_to_surface(
         line.set_align(Some(resolve_line_alignment(text_elem.text_align, is_rtl)));
     }
 
-    buffer.shape_until_scroll(&mut font_system, false);
+    buffer.shape_until_scroll(font_system, false);
 
     let fill_color = &text_elem.color;
     surface.set_fill(Some(Fill {
@@ -325,7 +346,7 @@ fn render_text_to_surface(
         for glyph_range in glyph_run_ranges(run.glyphs) {
             let glyphs = &run.glyphs[glyph_range];
             let run_font_id = glyphs[0].font_id;
-            let run_font = krilla_fonts
+            let run_font = glyph_fonts
                 .entry(run_font_id)
                 .or_insert_with(|| {
                     font_system
@@ -334,7 +355,7 @@ fn render_text_to_surface(
                             krilla::text::Font::new(bytes.to_vec().into(), face_idx)
                         })
                         .flatten()
-                        .unwrap_or_else(|| krilla_font.clone())
+                        .unwrap_or_else(|| fallback.clone())
                 })
                 .clone();
 

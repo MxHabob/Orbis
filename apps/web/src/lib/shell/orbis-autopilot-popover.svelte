@@ -276,7 +276,7 @@ async function handleRunTick() {
     side="inline-end"
     align="end"
     sideOffset={12}
-    class="flex max-h-[min(40rem,calc(100dvh-4rem))] w-[min(340px,calc(100dvw-1rem))] flex-col gap-0 overflow-hidden border border-border bg-card p-0 text-start font-sans shadow-md"
+    class="flex [--orbis-overlay-max-height:min(40rem,calc(100dvh-4rem))] w-[min(340px,calc(100dvw-1rem))] flex-col gap-0 overflow-hidden border border-border bg-card p-0 text-start font-sans shadow-md"
   >
     <!-- Header -->
     <div class="flex items-center justify-between gap-2 border-b border-border/60 px-3.5 py-2.5">

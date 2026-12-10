@@ -168,7 +168,7 @@ async function handleSubmit(e: SubmitEvent) {
 						<SelectTrigger class="h-9 text-xs w-full">
 							{units.find(u => String(u.id) === (form.values.unit_id || String(units[0]?.id)))?.name_ar || units.find(u => String(u.id) === (form.values.unit_id || String(units[0]?.id)))?.name || m.common_word_unit()}
 						</SelectTrigger>
-						<SelectContent class="max-h-52">
+						<SelectContent class="[--orbis-overlay-max-height:13rem]">
 							{#each units as u (u.id)}
 								<SelectItem value={String(u.id)}>
 									{u.name_ar || u.name}

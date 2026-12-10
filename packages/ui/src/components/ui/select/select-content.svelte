@@ -15,6 +15,8 @@ let {
   ref = $bindable(null),
   class: className,
   sideOffset = 4,
+  collisionPadding = 8,
+  hideWhenDetached = true,
   side = "bottom",
   portalProps,
   children,
@@ -32,23 +34,25 @@ const resolvedSide = useDirectionAwareSide(() => side);
 	<SelectPrimitive.Content
 		bind:ref
 		{sideOffset}
+		{collisionPadding}
+		{hideWhenDetached}
 		side={resolvedSide()}
 		{preventScroll}
 		data-slot="select-content"
 		class={cn(
-			"bg-popover border text-popover-foreground data-open:animate-in data-closed:animate-out data-closed:fade-out-0 data-open:fade-in-0 min-w-36 rounded-lg shadow-md duration-75 relative isolate z-50 overflow-x-hidden overflow-y-auto",
+			"bg-popover border text-popover-foreground data-open:animate-in data-closed:animate-out data-closed:fade-out-0 data-open:fade-in-0 min-w-36 rounded-lg shadow-md duration-75 relative isolate z-50 flex max-h-[min(var(--bits-select-content-available-height,100dvh),var(--orbis-overlay-max-height,100dvh))] flex-col overflow-hidden",
 			className
 		)}
 		{...restProps}
 	>
-		<SelectScrollUpButton />
+		<SelectScrollUpButton class="shrink-0" />
 		<SelectPrimitive.Viewport
 			class={cn(
-				"h-[var(--bits-select-anchor-height)] w-full min-w-[var(--bits-select-anchor-width)] scroll-my-1"
+				"min-h-0 w-full min-w-[var(--bits-select-anchor-width)] scroll-my-1 overscroll-contain"
 			)}
 		>
 			{@render children?.()}
 		</SelectPrimitive.Viewport>
-		<SelectScrollDownButton />
+		<SelectScrollDownButton class="shrink-0" />
 	</SelectPrimitive.Content>
 </SelectPortal>

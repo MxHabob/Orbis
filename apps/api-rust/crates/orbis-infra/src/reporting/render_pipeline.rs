@@ -2,6 +2,7 @@
 
 use docforge_engine::layout::engine::LayoutEngine;
 use docforge_engine::model::document::{Orientation, TemplateDocument};
+use docforge_engine::model::nodes::{TablePropsWrapper, TemplateNode};
 use docforge_engine::render::font_cache::FontCache;
 use docforge_engine::render::pdf_renderer::{PdfRenderConfig, render_to_pdf};
 use docforge_engine::render::types::LayoutResult;
@@ -235,7 +236,7 @@ pub fn build_rtl_xlsx(
         ));
     }
     sheet.push_str(
-        r#"<pageSetup orientation="landscape" paperSize="9" fitToWidth="1" fitToHeight="0"/></worksheet>"#,
+        r#"<pageSetup orientation="portrait" paperSize="9" fitToWidth="1" fitToHeight="0"/></worksheet>"#,
     );
 
     write_entry(&mut archive, "xl/worksheets/sheet1.xml", &sheet)?;
@@ -303,10 +304,33 @@ fn layout_sheet(
     doc: &TemplateDocument,
     item: &SheetArtifact,
 ) -> Result<LayoutResult, DomainError> {
-    let max_rows_per_page: usize = match doc.meta.page_setup.orientation {
-        Orientation::Portrait => 35,
-        Orientation::Landscape => 22,
-    };
+    let max_rows_per_page = doc
+        .pages
+        .iter()
+        .flat_map(|page| &page.children)
+        .find_map(|node| {
+            let TemplateNode::Table(table) = node else {
+                return None;
+            };
+            if table.id != "tgs-register-grid" {
+                return None;
+            }
+            let TablePropsWrapper::Typed(props) = &table.props else {
+                return None;
+            };
+            let style = props.style.as_ref()?;
+            let height = table.position.as_ref()?.height.as_ref()?.as_f64()?;
+            let row_height = style.row_height?.max(1.0);
+            let header_height = (style.header_font_size.unwrap_or(9.0) * 3.9
+                + style.padding.unwrap_or(3.5) * 2.0)
+                .max(row_height);
+            let available = height * 72.0 / 25.4 - header_height;
+            Some((available / row_height).floor().max(1.0) as usize)
+        })
+        .unwrap_or(match doc.meta.page_setup.orientation {
+            Orientation::Portrait => 35,
+            Orientation::Landscape => 22,
+        });
     if let Some(rows_arr) = item.context_data.get("rows").and_then(|v| v.as_array())
         && rows_arr.len() > max_rows_per_page
     {
@@ -467,7 +491,7 @@ mod tests {
             InMemoryDataProviderRegistry, register_default_providers,
         };
         use crate::models::{
-            academic_calendar, academic_period, assessment_scheme, employee, enrollment,
+            academic_calendar, academic_period, assessment_scheme, employee, enrollment, org_unit,
             organization, person, section, section_subject, student, subject,
         };
         use crate::repositories::student_repos::StudentRepoImpl;
@@ -492,6 +516,7 @@ mod tests {
         let schema = Schema::new(backend);
         for table in [
             schema.create_table_from_entity(organization::Entity),
+            schema.create_table_from_entity(org_unit::Entity),
             schema.create_table_from_entity(academic_calendar::Entity),
             schema.create_table_from_entity(academic_period::Entity),
             schema.create_table_from_entity(assessment_scheme::Entity),
@@ -558,13 +583,46 @@ mod tests {
         .insert(&db)
         .await
         .unwrap();
-        for (id, name) in [(class, "Section A"), (other_class, "Section B")] {
+        let branch = Uuid::new_v4();
+        let child = Uuid::new_v4();
+        let sibling = Uuid::new_v4();
+        for (id, path, parent) in [
+            (branch, "A", None),
+            (child, "A/1", Some(branch)),
+            (sibling, "A2", None),
+        ] {
+            org_unit::ActiveModel {
+                id: Set(id),
+                org_id: Set(org),
+                parent_id: Set(parent),
+                path: Set(path.into()),
+                depth: Set(i32::from(parent.is_some())),
+                name: Set(path.into()),
+                unit_type: Set("branch".into()),
+                data_isolation: Set("none".into()),
+                children_count: Set(0),
+                descendant_count: Set(0),
+                is_active: Set(true),
+                created_at: Set(now),
+                updated_at: Set(now),
+                ..Default::default()
+            }
+            .insert(&db)
+            .await
+            .unwrap();
+        }
+        for (id, name, unit) in [
+            (class, "Section A", child),
+            (other_class, "Section B", sibling),
+        ] {
             section::ActiveModel {
                 id: Set(id),
                 org_id: Set(org),
+                org_unit_id: Set(Some(unit)),
                 section_type: Set("class".into()),
                 code: Set(id.to_string()),
                 name: Set(name.into()),
+                level: Set(Some("1".into())),
                 is_active: Set(true),
                 is_deleted: Set(false),
                 created_at: Set(now),
@@ -598,14 +656,16 @@ mod tests {
             id: Set(Uuid::new_v4()),
             org_id: Set(org),
             name: Set("Term marks".into()),
-            max_score: Set(20.0),
+            max_score: Set(100.0),
             level: Set("term".into()),
             institution_scope: Set("school".into()),
-            components_json: Set(serde_json::json!([{
-                "code": "written", "name": "Written assessment", "maxScore": "20",
-                "weight": "1", "sortOrder": 1, "isRequired": true
-            }])
-            .to_string()),
+            components_json: Set(serde_json::json!([
+                { "code": "homework", "name": "Homework", "nameAr": "الواجبات", "maxScore": "20", "weight": "1", "sortOrder": 1, "isRequired": true },
+                { "code": "participation", "name": "Participation", "nameAr": "المشاركة", "maxScore": "20", "weight": "1", "sortOrder": 2, "isRequired": true },
+                { "code": "attendance", "name": "Attendance", "nameAr": "الحضور", "maxScore": "10", "weight": "1", "sortOrder": 3, "isRequired": true },
+                { "code": "conduct", "name": "Conduct", "nameAr": "السلوك", "maxScore": "10", "weight": "1", "sortOrder": 4, "isRequired": true },
+                { "code": "written", "name": "Written assessment", "nameAr": "الاختبار التحريري", "maxScore": "40", "weight": "1", "sortOrder": 5, "isRequired": true }
+            ]).to_string()),
             is_default: Set(true),
             is_system: Set(false),
             policy_version: Set(1),
@@ -746,6 +806,7 @@ mod tests {
         assert_eq!(expected, ["Zara Middle Last", "Ada Middle Last"]);
 
         let mut registry = InMemoryDataProviderRegistry::new();
+        let scope_resolver = crate::reporting::DbScopeResolver::new(db.clone());
         register_default_providers(&mut registry, db);
         let scope = ResolvedScope {
             org_id: org,
@@ -772,6 +833,46 @@ mod tests {
             source: orbis_app::context::ActionSource::System,
             org_unit_path: None,
         };
+        use orbis_app::ports::reporting::ScopeResolverPort;
+        let selected_scope = scope_resolver
+            .resolve_scope(
+                &ctx,
+                &ExtractionScope::StudentGroup {
+                    student_ids: vec![selected_id, selected_id],
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(selected_scope.student_ids, vec![selected_id]);
+        assert_eq!(selected_scope.section_ids, vec![class]);
+        let grade_scope = scope_resolver
+            .resolve_scope(
+                &ctx,
+                &ExtractionScope::Grade {
+                    grade_id: None,
+                    level: Some("1".into()),
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(grade_scope.section_ids, vec![class, other_class]);
+
+        let allowed_sections = scope_resolver
+            .sections_in_units(org, &[branch])
+            .await
+            .unwrap();
+        assert_eq!(allowed_sections, [class].into_iter().collect());
+        let branch_scope = scope_resolver
+            .resolve_scope(
+                &ctx,
+                &ExtractionScope::OrgUnit {
+                    org_unit_path: "A".into(),
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(branch_scope.section_ids, vec![class]);
+
         let teacher_provider = registry
             .get_provider("academic.teacher_manual_grade_sheet")
             .unwrap();
@@ -784,13 +885,67 @@ mod tests {
             grade[0]
                 .headers
                 .iter()
-                .any(|header| header == "Written assessment (20)")
+                .any(|header| header == "Written assessment (40)")
         );
         assert_eq!(grade[0].context_data["sheet"]["subjectName"], "Mathematics");
         assert_eq!(
             grade[0].context_data["sheet"]["teacherName"],
             "Sam Ahmad Teacher"
         );
+
+        let mut arabic_grade = teacher_provider
+            .fetch_documents(&ctx, &scope, &org_context, &parameters, &ReportLocale::Ar)
+            .await
+            .unwrap()
+            .remove(0);
+        let long_name = "عبد الرحمن محمد عبد الله أحمد صالح عبد الكريم الحضرمي";
+        arabic_grade.context_data["rows"] = serde_json::json!(
+            (1..=26)
+                .map(|index| {
+                    serde_json::json!({
+                        "index": index,
+                        "studentName": long_name,
+                        "studentNumber": format!("STD-2026-{index:06}"),
+                    })
+                })
+                .collect::<Vec<_>>()
+        );
+        let design =
+            crate::repositories::template_catalog::default_teacher_manual_grade_sheet_template().7;
+        let template = serde_json::from_value(design).unwrap();
+        let fonts = FontCache::with_system_fonts();
+        let layout = layout_sheet(&LayoutEngine::new(&fonts), &template, &arabic_grade).unwrap();
+        use docforge_engine::render::types::{PositionedElement, mm_to_pt};
+        assert_eq!(layout.pages.len(), 2);
+        assert!(
+            layout
+                .pages
+                .iter()
+                .all(|page| (page.width_pt - mm_to_pt(210.0)).abs() < 0.01
+                    && (page.height_pt - mm_to_pt(297.0)).abs() < 0.01)
+        );
+        let text = |content: &str| {
+            layout
+                .pages
+                .iter()
+                .flat_map(|page| &page.elements)
+                .filter(|element| {
+                    matches!(element, PositionedElement::Text(cell)
+                if cell.content == content)
+                })
+                .count()
+        };
+        assert_eq!(text(long_name), 26);
+        assert_eq!(text("STD-2026-000026"), 1);
+        assert_eq!(text("الاختبار التحريري\n(40)"), 2);
+        if let Some(path) = std::env::var_os("ORBIS_ROSTER_PDF_TEST_DIR") {
+            let pdf = render_to_pdf(&layout, &fonts, &PdfRenderConfig::default()).unwrap();
+            std::fs::write(
+                std::path::PathBuf::from(path).join("grade-ar.pdf"),
+                pdf.bytes,
+            )
+            .unwrap();
+        }
 
         let mut one_student = parameters.clone();
         one_student.insert(

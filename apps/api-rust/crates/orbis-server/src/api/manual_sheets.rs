@@ -5,9 +5,11 @@ use axum::extract::State;
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use docforge_engine::layout::engine::LayoutEngine;
+use docforge_engine::layout::multi_up::MultiUpConfig;
 use docforge_engine::model::document::{Orientation, PageSize, TemplateDocument};
 use docforge_engine::render::font_cache::FontCache;
 use docforge_engine::render::pdf_renderer::{PdfRenderConfig, render_to_pdf};
+use docforge_engine::render::types::LayoutResult;
 use orbis_app::ports::reporting::{ResolvedScope, ScopeResolverPort};
 use orbis_domain::entities::docforge_schema::{ROSTER_SOURCES, RosterSource};
 use orbis_domain::entities::report::{
@@ -179,12 +181,10 @@ pub async fn execute_unified_report(
     let roster = ROSTER_SOURCES
         .iter()
         .find(|source| source.report_code == req.report_code);
-    let specialized_report = roster.is_some()
-        || (req.bundle == BundleMode::Zip
-            && matches!(
-                req.report_code.as_str(),
-                "rep.academic.student-certificate" | "rep.academic.student-term-report-card"
-            ));
+    let certificate_archive = (req.bundle == BundleMode::Zip && req.format == OutputFormat::Pdf)
+        .then(|| certificate_report_mode(&req.report_code))
+        .flatten();
+    let specialized_report = roster.is_some() || certificate_archive.is_some();
     if req.delivery == DeliveryMode::Async && specialized_report {
         return Err(ApiError::bad_request(
             "This report requires synchronous execution",
@@ -197,10 +197,8 @@ pub async fn execute_unified_report(
     if let Some(source) = roster {
         return execute_manual_documents(&state, &auth, &resolved, &req, source).await;
     }
-    match req.report_code.as_str() {
-        "rep.academic.student-certificate" | "rep.academic.student-term-report-card"
-            if req.bundle == BundleMode::Zip =>
-        {
+    match certificate_archive {
+        Some(mode) => {
             let period_id = req
                 .parameters
                 .get("period_id")
@@ -211,21 +209,33 @@ pub async fn execute_unified_report(
                 .get("year_id")
                 .and_then(ParamValue::as_str)
                 .and_then(|s| Uuid::parse_str(s.trim()).ok());
-            let mode = if req.report_code == "rep.academic.student-certificate" {
-                Some("annual")
-            } else {
-                Some("period")
-            };
+            let print_layout = req
+                .parameters
+                .get("print_layout")
+                .map(|value| {
+                    let json = value
+                        .as_str()
+                        .ok_or_else(|| ApiError::bad_request("Invalid certificate print layout"))?;
+                    serde_json::from_str::<MultiUpConfig>(json).map_err(|error| {
+                        ApiError::bad_request(format!("Invalid certificate print layout: {error}"))
+                    })
+                })
+                .transpose()?;
             execute_certificates_zip_for_scope(
                 &state,
                 &auth,
                 &resolved,
                 period_id,
                 year_id,
-                mode,
+                Some(mode),
                 Some(&req.report_code),
                 req.template_id,
                 is_ar,
+                req.parameters
+                    .get("certificate_grouping")
+                    .and_then(ParamValue::as_str)
+                    == Some("section"),
+                print_layout,
             )
             .await
         }
@@ -369,7 +379,7 @@ async fn execute_manual_documents(
     )?))
 }
 
-async fn resolve_print_scope(
+pub(super) async fn resolve_print_scope(
     state: &AppState,
     auth: &AuthContext,
     scope: &ExtractionScope,
@@ -494,8 +504,70 @@ pub async fn export_certificates_zip(
         req.report_code.as_deref(),
         None,
         is_ar,
+        false,
+        None,
     )
     .await
+}
+
+pub(super) fn certificate_report_mode(report_code: &str) -> Option<&'static str> {
+    match report_code {
+        "rep.academic.student-certificate" => Some("annual"),
+        "rep.academic.student-term-report-card" => Some("period"),
+        _ => None,
+    }
+}
+
+pub(super) async fn certificate_sections(
+    state: &AppState,
+    resolved: &ResolvedScope,
+) -> Result<Vec<orbis_domain::entities::section::Section>, ApiError> {
+    let allowed: std::collections::HashSet<_> = resolved.section_ids.iter().copied().collect();
+    let mut sections = state.section_repo.find_by_org(resolved.org_id).await?;
+    sections.retain(|section| {
+        section.is_active && !section.is_deleted && allowed.contains(&section.id)
+    });
+    if sections.is_empty() {
+        return Err(ApiError::bad_request("No active sections found"));
+    }
+    Ok(sections)
+}
+
+pub(super) fn set_preprinted_a4_layout(config: &mut MultiUpConfig) {
+    use docforge_engine::layout::multi_up::{ForcedGrid, SheetMargins, SheetSize};
+    config.sheet_size = SheetSize::A4;
+    config.sheet_orientation = docforge_engine::model::document::Orientation::Portrait;
+    config.sheet_margins = SheetMargins {
+        top: 0.0,
+        bottom: 0.0,
+        left: 0.0,
+        right: 0.0,
+    };
+    config.template_width_mm = 210.0;
+    config.template_height_mm = 297.0;
+    config.cut_line_width_mm = 0.0;
+    config.forced_grid = Some(ForcedGrid {
+        columns: 1,
+        rows: 1,
+    });
+    config.center_on_sheet = false;
+    config.scale_to_fit = false;
+}
+
+fn layout_certificate_file(
+    engine: &LayoutEngine<'_>,
+    document: &TemplateDocument,
+    contexts: &[serde_json::Value],
+    print_layout: Option<&MultiUpConfig>,
+) -> Result<LayoutResult, docforge_engine::error::DocforgeError> {
+    if let Some(config) = print_layout {
+        return engine.layout_multi_up(document, contexts, config);
+    }
+    let mut pages = Vec::new();
+    for context in contexts {
+        pages.extend(engine.layout(document, context)?.pages);
+    }
+    Ok(LayoutResult { pages })
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -509,6 +581,8 @@ async fn execute_certificates_zip_for_scope(
     custom_report_code: Option<&str>,
     template_id: Option<Uuid>,
     is_ar: bool,
+    group_by_section: bool,
+    mut print_layout: Option<MultiUpConfig>,
 ) -> Result<Response, ApiError> {
     state
         .permission_checker
@@ -536,6 +610,7 @@ async fn execute_certificates_zip_for_scope(
         .resolve(org_id)
         .await
         .map_err(|e| ApiError::internal(e.to_string()))?;
+    let mut preprinted_a4 = false;
     let raw_doc_json = if let Some(tid) = template_id {
         let tpl = state
             .report_template_repo
@@ -543,7 +618,15 @@ async fn execute_certificates_zip_for_scope(
             .await?
             .filter(|t| t.org_id == org_id)
             .ok_or_else(|| ApiError::not_found("Selected certificate template not found"))?;
-        tpl.document_json
+        super::report_routes::validate_batch_template(&tpl, org_id)?;
+        preprinted_a4 = tpl.code.as_deref()
+            == Some(orbis_infra::repositories::template_catalog::YEMEN_PREPRINTED_CERTIFICATE);
+        if preprinted_a4 && !is_annual {
+            return Err(ApiError::bad_request(
+                "Select an annual result for the ministry sheet",
+            ));
+        }
+        super::report_routes::published_template_document(state, &tpl).await?
     } else if let Some(binding) = state
         .report_template_repo
         .find_binding(definition.id, locale_key, &OutputFormat::Pdf)
@@ -587,14 +670,11 @@ async fn execute_certificates_zip_for_scope(
     )
     .await;
 
-    let allowed_sections: std::collections::HashSet<Uuid> =
-        resolved.section_ids.iter().copied().collect();
-    let mut sections = state.section_repo.find_by_org(org_id).await?;
-    sections.retain(|s| s.is_active && !s.is_deleted && (allowed_sections.contains(&s.id)));
-
-    if sections.is_empty() {
-        return Err(ApiError::bad_request("No active sections found"));
+    if preprinted_a4 && let Some(config) = print_layout.as_mut() {
+        set_preprinted_a4_layout(config);
     }
+
+    let sections = certificate_sections(state, resolved).await?;
 
     let fonts = FontCache::with_system_fonts();
     let engine = LayoutEngine::new(&fonts);
@@ -613,6 +693,7 @@ async fn execute_certificates_zip_for_scope(
             &auth.0,
             section.id,
             contexts_request,
+            preprinted_a4,
         )
         .await?
         .contexts;
@@ -627,6 +708,21 @@ async fn execute_certificates_zip_for_scope(
         .await
         .map_err(ApiError::bad_request)?;
 
+        if preprinted_a4 {
+            orbis_infra::adapters::report_adapter::bind_certificate_rows(
+                &base_doc,
+                &mut rows_contexts,
+            )
+            .map_err(ApiError::bad_request)?;
+        }
+
+        orbis_infra::adapters::report_adapter::resolve_context_image_urls(
+            &auth.0,
+            &state.file_storage_service,
+            &mut rows_contexts,
+        )
+        .await;
+
         let sec_name = if is_ar {
             section
                 .name_ar
@@ -637,6 +733,25 @@ async fn execute_certificates_zip_for_scope(
         };
         let sec_dir = sanitize_path_segment(&sec_name, "section");
 
+        if group_by_section {
+            let layout =
+                layout_certificate_file(&engine, &base_doc, &rows_contexts, print_layout.as_ref())
+                    .map_err(|error| {
+                        ApiError::internal(format!("Certificate layout error: {error}"))
+                    })?;
+            let pdf = render_to_pdf(
+                &layout,
+                &fonts,
+                &PdfRenderConfig {
+                    title: Some(sec_name.clone()),
+                    ..Default::default()
+                },
+            )
+            .map_err(|error| ApiError::internal(format!("Certificate PDF error: {error}")))?;
+            zip_entries.push((format!("{sec_dir}.pdf"), pdf.bytes));
+            continue;
+        }
+
         for (idx, ctx_val) in rows_contexts.into_iter().enumerate() {
             let student_name = ctx_val
                 .get("studentName")
@@ -646,9 +761,13 @@ async fn execute_certificates_zip_for_scope(
                 .unwrap_or("student");
             let student_seg = sanitize_path_segment(student_name, "student");
 
-            let layout = engine
-                .layout(&base_doc, &ctx_val)
-                .map_err(|e| ApiError::internal(format!("Certificate layout error: {e}")))?;
+            let layout = layout_certificate_file(
+                &engine,
+                &base_doc,
+                std::slice::from_ref(&ctx_val),
+                print_layout.as_ref(),
+            )
+            .map_err(|e| ApiError::internal(format!("Certificate layout error: {e}")))?;
             let pdf = render_to_pdf(
                 &layout,
                 &fonts,
@@ -676,4 +795,95 @@ async fn execute_certificates_zip_for_scope(
         content_type: "application/zip",
         filename: "certificates-bundle.zip".to_string(),
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use docforge_engine::layout::multi_up::{FillOrder, ForcedGrid, SheetMargins, SheetSize};
+    use docforge_engine::render::types::mm_to_pt;
+    use serde_json::json;
+
+    #[test]
+    fn section_certificate_archive_uses_the_same_four_up_layout_as_preview() {
+        let design = orbis_infra::repositories::template_catalog::get_master_template_definitions()
+            .into_iter()
+            .find(|template| template.0 == "academic.monthly-report-card")
+            .expect("monthly certificate template")
+            .7;
+        let document: TemplateDocument = serde_json::from_value(design).unwrap();
+        let config = MultiUpConfig {
+            sheet_size: SheetSize::A4,
+            sheet_orientation: Orientation::Landscape,
+            sheet_margins: SheetMargins {
+                top: 5.,
+                bottom: 5.,
+                left: 5.,
+                right: 5.,
+            },
+            template_width_mm: 210.,
+            template_height_mm: 148.,
+            gap_horizontal_mm: 3.,
+            gap_vertical_mm: 3.,
+            fill_order: FillOrder::RightToLeftTopToBottom,
+            cut_line_width_mm: 0.5,
+            cut_line_color: "#cccccc".into(),
+            forced_grid: Some(ForcedGrid {
+                columns: 2,
+                rows: 2,
+            }),
+            center_on_sheet: true,
+            scale_to_fit: true,
+        };
+        let contexts: Vec<_> = (1..=102)
+            .map(|id| {
+                json!({
+                    "student": {
+                        "name": format!("طالب تجريبي {id}"),
+                        "studentNumber": format!("TEST-{id:03}"),
+                        "sectionName": "الشعبة التجريبية",
+                    },
+                    "report": { "periodName": "الفترة التجريبية" },
+                    "grades": [{ "subjectName": "مادة تجريبية", "courseworkScore": 45,
+                                 "examScore": 45, "totalScore": 90, "gradeLetter": "ممتاز" }],
+                    "summary": { "totalScore": 90, "resultText": "ناجح" },
+                })
+            })
+            .collect();
+        let fonts = FontCache::with_system_fonts();
+        let engine = LayoutEngine::new(&fonts);
+        let archive =
+            layout_certificate_file(&engine, &document, &contexts, Some(&config)).unwrap();
+        let preview = engine
+            .layout_multi_up(&document, &contexts, &config)
+            .unwrap();
+        assert_eq!(archive.pages.len(), 26);
+        assert!(archive.pages[0].elements.iter().any(|element| {
+            matches!(element, docforge_engine::render::types::PositionedElement::Text(text)
+                if text.content == "مادة تجريبية")
+        }));
+        assert_eq!(archive.pages.len(), preview.pages.len());
+        assert_eq!(
+            archive.pages[0].elements.len(),
+            preview.pages[0].elements.len()
+        );
+        assert_eq!(archive.pages[0].width_pt, mm_to_pt(297.0));
+        assert_eq!(archive.pages[0].height_pt, mm_to_pt(210.0));
+
+        let pdf = render_to_pdf(&archive, &fonts, &PdfRenderConfig::default()).unwrap();
+        let zip = package_zip(vec![("section.pdf".into(), pdf.bytes)]).unwrap();
+        assert!(zip.starts_with(b"PK"));
+        if let Some(path) = std::env::var_os("ORBIS_CERTIFICATE_ZIP_TEST_PATH") {
+            std::fs::write(path, zip).unwrap();
+        }
+
+        let mut preprinted = config;
+        set_preprinted_a4_layout(&mut preprinted);
+        assert_eq!(preprinted.compute_layout().items_per_sheet, 1);
+        assert!(matches!(
+            preprinted.sheet_orientation,
+            Orientation::Portrait
+        ));
+        assert_eq!(preprinted.cut_line_width_mm, 0.0);
+    }
 }

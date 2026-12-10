@@ -1025,6 +1025,21 @@ export function createEditorStore(initialDoc: TemplateDocument) {
 
   // ── Cleanup ──────────────────────────────────────────────
 
+  function loadDocument(doc: TemplateDocument): void {
+    if (autoSaveTimer) clearTimeout(autoSaveTimer);
+    autoSaveTimer = null;
+    document = doc;
+    savedSnapshot = JSON.stringify(doc);
+    isDirty = false;
+    liveEdit = null;
+    selectedIds = [];
+    activeGroupId = null;
+    editingNodeId = null;
+    activePageIndex = 0;
+    undoStack = [];
+    redoStack = [];
+  }
+
   function destroy(): void {
     if (autoSaveTimer) clearTimeout(autoSaveTimer);
   }
@@ -1610,15 +1625,9 @@ export function createEditorStore(initialDoc: TemplateDocument) {
     getNodeBounds,
 
     // Load
-    loadDocument(doc: TemplateDocument) {
-      document = doc;
-      savedSnapshot = JSON.stringify(doc);
-      isDirty = false;
-      liveEdit = null;
-      selectedIds = [];
-      activePageIndex = 0;
-      undoStack = [];
-      redoStack = [];
+    loadDocument,
+    discardChanges() {
+      loadDocument(JSON.parse(savedSnapshot) as TemplateDocument);
     },
     restoreDraft(draftDoc: TemplateDocument) {
       document = draftDoc;

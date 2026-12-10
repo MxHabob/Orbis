@@ -349,7 +349,7 @@ onMount(() => {
           <DropdownMenuContent
             align="end"
             sideOffset={6}
-            class="w-60 max-h-72 overflow-y-auto p-1 z-50 select-none"
+            class="w-60 [--orbis-overlay-max-height:18rem] overflow-y-auto p-1 z-50 select-none"
           >
             {#each tabsStore.tabs as tab (tab.id)}
               {@const active = tab.id === tabsStore.activeTabId}

@@ -97,11 +97,16 @@ fn template_is_enabled_for_org(entity_type: &str, institution_type: &str) -> boo
     )
 }
 
+pub const YEMEN_PREPRINTED_CERTIFICATE: &str = "academic.student-certificate-yemeni-preprinted";
+
 fn template_is_enabled_for_country(
     template_code: &str,
     country_pack: &Option<(String, Option<i32>)>,
 ) -> bool {
-    if template_code != "academic.student-certificate-yemeni" {
+    if !matches!(
+        template_code,
+        "academic.student-certificate-yemeni" | YEMEN_PREPRINTED_CERTIFICATE
+    ) {
         return true;
     }
     country_pack
@@ -124,7 +129,7 @@ async fn archive_ineligible_country_templates<C: ConnectionTrait>(
         .execute(Statement::from_sql_and_values(
             db.get_database_backend(),
             "DELETE FROM report_templates \
-             WHERE org_id = $1 AND code = 'academic.student-certificate-yemeni' \
+             WHERE org_id = $1 AND code IN ('academic.student-certificate-yemeni', 'academic.student-certificate-yemeni-preprinted') \
                AND is_system = TRUE \
                AND version = 1 AND published_version = 1 AND updated_at = created_at",
             vec![org_id.into()],
@@ -252,7 +257,7 @@ pub async fn sync_master_templates_for_org_with_options<C: ConnectionTrait>(
                     db.get_database_backend(),
                     "INSERT INTO report_templates (id, org_id, code, name, name_ar, description, description_ar, document_type, entity_type, master_template_id, status, version, published_version, published_at, published_by, page_size, orientation, margins_json, document_json, locale, tags, is_system, is_default, created_by, deleted_at, created_at, updated_at) \
                      SELECT $1, $2, $3, $4, $5, $4, $5, $6, $7, NULL, 'published', 1, 1, $8, $9, $10, $11, $12, $13, 'ar', $14, TRUE, \
-                     NOT EXISTS (SELECT 1 FROM report_templates WHERE org_id = $2 AND document_type = $6 AND entity_type = $7 AND is_default = TRUE AND deleted_at IS NULL), \
+                     ($3 <> 'academic.student-certificate-yemeni-preprinted' AND NOT EXISTS (SELECT 1 FROM report_templates WHERE org_id = $2 AND document_type = $6 AND entity_type = $7 AND is_default = TRUE AND deleted_at IS NULL)), \
                      $9, NULL, $8, $8",
                     vec![
                         tid.into(), org_id.into(), (*code).into(),
@@ -355,7 +360,7 @@ pub async fn provision_master_templates<C: ConnectionTrait>(
             db.get_database_backend(),
             "INSERT INTO report_templates (id, org_id, code, name, name_ar, description, description_ar, document_type, entity_type, master_template_id, status, version, published_version, published_at, published_by, page_size, orientation, margins_json, document_json, locale, tags, is_system, is_default, created_by, deleted_at, created_at, updated_at) \
              SELECT $1, $2, $3, $4, $5, $4, $5, $6, $7, NULL, 'published', 1, 1, $8, $9, $10, $11, $12, $13, 'ar', $14, TRUE, \
-             NOT EXISTS (SELECT 1 FROM report_templates WHERE org_id = $2 AND document_type = $6 AND entity_type = $7 AND is_default = TRUE AND deleted_at IS NULL), \
+             ($3 <> 'academic.student-certificate-yemeni-preprinted' AND NOT EXISTS (SELECT 1 FROM report_templates WHERE org_id = $2 AND document_type = $6 AND entity_type = $7 AND is_default = TRUE AND deleted_at IS NULL)), \
              $9, NULL, $8, $8 \
              WHERE NOT EXISTS (SELECT 1 FROM report_templates WHERE org_id = $2 AND code = $3)",
             vec![
@@ -1177,6 +1182,7 @@ pub fn get_master_template_definitions() -> Vec<(
     ];
 
     templates.push(default_yemeni_academic_certificate_template());
+    templates.push(default_yemen_preprinted_certificate());
     templates.push(default_exam_hall_seating_card_template());
     templates.push(default_exam_hall_register_template());
     templates.push(default_user_id_card_template());
@@ -1393,11 +1399,17 @@ fn apply_stock_template_style(node: &mut serde_json::Value) {
                 .and_then(serde_json::Value::as_object_mut)
             {
                 style.insert("fontFamily".into(), json!("Noto Sans Arabic"));
-                style.insert("headerBgColor".into(), json!("#eaf0f5"));
-                style.insert("headerTextColor".into(), json!("#0f172a"));
-                style
-                    .entry("altRowBgColor")
-                    .or_insert_with(|| json!("#f8fafc"));
+                if !id.ends_with("-register-grid") {
+                    style.insert("headerBgColor".into(), json!("#eaf0f5"));
+                    style.insert("headerTextColor".into(), json!("#0f172a"));
+                }
+                style.entry("altRowBgColor").or_insert_with(|| {
+                    if id.ends_with("-register-grid") {
+                        json!("#ffffff")
+                    } else {
+                        json!("#f8fafc")
+                    }
+                });
             }
         }
         if node_type == "Separator" {
@@ -2155,6 +2167,120 @@ fn default_letterhead_template() -> (
                     }
                 ]
             }]
+        }),
+    )
+}
+
+pub(crate) fn default_yemen_preprinted_certificate() -> (
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+    serde_json::Value,
+) {
+    let name = "Yemen Certificate — Preprinted A4 (Data Only)";
+    let name_ar = "شهادة اليمن — تعبئة ورقة الوزارة (A4)";
+    let mut children = Vec::new();
+    let mut variables = serde_json::Map::new();
+    // The reference photograph is upright at 902 × 1280. Store the resulting
+    // positions in physical millimeters from the top-left of the sheet.
+    let mut field = |key: &str, x: f64, y: f64, width: f64, rtl: bool, align: &str| {
+        variables.insert(key.to_string(), json!({ "source": key, "type": "string" }));
+        children.push(json!({
+            "type": "Text", "id": key.replace('.', "-"),
+            "props": {
+                "content": format!("{{{{{key}}}}}"), "fontSize": 8,
+                "fontFamily": "Noto Sans Arabic", "color": "#000000",
+                "textAlign": align, "direction": if rtl { "rtl" } else { "ltr" }
+            },
+            "position": { "x": x * 210.0 / 902.0, "y": y * 297.0 / 1280.0,
+                          "width": width * 210.0 / 902.0, "height": 6.0 }
+        }));
+    };
+    for (key, x, y, width, rtl, align) in [
+        ("AcademicCalendar.name", 386., 250., 130., true, "center"),
+        ("org.name_ar", 652., 269., 163., true, "start"),
+        ("org.name", 99., 269., 140., false, "start"),
+        ("ministry.district", 495., 270., 88., true, "start"),
+        ("ministry.classAr", 648., 293., 172., true, "start"),
+        ("ministry.classEn", 92., 291., 146., false, "start"),
+        ("ministry.sectionAr", 503., 292., 92., true, "start"),
+        ("ministry.sectionEn", 315., 291., 100., false, "start"),
+        ("ministry.nameAr", 516., 326., 296., true, "start"),
+        ("ministry.nameEn", 188., 326., 304., false, "start"),
+        ("ministry.sexAr", 705., 355., 70., true, "center"),
+        ("ministry.sexEn", 253., 355., 62., false, "center"),
+        ("ministry.nationality", 507., 355., 96., true, "center"),
+        ("ministry.birthDate", 701., 382., 76., false, "center"),
+        ("ministry.birthDate", 251., 382., 64., false, "center"),
+        ("ministry.birthPlace", 701., 411., 76., true, "center"),
+        ("ministry.sectionAr", 507., 411., 96., true, "center"),
+        ("ministry.sectionEn", 414., 409., 84., false, "center"),
+        ("student.studentNumber", 253., 442., 154., false, "center"),
+        ("ministry.schoolNumber", 595., 442., 179., false, "center"),
+        ("summary.totalScore", 158., 931., 79., false, "center"),
+        ("summary.totalScore", 672., 933., 60., false, "center"),
+        ("summary.totalInWords", 461., 932., 201., true, "center"),
+        ("summary.totalInWordsEn", 247., 931., 201., false, "start"),
+        ("summary.resultText", 621., 962., 154., true, "center"),
+        ("summary.resultTextEn", 126., 960., 125., false, "center"),
+        ("summary.appreciation", 621., 989., 154., true, "center"),
+        ("summary.appreciationEn", 126., 988., 125., false, "center"),
+        ("summary.percentage", 359., 962., 150., false, "center"),
+        ("summary.rank", 359., 988., 150., false, "center"),
+        ("ministry.issueDate", 704., 1018., 85., false, "center"),
+    ] {
+        field(key, x, y, width, rtl, align);
+    }
+    for (row, y) in [582., 608., 635., 662., 689., 716., 743., 770.]
+        .into_iter()
+        .enumerate()
+    {
+        for (key, x, width) in [
+            ("annual", 168., 70.),
+            ("term2Total", 248., 72.),
+            ("term2Exam", 330., 70.),
+            ("term2Coursework", 410., 70.),
+            ("term1Total", 490., 74.),
+            ("term1Exam", 574., 69.),
+            ("term1Coursework", 654., 79.),
+        ] {
+            // Grades sit above the summary and below the three header bands.
+            field(
+                &format!("ministry.row{row}.{key}"),
+                x,
+                y + 3.0 * (x / 902.0),
+                width,
+                false,
+                "center",
+            );
+        }
+    }
+    // Fields can appear more than once on the bilingual sheet.
+    for (index, child) in children.iter_mut().enumerate() {
+        child["id"] = json!(format!("ministry-field-{index}"));
+    }
+    (
+        YEMEN_PREPRINTED_CERTIFICATE,
+        name,
+        name_ar,
+        "student",
+        "ANNUAL_CERTIFICATE",
+        "A4",
+        "portrait",
+        json!({
+            "version": "2.0",
+            "meta": {
+                "name": name, "nameAr": name_ar,
+                "documentType": "ANNUAL_CERTIFICATE", "entityType": "student", "locale": "ar",
+                "pageSetup": { "size": "A4", "orientation": "portrait", "unit": "mm",
+                               "margins": { "top": 0, "bottom": 0, "left": 0, "right": 0 } }
+            },
+            "variables": variables,
+            "pages": [{ "type": "Page", "id": "p1", "children": children }]
         }),
     )
 }
@@ -2995,7 +3121,7 @@ pub fn default_teacher_manual_grade_sheet_template() -> (
         "academic",
         "GRADE_SHEET",
         "A4",
-        "landscape",
+        "portrait",
         json!({
             "version": "2.0",
             "meta": {
@@ -3006,7 +3132,7 @@ pub fn default_teacher_manual_grade_sheet_template() -> (
                 "locale": "ar",
                 "pageSetup": {
                     "size": "A4",
-                    "orientation": "landscape",
+                    "orientation": "portrait",
                     "margins": { "top": 8, "bottom": 8, "left": 8, "right": 8 },
                     "unit": "mm"
                 }
@@ -3025,71 +3151,78 @@ pub fn default_teacher_manual_grade_sheet_template() -> (
                 "children": [
                     {
                         "type": "Shape",
-                        "id": "tgs-frame",
-                        "props": { "shapeType": "rectangle", "fillColor": "#ffffff", "strokeColor": "#1e3a5f", "strokeWidth": 0.8, "borderRadius": 2 },
-                        "position": { "x": 6, "y": 6, "width": 285, "height": 198 }
+                        "id": "tgs-paper-outline",
+                        "props": { "shapeType": "rectangle", "fillColor": "#ffffff", "strokeColor": "#111111", "strokeWidth": 0.8, "borderRadius": 0 },
+                        "position": { "x": 7, "y": 7, "width": 196, "height": 283 }
                     },
                     {
                         "type": "Shape",
-                        "id": "tgs-header-bg",
-                        "props": { "shapeType": "rectangle", "fillColor": "#f1f5f9", "strokeColor": "#cbd5e1", "strokeWidth": 0.5, "borderRadius": 2 },
-                        "position": { "x": 9, "y": 9, "width": 279, "height": 24 }
+                        "id": "tgs-letterhead",
+                        "props": { "shapeType": "rectangle", "fillColor": "#ffffff", "strokeColor": "#222222", "strokeWidth": 0.5, "borderRadius": 0 },
+                        "position": { "x": 7, "y": 7, "width": 196, "height": 33 }
                     },
                     {
                         "type": "Text",
                         "id": "tgs-org-col",
-                        "props": { "content": "{{$org.name_ar}}\nالعام: {{AcademicCalendar.name}} | الفترة: {{report.periodName}}", "fontSize": 9, "fontFamily": "Rubik", "fontWeight": "bold", "color": "#0f172a", "textAlign": "start", "direction": "rtl", "lineHeight": 1.5 },
-                        "position": { "x": 188, "y": 11, "width": 96, "height": 20 }
+                        "props": { "content": "{{$org.name_ar}}\nأستاذ المادة: {{sheet.teacherName}}", "fontSize": 9, "fontFamily": "Noto Sans Arabic", "fontWeight": "bold", "color": "#111111", "textAlign": "start", "direction": "rtl", "lineHeight": 1.5 },
+                        "position": { "x": 124, "y": 11, "width": 76, "height": 16 }
                     },
                     {
                         "type": "Text",
                         "id": "tgs-title-col",
-                        "props": { "content": "سجل الدرجات الشهري للمعلم\nكشف الرصد اليدوي للدرجات", "fontSize": 11.5, "fontFamily": "Rubik", "fontWeight": "bold", "color": "#1e3a5f", "textAlign": "center", "direction": "rtl", "lineHeight": 1.35 },
-                        "position": { "x": 106, "y": 11, "width": 80, "height": 20 }
+                        "props": { "content": "سجل الدرجات | العام: {{AcademicCalendar.name}} | الفترة: {{report.periodName}}", "fontSize": 11.5, "fontFamily": "Noto Sans Arabic", "fontWeight": "bold", "color": "#111111", "textAlign": "center", "direction": "rtl", "lineHeight": 1.35 },
+                        "position": { "x": 10, "y": 31, "width": 190, "height": 8 }
                     },
                     {
                         "type": "Text",
                         "id": "tgs-meta-col",
-                        "props": { "content": "الصف: {{sheet.sectionName}} | المادة: {{sheet.subjectName}}\nأستاذ المادة: {{sheet.teacherName}}", "fontSize": 9, "fontFamily": "Rubik", "fontWeight": "bold", "color": "#0f172a", "textAlign": "end", "direction": "rtl", "lineHeight": 1.5 },
-                        "position": { "x": 12, "y": 11, "width": 92, "height": 20 }
+                        "props": { "content": "الصف والشعبة: {{sheet.sectionName}}\nالمادة: {{sheet.subjectName}}", "fontSize": 9, "fontFamily": "Noto Sans Arabic", "fontWeight": "bold", "color": "#111111", "textAlign": "end", "direction": "rtl", "lineHeight": 1.5 },
+                        "position": { "x": 10, "y": 11, "width": 78, "height": 18 }
+                    },
+                    {
+                        "type": "Image",
+                        "id": "tgs-school-logo",
+                        "props": { "src": "{{$org.logo_url}}", "fit": "contain" },
+                        "position": { "x": 94, "y": 10, "width": 22, "height": 18 }
                     },
                     {
                         "type": "Table",
-                        "id": "tgs-table",
+                        "id": "tgs-register-grid",
                         "props": {
                             "dataSource": "rows",
                             "columnsSource": "tableColumns",
                             "fitToBounds": false,
                             "columns": [
                                 { "header": "#", "headerAr": "م", "field": "index", "width": "5%", "alignment": "center" },
-                                { "header": "Student Name", "headerAr": "اسم الطالب", "field": "studentName", "width": "25%", "alignment": "start" },
-                                { "header": "Student No.", "headerAr": "الرقم الأكاديمي", "field": "studentNumber", "width": "12%", "alignment": "center" },
+                                { "header": "Student Name", "headerAr": "اسم الطالب", "field": "studentName", "width": "49%", "alignment": "start" },
+                                { "header": "Student No.", "headerAr": "الرقم الأكاديمي", "field": "studentNumber", "width": "15%", "alignment": "center" },
                                 { "header": "Total", "headerAr": "المجموع", "field": "total", "width": "10%", "alignment": "center" },
-                                { "header": "Notes", "headerAr": "الملاحظات", "field": "notes", "width": "14%", "alignment": "start" }
+                                { "header": "Notes", "headerAr": "الملاحظات", "field": "notes", "width": "21%", "alignment": "start" }
                             ],
                             "showHeader": true,
                             "showGrid": true,
                             "showBorder": true,
                             "direction": "rtl",
                             "style": {
-                                "headerBgColor": "#e2e8f0",
-                                "headerTextColor": "#0f172a",
-                                "alternateRowBgColor": "#f8fafc",
-                                "borderColor": "#64748b",
+                                "headerBgColor": "#e5e5e5",
+                                "headerTextColor": "#111111",
+                                "altRowBgColor": "#ffffff",
+                                "fontFamily": "Noto Sans Arabic",
+                                "borderColor": "#222222",
                                 "borderWidth": 0.5,
-                                "headerFontSize": 8.5,
+                                "headerFontSize": 8.0,
                                 "fontSize": 8.0,
-                                "rowHeight": 16.0,
-                                "padding": 3
+                                "rowHeight": 26.0,
+                                "padding": 2.5
                             }
                         },
-                        "position": { "x": 9, "y": 36, "width": 279, "height": 152 }
+                        "position": { "x": 7, "y": 40, "width": 196, "height": 228 }
                     },
                     {
                         "type": "Text",
                         "id": "tgs-footer",
-                        "props": { "content": "توقيع أستاذ المادة: _______________________          اعتماد الإدارة: _______________________          التاريخ: ____ / ____ / 20____", "fontSize": 8.5, "fontFamily": "Rubik", "fontWeight": "bold", "color": "#334155", "textAlign": "center", "direction": "rtl" },
-                        "position": { "x": 12, "y": 192, "width": 273, "height": 8 }
+                        "props": { "content": "توقيع أستاذ المادة: _______________________          اعتماد الإدارة: _______________________          التاريخ: ____ / ____ / 20____", "fontSize": 8.5, "fontFamily": "Noto Sans Arabic", "fontWeight": "bold", "color": "#111111", "textAlign": "center", "direction": "rtl" },
+                        "position": { "x": 10, "y": 274, "width": 190, "height": 10 }
                     }
                 ]
             }]
@@ -3138,37 +3271,43 @@ pub fn default_student_manual_attendance_sheet_template() -> (
                 "children": [
                     {
                         "type": "Shape",
-                        "id": "att-frame",
-                        "props": { "shapeType": "rectangle", "fillColor": "#ffffff", "strokeColor": "#1e3a5f", "strokeWidth": 0.8, "borderRadius": 2 },
-                        "position": { "x": 6, "y": 6, "width": 198, "height": 285 }
+                        "id": "att-paper-outline",
+                        "props": { "shapeType": "rectangle", "fillColor": "#ffffff", "strokeColor": "#111111", "strokeWidth": 0.8, "borderRadius": 0 },
+                        "position": { "x": 7, "y": 7, "width": 196, "height": 283 }
                     },
                     {
                         "type": "Shape",
-                        "id": "att-header-bg",
-                        "props": { "shapeType": "rectangle", "fillColor": "#f1f5f9", "strokeColor": "#cbd5e1", "strokeWidth": 0.5, "borderRadius": 2 },
-                        "position": { "x": 9, "y": 9, "width": 192, "height": 24 }
+                        "id": "att-letterhead",
+                        "props": { "shapeType": "rectangle", "fillColor": "#ffffff", "strokeColor": "#222222", "strokeWidth": 0.5, "borderRadius": 0 },
+                        "position": { "x": 7, "y": 7, "width": 196, "height": 33 }
                     },
                     {
                         "type": "Text",
                         "id": "att-org-col",
-                        "props": { "content": "{{$org.name_ar}}\nالعام: {{AcademicCalendar.name}} | {{sheet.rangeLabel}}", "fontSize": 8.5, "fontFamily": "Rubik", "fontWeight": "bold", "color": "#0f172a", "textAlign": "start", "direction": "rtl", "lineHeight": 1.45 },
-                        "position": { "x": 136, "y": 11, "width": 62, "height": 20 }
+                        "props": { "content": "{{$org.name_ar}}\nالعام: {{AcademicCalendar.name}}", "fontSize": 8.5, "fontFamily": "Noto Sans Arabic", "fontWeight": "bold", "color": "#111111", "textAlign": "start", "direction": "rtl", "lineHeight": 1.45 },
+                        "position": { "x": 124, "y": 11, "width": 76, "height": 16 }
                     },
                     {
                         "type": "Text",
                         "id": "att-title-col",
-                        "props": { "content": "سجل التحضير اليدوي للطلاب\n{{sheet.cadenceLabel}}", "fontSize": 10.5, "fontFamily": "Rubik", "fontWeight": "bold", "color": "#1e3a5f", "textAlign": "center", "direction": "rtl", "lineHeight": 1.35 },
-                        "position": { "x": 74, "y": 11, "width": 60, "height": 20 }
+                        "props": { "content": "{{sheet.cadenceLabel}} | {{sheet.rangeLabel}}", "fontSize": 10.5, "fontFamily": "Noto Sans Arabic", "fontWeight": "bold", "color": "#111111", "textAlign": "center", "direction": "rtl", "lineHeight": 1.35 },
+                        "position": { "x": 10, "y": 31, "width": 190, "height": 8 }
                     },
                     {
                         "type": "Text",
                         "id": "att-meta-col",
-                        "props": { "content": "الصف والشعبة: {{sheet.sectionName}}\nمربي الفصل: {{sheet.advisorName}} | الطلاب: {{sheet.studentCount}}", "fontSize": 8.5, "fontFamily": "Rubik", "fontWeight": "bold", "color": "#0f172a", "textAlign": "end", "direction": "rtl", "lineHeight": 1.45 },
-                        "position": { "x": 12, "y": 11, "width": 60, "height": 20 }
+                        "props": { "content": "الصف والشعبة: {{sheet.sectionName}}\nمربي الفصل: {{sheet.advisorName}} | الطلاب: {{sheet.studentCount}}", "fontSize": 8.5, "fontFamily": "Noto Sans Arabic", "fontWeight": "bold", "color": "#111111", "textAlign": "end", "direction": "rtl", "lineHeight": 1.45 },
+                        "position": { "x": 10, "y": 11, "width": 78, "height": 18 }
+                    },
+                    {
+                        "type": "Image",
+                        "id": "att-school-logo",
+                        "props": { "src": "{{$org.logo_url}}", "fit": "contain" },
+                        "position": { "x": 94, "y": 10, "width": 22, "height": 18 }
                     },
                     {
                         "type": "Table",
-                        "id": "att-table",
+                        "id": "att-register-grid",
                         "props": {
                             "dataSource": "rows",
                             "columnsSource": "tableColumns",
@@ -3182,10 +3321,11 @@ pub fn default_student_manual_attendance_sheet_template() -> (
                             "showBorder": true,
                             "direction": "rtl",
                             "style": {
-                                "headerBgColor": "#e2e8f0",
-                                "headerTextColor": "#0f172a",
-                                "alternateRowBgColor": "#f8fafc",
-                                "borderColor": "#64748b",
+                                "headerBgColor": "#e5e5e5",
+                                "headerTextColor": "#111111",
+                                "altRowBgColor": "#ffffff",
+                                "fontFamily": "Noto Sans Arabic",
+                                "borderColor": "#222222",
                                 "borderWidth": 0.5,
                                 "headerFontSize": 7.5,
                                 "fontSize": 8.0,
@@ -3193,13 +3333,13 @@ pub fn default_student_manual_attendance_sheet_template() -> (
                                 "padding": 2
                             }
                         },
-                        "position": { "x": 9, "y": 36, "width": 192, "height": 236 }
+                        "position": { "x": 7, "y": 40, "width": 196, "height": 228 }
                     },
                     {
                         "type": "Text",
                         "id": "att-legend",
-                        "props": { "content": "الرموز: (ح) حاضر | (غ) غائب | (م) مستأذن | (ت) متأخر     توقيع المربي: ____________   الإدارة: ____________", "fontSize": 7.5, "fontFamily": "Rubik", "fontWeight": "bold", "color": "#334155", "textAlign": "center", "direction": "rtl" },
-                        "position": { "x": 12, "y": 278, "width": 186, "height": 9 }
+                        "props": { "content": "الرموز: (ح) حاضر | (غ) غائب | (م) مستأذن | (ت) متأخر     توقيع المربي: ____________   الإدارة: ____________", "fontSize": 7.5, "fontFamily": "Noto Sans Arabic", "fontWeight": "bold", "color": "#111111", "textAlign": "center", "direction": "rtl" },
+                        "position": { "x": 10, "y": 274, "width": 190, "height": 10 }
                     }
                 ]
             }]
@@ -3224,7 +3364,7 @@ fn default_class_schedule_template() -> (
         "schedule",
         "SCHEDULE",
         "A4",
-        "landscape",
+        "portrait",
         json!({
             "version": "2.0",
             "meta": {
@@ -3235,7 +3375,7 @@ fn default_class_schedule_template() -> (
                 "locale": "ar",
                 "pageSetup": {
                     "size": "A4",
-                    "orientation": "landscape",
+                    "orientation": "portrait",
                     "margins": { "top": 8, "bottom": 8, "left": 8, "right": 8 },
                     "unit": "mm"
                 }
@@ -3252,47 +3392,55 @@ fn default_class_schedule_template() -> (
                 "children": [
                     {
                         "type": "Shape",
-                        "id": "sched-border",
-                        "props": { "shapeType": "rectangle", "fillColor": "#ffffff", "strokeColor": "#0f766e", "strokeWidth": 0.8, "borderRadius": 3 },
-                        "position": { "x": 6, "y": 6, "width": 285, "height": 198 }
+                        "id": "sched-paper-outline",
+                        "props": { "shapeType": "rectangle", "fillColor": "#ffffff", "strokeColor": "#111111", "strokeWidth": 0.8, "borderRadius": 0 },
+                        "position": { "x": 7, "y": 7, "width": 196, "height": 283 }
                     },
                     {
                         "type": "Shape",
-                        "id": "sched-header",
-                        "props": { "shapeType": "rectangle", "fillColor": "#0f766e", "strokeColor": "#0f766e", "strokeWidth": 0, "borderRadius": 2 },
-                        "position": { "x": 8, "y": 8, "width": 281, "height": 24 }
+                        "id": "sched-letterhead",
+                        "props": { "shapeType": "rectangle", "fillColor": "#ffffff", "strokeColor": "#111111", "strokeWidth": 0, "borderRadius": 0 },
+                        "position": { "x": 7, "y": 7, "width": 196, "height": 33 }
                     },
                     {
                         "type": "Text",
                         "id": "sched-org",
-                        "props": { "content": "{{$org.name_ar}}\n{{$org.name}}", "fontSize": 9.5, "fontFamily": "Rubik", "fontWeight": "bold", "color": "#ffffff", "textAlign": "start", "direction": "rtl", "lineHeight": 1.3 },
-                        "position": { "x": 190, "y": 10, "width": 95, "height": 18 }
+                        "props": { "content": "{{$org.name_ar}}\n{{$org.name}}", "fontSize": 9.5, "fontFamily": "Noto Sans Arabic", "fontWeight": "bold", "color": "#111111", "textAlign": "start", "direction": "rtl", "lineHeight": 1.3 },
+                        "position": { "x": 124, "y": 11, "width": 76, "height": 16 }
                     },
                     {
                         "type": "Text",
                         "id": "sched-title",
-                        "props": { "content": "جدول الحصص الدراسية الأسبوعي\n{{schedule.title}}", "fontSize": 12.0, "fontFamily": "Rubik", "fontWeight": "bold", "color": "#ffffff", "textAlign": "center", "direction": "rtl", "lineHeight": 1.3 },
-                        "position": { "x": 75, "y": 9, "width": 137, "height": 18 }
+                        "props": { "content": "جدول الحصص الأسبوعي | {{schedule.title}}", "fontSize": 12.0, "fontFamily": "Noto Sans Arabic", "fontWeight": "bold", "color": "#111111", "textAlign": "center", "direction": "rtl", "lineHeight": 1.3 },
+                        "position": { "x": 10, "y": 31, "width": 190, "height": 8 }
                     },
                     {
                         "type": "Text",
                         "id": "sched-meta",
-                        "props": { "content": "الفصل: {{schedule.periodName}}\nالتاريخ: {{schedule.date}}", "fontSize": 8.0, "fontFamily": "Rubik", "fontWeight": "normal", "color": "#ccfbf1", "textAlign": "start", "direction": "rtl", "lineHeight": 1.3 },
-                        "position": { "x": 12, "y": 10, "width": 60, "height": 18 }
+                        "props": { "content": "الفصل: {{schedule.periodName}}\nالتاريخ: {{schedule.date}}", "fontSize": 8.0, "fontFamily": "Noto Sans Arabic", "fontWeight": "normal", "color": "#111111", "textAlign": "start", "direction": "rtl", "lineHeight": 1.3 },
+                        "position": { "x": 10, "y": 11, "width": 78, "height": 18 }
+                    },
+                    {
+                        "type": "Image",
+                        "id": "sched-school-logo",
+                        "props": { "src": "{{$org.logo_url}}", "fit": "contain" },
+                        "position": { "x": 94, "y": 10, "width": 22, "height": 18 }
                     },
                     {
                         "type": "Table",
-                        "id": "sched-matrix",
+                        "id": "sched-register-grid",
                         "props": {
                             "dataSource": "matrix",
+                            "columnsSource": "tableColumns",
+                            "fitToBounds": true,
                             "columns": [
                                 { "header": "الحصة / التوقيت", "headerAr": "الحصة / التوقيت", "field": "slotName", "width": "16%", "alignment": "center" },
-                                { "header": "السبت", "headerAr": "السبت", "field": "day_6", "width": "14%", "alignment": "center" },
-                                { "header": "الأحد", "headerAr": "الأحد", "field": "day_0", "width": "14%", "alignment": "center" },
-                                { "header": "الإثنين", "headerAr": "الإثنين", "field": "day_1", "width": "14%", "alignment": "center" },
-                                { "header": "الثلاثاء", "headerAr": "الثلاثاء", "field": "day_2", "width": "14%", "alignment": "center" },
-                                { "header": "الأربعاء", "headerAr": "الأربعاء", "field": "day_3", "width": "14%", "alignment": "center" },
-                                { "header": "الخميس", "headerAr": "الخميس", "field": "day_4", "width": "14%", "alignment": "center" }
+                                { "header": "السبت", "headerAr": "السبت", "field": "day_7", "width": "14%", "alignment": "center" },
+                                { "header": "الأحد", "headerAr": "الأحد", "field": "day_1", "width": "14%", "alignment": "center" },
+                                { "header": "الإثنين", "headerAr": "الإثنين", "field": "day_2", "width": "14%", "alignment": "center" },
+                                { "header": "الثلاثاء", "headerAr": "الثلاثاء", "field": "day_3", "width": "14%", "alignment": "center" },
+                                { "header": "الأربعاء", "headerAr": "الأربعاء", "field": "day_4", "width": "14%", "alignment": "center" },
+                                { "header": "الخميس", "headerAr": "الخميس", "field": "day_5", "width": "14%", "alignment": "center" }
                             ],
                             "showHeader": true,
                             "showTotals": false,
@@ -3300,35 +3448,36 @@ fn default_class_schedule_template() -> (
                             "showBorder": true,
                             "direction": "rtl",
                             "style": {
-                                "headerBgColor": "#0f766e",
-                                "headerTextColor": "#ffffff",
-                                "alternateRowBgColor": "#f0fdfa",
-                                "borderColor": "#cbd5e1",
+                                "headerBgColor": "#e5e5e5",
+                                "headerTextColor": "#111111",
+                                "altRowBgColor": "#ffffff",
+                                "fontFamily": "Noto Sans Arabic",
+                                "borderColor": "#222222",
                                 "borderWidth": 0.6,
                                 "headerFontSize": 8.5,
                                 "fontSize": 8.0,
                                 "rowHeight": 18.0
                             }
                         },
-                        "position": { "x": 8, "y": 36, "width": 281, "height": 142 }
+                        "position": { "x": 7, "y": 40, "width": 196, "height": 228 }
                     },
                     {
                         "type": "Text",
                         "id": "sched-sig-1",
-                        "props": { "content": "وكيل الشؤون التعليمية\n...................................", "fontSize": 8.0, "fontFamily": "Rubik", "fontWeight": "bold", "color": "#0f172a", "textAlign": "center", "direction": "rtl" },
-                        "position": { "x": 190, "y": 184, "width": 80, "height": 14 }
+                        "props": { "content": "وكيل الشؤون التعليمية\n...................................", "fontSize": 8.0, "fontFamily": "Noto Sans Arabic", "fontWeight": "bold", "color": "#111111", "textAlign": "center", "direction": "rtl" },
+                        "position": { "x": 136, "y": 274, "width": 63, "height": 12 }
                     },
                     {
                         "type": "Text",
                         "id": "sched-sig-2",
-                        "props": { "content": "المشرف الأكاديمي\n...................................", "fontSize": 8.0, "fontFamily": "Rubik", "fontWeight": "bold", "color": "#0f172a", "textAlign": "center", "direction": "rtl" },
-                        "position": { "x": 105, "y": 184, "width": 80, "height": 14 }
+                        "props": { "content": "المشرف الأكاديمي\n...................................", "fontSize": 8.0, "fontFamily": "Noto Sans Arabic", "fontWeight": "bold", "color": "#111111", "textAlign": "center", "direction": "rtl" },
+                        "position": { "x": 72, "y": 274, "width": 63, "height": 12 }
                     },
                     {
                         "type": "Text",
                         "id": "sched-sig-3",
-                        "props": { "content": "مدير المدرسة / الاعتماد\n...................................", "fontSize": 8.0, "fontFamily": "Rubik", "fontWeight": "bold", "color": "#0f172a", "textAlign": "center", "direction": "rtl" },
-                        "position": { "x": 20, "y": 184, "width": 80, "height": 14 }
+                        "props": { "content": "مدير المدرسة / الاعتماد\n...................................", "fontSize": 8.0, "fontFamily": "Noto Sans Arabic", "fontWeight": "bold", "color": "#111111", "textAlign": "center", "direction": "rtl" },
+                        "position": { "x": 8, "y": 274, "width": 63, "height": 12 }
                     }
                 ]
             }]
@@ -4058,6 +4207,41 @@ mod tests {
             assert!(template.7["variables"]["voucher.number"].is_object());
             assert!(template.7["variables"]["voucher.primaryName"].is_object());
         }
+    }
+
+    #[test]
+    fn stock_template_catalog_layout_and_pdf_smoke() {
+        use docforge_engine::{
+            layout::LayoutEngine,
+            model::document::TemplateDocument,
+            render::{
+                font_cache::FontCache,
+                pdf_renderer::{PdfRenderConfig, render_to_pdf},
+            },
+        };
+        use std::time::Instant;
+
+        let fonts = FontCache::with_system_fonts();
+        let engine = LayoutEngine::new(&fonts);
+        let templates = get_master_template_definitions();
+        let start = Instant::now();
+        for (code, _, _, _, _, _, _, design) in &templates {
+            let template: TemplateDocument = serde_json::from_value(design.clone())
+                .unwrap_or_else(|error| panic!("{code}: {error}"));
+            let started = Instant::now();
+            let layout = engine
+                .layout(&template, &serde_json::json!({}))
+                .unwrap_or_else(|error| panic!("{code}: {error}"));
+            let pdf = render_to_pdf(&layout, &fonts, &PdfRenderConfig::default())
+                .unwrap_or_else(|error| panic!("{code}: {error}"));
+            assert!(pdf.bytes.starts_with(b"%PDF-"), "{code}");
+            eprintln!("{code} {:.2} ms", started.elapsed().as_secs_f64() * 1000.0);
+        }
+        eprintln!(
+            "{} stock templates in {:.2} ms",
+            templates.len(),
+            start.elapsed().as_secs_f64() * 1000.0
+        );
     }
 
     #[test]

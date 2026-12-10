@@ -1,3 +1,4 @@
+import { realtimeSync } from "../realtime-sync";
 import type { ApiTransport } from "../transport";
 import {
   createTemplate as sdk_createTemplate,
@@ -55,18 +56,20 @@ export function createTemplatesApi(transport: ApiTransport) {
       entityType?: string;
       status?: string;
     }): Promise<TemplateDto[]> {
-      return (
-        (await transport.call(
-          sdk_listTemplates({
-            client: transport.client,
-            query: {
-              document_type: filter?.documentType,
-              entity_type: filter?.entityType,
-              status: filter?.status,
-            },
-          }),
-        )) ?? []
+      const templates = await transport.call(
+        sdk_listTemplates({
+          client: transport.client,
+          query: {
+            document_type: filter?.documentType,
+            entity_type: filter?.entityType,
+            status: filter?.status,
+          },
+        }),
       );
+      if (!Array.isArray(templates)) {
+        throw new Error("Invalid template list response");
+      }
+      return templates;
     },
 
     async updateTemplate(
@@ -212,14 +215,15 @@ export function createTemplatesApi(transport: ApiTransport) {
       period_id?: string;
       calendar_id?: string;
     }) {
-      return (
+      const result =
         (await transport.call(
           transport.client.post<{ 200: AcademicResultSnapshotDto[] }>({
             url: "/api/v1/academic-results/approve",
             body: req,
           }),
-        )) ?? []
-      );
+        )) ?? [];
+      realtimeSync.emitLocal("assessment", "/api/v1/academic-results/approve");
+      return result;
     },
 
     async publishResultSnapshots(req: {
@@ -228,12 +232,14 @@ export function createTemplatesApi(transport: ApiTransport) {
       section_id?: string;
       result_type: string;
     }) {
-      return transport.call(
+      const result = await transport.call(
         transport.client.post<{ 200: { count: number } }>({
           url: "/api/v1/academic-results/publish",
           body: req,
         }),
       );
+      realtimeSync.emitLocal("assessment", "/api/v1/academic-results/publish");
+      return result;
     },
 
     async reviseResultSnapshots(req: {
@@ -243,12 +249,14 @@ export function createTemplatesApi(transport: ApiTransport) {
       result_type: string;
       reason: string;
     }) {
-      return transport.call(
+      const result = await transport.call(
         transport.client.post<{ 200: { count: number } }>({
           url: "/api/v1/academic-results/revise",
           body: req,
         }),
       );
+      realtimeSync.emitLocal("assessment", "/api/v1/academic-results/revise");
+      return result;
     },
 
     // ── Template Bindings ───────────────────────────────────────

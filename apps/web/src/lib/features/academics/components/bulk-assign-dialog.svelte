@@ -313,7 +313,7 @@ function handleSubmit() {
               <SelectTrigger class="h-8 w-full bg-background text-xs">
                 <span class="truncate">{getSchemeName(schemeId)}</span>
               </SelectTrigger>
-              <SelectContent class="max-h-60 text-start">
+              <SelectContent class="[--orbis-overlay-max-height:15rem] text-start">
                 {#each schemes as scheme (scheme.id)}
                   <SelectItem value={scheme.id} class="text-xs">
                     {l(scheme.name_ar, scheme.name)}

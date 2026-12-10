@@ -1,3 +1,4 @@
+import { realtimeSync } from "../realtime-sync";
 import type { ApiTransport } from "../transport";
 import { isDesktopApp } from "../runtime";
 import { ApiRequestError } from "../transport";
@@ -901,23 +902,29 @@ export function createAcademicsApi(transport: ApiTransport) {
     },
 
     async recordGrade(req: RecordGradeRequest): Promise<GradeDto> {
-      return transport.call(
+      const result = await transport.call(
         sdk_recordGrade({ client: transport.client, body: req }),
       );
+      realtimeSync.emitLocal("assessment", "/api/v1/grades");
+      return result;
     },
 
     async batchRecordGrades(
       req: BatchRecordGradesRequest,
     ): Promise<BatchRecordGradesResponseDto> {
-      return transport.call(
+      const result = await transport.call(
         sdk_batchRecordGrades({ client: transport.client, body: req }),
       );
+      realtimeSync.emitLocal("assessment", "/api/v1/grades");
+      return result;
     },
 
     async bulkRecordGrades(req: BatchRecordGradesRequest) {
-      return transport.call(
+      const result = await transport.call(
         sdk_bulkRecordGrades({ client: transport.client, body: req }),
       );
+      realtimeSync.emitLocal("assessment", "/api/v1/grades");
+      return result;
     },
 
     async previewSecretGradeImportFile(
@@ -950,13 +957,15 @@ export function createAcademicsApi(transport: ApiTransport) {
       scheduleId: string,
       req: SecretGradeBatchRequest,
     ): Promise<SecretGradeBatchReceiptDto> {
-      return transport.call(
+      const result = await transport.call(
         sdk_batchRecordSecretGrades({
           client: transport.client,
           path: { schedule_id: scheduleId },
           body: req,
         }),
       );
+      realtimeSync.emitLocal("assessment", "/api/v1/grades");
+      return result;
     },
 
     async getGradeImport(id: string): Promise<GradeImportDto> {
@@ -966,9 +975,11 @@ export function createAcademicsApi(transport: ApiTransport) {
     },
 
     async commitGradeImport(id: string): Promise<GradeImportCommitDto> {
-      return transport.call(
+      const result = await transport.call(
         sdk_commitGradeImport({ client: transport.client, path: { id } }),
       );
+      realtimeSync.emitLocal("assessment", "/api/v1/grades");
+      return result;
     },
 
     async approveSecretGradeImport(id: string): Promise<GradeImportDto> {
@@ -984,6 +995,7 @@ export function createAcademicsApi(transport: ApiTransport) {
       await transport.call(
         sdk_deleteGrade({ client: transport.client, path: { id } }),
       );
+      realtimeSync.emitLocal("assessment", "/api/v1/grades");
     },
 
     async listGrades(filter?: {

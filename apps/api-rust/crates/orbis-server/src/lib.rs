@@ -1095,10 +1095,14 @@ async fn enforce_api_license(
 fn invalidation_entity_for_path(path: &str) -> &'static str {
     let trimmed = path.strip_prefix("/api/v1/").unwrap_or(path);
     let segment = trimmed.split('/').next().unwrap_or("system");
+    if segment == "exams" && trimmed.contains("/secret-grades") {
+        return "assessment";
+    }
     match segment {
         "students" | "enrollments" => "students",
         "employees" => "employees",
         "grades"
+        | "academic-results"
         | "assessment-schemes"
         | "attendance"
         | "behavior-records"

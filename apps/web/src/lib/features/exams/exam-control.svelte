@@ -1,4 +1,7 @@
 ﻿<script lang="ts">
+import { useQueryClient } from "@tanstack/svelte-query";
+import { api, queryKeys } from "$lib/api";
+import { l } from "$lib/core/i18n";
 import { openPrintDialog } from "$lib/stores/print.svelte";
 import { academicContext } from "$lib/stores";
 import { ControlGrid } from "../academics";
@@ -27,39 +30,9 @@ let {
 const ctrl = createExamControlState(() => orgId, {
   readonly: () => readonlyMode,
 });
-let importInput: HTMLInputElement;
 
-const selectedOffering = $derived(
-  ctrl.subjects.find((subject) => subject.id === ctrl.subjectId),
-);
-
-const teacherScopes = $derived<PrintScopeOption[]>(
-  ctrl.sectionId && ctrl.periodId
-    ? [
-        ...(ctrl.subjectId && ctrl.subjectId !== "all"
-          ? [
-              {
-                id: "subject",
-                label:
-                  ctrl.subjects.find((s) => s.id === ctrl.subjectId)?.name ??
-                  m.academics_teacher_sheet(),
-                scope: { kind: "section" as const, section_id: ctrl.sectionId },
-              },
-            ]
-          : []),
-        {
-          id: "section",
-          label: m.academics_teacher_sheet_zip_by_section(),
-          scope: { kind: "section" as const, section_id: ctrl.sectionId },
-        },
-        {
-          id: "org-teacher",
-          label: m.academics_teacher_sheet_zip_by_teacher(),
-          scope: { kind: "organization" as const },
-        },
-      ]
-    : [],
-);
+const queryClient = useQueryClient();
+let printOpening = $state(false);
 
 const teacherUnifiedReport = $derived<UnifiedPrintConfig | undefined>(
   ctrl.sectionId && ctrl.periodId
@@ -71,19 +44,6 @@ const teacherUnifiedReport = $derived<UnifiedPrintConfig | undefined>(
           ...(ctrl.studentId && ctrl.studentId !== "all"
             ? { roster_student_id: { type: "id", value: ctrl.studentId } }
             : {}),
-          ...(selectedOffering
-            ? {
-                subject_id: { type: "id", value: selectedOffering.subjectId },
-                ...(selectedOffering.instructorId
-                  ? {
-                      teacher_id: {
-                        type: "id",
-                        value: selectedOffering.instructorId,
-                      },
-                    }
-                  : {}),
-              }
-            : {}),
         },
         filenameBase: m.export_filename_teacher_grade_sheet(),
         extraActions: [
@@ -91,7 +51,6 @@ const teacherUnifiedReport = $derived<UnifiedPrintConfig | undefined>(
             id: "xlsx",
             label: m.academics_teacher_sheet_export_xlsx(),
             format: "xlsx",
-            bundle: ctrl.subjectId && ctrl.subjectId !== "all" ? "auto" : "zip",
           },
           {
             id: "zip-teacher",
@@ -116,22 +75,84 @@ const teacherUnifiedReport = $derived<UnifiedPrintConfig | undefined>(
     : undefined,
 );
 
-function onFileChange(event: Event) {
-  const input = event.currentTarget as HTMLInputElement;
-  const file = input.files?.[0];
-  input.value = "";
-  void ctrl.importWorkbook(file);
-}
+async function openDocumentPrint() {
+  const sectionId = ctrl.sectionId;
+  const report = teacherUnifiedReport;
+  if (!sectionId || !report || printOpening) return;
 
-function openDocumentPrint() {
-  if (!ctrl.sectionId || !teacherUnifiedReport) return;
-  openPrintDialog("academic", [ctrl.sectionId], undefined, {
-    documentType: "GRADE_SHEET",
-    sourceKey: "academic.teacher_manual_grade_sheet",
-    defaultTemplateCode: "academic.teacher-manual-grade-sheet",
-    scopes: teacherScopes,
-    unifiedReport: teacherUnifiedReport,
+  const subjects = ctrl.subjects.filter((subject) => subject.isActive);
+  const selected = subjects.find((subject) => subject.id === ctrl.subjectId);
+  const subjectsByTeacher = new Map<string, typeof subjects>();
+  for (const subject of subjects) {
+    if (!subject.instructorId) continue;
+    const assignments = subjectsByTeacher.get(subject.instructorId) ?? [];
+    assignments.push(subject);
+    subjectsByTeacher.set(subject.instructorId, assignments);
+  }
+  const scope = { kind: "section" as const, section_id: sectionId };
+  const scopes: PrintScopeOption[] = selected
+    ? [
+        {
+          id: "offering",
+          label: l(selected.name_ar, selected.name) || selected.name,
+          scope,
+          unifiedParameters: {
+            section_subject_id: { type: "id", value: selected.id },
+          },
+          xlsxBundle: "auto",
+        },
+      ]
+    : [];
+  scopes.push({
+    id: "section",
+    label: m.academics_teacher_sheet_current_section(),
+    scope,
+    xlsxBundle: subjects.length > 1 ? "zip" : "auto",
   });
+
+  printOpening = true;
+  try {
+    const teachers = await Promise.allSettled(
+      [...subjectsByTeacher.keys()].map((id) =>
+        queryClient.ensureQueryData({
+          queryKey: queryKeys.employee.detail(id),
+          queryFn: () => api.getEmployee(id),
+          staleTime: 60_000,
+        }),
+      ),
+    );
+    [...subjectsByTeacher].forEach(([id, assignments], index) => {
+      const result = teachers[index];
+      const teacher = result?.status === "fulfilled" ? result.value : undefined;
+      const name =
+        l(teacher?.full_name_ar, teacher?.full_name) ||
+        assignments
+          .map((subject) => l(subject.name_ar, subject.name) || subject.name)
+          .join(" / ");
+      scopes.push({
+        id,
+        label: m.academics_teacher_sheet_teacher_in_section({ name }),
+        scope,
+        unifiedParameters: { teacher_id: { type: "id", value: id } },
+        xlsxBundle: assignments.length > 1 ? "zip" : "auto",
+      });
+    });
+
+    if (
+      ctrl.sectionId !== sectionId ||
+      ctrl.periodId !== report.parameters?.period_id?.value
+    )
+      return;
+    openPrintDialog("academic", [sectionId], undefined, {
+      documentType: "GRADE_SHEET",
+      sourceKey: "academic.teacher_manual_grade_sheet",
+      defaultTemplateCode: "academic.teacher-manual-grade-sheet",
+      scopes,
+      unifiedReport: report,
+    });
+  } finally {
+    printOpening = false;
+  }
 }
 </script>
 
@@ -153,35 +174,32 @@ function openDocumentPrint() {
   canEdit={ctrl.canEdit}
   entryOpen={ctrl.entryOpen}
   isDirty={ctrl.isDirty}
-  busy={ctrl.busy || ctrl.bulkBusy}
+  busy={ctrl.busy || ctrl.bulkBusy || printOpening}
   isSaving={ctrl.isSaving}
-  isExporting={ctrl.isExporting}
-  isImporting={ctrl.isImporting}
-  isCalculating={ctrl.isCalculating}
   onRefresh={ctrl.reload}
   onSave={ctrl.save}
   onRowsChange={ctrl.applyRows}
-  onCalculate={ctrl.calculateRankings}
-  onExport={ctrl.exportWorkbook}
-  onOpenTeacherPrintDialog={openDocumentPrint}
-  onImport={() => importInput?.click()}
   onRequestOverride={ctrl.canRequestOverride ? ctrl.requestGradeOverride : undefined}
   hasPendingOverride={ctrl.hasPendingOverride}
   {hideClassFilter}
   {hideStudentFilter}
   {readonlyMode}
 >
-  {#snippet children()}
+  {#snippet children({ hasSheet, canCalculate })}
     {#if (bulk || ctrl.sectionId) && ctrl.period}
       {#key orgId + ":" + ctrl.period.id}
         <BulkGradeWorkbooks
           {orgId}
           period={ctrl.period}
           currentSectionId={ctrl.sectionId}
-          blocked={ctrl.busy || ctrl.isExporting}
+          blocked={ctrl.busy || ctrl.isExporting || printOpening}
           canEdit={ctrl.canWriteGrades}
           invalidCount={ctrl.invalidCount}
           invalidCurrent={ctrl.invalidCurrent}
+          onPrint={hasSheet ? openDocumentPrint : undefined}
+          onRefresh={hasSheet ? ctrl.reload : undefined}
+          onCalculate={canCalculate ? ctrl.calculateRankings : undefined}
+          isDirty={ctrl.isDirty}
           onBusyChange={(value) => (ctrl.bulkBusy = value)}
           onStageWorkbook={ctrl.stageImportedWorkbook}
           onJumpToInvalid={ctrl.jumpToNextInvalid}
@@ -190,4 +208,3 @@ function openDocumentPrint() {
     {/if}
   {/snippet}
 </ControlGrid>
-<input bind:this={importInput} type="file" accept=".xlsx,.xls" class="hidden" onchange={onFileChange} />

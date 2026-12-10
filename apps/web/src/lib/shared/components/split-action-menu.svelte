@@ -7,10 +7,13 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@orbis/ui/dropdown-menu";
 
-export interface SplitActionItem {
+interface SplitActionBase {
   id: string;
   label: string;
   icon?: Component<{ class?: string }>;
@@ -18,8 +21,17 @@ export interface SplitActionItem {
   destructive?: boolean;
   disabled?: boolean;
   separatorBefore?: boolean;
+}
+
+export interface SplitActionItem extends SplitActionBase {
   onSelect: () => void;
 }
+
+export type SplitActionMenuItem =
+  | SplitActionItem
+  | (SplitActionBase & {
+      items: SplitActionItem[];
+    });
 
 let {
   label,
@@ -35,7 +47,7 @@ let {
   label: string;
   menuLabel: string;
   icon?: Component<{ class?: string }>;
-  actions: SplitActionItem[];
+  actions: SplitActionMenuItem[];
   onprimary?: () => void;
   primary?: Snippet;
   variant?: ButtonVariant;
@@ -83,23 +95,46 @@ let {
         {#if action.separatorBefore}
           <DropdownMenuSeparator />
         {/if}
-        <DropdownMenuItem
-          disabled={action.disabled}
-          class="gap-2 text-sm {action.destructive ? 'text-destructive focus:text-destructive' : ''}"
-          onclick={action.onSelect}
-        >
-          {#if action.icon}
-            {@const ActionIcon = action.icon}
-            <ActionIcon class="size-4 shrink-0 text-muted-foreground" />
-          {/if}
-          <span>{action.label}</span>
-          {#if action.badge}
-            <span class="ms-auto rounded-full bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
-              {action.badge}
-            </span>
-          {/if}
-        </DropdownMenuItem>
+        {#if "items" in action}
+          <DropdownMenuSub>
+            <DropdownMenuSubTrigger disabled={action.disabled} class="gap-2">
+              {@render actionLabel(action)}
+            </DropdownMenuSubTrigger>
+            <DropdownMenuSubContent class="min-w-48">
+              {#each action.items as item (item.id)}
+                {#if item.separatorBefore}<DropdownMenuSeparator />{/if}
+                {@render actionItem(item)}
+              {/each}
+            </DropdownMenuSubContent>
+          </DropdownMenuSub>
+        {:else}
+          {@render actionItem(action)}
+        {/if}
       {/each}
     </DropdownMenuContent>
   </DropdownMenu>
 </div>
+
+
+{#snippet actionLabel(action: SplitActionBase)}
+  {#if action.icon}
+    {@const Icon = action.icon}
+    <Icon class="size-4 shrink-0 text-muted-foreground" />
+  {/if}
+  <span>{action.label}</span>
+  {#if action.badge}
+    <span class="ms-auto rounded-full bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
+      {action.badge}
+    </span>
+  {/if}
+{/snippet}
+
+{#snippet actionItem(action: SplitActionItem)}
+  <DropdownMenuItem
+    disabled={action.disabled}
+    class="gap-2 text-sm {action.destructive ? 'text-destructive focus:text-destructive' : ''}"
+    onclick={action.onSelect}
+  >
+    {@render actionLabel(action)}
+  </DropdownMenuItem>
+{/snippet}

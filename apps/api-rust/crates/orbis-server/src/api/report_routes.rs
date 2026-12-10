@@ -1522,8 +1522,8 @@ pub async fn batch_print(
     auth: AuthContext,
     Json(req): Json<BatchPrintRequest>,
 ) -> Result<impl IntoResponse, ApiError> {
-    let ctx = auth.0;
-    let config: docforge_engine::layout::multi_up::MultiUpConfig =
+    let ctx = auth.0.clone();
+    let mut config: docforge_engine::layout::multi_up::MultiUpConfig =
         serde_json::from_value(req.batch_config)
             .map_err(|e| ApiError::bad_request(format!("Invalid batch config: {}", e)))?;
 
@@ -1543,6 +1543,22 @@ pub async fn batch_print(
     let mut contexts: Option<Vec<serde_json::Value>> = None;
     let mut document_json: Option<String> = None;
 
+    let explicit_template = if let Some(template_id) = req.template_id {
+        let template = state
+            .report_template_repo
+            .find_by_id(template_id)
+            .await?
+            .ok_or_else(|| ApiError::not_found("Print template not found"))?;
+        validate_batch_template(&template, ctx.tenant_id)?;
+        Some(template)
+    } else {
+        None
+    };
+    let preprinted_a4 = explicit_template
+        .as_ref()
+        .and_then(|template| template.code.as_deref())
+        == Some(orbis_infra::repositories::template_catalog::YEMEN_PREPRINTED_CERTIFICATE);
+
     if let Some(report_code) = req.report_code.as_deref() {
         check_report_permissions(&state, &ctx, report_code).await?;
         let definition = state
@@ -1551,11 +1567,11 @@ pub async fn batch_print(
             .await
             .map_err(|error| ApiError::internal(error.to_string()))?
             .ok_or_else(|| ApiError::not_found("Report definition not found"))?;
-        let org_context = state
-            .report_org_context_resolver
-            .resolve(ctx.tenant_id)
-            .await
-            .map_err(|error| ApiError::internal(error.to_string()))?;
+        if !definition.is_active {
+            return Err(ApiError::bad_request(
+                "This report is unavailable for printing",
+            ));
+        }
         let parameters: HashMap<String, ParamValue> = req
             .parameters
             .map(|value| match value {
@@ -1569,45 +1585,94 @@ pub async fn batch_print(
             })
             .transpose()?
             .unwrap_or_default();
-        let provider = state
-            .report_provider_registry
-            .get_provider(&definition.data_provider_key)
-            .ok_or_else(|| {
-                ApiError::bad_request(format!(
-                    "No data provider for key: {}",
-                    definition.data_provider_key
-                ))
-            })?;
-        if !definition.is_active || !provider.supports_report_code(report_code) {
-            return Err(ApiError::bad_request(
-                "This report is unavailable for tabular printing",
-            ));
+        if let Some(mode) = super::manual_sheets::certificate_report_mode(report_code) {
+            let scope = ExtractionScope::from_legacy_params(&parameters);
+            let resolved = super::manual_sheets::resolve_print_scope(&state, &auth, &scope).await?;
+            let sections = super::manual_sheets::certificate_sections(&state, &resolved).await?;
+            let period_param = |key: &str| -> Result<Option<Uuid>, ApiError> {
+                parameters
+                    .get(key)
+                    .map(|value| {
+                        value
+                            .as_str()
+                            .and_then(|id| Uuid::parse_str(id).ok())
+                            .ok_or_else(|| ApiError::bad_request(format!("Invalid {key}")))
+                    })
+                    .transpose()
+            };
+            let request = super::assessment_routes::ClassCertificateContextsRequest {
+                mode: Some(mode.into()),
+                period_id: period_param("period_id")?,
+                year_id: period_param("year_id")?,
+                student_ids: (!resolved.student_ids.is_empty()).then_some(resolved.student_ids),
+                locale: req_locale.clone(),
+            };
+            let mut rows = Vec::new();
+            for section in sections {
+                rows.extend(
+                    super::assessment_routes::resolve_class_certificate_contexts(
+                        &state,
+                        &ctx,
+                        section.id,
+                        request.clone(),
+                        preprinted_a4,
+                    )
+                    .await?
+                    .contexts,
+                );
+            }
+            if rows.is_empty() {
+                return Err(ApiError::bad_request(
+                    "No student certificates found for the selected period/sections",
+                ));
+            }
+            contexts = Some(rows);
+        } else {
+            let org_context = state
+                .report_org_context_resolver
+                .resolve(ctx.tenant_id)
+                .await
+                .map_err(|error| ApiError::internal(error.to_string()))?;
+            let provider = state
+                .report_provider_registry
+                .get_provider(&definition.data_provider_key)
+                .ok_or_else(|| {
+                    ApiError::bad_request(format!(
+                        "No data provider for key: {}",
+                        definition.data_provider_key
+                    ))
+                })?;
+            if !provider.supports_report_code(report_code) {
+                return Err(ApiError::bad_request(
+                    "This report is unavailable for tabular printing",
+                ));
+            }
+            // The source, rather than caller-supplied contexts, owns the rows for catalog reports.
+            let documents = provider
+                .fetch_documents(
+                    &ctx,
+                    &orbis_app::ports::reporting::ResolvedScope {
+                        org_id: ctx.tenant_id,
+                        org_unit_path_prefix: ctx.org_unit_path.clone(),
+                        scope: ExtractionScope::from_legacy_params(&parameters),
+                        section_ids: Vec::new(),
+                        student_ids: Vec::new(),
+                    },
+                    &org_context,
+                    &parameters,
+                    &locale,
+                )
+                .await?;
+            if let Some(document) = documents.first() {
+                title = Some(document.title.clone());
+            }
+            contexts = Some(
+                documents
+                    .into_iter()
+                    .map(|document| document.context_data)
+                    .collect(),
+            );
         }
-        // The source, rather than caller-supplied contexts, owns the rows for catalog reports.
-        let documents = provider
-            .fetch_documents(
-                &ctx,
-                &orbis_app::ports::reporting::ResolvedScope {
-                    org_id: ctx.tenant_id,
-                    org_unit_path_prefix: ctx.org_unit_path.clone(),
-                    scope: ExtractionScope::from_legacy_params(&parameters),
-                    section_ids: Vec::new(),
-                    student_ids: Vec::new(),
-                },
-                &org_context,
-                &parameters,
-                &locale,
-            )
-            .await?;
-        if let Some(document) = documents.first() {
-            title = Some(document.title.clone());
-        }
-        contexts = Some(
-            documents
-                .into_iter()
-                .map(|document| document.context_data)
-                .collect(),
-        );
 
         if req.template_id.is_none() {
             let locale_key = if locale.is_rtl() { "ar" } else { "en" };
@@ -1802,7 +1867,11 @@ pub async fn batch_print(
             cert_req.locale = req_locale.clone();
         }
         let resolved = super::assessment_routes::resolve_class_certificate_contexts(
-            &state, &ctx, class_id, cert_req,
+            &state,
+            &ctx,
+            class_id,
+            cert_req,
+            preprinted_a4,
         )
         .await?;
         contexts = Some(resolved.contexts);
@@ -1920,14 +1989,18 @@ pub async fn batch_print(
         }
     }
 
-    if let Some(template_id) = req.template_id {
-        let template = state
-            .report_template_repo
-            .find_by_id(template_id)
-            .await
-            .map_err(|error| ApiError::internal(error.to_string()))?
-            .ok_or_else(|| ApiError::not_found("Print template not found"))?;
-        validate_batch_template(&template, ctx.tenant_id)?;
+    if let Some(template) = explicit_template {
+        if preprinted_a4 {
+            if !contexts.as_ref().is_some_and(|rows| {
+                !rows.is_empty() && rows.iter().all(|row| row["ministry"].is_object())
+            }) || req.source_key.is_some()
+            {
+                return Err(ApiError::bad_request(
+                    "Select an annual class result for the ministry sheet",
+                ));
+            }
+            super::manual_sheets::set_preprinted_a4_layout(&mut config);
+        }
         title = Some(template.name.clone());
         document_json = Some(published_template_document(&state, &template).await?);
     }
@@ -1967,12 +2040,20 @@ pub async fn batch_print(
         &mut contexts,
     )
     .await;
-    let pdf = docforge_engine::render::multi_up_renderer::render_multi_up(
-        &document_json,
-        &contexts,
-        &config,
-        title,
-    )
+    if preprinted_a4 {
+        orbis_infra::adapters::report_adapter::bind_certificate_rows(&parsed_doc, &mut contexts)
+            .map_err(ApiError::bad_request)?;
+    }
+    let pdf = tokio::task::spawn_blocking(move || {
+        docforge_engine::render::multi_up_renderer::render_multi_up(
+            &document_json,
+            &contexts,
+            &config,
+            title,
+        )
+    })
+    .await
+    .map_err(|error| ApiError::internal(error.to_string()))?
     .map_err(|error| ApiError::bad_request(error.to_string()))?;
 
     Ok(([(header::CONTENT_TYPE, "application/pdf")], pdf.bytes))

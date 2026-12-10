@@ -62,7 +62,7 @@ const publishMutation = createPublishTemplateMutation();
 const archiveMutation = createArchiveTemplateMutation();
 
 const rawTemplates = $derived(templatesQuery.data ?? []);
-const loading = $derived(templatesQuery.isLoading);
+const loading = $derived(templatesQuery.isPending);
 const entityTypes = $derived(
   [
     ...new Set(
@@ -392,19 +392,36 @@ async function setDefaultTemplate(id: string) {
       {/each}
     </div>
 
-    <!-- Templates Grid -->
-    <TemplateGrid
-      templates={filteredTemplates}
-      {loading}
-      {orgId}
-      onconfirmdelete={confirmDelete}
-      onpublish={publishTemplate}
-      onarchive={archiveTemplate}
-      onrestore={restoreTemplate}
-      onSetDefault={setDefaultTemplate}
-      onduplicate={duplicateTemplate}
-      oncreatenew={() => (isCreateDialogOpen = true)}
-    />
+    {#if templatesQuery.isError}
+      <div role="alert" class="flex flex-wrap items-center justify-between gap-3 rounded-md border border-border p-4 text-sm">
+        <div class="min-w-0 space-y-1">
+          <p class="font-medium">{m.settings_templates_load_error()}</p>
+          <p class="break-words text-muted-foreground">{extractErrorMessage(templatesQuery.error)}</p>
+        </div>
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={templatesQuery.isFetching}
+          onclick={() => void templatesQuery.refetch()}
+        >
+          {m.common_retry()}
+        </Button>
+      </div>
+    {/if}
+    {#if !templatesQuery.isError || templatesQuery.data?.length}
+      <TemplateGrid
+        templates={filteredTemplates}
+        {loading}
+        {orgId}
+        onconfirmdelete={confirmDelete}
+        onpublish={publishTemplate}
+        onarchive={archiveTemplate}
+        onrestore={restoreTemplate}
+        onSetDefault={setDefaultTemplate}
+        onduplicate={duplicateTemplate}
+        oncreatenew={() => (isCreateDialogOpen = true)}
+      />
+    {/if}
   </div>
 </div>
 

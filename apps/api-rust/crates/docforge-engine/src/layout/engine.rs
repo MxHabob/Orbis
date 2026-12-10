@@ -1140,8 +1140,10 @@ pub fn layout_table_elements(
                 let avail_w = (resolved_col_widths[i] - 2.0 * padding).max(12.0);
                 let approx_char_w = (header_font_size * 0.52).max(3.0);
                 let chars_per_line = (avail_w / approx_char_w).floor().max(1.0) as usize;
-                let char_count = text.chars().count().max(1);
-                ((char_count + chars_per_line - 1) / chars_per_line).clamp(1, 3)
+                text.split('\n')
+                    .map(|line| line.chars().count().max(1).div_ceil(chars_per_line))
+                    .sum::<usize>()
+                    .clamp(1, 3)
             })
             .max()
             .unwrap_or(1);

@@ -25,6 +25,7 @@ export interface SheetSubject {
   id: string;
   subjectId: string;
   instructorId?: string | null;
+  isActive?: boolean;
   schemeId?: string;
   schemeRevision?: string;
   name: string;
@@ -307,6 +308,7 @@ export async function loadClassGradeSheet(
         id: offering.id,
         subjectId: offering.subject_id,
         instructorId: offering.instructor_id ?? null,
+        isActive: offering.is_active,
         schemeId: scheme?.id,
         schemeRevision: scheme?.updated_at,
         name: subject?.name || subject?.name_ar || offering.subject_id,

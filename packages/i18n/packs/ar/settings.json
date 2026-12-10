@@ -1,4 +1,6 @@
 {
+  "template_certificate_subject_rows": "ربط مواد الشهادة",
+  "template_certificate_subject_row": "المادة في الخانة {row}",
   "accessibility_upcoming_title": "ميزات قادمة",
   "accessibility_coming_soon": "قريبًا",
   "accessibility_screen_reader_title": "دعم قارئات الشاشة",
@@ -549,6 +551,7 @@
   "settings_templates_empty_desc": "ابدأ بإنشاء أول قالب مستندات لتخصيص الطباعة والإخراج.",
   "settings_templates_filter_doc_all": "كل الأنواع",
   "settings_templates_filter_entity_all": "كل الكيانات",
+  "settings_templates_load_error": "تعذّر تحميل قوالب المستندات.",
   "settings_templates_no_description": "لا يوجد وصف لهذا القالب",
   "settings_templates_publish_success": "تم تفعيل القالب بنجاح",
   "settings_templates_restore_success": "تم استعادة القالب بنجاح",

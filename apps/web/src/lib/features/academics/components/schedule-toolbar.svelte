@@ -155,7 +155,7 @@ const viewModes: { id: ViewMode; label: () => string; icon: any }[] = [
               </span>
             </div>
           </SelectTrigger>
-          <SelectContent class="max-h-60 text-start">
+          <SelectContent class="[--orbis-overlay-max-height:15rem] text-start">
             {#each classes as c (c.id)}
               <SelectItem value={String(c.id)} class="text-xs">
                 {l(c.name_ar, c.name)}
@@ -192,7 +192,7 @@ const viewModes: { id: ViewMode; label: () => string; icon: any }[] = [
               </span>
             </div>
           </SelectTrigger>
-          <SelectContent class="max-h-60 text-start">
+          <SelectContent class="[--orbis-overlay-max-height:15rem] text-start">
             {#each rooms as r (r.id)}
               <SelectItem value={String(r.id)} class="text-xs">
                 {l(r.name_ar, r.name)}
@@ -228,7 +228,7 @@ const viewModes: { id: ViewMode; label: () => string; icon: any }[] = [
               </span>
             </div>
           </SelectTrigger>
-          <SelectContent class="max-h-60 text-start">
+          <SelectContent class="[--orbis-overlay-max-height:15rem] text-start">
             {#each subjects as s (s.id)}
               <SelectItem value={String(s.id)} class="text-xs">
                 <div class="flex items-center gap-1.5">
@@ -286,7 +286,7 @@ const viewModes: { id: ViewMode; label: () => string; icon: any }[] = [
             </span>
           </div>
         </SelectTrigger>
-        <SelectContent class="max-h-60 text-start">
+        <SelectContent class="[--orbis-overlay-max-height:15rem] text-start">
           {#each periods as p (p.id)}
             <SelectItem value={String(p.id)} class="text-xs">
               {l(p.name_ar, p.name)}

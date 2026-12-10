@@ -1,4 +1,6 @@
 {
+  "template_certificate_subject_rows": "Certificate subject bindings",
+  "template_certificate_subject_row": "Subject in row {row}",
   "accessibility_upcoming_title": "Planned features",
   "accessibility_coming_soon": "Coming soon",
   "accessibility_screen_reader_title": "Screen reader support",
@@ -549,6 +551,7 @@
   "settings_templates_empty_desc": "Get started by creating your first document template.",
   "settings_templates_filter_doc_all": "All Doc Types",
   "settings_templates_filter_entity_all": "All Entities",
+  "settings_templates_load_error": "Could not load document templates.",
   "settings_templates_no_description": "No description for this template",
   "settings_templates_publish_success": "Template activated successfully",
   "settings_templates_restore_success": "Template restored successfully",

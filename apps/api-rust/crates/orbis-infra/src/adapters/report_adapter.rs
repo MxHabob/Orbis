@@ -464,6 +464,85 @@ mod xlsx_tests {
     use zip::ZipArchive;
 
     #[test]
+    fn preprinted_ministry_certificate_fills_fixed_subject_rows_with_data_only() {
+        use crate::repositories::template_catalog::default_yemen_preprinted_certificate;
+        use docforge_engine::{
+            layout::LayoutEngine,
+            model::document::TemplateDocument,
+            render::{
+                font_cache::FontCache,
+                pdf_renderer::{PdfRenderConfig, render_to_pdf},
+                types::{PositionedElement, mm_to_pt},
+            },
+        };
+        use serde_json::json;
+
+        let first = uuid::Uuid::new_v4();
+        let second = uuid::Uuid::new_v4();
+        let duplicate = uuid::Uuid::new_v4();
+        let mut context = json!({
+            "org": { "name_ar": "مدرسة التجربة", "name": "Test School" },
+            "AcademicCalendar": { "name": "2025/2026" },
+            "ministry": { "nameAr": "طالب تجريبي", "nameEn": "Test Student" },
+            "summary": { "totalScore": 159, "resultText": "ناجح", "resultTextEn": "PASS" },
+            "subjects": [
+                { "subjectId": second, "hasTerm1": true, "hasTerm1Exam": true,
+                  "term1Coursework": 18, "term1Exam": 29, "term1Score": 47, "annual_total": 95 },
+                { "subjectId": first, "hasTerm1": true, "hasTerm1Exam": false,
+                  "term1Coursework": 16, "term1Exam": 0, "term1Score": 16, "annual_total": 64 },
+                { "subjectId": duplicate, "hasTerm1": true, "term1Score": 40 },
+                { "subjectId": duplicate, "hasTerm1": true, "term1Score": 45 },
+                { "hasTerm1": true, "term1Score": 999 },
+            ],
+        });
+        let mut document: TemplateDocument =
+            serde_json::from_value(default_yemen_preprinted_certificate().7).unwrap();
+        assert!(bind_certificate_rows(&document, std::slice::from_mut(&mut context)).is_err());
+        for (slot, id) in [(0, first), (4, second), (7, duplicate)] {
+            document.variables.insert(
+                format!("ministry.row{slot}"),
+                serde_json::from_value(json!({ "source": id, "type": "string" })).unwrap(),
+            );
+        }
+        bind_certificate_rows(&document, std::slice::from_mut(&mut context)).unwrap();
+        assert_eq!(context["ministry"]["row0"]["annual"], 64);
+        assert_eq!(context["ministry"]["row4"]["term1Exam"], 29);
+        assert!(context["ministry"]["row0"]["term1Exam"].is_null());
+        assert!(context["ministry"]["row4"]["term2Exam"].is_null());
+        assert!(context["ministry"]["row7"]["term1Total"].is_null());
+
+        let fonts = FontCache::with_system_fonts();
+        let layout = LayoutEngine::new(&fonts)
+            .layout(&document, &context)
+            .unwrap();
+        assert_eq!(layout.pages.len(), 1);
+        let page = &layout.pages[0];
+        assert!((page.width_pt - mm_to_pt(210.0)).abs() < 0.01);
+        assert!((page.height_pt - mm_to_pt(297.0)).abs() < 0.01);
+        let mut maths_exam = false;
+        for element in &page.elements {
+            let PositionedElement::Text(text) = element else {
+                panic!("The preprinted form should contain only text");
+            };
+            assert!(!text.content.contains("{{"));
+            assert!(!text.content.contains("999"));
+            if text.content == "29" {
+                maths_exam = (text.x - mm_to_pt(574.0 * 210.0 / 902.0)).abs() < 0.1
+                    && (text.y - mm_to_pt(691.0 * 297.0 / 1280.0)).abs() < 0.5;
+            }
+        }
+        assert!(
+            maths_exam,
+            "Mathematics exam score must stay in its fixed cell"
+        );
+        let pdf = render_to_pdf(&layout, &fonts, &PdfRenderConfig::default()).unwrap();
+        assert_eq!(pdf.page_count, 1);
+        if let Some(path) = std::env::var_os("ORBIS_MINISTRY_PDF_TEST_PATH") {
+            std::fs::write(path, pdf.bytes).unwrap();
+        }
+    }
+
+    #[test]
     fn student_report_sort_uses_configured_field_and_stable_tie_breaker() {
         let settings = StudentSortSettings {
             field: StudentSortField::Name,
@@ -1801,28 +1880,39 @@ fn enrich_summary_fields(
             .or_insert_with(|| serde_json::json!("—"));
     }
 
-    let raw_status = report_status
-        .or_else(|| {
-            summary
-                .get("status")
-                .and_then(|v| v.as_str())
-                .map(|s| s.to_string())
-        })
-        .unwrap_or_else(|| "passed".to_string());
-    let (res_ar, res_en) = match raw_status.to_lowercase().as_str() {
-        "failed" | "fail" | "راسب" => ("راسب", "FAIL"),
-        "incomplete" | "supplementary" | "مكمل" => ("مكمل", "SUPPLEMENTARY"),
-        _ => ("ناجح", "PASS"),
-    };
-    summary
-        .entry("status")
-        .or_insert_with(|| serde_json::json!(res_ar));
-    summary
-        .entry("resultText")
-        .or_insert_with(|| serde_json::json!(res_ar));
-    summary
-        .entry("resultTextEn")
-        .or_insert_with(|| serde_json::json!(res_en));
+    let raw_status = report_status.or_else(|| {
+        summary
+            .get("status")
+            .and_then(|value| value.as_str())
+            .map(str::to_owned)
+    });
+    if let Some(status) = raw_status
+        .as_deref()
+        .filter(|status| !status.trim().is_empty())
+    {
+        let (res_ar, res_en) = match status.to_lowercase().as_str() {
+            "passed" | "pass" | "passed_with_honors" | "promoted" | "ناجح" => ("ناجح", "PASS"),
+            "failed" | "fail" | "repeated" | "راسب" => ("راسب", "FAIL"),
+            "incomplete" | "resit_eligible" | "supplementary" | "مكمل" => {
+                ("مكمل", "SUPPLEMENTARY")
+            }
+            "conditional_pass" => ("نجاح مشروط", "CONDITIONAL PASS"),
+            "deprived" => ("محروم", "DEPRIVED"),
+            "absent" => ("غائب", "ABSENT"),
+            "probation" => ("تحت المراقبة", "PROBATION"),
+            "withdrawn" => ("منسحب", "WITHDRAWN"),
+            _ => (status, status),
+        };
+        summary
+            .entry("status")
+            .or_insert_with(|| serde_json::json!(res_ar));
+        summary
+            .entry("resultText")
+            .or_insert_with(|| serde_json::json!(res_ar));
+        summary
+            .entry("resultTextEn")
+            .or_insert_with(|| serde_json::json!(res_en));
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -2508,6 +2598,87 @@ async fn student_document_contexts(
                 .map_err(|error| DomainError::Internal(error.to_string()))
         })
         .collect()
+}
+
+/// Bind the data-only form's printed rows to subjects selected in the persisted template.
+pub fn bind_certificate_rows(
+    document: &docforge_engine::model::document::TemplateDocument,
+    contexts: &mut [serde_json::Value],
+) -> Result<(), String> {
+    use serde_json::{Value, json};
+
+    let mut bindings = Vec::new();
+    let mut assigned = std::collections::HashSet::new();
+    for field in document.variables.keys() {
+        let Some(row_key) = field.strip_suffix(".annual") else {
+            continue;
+        };
+        let Some(slot) = row_key.strip_prefix("ministry.row") else {
+            continue;
+        };
+        if slot.is_empty() || !slot.bytes().all(|byte| byte.is_ascii_digit()) {
+            continue;
+        }
+        let Some(variable) = document.variables.get(row_key) else {
+            continue;
+        };
+        let id = uuid::Uuid::parse_str(&variable.source)
+            .map_err(|_| format!("Invalid subject binding for {row_key}"))?;
+        if !assigned.insert(id) {
+            return Err("A subject is assigned to more than one certificate row".into());
+        }
+        bindings.push((format!("row{slot}"), id.to_string()));
+    }
+    if bindings.is_empty() {
+        return Err("اربط خانات الشهادة بالمواد من لوحة المتغيرات في القالب قبل الطباعة.".into());
+    }
+
+    let mut matched_subject = false;
+    for context in contexts {
+        let Some(subjects) = context["subjects"].as_array() else {
+            continue;
+        };
+        let fields: Vec<_> = bindings
+            .iter()
+            .map(|(field, id)| {
+                let mut matches = subjects
+                    .iter()
+                    .filter(|subject| subject["subjectId"].as_str() == Some(id));
+                let row = matches.next().filter(|_| matches.next().is_none());
+                matched_subject |= row.is_some();
+                let score = |key: &str, flag: &str| {
+                    row.filter(|subject| subject[flag].as_bool() == Some(true))
+                        .and_then(|subject| subject.get(key))
+                        .cloned()
+                        .unwrap_or_default()
+                };
+                let annual = row
+                    .filter(|subject| subject["hasTerm1"] == true || subject["hasTerm2"] == true)
+                    .and_then(|subject| subject.get("annual_total"))
+                    .cloned()
+                    .unwrap_or_default();
+                (
+                    field.clone(),
+                    json!({
+                        "annual": annual,
+                        "term1Coursework": score("term1Coursework", "hasTerm1"),
+                        "term1Exam": score("term1Exam", "hasTerm1Exam"),
+                        "term1Total": score("term1Score", "hasTerm1"),
+                        "term2Coursework": score("term2Coursework", "hasTerm2"),
+                        "term2Exam": score("term2Exam", "hasTerm2Exam"),
+                        "term2Total": score("term2Score", "hasTerm2"),
+                    }),
+                )
+            })
+            .collect();
+        if let Some(Value::Object(ministry)) = context.get_mut("ministry") {
+            ministry.extend(fields);
+        }
+    }
+    if !matched_subject {
+        return Err("المواد المرتبطة بقالب الشهادة لا تطابق مواد النتائج المحددة.".into());
+    }
+    Ok(())
 }
 
 pub async fn enrich_batch_print_contexts_from_db(
@@ -7988,9 +8159,9 @@ impl ManualRosterProvider {
                 .unwrap_or_default();
 
             let mut table_columns = vec![
-                serde_json::json!({ "header": "#", "headerAr": "م", "field": "index", "width": "5%", "alignment": "center" }),
-                serde_json::json!({ "header": "Student Name", "headerAr": "اسم الطالب", "field": "studentName", "width": "24%", "alignment": "start" }),
-                serde_json::json!({ "header": "Student No.", "headerAr": "الرقم الأكاديمي", "field": "studentNumber", "width": "11%", "alignment": "center" }),
+                serde_json::json!({ "header": "#", "headerAr": "م", "field": "index", "width": "3%", "alignment": "center" }),
+                serde_json::json!({ "header": "Student Name", "headerAr": "اسم الطالب", "field": "studentName", "width": if comps.is_empty() { "67%" } else { "31%" }, "alignment": "start" }),
+                serde_json::json!({ "header": "Student No.", "headerAr": "الرقم الأكاديمي", "field": "studentNumber", "width": "14%", "alignment": "center" }),
             ];
             let mut xlsx_headers = vec![
                 "#".to_string(),
@@ -8008,24 +8179,35 @@ impl ManualRosterProvider {
                 .to_string(),
             ];
 
+            // Give longer words more space so the printable header can wrap at word boundaries.
+            let component_labels: Vec<_> = comps
+                .iter()
+                .map(|comp| {
+                    let label = if is_ar {
+                        comp.name_ar.as_deref().unwrap_or(&comp.name)
+                    } else {
+                        &comp.name
+                    };
+                    let width_weight = label
+                        .split_whitespace()
+                        .map(|word| word.chars().count())
+                        .max()
+                        .unwrap_or_default()
+                        .max(5);
+                    (label, width_weight)
+                })
+                .collect();
+            let width_budget: usize = component_labels.iter().map(|(_, weight)| weight).sum();
             let mut total_max: f64 = 0.0;
-            let comp_width = if comps.is_empty() {
-                "10%".to_string()
-            } else {
-                format!("{:.0}%", (40.0 / comps.len() as f64).clamp(6.0, 14.0))
-            };
-            for comp in &comps {
+            for (comp, (label, width_weight)) in comps.iter().zip(component_labels) {
                 let max_num = comp.max_score.to_f64().unwrap_or(0.0);
                 total_max += max_num;
-                let label = if is_ar {
-                    comp.name_ar.clone().unwrap_or_else(|| comp.name.clone())
-                } else {
-                    comp.name.clone()
-                };
+                let comp_width =
+                    format!("{:.3}%", 36.0 * width_weight as f64 / width_budget as f64);
                 let header_text = format!("{label} ({max_num})");
                 table_columns.push(serde_json::json!({
-                    "header": header_text,
-                    "headerAr": header_text,
+                    "header": format!("{label}\n({max_num})"),
+                    "headerAr": format!("{label}\n({max_num})"),
                     "field": format!("comp_{}", comp.code),
                     "width": comp_width,
                     "alignment": "center"
@@ -8041,17 +8223,17 @@ impl ManualRosterProvider {
                 "Total".to_string()
             };
             table_columns.push(serde_json::json!({
-                "header": total_header,
-                "headerAr": total_header,
+                "header": total_header.replace(" (", "\n("),
+                "headerAr": total_header.replace(" (", "\n("),
                 "field": "total",
-                "width": "9%",
+                "width": "8%",
                 "alignment": "center"
             }));
             table_columns.push(serde_json::json!({
                 "header": "Notes",
                 "headerAr": "الملاحظات",
                 "field": "notes",
-                "width": "11%",
+                "width": "8%",
                 "alignment": "start"
             }));
             xlsx_headers.push(total_header);
@@ -8060,13 +8242,17 @@ impl ManualRosterProvider {
             let doc_rows: Vec<serde_json::Value> = students
                 .iter()
                 .map(|s| {
-                    serde_json::json!({
+                    let mut row = serde_json::json!({
                         "index": s.index,
                         "studentName": s.full_name,
                         "studentNumber": s.student_number,
                         "total": "",
                         "notes": ""
-                    })
+                    });
+                    for component in &comps {
+                        row[format!("comp_{}", component.code)] = "".into();
+                    }
+                    row
                 })
                 .collect();
             let xlsx_rows: Vec<Vec<String>> = students
@@ -8277,7 +8463,7 @@ impl ManualRosterProvider {
         ];
 
         let day_col_width = if is_monthly {
-            format!("{:.1}%", 61.0 / day_headers.len().max(1) as f64)
+            format!("{:.1}%", 59.2 / day_headers.len().max(1) as f64)
         } else {
             "9%".to_string()
         };
@@ -8350,11 +8536,17 @@ impl ManualRosterProvider {
             let doc_rows: Vec<serde_json::Value> = students
                 .iter()
                 .map(|s| {
-                    serde_json::json!({
+                    let mut row = serde_json::json!({
                         "index": s.index,
                         "studentName": s.full_name,
                         "studentNumber": s.student_number,
-                    })
+                    });
+                    for column in table_columns.iter().skip(2) {
+                        if let Some(field) = column["field"].as_str() {
+                            row[field] = "".into();
+                        }
+                    }
+                    row
                 })
                 .collect();
             let xlsx_rows: Vec<Vec<String>> = students
@@ -8599,6 +8791,19 @@ impl ReportDataProvider for SchedulePrintProvider {
             .map(|day| serde_json::json!({"day":day,"label":day_labels[(day - 1) as usize]}))
             .collect();
 
+        let mut table_columns = vec![serde_json::json!({
+            "header": "Time slot", "headerAr": "الحصة / التوقيت", "field": "slotName",
+            "width": "16%", "alignment": "center",
+        })];
+        let day_column_width = format!("{:.3}%", 84.0 / weekdays.len().max(1) as f64);
+        for weekday in &weekdays {
+            table_columns.push(serde_json::json!({
+                "header": weekday["label"], "headerAr": weekday["label"],
+                "field": format!("day_{}", weekday["day"]), "width": day_column_width,
+                "alignment": "center",
+            }));
+        }
+
         let mut matrix = BTreeMap::new();
         let mut time_slots = Vec::new();
         for slot in slots {
@@ -8658,7 +8863,7 @@ impl ReportDataProvider for SchedulePrintProvider {
                 "$org":docforge_org_context(org)?,
                 "schedule":{"title":title,"periodName":name(&period.name, period.name_ar.as_deref()),
                     "exportType":view,"date":Utc::now().date_naive(),"totalSlots":time_slots.len(),"totalDays":weekdays.len()},
-                "weekdays":weekdays,"timeSlots":time_slots,"matrix":matrix.into_values().collect::<Vec<_>>(),
+                "weekdays":weekdays,"timeSlots":time_slots,"tableColumns":table_columns,"matrix":matrix.into_values().collect::<Vec<_>>(),
                 "lessons":printable_lessons,
             }),
         )])

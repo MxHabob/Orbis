@@ -5,7 +5,13 @@ use orbis_app::context::RequestContext;
 use orbis_app::ports::reporting::{ResolvedScope, ScopeResolverPort};
 use orbis_domain::entities::report::ExtractionScope;
 use orbis_domain::errors::DomainError;
-use sea_orm::{ConnectionTrait, DatabaseConnection, Statement};
+use sea_orm::{
+    ColumnTrait, ConnectionTrait, DatabaseConnection, EntityTrait, QueryFilter, QuerySelect,
+    QueryTrait, Statement,
+};
+use std::collections::{BTreeSet, HashSet};
+
+use crate::models::{enrollment, section, student};
 use uuid::Uuid;
 
 pub struct DbScopeResolver {
@@ -22,19 +28,29 @@ impl DbScopeResolver {
         org_id: Uuid,
         units: &[Uuid],
     ) -> Result<std::collections::HashSet<Uuid>, DomainError> {
-        let rows = self.db.query_all(Statement::from_sql_and_values(
-            self.db.get_database_backend(),
-            "SELECT s.id FROM sections s JOIN org_units u ON u.id = s.org_unit_id AND u.org_id = s.org_id
-             WHERE s.org_id = $1 AND s.is_active AND NOT s.is_deleted AND EXISTS (
-                SELECT 1 FROM org_units a WHERE a.org_id = s.org_id AND a.id = ANY($2)
-                AND (u.path = a.path OR starts_with(u.path, a.path || '/'))
-             )",
-            vec![org_id.into(), units.to_vec().into()],
-        )).await.map_err(|error| DomainError::Internal(format!("Report unit lookup failed: {error}")))?;
-        Ok(rows
-            .into_iter()
-            .filter_map(|row| row.try_get("", "id").ok())
-            .collect())
+        let mut sections = HashSet::new();
+        for chunk in units.chunks(500) {
+            let placeholders = (2..=chunk.len() + 1)
+                .map(|index| format!("${index}"))
+                .collect::<Vec<_>>()
+                .join(", ");
+            let mut values = vec![org_id.into()];
+            values.extend(chunk.iter().copied().map(sea_orm::Value::from));
+            let rows = self.db.query_all(Statement::from_sql_and_values(
+                self.db.get_database_backend(),
+                format!("SELECT s.id FROM sections s JOIN org_units u ON u.id = s.org_unit_id AND u.org_id = s.org_id
+                 WHERE s.org_id = $1 AND s.is_active AND NOT s.is_deleted AND EXISTS (
+                    SELECT 1 FROM org_units a WHERE a.org_id = s.org_id AND a.id IN ({placeholders})
+                    AND (u.path = a.path OR substr(u.path, 1, length(a.path) + 1) = a.path || '/')
+                 )"),
+                values,
+            )).await.map_err(|error| DomainError::Internal(format!("Report unit lookup failed: {error}")))?;
+            sections.extend(
+                rows.into_iter()
+                    .filter_map(|row| row.try_get::<Uuid>("", "id").ok()),
+            );
+        }
+        Ok(sections)
     }
 
     /// Computes the effective organizational-unit path prefix, ensuring a caller
@@ -102,17 +118,25 @@ impl ScopeResolverPort for DbScopeResolver {
                 student_ids.push(*student_id);
             }
             ExtractionScope::StudentGroup { student_ids: ids } => {
-                let rows = self.db.query_all(Statement::from_sql_and_values(
-                    backend,
-                    "SELECT s.id FROM unnest($1::uuid[]) WITH ORDINALITY selection(id, position)
-                     JOIN students s ON s.id = selection.id AND s.org_id = $2 AND NOT s.is_deleted
-                     GROUP BY s.id ORDER BY min(selection.position)",
-                    vec![ids.clone().into(), org_id.into()],
-                )).await.map_err(|error| DomainError::Internal(format!("Scope student group lookup failed: {error}")))?;
-                student_ids.extend(
-                    rows.into_iter()
-                        .filter_map(|row| row.try_get::<Uuid>("", "id").ok()),
-                );
+                let mut allowed = HashSet::new();
+                for chunk in ids.chunks(500) {
+                    let verified = student::Entity::find()
+                        .select_only()
+                        .column(student::Column::Id)
+                        .filter(student::Column::OrgId.eq(org_id))
+                        .filter(student::Column::IsDeleted.eq(false))
+                        .filter(student::Column::Id.is_in(chunk.iter().copied()))
+                        .into_tuple::<Uuid>()
+                        .all(&self.db)
+                        .await
+                        .map_err(|error| {
+                            DomainError::Internal(format!(
+                                "Scope student group lookup failed: {error}"
+                            ))
+                        })?;
+                    allowed.extend(verified);
+                }
+                student_ids.extend(ids.iter().copied().filter(|id| allowed.remove(id)));
                 if student_ids.is_empty() {
                     return Err(DomainError::NotFound(
                         "No matching students found within organization".into(),
@@ -183,30 +207,37 @@ impl ScopeResolverPort for DbScopeResolver {
         }
 
         if !student_ids.is_empty() {
-            let rows = self
-                .db
-                .query_all(Statement::from_sql_and_values(
-                    backend,
-                    "SELECT DISTINCT e.section_id AS id FROM enrollments e
-                 JOIN sections s ON s.id = e.section_id AND s.org_id = e.org_id
-                 WHERE e.org_id = $1 AND e.student_id = ANY($2) AND NOT s.is_deleted
-                 AND e.status IN ('active', 'pending_approval') ORDER BY e.section_id",
-                    vec![org_id.into(), student_ids.clone().into()],
-                ))
-                .await
-                .map_err(|error| {
-                    DomainError::Internal(format!("Report roster scope lookup failed: {error}"))
-                })?;
-            section_ids.extend(
-                rows.into_iter()
-                    .filter_map(|row| row.try_get::<Uuid>("", "id").ok()),
-            );
+            let mut enrolled_sections = BTreeSet::new();
+            for chunk in student_ids.chunks(500) {
+                let valid_sections = section::Entity::find()
+                    .select_only()
+                    .column(section::Column::Id)
+                    .filter(section::Column::OrgId.eq(org_id))
+                    .filter(section::Column::IsDeleted.eq(false))
+                    .into_query();
+                let ids = enrollment::Entity::find()
+                    .select_only()
+                    .column(enrollment::Column::SectionId)
+                    .distinct()
+                    .filter(enrollment::Column::OrgId.eq(org_id))
+                    .filter(enrollment::Column::StudentId.is_in(chunk.iter().copied()))
+                    .filter(enrollment::Column::Status.is_in(["active", "pending_approval"]))
+                    .filter(enrollment::Column::SectionId.in_subquery(valid_sections))
+                    .into_tuple::<Uuid>()
+                    .all(&self.db)
+                    .await
+                    .map_err(|error| {
+                        DomainError::Internal(format!("Report roster scope lookup failed: {error}"))
+                    })?;
+                enrolled_sections.extend(ids);
+            }
+            section_ids.extend(enrolled_sections);
         }
 
         if let Some(prefix) = effective_prefix.as_deref() {
             let allowed = self.db.query_all(Statement::from_sql_and_values(
                 backend,
-                "SELECT s.id FROM sections s JOIN org_units u ON u.id = s.org_unit_id AND u.org_id = s.org_id                  WHERE s.org_id = $1 AND s.is_active AND NOT s.is_deleted                  AND (u.path = $2 OR starts_with(u.path, $2 || '/'))",
+                "SELECT s.id FROM sections s JOIN org_units u ON u.id = s.org_unit_id AND u.org_id = s.org_id                  WHERE s.org_id = $1 AND s.is_active AND NOT s.is_deleted                  AND (u.path = $2 OR substr(u.path, 1, length($2) + 1) = $2 || '/')",
                 vec![org_id.into(), prefix.into()],
             )).await.map_err(|error| DomainError::Internal(format!("Report branch lookup failed: {error}")))?;
             let allowed: std::collections::HashSet<Uuid> = allowed
