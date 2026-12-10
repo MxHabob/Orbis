@@ -191,7 +191,7 @@ fn build_pdf_document(
                     }
                 }
                 PositionedElement::BarcodeSvg(svg) | PositionedElement::QrCodeSvg(svg) => {
-                    draw_svg_rects(&mut surface, &svg.svg_content, svg.x, svg.y);
+                    draw_svg_rects(&mut surface, svg);
                 }
             }
         }
@@ -433,45 +433,64 @@ fn glyph_run_ranges(glyphs: &[cosmic_text::LayoutGlyph]) -> Vec<Range<usize>> {
 }
 
 /// Draw simple SVG rect shapes (like native Barcode/QR components) onto the surface.
-fn draw_svg_rects(
-    surface: &mut krilla::surface::Surface,
-    svg_content: &str,
-    offset_x: f32,
-    offset_y: f32,
-) {
+fn draw_svg_rects(surface: &mut krilla::surface::Surface, svg: &SvgElement) {
     use krilla::{
         color::rgb,
-        geom::{PathBuilder, Rect},
+        geom::PathBuilder,
         num::NormalizedF32,
         paint::{Fill, FillRule},
     };
 
-    for line in svg_content.lines() {
-        if line.contains("<rect") {
-            let x = extract_xml_attr(line, "x").unwrap_or(0.0);
-            let y = extract_xml_attr(line, "y").unwrap_or(0.0);
-            let w = extract_xml_attr(line, "width").unwrap_or(0.0);
-            let h = extract_xml_attr(line, "height").unwrap_or(0.0);
-            let fill_color = extract_xml_attr_str(line, "fill").unwrap_or("#000000".to_string());
-
-            if w > 0.0 && h > 0.0 {
-                if let Some(rect) = Rect::from_xywh(offset_x + x, offset_y + y, w, h) {
-                    let mut pb = PathBuilder::new();
-                    pb.push_rect(rect);
-                    if let Some(path) = pb.finish() {
-                        let color = Color::from_hex(&fill_color).unwrap_or(Color::BLACK);
-                        surface.set_fill(Some(Fill {
-                            paint: rgb::Color::new(color.r, color.g, color.b).into(),
-                            opacity: NormalizedF32::ONE,
-                            rule: FillRule::NonZero,
-                        }));
-                        surface.set_stroke(None);
-                        surface.draw_path(&path);
-                    }
-                }
-            }
+    for (rect, color) in positioned_svg_rects(svg) {
+        let mut path = PathBuilder::new();
+        path.push_rect(rect);
+        if let Some(path) = path.finish() {
+            surface.set_fill(Some(Fill {
+                paint: rgb::Color::new(color.r, color.g, color.b).into(),
+                opacity: NormalizedF32::ONE,
+                rule: FillRule::NonZero,
+            }));
+            surface.set_stroke(None);
+            surface.draw_path(&path);
         }
     }
+}
+
+fn positioned_svg_rects(
+    svg: &SvgElement,
+) -> impl Iterator<Item = (krilla::geom::Rect, Color)> + '_ {
+    // These generators emit a zero-origin SVG whose root dimensions match its viewBox.
+    let mut lines = svg.svg_content.lines();
+    let viewport = lines.next().unwrap_or_default();
+    let scale = |attr, target| {
+        extract_xml_attr(viewport, attr)
+            .filter(|size| *size > 0.0 && size.is_finite())
+            .map_or(1.0, |size| target / size)
+    };
+    let scale_x = scale("width", svg.width);
+    let scale_y = scale("height", svg.height);
+    lines.filter_map(move |line| {
+        if !line.contains("<rect") {
+            return None;
+        }
+        let x = extract_xml_attr(line, "x").unwrap_or(0.0);
+        let y = extract_xml_attr(line, "y").unwrap_or(0.0);
+        let width = extract_xml_attr(line, "width")?;
+        let height = extract_xml_attr(line, "height")?;
+        if width <= 0.0 || height <= 0.0 {
+            return None;
+        }
+        let rect = krilla::geom::Rect::from_xywh(
+            svg.x + x * scale_x,
+            svg.y + y * scale_y,
+            width * scale_x,
+            height * scale_y,
+        )?;
+        let color = extract_xml_attr_str(line, "fill")
+            .and_then(|value| Color::from_hex(&value))
+            .unwrap_or(Color::BLACK);
+        Some((rect, color))
+    })
 }
 
 fn extract_xml_attr(line: &str, attr: &str) -> Option<f32> {
@@ -515,6 +534,54 @@ mod tests {
     use crate::render::barcode_gen::{
         generate_barcode_svg, generate_qr_svg, BarcodeFormat, QrErrorCorrection,
     };
+
+    #[test]
+    fn multi_up_scales_qr_and_barcode_rectangles_with_their_slots() {
+        use crate::layout::multi_up::transform_element;
+
+        let qr = SvgElement {
+            x: 70.0,
+            y: 28.0,
+            width: 30.0,
+            height: 30.0,
+            svg_content: generate_qr_svg(
+                "STD-0195",
+                30.0,
+                QrErrorCorrection::Medium,
+                "#000000",
+                "#ffffff",
+            )
+            .unwrap(),
+        };
+        let barcode = SvgElement {
+            x: 5.0,
+            y: 15.0,
+            width: 80.0,
+            height: 20.0,
+            svg_content: generate_barcode_svg(BarcodeFormat::Code128, "STD-0195", 80.0, 20.0)
+                .unwrap(),
+        };
+        for element in [
+            PositionedElement::QrCodeSvg(qr),
+            PositionedElement::BarcodeSvg(barcode),
+        ] {
+            let transformed = transform_element(&element, 100.0, 150.0, 0.4);
+            let (PositionedElement::QrCodeSvg(svg) | PositionedElement::BarcodeSvg(svg)) =
+                transformed
+            else {
+                unreachable!()
+            };
+            let rects: Vec<_> = positioned_svg_rects(&svg).map(|(rect, _)| rect).collect();
+            assert!(!rects.is_empty());
+            let epsilon = 0.01;
+            for rect in rects {
+                assert!(rect.left() >= svg.x && rect.top() >= svg.y);
+                assert!(rect.right() <= svg.x + svg.width + epsilon);
+                assert!(rect.bottom() <= svg.y + svg.height + epsilon);
+                assert!(rect.width() > 0.0 && rect.height() > 0.0);
+            }
+        }
+    }
 
     #[test]
     fn test_text_direction_sets_paragraph_base_and_logical_alignment() {

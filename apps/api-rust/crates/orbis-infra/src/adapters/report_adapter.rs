@@ -1166,48 +1166,69 @@ pub async fn resolve_context_image_urls(
     contexts: &mut [serde_json::Value],
 ) {
     use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64_STANDARD};
-    use std::collections::HashMap;
+    use futures_util::{StreamExt, stream};
+    use std::collections::HashSet;
 
-    let mut cache: HashMap<Uuid, String> = HashMap::new();
-    for item in contexts.iter_mut() {
+    const IMAGE_OBJECTS: [&str; 3] = ["org", "$org", "student"];
+    const IMAGE_FIELDS: [&str; 6] = [
+        "logo_url",
+        "logoUrl",
+        "photo_url",
+        "photoUrl",
+        "avatar_url",
+        "avatarUrl",
+    ];
+    let mut ids = HashSet::new();
+    for item in contexts.iter() {
+        for key in IMAGE_OBJECTS {
+            for field in IMAGE_FIELDS {
+                if let Some(id) = item[key][field]
+                    .as_str()
+                    .and_then(extract_storage_uuid_from_src)
+                {
+                    ids.insert(id);
+                }
+            }
+        }
+    }
+    if ids.is_empty() {
+        return;
+    }
+
+    // Resolve each distinct asset once per request, including missing assets.
+    let images: HashMap<_, _> = stream::iter(ids)
+        .map(|id| async move {
+            let (doc, bytes) = storage.download_file_bytes(ctx, id).await.ok()?;
+            let mime = doc.mime_type.as_deref().unwrap_or("image/png");
+            if !mime.starts_with("image/") || bytes.is_empty() {
+                return None;
+            }
+            Some((
+                id,
+                format!("data:{mime};base64,{}", BASE64_STANDARD.encode(bytes)),
+            ))
+        })
+        .buffer_unordered(8)
+        .filter_map(std::future::ready)
+        .collect()
+        .await;
+
+    for item in contexts {
         let Some(obj) = item.as_object_mut() else {
             continue;
         };
-        for key in ["org", "$org", "student"] {
-            let Some(sub) = obj.get_mut(key).and_then(|v| v.as_object_mut()) else {
+        for key in IMAGE_OBJECTS {
+            let Some(sub) = obj.get_mut(key).and_then(serde_json::Value::as_object_mut) else {
                 continue;
             };
-            for field in [
-                "logo_url",
-                "logoUrl",
-                "photo_url",
-                "photoUrl",
-                "avatar_url",
-                "avatarUrl",
-            ] {
-                let Some(val) = sub.get(field).and_then(|v| v.as_str()) else {
-                    continue;
-                };
-                let Some(doc_id) = extract_storage_uuid_from_src(val) else {
-                    continue;
-                };
-                if let Some(data_uri) = cache.get(&doc_id) {
-                    sub.insert(
-                        field.to_string(),
-                        serde_json::Value::String(data_uri.clone()),
-                    );
-                    continue;
-                }
-                if let Ok((doc_meta, bytes)) = storage.download_file_bytes(ctx, doc_id).await {
-                    let mime = doc_meta
-                        .mime_type
-                        .unwrap_or_else(|| "image/png".to_string());
-                    if mime.starts_with("image/") && !bytes.is_empty() {
-                        let data_uri =
-                            format!("data:{};base64,{}", mime, BASE64_STANDARD.encode(&bytes));
-                        cache.insert(doc_id, data_uri.clone());
-                        sub.insert(field.to_string(), serde_json::Value::String(data_uri));
-                    }
+            for field in IMAGE_FIELDS {
+                if let Some(value) = sub.get_mut(field)
+                    && let Some(image) = value
+                        .as_str()
+                        .and_then(extract_storage_uuid_from_src)
+                        .and_then(|id| images.get(&id))
+                {
+                    *value = serde_json::Value::String(image.clone());
                 }
             }
         }
@@ -2544,60 +2565,139 @@ async fn student_document_contexts(
     arabic: bool,
     allowed_sections: Option<&[Uuid]>,
 ) -> Result<Vec<serde_json::Value>, DomainError> {
-    use sea_orm::{ConnectionTrait, Statement};
-    let rows = db.query_all(Statement::from_sql_and_values(
-        db.get_database_backend(),
-        r#"
-        SELECT jsonb_build_object(
-            'student', to_jsonb(s) || jsonb_build_object(
-                'name', names.full_name, 'nameAr', COALESCE(names.full_name_ar, names.full_name),
-                'studentNumber', s.student_number,
-                'nationalId', COALESCE(p.national_id, p.passport_number),
-                'national_id', COALESCE(p.national_id, p.passport_number),
-                'avatarUrl', p.avatar_url, 'avatar_url', p.avatar_url,
-                'sectionId', sec.id, 'sectionName', labels.section_name,
-                'sectionNameAr', sec.name_ar, 'section_name', labels.section_name,
-                'section_name_ar', sec.name_ar, 'class_code', sec.code, 'level', sec.level
-            ),
-            'person', (to_jsonb(p) - 'normalized_name') || jsonb_build_object(
-                'full_name', names.full_name, 'full_name_ar', names.full_name_ar
-            ),
-            'enrollment', to_jsonb(e), 'class', to_jsonb(sec)
-        ) AS context
-        FROM unnest($2::uuid[]) WITH ORDINALITY selection(id, ordinal)
-        JOIN students s ON s.id = selection.id AND s.org_id = $1 AND NOT s.is_deleted
-        JOIN persons p ON p.id = s.person_id
-        LEFT JOIN LATERAL (
-            SELECT e.* FROM enrollments e
-            WHERE e.student_id = s.id AND e.org_id = s.org_id
-            AND e.status IN ('active', 'pending_approval')
-            AND ($4::uuid[] IS NULL OR e.section_id = ANY($4))
-            ORDER BY (e.status = 'active') DESC, e.enrollment_date DESC, e.id
-            LIMIT 1
-        ) e ON TRUE
-        LEFT JOIN sections sec ON sec.id = e.section_id AND sec.org_id = s.org_id
-        CROSS JOIN LATERAL (
-            SELECT COALESCE(NULLIF(concat_ws(' ', NULLIF(trim(p.first_name), ''),
-                NULLIF(trim(p.middle_name), ''), NULLIF(trim(p.last_name), '')), ''),
-                NULLIF(trim(p.display_name), ''), s.student_number) AS full_name,
-                NULLIF(concat_ws(' ', NULLIF(trim(p.first_name_ar), ''),
-                NULLIF(trim(p.middle_name_ar), ''), NULLIF(trim(p.last_name_ar), '')), '') AS full_name_ar
-        ) names
-        CROSS JOIN LATERAL (
-            SELECT CASE WHEN $3 THEN COALESCE(NULLIF(sec.name_ar, ''), sec.name)
-                   ELSE sec.name END AS section_name
-        ) labels
-        WHERE $4::uuid[] IS NULL OR e.section_id IS NOT NULL
-        ORDER BY selection.ordinal
-        "#,
-        vec![org_id.into(), student_ids.to_vec().into(), arabic.into(), allowed_sections.map(<[Uuid]>::to_vec).into()],
-    )).await.map_err(|error| DomainError::Internal(format!("Student print context query failed: {error}")))?;
-    rows.into_iter()
-        .map(|row| {
-            row.try_get("", "context")
-                .map_err(|error| DomainError::Internal(error.to_string()))
-        })
-        .collect()
+    use crate::models::{enrollment, section, student};
+    use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder};
+
+    let allowed_sections = allowed_sections.map(|ids| {
+        ids.iter()
+            .copied()
+            .collect::<std::collections::HashSet<_>>()
+    });
+    let mut contexts = Vec::with_capacity(student_ids.len());
+    // Keep scalar bind counts below SQLite's limit and retain the caller's ordering.
+    for ids in student_ids.chunks(300) {
+        let mut students: HashMap<_, _> = student::Entity::find()
+            .filter(student::Column::OrgId.eq(org_id))
+            .filter(student::Column::IsDeleted.eq(false))
+            .filter(student::Column::Id.is_in(ids.iter().copied()))
+            .find_also_related(crate::models::person::Entity)
+            .all(db)
+            .await
+            .map_err(|error| DomainError::Internal(error.to_string()))?
+            .into_iter()
+            .filter_map(|(student, person)| person.map(|person| (student.id, (student, person))))
+            .collect();
+
+        let mut enrollments = HashMap::new();
+        for (enrollment, section) in enrollment::Entity::find()
+            .filter(enrollment::Column::OrgId.eq(org_id))
+            .filter(enrollment::Column::StudentId.is_in(ids.iter().copied()))
+            .filter(enrollment::Column::Status.is_in(["active", "pending_approval"]))
+            .order_by_asc(enrollment::Column::Status)
+            .order_by_desc(enrollment::Column::EnrolledAt)
+            .order_by_asc(enrollment::Column::Id)
+            .find_also_related(section::Entity)
+            .all(db)
+            .await
+            .map_err(|error| DomainError::Internal(error.to_string()))?
+        {
+            if allowed_sections.as_ref().is_none_or(|allowed| {
+                enrollment
+                    .section_id
+                    .is_some_and(|id| allowed.contains(&id))
+            }) {
+                enrollments.entry(enrollment.student_id).or_insert((
+                    enrollment,
+                    section.filter(|section| section.org_id == org_id),
+                ));
+            }
+        }
+
+        for id in ids {
+            let Some((student, person)) = students.remove(id) else {
+                continue;
+            };
+            let enrolled = enrollments.remove(id);
+            if allowed_sections.is_some() && enrolled.is_none() {
+                continue;
+            }
+            let (enrollment, section) = match enrolled {
+                Some((enrollment, section)) => (Some(enrollment), section),
+                None => (None, None),
+            };
+            let name = |parts: [Option<&str>; 3]| {
+                parts
+                    .into_iter()
+                    .flatten()
+                    .map(str::trim)
+                    .filter(|part| !part.is_empty())
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            };
+            let mut full_name = name([
+                Some(&person.first_name),
+                person.middle_name.as_deref(),
+                Some(&person.last_name),
+            ]);
+            if full_name.is_empty() {
+                full_name = person
+                    .display_name
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|name| !name.is_empty())
+                    .unwrap_or(&student.student_number)
+                    .to_owned();
+            }
+            let full_name_ar = name([
+                person.first_name_ar.as_deref(),
+                person.middle_name_ar.as_deref(),
+                person.last_name_ar.as_deref(),
+            ]);
+            let full_name_ar = (!full_name_ar.is_empty()).then_some(full_name_ar);
+            let section_name_ar = section
+                .as_ref()
+                .and_then(|section| section.name_ar.as_deref());
+            let section_name = section.as_ref().map(|section| {
+                if arabic {
+                    section_name_ar
+                        .filter(|name| !name.is_empty())
+                        .unwrap_or(&section.name)
+                } else {
+                    &section.name
+                }
+            });
+            let national_id = person
+                .national_id
+                .as_ref()
+                .or(person.passport_number.as_ref());
+            let mut student_data = serde_json::to_value(&student)
+                .map_err(|error| DomainError::Internal(error.to_string()))?;
+            let aliases = serde_json::json!({
+                "name": full_name, "nameAr": full_name_ar.as_ref().unwrap_or(&full_name),
+                "studentNumber": student.student_number, "nationalId": national_id, "national_id": national_id,
+                "avatarUrl": person.avatar_url, "avatar_url": person.avatar_url,
+                "sectionId": section.as_ref().map(|section| section.id), "sectionName": section_name,
+                "sectionNameAr": section_name_ar, "section_name": section_name, "section_name_ar": section_name_ar,
+                "class_code": section.as_ref().map(|section| &section.code), "level": section.as_ref().and_then(|section| section.level.as_ref())
+            });
+            if let (Some(data), serde_json::Value::Object(aliases)) =
+                (student_data.as_object_mut(), aliases)
+            {
+                data.extend(aliases);
+            }
+            let mut person_data = serde_json::to_value(&person)
+                .map_err(|error| DomainError::Internal(error.to_string()))?;
+            if let Some(data) = person_data.as_object_mut() {
+                data.remove("normalized_name");
+                data.insert("full_name".into(), serde_json::json!(full_name));
+                data.insert("full_name_ar".into(), serde_json::json!(full_name_ar));
+            }
+            contexts.push(serde_json::json!({
+                "student": student_data, "person": person_data, "enrollment": enrollment, "class": section
+            }));
+        }
+    }
+    Ok(contexts)
 }
 
 /// Bind the data-only form's printed rows to subjects selected in the persisted template.
@@ -9001,4 +9101,113 @@ pub fn register_default_providers(
     registry.register_provider(Box::new(SystemAuditTrailDataProvider { db: db.clone() }));
     registry.register_provider(Box::new(SystemAutopilotLogDataProvider { db: db.clone() }));
     registry.register_provider(Box::new(SystemPermissionsDataProvider { db }));
+}
+
+#[cfg(test)]
+mod student_print_tests {
+    use super::student_document_contexts;
+    use crate::models::{enrollment, person, section, student};
+    use sea_orm::{ActiveModelTrait, ConnectionTrait, Database, Schema, Set};
+    use uuid::Uuid;
+
+    #[tokio::test]
+    async fn sqlite_print_reads_updated_names_in_selection_order() {
+        let db = Database::connect("sqlite::memory:").await.unwrap();
+        let backend = db.get_database_backend();
+        db.execute_unprepared("PRAGMA foreign_keys = OFF")
+            .await
+            .unwrap();
+        let schema = Schema::new(backend);
+        for table in [
+            schema.create_table_from_entity(person::Entity),
+            schema.create_table_from_entity(student::Entity),
+            schema.create_table_from_entity(enrollment::Entity),
+            schema.create_table_from_entity(section::Entity),
+        ] {
+            db.execute(backend.build(&table)).await.unwrap();
+        }
+        let org_id = Uuid::new_v4();
+        let now = chrono::Utc::now();
+        let mut students = Vec::new();
+        for index in 0..101 {
+            let person = person::ActiveModel {
+                id: Set(Uuid::new_v4()),
+                org_id: Set(Some(org_id)),
+                first_name: Set(format!("Student {index}")),
+                last_name: Set("Surname".into()),
+                first_name_ar: Set(Some("أحمد".into())),
+                last_name_ar: Set(Some("محمد".into())),
+                created_at: Set(now),
+                updated_at: Set(now),
+                ..Default::default()
+            }
+            .insert(&db)
+            .await
+            .unwrap();
+            let id = Uuid::new_v4();
+            student::ActiveModel {
+                id: Set(id),
+                org_id: Set(org_id),
+                person_id: Set(person.id),
+                student_number: Set(format!("S-{index}")),
+                status: Set("active".into()),
+                standing: Set("good".into()),
+                admitted_at: Set(now),
+                is_deleted: Set(false),
+                created_at: Set(now),
+                updated_at: Set(now),
+                ..Default::default()
+            }
+            .insert(&db)
+            .await
+            .unwrap();
+            students.push((id, person));
+        }
+
+        let ids: Vec<_> = students.iter().rev().map(|(id, _)| *id).collect();
+        let records = student_document_contexts(&db, org_id, &ids, true, None)
+            .await
+            .unwrap();
+        assert_eq!(records.len(), 101);
+        assert_eq!(records[0]["student"]["studentNumber"], "S-100");
+        assert_eq!(records[0]["student"]["nameAr"], "أحمد محمد");
+        assert_eq!(records[100]["student"]["name"], "Student 0 Surname");
+
+        let (_, _, _, _, _, _, _, template) =
+            crate::repositories::template_catalog::get_master_template_definitions()
+                .into_iter()
+                .find(|definition| definition.0 == "administration.student-id-card")
+                .unwrap();
+        let template = serde_json::from_value(template).unwrap();
+        let config = serde_json::from_value(serde_json::json!({
+            "sheetSize": { "type": "Legal" },
+            "sheetMargins": { "top": 8, "bottom": 8, "left": 8, "right": 8 },
+            "templateWidthMm": 85.6, "templateHeightMm": 54,
+            "forcedGrid": { "columns": 2, "rows": 2 },
+            "scaleToFit": true
+        }))
+        .unwrap();
+        let started = std::time::Instant::now();
+        let pdf = docforge_engine::render::multi_up_renderer::render_multi_up(
+            &template, &records, &config, None,
+        )
+        .unwrap();
+        assert_eq!(pdf.page_count, 26);
+        assert!(pdf.bytes.starts_with(b"%PDF"));
+        eprintln!("Rendered 101 student cards in {:?}", started.elapsed());
+
+        let mut person: person::ActiveModel = students.pop().unwrap().1.into();
+        person.middle_name_ar = Set(Some("علي".into()));
+        person.update(&db).await.unwrap();
+        let records = student_document_contexts(&db, org_id, &ids, true, None)
+            .await
+            .unwrap();
+        assert_eq!(records[0]["student"]["nameAr"], "أحمد علي محمد");
+        assert!(
+            student_document_contexts(&db, org_id, &ids, true, Some(&[]))
+                .await
+                .unwrap()
+                .is_empty()
+        );
+    }
 }

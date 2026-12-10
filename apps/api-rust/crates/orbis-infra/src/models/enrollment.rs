@@ -5,7 +5,7 @@ use sea_orm::entity::prelude::*;
 /// - Schools: student enrolled in "Grade 1A" for "Semester 1"
 /// - Universities: student enrolled in "CS101 Section 01" for "Fall 2025" (attempt 1)
 /// - Institutes: student enrolled in "Cohort 2025-A" for "Module Block 1"
-#[derive(Clone, Debug, PartialEq, DeriveEntityModel)]
+#[derive(Clone, Debug, PartialEq, DeriveEntityModel, serde::Serialize)]
 #[sea_orm(table_name = "enrollments")]
 pub struct Model {
     #[sea_orm(primary_key, auto_increment = false)]

@@ -614,6 +614,19 @@ function serializeMultiUpConfig(config: MultiUpConfig): string {
 
 // ── Preview Generation ───────────────────────────────────────
 
+function fetchBatchPdf(request: BatchPrintParams): Promise<Uint8Array> {
+  if (request.entityType !== "student") {
+    return batchPrintMutation.mutateAsync(request);
+  }
+  return queryClient.fetchQuery({
+    queryKey: [...queryKeys.student.all, "print", orgId, request],
+    queryFn: () => api.batchPrint(request),
+    staleTime: 0,
+    gcTime: 0,
+    retry: false,
+  });
+}
+
 async function generatePdf(mode: "preview" | "output"): Promise<boolean> {
   if (!selectedTemplateKey && !fullPageReport && !effectiveReportCode) {
     previewError = m.common_print_multi_up_no_templates();
@@ -661,7 +674,7 @@ async function generatePdf(mode: "preview" | "output"): Promise<boolean> {
             templateId: selectedTemplateKey || undefined,
             locale: getLocale() === "ar" ? "ar" : "en",
           })
-        : await batchPrintMutation.mutateAsync({
+        : await fetchBatchPdf({
             templateId: selectedTemplateKey || undefined,
             reportCode: effectiveReportCode,
             sourceKey,
@@ -715,7 +728,10 @@ async function generatePdf(mode: "preview" | "output"): Promise<boolean> {
 async function downloadCurrentPdf() {
   if (previewDirty) invalidatePreview();
   if (selectedTemplate) ensureTemplateConfig(selectedTemplate);
-  if (pdfBytes || (await generatePdf("output"))) {
+  if (
+    (pdfBytes && (entityType !== "student" || preparedPdf)) ||
+    (await generatePdf("output"))
+  ) {
     await savePdf();
   }
 }
@@ -921,7 +937,7 @@ async function handlePrintAction() {
     return;
   }
 
-  if (pdfBytes && pdfUrl) {
+  if (pdfBytes && pdfUrl && (entityType !== "student" || preparedPdf)) {
     if (activeTab !== "preview" || pdfPreviewLoading) {
       printAfterPreviewLoad = true;
       activeTab = "preview";
@@ -937,8 +953,10 @@ async function handlePrintAction() {
   if (selectedTemplate) ensureTemplateConfig(selectedTemplate);
   printAfterPreviewLoad = true;
   const requestId = dialogOpenRequest;
-  const generated = await generatePdf("output");
-  if (requestId !== dialogOpenRequest) return;
+  const output = generatePdf("output");
+  const revision = previewRevision;
+  const generated = await output;
+  if (requestId !== dialogOpenRequest || revision !== previewRevision) return;
   if (!generated) {
     printAfterPreviewLoad = false;
     isBatchProcessing = false;
@@ -950,7 +968,9 @@ async function handlePrintAction() {
 }
 
 async function savePdf() {
-  if (!pdfBytes) {
+  const revision = previewRevision;
+  const bytes = pdfBytes;
+  if (!bytes) {
     toast.error(m.shared_ui_print_preview_failed());
     return;
   }
@@ -975,7 +995,7 @@ async function savePdf() {
   try {
     if (!isDesktopApp) {
       downloadBlob(
-        new Blob([new Uint8Array(pdfBytes)], { type: "application/pdf" }),
+        new Blob([new Uint8Array(bytes)], { type: "application/pdf" }),
         filename,
       );
       toast.success(m.common_print_multi_up_pdf_saved());
@@ -991,8 +1011,9 @@ async function savePdf() {
       filters: [{ name: "PDF", extensions: ["pdf"] }],
     });
     if (!path) return;
+    if (revision !== previewRevision) return;
 
-    await writeFile(path, new Uint8Array(pdfBytes));
+    await writeFile(path, new Uint8Array(bytes));
     toast.success(m.common_print_multi_up_pdf_saved(), {
       action: createShowInFolderToastAction(revealDownloadedPath(path)),
     });

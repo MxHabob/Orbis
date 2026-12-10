@@ -11,7 +11,7 @@ use serde_json::Value;
 
 /// Render one DocForge template for each data context and arrange the results on sheets.
 pub fn render_multi_up(
-    document_json: &str,
+    document: &TemplateDocument,
     contexts: &[Value],
     config: &MultiUpConfig,
     title: Option<String>,
@@ -22,10 +22,8 @@ pub fn render_multi_up(
         ));
     }
 
-    let document: TemplateDocument = serde_json::from_str(document_json)
-        .map_err(|error| DocforgeError::Render(format!("Invalid template JSON: {error}")))?;
     let fonts = FontCache::with_system_fonts();
-    let layout = LayoutEngine::new(&fonts).layout_multi_up(&document, contexts, config)?;
+    let layout = LayoutEngine::new(&fonts).layout_multi_up(document, contexts, config)?;
     render_to_pdf(
         &layout,
         &fonts,

@@ -4,7 +4,7 @@ use uuid::Uuid;
 
 /// Central person identity — all personal data lives here.
 /// Students, employees, guardians, and users link to this table.
-#[derive(Clone, Debug, PartialEq, DeriveEntityModel)]
+#[derive(Clone, Debug, PartialEq, DeriveEntityModel, serde::Serialize)]
 #[sea_orm(table_name = "persons")]
 pub struct Model {
     #[sea_orm(primary_key, auto_increment = false)]

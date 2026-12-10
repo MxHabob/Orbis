@@ -1522,7 +1522,10 @@ pub async fn batch_print(
     auth: AuthContext,
     Json(req): Json<BatchPrintRequest>,
 ) -> Result<impl IntoResponse, ApiError> {
+    let started = std::time::Instant::now();
     let ctx = auth.0.clone();
+    let org_context = tokio::sync::OnceCell::new();
+    let resolve_org = || state.report_org_context_resolver.resolve(ctx.tenant_id);
     let mut config: docforge_engine::layout::multi_up::MultiUpConfig =
         serde_json::from_value(req.batch_config)
             .map_err(|e| ApiError::bad_request(format!("Invalid batch config: {}", e)))?;
@@ -1628,9 +1631,8 @@ pub async fn batch_print(
             }
             contexts = Some(rows);
         } else {
-            let org_context = state
-                .report_org_context_resolver
-                .resolve(ctx.tenant_id)
+            let org_context = org_context
+                .get_or_try_init(resolve_org)
                 .await
                 .map_err(|error| ApiError::internal(error.to_string()))?;
             let provider = state
@@ -1658,7 +1660,7 @@ pub async fn batch_print(
                         section_ids: Vec::new(),
                         student_ids: Vec::new(),
                     },
-                    &org_context,
+                    org_context,
                     &parameters,
                     &locale,
                 )
@@ -1839,12 +1841,9 @@ pub async fn batch_print(
             .report_provider_registry
             .get_provider(source_key)
             .ok_or_else(|| ApiError::internal(format!("Missing document provider {source_key}")))?;
-        let org = state
-            .report_org_context_resolver
-            .resolve(ctx.tenant_id)
-            .await?;
+        let org = org_context.get_or_try_init(resolve_org).await?;
         let documents = provider
-            .fetch_documents(&ctx, &scope, &org, &parameters, &locale)
+            .fetch_documents(&ctx, &scope, org, &parameters, &locale)
             .await?;
         contexts = Some(
             documents
@@ -1944,10 +1943,7 @@ pub async fn batch_print(
                     .report_provider_registry
                     .get_provider("org.id_and_badges")
                     .ok_or_else(|| ApiError::internal("Student document provider is missing"))?;
-                let org = state
-                    .report_org_context_resolver
-                    .resolve(ctx.tenant_id)
-                    .await?;
+                let org = org_context.get_or_try_init(resolve_org).await?;
                 let restrict = allowed_sections.is_some();
                 let scope = orbis_app::ports::reporting::ResolvedScope {
                     org_id: ctx.tenant_id,
@@ -1961,7 +1957,7 @@ pub async fn batch_print(
                         .fetch_documents(
                             &ctx,
                             &scope,
-                            &org,
+                            org,
                             &HashMap::from([(
                                 "restrict_sections".into(),
                                 ParamValue::Boolean(restrict),
@@ -2016,24 +2012,23 @@ pub async fn batch_print(
         &mut parsed_doc,
     )
     .await;
-    let document_json = serde_json::to_string(&parsed_doc)
-        .map_err(|error| ApiError::internal(format!("Failed to serialize template: {error}")))?;
     let contexts = contexts
         .filter(|contexts| !contexts.is_empty())
         .ok_or_else(|| ApiError::bad_request("At least one data context is required"))?;
-    let org_context = state
-        .report_org_context_resolver
-        .resolve(ctx.tenant_id)
+    let org_context = org_context
+        .get_or_try_init(resolve_org)
         .await
         .map_err(|error| ApiError::internal(error.to_string()))?;
     let mut contexts = contexts;
     orbis_infra::adapters::report_adapter::enrich_batch_print_contexts_from_db(
         &state.db,
         &mut contexts,
-        &org_context,
+        org_context,
     )
     .await
     .map_err(ApiError::bad_request)?;
+    let data_elapsed = started.elapsed();
+    let images_started = std::time::Instant::now();
     orbis_infra::adapters::report_adapter::resolve_context_image_urls(
         &ctx,
         &state.file_storage_service,
@@ -2044,9 +2039,12 @@ pub async fn batch_print(
         orbis_infra::adapters::report_adapter::bind_certificate_rows(&parsed_doc, &mut contexts)
             .map_err(ApiError::bad_request)?;
     }
+    let images_elapsed = images_started.elapsed();
+    let render_started = std::time::Instant::now();
+    let records = contexts.len();
     let pdf = tokio::task::spawn_blocking(move || {
         docforge_engine::render::multi_up_renderer::render_multi_up(
-            &document_json,
+            &parsed_doc,
             &contexts,
             &config,
             title,
@@ -2056,6 +2054,14 @@ pub async fn batch_print(
     .map_err(|error| ApiError::internal(error.to_string()))?
     .map_err(|error| ApiError::bad_request(error.to_string()))?;
 
+    tracing::debug!(
+        records,
+        data_ms = data_elapsed.as_millis() as u64,
+        images_ms = images_elapsed.as_millis() as u64,
+        render_ms = render_started.elapsed().as_millis() as u64,
+        total_ms = started.elapsed().as_millis() as u64,
+        "Batch print completed"
+    );
     Ok(([(header::CONTENT_TYPE, "application/pdf")], pdf.bytes))
 }
 

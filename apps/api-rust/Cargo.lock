@@ -2451,6 +2451,7 @@ dependencies = [
  "docforge-engine",
  "ed25519-dalek",
  "fs2",
+ "futures-util",
  "hex",
  "hkdf",
  "hmac",
