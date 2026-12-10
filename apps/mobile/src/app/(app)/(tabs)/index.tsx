@@ -1,298 +1,261 @@
-import { BookOpen, ChatBubbles } from "@orbis/icons/native";
+import { useState } from "react";
+import { BookOpen, ChatBubbles, User } from "@orbis/icons/native";
 import {
   AssignmentChecklist,
   Attendance,
   Grades,
   Schedule,
-  StudentBoy,
 } from "@orbis/icons/native/Illustrations";
 import { useRouter } from "expo-router";
-import { useCallback, useMemo, useState } from "react";
+import { Pressable, View } from "react-native";
 import { HomeHero } from "@/components/home/home-hero";
 import {
   HomeSection,
   HomeTileGrid,
   HomeTileSkeletonGrid,
-  QuickActionRow,
 } from "@/components/home/home-sections";
 import type { HomeTileData } from "@/components/home/types";
 import { ScreenScrollView } from "@/components/layout/screen-scroll-view";
+import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
-import { SegmentedControl } from "@/components/ui/segmented-control";
+import { Text } from "@/components/ui/text";
 import { useToast } from "@/components/ui/toast";
-import { isApiNotFoundError, useMyStudentQuery } from "@/hooks/use-api-queries";
+import {
+  isApiNotFoundError,
+  useDashboardQuery,
+  useMyStudentQuery,
+} from "@/hooks/use-api-queries";
 import { useTheme } from "@/hooks/use-theme";
 import { useAuth } from "@/lib/api";
+import { getRoleOptions, getRoleWorkspace } from "@/lib/api/roles";
 import { useI18n } from "@/lib/i18n";
 import { useEffectiveContext } from "@/providers/effective-context";
-
-type RoleMode = "parent" | "student" | "teacher";
-
-function getRoleMode(role: string): RoleMode | null {
-  const normalizedRole = role.toLowerCase().replace(/[^a-z]/g, "");
-  if (normalizedRole.includes("teacher")) return "teacher";
-  if (normalizedRole.includes("student")) return "student";
-  if (
-    normalizedRole.includes("guardian") ||
-    normalizedRole.includes("parent") ||
-    normalizedRole.includes("family")
-  ) {
-    return "parent";
-  }
-  return null;
-}
 
 export default function HomeTabScreen() {
   const router = useRouter();
   const theme = useTheme();
-  const { t, isArabic, l } = useI18n();
+  const toast = useToast();
+  const { t, l, formatNumber } = useI18n();
+  const { user, effectiveContext } = useAuth();
   const {
-    user,
-    effectiveContext,
-    refreshSessionData,
-    isLoading: isAuthLoading,
-  } = useAuth();
-  const {
-    activeRole: contextRole,
-    setActiveRole: setContextRole,
+    activeRole,
+    setActiveRole,
+    activePeriodId,
     selectedDependent,
     setSelectedDependentId,
+    selectedClassId,
+    setSelectedClassId,
+    hasPermission,
+    hasAnyPermission,
+    targetStudentId,
+    refreshContext,
   } = useEffectiveContext();
-  const toast = useToast();
 
-  const availableRoles = useMemo(() => {
-    const detected = new Set(
-      [
-        effectiveContext?.effective_role ?? "",
-        ...(effectiveContext?.roles ?? []),
-      ]
-        .map(getRoleMode)
-        .filter((role): role is RoleMode => role !== null),
-    );
-    return (["parent", "student", "teacher"] as const).filter((role) =>
-      detected.has(role),
-    );
-  }, [effectiveContext?.effective_role, effectiveContext?.roles]);
-  const initialRole: RoleMode | null = availableRoles.includes("teacher")
-    ? "teacher"
-    : availableRoles.includes("student")
-      ? "student"
-      : (availableRoles[0] ?? null);
-  const contextRoleMode = getRoleMode(contextRole);
-  const activeRole =
-    contextRoleMode && availableRoles.includes(contextRoleMode)
-      ? contextRoleMode
-      : initialRole;
-  const selectRole = useCallback(
-    (role: RoleMode) => {
-      const roleName = [
-        effectiveContext?.effective_role,
-        ...(effectiveContext?.roles ?? []),
-      ].find(
-        (candidate) =>
-          candidate !== undefined && getRoleMode(candidate) === role,
-      );
-      if (roleName) setContextRole(roleName);
-    },
-    [effectiveContext?.effective_role, effectiveContext?.roles, setContextRole],
-  );
-  const studentId = effectiveContext?.student_id;
-  const studentQuery = useMyStudentQuery(
-    activeRole === "student" && Boolean(studentId),
-    studentId,
-  );
-  const { refetch: refetchStudent } = studentQuery;
   const [isRefreshing, setIsRefreshing] = useState(false);
-  const dependents = effectiveContext?.dependents ?? [];
-  const permissions = effectiveContext?.permissions ?? [];
+  const roles = getRoleOptions(effectiveContext);
+  const workspace = getRoleWorkspace(activeRole);
+  const sections = effectiveContext?.teaching_classes ?? [];
+  const section =
+    sections.find(({ section_id }) => section_id === selectedClassId) ??
+    sections[0];
+  const dashboardEnabled =
+    workspace === "staff" && hasPermission("dashboard:read");
+  const student = useMyStudentQuery(
+    workspace === "student" && Boolean(targetStudentId),
+    targetStudentId,
+  );
+  const dashboard = useDashboardQuery(dashboardEnabled, activePeriodId);
+  const studentTarget =
+    workspace === "guardian" ? selectedDependent?.student_id : targetStudentId;
+  const studentRouteId = workspace === "student" ? "me" : studentTarget;
 
-  const refreshHome = useCallback(async () => {
+  function roleLabel(role: string) {
+    switch (role) {
+      case "student":
+        return t("auth_role_student");
+      case "guardian":
+      case "parent":
+      case "family":
+        return t("auth_role_parent");
+      case "teacher":
+        return t("auth_role_teacher");
+      case "super_admin":
+      case "org_admin":
+        return t("auth_role_admin");
+      case "principal":
+        return t("home_role_principal");
+      default:
+        return role.replace(/[_-]/g, " ");
+    }
+  }
+
+  const shortcuts: HomeTileData[] = [];
+  if (studentRouteId && studentTarget && !isApiNotFoundError(student.error)) {
+    const id = studentRouteId;
+    shortcuts.push(
+      {
+        id: "attendance",
+        title: t("student_attendance"),
+        icon: <Attendance size={24} />,
+        onPress: () =>
+          router.push({
+            pathname: "/(app)/student/[id]/attendance",
+            params: { id },
+          }),
+      },
+      {
+        id: "grades",
+        title: t("student_grades"),
+        icon: <Grades size={24} />,
+        onPress: () =>
+          router.push({
+            pathname: "/(app)/student/[id]/grades",
+            params: { id },
+          }),
+      },
+      {
+        id: "schedule",
+        title: t("student_schedule"),
+        icon: <Schedule size={24} />,
+        onPress: () =>
+          router.push({
+            pathname: "/(app)/student/[id]/schedule",
+            params: { id },
+          }),
+      },
+      {
+        id: "exams",
+        title: t("student_exams"),
+        icon: <AssignmentChecklist size={24} />,
+        onPress: () =>
+          router.push({
+            pathname: "/(app)/student/[id]/exams",
+            params: { id },
+          }),
+      },
+    );
+  }
+
+  if (workspace === "teacher" && section) {
+    const id = section.section_id;
+    if (hasPermission("attendance:write"))
+      shortcuts.push({
+        id: "mark-attendance",
+        title: t("teacher_mark_attendance"),
+        icon: <Attendance size={24} />,
+        onPress: () =>
+          router.push({
+            pathname: "/(app)/class/[id]/attendance",
+            params: { id },
+          }),
+      });
+    if (hasPermission("grade:write"))
+      shortcuts.push({
+        id: "record-grades",
+        title: t("teacher_record_grades"),
+        icon: <Grades size={24} />,
+        onPress: () =>
+          router.push({ pathname: "/(app)/class/[id]/grades", params: { id } }),
+      });
+  }
+
+  if (hasAnyPermission(["workflow:read", "workflow:write", "workflow:approve"]))
+    shortcuts.push({
+      id: "approvals",
+      title: t("approvals_title"),
+      icon: <AssignmentChecklist size={24} />,
+      onPress: () => router.push("/(app)/approvals"),
+    });
+  shortcuts.push(
+    {
+      id: "notifications",
+      title: t("home_notifications"),
+      icon: <ChatBubbles size={24} color={theme.brandPurple} />,
+      onPress: () => router.push("/(app)/notifications"),
+    },
+    {
+      id: "account",
+      title: t("profile_title"),
+      icon: <User size={24} color={theme.brandPurple} />,
+      onPress: () => router.push("/(app)/profile"),
+    },
+  );
+
+  const records: HomeTileData[] =
+    workspace === "guardian"
+      ? (effectiveContext?.dependents ?? []).map((dependent) => ({
+          id: dependent.student_id,
+          title:
+            l(dependent.full_name_ar, dependent.full_name) ??
+            dependent.full_name,
+          subtitle:
+            dependent.current_section_name ??
+            dependent.current_grade_level ??
+            undefined,
+          selected: dependent.student_id === selectedDependent?.student_id,
+          icon: <User size={24} color={theme.brandPurple} />,
+          onPress: () => {
+            setSelectedDependentId(dependent.student_id);
+            router.push({
+              pathname: "/(app)/student/[id]",
+              params: { id: dependent.student_id },
+            });
+          },
+        }))
+      : workspace === "teacher"
+        ? sections.map((item) => ({
+            id: item.section_id,
+            title: l(item.name_ar, item.name) ?? item.name,
+            subtitle: item.level ?? undefined,
+            selected: item.section_id === section?.section_id,
+            icon: <BookOpen size={24} color={theme.brandPurple} />,
+            onPress: () => {
+              setSelectedClassId(item.section_id);
+              router.push({
+                pathname: "/(app)/class/[id]",
+                params: { id: item.section_id },
+              });
+            },
+          }))
+        : workspace === "student" && student.data
+          ? [
+              {
+                id: student.data.id,
+                title:
+                  l(student.data.name_ar, student.data.full_name) ??
+                  student.data.full_name,
+                subtitle: student.data.student_number,
+                icon: <User size={24} color={theme.brandPurple} />,
+                onPress: () =>
+                  router.push({
+                    pathname: "/(app)/student/[id]",
+                    params: { id: "me" },
+                  }),
+              },
+            ]
+          : [];
+
+  async function refreshHome() {
     if (isRefreshing) return;
     setIsRefreshing(true);
     try {
-      const refreshTasks: Promise<unknown>[] = [refreshSessionData()];
-      if (activeRole === "student" && studentId) {
-        refreshTasks.push(refetchStudent({ throwOnError: true }));
-      }
-      const results = await Promise.allSettled(refreshTasks);
-      const failedRefresh = results.find(
-        (result): result is PromiseRejectedResult =>
-          result.status === "rejected",
-      );
-      if (failedRefresh) throw failedRefresh.reason;
-    } catch (error) {
-      console.warn("[Home] Pull-to-refresh failed:", error);
+      await refreshContext();
+      if (dashboardEnabled) await dashboard.refetch({ throwOnError: true });
+      if (workspace === "student" && targetStudentId)
+        await student.refetch({ throwOnError: true });
+    } catch {
       toast.error(t("home_refresh_error"));
     } finally {
       setIsRefreshing(false);
     }
-  }, [
-    activeRole,
-    studentId,
-    isRefreshing,
-    refreshSessionData,
-    refetchStudent,
-    t,
-    toast,
-  ]);
+  }
 
-  const displayName = isArabic
-    ? user?.full_name_ar || user?.full_name
-    : user?.full_name || user?.full_name_ar;
-  const firstName = displayName?.trim().split(/\s+/)[0];
-  const roleOptions = availableRoles.map((role) => ({
-    value: role,
-    label: t(
-      role === "parent"
-        ? "auth_role_parent"
-        : role === "student"
-          ? "auth_role_student"
-          : "auth_role_teacher",
-    ),
-  }));
-  const parentChildren: HomeTileData[] = dependents.map((dependent) => ({
-    id: dependent.student_id,
-    title:
-      l(dependent.full_name_ar, dependent.full_name) ?? dependent.full_name,
-    subtitle:
-      dependent.current_grade_level ??
-      dependent.current_section_name ??
-      undefined,
-    icon: <StudentBoy size={38} />,
-    onPress: () => {
-      setSelectedDependentId(dependent.student_id);
-      router.push({
-        pathname: "/(app)/student/[id]",
-        params: { id: dependent.student_id },
-      });
-    },
-  }));
-  const teacherClasses: HomeTileData[] = (
-    effectiveContext?.teaching_classes ?? []
-  )
-    .filter((classItem) => typeof classItem?.section_id === "string")
-    .map((classItem) => ({
-      id: classItem.section_id,
-      title:
-        l(classItem.name_ar, classItem.name) ?? classItem.name ?? "Section",
-      subtitle: classItem.level ?? undefined,
-      icon: <BookOpen size={30} color={theme.primary} />,
-      onPress: () =>
-        router.push({
-          pathname: "/(app)/class/[id]",
-          params: { id: classItem.section_id },
-        }),
-    }));
-  const firstDependentId = selectedDependent?.student_id;
-
-  const serviceTiles: HomeTileData[] =
-    activeRole === "parent"
-      ? [
-          ...(firstDependentId
-            ? [
-                {
-                  id: "attendance",
-                  title: t("student_attendance"),
-                  icon: <Attendance size={38} />,
-                  onPress: () =>
-                    router.push({
-                      pathname: "/(app)/student/[id]/attendance",
-                      params: { id: firstDependentId },
-                    }),
-                },
-                {
-                  id: "grades",
-                  title: t("student_grades"),
-                  icon: <Grades size={38} />,
-                  onPress: () =>
-                    router.push({
-                      pathname: "/(app)/student/[id]/grades",
-                      params: { id: firstDependentId },
-                    }),
-                },
-              ]
-            : []),
-          {
-            id: "notifications",
-            title: t("home_notifications"),
-            icon: <ChatBubbles size={28} color={theme.primary} />,
-            onPress: () => router.push("/(app)/notifications"),
-          },
-        ]
-      : activeRole === "student" &&
-          Boolean(effectiveContext?.student_id) &&
-          !isApiNotFoundError(studentQuery.error)
-        ? [
-            {
-              id: "schedule",
-              title: t("student_schedule"),
-              icon: <Schedule size={38} />,
-              onPress: () => router.push("/(app)/student/me/schedule"),
-            },
-            {
-              id: "assignments",
-              title: t("student_exams"),
-              icon: <AssignmentChecklist size={38} />,
-              onPress: () => router.push("/(app)/student/me/exams"),
-            },
-            {
-              id: "grades",
-              title: t("student_grades"),
-              icon: <Grades size={38} />,
-              onPress: () => router.push("/(app)/student/me/grades"),
-            },
-            {
-              id: "attendance",
-              title: t("student_attendance"),
-              icon: <Attendance size={38} />,
-              onPress: () => router.push("/(app)/student/me/attendance"),
-            },
-          ]
-        : activeRole === "teacher"
-          ? [
-              ...(teacherClasses[0] && permissions.includes("attendance:write")
-                ? [
-                    {
-                      id: "attendance",
-                      title: t("teacher_mark_attendance"),
-                      icon: <Attendance size={38} />,
-                      onPress: () =>
-                        router.push({
-                          pathname: "/(app)/class/[id]/attendance",
-                          params: { id: teacherClasses[0].id },
-                        }),
-                    },
-                    ...(permissions.includes("grade:write") ||
-                    permissions.includes("grade:entry_manage")
-                      ? [
-                          {
-                            id: "grades",
-                            title: t("teacher_record_grades"),
-                            icon: <Grades size={38} />,
-                            onPress: () =>
-                              router.push({
-                                pathname: "/(app)/class/[id]/grades",
-                                params: { id: teacherClasses[0].id },
-                              }),
-                          },
-                        ]
-                      : []),
-                  ]
-                : []),
-              {
-                id: "approvals",
-                title: t("approvals_title"),
-                icon: <AssignmentChecklist size={28} />,
-                onPress: () => router.push("/(app)/approvals"),
-              },
-              {
-                id: "notifications",
-                title: t("home_notifications"),
-                icon: <ChatBubbles size={28} color={theme.primary} />,
-                onPress: () => router.push("/(app)/notifications"),
-              },
-            ]
-          : [];
+  const dashboardData = dashboard.data;
+  const summary = dashboardData && [
+    { label: t("home_total_students"), value: dashboardData.total_students },
+    { label: t("home_total_sections"), value: dashboardData.active_sections },
+    { label: t("home_total_teachers"), value: dashboardData.total_teachers },
+  ];
 
   return (
     <ScreenScrollView
@@ -300,108 +263,119 @@ export default function HomeTabScreen() {
       refreshing={isRefreshing}
       onRefresh={refreshHome}
       refreshControlProps={{
-        tintColor: theme.primary,
+        tintColor: theme.brandPurple,
         colors: [theme.primary],
-        progressBackgroundColor: theme.backgroundElement,
       }}
-      scrollViewProps={{
-        contentContainerClassName: "gap-six px-four pt-three pb-[130px]",
+      contentContainerStyle={{
+        width: "100%",
+        maxWidth: 680,
+        alignSelf: "center",
+        gap: 24,
+        paddingHorizontal: 16,
+        paddingTop: 12,
+        paddingBottom: 128,
       }}
     >
-      <HomeHero firstName={firstName} />
+      <HomeHero
+        firstName={
+          (l(user?.full_name_ar, user?.full_name) ?? "").trim().split(/\s+/)[0]
+        }
+      />
 
-      {roleOptions.length > 1 ? (
-        <SegmentedControl
-          options={roleOptions}
-          value={activeRole ?? roleOptions[0].value}
-          onChange={selectRole}
-        />
-      ) : null}
-
-      {activeRole && serviceTiles.length > 0 ? (
-        <HomeSection title={t("dashboard_quick_actions")}>
-          <QuickActionRow items={serviceTiles} />
+      {roles.length > 1 ? (
+        <HomeSection title={t("auth_role_label")}>
+          <View className="flex-row flex-wrap gap-two">
+            {roles.map((role) => (
+              <Pressable
+                key={role}
+                accessibilityRole="button"
+                accessibilityState={{ selected: activeRole === role }}
+                onPress={() => setActiveRole(role)}
+                className={`min-h-11 justify-center rounded-lg border px-three ${role === activeRole ? "border-ring bg-primary" : "border-border bg-card"}`}
+              >
+                <Text
+                  className={`text-sm font-semibold ${role === activeRole ? "text-primary-foreground" : "text-foreground"}`}
+                >
+                  {roleLabel(role)}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
         </HomeSection>
+      ) : roles.length === 1 ? (
+        <Text className="text-start text-sm text-muted-foreground">
+          {roleLabel(roles[0])}
+        </Text>
       ) : null}
 
-      {!activeRole && !isAuthLoading ? (
-        <EmptyState
-          title={t("home_role_unavailable")}
-          icon={<StudentBoy size={36} color={theme.textSecondary} />}
-        />
-      ) : null}
+      <HomeSection title={t("dashboard_quick_actions")}>
+        <HomeTileGrid items={shortcuts} />
+      </HomeSection>
 
-      {activeRole === "parent" ? (
-        <HomeSection title={t("home_dependents")}>
-          {parentChildren.length > 0 ? (
-            <HomeTileGrid items={parentChildren} />
-          ) : (
-            <EmptyState
-              title={t("home_no_dependents")}
-              icon={<StudentBoy size={36} color={theme.textSecondary} />}
-            />
+      {workspace !== "staff" ? (
+        <HomeSection
+          title={t(
+            workspace === "teacher"
+              ? "home_classes"
+              : workspace === "guardian"
+                ? "home_dependents"
+                : "student_profile",
           )}
-        </HomeSection>
-      ) : null}
-
-      {activeRole === "teacher" ? (
-        <HomeSection title={t("home_classes")}>
-          {isAuthLoading ? (
+        >
+          {records.length ? (
+            <HomeTileGrid items={records} />
+          ) : workspace === "student" &&
+            targetStudentId &&
+            student.isLoading ? (
             <HomeTileSkeletonGrid />
-          ) : teacherClasses.length > 0 ? (
-            <HomeTileGrid items={teacherClasses} />
-          ) : (
-            <EmptyState title={t("home_no_classes")} icon={BookOpen} />
-          )}
-        </HomeSection>
-      ) : null}
-
-      {activeRole === "student" ? (
-        <HomeSection title={t("student_profile")}>
-          {isAuthLoading ? (
-            <HomeTileSkeletonGrid />
-          ) : !effectiveContext?.student_id ? (
-            <EmptyState
-              title={t("home_no_student_profile")}
-              icon={<StudentBoy size={36} color={theme.textSecondary} />}
-            />
-          ) : studentQuery.isLoading ? (
-            <HomeTileSkeletonGrid />
-          ) : studentQuery.isError && isApiNotFoundError(studentQuery.error) ? (
-            <EmptyState
-              title={t("home_no_student_profile")}
-              icon={<StudentBoy size={36} color={theme.textSecondary} />}
-            />
-          ) : studentQuery.isError ? (
+          ) : workspace === "student" &&
+            student.isError &&
+            !isApiNotFoundError(student.error) ? (
             <EmptyState
               title={t("home_student_load_error")}
               actionTitle={t("home_retry")}
-              onAction={() => void studentQuery.refetch()}
-            />
-          ) : studentQuery.data ? (
-            <HomeTileGrid
-              items={[
-                {
-                  id: studentQuery.data.id,
-                  title:
-                    l(
-                      studentQuery.data.name_ar ??
-                        studentQuery.data.display_name,
-                      studentQuery.data.display_name ??
-                        studentQuery.data.full_name,
-                    ) ?? studentQuery.data.full_name,
-                  subtitle: studentQuery.data.student_number,
-                  icon: <StudentBoy size={38} />,
-                  onPress: () =>
-                    router.push({
-                      pathname: "/(app)/student/[id]",
-                      params: { id: "me" },
-                    }),
-                },
-              ]}
+              onAction={() => void student.refetch()}
             />
           ) : (
-            <EmptyState title={t("home_student_load_error")} />
+            <EmptyState
+              title={t(
+                workspace === "teacher"
+                  ? "home_no_classes"
+                  : workspace === "guardian"
+                    ? "home_no_dependents"
+                    : "home_no_student_profile",
+              )}
+            />
+          )}
+        </HomeSection>
+      ) : null}
+
+      {dashboardEnabled ? (
+        <HomeSection title={t("home_institution_summary")}>
+          {summary ? (
+            <Card padding="four" className="gap-three">
+              {summary.map(({ label, value }) => (
+                <View
+                  key={label}
+                  className="min-h-10 flex-row items-center justify-between gap-three"
+                >
+                  <Text className="flex-1 text-start text-sm text-muted-foreground">
+                    {label}
+                  </Text>
+                  <Text className="text-lg font-semibold text-foreground">
+                    {formatNumber(value)}
+                  </Text>
+                </View>
+              ))}
+            </Card>
+          ) : dashboard.isLoading ? (
+            <HomeTileSkeletonGrid />
+          ) : (
+            <EmptyState
+              title={t("home_summary_error")}
+              actionTitle={t("home_retry")}
+              onAction={() => void dashboard.refetch()}
+            />
           )}
         </HomeSection>
       ) : null}

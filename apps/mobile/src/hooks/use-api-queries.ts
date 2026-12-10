@@ -6,6 +6,7 @@
  * background revalidation, and type-safe query results.
  */
 
+import { getRoleWorkspace } from "@/lib/api/roles";
 import {
   useInfiniteQuery,
   useMutation,
@@ -123,13 +124,18 @@ export function useRevokeDeviceMutation() {
 /**
  * Fetch Organization / Academic Dashboard Metrics
  */
-export function useDashboardQuery() {
+export function useDashboardQuery(enabled = true, periodId?: string | null) {
   return useQuery({
-    queryKey: queryKeys.org.dashboard(),
-    queryFn: async (): Promise<DashboardCountsDto | null> => {
-      const res = await api.getDashboard({ throwOnError: true });
+    queryKey: [...queryKeys.org.dashboard(), periodId ?? null],
+    queryFn: async ({ signal }): Promise<DashboardCountsDto> => {
+      const res = await api.getDashboard({
+        query: { period_id: periodId ?? undefined },
+        throwOnError: true,
+        signal,
+      });
       return extractData<DashboardCountsDto>(res);
     },
+    enabled,
     staleTime: STALE_TIME,
     gcTime: GC_TIME,
   });
@@ -179,15 +185,16 @@ export interface TeacherClassData {
   classItem: SectionDto;
   roster: TeacherRosterEntry[];
   classSubjects: SectionSubjectDto[];
-  SectionSubject?: SectionSubjectDto[];
   subjects: SubjectDto[];
 }
 
 export function useTeacherClassDataQuery(classId?: string) {
   const { activeRole } = useEffectiveContext();
   const { effectiveContext } = useAuth();
+  const periodId = effectiveContext?.active_period_id;
   const isInScope = Boolean(
-    activeRole.toLowerCase().includes("teacher") &&
+    periodId &&
+      getRoleWorkspace(activeRole) === "teacher" &&
       classId &&
       Array.isArray(effectiveContext?.teaching_classes) &&
       effectiveContext.teaching_classes.some(
@@ -199,9 +206,10 @@ export function useTeacherClassDataQuery(classId?: string) {
       ),
   );
   const query = useQuery({
-    queryKey: queryKeys.academic.classRoster(classId ?? ""),
+    queryKey: [...queryKeys.academic.classRoster(classId ?? ""), periodId],
     queryFn: async (): Promise<TeacherClassData> => {
-      if (!classId) throw new Error("A section ID is required.");
+      if (!classId || !periodId)
+        throw new Error("A section and teaching period are required.");
       const sectionResponse = await api.getSection({
         path: { id: classId },
         throwOnError: true,
@@ -214,7 +222,7 @@ export function useTeacherClassDataQuery(classId?: string) {
         api.listSectionSubjects({
           query: {
             section_id: classId,
-            period_id: classItem.period_id ?? "",
+            period_id: periodId,
           },
           throwOnError: true,
         }),
@@ -226,7 +234,7 @@ export function useTeacherClassDataQuery(classId?: string) {
         const response = await api.listEnrollments({
           query: {
             section_id: classId,
-            period_id: classItem.period_id ?? undefined,
+            period_id: periodId,
             page,
             page_size: pageSize,
           },
@@ -254,7 +262,7 @@ export function useTeacherClassDataQuery(classId?: string) {
         (enrollment) =>
           enrollment.status === "active" &&
           enrollment.section_id === classId &&
-          enrollment.period_id === classItem.period_id,
+          enrollment.period_id === periodId,
       );
       const activeStudentIds = new Set(
         activeEnrollments.map((enrollment) => enrollment.student_id),
@@ -264,7 +272,7 @@ export function useTeacherClassDataQuery(classId?: string) {
         const response = await api.listStudents({
           query: {
             section_id: classId,
-            period_id: classItem.period_id,
+            period_id: periodId,
             page,
             page_size: pageSize,
           },
@@ -288,7 +296,6 @@ export function useTeacherClassDataQuery(classId?: string) {
           return student ? [{ student, enrollment }] : [];
         }),
         classSubjects: classSubjects.filter((item) => item.is_active),
-        SectionSubject: classSubjects.filter((item) => item.is_active),
         subjects,
       };
     },
@@ -355,10 +362,27 @@ export function useClassGradesQuery(classSubjectId?: string, enabled = true) {
 }
 
 export function useClassScheduleQuery(classId?: string) {
-  return useQuery({
-    queryKey: queryKeys.scheduling.lessons({ classSubjectId: classId }),
+  const { effectiveContext } = useAuth();
+  const { activeRole, hasPermission } = useEffectiveContext();
+  const periodId = effectiveContext?.active_period_id;
+  const isInScope =
+    getRoleWorkspace(activeRole) === "teacher" &&
+    hasPermission("schedule:read") &&
+    Boolean(
+      classId &&
+        periodId &&
+        effectiveContext?.teaching_classes.some(
+          ({ section_id }) => section_id === classId,
+        ),
+    );
+  const query = useQuery({
+    queryKey: queryKeys.scheduling.lessons({
+      classSubjectId: classId,
+      periodId: periodId ?? undefined,
+    }),
     queryFn: async (): Promise<StudentScheduleItem[]> => {
-      if (!classId) throw new Error("A section ID is required.");
+      if (!classId || !periodId)
+        throw new Error("A section and teaching period are required.");
       const [sectionResponse, subjectResponse] = await Promise.all([
         api.getSection({ path: { id: classId }, throwOnError: true }),
         api.listSubjects({ throwOnError: true }),
@@ -371,7 +395,7 @@ export function useClassScheduleQuery(classId?: string) {
       const classSubjectsResponse = await api.listSectionSubjects({
         query: {
           section_id: classId,
-          period_id: sectionItem.period_id ?? "",
+          period_id: periodId,
         },
         throwOnError: true,
       });
@@ -389,14 +413,14 @@ export function useClassScheduleQuery(classId?: string) {
           activeClassSubjects.map((classSubject) =>
             api.client.get<{ 200: ScheduledLessonDto[] }, unknown, true>({
               url: "/api/v1/scheduled-lessons",
-              query: { class_subject_id: classSubject.id },
+              query: { section_subject_id: classSubject.id },
               throwOnError: true,
             }),
           ),
         ),
         api.client.get<{ 200: TimeSlotDto[] }, unknown, true>({
           url: "/api/v1/time-slots",
-          query: { period_id: sectionItem.period_id },
+          query: { period_id: periodId },
           throwOnError: true,
         }),
       ]);
@@ -437,10 +461,11 @@ export function useClassScheduleQuery(classId?: string) {
             a.timeSlot.slot_index - b.timeSlot.slot_index,
         );
     },
-    enabled: Boolean(classId),
+    enabled: isInScope,
     staleTime: STALE_TIME,
     gcTime: GC_TIME,
   });
+  return { ...query, isInScope };
 }
 
 /**
@@ -615,12 +640,7 @@ export function useMyStudentQuery(
   return useQuery({
     queryKey: queryKeys.student.detail(expectedStudentId ?? "me"),
     queryFn: async (): Promise<StudentDto> => {
-      const response = await api.client.get<{ 200: StudentDto }, unknown, true>(
-        {
-          url: "/api/v1/students/me",
-          throwOnError: true,
-        },
-      );
+      const response = await api.getMyStudent({ throwOnError: true });
       const student = extractData<StudentDto>(response);
       if (!student || typeof student.id !== "string") {
         throw new Error("The student profile response was invalid.");
@@ -645,11 +665,9 @@ export function useLinkedStudentId(requestedId?: string) {
     refreshSessionData,
   } = useAuth();
   const { activeRole } = useEffectiveContext();
-  const normalizedActiveRole = activeRole.toLowerCase();
-  const isStudentRole = normalizedActiveRole.includes("student");
-  const isGuardianRole = ["parent", "guardian", "family"].includes(
-    normalizedActiveRole,
-  );
+  const workspace = getRoleWorkspace(activeRole);
+  const isStudentRole = workspace === "student";
+  const isGuardianRole = workspace === "guardian";
   const ownStudentId = isStudentRole
     ? (effectiveContext?.student_id ?? undefined)
     : undefined;
@@ -931,7 +949,7 @@ export function useStudentScheduleQuery(studentId?: string) {
             activeClassSubjects.map((classSubject) =>
               api.client.get<{ 200: ScheduledLessonDto[] }, unknown, true>({
                 url: "/api/v1/scheduled-lessons",
-                query: { class_subject_id: classSubject.id },
+                query: { section_subject_id: classSubject.id },
                 throwOnError: true,
               }),
             ),
@@ -999,28 +1017,6 @@ export function useStudentScheduleQuery(studentId?: string) {
         );
     },
     enabled: Boolean(studentId),
-    staleTime: STALE_TIME,
-    gcTime: GC_TIME,
-  });
-}
-
-/**
- * Fetch Schedules and Lessons
- */
-export function useSchedulesQuery(sessionId?: string) {
-  return useQuery({
-    queryKey: queryKeys.scheduling.lessons({ periodId: sessionId }),
-    queryFn: async (): Promise<ScheduledLessonDto[]> => {
-      const res = await api.listLessons({
-        query: { period_id: sessionId } as any,
-        throwOnError: true,
-      });
-      const lessons = extractData<ScheduledLessonDto[]>(res);
-      if (!Array.isArray(lessons)) {
-        throw new Error("The lessons response was not a list.");
-      }
-      return lessons;
-    },
     staleTime: STALE_TIME,
     gcTime: GC_TIME,
   });

@@ -9,8 +9,6 @@
 import { useEffect, useRef } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/lib/api/auth-context";
-import { API_BASE_URL } from "@/lib/api/client";
-import { authStorage } from "@/lib/api/storage";
 import { queryKeys } from "@/lib/api/query-keys";
 import type { NotificationDto } from "@/lib/api/types";
 import { useToast } from "@/components/ui/toast";
@@ -18,7 +16,14 @@ import { useI18n } from "@/lib/i18n";
 import { subscribeToNetworkStatus } from "@/lib/network/online-manager";
 
 export function useNotificationsStream(): void {
-  const { isAuthenticated } = useAuth();
+  const {
+    isAuthenticated,
+    selectedInstitution,
+    token,
+    isInitializing,
+    requiresMfaEnrollment,
+  } = useAuth();
+  const endpoint = selectedInstitution?.endpoint_url;
   const queryClient = useQueryClient();
   const toast = useToast();
   const { isArabic } = useI18n();
@@ -29,7 +34,13 @@ export function useNotificationsStream(): void {
   }, [isArabic]);
 
   useEffect(() => {
-    if (!isAuthenticated) return;
+    if (
+      !isAuthenticated ||
+      isInitializing ||
+      !endpoint ||
+      requiresMfaEnrollment
+    )
+      return;
 
     let isCancelled = false;
     let xhr: XMLHttpRequest | null = null;
@@ -55,11 +66,10 @@ export function useNotificationsStream(): void {
     const connect = async () => {
       if (isCancelled) return;
 
-      const token = await authStorage.getAccessToken();
       if (!token || isCancelled) return;
 
       try {
-        const streamUrl = `${API_BASE_URL}/api/v1/notifications/stream?token=${encodeURIComponent(token)}`;
+        const streamUrl = `${endpoint.replace(/\/+$/, "")}/api/v1/notifications/stream`;
         xhr = new XMLHttpRequest();
         xhr.open("GET", streamUrl, true);
         xhr.setRequestHeader("Accept", "text/event-stream");
@@ -149,5 +159,13 @@ export function useNotificationsStream(): void {
       }
       unsubscribeNetwork();
     };
-  }, [isAuthenticated, queryClient, toast]);
+  }, [
+    endpoint,
+    isInitializing,
+    isAuthenticated,
+    queryClient,
+    toast,
+    token,
+    requiresMfaEnrollment,
+  ]);
 }

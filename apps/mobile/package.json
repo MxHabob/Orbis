@@ -7,6 +7,7 @@
     "@orbis/avatar-engine": "workspace:*",
     "@orbis/i18n": "workspace:*",
     "@orbis/icons": "workspace:*",
+    "@orbis/schemas": "workspace:*",
     "@orbis/sdk": "workspace:*",
     "@tanstack/query-async-storage-persister": "5.104.2",
     "@tanstack/query-core": "5.104.2",

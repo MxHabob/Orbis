@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useRef, useState } from "react";
 import {
   Pressable,
   TextInput,
@@ -6,7 +6,7 @@ import {
   type TextInputInstance,
   type TextInputKeyPressEvent,
 } from "react-native";
-import { useLocalSearchParams, useRouter } from "expo-router";
+import { useRouter } from "expo-router";
 import { XMark } from "@orbis/icons/native";
 import { Screen } from "@/components/layout/screen";
 import { Button } from "@/components/ui/button";
@@ -21,16 +21,12 @@ import { useI18n } from "@/lib/i18n";
 
 export default function MFAChallengeScreen() {
   const router = useRouter();
-  const params = useLocalSearchParams<{ userId?: string; mfaToken?: string }>();
   const theme = useTheme();
   const { t } = useI18n();
-  const { mfaChallenge, userId: sessionUserId } = useAuth();
-
-  const targetUserId = params.userId || sessionUserId || "";
+  const { mfaChallenge, pendingMfaToken } = useAuth();
 
   const [digits, setDigits] = useState<string[]>(["", "", "", "", "", ""]);
   const [isBackupMode, setIsBackupMode] = useState(false);
-  const [countdown, setCountdown] = useState(55);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const {
@@ -51,14 +47,9 @@ export default function MFAChallengeScreen() {
 
   const inputRefs = useRef<(TextInputInstance | null)[]>([]);
 
-  useEffect(() => {
-    if (countdown <= 0) return;
-    const timer = setInterval(() => setCountdown((c) => c - 1), 1000);
-    return () => clearInterval(timer);
-  }, [countdown]);
-
   const submitCode = async (codeToSubmit: string) => {
-    if (!targetUserId) {
+    if (isSubmitting) return;
+    if (!pendingMfaToken) {
       setFormError(t("auth_error_failed"));
       return;
     }
@@ -68,7 +59,7 @@ export default function MFAChallengeScreen() {
     try {
       await mfaChallenge({
         code: codeToSubmit,
-        mfa_token: params.mfaToken || targetUserId,
+        mfa_token: pendingMfaToken,
       });
     } catch (err: unknown) {
       const msg =
@@ -83,6 +74,7 @@ export default function MFAChallengeScreen() {
 
   const handleDigitChange = (val: string, index: number) => {
     setFormError(null);
+    val = val.replace(/[٠-٩۰-۹]/g, (digit) => String(digit.charCodeAt(0) & 15));
     if (val.length > 1) {
       const sanitized = val.replace(/[^0-9]/g, "").slice(0, 6);
       const newDigits = [...digits];
@@ -220,24 +212,6 @@ export default function MFAChallengeScreen() {
               />
 
               <View className="flex-row items-center justify-between pt-one">
-                {!isBackupMode ? (
-                  <Pressable
-                    accessibilityRole="button"
-                    disabled={countdown > 0}
-                    onPress={() => countdown === 0 && setCountdown(55)}
-                    className="min-h-11 justify-center"
-                    hitSlop={8}
-                  >
-                    <Text className="text-xs leading-4 font-semibold text-primary">
-                      {countdown > 0
-                        ? `${t("auth_mfa_resend")} (${countdown}s)`
-                        : t("auth_mfa_resend")}
-                    </Text>
-                  </Pressable>
-                ) : (
-                  <View />
-                )}
-
                 <Pressable
                   accessibilityRole="button"
                   onPress={() => {

@@ -3537,6 +3537,7 @@ export type SessionMetadataDto = {
 
 export type SessionResponse = {
   effective_context: EffectiveContextDto;
+  mfa_enrollment_required?: boolean;
   org_id: string;
   session?: SessionMetadataDto | null;
   user: UserDto;

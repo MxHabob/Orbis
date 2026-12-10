@@ -29,6 +29,9 @@ export interface InstitutionSessionSnapshot {
   token: string;
   refreshToken?: string | null;
   sessionMeta?: string | null;
+  mfaEnrollmentRequired?: boolean;
+  endpoint?: string;
+  loginIdentifier?: string | null;
   user: string;
   effectiveContext: string | null;
   setupComplete: string | null;
@@ -147,34 +150,51 @@ async function readInstitutionSessions(): Promise<
   }
 }
 
+function institutionSessionKey(institutionId: string) {
+  const id = Array.from(institutionId, (char) =>
+    char.codePointAt(0)!.toString(16),
+  ).join("-");
+  return `orbis_institution_session_${id}`;
+}
+
 export async function getInstitutionSession(
   institutionId: string,
 ): Promise<InstitutionSessionSnapshot | null> {
-  const sessions = await readInstitutionSessions();
-  return sessions[institutionId] ?? null;
+  const stored = await getSecureItem(institutionSessionKey(institutionId));
+  if (stored) {
+    try {
+      const parsed: unknown = JSON.parse(stored);
+      return isValidInstitutionSession(parsed) ? parsed : null;
+    } catch {
+      return null;
+    }
+  }
+  const legacy = (await readInstitutionSessions())[institutionId];
+  if (!legacy) return null;
+  await setInstitutionSession(institutionId, legacy);
+  return legacy;
 }
 
 export async function setInstitutionSession(
   institutionId: string,
   snapshot: InstitutionSessionSnapshot,
 ): Promise<void> {
-  const current = await readInstitutionSessions();
   await setSecureItem(
-    STORAGE_KEYS.INSTITUTION_SESSIONS,
-    JSON.stringify({ ...current, [institutionId]: snapshot }),
+    institutionSessionKey(institutionId),
+    JSON.stringify(snapshot),
   );
 }
 
 export async function deleteInstitutionSession(
   institutionId: string,
 ): Promise<void> {
-  const current = await readInstitutionSessions();
-  if (!(institutionId in current)) return;
-
-  delete current[institutionId];
+  await deleteSecureItem(institutionSessionKey(institutionId));
+  const legacy = await readInstitutionSessions();
+  if (!(institutionId in legacy)) return;
+  delete legacy[institutionId];
   await setSecureItem(
     STORAGE_KEYS.INSTITUTION_SESSIONS,
-    JSON.stringify(current),
+    JSON.stringify(legacy),
   );
 }
 

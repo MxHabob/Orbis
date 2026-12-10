@@ -299,6 +299,8 @@ pub fn user_to_dto(
 
 #[derive(Serialize, ToSchema)]
 pub struct SessionResponse {
+    #[serde(default)]
+    pub mfa_enrollment_required: bool,
     pub user: UserDto,
     pub org_id: Uuid,
     pub effective_context: EffectiveContextDto,
@@ -492,10 +494,21 @@ async fn get_session(
         .auth_service
         .build_effective_context(&user, person.as_ref())
         .await?;
+    let mfa_enrollment_required = !user.is_mfa_enabled
+        && matches!(
+            effective_context.effective_role.as_str(),
+            "super_admin" | "org_admin" | "admin" | "principal"
+        )
+        && state
+            .auth_service
+            .resolve_security_settings(ctx.tenant_id)
+            .await
+            .require_mfa_for_admins;
     let roles = effective_context.roles.clone();
     let user_dto = user_to_dto(user, person.as_ref(), roles);
 
     Ok(ApiResponse::ok(SessionResponse {
+        mfa_enrollment_required,
         org_id: ctx.tenant_id,
         user: user_dto,
         effective_context: effective_context.into(),

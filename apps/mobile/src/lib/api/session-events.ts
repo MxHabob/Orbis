@@ -21,6 +21,7 @@ const sessionEndedListeners = new Set<(identity: SessionIdentity) => void>();
 const reauthListeners = new Set<ReauthListener>();
 const tokensUpdatedListeners = new Set<TokensUpdatedListener>();
 
+let resolvePendingReauth: ((token: string | null) => void) | undefined;
 let pendingReauthPromise: Promise<string | null> | null = null;
 
 export function subscribeToSessionInvalidation(
@@ -70,7 +71,10 @@ export function subscribeToReauthRequired(
   listener: ReauthListener,
 ): () => void {
   reauthListeners.add(listener);
-  return () => reauthListeners.delete(listener);
+  return () => {
+    reauthListeners.delete(listener);
+    if (!reauthListeners.size) finishMobileReauth();
+  };
 }
 
 export function requestMobileReauth(
@@ -81,14 +85,18 @@ export function requestMobileReauth(
   }
   if (!pendingReauthPromise) {
     pendingReauthPromise = new Promise<string | null>((resolve) => {
-      const done = (token: string | null) => {
-        pendingReauthPromise = null;
-        resolve(token);
-      };
-      for (const listener of reauthListeners) {
-        listener({ context, resolve: done });
-      }
+      resolvePendingReauth = resolve;
     });
+    for (const listener of reauthListeners) {
+      listener({ context, resolve: finishMobileReauth });
+    }
   }
-  return pendingReauthPromise;
+  return pendingReauthPromise ?? Promise.resolve(null);
+}
+
+export function finishMobileReauth(token: string | null = null) {
+  const resolve = resolvePendingReauth;
+  resolvePendingReauth = undefined;
+  pendingReauthPromise = null;
+  resolve?.(token);
 }

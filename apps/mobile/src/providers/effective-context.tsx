@@ -19,17 +19,22 @@ import React, {
   useMemo,
   useCallback,
   useEffect,
+  useRef,
 } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/lib/api";
+import { queryKeys } from "@/lib/api/query-keys";
 import {
   deleteSecureItem,
   getSecureItem,
   setSecureItem,
 } from "@/lib/api/storage";
-import { LinkedDependentDto } from "@orbis/sdk";
+import type { LinkedDependentDto } from "@orbis/sdk";
+import { getRoleWorkspace, resolveActiveRole } from "@/lib/api/roles";
 
 export interface EffectiveContextType {
   isReady: boolean;
+  refreshContext: () => Promise<void>;
   // ── Authoritative IAM / RBAC Matrix ──────────────────────────────
   effectiveRole: string;
   activeRole: string;
@@ -87,7 +92,55 @@ export function EffectiveContextProvider({
     isInitializing,
     orgId,
     userId,
+    selectedInstitution,
+    isAuthenticated,
+    requiresMfaEnrollment,
+    refreshSessionData,
   } = useAuth();
+
+  const queryClient = useQueryClient();
+  const deployment = selectedInstitution?.deployment_id;
+  const sessionQuery = useQuery({
+    queryKey: [...queryKeys.auth.session(), deployment, orgId, userId],
+    queryFn: async ({ signal }) => {
+      await refreshSessionData(signal);
+      return true;
+    },
+    enabled: isAuthenticated && !isInitializing && !requiresMfaEnrollment,
+    staleTime: 30_000,
+    refetchInterval: 60_000,
+    retry: false,
+  });
+  const { refetch: refetchContext } = sessionQuery;
+  const refreshContext = useCallback(async () => {
+    await refetchContext({ throwOnError: true });
+  }, [refetchContext]);
+
+  // A different authorization grant set must not reuse data loaded under prior grants.
+  const authorizationKey = JSON.stringify([
+    deployment,
+    orgId,
+    userId,
+    authCtx?.effective_role,
+    [...(authCtx?.roles ?? [])].sort(),
+    [...(authCtx?.permissions ?? [])].sort(),
+    authCtx?.student_id,
+    authCtx?.active_period_id,
+    (authCtx?.dependents ?? []).map(({ student_id }) => student_id).sort(),
+    (authCtx?.teaching_classes ?? [])
+      .map(({ section_id }) => section_id)
+      .sort(),
+  ]);
+  const previousAuthorization = useRef(authorizationKey);
+  useEffect(() => {
+    if (previousAuthorization.current === authorizationKey) return;
+    previousAuthorization.current = authorizationKey;
+    if (isAuthenticated) {
+      void queryClient.invalidateQueries({
+        predicate: ({ queryKey }) => queryKey[0] !== queryKeys.auth.all[0],
+      });
+    }
+  }, [authorizationKey, isAuthenticated, queryClient]);
 
   // Authoritative data streams derived directly from session state
   const effectiveRole = useMemo<string>(
@@ -104,13 +157,7 @@ export function EffectiveContextProvider({
   const [activeRoleOverride, setActiveRoleOverride] = useState<string | null>(
     null,
   );
-  const activeRole =
-    (activeRoleOverride &&
-    (roles.includes(activeRoleOverride) || activeRoleOverride === effectiveRole)
-      ? activeRoleOverride
-      : null) ??
-    (roles.includes(effectiveRole) ? effectiveRole : roles[0]) ??
-    "guest";
+  const activeRole = resolveActiveRole(authCtx, activeRoleOverride);
   const studentId = authCtx?.student_id ?? null;
 
   const dependents = useMemo<LinkedDependentDto[]>(
@@ -125,15 +172,22 @@ export function EffectiveContextProvider({
   const [selectedDependentIdState, setSelectedDependentIdState] = useState<
     string | null
   >(null);
-  const [selectedClassId, setSelectedClassIdState] = useState<string | null>(
-    null,
-  );
-  const [selectedSubjectId, setSelectedSubjectIdState] = useState<
+  const [selectedClassIdState, setSelectedClassIdState] = useState<
+    string | null
+  >(null);
+  const [selectedSubjectIdState, setSelectedSubjectIdState] = useState<
     string | null
   >(null);
   const [loadedScope, setLoadedScope] = useState<string | null>(null);
   const scopeId = userId ? `${orgId}:${userId}` : "guest";
   const isReady = !isInitializing && loadedScope === scopeId;
+
+  const selectedClassId = authCtx?.teaching_classes.some(
+    (section) => section.section_id === selectedClassIdState,
+  )
+    ? selectedClassIdState
+    : null;
+  const selectedSubjectId = selectedClassId ? selectedSubjectIdState : null;
 
   // Active period resolution (override or backend default)
   const activePeriodId = useMemo<string | null>(
@@ -190,33 +244,11 @@ export function EffectiveContextProvider({
 
       if (cancelled) return;
 
-      setActiveRoleOverride(
-        savedRole && (roles.includes(savedRole) || savedRole === effectiveRole)
-          ? savedRole
-          : null,
-      );
+      setActiveRoleOverride(savedRole);
       setActivePeriodOverride(savedPeriod);
-      setSelectedDependentIdState(
-        savedDependent &&
-          dependents.some(
-            (dependent) => dependent.student_id === savedDependent,
-          )
-          ? savedDependent
-          : null,
-      );
-      const restoredClass =
-        savedClass &&
-        authCtx?.teaching_classes?.some(
-          (classItem) =>
-            typeof classItem === "object" &&
-            classItem !== null &&
-            "section_id" in classItem &&
-            classItem.section_id === savedClass,
-        )
-          ? savedClass
-          : null;
-      setSelectedClassIdState(restoredClass);
-      setSelectedSubjectIdState(restoredClass ? savedSubject : null);
+      setSelectedDependentIdState(savedDependent);
+      setSelectedClassIdState(savedClass);
+      setSelectedSubjectIdState(savedSubject);
       setLoadedScope(scopeId);
     };
 
@@ -231,16 +263,7 @@ export function EffectiveContextProvider({
     return () => {
       cancelled = true;
     };
-  }, [
-    authCtx?.teaching_classes,
-    dependents,
-    effectiveRole,
-    isInitializing,
-    orgId,
-    roles,
-    scopeId,
-    userId,
-  ]);
+  }, [isInitializing, scopeId, userId]);
 
   const persistScopeValue = useCallback(
     (key: string, value: string | null) => {
@@ -280,10 +303,9 @@ export function EffectiveContextProvider({
 
   // Target student identifier for academic & student-specific queries
   const targetStudentId = useMemo<string | null>(() => {
-    if (["guardian", "parent", "family"].includes(activeRole.toLowerCase())) {
-      return selectedDependent?.student_id ?? null;
-    }
-    return activeRole.toLowerCase().includes("student") ? studentId : null;
+    const workspace = getRoleWorkspace(activeRole);
+    if (workspace === "guardian") return selectedDependent?.student_id ?? null;
+    return workspace === "student" ? studentId : null;
   }, [activeRole, selectedDependent, studentId]);
 
   // Setters with persistent caching
@@ -356,8 +378,7 @@ export function EffectiveContextProvider({
   const hasPermission = useCallback(
     (permission: string): boolean => {
       if (permissions.length === 0) return false;
-      if (permissions.includes("*") || permissions.includes("admin"))
-        return true;
+      if (permissions.includes("*")) return true;
       return permissions.includes(permission);
     },
     [permissions],
@@ -366,8 +387,7 @@ export function EffectiveContextProvider({
   const hasAnyPermission = useCallback(
     (required: string[]): boolean => {
       if (permissions.length === 0) return false;
-      if (permissions.includes("*") || permissions.includes("admin"))
-        return true;
+      if (permissions.includes("*")) return true;
       return required.some((p) => permissions.includes(p));
     },
     [permissions],
@@ -376,8 +396,7 @@ export function EffectiveContextProvider({
   const hasAllPermissions = useCallback(
     (required: string[]): boolean => {
       if (permissions.length === 0) return false;
-      if (permissions.includes("*") || permissions.includes("admin"))
-        return true;
+      if (permissions.includes("*")) return true;
       return required.every((p) => permissions.includes(p));
     },
     [permissions],
@@ -394,6 +413,7 @@ export function EffectiveContextProvider({
   const contextValue = useMemo<EffectiveContextType>(
     () => ({
       isReady,
+      refreshContext,
       effectiveRole,
       activeRole,
       setActiveRole,
@@ -420,6 +440,7 @@ export function EffectiveContextProvider({
     }),
     [
       isReady,
+      refreshContext,
       effectiveRole,
       activeRole,
       setActiveRole,

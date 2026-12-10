@@ -1,8 +1,11 @@
+import { createGradeScoreSchema } from "@orbis/schemas";
+import type { AssessmentSchemeDto } from "@orbis/sdk";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/input";
 import { StudentRecordLayout } from "@/components/student-record-layout";
 import {
+  useAcademicContextQuery,
   useBatchRecordGradesMutation,
   useClassGradesQuery,
   useTeacherClassDataQuery,
@@ -28,78 +31,17 @@ type MatrixComponent = {
   sort_order: number;
 };
 
-function extractSchemeComponents(
-  scheme: Record<string, unknown> | null | undefined,
-): MatrixComponent[] {
-  if (!scheme) return [];
-  const raw: unknown[] =
-    Array.isArray(scheme.components) && scheme.components.length > 0
-      ? (scheme.components as unknown[])
-      : Array.isArray(
-            (scheme.formula as Record<string, unknown> | null)?.components,
-          )
-        ? (((scheme.formula as Record<string, unknown>)
-            .components as unknown[]) ?? [])
-        : [];
-  if (raw.length === 0) return [];
-  return raw
-    .map((c, i) => {
-      const comp = (typeof c === "object" && c !== null ? c : {}) as Record<
-        string,
-        unknown
-      >;
-      return {
-        code: String(comp.code ?? comp.id ?? `comp-${i}`),
-        name: String(comp.name ?? ""),
-        name_ar:
-          typeof comp.name_ar === "string"
-            ? comp.name_ar
-            : typeof comp.nameAr === "string"
-              ? comp.nameAr
-              : null,
-        max_score: Number(comp.maxScore ?? comp.max_score ?? 100) || 100,
-        sort_order: Number(comp.sortOrder ?? comp.sort_order ?? i + 1) || i + 1,
-      } satisfies MatrixComponent;
-    })
-    .sort((a, b) => a.sort_order - b.sort_order);
-}
-
-function findSchemeForSectionSubject(
-  schemes: Record<string, unknown>[],
-  sectionSubject: SectionSubjectDto | undefined,
-): Record<string, unknown> | null {
-  if (!schemes.length) return null;
-  const schemeId = (sectionSubject as any)?.scheme_id;
-  if (schemeId) {
-    const byId = schemes.find((s) => String(s.id) === String(schemeId));
-    if (byId) return byId;
-  }
-  return (
-    schemes.find(
-      (s) =>
-        String(s.level) === "monthly_period" || String(s.level) === "monthly",
-    ) ??
-    schemes.find((s) => s.is_default === true) ??
-    schemes[0] ??
-    null
-  );
-}
-
-function gradeComponentKey(grade: GradeDto): string {
-  const anyGrade = grade as any;
-  return String(anyGrade.component_code ?? anyGrade.component_id ?? "__score");
-}
-
 export default function ClassGradesScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const classId = typeof id === "string" ? id : undefined;
   const [selectedSubjectId, setSelectedSubjectId] = useState("");
+  const [selectedPeriodId, setSelectedPeriodId] = useState("");
   const [scores, setScores] = useState<Record<string, string>>({});
   const [saveError, setSaveError] = useState<string | null>(null);
   const classQuery = useTeacherClassDataQuery(classId);
   const classSubjects = useMemo(
-    () => classQuery.data?.SectionSubject ?? [],
-    [classQuery.data?.SectionSubject],
+    () => classQuery.data?.classSubjects ?? [],
+    [classQuery.data?.classSubjects],
   );
 
   const resolvedSelectedSubjectId = useMemo(() => {
@@ -115,84 +57,110 @@ export default function ClassGradesScreen() {
     classSubjects.find(
       (item: SectionSubjectDto) => item.id === resolvedSelectedSubjectId,
     ) ?? classSubjects[0];
+  const academicContext = useAcademicContextQuery();
+  const gradePeriods = useMemo(() => {
+    if (!selectedClassSubject) return [];
+    const periods = academicContext.data?.periods ?? [];
+    const byId = new Map(periods.map((period) => [period.id, period]));
+    return periods.filter((period) => {
+      if (!period.can_enter_grades) return false;
+      let current = period;
+      const visited = new Set<string>();
+      while (
+        !visited.has(current.id) &&
+        !current.is_locked &&
+        current.status !== "archived"
+      ) {
+        if (current.id === selectedClassSubject.period_id) return true;
+        visited.add(current.id);
+        const parent = current.parent_id
+          ? byId.get(current.parent_id)
+          : undefined;
+        if (!parent || parent.year_id !== period.year_id) return false;
+        current = parent;
+      }
+      return false;
+    });
+  }, [academicContext.data, selectedClassSubject]);
+  const gradePeriod =
+    gradePeriods.find((period) => period.id === selectedPeriodId) ??
+    gradePeriods[0];
   const gradesQuery = useClassGradesQuery(
     selectedClassSubject?.id,
-    classQuery.isInScope,
+    classQuery.isInScope && Boolean(gradePeriod),
   );
   const schemesQuery = useQuery({
     queryKey: queryKeys.assessment.schemes(),
-    queryFn: async () => {
-      const response = await (api as any).listSchemes({ throwOnError: true });
-      let data: unknown = response;
-      while (
-        typeof data === "object" &&
-        data !== null &&
-        "data" in (data as any)
-      ) {
-        data = (data as any).data;
-      }
-      return Array.isArray(data) ? (data as Record<string, unknown>[]) : [];
+    queryFn: async ({ signal }): Promise<AssessmentSchemeDto[]> => {
+      const response = await api.listSchemes({ throwOnError: true, signal });
+      const data: unknown = response.data;
+      const schemes =
+        typeof data === "object" && data !== null && "data" in data
+          ? data.data
+          : data;
+      if (!Array.isArray(schemes))
+        throw new Error("Invalid assessment schemes.");
+      return schemes;
     },
     enabled: classQuery.isInScope && Boolean(selectedClassSubject),
-    staleTime: 1000 * 60 * 5,
   });
   const mutation = useBatchRecordGradesMutation();
   const { hasPermission } = useEffectiveContext();
   const { t, isArabic } = useI18n();
   const toast = useToast();
   const canRecord = hasPermission("grade:write");
-  const classItem = classQuery.data?.classItem;
-
   const matrixComponents = useMemo<MatrixComponent[]>(() => {
-    const scheme = findSchemeForSectionSubject(
-      schemesQuery.data ?? [],
-      selectedClassSubject,
-    );
-    const comps = extractSchemeComponents(scheme);
-    if (comps.length > 0) return comps;
-    return [
-      {
-        code: "__score",
-        name: t("teacher_score"),
-        name_ar: t("teacher_score"),
-        max_score: 100,
-        sort_order: 1,
-      },
-    ];
-  }, [schemesQuery.data, selectedClassSubject, t]);
+    const schemes = schemesQuery.data ?? [];
+    const scheme = selectedClassSubject?.scheme_id
+      ? schemes.find(({ id }) => id === selectedClassSubject.scheme_id)
+      : schemes.find(({ is_default }) => is_default);
+    return (scheme?.components ?? [])
+      .map((item) => ({
+        code: item.code,
+        name: item.name,
+        name_ar: item.nameAr,
+        max_score: Number(item.maxScore),
+        sort_order: item.sortOrder,
+      }))
+      .filter(
+        (item) =>
+          item.code && Number.isFinite(item.max_score) && item.max_score > 0,
+      )
+      .sort((left, right) => left.sort_order - right.sort_order);
+  }, [schemesQuery.data, selectedClassSubject]);
 
   const existingGradesByStudent = useMemo(() => {
     const map = new Map<string, Map<string, GradeDto>>();
     for (const grade of gradesQuery.data ?? []) {
-      if (grade.period_id !== classItem?.period_id) continue;
+      if (grade.period_id !== gradePeriod?.id) continue;
       const studentId = String(grade.student_id);
-      const compKey = gradeComponentKey(grade);
+      const compKey = grade.component_code ?? grade.component_id ?? "";
       if (!map.has(studentId)) map.set(studentId, new Map());
       const byComp = map.get(studentId)!;
-      // prefer exact component match; for single-score fallback keep first
       if (!byComp.has(compKey)) byComp.set(compKey, grade);
-      if (compKey === "__score" && !byComp.has("__score"))
-        byComp.set("__score", grade);
     }
     return map;
-  }, [gradesQuery.data, classItem]);
+  }, [gradesQuery.data, gradePeriod?.id]);
 
   const getCellKey = (studentId: string, componentCode: string) =>
-    `${studentId}::${componentCode}`;
+    `${gradePeriod?.id}::${selectedClassSubject?.id}::${studentId}::${componentCode}`;
   const getInputValue = (studentId: string, componentCode: string) =>
     scores[getCellKey(studentId, componentCode)] ?? "";
 
   const isPending =
     classQuery.isInScope &&
     (classQuery.isPending ||
-      (Boolean(selectedClassSubject) && gradesQuery.isPending));
+      (Boolean(selectedClassSubject) &&
+        (academicContext.isPending || schemesQuery.isPending)) ||
+      (Boolean(gradePeriod) && gradesQuery.isPending));
   const isError =
     !classQuery.isInScope ||
     classQuery.isError ||
-    (Boolean(selectedClassSubject) && gradesQuery.isError);
+    (Boolean(selectedClassSubject) &&
+      (academicContext.isError || schemesQuery.isError || gradesQuery.isError));
 
   const saveGrades = async () => {
-    if (!selectedClassSubject || !classItem || !canRecord) return;
+    if (!selectedClassSubject || !gradePeriod || !canRecord) return;
     setSaveError(null);
     const invalidStudentIds: string[] = [];
     const items = (classQuery.data?.roster ?? []).flatMap(
@@ -203,42 +171,20 @@ export default function ClassGradesScreen() {
         return matrixComponents.flatMap((comp) => {
           const raw = getInputValue(String(student.id), comp.code).trim();
           if (!raw) return [];
-          if (
-            existingByComp.has(comp.code) ||
-            (comp.code === "__score" &&
-              existingByComp.size > 0 &&
-              existingByComp.has("__score"))
-          ) {
-            return [];
-          }
-          // if fallback single-score mode and there is any existing grade for student in period, treat as recorded
-          if (
-            comp.code === "__score" &&
-            matrixComponents.length === 1 &&
-            existingByComp.size > 0
-          )
-            return [];
-          const numericScore = Number(raw);
-          if (
-            !Number.isFinite(numericScore) ||
-            numericScore < 0 ||
-            numericScore > comp.max_score
-          ) {
-            invalidStudentIds.push(String(student.id));
-            return [];
-          }
-          if (!classItem.period_id) {
-            invalidStudentIds.push(String(student.id));
+          if (existingByComp.has(comp.code)) return [];
+          const score = createGradeScoreSchema(comp.max_score).safeParse(raw);
+          if (!score.success) {
+            invalidStudentIds.push(student.id);
             return [];
           }
           return [
             {
-              period_id: classItem.period_id,
+              period_id: gradePeriod.id,
               student_id: String(student.id),
               enrollment_id: enrollment.id,
               section_subject_id: selectedClassSubject.id,
-              component_code: comp.code === "__score" ? undefined : comp.code,
-              score: String(numericScore),
+              component_code: comp.code,
+              score: String(score.data),
               max_score: String(comp.max_score),
             },
           ];
@@ -276,7 +222,8 @@ export default function ClassGradesScreen() {
       }
       onRetry={() => {
         void classQuery.refetch();
-        void gradesQuery.refetch();
+        if (gradePeriod) void gradesQuery.refetch();
+        void academicContext.refetch();
         void schemesQuery.refetch();
       }}
     >
@@ -286,6 +233,39 @@ export default function ClassGradesScreen() {
         <EmptyState title={t("teacher_no_subjects")} />
       ) : (
         <View className="gap-three">
+          {gradePeriods.length ? (
+            <View className="flex-row flex-wrap gap-two">
+              {gradePeriods.map((period) => (
+                <Pressable
+                  key={period.id}
+                  accessibilityRole="button"
+                  accessibilityState={{
+                    selected: gradePeriod?.id === period.id,
+                  }}
+                  onPress={() => {
+                    setSelectedPeriodId(period.id);
+                    setSaveError(null);
+                  }}
+                  className={`min-h-11 justify-center rounded-md border px-three ${gradePeriod?.id === period.id ? "border-ring bg-primary" : "border-border bg-card"}`}
+                >
+                  <Text
+                    className={
+                      gradePeriod?.id === period.id
+                        ? "text-primary-foreground"
+                        : "text-foreground"
+                    }
+                  >
+                    {isArabic ? period.name_ar || period.name : period.name}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+          ) : (
+            <EmptyState title={t("teacher_no_grade_period")} />
+          )}
+          {gradePeriod && !matrixComponents.length ? (
+            <EmptyState title={t("teacher_no_grade_scheme")} />
+          ) : null}
           <Text className="text-sm font-semibold text-foreground">
             {t("teacher_select_subject")}
           </Text>
@@ -331,7 +311,8 @@ export default function ClassGradesScreen() {
               );
             })}
           </ScrollView>
-          {classQuery.data?.roster.length === 0 ? (
+          {!gradePeriod || !matrixComponents.length ? null : classQuery.data
+              ?.roster.length === 0 ? (
             <EmptyState title={t("teacher_no_students")} />
           ) : (
             <>
@@ -404,11 +385,7 @@ export default function ClassGradesScreen() {
                             </Text>
                           </View>
                           {matrixComponents.map((comp) => {
-                            const existing =
-                              existingByComp.get(comp.code) ??
-                              (comp.code === "__score"
-                                ? Array.from(existingByComp.values())[0]
-                                : undefined);
+                            const existing = existingByComp.get(comp.code);
                             return (
                               <View
                                 key={comp.code}
@@ -457,11 +434,6 @@ export default function ClassGradesScreen() {
                     String(student.id),
                   );
                   if (!byComp || byComp.size === 0) return false;
-                  if (
-                    matrixComponents.length === 1 &&
-                    matrixComponents[0].code === "__score"
-                  )
-                    return byComp.size > 0;
                   return matrixComponents.every((c) => byComp.has(c.code));
                 },
               ) ? (

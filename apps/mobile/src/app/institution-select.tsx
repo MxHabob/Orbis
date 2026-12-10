@@ -49,6 +49,7 @@ export default function InstitutionSelectScreen() {
   } = useAuth();
   const [search, setSearch] = useState("");
   const [connectingId, setConnectingId] = useState<string | null>(null);
+  const connectionPending = useRef(false);
   const [screenError, setScreenError] = useState<string | null>(null);
   const processedQrRef = useRef<string | null>(null);
   const qrValue = typeof institutionQr === "string" ? institutionQr : null;
@@ -85,6 +86,8 @@ export default function InstitutionSelectScreen() {
   }, [directoryQuery.data, savedInstitutions, search]);
   const connectInstitution = useCallback(
     async (institution: DirectoryInstitution) => {
+      if (connectionPending.current) return;
+      connectionPending.current = true;
       setConnectingId(institution.deployment_id);
       setScreenError(null);
       try {
@@ -96,6 +99,7 @@ export default function InstitutionSelectScreen() {
         const message = t("auth_institution_connection_error");
         setScreenError(message);
       } finally {
+        connectionPending.current = false;
         setConnectingId(null);
       }
     },

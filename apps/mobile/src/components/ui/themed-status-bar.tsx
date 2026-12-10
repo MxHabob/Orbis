@@ -3,7 +3,7 @@
  */
 
 import { StatusBar } from "expo-status-bar";
-import { useColorScheme } from "react-native";
+import { useColorScheme } from "@/hooks/use-color-scheme";
 
 type ThemedStatusBarProps = {
   style?: "auto" | "light" | "dark" | "inverted";
