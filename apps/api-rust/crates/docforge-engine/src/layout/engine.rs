@@ -398,7 +398,7 @@ impl<'a> LayoutEngine<'a> {
         use crate::layout::multi_up::{generate_cut_lines, paginate_contexts, transform_element};
 
         let multi_up = multi_up_config.compute_layout();
-        let slot_scale = if multi_up_config.forced_grid.is_some() && multi_up_config.scale_to_fit {
+        let slot_scale = if multi_up_config.scale_to_fit {
             let first_slot = multi_up.slots.first();
             first_slot
                 .map(|s| {

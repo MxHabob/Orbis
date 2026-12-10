@@ -81,6 +81,7 @@ fn into_file_response(out: RenderedOutput) -> Response {
 struct SheetPaper {
     size: Option<PageSize>,
     orientation: Option<Orientation>,
+    custom_dimensions: Option<(f64, f64)>,
 }
 
 impl SheetPaper {
@@ -94,14 +95,43 @@ impl SheetPaper {
             .map(|orientation| serde_json::from_value::<Orientation>(orientation.into()))
             .transpose()
             .map_err(|_| ApiError::bad_request("Unsupported paper orientation"))?;
-        Ok(Self { size, orientation })
+        let custom_dimensions = if matches!(size, Some(PageSize::Custom)) {
+            match (value("paper_width_mm"), value("paper_height_mm")) {
+                (None, None) => None,
+                (width, height) => {
+                    let positive = |value: Option<&str>| {
+                        value
+                            .and_then(|value| value.parse::<f64>().ok())
+                            .filter(|value| value.is_finite() && *value > 0.0)
+                    };
+                    Some(positive(width).zip(positive(height)).ok_or_else(|| {
+                        ApiError::bad_request(
+                            "Custom paper width and height must be positive numbers",
+                        )
+                    })?)
+                }
+            }
+        } else {
+            None
+        };
+        Ok(Self {
+            size,
+            orientation,
+            custom_dimensions,
+        })
     }
 
     fn apply(self, document: &mut TemplateDocument) {
         if let Some(size) = self.size {
-            document.meta.page_setup.size = size;
-            document.meta.page_setup.width = None;
-            document.meta.page_setup.height = None;
+            let setup = &mut document.meta.page_setup;
+            if let Some((width, height)) = self.custom_dimensions {
+                setup.width = Some(width);
+                setup.height = Some(height);
+            } else if !matches!(size, PageSize::Custom) || !matches!(setup.size, PageSize::Custom) {
+                setup.width = None;
+                setup.height = None;
+            }
+            setup.size = size;
         }
         if let Some(orientation) = self.orientation {
             document.meta.page_setup.orientation = orientation;
@@ -803,6 +833,35 @@ mod tests {
     use docforge_engine::layout::multi_up::{FillOrder, ForcedGrid, SheetMargins, SheetSize};
     use docforge_engine::render::types::mm_to_pt;
     use serde_json::json;
+
+    #[test]
+    fn custom_paper_dimensions_are_applied_to_the_document() {
+        let params = HashMap::from([
+            ("paper_size".into(), ParamValue::Enum("Custom".into())),
+            ("paper_width_mm".into(), ParamValue::Text("120.5".into())),
+            ("paper_height_mm".into(), ParamValue::Text("180".into())),
+            (
+                "paper_orientation".into(),
+                ParamValue::Enum("landscape".into()),
+            ),
+        ]);
+        let mut document: TemplateDocument = serde_json::from_value(
+            orbis_infra::repositories::template_catalog::default_teacher_manual_grade_sheet_template().7,
+        ).unwrap();
+        SheetPaper::from_parameters(&params)
+            .unwrap_or_else(|_| panic!("valid custom paper settings"))
+            .apply(&mut document);
+        let setup = &document.meta.page_setup;
+        assert!(matches!(setup.size, PageSize::Custom));
+        assert!(matches!(setup.orientation, Orientation::Landscape));
+        assert_eq!((setup.width, setup.height), (Some(120.5), Some(180.0)));
+        let fonts = FontCache::with_system_fonts();
+        let layout = LayoutEngine::new(&fonts)
+            .layout(&document, &json!({}))
+            .unwrap();
+        assert_eq!(layout.pages[0].width_pt, mm_to_pt(180.0));
+        assert_eq!(layout.pages[0].height_pt, mm_to_pt(120.5));
+    }
 
     #[test]
     fn section_certificate_archive_uses_the_same_four_up_layout_as_preview() {

@@ -1,5 +1,5 @@
 <script lang="ts">
-import { onDestroy } from "svelte";
+import { onDestroy, untrack } from "svelte";
 import { realtimeSync } from "$lib/api/realtime-sync";
 import {
   createMutation,
@@ -58,6 +58,8 @@ import {
   suggestLayouts,
   createDefaultMultiUpConfig,
   getPageDimensions,
+  PAGE_SIZES,
+  isSheetSize,
   layoutLabel,
   layoutLabelAr,
 } from "@docforge/core";
@@ -75,7 +77,7 @@ import { buildExportFilename } from "$lib/shared/utils/export";
 import {
   getSavedPrintActiveTab,
   getSavedPrintTemplateId,
-  printState,
+  getSavedPrintPreferences,
   savePrintActiveTab,
   savePrintPreferences,
   saveSelectedPrintTemplateId,
@@ -192,7 +194,7 @@ const fullPageReport = $derived(
 const effectiveUnifiedScope = $derived(
   activeScopeOption?.scope ?? unifiedReport?.scope,
 );
-let activeTab = $state(getSavedPrintActiveTab());
+let activeTab = $state<"layout" | "preview">("preview");
 let pdfPreviewLoading = $state(false);
 let pdfUrl = $state<string | null>(null);
 // PDF.js uses zoom; native PDF viewers use the PDF open parameter view.
@@ -213,16 +215,35 @@ let batchProgress = $state(0);
 let isBatchProcessing = $state(false);
 let batchStatusText = $state("");
 let generatingPdf = $state(false);
+let showingPreviewSample = $state(false);
 
 // Multi-Up config (initialized when template is selected)
 let multiUpConfig = $state<MultiUpConfig>(createDefaultMultiUpConfig(90, 50));
-const paperParameters = $derived({
-  paper_size: { type: "enum" as const, value: multiUpConfig.sheetSize },
-  paper_orientation: {
-    type: "enum" as const,
-    value: multiUpConfig.sheetOrientation,
-  },
-});
+const paperParameters = $derived.by(
+  (): NonNullable<UnifiedPrintConfig["parameters"]> => ({
+    ...(multiUpConfig.sheetSize === "Custom"
+      ? {
+          paper_width_mm: {
+            type: "text",
+            value: String(
+              multiUpConfig.customSheetWidthMm ?? PAGE_SIZES.Custom.width,
+            ),
+          },
+          paper_height_mm: {
+            type: "text",
+            value: String(
+              multiUpConfig.customSheetHeightMm ?? PAGE_SIZES.Custom.height,
+            ),
+          },
+        }
+      : {}),
+    paper_size: { type: "enum" as const, value: multiUpConfig.sheetSize },
+    paper_orientation: {
+      type: "enum" as const,
+      value: multiUpConfig.sheetOrientation,
+    },
+  }),
+);
 let previewPage = $state(1);
 
 // ── Derived ──────────────────────────────────────────────────
@@ -310,10 +331,19 @@ const selectedTemplate = $derived(
     null,
 );
 const preprintedA4 = $derived(selectedTemplate?.code === ministryTemplateCode);
+const reportDefaultTemplate = { id: "report-default" };
 let configuredTemplateId = "";
 let exportingUnifiedExtra = $state(false);
-const templateStorageKey = $derived(
-  sourceKey ?? defaultTemplateCode ?? documentType,
+const printPage = untrack(() => page.route.id ?? page.url.pathname);
+const printScopeKey = $derived(
+  JSON.stringify([
+    printPage,
+    entityType,
+    documentType ?? null,
+    sourceKey ?? null,
+    defaultTemplateCode ?? null,
+    reportCode ?? unifiedReport?.reportCode ?? null,
+  ]),
 );
 
 async function runUnifiedExtraAction(action: UnifiedPrintExtraAction) {
@@ -395,6 +425,18 @@ const printActions = $derived<SplitActionItem[]>([
     disabled: generatingPdf || isBatchProcessing || exportingUnifiedExtra,
     onSelect: () => void runUnifiedExtraAction(act),
   })),
+  ...((selectedTemplate || fullPageReport || effectiveReportCode) &&
+  !preprintedA4
+    ? [
+        {
+          id: "reset-print-layout",
+          label: m.common_print_reset_layout(),
+          separatorBefore: true,
+          disabled: isBatchProcessing || exportingUnifiedExtra,
+          onSelect: resetPrintLayout,
+        },
+      ]
+    : []),
   ...(selectedTemplate && !selectedTemplate.is_default && !preprintedA4
     ? [
         {
@@ -456,38 +498,48 @@ async function setSelectedTemplateDefault() {
 }
 
 function updateConfigFromTemplate(template: Record<string, any>) {
-  // Extract template dimensions from document JSON
+  const rawJson = template.documentJson ?? template.document_json;
+  let doc;
   try {
-    const rawJson = template.documentJson ?? template.document_json;
-    const doc = typeof rawJson === "string" ? JSON.parse(rawJson) : rawJson;
-    const pageSetup = doc?.meta?.pageSetup ?? doc?.meta?.page_setup;
-    if (pageSetup) {
-      const orientation = pageSetup.orientation ?? "portrait";
-      const { width, height } = getPageDimensions(
-        pageSetup.size ?? "A4",
-        orientation,
-        pageSetup.width ?? pageSetup.width_mm,
-        pageSetup.height ?? pageSetup.height_mm,
-      );
-      const defaults = createDefaultMultiUpConfig(width, height);
-      multiUpConfig = {
-        ...defaults,
-        ...printState.preferences,
-        sheetMargins: {
-          ...defaults.sheetMargins,
-          ...printState.preferences.sheetMargins,
-        },
-        sheetOrientation:
-          printState.preferences.sheetOrientation ?? orientation,
-        fillOrder:
-          printState.preferences.fillOrder ?? (isRtl ? "rtl-ttb" : "ltr-ttb"),
-        scaleToFit:
-          printState.preferences.scaleToFit ?? defaults.scaleToFit ?? true,
-      };
-    }
+    doc = typeof rawJson === "string" ? JSON.parse(rawJson) : rawJson;
   } catch {
-    // Use defaults
+    // The template summary still provides the paper dimensions.
   }
+  const pageSetup = doc?.meta?.pageSetup ?? doc?.meta?.page_setup;
+  const requestedSize = pageSetup?.size ?? template.page_size ?? "A4";
+  const size = isSheetSize(requestedSize) ? requestedSize : "A4";
+  const orientation =
+    (pageSetup?.orientation ?? template.orientation) === "landscape"
+      ? "landscape"
+      : "portrait";
+  const { width, height } = getPageDimensions(
+    size,
+    orientation,
+    pageSetup?.width ?? pageSetup?.width_mm ?? template.page_width_mm,
+    pageSetup?.height ?? pageSetup?.height_mm ?? template.page_height_mm,
+  );
+  const defaults = createDefaultMultiUpConfig(width, height);
+  const preferences = getSavedPrintPreferences(printScopeKey, template.id);
+  const useTemplatePaper =
+    fullPageReport || (size !== "ID_CARD" && size !== "BADGE");
+  multiUpConfig = {
+    ...defaults,
+    ...(useTemplatePaper
+      ? {
+          sheetSize: size,
+          sheetOrientation: orientation,
+          sheetMargins: { top: 0, bottom: 0, left: 0, right: 0 },
+        }
+      : {}),
+    ...(size === "Custom"
+      ? {
+          customSheetWidthMm: orientation === "landscape" ? height : width,
+          customSheetHeightMm: orientation === "landscape" ? width : height,
+        }
+      : {}),
+    ...preferences,
+    fillOrder: preferences.fillOrder ?? (isRtl ? "rtl-ttb" : "ltr-ttb"),
+  };
 }
 
 function ensureTemplateConfig(template: Record<string, any>) {
@@ -507,6 +559,7 @@ function clearPdfPreview() {
   if (pdfUrl?.startsWith("blob:")) URL.revokeObjectURL(pdfUrl);
   pdfUrl = null;
   pdfBytes = null;
+  showingPreviewSample = false;
 }
 
 function clearPdfLoadTimeout() {
@@ -561,7 +614,7 @@ function serializeMultiUpConfig(config: MultiUpConfig): string {
 
 // ── Preview Generation ───────────────────────────────────────
 
-async function generatePdf(): Promise<boolean> {
+async function generatePdf(mode: "preview" | "output"): Promise<boolean> {
   if (!selectedTemplateKey && !fullPageReport && !effectiveReportCode) {
     previewError = m.common_print_multi_up_no_templates();
     return false;
@@ -575,6 +628,18 @@ async function generatePdf(): Promise<boolean> {
     previewError = m.shared_ui_print_preview_failed();
     return false;
   }
+  const sampleSize = multiUpLayout.itemsPerSheet;
+  const useSample =
+    mode === "preview" &&
+    entityType === "student" &&
+    !unifiedReport &&
+    !effectiveReportCode &&
+    !sourceKey &&
+    !effectiveParameters &&
+    effectiveEntityIds.length > sampleSize;
+  const requestedEntityIds = useSample
+    ? effectiveEntityIds.slice(0, sampleSize)
+    : effectiveEntityIds;
   clearPdfPreview();
   generatingPdf = true;
   const revision = previewRevision;
@@ -601,7 +666,7 @@ async function generatePdf(): Promise<boolean> {
             reportCode: effectiveReportCode,
             sourceKey,
             entityType,
-            entityIds: effectiveReportCode ? undefined : effectiveEntityIds,
+            entityIds: effectiveReportCode ? undefined : requestedEntityIds,
             parameters: effectiveParameters,
             title: selectedTemplate?.name,
             batchConfig: JSON.parse(serializeMultiUpConfig(multiUpConfig)),
@@ -617,7 +682,8 @@ async function generatePdf(): Promise<boolean> {
       generatedBytes[3] === 0x46;
     if (!isPdf) throw new Error(m.shared_ui_print_preview_failed());
 
-    pdfBytes = generatedBytes;
+    showingPreviewSample = useSample;
+    if (!useSample) pdfBytes = generatedBytes;
     pdfUrl = URL.createObjectURL(
       new Blob([new Uint8Array(generatedBytes)], { type: "application/pdf" }),
     );
@@ -649,7 +715,7 @@ async function generatePdf(): Promise<boolean> {
 async function downloadCurrentPdf() {
   if (previewDirty) invalidatePreview();
   if (selectedTemplate) ensureTemplateConfig(selectedTemplate);
-  if (pdfBytes || (await generatePdf())) {
+  if (pdfBytes || (await generatePdf("output"))) {
     await savePdf();
   }
 }
@@ -657,13 +723,14 @@ async function downloadCurrentPdf() {
 function handleScopeChange(nextScopeId: string | undefined) {
   if (!nextScopeId) return;
   selectedScopeId = nextScopeId;
+  ensureTemplateConfig(selectedTemplate ?? reportDefaultTemplate);
   invalidatePreview();
 }
 
 function handleTemplateChange(templateId: string | undefined) {
   if (!templateId) return;
   selectedTemplateId = templateId;
-  saveSelectedPrintTemplateId(entityType, templateStorageKey, templateId);
+  saveSelectedPrintTemplateId(printScopeKey, templateId);
   invalidatePreview();
   const template = templates.find((item) => item.id === templateId);
   if (template) ensureTemplateConfig(template);
@@ -682,7 +749,7 @@ function handlePreviewRequest() {
   }
   if (selectedTemplate) ensureTemplateConfig(selectedTemplate);
   activeTab = "preview";
-  void generatePdf();
+  void generatePdf("preview");
 }
 
 async function reloadTemplates(force = false) {
@@ -693,10 +760,7 @@ async function reloadTemplates(force = false) {
       : templatesQuery.data;
   if (!open || requestId !== dialogOpenRequest || !data?.length) return;
 
-  const savedTemplateId = getSavedPrintTemplateId(
-    entityType,
-    templateStorageKey,
-  );
+  const savedTemplateId = getSavedPrintTemplateId(printScopeKey);
   const initialTemplate =
     (savedTemplateId
       ? data.find((template) => template.id === savedTemplateId)
@@ -704,6 +768,11 @@ async function reloadTemplates(force = false) {
     (defaultTemplateCode
       ? data.find((template) => template.code === defaultTemplateCode)
       : undefined) ??
+    data.find(
+      (template) =>
+        template.document_type === documentType && template.is_default,
+    ) ??
+    data.find((template) => template.document_type === documentType) ??
     data.find((template) => template.is_default) ??
     data[0];
   if (!initialTemplate) return;
@@ -720,14 +789,22 @@ function invalidatePreview() {
 }
 
 function handleConfigChange() {
-  savePrintPreferences(multiUpConfig);
+  const templateId = selectedTemplateKey || reportDefaultTemplate.id;
+  savePrintPreferences(printScopeKey, templateId, multiUpConfig);
+  invalidatePreview();
+}
+
+function resetPrintLayout() {
+  const template = selectedTemplate ?? reportDefaultTemplate;
+  savePrintPreferences(printScopeKey, template.id, null);
+  updateConfigFromTemplate(template);
   invalidatePreview();
 }
 
 function handleTabChange(value: string) {
   const nextTab = fullPageReport || value === "preview" ? "preview" : "layout";
   activeTab = nextTab;
-  if (!fullPageReport) savePrintActiveTab(nextTab);
+  if (!fullPageReport) savePrintActiveTab(printScopeKey, nextTab);
 }
 
 let wasOpen = false;
@@ -740,14 +817,19 @@ $effect(() => {
     batchProgress = 0;
     isBatchProcessing = false;
     previewPage = 1;
-    activeTab = fullPageReport ? "preview" : getSavedPrintActiveTab();
+    activeTab = fullPageReport
+      ? "preview"
+      : getSavedPrintActiveTab(printScopeKey);
     if (preparedPdf) {
       pdfBytes = preparedPdf.bytes;
       pdfUrl = URL.createObjectURL(
         new Blob([new Uint8Array(pdfBytes)], { type: "application/pdf" }),
       );
     } else if (!printCurrentPage) {
-      void reloadTemplates();
+      untrack(() => {
+        ensureTemplateConfig(reportDefaultTemplate);
+        void reloadTemplates();
+      });
     }
   } else if (!open && wasOpen) {
     wasOpen = false;
@@ -855,7 +937,7 @@ async function handlePrintAction() {
   if (selectedTemplate) ensureTemplateConfig(selectedTemplate);
   printAfterPreviewLoad = true;
   const requestId = dialogOpenRequest;
-  const generated = await generatePdf();
+  const generated = await generatePdf("output");
   if (requestId !== dialogOpenRequest) return;
   if (!generated) {
     printAfterPreviewLoad = false;
@@ -1032,7 +1114,7 @@ function applySuggestion(suggestion: MultiUpLayout) {
             {/if}
           </div>
 
-          {#if !fullPageReport && !preprintedA4 && (effectiveEntityIds.length > 0 || !effectiveReportCode)}
+          {#if !fullPageReport && !preprintedA4 && effectiveEntityIds.length > 0}
           <div class="bg-card border border-border rounded-md p-3 flex flex-col gap-2">
             <div class="flex items-center justify-between text-[10px] text-muted-foreground border-b border-border/40 pb-2">
               <span>{m.common_print_multi_up_records_selected()}</span>
@@ -1096,11 +1178,16 @@ function applySuggestion(suggestion: MultiUpLayout) {
               {/if}
 
               {#if pdfUrl}
+                {#if showingPreviewSample}
+                  <p class="absolute inset-x-0 bottom-0 z-10 bg-background px-3 py-1 text-center text-xs text-muted-foreground">
+                    {m.common_print_multi_up_preview_sample()}
+                  </p>
+                {/if}
                 <iframe
                   bind:this={pdfPreviewFrame}
                   src={pdfPreviewUrl}
                   title={m.shared_ui_multi_up_print_preview()}
-                  class="w-full h-full border-none"
+                  class={showingPreviewSample ? "w-full h-full border-none pb-6" : "w-full h-full border-none"}
                   onload={handlePdfPreviewLoad}
                   onerror={handlePdfPreviewError}
                 ></iframe>

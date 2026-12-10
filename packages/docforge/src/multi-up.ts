@@ -6,11 +6,12 @@
 // The Rust engine is the source of truth for PDF rendering.
 // ═══════════════════════════════════════════════════════════════
 
-import type { Orientation } from "./model/document";
+import type { Orientation, PageSize } from "./model/document";
+import { getPageDimensions } from "./utils/page-sizes";
 
 // ── Types ────────────────────────────────────────────────────
 
-export type SheetSize = "A4" | "A3" | "A5" | "Letter" | "Legal" | "Custom";
+export type SheetSize = PageSize;
 export type FillOrder = "ltr-ttb" | "rtl-ttb";
 
 export interface MultiUpConfig {
@@ -43,7 +44,7 @@ export interface MultiUpConfig {
   /** Custom sheet dimensions (only used when sheetSize = 'Custom') */
   customSheetWidthMm?: number;
   customSheetHeightMm?: number;
-  /** Scale templates down to fit forced grid slots */
+  /** Scale templates down to fit their sheet slots */
   scaleToFit?: boolean;
 }
 
@@ -83,17 +84,6 @@ export interface SlotPosition {
   index: number;
 }
 
-// ── Sheet Size Dimensions ───────────────────────────────────
-
-const SHEET_DIMENSIONS: Record<SheetSize, { width: number; height: number }> = {
-  A4: { width: 210, height: 297 },
-  A3: { width: 297, height: 420 },
-  A5: { width: 148, height: 210 },
-  Letter: { width: 216, height: 279 },
-  Legal: { width: 216, height: 356 },
-  Custom: { width: 210, height: 297 }, // fallback
-};
-
 // ── Default Config ──────────────────────────────────────────
 
 export function createDefaultMultiUpConfig(
@@ -125,18 +115,12 @@ export function createDefaultMultiUpConfig(
  */
 export function computeMultiUpLayout(config: MultiUpConfig): MultiUpLayout {
   // Step 1: Resolve sheet dimensions in mm
-  const dims =
-    config.sheetSize === "Custom"
-      ? {
-          width: config.customSheetWidthMm ?? 210,
-          height: config.customSheetHeightMm ?? 297,
-        }
-      : SHEET_DIMENSIONS[config.sheetSize];
-
-  const [sheetWidthMm, sheetHeightMm] =
-    config.sheetOrientation === "landscape"
-      ? [dims.height, dims.width]
-      : [dims.width, dims.height];
+  const { width: sheetWidthMm, height: sheetHeightMm } = getPageDimensions(
+    config.sheetSize,
+    config.sheetOrientation,
+    config.customSheetWidthMm,
+    config.customSheetHeightMm,
+  );
 
   // Step 2: Printable area in mm
   const printableW =
@@ -172,23 +156,20 @@ export function computeMultiUpLayout(config: MultiUpConfig): MultiUpLayout {
 
   const itemsPerSheet = columns * rows;
 
-  const scale =
-    config.forcedGrid && config.scaleToFit
-      ? Math.max(
-          0.05,
-          Math.min(
+  const scale = config.scaleToFit
+    ? Math.max(
+        0.05,
+        Math.min(
+          1,
+          Math.max(
             1,
-            Math.max(
-              1,
-              (printableW - config.gapHorizontalMm * (columns - 1)) / columns,
-            ) / Math.max(1, config.templateWidthMm),
-            Math.max(
-              1,
-              (printableH - config.gapVerticalMm * (rows - 1)) / rows,
-            ) / Math.max(1, config.templateHeightMm),
-          ),
-        )
-      : 1;
+            (printableW - config.gapHorizontalMm * (columns - 1)) / columns,
+          ) / Math.max(1, config.templateWidthMm),
+          Math.max(1, (printableH - config.gapVerticalMm * (rows - 1)) / rows) /
+            Math.max(1, config.templateHeightMm),
+        ),
+      )
+    : 1;
   const effectiveW = config.templateWidthMm * scale;
   const effectiveH = config.templateHeightMm * scale;
 

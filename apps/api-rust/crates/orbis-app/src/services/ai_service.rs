@@ -1235,7 +1235,7 @@ impl AiOrchestrationService {
                                         "pageSetup": {
                                             "type": "object",
                                             "properties": {
-                                                "size": {"type": "string", "enum": ["A4", "A3", "A5", "Letter", "Legal", "ID_CARD", "BADGE", "Custom"]},
+                                                "size": {"type": "string", "enum": ["A4", "A3", "A5", "A6", "B5", "Letter", "Legal", "Tabloid", "ID_CARD", "BADGE", "Custom"]},
                                                 "width": {"type": "number"},
                                                 "height": {"type": "number"},
                                                 "orientation": {"type": "string", "enum": ["portrait", "landscape"]},

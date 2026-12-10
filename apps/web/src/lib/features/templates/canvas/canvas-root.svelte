@@ -14,6 +14,7 @@ import * as m from "$lib/paraglide/messages";
  * 4. RAF-coalesced synchronous zoom-to-cursor & wheel scrolling (zero async tick lag).
  */
 import { onMount } from "svelte";
+import { getPageDimensions } from "@docforge/core";
 import type { EditorStore } from "../stores/editor-store.svelte";
 import { mmToPx, pxToMm, screenToDoc } from "@docforge/core/canvas";
 import CanvasPage from "./canvas-page.svelte";
@@ -323,22 +324,12 @@ function handleMouseUp() {
 // ── Helpers ──────────────────────────────────────────────────
 
 function getPageDimensionMm(dim: "width" | "height"): number {
-  const sizes: Record<string, { w: number; h: number }> = {
-    A4: { w: 210, h: 297 },
-    A3: { w: 297, h: 420 },
-    A5: { w: 148, h: 210 },
-    Letter: { w: 216, h: 279 },
-    Legal: { w: 216, h: 356 },
-    ID_CARD: { w: 53.98, h: 85.6 },
-    BADGE: { w: 54, h: 86 },
-  };
-  const size = sizes[pageSetup.size] ?? {
-    w: pageSetup.width ?? 210,
-    h: pageSetup.height ?? 297,
-  };
-  const isLandscape = pageSetup.orientation === "landscape";
-  if (dim === "width") return isLandscape ? size.h : size.w;
-  return isLandscape ? size.w : size.h;
+  return getPageDimensions(
+    pageSetup.size,
+    pageSetup.orientation,
+    pageSetup.width,
+    pageSetup.height,
+  )[dim];
 }
 
 // ── Drag & Drop ──────────────────────────────────────────────
