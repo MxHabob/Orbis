@@ -4,6 +4,7 @@ export type DateRangePreset =
   | "today"
   | "this_month"
   | "year_to_date"
+  | "all_time"
   | "custom";
 
 export interface DateRangeFilterValue {
@@ -18,6 +19,10 @@ export function getDateRangeForPreset(
   preset: ResolvedDateRangePreset,
   now = new Date(),
 ): DateRangeFilterValue {
+  if (preset === "all_time") {
+    return { preset, fromDate: "", toDate: "" };
+  }
+
   const today = formatDateKey(now);
 
   if (preset === "today") {

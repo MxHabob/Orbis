@@ -1,6 +1,7 @@
 <script lang="ts">
 import * as m from "$lib/paraglide/messages";
 import { Badge } from "@orbis/ui/badge";
+import { Button } from "@orbis/ui/button";
 import { Skeleton } from "@orbis/ui/skeleton";
 import { ClockRotateRight, InfoCircle, Sparkles } from "@orbis/icons";
 
@@ -11,31 +12,56 @@ let {
   isLoading,
   config,
   getTaskTypeLabel,
+  busyTaskId = "",
+  onexecute,
+  onretry,
+  ondismiss,
 }: {
   tasks: any[];
   isLoading: boolean;
   config: any;
   getTaskTypeLabel: (type: string) => string;
+  busyTaskId?: string;
+  onexecute?: (id: string) => void | Promise<void>;
+  onretry?: (id: string) => void | Promise<void>;
+  ondismiss?: (id: string) => void | Promise<void>;
 } = $props();
 
+let viewMode = $state<"active" | "completed">("active");
+
+const activeTasks = $derived(
+  tasks.filter((t) => t.status !== "completed" && t.status !== "skipped"),
+);
+const completedTasks = $derived(
+  tasks.filter((t) => t.status === "completed" || t.status === "skipped"),
+);
+
 const sortedTasks = $derived(
-  [...tasks].sort((a, b) =>
-    (a.scheduled_at || "").localeCompare(b.scheduled_at || ""),
+  [...(viewMode === "active" ? activeTasks : completedTasks)].sort((a, b) =>
+    (b.scheduled_at || "").localeCompare(a.scheduled_at || ""),
   ),
 );
 </script>
 
 <div class="flex flex-col gap-2 px-3.5 py-3">
-  {#if sortedTasks.length > 0 || isLoading}
-    <div class="flex items-center justify-between">
-      <h4 class="text-[11px] font-semibold text-muted-foreground leading-normal text-start">
-        {m.common_autopilot_popover_tasks_section()}
-      </h4>
-      {#if sortedTasks.length > 0}
-        <Badge variant="secondary" class="h-4 px-1.5 text-[10px] font-mono">
-          {sortedTasks.length}
-        </Badge>
-      {/if}
+  {#if tasks.length > 0 || isLoading}
+    <div class="flex items-center justify-between gap-2">
+      <div role="tablist" aria-label={m.common_autopilot_popover_tasks_section()} class="inline-flex items-center gap-1 rounded-md bg-muted/60 p-0.5 text-[10px]">
+        <button
+          type="button"
+          class="rounded px-2 py-0.5 font-medium transition-colors {viewMode === 'active' ? 'bg-background text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'}"
+          onclick={() => { viewMode = "active"; }}
+        >
+          {m.common_autopilot_filter_active()} ({activeTasks.length})
+        </button>
+        <button
+          type="button"
+          class="rounded px-2 py-0.5 font-medium transition-colors {viewMode === 'completed' ? 'bg-background text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'}"
+          onclick={() => { viewMode = "completed"; }}
+        >
+          {m.common_autopilot_filter_completed()} ({completedTasks.length})
+        </button>
+      </div>
     </div>
   {/if}
 
@@ -79,7 +105,7 @@ const sortedTasks = $derived(
                 {:else if isExecuting}
                   <span class="size-1.5 rounded-full bg-primary shrink-0 animate-pulse"></span>
                 {:else if isSuggested}
-                  <span class="size-1.5 rounded-full bg-amber-500 shrink-0"></span>
+                  <span class="size-1.5 rounded-full bg-warning shrink-0"></span>
                 {:else}
                   <span class="size-1.5 rounded-full bg-muted-foreground/60 shrink-0"></span>
                 {/if}
@@ -106,6 +132,12 @@ const sortedTasks = $derived(
               </Badge>
             </div>
             
+            {#if task.reason}
+              <p class="text-[10px] leading-snug text-muted-foreground line-clamp-2">
+                {task.reason}
+              </p>
+            {/if}
+
             <div class="text-[10px] flex items-center justify-between text-muted-foreground">
               <span class="flex items-center gap-1">
                 <ClockRotateRight size={10} class="shrink-0" />
@@ -118,6 +150,48 @@ const sortedTasks = $derived(
                 </span>
               {/if}
             </div>
+
+            {#if (isSuggested || task.status === "pending") && (onexecute || ondismiss)}
+              <div class="flex items-center gap-1.5 pt-0.5">
+                {#if onexecute}
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="outline"
+                    disabled={busyTaskId === String(task.id)}
+                    class="h-6 px-2 text-[10px]"
+                    onclick={() => onexecute?.(String(task.id))}
+                  >
+                    {m.common_autopilot_execute_now()}
+                  </Button>
+                {/if}
+                {#if ondismiss}
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="ghost"
+                    disabled={busyTaskId === String(task.id)}
+                    class="h-6 px-2 text-[10px] text-muted-foreground"
+                    onclick={() => ondismiss?.(String(task.id))}
+                  >
+                    {m.common_autopilot_dismiss_task()}
+                  </Button>
+                {/if}
+              </div>
+            {:else if isFailed && onretry}
+              <div class="flex items-center gap-1.5 pt-0.5">
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="outline"
+                  disabled={busyTaskId === String(task.id)}
+                  class="h-6 px-2 text-[10px]"
+                  onclick={() => onretry?.(String(task.id))}
+                >
+                  {m.common_retry()}
+                </Button>
+              </div>
+            {/if}
 
             {#if isFailed && errorMsg}
               <div class="text-destructive bg-destructive/10 border border-destructive/20 rounded p-1.5 font-medium flex items-center gap-1.5 text-[9px]">

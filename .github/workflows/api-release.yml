@@ -47,9 +47,17 @@ jobs:
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
   build:
-    name: Build API binary
+    name: Build API binary (${{ matrix.target_name }})
     needs: validate
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target_name: linux-x86_64
+            runner: ubuntu-latest
+          - target_name: windows-x86_64
+            runner: windows-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -64,7 +72,7 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: apps/api-rust -> target
-          shared-key: orbis-api-rust
+          shared-key: orbis-api-rust-${{ matrix.target_name }}
 
       - name: Setup Rust compiler cache
         id: sccache
@@ -73,11 +81,13 @@ jobs:
 
       - name: Enable Rust compiler cache
         if: steps.sccache.outcome == 'success'
+        shell: bash
         run: |
           echo "SCCACHE_GHA_ENABLED=true" >> "$GITHUB_ENV"
           echo "RUSTC_WRAPPER=sccache" >> "$GITHUB_ENV"
 
-      - name: Install native dependencies
+      - name: Install native dependencies (Linux)
+        if: runner.os == 'Linux'
         run: |
           sudo apt-get update -qq
           sudo apt-get install --yes --no-install-recommends pkg-config libdbus-1-dev
@@ -86,7 +96,8 @@ jobs:
         working-directory: apps/api-rust
         run: cargo build --locked --release -p orbis-server --bin orbis-server
 
-      - name: Package release archive
+      - name: Package release archive (Linux)
+        if: runner.os != 'Windows'
         env:
           VERSION: ${{ needs.validate.outputs.version }}
         run: |
@@ -96,11 +107,22 @@ jobs:
           printf '%s\n' "$VERSION" > release-output/VERSION
           tar -czf "Orbis-API-${VERSION}-linux-x86_64.tar.gz" -C release-output .
 
+      - name: Package release archive (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          VERSION: ${{ needs.validate.outputs.version }}
+        run: |
+          New-Item -ItemType Directory -Force -Path release-output | Out-Null
+          Copy-Item apps/api-rust/target/release/orbis-server.exe release-output/orbis-server.exe
+          Set-Content -Path release-output/VERSION -Value $env:VERSION
+          Compress-Archive -Path release-output/* -DestinationPath "Orbis-API-$env:VERSION-windows-x86_64.zip" -Force
+
       - name: Upload API artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: api-${{ needs.validate.outputs.version }}
-          path: Orbis-API-${{ needs.validate.outputs.version }}-linux-x86_64.tar.gz
+          name: api-${{ needs.validate.outputs.version }}-${{ matrix.target_name }}
+          path: Orbis-API-${{ needs.validate.outputs.version }}-${{ matrix.target_name }}.*
           if-no-files-found: error
           retention-days: 7
 
@@ -364,8 +386,9 @@ jobs:
       - name: Download API artifacts
         uses: actions/download-artifact@v4
         with:
-          name: api-${{ needs.validate.outputs.version }}
+          pattern: api-${{ needs.validate.outputs.version }}-*
           path: api-artifacts
+          merge-multiple: true
 
       - name: Download CLI artifacts
         uses: actions/download-artifact@v4

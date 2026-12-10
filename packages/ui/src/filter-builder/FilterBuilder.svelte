@@ -88,7 +88,7 @@ function removeGroup(index: number) {
             </Button>
 
             {#if !isRoot}
-                <Button variant="ghost" size="icon" onclick={onRemove} class="h-8 w-8 text-destructive hover:bg-destructive/10 hover:text-destructive transition-colors ml-1">
+                <Button variant="ghost" size="icon" onclick={onRemove} class="h-8 w-8 text-destructive hover:bg-destructive/10 hover:text-destructive transition-colors ms-1">
                     <Trash class="w-3.5 h-3.5" />
                     <span class="sr-only">{translations.removeGroup}</span>
                 </Button>

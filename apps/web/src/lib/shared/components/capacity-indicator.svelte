@@ -29,19 +29,19 @@ let available = $derived(Math.max(max - current, 0));
 
 let colorClass = $derived(
   pct >= 95
-    ? "bg-red-500"
+    ? "bg-destructive"
     : pct >= 80
-      ? "bg-amber-500"
+      ? "bg-warning"
       : pct >= 60
-        ? "bg-yellow-500"
-        : "bg-emerald-500",
+        ? "bg-warning/80"
+        : "bg-success",
 );
 
 let textColor = $derived(
   pct >= 95
-    ? "text-red-600"
+    ? "text-destructive"
     : pct >= 80
-      ? "text-amber-600"
+      ? "text-warning"
       : "text-muted-foreground",
 );
 

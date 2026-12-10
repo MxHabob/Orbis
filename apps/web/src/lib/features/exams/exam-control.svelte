@@ -2,6 +2,11 @@
 import { academicContext } from "$lib/stores";
 import { ControlGrid } from "../academics";
 import BulkGradeWorkbooks from "./components/bulk-grade-workbooks.svelte";
+import PrintDialog, {
+  type PrintScopeOption,
+  type UnifiedPrintConfig,
+} from "$lib/shared/components/print-dialog.svelte";
+import * as m from "$lib/paraglide/messages";
 import { createExamControlState } from "./exam-control.svelte.ts";
 
 let {
@@ -18,71 +23,152 @@ let {
   readonlyMode?: boolean;
 } = $props();
 
-const state = createExamControlState(() => orgId, {
+const ctrl = createExamControlState(() => orgId, {
   readonly: () => readonlyMode,
 });
 let importInput: HTMLInputElement;
+let teacherPrintOpen = $state(false);
+
+const teacherScopes = $derived<PrintScopeOption[]>(
+  ctrl.sectionId && ctrl.periodId
+    ? [
+        ...(ctrl.subjectId && ctrl.subjectId !== "all"
+          ? [
+              {
+                id: "subject",
+                label:
+                  ctrl.subjects.find((s) => s.id === ctrl.subjectId)?.name ??
+                  m.academics_teacher_sheet(),
+                scope: { kind: "section" as const, section_id: ctrl.sectionId },
+              },
+            ]
+          : []),
+        {
+          id: "section",
+          label: m.academics_teacher_sheet_zip_by_section(),
+          scope: { kind: "section" as const, section_id: ctrl.sectionId },
+        },
+        {
+          id: "org-teacher",
+          label: m.academics_teacher_sheet_zip_by_teacher(),
+          scope: { kind: "organization" as const },
+        },
+      ]
+    : [],
+);
+
+const teacherUnifiedReport = $derived<UnifiedPrintConfig | undefined>(
+  ctrl.sectionId && ctrl.periodId
+    ? {
+        reportCode: "rep.academic.teacher-manual-grade-sheet",
+        scope: { kind: "section", section_id: ctrl.sectionId },
+        parameters: {
+          period_id: { type: "id", value: ctrl.periodId },
+          ...(ctrl.subjectId && ctrl.subjectId !== "all"
+            ? { subject_id: { type: "id", value: ctrl.subjectId } }
+            : {}),
+        },
+        filenameBase: m.export_filename_teacher_grade_sheet(),
+        extraActions: [
+          {
+            id: "xlsx",
+            label: m.academics_teacher_sheet_export_xlsx(),
+            format: "xlsx",
+            bundle: ctrl.subjectId && ctrl.subjectId !== "all" ? "auto" : "zip",
+          },
+          {
+            id: "zip-teacher",
+            label: m.academics_teacher_sheet_zip_by_teacher(),
+            format: "pdf",
+            bundle: "zip",
+            scope: { kind: "organization" },
+            parameters: { group_by: { type: "text", value: "teacher" } },
+            filenameBase: m.export_filename_teacher_grade_sheets(),
+          },
+          {
+            id: "zip-section",
+            label: m.academics_teacher_sheet_zip_by_section(),
+            format: "pdf",
+            bundle: "zip",
+            scope: { kind: "organization" },
+            parameters: { group_by: { type: "text", value: "section" } },
+            filenameBase: m.export_filename_teacher_grade_sheets(),
+          },
+        ],
+      }
+    : undefined,
+);
 
 function onFileChange(event: Event) {
   const input = event.currentTarget as HTMLInputElement;
   const file = input.files?.[0];
   input.value = "";
-  void state.importWorkbook(file);
+  void ctrl.importWorkbook(file);
 }
 </script>
 
 <ControlGrid
-  bind:sectionId={state.sectionId}
-  bind:periodId={state.periodId}
-  bind:subjectId={state.subjectId}
-  bind:studentId={state.studentId}
-  bind:gridRef={state.gridRef}
-  cellStyle={state.cellStyle}
+  bind:sectionId={ctrl.sectionId}
+  bind:periodId={ctrl.periodId}
+  bind:subjectId={ctrl.subjectId}
+  bind:studentId={ctrl.studentId}
+  bind:gridRef={ctrl.gridRef}
+  cellStyle={ctrl.cellStyle}
   periods={academicContext.allPeriods}
-  period={state.period}
-  subjects={state.subjects}
-  rows={state.rows}
-  visibleRows={state.visibleRows}
-  columns={state.columns}
-  isLoading={state.isLoading}
-  loadError={state.loadError}
-  canEdit={state.canEdit}
-  entryOpen={state.entryOpen}
-  isDirty={state.isDirty}
-  busy={state.busy || state.bulkBusy}
-  isSaving={state.isSaving}
-  isExporting={state.isExporting}
-  isImporting={state.isImporting}
-  isCalculating={state.isCalculating}
-  onRefresh={state.reload}
-  onSave={state.save}
-  onRowsChange={state.applyRows}
-  onCalculate={state.calculateRankings}
-  onExport={state.exportWorkbook}
+  period={ctrl.period}
+  subjects={ctrl.subjects}
+  rows={ctrl.rows}
+  visibleRows={ctrl.visibleRows}
+  columns={ctrl.columns}
+  isLoading={ctrl.isLoading}
+  loadError={ctrl.loadError}
+  canEdit={ctrl.canEdit}
+  entryOpen={ctrl.entryOpen}
+  isDirty={ctrl.isDirty}
+  busy={ctrl.busy || ctrl.bulkBusy}
+  isSaving={ctrl.isSaving}
+  isExporting={ctrl.isExporting}
+  isImporting={ctrl.isImporting}
+  isCalculating={ctrl.isCalculating}
+  onRefresh={ctrl.reload}
+  onSave={ctrl.save}
+  onRowsChange={ctrl.applyRows}
+  onCalculate={ctrl.calculateRankings}
+  onExport={ctrl.exportWorkbook}
+  onOpenTeacherPrintDialog={() => (teacherPrintOpen = true)}
   onImport={() => importInput?.click()}
-  onRequestOverride={state.canRequestOverride ? state.requestGradeOverride : undefined}
-  hasPendingOverride={state.hasPendingOverride}
+  onRequestOverride={ctrl.canRequestOverride ? ctrl.requestGradeOverride : undefined}
+  hasPendingOverride={ctrl.hasPendingOverride}
   {hideClassFilter}
   {hideStudentFilter}
   {readonlyMode}
 >
   {#snippet children()}
-    {#if (bulk || state.sectionId) && state.period}
-      {#key orgId + ":" + state.period.id}
+    {#if (bulk || ctrl.sectionId) && ctrl.period}
+      {#key orgId + ":" + ctrl.period.id}
         <BulkGradeWorkbooks
           {orgId}
-          period={state.period}
-          currentSectionId={state.sectionId}
-          blocked={state.busy || state.isExporting}
-          canEdit={state.canWriteGrades}
-          invalidCount={state.invalidCount}
-          invalidCurrent={state.invalidCurrent}
-          onBusyChange={(value) => (state.bulkBusy = value)}
-          onStageWorkbook={state.stageImportedWorkbook}
-          onJumpToInvalid={state.jumpToNextInvalid}
+          period={ctrl.period}
+          currentSectionId={ctrl.sectionId}
+          blocked={ctrl.busy || ctrl.isExporting}
+          canEdit={ctrl.canWriteGrades}
+          invalidCount={ctrl.invalidCount}
+          invalidCurrent={ctrl.invalidCurrent}
+          onBusyChange={(value) => (ctrl.bulkBusy = value)}
+          onStageWorkbook={ctrl.stageImportedWorkbook}
+          onJumpToInvalid={ctrl.jumpToNextInvalid}
         />
       {/key}
     {/if}
   {/snippet}
 </ControlGrid>
 <input bind:this={importInput} type="file" accept=".xlsx,.xls" class="hidden" onchange={onFileChange} />
+<PrintDialog
+  bind:open={teacherPrintOpen}
+  entityType="section"
+  documentType="REPORT"
+  defaultTemplateCode="academic.teacher-manual-grade-sheet"
+  scopes={teacherScopes}
+  entityIds={ctrl.sectionId ? [ctrl.sectionId] : []}
+  unifiedReport={teacherUnifiedReport}
+/>

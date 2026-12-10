@@ -6,6 +6,7 @@ import {
   createInfiniteQuery,
   createQuery,
   createMutation,
+  keepPreviousData,
   useQueryClient,
 } from "@tanstack/svelte-query";
 import {
@@ -70,6 +71,7 @@ export function createEmployeesQuery(
       filter?.() as Record<string, unknown>,
     ),
     queryFn: () => api.listEmployees(filter?.()),
+    placeholderData: keepPreviousData,
     enabled: !!orgId(),
     staleTime: 60 * 1000,
   }));
@@ -87,6 +89,7 @@ export function createAllEmployeesQuery(
       allPages: true,
     }),
     queryFn: () => listAllEmployees(filter?.()),
+    placeholderData: keepPreviousData,
     enabled: !!orgId() && (enabled?.() ?? true),
     staleTime: 60 * 1000,
   }));
@@ -275,6 +278,7 @@ export function createEmployeesInfiniteQuery(
     initialPageParam: 1,
     getNextPageParam: (lastPage) =>
       lastPage.page < lastPage.total_pages ? lastPage.page + 1 : undefined,
+    placeholderData: keepPreviousData,
     enabled: !!orgId(),
     staleTime: 60 * 1000,
   }));

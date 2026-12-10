@@ -9,7 +9,7 @@ import { languagePackStore } from "$lib/core/i18n";
 import * as m from "$lib/paraglide/messages";
 import { getLocale } from "$lib/paraglide/runtime";
 import { appearanceStore } from "$lib/stores/appearance.svelte";
-import { themeStore } from "$lib/stores/theme.svelte";
+import { THEME_PACKS, themeStore } from "$lib/stores/theme.svelte";
 
 type Choice = {
   value: string;
@@ -93,9 +93,19 @@ async function handleImportPack(event: Event) {
   }
 }
 
+const themePacks = $derived(
+  THEME_PACKS.map((pack) => ({
+    value: pack.id,
+    label: pack.label(),
+    palette: pack.swatches[themeStore.resolved],
+    select: () => themeStore.setPack(pack.id),
+  })),
+);
+
 function resetPreferences() {
   appearanceStore.resetVisual();
   themeStore.set("system");
+  themeStore.setPack("orbis-modern");
 }
 </script>
 
@@ -144,6 +154,36 @@ function resetPreferences() {
               </span>
             {/snippet}
             {@render choice("appearance-theme", theme, themeStore.current, visual)}
+          {/each}
+        </div>
+      </fieldset>
+
+      <fieldset class="mt-4 min-w-0" aria-label={m.appearance_theme_packs_aria()}>
+        <div class="grid gap-2 @min-[26rem]/appearance:grid-cols-2 @min-[42rem]/appearance:grid-cols-4">
+          {#each themePacks as pack (pack.value)}
+            {#snippet visual()}
+              <span
+                aria-hidden="true"
+                class="flex h-9 w-full overflow-hidden rounded border border-border"
+                style="background-color: {pack.palette.bg}; border-color: {pack.palette.border};"
+              >
+                <span
+                  class="h-full w-3 shrink-0 border-e"
+                  style="background-color: {pack.palette.sidebar}; border-color: {pack.palette.border};"
+                ></span>
+                <span class="flex flex-1 items-center gap-1.5 px-2">
+                  <span
+                    class="h-4 flex-1 rounded-xs border"
+                    style="background-color: {pack.palette.card}; border-color: {pack.palette.border};"
+                  ></span>
+                  <span
+                    class="h-3.5 w-3.5 shrink-0 rounded-full"
+                    style="background-color: {pack.palette.primary};"
+                  ></span>
+                </span>
+              </span>
+            {/snippet}
+            {@render choice("appearance-theme-pack", pack, themeStore.pack, visual)}
           {/each}
         </div>
       </fieldset>

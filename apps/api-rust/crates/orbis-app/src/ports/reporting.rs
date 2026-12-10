@@ -213,3 +213,28 @@ pub trait RendererRegistry: Send + Sync {
     fn get_renderer(&self, format: &OutputFormat) -> Option<&dyn DocumentRenderer>;
     fn register_renderer(&mut self, renderer: Box<dyn DocumentRenderer>);
 }
+
+// ═══════════════════════════════════════════════════════════════
+// UNIFIED EXTRACTION SCOPE & BATCH EXECUTION PORTS
+// ═══════════════════════════════════════════════════════════════
+
+/// Tenant- and branch-isolated resolved extraction scope.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ResolvedScope {
+    pub org_id: Uuid,
+    pub org_unit_path_prefix: Option<String>,
+    pub scope: orbis_domain::entities::report::ExtractionScope,
+    pub section_ids: Vec<Uuid>,
+    pub student_ids: Vec<Uuid>,
+}
+
+/// Resolves an `ExtractionScope` into concrete tenant/branch-scoped entity IDs
+/// while enforcing tenant and organizational-unit isolation.
+#[async_trait]
+pub trait ScopeResolverPort: Send + Sync {
+    async fn resolve_scope(
+        &self,
+        ctx: &crate::context::RequestContext,
+        scope: &orbis_domain::entities::report::ExtractionScope,
+    ) -> Result<ResolvedScope, DomainError>;
+}

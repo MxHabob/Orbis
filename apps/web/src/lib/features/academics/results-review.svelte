@@ -17,7 +17,7 @@ type StudentPeriodReportCard = Awaited<
   ReturnType<typeof api.getClassPeriodResults>
 >[number];
 import { toast } from "@orbis/ui";
-import { formatDecimal, formatNumber, formatPercent } from "$lib/core/i18n";
+import { formatDecimal, formatNumber, formatPercent, l } from "$lib/core/i18n";
 import {
   academicContext,
   authStore,
@@ -44,6 +44,7 @@ import {
 import {
   ChartBar,
   DocumentCheck,
+  DocumentDuplicate,
   InfoCircle,
   Printer,
   Refresh,
@@ -52,7 +53,10 @@ import {
 import PeriodSelect from "$lib/features/academics/components/period-select.svelte";
 import SectionSelect from "$lib/features/academics/components/section-select.svelte";
 import ResultsLifecycleSheet from "$lib/features/academics/components/results-lifecycle-sheet.svelte";
-import PrintDialog from "$lib/shared/components/print-dialog.svelte";
+import PrintDialog, {
+  type PrintScopeOption,
+  type UnifiedPrintConfig,
+} from "$lib/shared/components/print-dialog.svelte";
 import PdfReportViewer from "$lib/shared/components/pdf-report-viewer.svelte";
 import {
   OrbisGrid,
@@ -61,6 +65,8 @@ import {
   type OrbisColumnDef,
 } from "@orbis/svelte-grid";
 import { getLocale } from "$lib/paraglide/runtime";
+import { buildExportFilename } from "$lib/shared/utils/export";
+import { saveReportOutput } from "$lib/shared/utils/download";
 
 let { orgId }: { orgId: string } = $props();
 
@@ -450,7 +456,11 @@ const gridSource = $derived(
     id: r.student_id,
     __rowIndex: i + 1,
     student_id: r.student_id,
-    student_name: r.student_name,
+    student_name:
+      l(
+        (r as { student_name_ar?: string | null }).student_name_ar,
+        r.student_name,
+      ) || r.student_name,
     student_number: r.student_number,
     total_score: Number(r.total_score),
     max_possible_score: Number(r.max_possible_score),
@@ -513,6 +523,13 @@ const printParameters = $derived<Record<string, unknown>>({
   locale: getLocale(),
 });
 
+const allClassesPrintParameters = $derived<Record<string, unknown>>({
+  mode: viewMode,
+  period_id: viewMode === "period" ? selectedPeriodId : undefined,
+  year_id: viewMode === "annual" ? selectedYearId : undefined,
+  locale: getLocale(),
+});
+
 function openClassPdfReport() {
   pdfReportCode =
     viewMode === "annual"
@@ -524,6 +541,74 @@ function openClassPdfReport() {
       : m.academics_results_class_period_reports();
   pdfViewerOpen = true;
 }
+
+const resultsPrintScopes = $derived<PrintScopeOption[]>([
+  ...(selectedStudentIds.size > 0
+    ? [
+        {
+          id: "selected",
+          label: m.academics_results_print_selected({
+            count: formatNumber(selectedStudentIds.size),
+          }),
+          scope: {
+            kind: "student_group" as const,
+            student_ids: targetStudentIds,
+          },
+          entityIds: targetStudentIds,
+          entityLabels: targetStudentLabels,
+          parameters: printParameters,
+        },
+      ]
+    : []),
+  {
+    id: "class",
+    label: m.academics_results_print_class({
+      count: formatNumber(activeResults.length),
+    }),
+    scope: { kind: "section" as const, section_id: selectedSectionId },
+    entityIds: targetStudentIds,
+    entityLabels: targetStudentLabels,
+    parameters: printParameters,
+  },
+  {
+    id: "all",
+    label: m.academics_results_print_all_classes(),
+    scope: { kind: "organization" as const },
+    entityIds: [],
+    entityLabels: [],
+    parameters: allClassesPrintParameters,
+    reportCode:
+      viewMode === "annual"
+        ? "rep.academic.student-certificate"
+        : "rep.academic.student-term-report-card",
+  },
+]);
+
+const resultsUnifiedZipConfig = $derived<UnifiedPrintConfig>({
+  reportCode:
+    viewMode === "annual"
+      ? "rep.academic.student-certificate"
+      : "rep.academic.student-term-report-card",
+  scope: { kind: "organization" },
+  parameters: {
+    ...(viewMode === "period" && selectedPeriodId
+      ? { period_id: { type: "id", value: selectedPeriodId } }
+      : {}),
+    ...(viewMode === "annual" && selectedYearId
+      ? { year_id: { type: "id", value: selectedYearId } }
+      : {}),
+  },
+  filenameBase: m.export_filename_all_classes_certificates(),
+  extraActions: [
+    {
+      id: "zip-all-classes",
+      label: m.academics_results_all_classes_certificates_zip(),
+      format: "pdf",
+      bundle: "zip",
+      scope: { kind: "organization" },
+    },
+  ],
+});
 </script>
 
 <div class="@container flex h-full min-h-0 w-full flex-col gap-4 overflow-hidden p-4 lg:p-6 font-sans text-start select-none">
@@ -784,20 +869,6 @@ function openClassPdfReport() {
             >
               {#snippet toolbarActions()}
                 <Button
-                  variant="outline"
-                  size="sm"
-                  class="h-8 gap-1.5 text-xs font-medium"
-                  onclick={openClassPdfReport}
-                >
-                  <Printer size={13} />
-                  <span>
-                    {viewMode === "annual"
-                      ? m.academics_results_annual_report_pdf()
-                      : m.academics_results_period_report_pdf()}
-                  </span>
-                </Button>
-
-                <Button
                   variant="default"
                   size="sm"
                   class="h-8 gap-1.5 text-xs font-semibold"
@@ -826,9 +897,18 @@ function openClassPdfReport() {
   bind:open={printDialogOpen}
   entityType="student"
   documentType={printDocumentType}
+  scopes={resultsPrintScopes}
   entityIds={targetStudentIds}
   entityLabels={targetStudentLabels}
   parameters={printParameters}
+  unifiedReport={{
+    reportCode: resultsUnifiedZipConfig.reportCode,
+    scope: resultsUnifiedZipConfig.scope,
+    parameters: resultsUnifiedZipConfig.parameters,
+    filenameBase: resultsUnifiedZipConfig.filenameBase,
+    preferBatchPrint: true,
+    extraActions: resultsUnifiedZipConfig.extraActions,
+  }}
 />
 
 <PdfReportViewer

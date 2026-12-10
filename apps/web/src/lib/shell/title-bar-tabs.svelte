@@ -284,7 +284,7 @@ onMount(() => {
         <div class="relative z-10 flex items-center gap-1.5 min-w-0 flex-1">
           <span
             class="size-1.5 rounded-full shrink-0 transition-colors duration-150 {tab.dirty
-              ? 'bg-amber-500'
+              ? 'bg-warning'
               : active
                 ? 'bg-primary'
                 : 'bg-transparent'}"
@@ -363,7 +363,7 @@ onMount(() => {
                 <div class="flex items-center gap-2 min-w-0 flex-1">
                   <span
                     class="size-1.5 rounded-full shrink-0 {tab.dirty
-                      ? 'bg-amber-500'
+                      ? 'bg-warning'
                       : active
                         ? 'bg-primary'
                         : 'bg-muted-foreground/35'}"

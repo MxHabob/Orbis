@@ -60,7 +60,7 @@ onDestroy(() => {
     class="h-10 shrink-0 gap-1.5 px-3 text-xs"
   >
     {#if copied}
-      <ClipboardCheck size={14} class="text-emerald-500" />
+      <ClipboardCheck size={14} class="text-success" />
       {m.common_copied()}
     {:else}
       <Clipboard size={14} />

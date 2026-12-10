@@ -99,10 +99,27 @@ fn default_permissions_json(provider_key: &str) -> &'static str {
 }
 
 pub fn get_master_report_catalog() -> Vec<ReportDefEntry> {
+    all_master_report_entries()
+        .into_iter()
+        .filter(|entry| is_core_operational_report(entry.code))
+        .collect()
+}
+
+fn all_master_report_entries() -> Vec<ReportDefEntry> {
     vec![
         // ═══════════════════════════════════════════════════════════════════════
-        // 1. ACADEMIC & GRADING REPORTS (38 Reports)
+        // 1. ACADEMIC & GRADING REPORTS
         // ═══════════════════════════════════════════════════════════════════════
+        ReportDefEntry {
+            code: "rep.academic.teacher-manual-grade-sheet",
+            name: "Teacher Manual Grade Sheet",
+            name_ar: "كشف الدرجات اليدوي للمعلم",
+            domain: "academic",
+            category: "grades",
+            description: "Printable manual grade entry sheet per section, subject, and teacher",
+            description_ar: "كشف ورقي لتسجيل درجات الطلاب يدوياً حسب الشعبة والمادة والمعلم",
+            provider_key: "academic.teacher_manual_grade_sheet",
+        },
         ReportDefEntry {
             code: "rep.academic.student-grades-summary",
             name: "Student Grades Comprehensive Summary",
@@ -961,7 +978,105 @@ pub fn get_master_report_catalog() -> Vec<ReportDefEntry> {
             description_ar: "سجل المهام التلقائية والفحوصات الدورية المنفذة عبر محرك الأتمتة",
             provider_key: "system.autopilot_log",
         },
+        ReportDefEntry {
+            code: "rep.attendance.manual-register",
+            name: "Student Manual Attendance Register",
+            name_ar: "كشف التحضير اليدوي للطلاب",
+            domain: "attendance",
+            category: "registers",
+            description: "Printable weekly or monthly manual attendance register per section",
+            description_ar: "كشف تحضير ورقي أسبوعي أو شهري لتسجيل الحضور والغياب يدوياً حسب الشعبة",
+            provider_key: "attendance.manual_register",
+        },
     ]
+}
+
+/// Returns true only for practical, real-world operational reports that should exist
+/// in the active catalog. Non-core reports are excluded and deleted rather than archived.
+pub fn is_core_operational_report(code: &str) -> bool {
+    matches!(
+        code,
+        "rep.academic.teacher-manual-grade-sheet"
+            | "rep.academic.student-grades-summary"
+            | "rep.academic.student-term-report-card"
+            | "rep.administration.enrollment-certificate"
+            | "rep.academic.student-certificate"
+            | "rep.academic.official-transcript"
+            | "rep.academic.class-roster"
+            | "rep.academic.honor-roll"
+            | "rep.academic.remedial-list"
+            | "rep.academic.master-timetable"
+            | "rep.academic.teacher-weekly-schedule"
+            | "rep.academic.room-occupancy-schedule"
+            | "rep.attendance.manual-register"
+            | "rep.attendance.daily-absence"
+            | "rep.attendance.monthly-summary"
+            | "rep.attendance.chronic-truancy"
+            | "rep.attendance.teacher-log"
+            | "rep.behavior.incident-log"
+            | "rep.behavior.positive-merits"
+            | "rep.exam.seating-distribution"
+            | "rep.exam.hall-attendance"
+            | "rep.exam.proctor-roster"
+            | "rep.exam.unattended-log"
+            | "rep.exam.secret-mapping"
+            | "rep.exam.secret-marking-roster"
+            | "rep.admission.enrolled-students"
+            | "rep.admission.transfers-log"
+            | "rep.admission.withdrawal-clearance-log"
+            | "rep.finance.student-statement"
+            | "rep.finance.student-ar"
+            | "rep.finance.aged-receivables"
+            | "rep.finance.installments"
+            | "rep.finance.cash-collection"
+            | "rep.finance.trial-balance"
+            | "rep.finance.income-statement"
+            | "rep.finance.balance-sheet"
+            | "rep.finance.general-ledger"
+            | "rep.finance.journal-entries"
+            | "rep.finance.expenses"
+            | "rep.hr.payroll"
+            | "rep.hr.contracts"
+            | "rep.hr.leave-balance"
+    )
+}
+
+async fn delete_non_catalog_system_reports<C: ConnectionTrait>(
+    db: &C,
+    org_id: Uuid,
+    catalog: &[ReportDefEntry],
+) -> Result<(), DomainError> {
+    let backend = db.get_database_backend();
+    let active_codes: std::collections::HashSet<&'static str> =
+        catalog.iter().map(|e| e.code).collect();
+    let existing_system = db
+        .query_all(Statement::from_sql_and_values(
+            backend,
+            "SELECT id, code FROM report_definitions WHERE org_id = $1 AND is_system = TRUE",
+            vec![org_id.into()],
+        ))
+        .await
+        .map_err(|error| {
+            DomainError::Internal(format!(
+                "Failed to list system reports for cleanup: {error}"
+            ))
+        })?;
+    for row in existing_system {
+        let id: Uuid = row
+            .try_get("", "id")
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        let code: String = row.try_get("", "code").unwrap_or_default();
+        if !active_codes.contains(code.as_str()) {
+            let _ = db
+                .execute(Statement::from_sql_and_values(
+                    backend,
+                    "DELETE FROM report_definitions WHERE id = $1 AND org_id = $2",
+                    vec![id.into(), org_id.into()],
+                ))
+                .await;
+        }
+    }
+    Ok(())
 }
 
 /// Provisions the complete master report catalog into the database.
@@ -977,12 +1092,15 @@ pub async fn provision_master_report_definitions<C: ConnectionTrait>(
         org_id
     );
 
+    delete_non_catalog_system_reports(db, org_id, &catalog).await?;
+
     for (idx, entry) in catalog.into_iter().enumerate() {
         let rid = Uuid::new_v4();
+        let active = is_core_operational_report(entry.code);
         db.execute(Statement::from_sql_and_values(
             db.get_database_backend(),
             "INSERT INTO report_definitions (id, org_id, code, name, name_ar, domain, category, description, description_ar, parameters_json, required_permissions, supported_formats, data_provider_key, is_system, is_active, sort_order, version, created_at, updated_at) \
-             SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, '[\"pdf\",\"csv\",\"xlsx\",\"html\"]', $12, 1, 1, $13, 1, $14, $15 \
+             SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, '[\"pdf\",\"csv\",\"xlsx\",\"html\"]', $12, 1, $13, $14, 1, $15, $16 \
              WHERE NOT EXISTS (SELECT 1 FROM report_definitions WHERE org_id = $2 AND code = $3)",
             vec![
                 rid.into(), org_id.into(), entry.code.into(),
@@ -990,7 +1108,7 @@ pub async fn provision_master_report_definitions<C: ConnectionTrait>(
                 entry.description.into(), entry.description_ar.into(),
                 default_parameters_json(entry.provider_key).into(),
                 default_permissions_json(entry.provider_key).into(),
-                entry.provider_key.into(), (idx as i32).into(),
+                entry.provider_key.into(), active.into(), (idx as i32).into(),
                 now.to_string().into(), now.to_string().into()
             ]
         )).await.map_err(|error| {
@@ -1025,8 +1143,43 @@ pub async fn repair_master_report_definitions<C: ConnectionTrait>(
     }
 
     let mut summary = orbis_app::ports::reporting::ReportRepairSummary::default();
+    if target_code.is_none() {
+        delete_non_catalog_system_reports(db, org_id, &catalog).await?;
+    }
     let backend = db.get_database_backend();
     let expected_formats = "[\"pdf\",\"csv\",\"xlsx\",\"html\"]";
+
+    if target_code.is_none() {
+        let active_codes: std::collections::HashSet<&'static str> =
+            catalog.iter().map(|e| e.code).collect();
+        let existing_system = db
+            .query_all(Statement::from_sql_and_values(
+                backend,
+                "SELECT id, code FROM report_definitions WHERE org_id = $1 AND is_system = TRUE",
+                vec![org_id.into()],
+            ))
+            .await
+            .map_err(|error| {
+                DomainError::Internal(format!(
+                    "Failed to list system reports for cleanup: {error}"
+                ))
+            })?;
+        for row in existing_system {
+            let id: Uuid = row
+                .try_get("", "id")
+                .map_err(|e| DomainError::Internal(e.to_string()))?;
+            let code: String = row.try_get("", "code").unwrap_or_default();
+            if !active_codes.contains(code.as_str()) {
+                let _ = db
+                    .execute(Statement::from_sql_and_values(
+                        backend,
+                        "DELETE FROM report_definitions WHERE id = $1 AND org_id = $2",
+                        vec![id.into(), org_id.into()],
+                    ))
+                    .await;
+            }
+        }
+    }
 
     for (idx, entry) in catalog.into_iter().enumerate() {
         let existing = db
@@ -1061,8 +1214,9 @@ pub async fn repair_master_report_definitions<C: ConnectionTrait>(
             let current_perms: String = row.try_get("", "required_permissions").unwrap_or_default();
             let current_formats: String = row.try_get("", "supported_formats").unwrap_or_default();
 
+            let expected_active = is_core_operational_report(entry.code);
             let needs_repair = (is_system || !is_active)
-                && (!is_active
+                && (is_active != expected_active
                     || current_provider != entry.provider_key
                     || current_params != expected_params
                     || current_perms != expected_perms
@@ -1074,8 +1228,8 @@ pub async fn repair_master_report_definitions<C: ConnectionTrait>(
                     "UPDATE report_definitions \
                      SET name = $1, name_ar = $2, domain = $3, category = $4, description = $5, description_ar = $6, \
                          parameters_json = $7, required_permissions = $8, supported_formats = $9, data_provider_key = $10, \
-                         is_system = TRUE, is_active = TRUE, updated_at = $11 \
-                     WHERE id = $12 AND org_id = $13",
+                         is_system = TRUE, is_active = $11, updated_at = $12 \
+                     WHERE id = $13 AND org_id = $14",
                     vec![
                         entry.name.into(),
                         entry.name_ar.into(),
@@ -1087,6 +1241,7 @@ pub async fn repair_master_report_definitions<C: ConnectionTrait>(
                         expected_perms.into(),
                         expected_formats.into(),
                         entry.provider_key.into(),
+                        expected_active.into(),
                         now.to_string().into(),
                         id.into(),
                         org_id.into(),
@@ -1102,10 +1257,11 @@ pub async fn repair_master_report_definitions<C: ConnectionTrait>(
             }
         } else {
             let rid = Uuid::new_v4();
+            let expected_active = is_core_operational_report(entry.code);
             db.execute(Statement::from_sql_and_values(
                 backend,
                 "INSERT INTO report_definitions (id, org_id, code, name, name_ar, domain, category, description, description_ar, parameters_json, required_permissions, supported_formats, data_provider_key, is_system, is_active, sort_order, version, created_at, updated_at) \
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, TRUE, TRUE, $14, 1, $15, $16)",
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, TRUE, $14, $15, 1, $16, $17)",
                 vec![
                     rid.into(),
                     org_id.into(),
@@ -1120,6 +1276,7 @@ pub async fn repair_master_report_definitions<C: ConnectionTrait>(
                     expected_perms.into(),
                     expected_formats.into(),
                     entry.provider_key.into(),
+                    expected_active.into(),
                     (idx as i32).into(),
                     now.to_string().into(),
                     now.to_string().into(),
@@ -1134,4 +1291,89 @@ pub async fn repair_master_report_definitions<C: ConnectionTrait>(
     }
 
     Ok(summary)
+}
+
+/// Returns the canonical DocForge template code bound to a report code, if any.
+pub fn default_template_code_for_report(code: &str) -> Option<&'static str> {
+    match code {
+        "rep.academic.teacher-manual-grade-sheet" => Some("academic.teacher-manual-grade-sheet"),
+        "rep.attendance.manual-register" => Some("academic.student-manual-attendance-sheet"),
+        "rep.academic.student-term-report-card" => Some("academic.student-term-report-card"),
+        "rep.academic.student-certificate" => Some("academic.student-certificate-yemeni"),
+        "rep.academic.official-transcript" => Some("academic.official-transcript"),
+        "rep.administration.enrollment-certificate" => {
+            Some("administration.enrollment-certificate")
+        }
+        "rep.academic.master-timetable" | "rep.academic.teacher-weekly-schedule" => {
+            Some("academic.class-schedule")
+        }
+        "rep.exam.hall-attendance" => Some("examinations.hall-register"),
+        "rep.finance.student-statement" => Some("finance.account-statement"),
+        "rep.finance.trial-balance"
+        | "rep.finance.income-statement"
+        | "rep.finance.balance-sheet"
+        | "rep.finance.general-ledger" => Some("finance.accounting-report"),
+        _ => None,
+    }
+}
+
+/// Returns the supported `ExtractionScope` kinds for a report code.
+pub fn supported_scopes_for_report(code: &str) -> &'static [&'static str] {
+    if code.starts_with("rep.academic.") || code.starts_with("rep.attendance.") {
+        &[
+            "student",
+            "student_group",
+            "section",
+            "grade",
+            "organization",
+            "org_unit",
+        ]
+    } else if code.starts_with("rep.finance.student") {
+        &[
+            "student",
+            "student_group",
+            "section",
+            "grade",
+            "organization",
+        ]
+    } else {
+        &["organization", "org_unit"]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashSet;
+
+    #[test]
+    fn master_catalog_has_unique_codes_and_valid_template_bindings() {
+        let catalog = get_master_report_catalog();
+        assert!(!catalog.is_empty());
+
+        let templates = crate::repositories::template_catalog::get_master_template_definitions();
+        let template_codes: HashSet<&str> = templates.iter().map(|t| t.0).collect();
+
+        let mut seen = HashSet::new();
+        for entry in &catalog {
+            assert!(
+                seen.insert(entry.code),
+                "Duplicate report code in catalog: {}",
+                entry.code
+            );
+            assert!(
+                !supported_scopes_for_report(entry.code).is_empty(),
+                "Report {} must declare supported scopes",
+                entry.code
+            );
+            if let Some(tpl_code) = default_template_code_for_report(entry.code) {
+                assert!(
+                    template_codes.contains(tpl_code),
+                    "Report {} references missing template {}",
+                    entry.code,
+                    tpl_code
+                );
+            }
+        }
+    }
 }

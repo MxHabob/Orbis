@@ -66,15 +66,15 @@ function toneClass(segmentTone?: MetricTone, customColor?: string): string {
   if (customColor) return customColor;
   switch (segmentTone) {
     case "success":
-      return "bg-emerald-500";
+      return "bg-success";
     case "warning":
-      return "bg-amber-500";
+      return "bg-warning";
     case "destructive":
-      return "bg-rose-500";
+      return "bg-destructive";
     case "info":
-      return "bg-blue-500";
+      return "bg-info";
     case "purple":
-      return "bg-purple-500";
+      return "bg-brand-purple";
     case "muted":
       return "bg-muted-foreground/35";
     default:

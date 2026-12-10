@@ -34,6 +34,7 @@ import {
   ClockRotateRight,
   FloppyDisk,
   InfoCircle,
+  Printer,
   Search,
   XMark,
 } from "@orbis/icons";
@@ -44,6 +45,10 @@ import {
   type OrbisColumnDef,
 } from "@orbis/svelte-grid";
 import { exportToExcel } from "$lib/shared/utils/export";
+import PrintDialog, {
+  type PrintScopeOption,
+  type UnifiedPrintConfig,
+} from "$lib/shared/components/print-dialog.svelte";
 
 type AttendanceStatus = "present" | "absent" | "late" | "excused";
 
@@ -434,8 +439,7 @@ function buildAttendanceRows(lessonId: string) {
         student.student.student_number ||
         "—",
       fullName:
-        student.person.full_name_ar ||
-        student.person.full_name ||
+        l(student.person.full_name_ar, student.person.full_name) ||
         student.person.display_name ||
         student.student.student_number ||
         m.operations_ui_student_fallback(),
@@ -595,6 +599,83 @@ async function handleExport() {
     ],
   );
 }
+
+let manualPrintDialogOpen = $state(false);
+
+const attendanceScopes = $derived<PrintScopeOption[]>(
+  selectedSectionId
+    ? [
+        {
+          id: "section",
+          label: (() => {
+            const cls = classes.find((c) => String(c.id) === selectedSectionId);
+            return cls
+              ? l(cls.name_ar, cls.name) || cls.name
+              : m.academics_attendance_manual_sheet();
+          })(),
+          scope: { kind: "section" as const, section_id: selectedSectionId },
+        },
+        {
+          id: "organization",
+          label: m.academics_attendance_zip_weekly(),
+          scope: { kind: "organization" as const },
+        },
+      ]
+    : [],
+);
+
+const attendanceUnifiedReport = $derived<UnifiedPrintConfig | undefined>(
+  selectedSectionId
+    ? {
+        reportCode: "rep.attendance.manual-register",
+        scope: { kind: "section", section_id: selectedSectionId },
+        parameters: {
+          cadence: { type: "text", value: "weekly" },
+          month: { type: "text", value: selectedDate.slice(0, 7) },
+          week_start: { type: "date", value: selectedDate },
+          ...(academicContext.effectivePeriodId
+            ? {
+                period_id: {
+                  type: "id",
+                  value: academicContext.effectivePeriodId,
+                },
+              }
+            : {}),
+        },
+        filenameBase: m.export_filename_attendance_register(),
+        extraActions: [
+          {
+            id: "monthly-pdf",
+            label: m.academics_attendance_monthly_pdf(),
+            format: "pdf",
+            parameters: { cadence: { type: "text", value: "monthly" } },
+          },
+          {
+            id: "monthly-xlsx",
+            label: m.academics_attendance_monthly_xlsx(),
+            format: "xlsx",
+            parameters: { cadence: { type: "text", value: "monthly" } },
+          },
+          {
+            id: "zip-monthly",
+            label: m.academics_attendance_zip_monthly(),
+            format: "pdf",
+            bundle: "zip",
+            scope: { kind: "organization" },
+            parameters: { cadence: { type: "text", value: "monthly" } },
+          },
+          {
+            id: "zip-weekly",
+            label: m.academics_attendance_zip_weekly(),
+            format: "pdf",
+            bundle: "zip",
+            scope: { kind: "organization" },
+            parameters: { cadence: { type: "text", value: "weekly" } },
+          },
+        ],
+      }
+    : undefined,
+);
 
 const selectedClass = $derived(
   classes.find((item) => String(item.id) === selectedSectionId),
@@ -870,6 +951,16 @@ const absentCount = $derived(
           >
             {m.operations_ui_export_csv()}
           </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            onclick={() => (manualPrintDialogOpen = true)}
+            disabled={!selectedSectionId}
+            class="h-8 gap-1 px-2.5 text-[11px]"
+          >
+            <Printer size={13} />
+            <span>{m.academics_attendance_manual_sheet()}</span>
+          </Button>
         </div>
       </div>
 
@@ -915,3 +1006,13 @@ const absentCount = $derived(
     </Card>
   {/if}
 </div>
+
+<PrintDialog
+  bind:open={manualPrintDialogOpen}
+  entityType="section"
+  documentType="REPORT"
+  defaultTemplateCode="academic.student-manual-attendance-sheet"
+  scopes={attendanceScopes}
+  entityIds={selectedSectionId ? [selectedSectionId] : []}
+  unifiedReport={attendanceUnifiedReport}
+/>

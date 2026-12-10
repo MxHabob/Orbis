@@ -347,6 +347,29 @@ export function createTemplatesApi(transport: ApiTransport) {
       return new Uint8Array(await response.arrayBuffer());
     },
 
+    async executeReport(req: {
+      reportCode: string;
+      scope?:
+        | { kind: "student"; student_id: string }
+        | { kind: "student_group"; student_ids: string[] }
+        | { kind: "section"; section_id: string }
+        | { kind: "grade"; grade_id?: string; level?: string }
+        | { kind: "organization" }
+        | { kind: "org_unit"; org_unit_path: string };
+      parameters?: Record<
+        string,
+        | { type: "id" | "text" | "enum" | "date"; value: string }
+        | { type: "id_list"; value: string[] }
+      >;
+      format: "pdf" | "xlsx" | "csv" | "html" | "json" | "data_only";
+      delivery?: "auto" | "sync" | "async";
+      bundle?: "auto" | "zip";
+      templateId?: string;
+      locale?: "ar" | "en";
+    }): Promise<Uint8Array> {
+      return transport.requestBlob("POST", "/api/v1/reports/execute", req);
+    },
+
     async listAuditLogs(
       limit?: number,
       offset?: number,

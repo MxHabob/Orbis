@@ -39,7 +39,7 @@ const recommendations = $derived.by(() => {
       title: m.shared_ui_review_attendance_records(),
       desc: m.shared_ui_attendance_action_required({ percent: attendanceRate }),
       icon: InfoCircle,
-      colorClass: "bg-rose-100 text-rose-600",
+      colorClass: "bg-destructive/10 text-destructive",
     });
   } else {
     recs.push({
@@ -47,7 +47,7 @@ const recommendations = $derived.by(() => {
       title: m.shared_ui_attendance_on_track(),
       desc: m.shared_ui_attendance_healthy({ percent: attendanceRate }),
       icon: CheckCircle,
-      colorClass: "bg-green-100 text-green-600",
+      colorClass: "bg-success/10 text-success",
     });
   }
 

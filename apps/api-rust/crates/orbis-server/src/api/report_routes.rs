@@ -1552,9 +1552,16 @@ pub async fn batch_print(
             .map_err(|error| ApiError::internal(error.to_string()))?;
         let parameters: HashMap<String, ParamValue> = req
             .parameters
-            .map(serde_json::from_value)
-            .transpose()
-            .map_err(|error| ApiError::bad_request(format!("Invalid report parameters: {error}")))?
+            .map(|value| match value {
+                serde_json::Value::Object(object) => object
+                    .into_iter()
+                    .map(|(key, value)| {
+                        coerce_report_parameter_value(value).map(|value| (key, value))
+                    })
+                    .collect::<Result<HashMap<_, _>, _>>(),
+                _ => Err(ApiError::bad_request("Report parameters must be an object")),
+            })
+            .transpose()?
             .unwrap_or_default();
         let provider = state
             .report_provider_registry
@@ -1978,6 +1985,401 @@ pub async fn list_audit_events(
     Ok(ApiResponse::ok(dtos))
 }
 
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+pub struct TeacherGradeSheetsZipRequest {
+    pub period_id: Uuid,
+    pub section_id: Option<Uuid>,
+    pub group_by: Option<String>,
+    pub locale: Option<String>,
+}
+
+fn sanitize_zip_segment(raw: &str, fallback: &str) -> String {
+    let cleaned: String = raw
+        .chars()
+        .map(|c| match c {
+            '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|' => '-',
+            c if c.is_control() => ' ',
+            _ => c,
+        })
+        .collect();
+    let trimmed = cleaned.trim().trim_matches('.');
+    if trimmed.is_empty() {
+        fallback.to_string()
+    } else {
+        trimmed.chars().take(64).collect()
+    }
+}
+
+pub async fn export_teacher_grade_sheets_zip(
+    State(state): State<AppState>,
+    auth: AuthContext,
+    Json(req): Json<TeacherGradeSheetsZipRequest>,
+) -> Result<impl IntoResponse, ApiError> {
+    state
+        .permission_checker
+        .check(&auth.0, Permission::GradeRead)
+        .await?;
+
+    use docforge_engine::layout::engine::LayoutEngine;
+    use docforge_engine::model::document::TemplateDocument;
+    use docforge_engine::render::font_cache::FontCache;
+    use docforge_engine::render::pdf_renderer::{PdfRenderConfig, render_to_pdf};
+    use orbis_domain::queries::filters::{PaginationParams, StudentFilter};
+    use std::collections::{HashMap, HashSet};
+    use std::io::{Cursor, Write};
+    use zip::write::FileOptions;
+    use zip::{CompressionMethod, ZipWriter};
+
+    let org_id = auth.tenant_id;
+    let is_ar = req.locale.as_deref().unwrap_or("ar") == "ar";
+    let group_by_section = req.group_by.as_deref() == Some("section");
+
+    let org = state
+        .org_repo
+        .find_by_id(org_id)
+        .await?
+        .ok_or_else(|| ApiError::not_found("Organization not found"))?;
+    let period = state
+        .period_repo
+        .find_by_id(req.period_id)
+        .await?
+        .ok_or_else(|| ApiError::not_found("Academic period not found"))?;
+    let year = state.year_repo.find_by_id(period.year_id).await?;
+
+    let sections = if let Some(sec_id) = req.section_id {
+        state
+            .section_repo
+            .find_by_id(sec_id)
+            .await?
+            .into_iter()
+            .collect()
+    } else {
+        state.section_repo.find_by_org(org_id).await?
+    };
+
+    let section_by_id: HashMap<Uuid, _> = sections.iter().map(|s| (s.id, s.clone())).collect();
+    let subjects = state.subject_repo.find_by_org(org_id).await?;
+    let subject_by_id: HashMap<Uuid, _> = subjects.iter().map(|s| (s.id, s.clone())).collect();
+    let schemes = state.assessment_scheme_repo.find_by_org(org_id).await?;
+    let scheme_by_id: HashMap<Uuid, _> = schemes.iter().map(|s| (s.id, s.clone())).collect();
+    let default_scheme = schemes.iter().find(|s| s.is_default).cloned();
+
+    let mut offerings = if let Some(sec_id) = req.section_id {
+        state
+            .section_subject_repo
+            .find_by_section_and_period(sec_id, req.period_id)
+            .await?
+    } else {
+        state
+            .section_subject_repo
+            .find_by_period(req.period_id)
+            .await?
+    };
+    offerings.retain(|o| o.is_active && section_by_id.contains_key(&o.section_id));
+
+    if offerings.is_empty() {
+        return Err(ApiError::bad_request(
+            "No active subject assignments found for the selected period/section",
+        ));
+    }
+
+    // Resolve template (org-customized DocForge template or stock fallback)
+    let raw_doc_json = if let Some(tpl) = state
+        .report_template_repo
+        .list_by_org(org_id, Some("published"), None, None)
+        .await?
+        .into_iter()
+        .find(|t| t.code.as_deref() == Some("academic.teacher-manual-grade-sheet"))
+    {
+        tpl.document_json
+    } else {
+        orbis_infra::repositories::template_catalog::default_teacher_manual_grade_sheet_template()
+            .7
+            .to_string()
+    };
+
+    let mut base_doc: TemplateDocument = serde_json::from_str(&raw_doc_json)
+        .map_err(|e| ApiError::internal(format!("Invalid grade sheet template JSON: {e}")))?;
+    orbis_infra::adapters::report_adapter::resolve_template_image_assets(
+        &auth.0,
+        &state.file_storage_service,
+        &mut base_doc,
+    )
+    .await;
+
+    let fonts = FontCache::with_system_fonts();
+    let layout_engine = LayoutEngine::new(&fonts);
+
+    let mut teacher_names: HashMap<Uuid, String> = HashMap::new();
+    let mut section_students_cache: HashMap<Uuid, Vec<serde_json::Value>> = HashMap::new();
+
+    let mut archive = ZipWriter::new(Cursor::new(Vec::new()));
+    let zip_opts = FileOptions::default().compression_method(CompressionMethod::Deflated);
+    let mut used_paths: HashSet<String> = HashSet::new();
+
+    let org_name_ar = org.name_ar.clone().unwrap_or_else(|| org.name.clone());
+    let year_name = year
+        .as_ref()
+        .map(|y| {
+            if is_ar {
+                y.name_ar.clone().unwrap_or_else(|| y.name.clone())
+            } else {
+                y.name.clone()
+            }
+        })
+        .unwrap_or_default();
+    let period_name = if is_ar {
+        period
+            .name_ar
+            .clone()
+            .unwrap_or_else(|| period.name.clone())
+    } else {
+        period.name.clone()
+    };
+
+    for offering in offerings {
+        let Some(section) = section_by_id.get(&offering.section_id) else {
+            continue;
+        };
+        let section_name = if is_ar {
+            section
+                .name_ar
+                .clone()
+                .unwrap_or_else(|| section.name.clone())
+        } else {
+            section.name.clone()
+        };
+        let subject_name = subject_by_id
+            .get(&offering.subject_id)
+            .map(|s| {
+                if is_ar {
+                    s.name_ar.clone().unwrap_or_else(|| s.name.clone())
+                } else {
+                    s.name.clone()
+                }
+            })
+            .unwrap_or_else(|| offering.subject_id.to_string());
+
+        let teacher_name = if let Some(tid) = offering.instructor_id {
+            if let Some(cached) = teacher_names.get(&tid) {
+                cached.clone()
+            } else {
+                let resolved = match state.employee_repo.find_detail_by_id(tid).await {
+                    Ok(Some(emp)) => {
+                        if is_ar {
+                            emp.person
+                                .full_name_ar()
+                                .unwrap_or_else(|| emp.person.full_name().to_string())
+                        } else {
+                            emp.person.full_name().to_string()
+                        }
+                    }
+                    _ => String::new(),
+                };
+                teacher_names.insert(tid, resolved.clone());
+                resolved
+            }
+        } else {
+            String::new()
+        };
+
+        let students_rows = if let Some(cached) = section_students_cache.get(&section.id) {
+            cached.clone()
+        } else {
+            let page = state
+                .student_repo
+                .list(
+                    org_id,
+                    StudentFilter {
+                        period_id: Some(req.period_id),
+                        section_id: Some(section.id),
+                        pagination: Some(PaginationParams {
+                            page: Some(1),
+                            page_size: Some(500),
+                            sort_by: None,
+                            sort_dir: None,
+                        }),
+                        ..Default::default()
+                    },
+                )
+                .await?;
+            let mapped: Vec<serde_json::Value> = page
+                .items
+                .into_iter()
+                .enumerate()
+                .map(|(idx, detail)| {
+                    let student_name = if is_ar {
+                        detail
+                            .person
+                            .full_name_ar()
+                            .unwrap_or_else(|| detail.person.full_name().to_string())
+                    } else {
+                        detail.person.full_name().to_string()
+                    };
+                    serde_json::json!({
+                        "index": idx + 1,
+                        "studentName": student_name,
+                        "studentNumber": detail.student.student_number,
+                        "total": "",
+                        "notes": ""
+                    })
+                })
+                .collect();
+            section_students_cache.insert(section.id, mapped.clone());
+            mapped
+        };
+
+        let scheme = offering
+            .scheme_id
+            .and_then(|sid| scheme_by_id.get(&sid))
+            .or(default_scheme.as_ref());
+
+        let mut table_columns = vec![
+            serde_json::json!({ "header": "#", "headerAr": "م", "field": "index", "width": "5%", "alignment": "center" }),
+            serde_json::json!({ "header": "Student Name", "headerAr": "اسم الطالب", "field": "studentName", "width": "24%", "alignment": "start" }),
+            serde_json::json!({ "header": "Student No.", "headerAr": "الرقم الأكاديمي", "field": "studentNumber", "width": "11%", "alignment": "center" }),
+        ];
+
+        let mut total_max: f64 = 0.0;
+        let comps: Vec<_> = scheme
+            .map(|s| s.components.iter().collect())
+            .unwrap_or_default();
+        let comp_width = if comps.is_empty() {
+            "10%".to_string()
+        } else {
+            let pct = (40.0 / comps.len() as f64).clamp(6.0, 14.0);
+            format!("{pct:.0}%")
+        };
+        for comp in comps {
+            use rust_decimal::prelude::ToPrimitive;
+            let max_num = comp.max_score.to_f64().unwrap_or(0.0);
+            total_max += max_num;
+            let label = if is_ar {
+                comp.name_ar.clone().unwrap_or_else(|| comp.name.clone())
+            } else {
+                comp.name.clone()
+            };
+            let header_text = format!("{label} ({max_num})");
+            table_columns.push(serde_json::json!({
+                "header": header_text,
+                "headerAr": header_text,
+                "field": format!("comp_{}", comp.code),
+                "width": comp_width,
+                "alignment": "center"
+            }));
+        }
+
+        let total_header = if total_max > 0.0 {
+            format!("{} ({total_max})", if is_ar { "المجموع" } else { "Total" })
+        } else if is_ar {
+            "المجموع".to_string()
+        } else {
+            "Total".to_string()
+        };
+        table_columns.push(serde_json::json!({
+            "header": total_header,
+            "headerAr": total_header,
+            "field": "total",
+            "width": "9%",
+            "alignment": "center"
+        }));
+        table_columns.push(serde_json::json!({
+            "header": "Notes",
+            "headerAr": "الملاحظات",
+            "field": "notes",
+            "width": "11%",
+            "alignment": "start"
+        }));
+
+        let context_data = serde_json::json!({
+            "$org": {
+                "name": org.name,
+                "name_ar": org_name_ar,
+                "logo_url": org.logo,
+                "logo": org.logo,
+            },
+            "AcademicCalendar": {
+                "name": year_name,
+            },
+            "report": {
+                "periodName": period_name,
+            },
+            "sheet": {
+                "sectionName": section_name,
+                "subjectName": subject_name,
+                "teacherName": if teacher_name.is_empty() { "—".to_string() } else { teacher_name.clone() },
+            },
+            "tableColumns": table_columns,
+            "rows": students_rows,
+        });
+
+        let layout = layout_engine
+            .layout(&base_doc, &context_data)
+            .map_err(|e| ApiError::internal(format!("Layout error: {e}")))?;
+        let pdf_output = render_to_pdf(
+            &layout,
+            &fonts,
+            &PdfRenderConfig {
+                title: Some(format!("{section_name} - {subject_name}")),
+                ..Default::default()
+            },
+        )
+        .map_err(|e| ApiError::internal(format!("PDF render error: {e}")))?;
+
+        let teacher_dir = sanitize_zip_segment(
+            if teacher_name.is_empty() {
+                if is_ar {
+                    "بدون_معلم"
+                } else {
+                    "Unassigned"
+                }
+            } else {
+                &teacher_name
+            },
+            "teacher",
+        );
+        let sec_seg = sanitize_zip_segment(&section_name, "section");
+        let sub_seg = sanitize_zip_segment(&subject_name, "subject");
+
+        let mut rel_path = if group_by_section {
+            format!("{sec_seg}/{sub_seg} - {teacher_dir}.pdf")
+        } else {
+            format!("{teacher_dir}/{sec_seg} - {sub_seg}.pdf")
+        };
+        if used_paths.contains(&rel_path) {
+            rel_path = if group_by_section {
+                format!("{sec_seg}/{sub_seg} - {teacher_dir} ({}).pdf", offering.id)
+            } else {
+                format!("{teacher_dir}/{sec_seg} - {sub_seg} ({}).pdf", offering.id)
+            };
+        }
+        used_paths.insert(rel_path.clone());
+
+        archive
+            .start_file(&rel_path, zip_opts)
+            .map_err(|e| ApiError::internal(format!("ZIP entry error: {e}")))?;
+        archive
+            .write_all(&pdf_output.bytes)
+            .map_err(|e| ApiError::internal(format!("ZIP write error: {e}")))?;
+    }
+
+    let cursor = archive
+        .finish()
+        .map_err(|e| ApiError::internal(format!("ZIP finalize error: {e}")))?;
+    let zip_bytes = cursor.into_inner();
+
+    Ok((
+        [
+            (header::CONTENT_TYPE, "application/zip"),
+            (
+                header::CONTENT_DISPOSITION,
+                "attachment; filename=\"teacher-grade-sheets.zip\"",
+            ),
+        ],
+        zip_bytes,
+    ))
+}
+
 // ═══════════════════════════════════════════════════════════════
 // ROUTER
 // ═══════════════════════════════════════════════════════════════
@@ -2013,6 +2415,26 @@ pub fn routes() -> Router<AppState> {
             get(list_template_bindings).post(create_template_binding),
         )
         .route("/api/v1/reports/generate", post(generate_report))
+        .route(
+            "/api/v1/reports/execute",
+            post(super::manual_sheets::execute_unified_report),
+        )
+        .route(
+            "/api/v1/reports/teacher-grade-sheets/export",
+            post(super::manual_sheets::export_teacher_grade_sheets),
+        )
+        .route(
+            "/api/v1/reports/teacher-grade-sheets/zip",
+            post(super::manual_sheets::export_teacher_grade_sheets),
+        )
+        .route(
+            "/api/v1/reports/attendance-sheets/export",
+            post(super::manual_sheets::export_attendance_sheets),
+        )
+        .route(
+            "/api/v1/reports/certificates/zip",
+            post(super::manual_sheets::export_certificates_zip),
+        )
         .route("/api/v1/reports/custom", post(create_custom_report))
         .route(
             "/api/v1/reports/jobs/:id/status",

@@ -5,6 +5,7 @@ import { getLocale } from "$lib/paraglide/runtime";
 import type { AcademicPeriodDto } from "$lib/api";
 import { LoadingIndicator } from "@orbis/ui";
 import { Button } from "@orbis/ui/button";
+import { Printer } from "@orbis/icons";
 import {
   OrbisGrid,
   type GridRow,
@@ -49,6 +50,7 @@ interface Props {
   onRowsChange: (event: GridRowsChangeEvent) => void;
   onCalculate: () => void;
   onExport: () => void;
+  onOpenTeacherPrintDialog?: () => void;
   onImport: () => void;
   onRequestOverride?: () => void;
   hasPendingOverride?: boolean;
@@ -86,6 +88,7 @@ let {
   onRowsChange,
   onCalculate,
   onExport,
+  onOpenTeacherPrintDialog,
   onImport,
   onRequestOverride,
   hasPendingOverride = false,
@@ -198,6 +201,18 @@ const hasSheet = $derived(Boolean(configuredSubjects.length && rows.length));
             {m.common_action_import()}
           </Button>
         {/if}
+      {/if}
+      {#if hasSheet && onOpenTeacherPrintDialog}
+        <Button
+          variant="outline"
+          size="sm"
+          onclick={onOpenTeacherPrintDialog}
+          disabled={isExporting || busy}
+          class="gap-1.5"
+        >
+          <Printer size={14} />
+          <span>{m.academics_teacher_sheet()}</span>
+        </Button>
       {/if}
       {#if hasSheet && canEdit}
         {#if subjectId && subjectId !== "all"}

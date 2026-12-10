@@ -25,7 +25,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from "@orbis/ui/tabs";
 import { toast } from "@orbis/ui";
 import { ArrowRight, Pencil, Refresh, Plus } from "@orbis/icons";
 import { OrbisGrid, type OrbisColumnDef } from "@orbis/svelte-grid";
-import { isAr, formatDate, formatNumber } from "$lib/core/i18n";
+import { isAr, l, formatDate, formatNumber } from "$lib/core/i18n";
 import OrgUnitSheet from "$lib/features/academics/components/org-unit-sheet.svelte";
 import RoomCreateSheet from "$lib/features/academics/components/room-create-sheet.svelte";
 
@@ -225,7 +225,7 @@ const classGridSource = $derived(
   classes.map((c, i) => ({
     ...c,
     __idx: i + 1,
-    name: c.name_ar || c.name,
+    name: l(c.name_ar, c.name),
     level: c.level || "—",
     division: c.division || "—",
     students: c.current_students ?? 0,
@@ -305,7 +305,7 @@ const roomGridSource = $derived(
   rooms.map((r, i) => ({
     ...r,
     __idx: i + 1,
-    name: r.name || "—",
+    name: l(r.name_ar, r.name) || "—",
     room_type: r.room_type || "—",
     exam_committee: r.is_exam_hall
       ? m.common_rooms_exam_committee()
@@ -385,7 +385,7 @@ const staffGridSource = $derived(
     ...e,
     __idx: i + 1,
     fullName:
-      [e.first_name_ar || e.first_name, e.last_name_ar || e.last_name]
+      [l(e.first_name_ar, e.first_name), l(e.last_name_ar, e.last_name)]
         .filter(Boolean)
         .join(" ") || "—",
     empNumber: e.employee_number || "—",

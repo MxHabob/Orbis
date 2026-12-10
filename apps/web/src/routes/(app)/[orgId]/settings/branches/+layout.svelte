@@ -33,7 +33,7 @@ const menuItems = $derived([
 
 <div class="h-full w-full bg-background flex flex-col overflow-hidden font-sans text-start">
   <!-- Secondary Navigation Bar -->
-  <div class="px-6 py-2 border-b border-border/20 bg-background/50 backdrop-blur-sm shrink-0">
+  <div class="px-6 py-2 border-b border-border/20 bg-background shrink-0">
     <SecondaryMenu items={menuItems} {basePath} />
   </div>
 

@@ -7,6 +7,7 @@ pub mod event_bus;
 pub mod event_delivery;
 pub mod migration;
 pub mod models;
+pub mod reporting;
 pub mod repositories;
 pub mod security;
 pub mod utils;

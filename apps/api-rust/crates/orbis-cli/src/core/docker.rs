@@ -45,22 +45,67 @@ pub fn ensure_docker_ready_interactive() -> Result<bool> {
 
         #[cfg(target_os = "windows")]
         {
-            output::print_step("Installing Docker Desktop via winget...");
-            let status = Command::new("winget")
-                .args([
-                    "install",
-                    "-e",
-                    "--id",
-                    "Docker.DockerDesktop",
-                    "--accept-package-agreements",
-                    "--accept-source-agreements",
-                ])
+            let has_winget = Command::new("winget")
+                .arg("--version")
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
                 .status()
-                .context("Failed to launch winget. Install Docker Desktop from https://docs.docker.com/desktop/install/windows-install/")?;
-            if !status.success() {
-                return Err(anyhow!(
-                    "Docker Desktop installation did not complete. Please install it manually and re-run `orbis`."
-                ));
+                .map(|s| s.success())
+                .unwrap_or(false);
+
+            if has_winget {
+                output::print_step("Installing Docker Desktop via winget...");
+                let status = Command::new("winget")
+                    .args([
+                        "install",
+                        "-e",
+                        "--id",
+                        "Docker.DockerDesktop",
+                        "--accept-package-agreements",
+                        "--accept-source-agreements",
+                    ])
+                    .status()
+                    .context("Failed to launch winget")?;
+                if !status.success() {
+                    return Err(anyhow!(
+                        "Docker Desktop installation did not complete. Ensure Windows 10/11 64-bit with WSL 2 is enabled (https://docs.docker.com/desktop/install/windows-install/)."
+                    ));
+                }
+            } else {
+                let arch = if cfg!(target_arch = "aarch64") {
+                    "arm64"
+                } else {
+                    "amd64"
+                };
+                let installer_url = format!(
+                    "https://desktop.docker.com/win/main/{arch}/Docker%20Desktop%20Installer.exe"
+                );
+                let installer_path = std::env::temp_dir().join("DockerDesktopInstaller.exe");
+                output::print_step(
+                    "winget not found — downloading official Docker Desktop installer...",
+                );
+                let client = reqwest::blocking::Client::builder()
+                    .timeout(std::time::Duration::from_secs(300))
+                    .build()?;
+                let bytes = client
+                    .get(&installer_url)
+                    .send()
+                    .and_then(|r| r.error_for_status())
+                    .context("Failed to download Docker Desktop Installer. Install manually from https://docs.docker.com/desktop/install/windows-install/ (requires Windows 10/11 64-bit + WSL 2).")?
+                    .bytes()?;
+                std::fs::write(&installer_path, &bytes)
+                    .context("Failed to save Docker Desktop Installer")?;
+
+                output::print_step("Launching Docker Desktop Installer...");
+                let status = Command::new(&installer_path)
+                    .arg("install")
+                    .status()
+                    .context("Failed to launch Docker Desktop Installer")?;
+                if !status.success() {
+                    return Err(anyhow!(
+                        "Docker Desktop installation did not complete. Ensure WSL 2 is enabled (`wsl --install`) and see https://docs.docker.com/desktop/install/windows-install/."
+                    ));
+                }
             }
             output::print_success("Docker Desktop installed.");
         }

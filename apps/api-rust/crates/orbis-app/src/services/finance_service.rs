@@ -2153,6 +2153,28 @@ impl FinanceService {
         }
     }
 
+    async fn fee_matches_student_account(
+        &self,
+        org_id: Uuid,
+        fee: &StudentFee,
+        student_account: &Account,
+        currency_code: &str,
+    ) -> Result<bool, DomainError> {
+        let (fee_acct_id, fee_currency) = self
+            .fee_receivable_account_and_currency(org_id, fee)
+            .await?;
+        if !fee_currency.eq_ignore_ascii_case(currency_code) {
+            return Ok(false);
+        }
+        if fee_acct_id == student_account.id || student_account.parent_id == Some(fee_acct_id) {
+            return Ok(true);
+        }
+        let Some(fee_acct) = self.account_repo.find_by_id(fee_acct_id).await? else {
+            return Ok(false);
+        };
+        Ok(fee_acct.org_id == org_id && fee_acct.entity_type.as_deref() != Some("student"))
+    }
+
     async fn auto_allocate_student_fees_fifo(
         &self,
         org_id: Uuid,
@@ -2205,10 +2227,10 @@ impl FinanceService {
                 if remaining <= Decimal::ZERO {
                     break;
                 }
-                let (fee_acct_id, fee_currency) = self
-                    .fee_receivable_account_and_currency(org_id, &fee)
-                    .await?;
-                if fee_acct_id != acct_id || !fee_currency.eq_ignore_ascii_case(currency_code) {
+                if !self
+                    .fee_matches_student_account(org_id, &fee, &account, currency_code)
+                    .await?
+                {
                     continue;
                 }
                 let apply_amt = remaining.min(fee.balance_due);
@@ -2268,10 +2290,10 @@ impl FinanceService {
                 if remaining <= Decimal::ZERO {
                     break;
                 }
-                let (fee_acct_id, fee_currency) = self
-                    .fee_receivable_account_and_currency(org_id, &fee)
-                    .await?;
-                if fee_acct_id != acct_id || !fee_currency.eq_ignore_ascii_case(currency_code) {
+                if !self
+                    .fee_matches_student_account(org_id, &fee, &account, currency_code)
+                    .await?
+                {
                     continue;
                 }
                 let reverse_amt = remaining.min(fee.paid_amount);

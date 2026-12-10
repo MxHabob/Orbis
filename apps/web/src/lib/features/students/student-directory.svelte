@@ -428,6 +428,24 @@ async function deleteSelectedStudents() {
     entityType="student"
     entityIds={Array.from(selectedStudentIds)}
     entityLabels={selectedStudentLabels}
+    scopes={[
+      {
+        id: "selected",
+        label: m.common_print_multi_up_records_selected(),
+        scope: {
+          kind: "student_group",
+          student_ids: Array.from(selectedStudentIds),
+        },
+        entityIds: Array.from(selectedStudentIds),
+        entityLabels: selectedStudentLabels,
+      },
+      {
+        id: "filtered",
+        label: m.common_print_scope(),
+        entityIds: students.map((s) => String(s.id)),
+        entityLabels: students.map((s) => String(s.full_name ?? s.id)),
+      },
+    ]}
   />
 
 </div>

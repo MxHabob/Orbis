@@ -4,7 +4,12 @@
 -->
 <script lang="ts">
 import * as m from "$lib/paraglide/messages";
-import { api, extractErrorMessage, type AttendanceDto } from "$lib/api";
+import {
+  api,
+  extractErrorMessage,
+  queryKeys,
+  type AttendanceDto,
+} from "$lib/api";
 import { createQuery } from "@tanstack/svelte-query";
 import { academicContext } from "$lib/stores";
 import {
@@ -60,15 +65,15 @@ const sectionId = $derived.by(() => {
 });
 
 const subjectsQuery = createQuery(() => ({
-  queryKey: ["subjects-catalog", orgId],
+  queryKey: queryKeys.academic.subjects(orgId),
   queryFn: () => api.listSubjects(),
   staleTime: 10 * 60 * 1000,
 }));
 
 const sectionSubjectsQuery = createQuery(() => ({
-  queryKey: ["section-subjects-lookup", sectionId],
-  queryFn: () => api.listSectionSubjects(sectionId || undefined, undefined),
-  enabled: !!studentId && !studentQuery.isLoading,
+  queryKey: queryKeys.academic.SectionSubjects(sectionId, ""),
+  queryFn: () => api.listSectionSubjects(sectionId, undefined),
+  enabled: !!sectionId,
   staleTime: 5 * 60 * 1000,
 }));
 

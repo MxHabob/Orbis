@@ -120,20 +120,19 @@ async fn archive_ineligible_country_templates<C: ConnectionTrait>(
     {
         return Ok(0);
     }
-    let now = chrono::Utc::now();
     let result = db
         .execute(Statement::from_sql_and_values(
             db.get_database_backend(),
-            "UPDATE report_templates SET deleted_at = $2, updated_at = $2 \
+            "DELETE FROM report_templates \
              WHERE org_id = $1 AND code = 'academic.student-certificate-yemeni' \
-               AND is_system = TRUE AND deleted_at IS NULL \
+               AND is_system = TRUE \
                AND version = 1 AND published_version = 1 AND updated_at = created_at",
-            vec![org_id.into(), now.into()],
+            vec![org_id.into()],
         ))
         .await
         .map_err(|error| {
             DomainError::Internal(format!(
-                "Failed to archive country-ineligible certificate template: {error}"
+                "Failed to delete country-ineligible certificate template: {error}"
             ))
         })?;
     Ok(result.rows_affected())
@@ -149,15 +148,14 @@ async fn archive_ineligible_general_templates<C: ConnectionTrait>(
     {
         return Ok(0);
     }
-    let now = chrono::Utc::now();
     let result = db
         .execute(Statement::from_sql_and_values(
             db.get_database_backend(),
-            "UPDATE report_templates SET deleted_at = $2, updated_at = $2 \
-             WHERE org_id = $1 AND is_system = TRUE AND deleted_at IS NULL \
+            "DELETE FROM report_templates \
+             WHERE org_id = $1 AND is_system = TRUE \
                AND entity_type NOT IN ('finance', 'organization', 'employee', 'hr', 'document', 'user', 'department', 'general') \
                AND version = 1 AND published_version = 1 AND updated_at = created_at",
-            vec![org_id.into(), now.into()],
+            vec![org_id.into()],
         ))
         .await
         .map_err(|error| DomainError::Internal(format!("Failed to archive education templates for general ERP organization: {error}")))?;
@@ -854,6 +852,7 @@ pub fn get_master_template_definitions() -> Vec<(
                                     { "header": "Grade", "headerAr": "التقدير", "field": "gradeLetter", "width": "20%", "alignment": "center" }
                                 ],
                                 "showHeader": true,
+                                "showTotals": true,
                                 "showGrid": true,
                                 "direction": "rtl"
                             },
@@ -1185,6 +1184,8 @@ pub fn get_master_template_definitions() -> Vec<(
     ));
     templates.extend(default_grade_certificate_templates());
     templates.push(default_class_schedule_template());
+    templates.push(default_teacher_manual_grade_sheet_template());
+    templates.push(default_student_manual_attendance_sheet_template());
     templates.push(default_account_statement_template());
     templates.push(default_accounting_report_template());
     templates.extend(build_school_period_certificates());
@@ -2963,6 +2964,236 @@ fn default_user_id_card_template() -> (
     )
 }
 
+/// Official DocForge template for monthly/period manual teacher grade sheets.
+pub fn default_teacher_manual_grade_sheet_template() -> (
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+    serde_json::Value,
+) {
+    (
+        "academic.teacher-manual-grade-sheet",
+        "Teacher Monthly Grade Register",
+        "سجل الدرجات الشهري للمعلم",
+        "academic",
+        "GRADE_SHEET",
+        "A4",
+        "landscape",
+        json!({
+            "version": "2.0",
+            "meta": {
+                "name": "Teacher Monthly Grade Register",
+                "nameAr": "سجل الدرجات الشهري للمعلم",
+                "documentType": "GRADE_SHEET",
+                "entityType": "academic",
+                "locale": "ar",
+                "pageSetup": {
+                    "size": "A4",
+                    "orientation": "landscape",
+                    "margins": { "top": 8, "bottom": 8, "left": 8, "right": 8 },
+                    "unit": "mm"
+                }
+            },
+            "variables": {
+                "AcademicCalendar.name": { "source": "AcademicCalendar.name", "type": "string", "label": "Academic Year", "labelAr": "العام الدراسي" },
+                "report.periodName": { "source": "report.periodName", "type": "string", "label": "Period", "labelAr": "الفترة" },
+                "sheet.sectionName": { "source": "sheet.sectionName", "type": "string", "label": "Section", "labelAr": "الصف / الشعبة" },
+                "sheet.subjectName": { "source": "sheet.subjectName", "type": "string", "label": "Subject", "labelAr": "المادة" },
+                "sheet.teacherName": { "source": "sheet.teacherName", "type": "string", "label": "Teacher", "labelAr": "أستاذ المادة" }
+            },
+            "assets": {},
+            "pages": [{
+                "type": "Page",
+                "id": "p1",
+                "children": [
+                    {
+                        "type": "Shape",
+                        "id": "tgs-frame",
+                        "props": { "shapeType": "rectangle", "fillColor": "#ffffff", "strokeColor": "#1e3a5f", "strokeWidth": 0.8, "borderRadius": 2 },
+                        "position": { "x": 6, "y": 6, "width": 285, "height": 198 }
+                    },
+                    {
+                        "type": "Shape",
+                        "id": "tgs-header-bg",
+                        "props": { "shapeType": "rectangle", "fillColor": "#f1f5f9", "strokeColor": "#cbd5e1", "strokeWidth": 0.5, "borderRadius": 2 },
+                        "position": { "x": 9, "y": 9, "width": 279, "height": 24 }
+                    },
+                    {
+                        "type": "Text",
+                        "id": "tgs-org-col",
+                        "props": { "content": "{{$org.name_ar}}\nالعام: {{AcademicCalendar.name}} | الفترة: {{report.periodName}}", "fontSize": 9, "fontFamily": "Rubik", "fontWeight": "bold", "color": "#0f172a", "textAlign": "start", "direction": "rtl", "lineHeight": 1.5 },
+                        "position": { "x": 188, "y": 11, "width": 96, "height": 20 }
+                    },
+                    {
+                        "type": "Text",
+                        "id": "tgs-title-col",
+                        "props": { "content": "سجل الدرجات الشهري للمعلم\nكشف الرصد اليدوي للدرجات", "fontSize": 11.5, "fontFamily": "Rubik", "fontWeight": "bold", "color": "#1e3a5f", "textAlign": "center", "direction": "rtl", "lineHeight": 1.35 },
+                        "position": { "x": 106, "y": 11, "width": 80, "height": 20 }
+                    },
+                    {
+                        "type": "Text",
+                        "id": "tgs-meta-col",
+                        "props": { "content": "الصف: {{sheet.sectionName}} | المادة: {{sheet.subjectName}}\nأستاذ المادة: {{sheet.teacherName}}", "fontSize": 9, "fontFamily": "Rubik", "fontWeight": "bold", "color": "#0f172a", "textAlign": "end", "direction": "rtl", "lineHeight": 1.5 },
+                        "position": { "x": 12, "y": 11, "width": 92, "height": 20 }
+                    },
+                    {
+                        "type": "Table",
+                        "id": "tgs-table",
+                        "props": {
+                            "dataSource": "rows",
+                            "columnsSource": "tableColumns",
+                            "fitToBounds": false,
+                            "columns": [
+                                { "header": "#", "headerAr": "م", "field": "index", "width": "5%", "alignment": "center" },
+                                { "header": "Student Name", "headerAr": "اسم الطالب", "field": "studentName", "width": "25%", "alignment": "start" },
+                                { "header": "Student No.", "headerAr": "الرقم الأكاديمي", "field": "studentNumber", "width": "12%", "alignment": "center" },
+                                { "header": "Total", "headerAr": "المجموع", "field": "total", "width": "10%", "alignment": "center" },
+                                { "header": "Notes", "headerAr": "الملاحظات", "field": "notes", "width": "14%", "alignment": "start" }
+                            ],
+                            "showHeader": true,
+                            "showGrid": true,
+                            "showBorder": true,
+                            "direction": "rtl",
+                            "style": {
+                                "headerBgColor": "#e2e8f0",
+                                "headerTextColor": "#0f172a",
+                                "alternateRowBgColor": "#f8fafc",
+                                "borderColor": "#64748b",
+                                "borderWidth": 0.5,
+                                "headerFontSize": 8.5,
+                                "fontSize": 8.0,
+                                "rowHeight": 16.0,
+                                "padding": 3
+                            }
+                        },
+                        "position": { "x": 9, "y": 36, "width": 279, "height": 152 }
+                    },
+                    {
+                        "type": "Text",
+                        "id": "tgs-footer",
+                        "props": { "content": "توقيع أستاذ المادة: _______________________          اعتماد الإدارة: _______________________          التاريخ: ____ / ____ / 20____", "fontSize": 8.5, "fontFamily": "Rubik", "fontWeight": "bold", "color": "#334155", "textAlign": "center", "direction": "rtl" },
+                        "position": { "x": 12, "y": 192, "width": 273, "height": 8 }
+                    }
+                ]
+            }]
+        }),
+    )
+}
+
+pub fn default_student_manual_attendance_sheet_template() -> (
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+    serde_json::Value,
+) {
+    (
+        "academic.student-manual-attendance-sheet",
+        "Student Manual Attendance Register",
+        "كشف التحضير اليدوي للطلاب",
+        "section",
+        "REPORT",
+        "A4",
+        "portrait",
+        json!({
+            "version": "2.0",
+            "meta": {
+                "name": "Student Manual Attendance Register",
+                "nameAr": "كشف التحضير اليدوي للطلاب",
+                "documentType": "REPORT",
+                "entityType": "section",
+                "locale": "ar",
+                "pageSetup": { "size": "A4", "orientation": "portrait", "margins": { "top": 6, "bottom": 6, "left": 6, "right": 6 }, "unit": "mm" }
+            },
+            "variables": {
+                "sheet.sectionName": { "source": "sheet.sectionName", "type": "string", "label": "Section", "labelAr": "الصف والشعبة" },
+                "sheet.cadenceLabel": { "source": "sheet.cadenceLabel", "type": "string", "label": "Cadence", "labelAr": "نوع الكشف" },
+                "sheet.rangeLabel": { "source": "sheet.rangeLabel", "type": "string", "label": "Range", "labelAr": "النطاق الزمني" },
+                "sheet.advisorName": { "source": "sheet.advisorName", "type": "string", "label": "Homeroom Advisor", "labelAr": "مربي الفصل" }
+            },
+            "assets": {},
+            "pages": [{
+                "type": "Page",
+                "id": "p1",
+                "children": [
+                    {
+                        "type": "Shape",
+                        "id": "att-frame",
+                        "props": { "shapeType": "rectangle", "fillColor": "#ffffff", "strokeColor": "#1e3a5f", "strokeWidth": 0.8, "borderRadius": 2 },
+                        "position": { "x": 6, "y": 6, "width": 198, "height": 285 }
+                    },
+                    {
+                        "type": "Shape",
+                        "id": "att-header-bg",
+                        "props": { "shapeType": "rectangle", "fillColor": "#f1f5f9", "strokeColor": "#cbd5e1", "strokeWidth": 0.5, "borderRadius": 2 },
+                        "position": { "x": 9, "y": 9, "width": 192, "height": 24 }
+                    },
+                    {
+                        "type": "Text",
+                        "id": "att-org-col",
+                        "props": { "content": "{{$org.name_ar}}\nالعام: {{AcademicCalendar.name}} | {{sheet.rangeLabel}}", "fontSize": 8.5, "fontFamily": "Rubik", "fontWeight": "bold", "color": "#0f172a", "textAlign": "start", "direction": "rtl", "lineHeight": 1.45 },
+                        "position": { "x": 136, "y": 11, "width": 62, "height": 20 }
+                    },
+                    {
+                        "type": "Text",
+                        "id": "att-title-col",
+                        "props": { "content": "سجل التحضير اليدوي للطلاب\n{{sheet.cadenceLabel}}", "fontSize": 10.5, "fontFamily": "Rubik", "fontWeight": "bold", "color": "#1e3a5f", "textAlign": "center", "direction": "rtl", "lineHeight": 1.35 },
+                        "position": { "x": 74, "y": 11, "width": 60, "height": 20 }
+                    },
+                    {
+                        "type": "Text",
+                        "id": "att-meta-col",
+                        "props": { "content": "الصف والشعبة: {{sheet.sectionName}}\nمربي الفصل: {{sheet.advisorName}} | الطلاب: {{sheet.studentCount}}", "fontSize": 8.5, "fontFamily": "Rubik", "fontWeight": "bold", "color": "#0f172a", "textAlign": "end", "direction": "rtl", "lineHeight": 1.45 },
+                        "position": { "x": 12, "y": 11, "width": 60, "height": 20 }
+                    },
+                    {
+                        "type": "Table",
+                        "id": "att-table",
+                        "props": {
+                            "dataSource": "rows",
+                            "columnsSource": "tableColumns",
+                            "fitToBounds": false,
+                            "columns": [
+                                { "header": "#", "headerAr": "م", "field": "index", "width": "5%", "alignment": "center" },
+                                { "header": "Student Name", "headerAr": "اسم الطالب", "field": "studentName", "width": "30%", "alignment": "start" }
+                            ],
+                            "showHeader": true,
+                            "showGrid": true,
+                            "showBorder": true,
+                            "direction": "rtl",
+                            "style": {
+                                "headerBgColor": "#e2e8f0",
+                                "headerTextColor": "#0f172a",
+                                "alternateRowBgColor": "#f8fafc",
+                                "borderColor": "#64748b",
+                                "borderWidth": 0.5,
+                                "headerFontSize": 7.5,
+                                "fontSize": 8.0,
+                                "rowHeight": 16.0,
+                                "padding": 2
+                            }
+                        },
+                        "position": { "x": 9, "y": 36, "width": 192, "height": 236 }
+                    },
+                    {
+                        "type": "Text",
+                        "id": "att-legend",
+                        "props": { "content": "الرموز: (ح) حاضر | (غ) غائب | (م) مستأذن | (ت) متأخر     توقيع المربي: ____________   الإدارة: ____________", "fontSize": 7.5, "fontFamily": "Rubik", "fontWeight": "bold", "color": "#334155", "textAlign": "center", "direction": "rtl" },
+                        "position": { "x": 12, "y": 278, "width": 186, "height": 9 }
+                    }
+                ]
+            }]
+        }),
+    )
+}
+
 fn default_class_schedule_template() -> (
     &'static str,
     &'static str,
@@ -3466,7 +3697,7 @@ fn build_school_period_certificates() -> Vec<MasterTemplateTuple> {
                                     { "header": "Grade", "headerAr": "التقدير", "field": "gradeLetter", "width": "16%", "alignment": "center" }
                                 ],
                                 "showHeader": true,
-                                "showTotals": false,
+                                "showTotals": true,
                                 "showGrid": true,
                                 "showBorder": true,
                                 "direction": "rtl",

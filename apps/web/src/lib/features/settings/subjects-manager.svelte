@@ -46,7 +46,6 @@ async function refreshSubjects() {
   await queryClient.invalidateQueries({
     queryKey: queryKeys.academic.subjects(orgId),
   });
-  await subjectsQuery.refetch();
 }
 
 const gridSource = $derived(

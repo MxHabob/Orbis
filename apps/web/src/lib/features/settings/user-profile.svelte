@@ -371,12 +371,9 @@ const unlockMutation = createMutation(() => ({
     userName={user?.full_name || user?.full_name_ar || email}
     assignedGroupIds={userAssignedGroupIds}
     onsaved={async () => {
-      await Promise.all([
-        queryClient.invalidateQueries({
-          queryKey: ["user_assigned_groups", orgId, userId],
-        }),
-        groupsQuery.refetch(),
-      ]);
+      await queryClient.invalidateQueries({
+        queryKey: ["user_assigned_groups", orgId, userId],
+      });
     }}
   />
 

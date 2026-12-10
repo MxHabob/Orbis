@@ -246,15 +246,117 @@ pub fn rewrite_pg_host(url: &str, new_host: &str) -> String {
     url.to_string()
 }
 
+pub fn sqlite_url_for_path(path: &Path) -> String {
+    format!(
+        "sqlite://{}?mode=rwc",
+        path.to_string_lossy().replace('\\', "/")
+    )
+}
+
 pub fn default_sqlite_url() -> String {
     let path = CliState::state_dir().join("orbis.db");
     if let Some(parent) = path.parent() {
         let _ = fs::create_dir_all(parent);
     }
-    format!(
-        "sqlite://{}?mode=rwc",
-        path.to_string_lossy().replace('\\', "/")
-    )
+    sqlite_url_for_path(&path)
+}
+
+/// Discovers existing non-empty SQLite Orbis databases across CLI and Desktop directories.
+pub fn discover_existing_sqlite_dbs() -> Vec<PathBuf> {
+    let mut candidates = vec![CliState::state_dir().join("orbis.db")];
+
+    #[cfg(target_os = "windows")]
+    {
+        if let Ok(appdata) = std::env::var("APPDATA") {
+            let base = PathBuf::from(appdata);
+            candidates.push(base.join("com.orbis.desktop").join("orbis.db"));
+            candidates.push(base.join("Orbis").join("orbis.db"));
+        }
+        if let Ok(local) = std::env::var("LOCALAPPDATA") {
+            let base = PathBuf::from(local);
+            candidates.push(base.join("com.orbis.desktop").join("orbis.db"));
+            candidates.push(base.join("Orbis").join("orbis.db"));
+        }
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    if let Ok(home) = std::env::var("HOME") {
+        let home_dir = PathBuf::from(home);
+        candidates.push(
+            home_dir
+                .join(".local")
+                .join("share")
+                .join("com.orbis.desktop")
+                .join("orbis.db"),
+        );
+        candidates.push(
+            home_dir
+                .join(".local")
+                .join("share")
+                .join("Orbis")
+                .join("orbis.db"),
+        );
+        candidates.push(
+            home_dir
+                .join("Library")
+                .join("Application Support")
+                .join("com.orbis.desktop")
+                .join("orbis.db"),
+        );
+    }
+
+    if let Ok(url) = orbis_infra::config::resolve_database_url()
+        && url.starts_with("sqlite://")
+    {
+        let raw = url
+            .trim_start_matches("sqlite://")
+            .split('?')
+            .next()
+            .unwrap_or("");
+        if !raw.is_empty() {
+            candidates.push(PathBuf::from(raw));
+        }
+    }
+
+    let mut seen = std::collections::HashSet::new();
+    candidates
+        .into_iter()
+        .filter(|p| p.is_file() && fs::metadata(p).map(|m| m.len() > 0).unwrap_or(false))
+        .filter(|p| {
+            let key = fs::canonicalize(p).unwrap_or_else(|_| p.clone());
+            seen.insert(key)
+        })
+        .collect()
+}
+
+/// Human-readable summary of the active database target (without leaking credentials).
+pub fn describe_active_database() -> String {
+    let url = if let Some(state) = CliState::load() {
+        state.host_database_url()
+    } else if let Ok(env_url) = std::env::var("DATABASE_URL")
+        && !env_url.trim().is_empty()
+    {
+        env_url
+    } else if let Some(found) = discover_existing_sqlite_dbs().into_iter().next() {
+        sqlite_url_for_path(&found)
+    } else {
+        return "not configured".to_string();
+    };
+
+    if url.starts_with("sqlite:") {
+        let path = url
+            .trim_start_matches("sqlite://")
+            .trim_start_matches("sqlite:")
+            .split('?')
+            .next()
+            .unwrap_or("orbis.db");
+        return format!("SQLite: {path}");
+    }
+    if url.starts_with("postgres") {
+        let host_part = url.split('@').nth(1).unwrap_or("postgres");
+        return format!("PostgreSQL: {host_part}");
+    }
+    "configured".to_string()
 }
 
 pub fn native_license_dir() -> PathBuf {

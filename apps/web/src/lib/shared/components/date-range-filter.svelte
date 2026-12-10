@@ -21,12 +21,14 @@ const presets: {
   { id: "today", label: m.finance_ui_today },
   { id: "this_month", label: m.finance_ui_this_month },
   { id: "year_to_date", label: m.finance_ui_year_to_date },
+  { id: "all_time", label: m.finance_ui_all_time },
 ];
 
 const selectedLabel = $derived.by(() => {
   if (value.preset === "today") return m.finance_ui_today();
   if (value.preset === "this_month") return m.finance_ui_this_month();
   if (value.preset === "year_to_date") return m.finance_ui_year_to_date();
+  if (value.preset === "all_time") return m.finance_ui_all_time();
   return m.finance_ui_custom_range();
 });
 
@@ -70,7 +72,7 @@ function updateDate(field: "fromDate" | "toDate", date: string) {
           {...props}
           variant="outline"
           size="sm"
-          class="h-8 w-[7.25rem] max-w-[7.25rem] min-w-0 gap-1.5 rounded-s-md rounded-e-none border-e-0 px-2 text-xs shadow-xs"
+          class="h-8 w-[7.25rem] max-w-[7.25rem] min-w-0 gap-1.5 px-2 text-xs shadow-xs {value.preset === 'all_time' ? 'rounded-md' : 'rounded-s-md rounded-e-none border-e-0'}"
           aria-label={m.finance_ui_filter_by_date()}
           aria-haspopup="dialog"
         >
@@ -80,7 +82,7 @@ function updateDate(field: "fromDate" | "toDate", date: string) {
         </Button>
       {/snippet}
     </PopoverTrigger>
-    <div class="flex h-8 min-w-0 max-w-full items-center rounded-e-md border border-input bg-background shadow-xs">
+    <div class="{value.preset === 'all_time' ? 'hidden' : 'flex'} h-8 min-w-0 max-w-full items-center rounded-e-md border border-input bg-background shadow-xs">
       {#if value.preset === "today"}
         <Input
           type="date"

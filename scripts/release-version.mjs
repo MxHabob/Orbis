@@ -11,6 +11,7 @@ const rootDir = path.resolve(
 const paths = {
   apiPackage: "apps/api-rust/package.json",
   apiAppCargo: "apps/api-rust/crates/orbis-app/Cargo.toml",
+  apiCliCargo: "apps/api-rust/crates/orbis-cli/Cargo.toml",
   apiServerCargo: "apps/api-rust/crates/orbis-server/Cargo.toml",
   apiCargoLock: "apps/api-rust/Cargo.lock",
   desktopPackage: "apps/desktop/package.json",
@@ -235,6 +236,12 @@ function main() {
       nextVersion,
       "API application Cargo package",
     ),
+    apiCliCargo: replaceVersion(
+      original.apiCliCargo,
+      /(^\[package\][\s\S]*?^version\s*=\s*")([^"]+)(")/m,
+      nextVersion,
+      "API CLI Cargo package",
+    ),
     apiServerCargo: replaceVersion(
       original.apiServerCargo,
       /(^\[package\][\s\S]*?^version\s*=\s*")([^"]+)(")/m,
@@ -243,8 +250,12 @@ function main() {
     ),
     apiCargoLock: replaceCargoLockPackageVersion(
       replaceCargoLockPackageVersion(
-        original.apiCargoLock,
-        "orbis-app",
+        replaceCargoLockPackageVersion(
+          original.apiCargoLock,
+          "orbis-app",
+          nextVersion,
+        ),
+        "orbis-cli",
         nextVersion,
       ),
       "orbis-server",

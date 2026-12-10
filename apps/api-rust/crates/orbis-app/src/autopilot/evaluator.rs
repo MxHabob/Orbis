@@ -270,12 +270,13 @@ impl AutopilotEvaluator {
 
             // Grade Entry Window: Close (explicit deadline or end_date + grade_entry_auto_close_days)
             let grade_close_at = period.grade_entry_ends_at.or_else(|| {
-                settings.academic.grade_entry_auto_close.then(|| {
-                    period.end_date
-                        + chrono::Duration::days(
-                            settings.autopilot.grade_entry_auto_close_days as i64,
-                        )
-                })
+                (settings.academic.grade_entry_auto_close || settings.autopilot.auto_lock_grades)
+                    .then(|| {
+                        period.end_date
+                            + chrono::Duration::days(
+                                settings.autopilot.grade_entry_auto_close_days as i64,
+                            )
+                    })
             });
 
             // Transition to GradeSubmission after end_date while grade entry is still open

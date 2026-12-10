@@ -1097,6 +1097,7 @@ pub async fn start_bulk_register_students_job(
 
     let job_id = job.id;
     let org_id = ctx.tenant_id;
+    state.emit_invalidation(org_id, "jobs", "/api/v1/jobs/active");
     let atomic = p.atomic;
     let dry_run = p.dry_run;
 
@@ -1132,6 +1133,8 @@ pub async fn start_bulk_register_students_job(
                     override_targets,
                 )
                 .await;
+                state.emit_invalidation(org_id, "jobs", "/api/v1/jobs/active");
+                state.emit_invalidation(org_id, "students", "/api/v1/students/bulk-register");
             }
             Err(err) => {
                 orbis_infra::repositories::job_persistence::fail_job(
@@ -1142,6 +1145,7 @@ pub async fn start_bulk_register_students_job(
                     None,
                 )
                 .await;
+                state.emit_invalidation(org_id, "jobs", "/api/v1/jobs/active");
             }
         }
     });

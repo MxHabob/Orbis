@@ -471,7 +471,7 @@ function handleDrop(e: DragEvent, day: number, slotId: string) {
                 {:else if onCellClick}
                   <button
                     type="button"
-                    class="flex flex-1 w-full items-center justify-center rounded-md border border-dashed border-transparent text-muted-foreground/70 opacity-0 transition-all hover:border-primary/40 hover:bg-primary/5 hover:text-primary group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    class="flex flex-1 w-full items-center justify-center rounded-md border border-dashed border-transparent text-muted-foreground/70 opacity-0 transition-[opacity,background-color,border-color,color] hover:border-primary/40 hover:bg-primary/5 hover:text-primary group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     onclick={() => onCellClick(dayValue, String(slot.id))}
                     aria-label={isArabic ? "إضافة حصة" : "Add lesson"}
                     title={isArabic ? "إضافة حصة" : "Add lesson"}

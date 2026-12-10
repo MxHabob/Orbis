@@ -9,7 +9,7 @@
 import { toast } from "@orbis/ui";
 import { soundEngine } from "$lib/core/sound/sound-engine.svelte";
 import { api, extractErrorMessage } from "$lib/api";
-import { subscribeTokenUpdated } from "$lib/api/session-recovery";
+import { realtimeSync } from "$lib/api/realtime-sync";
 import { isDesktopApp } from "$lib/api/runtime";
 import type { NotificationDto } from "$lib/api/types";
 import * as m from "$lib/paraglide/messages";
@@ -31,10 +31,9 @@ class NotificationStore {
   hasUnread = $derived(this.unreadCount > 0);
 
   private unlistenFn: (() => void) | null = null;
-  private unlistenToken: (() => void) | null = null;
+  private unlistenConnection: (() => void) | null = null;
   private unlistenNotificationAction: { unregister: () => void } | null = null;
   private sseSource: EventSource | null = null;
-  private lastSseBaseUrl: string | null = null;
   private loadRequestId = 0;
 
   async init(): Promise<void> {
@@ -228,59 +227,36 @@ class NotificationStore {
       }
     }
 
-    try {
-      let baseUrl = import.meta.env?.VITE_API_URL ?? "http://localhost:3000";
-      if (isDesktopApp) {
-        const connection = await api.connectionGetConfig();
-        if (connection.mode !== "api") {
-          await this.setupEventListener();
-          return;
-        }
-        if (!connection.api?.server_url) {
-          console.warn(
-            "Cannot start notification stream: API server URL is missing.",
-          );
-          return;
-        }
-        baseUrl = connection.api.server_url;
-      }
+    if (isDesktopApp) {
+      await this.setupEventListener();
+    }
 
-      if (!this.unlistenToken) {
-        this.unlistenToken = subscribeTokenUpdated((newToken) => {
-          if (this.lastSseBaseUrl && newToken) {
-            this.setupSse(this.lastSseBaseUrl, newToken);
+    if (!this.unlistenConnection) {
+      this.unlistenConnection = realtimeSync.subscribeConnection(
+        ({ baseUrl, token }) => {
+          if (baseUrl && token) {
+            this.setupSse(baseUrl, token);
+          } else {
+            this.closeSse();
           }
-        });
-      }
-      this.setupSse(baseUrl);
-    } catch (e: unknown) {
-      console.warn(
-        "Failed to set up notification updates:",
-        extractErrorMessage(e),
+        },
       );
     }
   }
 
-  private setupSse(baseUrl: string, explicitToken?: string): void {
+  private closeSse(): void {
+    if (this.sseSource) {
+      this.sseSource.close();
+      this.sseSource = null;
+    }
+  }
+
+  private setupSse(baseUrl: string, token: string): void {
     if (typeof EventSource === "undefined") return;
 
     try {
       const endpoint = baseUrl.replace(/\/+$/, "");
-      this.lastSseBaseUrl = endpoint;
-      const scope =
-        localStorage.getItem("orbis_connection_scope") ||
-        sessionStorage.getItem("orbis_connection_scope");
-      if (scope !== `api:${endpoint}`) return;
-      const token =
-        explicitToken ||
-        localStorage.getItem("orbis_token") ||
-        sessionStorage.getItem("orbis_token");
-      if (!token) return;
-
-      if (this.sseSource) {
-        this.sseSource.close();
-        this.sseSource = null;
-      }
+      this.closeSse();
 
       const url = `${endpoint}/api/v1/notifications/stream?token=${encodeURIComponent(token)}`;
       const es = new EventSource(url);
@@ -365,18 +341,15 @@ class NotificationStore {
       this.unlistenFn();
       this.unlistenFn = null;
     }
-    if (this.unlistenToken) {
-      this.unlistenToken();
-      this.unlistenToken = null;
+    if (this.unlistenConnection) {
+      this.unlistenConnection();
+      this.unlistenConnection = null;
     }
     if (this.unlistenNotificationAction) {
       this.unlistenNotificationAction.unregister();
       this.unlistenNotificationAction = null;
     }
-    if (this.sseSource) {
-      this.sseSource.close();
-      this.sseSource = null;
-    }
+    this.closeSse();
   }
 }
 

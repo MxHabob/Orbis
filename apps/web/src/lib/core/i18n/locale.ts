@@ -1,4 +1,5 @@
 import { getLocale } from "$lib/paraglide/runtime";
+import { localeState } from "./locale-state.svelte";
 
 /**
  * Returns the localized value based on the current locale.
@@ -8,6 +9,7 @@ export function l<Arabic, English>(
   arValue: Arabic,
   enValue: English,
 ): Arabic | English {
+  void localeState.revision;
   const isArabic = getLocale() === "ar";
   if (isArabic) {
     return arValue !== undefined && arValue !== null && (arValue as any) !== ""
@@ -24,5 +26,6 @@ export function l<Arabic, English>(
  * Checks if the current locale is Arabic.
  */
 export function isAr(): boolean {
+  void localeState.revision;
   return getLocale() === "ar";
 }

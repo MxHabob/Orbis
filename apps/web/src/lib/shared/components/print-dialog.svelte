@@ -69,6 +69,7 @@ import {
   createShowInFolderToastAction,
   downloadBlob,
   revealDownloadedPath,
+  saveReportOutput,
 } from "$lib/shared/utils/download";
 import { buildExportFilename } from "$lib/shared/utils/export";
 import {
@@ -85,27 +86,101 @@ import SplitActionMenu, {
 
 // ── Props ────────────────────────────────────────────────────
 
+export interface UnifiedPrintExtraAction {
+  id: string;
+  label: string;
+  format: "pdf" | "xlsx" | "csv";
+  bundle?: "auto" | "zip";
+  scope?:
+    | { kind: "student"; student_id: string }
+    | { kind: "student_group"; student_ids: string[] }
+    | { kind: "section"; section_id: string }
+    | { kind: "grade"; grade_id?: string; level?: string }
+    | { kind: "organization" }
+    | { kind: "org_unit"; org_unit_path: string };
+  parameters?: Record<
+    string,
+    | { type: "id" | "text" | "enum" | "date"; value: string }
+    | { type: "id_list"; value: string[] }
+  >;
+  filenameBase?: string;
+}
+
+export interface UnifiedPrintConfig {
+  reportCode: string;
+  scope:
+    | { kind: "student"; student_id: string }
+    | { kind: "student_group"; student_ids: string[] }
+    | { kind: "section"; section_id: string }
+    | { kind: "grade"; grade_id?: string; level?: string }
+    | { kind: "organization" }
+    | { kind: "org_unit"; org_unit_path: string };
+  parameters?: Record<
+    string,
+    | { type: "id" | "text" | "enum" | "date"; value: string }
+    | { type: "id_list"; value: string[] }
+  >;
+  filenameBase?: string;
+  preferBatchPrint?: boolean;
+  extraActions?: UnifiedPrintExtraAction[];
+}
+
+export interface PrintScopeOption {
+  id: string;
+  label: string;
+  scope?: UnifiedPrintConfig["scope"];
+  entityIds?: string[];
+  entityLabels?: string[];
+  parameters?: Record<string, unknown>;
+  reportCode?: string;
+}
+
 let {
   open = $bindable(false),
   entityType,
   documentType,
+  defaultTemplateCode,
   entityIds = [],
   entityLabels = [],
   contexts: suppliedContexts,
   parameters: suppliedParameters,
+  reportCode,
+  unifiedReport,
+  scopes,
 }: {
   open: boolean;
   entityType: string;
   documentType?: string;
+  defaultTemplateCode?: string;
   entityIds: string[];
   entityLabels?: string[];
   contexts?: Record<string, unknown>[];
   parameters?: Record<string, unknown>;
+  reportCode?: string;
+  unifiedReport?: UnifiedPrintConfig;
+  scopes?: PrintScopeOption[];
 } = $props();
 
 // ── State ────────────────────────────────────────────────────
 
 let selectedTemplateId = $state<string>("");
+let selectedScopeId = $state<string>("");
+const activeScopeOption = $derived(
+  scopes?.find((s) => s.id === selectedScopeId) ?? scopes?.[0],
+);
+const effectiveEntityIds = $derived(activeScopeOption?.entityIds ?? entityIds);
+const effectiveEntityLabels = $derived(
+  activeScopeOption?.entityLabels ?? entityLabels,
+);
+const effectiveParameters = $derived(
+  activeScopeOption?.parameters ?? suppliedParameters,
+);
+const effectiveReportCode = $derived(
+  activeScopeOption?.reportCode ?? reportCode,
+);
+const effectiveUnifiedScope = $derived(
+  activeScopeOption?.scope ?? unifiedReport?.scope,
+);
 let activeTab = $state(getSavedPrintActiveTab());
 let pdfPreviewLoading = $state(false);
 let pdfUrl = $state<string | null>(null);
@@ -183,14 +258,59 @@ const selectedTemplate = $derived(
     null,
 );
 let configuredTemplateId = "";
+let exportingUnifiedExtra = $state(false);
+const templateStorageKey = $derived(defaultTemplateCode ?? documentType);
+
+async function runUnifiedExtraAction(action: UnifiedPrintExtraAction) {
+  if (!unifiedReport) return;
+  exportingUnifiedExtra = true;
+  try {
+    const scope = action.scope ?? effectiveUnifiedScope ?? unifiedReport.scope;
+    const bundle = action.bundle ?? "auto";
+    const bytes = await api.executeReport({
+      reportCode: unifiedReport.reportCode,
+      scope,
+      parameters: {
+        ...(unifiedReport.parameters ?? {}),
+        ...(action.parameters ?? {}),
+      },
+      format: action.format,
+      delivery: "sync",
+      bundle,
+      templateId: selectedTemplateKey || undefined,
+      locale: getLocale() === "ar" ? "ar" : "en",
+    });
+    const ext = bundle === "zip" ? "zip" : action.format;
+    const filename = buildExportFilename(
+      [
+        action.filenameBase ?? unifiedReport.filenameBase ?? unifiedReport.reportCode,
+        new Date().toISOString().slice(0, 10),
+      ],
+      ext,
+    );
+    await saveReportOutput(bytes, filename, ext);
+  } catch (e: unknown) {
+    toast.error(extractErrorMessage(e));
+  } finally {
+    exportingUnifiedExtra = false;
+  }
+}
+
 const printActions = $derived<SplitActionItem[]>([
   {
     id: "save-pdf",
     label: m.common_print_multi_up_download(),
     icon: Download,
-    disabled: !pdfBytes || generatingPdf || isBatchProcessing,
+    disabled: !pdfBytes || generatingPdf || isBatchProcessing || exportingUnifiedExtra,
     onSelect: savePdf,
   },
+  ...(unifiedReport?.extraActions ?? []).map((act) => ({
+    id: act.id,
+    label: act.label,
+    icon: Download,
+    disabled: generatingPdf || isBatchProcessing || exportingUnifiedExtra,
+    onSelect: () => void runUnifiedExtraAction(act),
+  })),
 ]);
 const selectedTemplateKey = $derived(selectedTemplate?.id ?? "");
 const templateLoadError = $derived(
@@ -423,7 +543,7 @@ async function generatePdf(): Promise<boolean> {
     previewError = m.common_print_multi_up_no_templates();
     return false;
   }
-  if (entityIds.length === 0) {
+  if (!unifiedReport && !effectiveReportCode && effectiveEntityIds.length === 0) {
     previewError = m.shared_ui_print_preview_failed();
     return false;
   }
@@ -435,15 +555,44 @@ async function generatePdf(): Promise<boolean> {
     if (!template) throw new Error(m.common_print_multi_up_no_templates());
 
     const docJson = template.document_json;
-    const generatedBytes = await batchPrintMutation.mutateAsync({
-      templateId: selectedTemplateKey,
-      documentJson: suppliedParameters ? undefined : docJson,
-      contexts: suppliedParameters ? undefined : await resolveContexts(),
-      parameters: suppliedParameters,
-      title: template.name,
-      batchConfig: JSON.parse(serializeMultiUpConfig(multiUpConfig)),
-      locale: getLocale(),
-    });
+    const generatedBytes =
+      unifiedReport && !unifiedReport.preferBatchPrint
+        ? await api.executeReport({
+          reportCode: unifiedReport.reportCode,
+          scope: effectiveUnifiedScope ?? unifiedReport.scope,
+          parameters: unifiedReport.parameters,
+          format: "pdf",
+          delivery: "sync",
+          bundle: "auto",
+          templateId: selectedTemplateKey,
+          locale: getLocale() === "ar" ? "ar" : "en",
+        })
+      : await batchPrintMutation.mutateAsync({
+          templateId: selectedTemplateKey,
+          reportCode: effectiveReportCode,
+          documentJson: effectiveParameters || effectiveReportCode ? undefined : docJson,
+          contexts: effectiveParameters || effectiveReportCode ? undefined : await resolveContexts(),
+          parameters: effectiveParameters,
+          title: template.name,
+          batchConfig: JSON.parse(serializeMultiUpConfig(multiUpConfig)),
+          locale: getLocale(),
+        });
+    const isZip =
+      generatedBytes.length >= 2 &&
+      generatedBytes[0] === 0x50 &&
+      generatedBytes[1] === 0x4b;
+    if (isZip) {
+      const zipName = buildExportFilename(
+        [
+          unifiedReport?.filenameBase ?? effectiveReportCode ?? "export",
+          new Date().toISOString().slice(0, 10),
+        ],
+        "zip",
+      );
+      await saveReportOutput(generatedBytes, zipName, "zip");
+      return true;
+    }
+
     const isPdf =
       generatedBytes.length >= 4 &&
       generatedBytes[0] === 0x25 &&
@@ -480,10 +629,18 @@ async function generatePdf(): Promise<boolean> {
   }
 }
 
+function handleScopeChange(nextScopeId: string | undefined) {
+  if (!nextScopeId) return;
+  selectedScopeId = nextScopeId;
+  clearPdfPreview();
+  previewError = null;
+  void generatePdf();
+}
+
 function handleTemplateChange(templateId: string | undefined) {
   if (!templateId) return;
   selectedTemplateId = templateId;
-  saveSelectedPrintTemplateId(entityType, documentType, templateId);
+  saveSelectedPrintTemplateId(entityType, templateStorageKey, templateId);
   clearPdfPreview();
   previewError = null;
   const template = templates.find((item) => item.id === templateId);
@@ -509,10 +666,13 @@ async function reloadTemplates(force = false) {
       : templatesQuery.data;
   if (!open || requestId !== dialogOpenRequest || !data?.length) return;
 
-  const savedTemplateId = getSavedPrintTemplateId(entityType, documentType);
+  const savedTemplateId = getSavedPrintTemplateId(entityType, templateStorageKey);
   const initialTemplate =
     (savedTemplateId
       ? data.find((template) => template.id === savedTemplateId)
+      : undefined) ??
+    (defaultTemplateCode
+      ? data.find((template) => template.code === defaultTemplateCode)
       : undefined) ??
     data.find((template) => template.is_default) ??
     data[0];
@@ -730,6 +890,23 @@ function applySuggestion(suggestion: MultiUpLayout) {
 
         <!-- Left Panel: Config -->
         <div class="w-full max-h-[36%] min-h-0 md:max-h-none md:w-60 flex flex-col gap-3 shrink-0 overflow-y-auto scrollbar-hide">
+          {#if scopes && scopes.length > 1}
+            <div class="flex flex-col gap-1.5">
+              <Label class="text-xs font-semibold text-muted-foreground">
+                {m.common_print_scope()}
+              </Label>
+              <Select type="single" value={activeScopeOption?.id ?? ""} onValueChange={handleScopeChange}>
+                <SelectTrigger class="h-8 text-xs" disabled={generatingPdf}>
+                  <span class="truncate">{activeScopeOption?.label ?? ""}</span>
+                </SelectTrigger>
+                <SelectContent>
+                  {#each scopes as sc (sc.id)}
+                    <SelectItem value={sc.id}>{sc.label}</SelectItem>
+                  {/each}
+                </SelectContent>
+              </Select>
+            </div>
+          {/if}
           <!-- Template Selection -->
           <div class="flex flex-col gap-1.5">
             <Label class="text-xs font-semibold text-muted-foreground">
@@ -779,7 +956,7 @@ function applySuggestion(suggestion: MultiUpLayout) {
           </div>
 
           <!-- Stats Card -->
-          <div class="bg-card border border-border rounded-xl p-3 flex flex-col gap-2">
+          <div class="bg-card border border-border rounded-md p-3 flex flex-col gap-2">
             <div class="flex items-center justify-between text-[10px] text-muted-foreground border-b border-border/40 pb-2">
               <span>{m.common_print_multi_up_records_selected()}</span>
               <Badge variant="secondary" class="text-[10px]">{entityIds.length}</Badge>
@@ -914,7 +1091,7 @@ function applySuggestion(suggestion: MultiUpLayout) {
             <Progress value={batchProgress} class="h-2 w-full" />
           </div>
           {#if batchProgress === 100}
-            <div class="flex items-center gap-2 text-emerald-500 text-xs font-semibold mt-2">
+            <div class="flex items-center gap-2 text-success text-xs font-semibold mt-2">
               <CheckCircle size={16} />
               <span>{m.common_print_multi_up_complete()}</span>
             </div>
@@ -944,7 +1121,7 @@ function applySuggestion(suggestion: MultiUpLayout) {
         actions={printActions}
         variant="lime"
         size="lg"
-        disabled={!selectedTemplateKey || generatingPdf || isBatchProcessing || loadingTemplates || entityIds.length === 0}
+        disabled={!selectedTemplateKey || generatingPdf || isBatchProcessing || loadingTemplates || (!unifiedReport && !effectiveReportCode && effectiveEntityIds.length === 0)}
         onprimary={handlePrintAction}
       />
     </DialogFooter>

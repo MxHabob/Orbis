@@ -9,7 +9,11 @@ import type {
   BulkProfileId,
   ChunkProgress,
 } from "$lib/features/bulk-entry/types";
+import { api } from "$lib/api";
+import { realtimeSync } from "$lib/api/realtime-sync";
 import { soundEngine } from "$lib/core/sound/sound-engine.svelte";
+import * as m from "$lib/paraglide/messages";
+import { authStore } from "./auth.svelte";
 
 export type OperationStatus =
   | "running"
@@ -232,52 +236,18 @@ class OperationStore {
   }
 
   syncJob(id: string, job: BulkRegisterJobDto) {
-    const result: BulkCommitResult | undefined = job.result
-      ? {
-          batchId: job.id,
-          profileId: "students",
-          totalRows: job.result.total,
-          committedCount: job.result.succeeded,
-          failedCount: job.result.failed,
-          skippedCount: 0,
-          licenseRejected: false,
-          failedRowNumbers: job.result.items
-            .filter((item) => !item.success)
-            .map((item) => item.row_index),
-          errors: job.result.items
-            .filter((item) => !item.success)
-            .map((item) => ({
-              rowNumber: item.row_index,
-              reason: item.error ?? "",
-            })),
-          warnings: [],
-        }
-      : undefined;
-    const prevStatus = this.operations.find((op) => op.id === id)?.status;
-    const nextStatus =
-      job.status === "completed"
-        ? ("completed" as const)
-        : job.status === "failed"
-          ? ("failed" as const)
-          : ("running" as const);
-    this.operations = this.operations.map((operation) =>
-      operation.id === id
-        ? {
-            ...operation,
-            status: nextStatus,
-            processed: job.processed,
-            committed: job.succeeded,
-            failed: job.failed,
-            updatedAt: Date.now(),
-          }
-        : operation,
-    );
-    if (result) this.results[id] = result;
-    this.persist();
-    this.notifyTaskOutcome(prevStatus, nextStatus, id);
+    this.applyBulkJobUpdate(id, "students", job);
   }
 
   syncEmployeeJob(id: string, job: BulkRegisterEmployeeJobDto) {
+    this.applyBulkJobUpdate(id, "employees", job);
+  }
+
+  private applyBulkJobUpdate(
+    id: string,
+    profileId: "students" | "employees",
+    job: BulkRegisterJobDto | BulkRegisterEmployeeJobDto,
+  ) {
     const prevStatus = this.operations.find((op) => op.id === id)?.status;
     const nextStatus =
       job.status === "completed"
@@ -288,7 +258,7 @@ class OperationStore {
     const result: BulkCommitResult | undefined = job.result
       ? {
           batchId: job.id,
-          profileId: "employees",
+          profileId,
           totalRows: job.result.total,
           committedCount: job.result.succeeded,
           failedCount: job.result.failed,
@@ -440,6 +410,125 @@ class OperationStore {
 
   resultFor(id: string): BulkCommitResult | null {
     return this.results[id] ?? null;
+  }
+
+  private resolveJobTitle(jobType: string): string {
+    switch (jobType) {
+      case "bulk_register_students":
+        return m.bulk_entry_profile_students();
+      case "bulk_register_employees":
+        return m.employees_nav_title();
+      case "report.generate":
+        return m.common_nav_reports();
+      case "grades.import":
+      case "grades.secret_import":
+        return m.academics_nav_grade_entry();
+      case "student.progression":
+        return m.common_promo_title();
+      default:
+        return jobType;
+    }
+  }
+
+  private syncFromServer(isDisposed: () => boolean): void {
+    if (isDisposed()) return;
+    if (authStore.isAuthenticated) {
+      void api
+        .listActiveJobs()
+        .then((jobs) => {
+          if (!isDisposed()) {
+            this.syncActiveJobs(jobs, (jobType) =>
+              this.resolveJobTitle(jobType),
+            );
+          }
+        })
+        .catch(() => {
+          // Non-fatal background sync error
+        });
+    }
+
+    for (const operation of this.operations) {
+      if (
+        operation.kind !== "bulk-import" ||
+        !operation.jobId ||
+        operation.status === "completed" ||
+        operation.status === "failed"
+      ) {
+        continue;
+      }
+      const jobRequest =
+        operation.jobProfile === "employees"
+          ? api.getBulkRegisterEmployeeJob(operation.jobId)
+          : api.getBulkRegisterJob(operation.jobId);
+      void jobRequest
+        .then((job) => {
+          if (!job || isDisposed()) return;
+          if (operation.jobProfile === "employees") {
+            this.syncEmployeeJob(
+              operation.id,
+              job as BulkRegisterEmployeeJobDto,
+            );
+          } else {
+            this.syncJob(operation.id, job as BulkRegisterJobDto);
+          }
+        })
+        .catch((error) => {
+          console.error("Failed to sync bulk import job", error);
+        });
+    }
+  }
+
+  startRealtimeSync(): () => void {
+    if (typeof window === "undefined") return () => {};
+    let disposed = false;
+    let activeRefreshTimer: number | null = null;
+    const isDisposed = () => disposed;
+
+    const scheduleActiveRefresh = () => {
+      if (disposed) return;
+      if (activeRefreshTimer !== null) {
+        window.clearTimeout(activeRefreshTimer);
+        activeRefreshTimer = null;
+      }
+      const hasActiveOps = this.operations.some(
+        (op) => op.status !== "completed" && op.status !== "failed",
+      );
+      if (!hasActiveOps) return;
+
+      activeRefreshTimer = window.setTimeout(() => {
+        if (disposed) return;
+        if (!document.hidden) {
+          this.syncFromServer(isDisposed);
+        }
+        scheduleActiveRefresh();
+      }, 2000);
+    };
+
+    const syncNow = () => {
+      if (disposed || document.hidden) return;
+      this.syncFromServer(isDisposed);
+      scheduleActiveRefresh();
+    };
+
+    const unsubRealtime = realtimeSync.subscribe("jobs", syncNow);
+    const handleVisibility = () => {
+      if (!disposed && !document.hidden) {
+        syncNow();
+      }
+    };
+    document.addEventListener("visibilitychange", handleVisibility);
+
+    this.syncFromServer(isDisposed);
+    scheduleActiveRefresh();
+
+    return () => {
+      disposed = true;
+      unsubRealtime();
+      document.removeEventListener("visibilitychange", handleVisibility);
+      if (activeRefreshTimer !== null) {
+        window.clearTimeout(activeRefreshTimer);
+      }
+    };
   }
 
   private persist() {

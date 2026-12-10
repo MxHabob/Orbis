@@ -23,6 +23,7 @@ export interface SheetComponent extends AssessmentColumnConfig {
 
 export interface SheetSubject {
   id: string;
+  instructorId?: string | null;
   schemeId?: string;
   schemeRevision?: string;
   name: string;
@@ -303,6 +304,7 @@ export async function loadClassGradeSheet(
       }
       return {
         id: offering.id,
+        instructorId: offering.instructor_id ?? null,
         schemeId: scheme?.id,
         schemeRevision: scheme?.updated_at,
         name: subject?.name || subject?.name_ar || offering.subject_id,

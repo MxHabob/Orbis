@@ -54,6 +54,8 @@ pub enum Commands {
     Backup,
     /// Restore the configured database from a backup file
     Restore { file: std::path::PathBuf },
+    /// Update Orbis CLI itself to the latest release from R2
+    SelfUpdate,
     /// Reset an administrator password (requires physical/SSH access to the server)
     ResetPassword {
         /// Email of the admin account to reset (interactive selection if omitted)
@@ -78,8 +80,8 @@ enum MenuChoice {
     Backup,
     Web,
     LaunchDesktop,
-    ResetDatabase,
     ResetPassword,
+    SelfUpdate,
     Exit,
 }
 
@@ -108,13 +110,18 @@ async fn handle_command(command: &Commands) -> Result<()> {
         Commands::Doctor => commands::doctor::execute().await,
         Commands::Backup => commands::backup::execute().await,
         Commands::Restore { file } => commands::backup::restore(file).await,
+        Commands::SelfUpdate => core::r2::self_update_cli().await,
         Commands::ResetPassword { email, generate } => {
             commands::reset_password::execute(email.clone(), *generate).await
         }
     }
 }
 
-fn build_menu(has_state: bool, status: &core::database::SystemStatus) -> Vec<MenuItem> {
+fn build_menu(
+    has_state: bool,
+    status: &core::database::SystemStatus,
+    available_update: Option<&str>,
+) -> Vec<MenuItem> {
     let mut items = Vec::new();
     let mut idx = 1u32;
     let mut push = |label: &str, choice: MenuChoice| {
@@ -136,44 +143,28 @@ fn build_menu(has_state: bool, status: &core::database::SystemStatus) -> Vec<Men
         push("Backup Database", MenuChoice::Backup);
         push("Manage Web UI (Docker)", MenuChoice::Web);
         push("Launch Desktop App", MenuChoice::LaunchDesktop);
-        push("Reset Admin Password", MenuChoice::ResetPassword);
-        push("Reconfigure Environment (Init)", MenuChoice::Init);
-        if status.db_exists {
-            push("Reset Database Store", MenuChoice::ResetDatabase);
+        if status.has_admin {
+            push("Reset Admin Password", MenuChoice::ResetPassword);
         }
+        push("Reconfigure Environment (Init)", MenuChoice::Init);
     } else {
         push("Initialize Environment (Setup Wizard)", MenuChoice::Init);
         push("Run Diagnostics (Doctor)", MenuChoice::Doctor);
     }
 
+    if let Some(ver) = available_update {
+        push(
+            &format!("Update Orbis CLI (v{ver} available)"),
+            MenuChoice::SelfUpdate,
+        );
+    }
     push("Exit Console", MenuChoice::Exit);
     items
 }
 
-async fn handle_reset_database() {
-    let Some(state) = core::config::CliState::load() else {
-        ui::output::print_warning("No environment configured yet.");
-        return;
-    };
-
-    let Ok(true) = inquire::Confirm::new(
-        "Are you sure you want to wipe the database? This action CANNOT BE UNDONE!",
-    )
-    .with_default(false)
-    .prompt() else {
-        ui::output::print_info("Database reset cancelled.");
-        return;
-    };
-
-    ui::output::print_warning("Wiping database...");
-    match core::database::reset_database(&state.host_database_url()).await {
-        Ok(()) => ui::output::print_success("Database wiped. Run `orbis init` to re-initialize."),
-        Err(e) => ui::output::print_error(&format!("Failed to reset database: {e}")),
-    }
-}
-
 #[tokio::main]
 async fn main() -> Result<()> {
+    core::r2::cleanup_stale_old_binary();
     ui::output::init_terminal();
     tracing_subscriber::fmt::init();
     let cli = Cli::parse();
@@ -186,12 +177,18 @@ async fn main() -> Result<()> {
         return Ok(());
     }
 
+    let available_update = core::r2::check_cli_update().await;
+
     loop {
         let has_state = core::config::CliState::load().is_some();
         let status = core::database::get_full_status().await;
-        ui::output::print_banner(status.db_exists, status.is_setup_complete());
+        ui::output::print_banner(
+            status.db_exists,
+            status.is_setup_complete(),
+            available_update.as_deref(),
+        );
 
-        let menu = build_menu(has_state, &status);
+        let menu = build_menu(has_state, &status, available_update.as_deref());
         let labels: Vec<&str> = menu.iter().map(|m| m.label.as_str()).collect();
         let Ok(selection) = ui::prompts::prompt_select("Select an action:", labels) else {
             break;
@@ -220,10 +217,7 @@ async fn main() -> Result<()> {
             MenuChoice::Web => commands::start::web(None).await,
             MenuChoice::LaunchDesktop => commands::start::launch_desktop(),
             MenuChoice::ResetPassword => commands::reset_password::execute(None, false).await,
-            MenuChoice::ResetDatabase => {
-                handle_reset_database().await;
-                Ok(())
-            }
+            MenuChoice::SelfUpdate => core::r2::self_update_cli().await,
             MenuChoice::Exit => break,
         };
 

@@ -102,7 +102,7 @@ const resolvedGroups = $derived(groups || [{ items }]);
             onclick={item.onclick}
             variant="ghost"
             size="lg"
-            class="w-full justify-start! px-3.5 rounded-lg text-start transition-all duration-150 cursor-pointer border
+            class="w-full justify-start! px-3.5 rounded-lg text-start transition-colors duration-150 cursor-pointer border
               {item.isActive ?? isActive(item.path ?? '')
               ? 'bg-primary/5 text-primary border-primary/20 font-medium'
               : 'text-foreground hover:bg-accent/50 border-transparent'}"

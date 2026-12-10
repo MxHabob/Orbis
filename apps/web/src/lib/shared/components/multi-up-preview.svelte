@@ -136,7 +136,7 @@ function nextPage() {
           slot.xMm + slot.widthMm > layout.sheetWidthMm + 0.5 ||
           slot.yMm + slot.heightMm > layout.sheetHeightMm + 0.5}
         <div
-          class="absolute border transition-all duration-150 {slotOverflows ? 'border-amber-500 bg-amber-500/10' : hasRecord ? 'border-primary bg-primary/5' : 'border-dashed border-border/40 bg-muted/10'}"
+          class="absolute border transition-colors duration-150 {slotOverflows ? 'border-warning bg-warning/10' : hasRecord ? 'border-primary bg-primary/5' : 'border-dashed border-border/40 bg-muted/10'}"
           style="
             left: {slot.xMm / layout.sheetWidthMm * 100}%;
             top: {slot.yMm / layout.sheetHeightMm * 100}%;
@@ -146,7 +146,7 @@ function nextPage() {
         >
           {#if hasRecord}
             <div class="absolute inset-0 flex items-center justify-center overflow-hidden p-1">
-              <span class="text-sm font-bold {slotOverflows ? 'text-amber-600' : 'text-primary'}">
+              <span class="text-sm font-bold {slotOverflows ? 'text-warning' : 'text-primary'}">
                 #{recordIdx + 1}
               </span>
             </div>
@@ -171,7 +171,7 @@ function nextPage() {
 
   <!-- Page Navigation -->
   {#if hasOverflow}
-    <p class="text-[11px] text-amber-600 dark:text-amber-400 text-center px-2">
+    <p class="text-[11px] text-warning text-center px-2">
       {m.common_print_multi_up_overflow_hint()}
     </p>
   {/if}

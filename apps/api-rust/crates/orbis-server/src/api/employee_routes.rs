@@ -830,6 +830,7 @@ pub async fn start_bulk_register_employees_job(
     .map_err(|err| ApiError::internal(format!("Failed to persist bulk job: {err}")))?;
 
     let job_id = job.id;
+    state.emit_invalidation(org_id, "jobs", "/api/v1/jobs/active");
     let atomic = p.atomic;
     let dry_run = p.dry_run;
 
@@ -864,6 +865,8 @@ pub async fn start_bulk_register_employees_job(
                     None,
                 )
                 .await;
+                state.emit_invalidation(org_id, "jobs", "/api/v1/jobs/active");
+                state.emit_invalidation(org_id, "employees", "/api/v1/employees/bulk-register");
             }
             Err(err) => {
                 orbis_infra::repositories::job_persistence::fail_job(
@@ -874,6 +877,7 @@ pub async fn start_bulk_register_employees_job(
                     None,
                 )
                 .await;
+                state.emit_invalidation(org_id, "jobs", "/api/v1/jobs/active");
             }
         }
     });

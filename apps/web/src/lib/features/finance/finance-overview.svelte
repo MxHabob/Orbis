@@ -22,7 +22,7 @@ import { FinanceSkeleton } from "$lib/shared/components/skeletons";
 import { orgContext } from "$lib/stores/org-context.svelte";
 
 let { orgId }: { orgId: string } = $props();
-let dateRange = $state(getDateRangeForPreset("year_to_date"));
+let dateRange = $state(getDateRangeForPreset("all_time"));
 let branchId = $state("");
 let centerId = $state("");
 let selectedCurrency = $state("");
@@ -40,8 +40,8 @@ const branches = $derived(
   (units.data ?? []).filter((unit) => unit.unit_type === "branch"),
 );
 const filter = $derived({
-  from_date: dateRange.fromDate,
-  to_date: dateRange.toDate,
+  from_date: dateRange.fromDate || undefined,
+  to_date: dateRange.toDate || undefined,
   org_unit_id: branchId || undefined,
   cost_center_id: centerId || undefined,
 });
@@ -172,7 +172,7 @@ function reset() {
   branchId = "";
   centerId = "";
   selectedCurrency = "";
-  dateRange = getDateRangeForPreset("this_month");
+  dateRange = getDateRangeForPreset("all_time");
 }
 </script>
 
@@ -226,7 +226,7 @@ function reset() {
           </SelectContent>
         </Select>
       {/if}
-      {#if dateRange.preset !== "this_month" || branchId || centerId || selectedCurrency}
+      {#if dateRange.preset !== "all_time" || branchId || centerId || selectedCurrency}
         <button type="button" class="px-2 py-1 text-xs text-muted-foreground hover:text-foreground" onclick={reset}>
           {m.finance_overview_reset_filters()}
         </button>

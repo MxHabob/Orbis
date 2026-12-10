@@ -18,6 +18,10 @@ import {
   createAutopilotConfigQuery,
   createAutopilotTasksQuery,
   createAutopilotDiagnosticsQuery,
+  createIntegrationCapabilitiesQuery,
+  useDismissAutopilotTask,
+  useExecuteAutopilotTask,
+  useRetryAutopilotTask,
   useRunAutopilotTick,
 } from "$lib/features/ai/queries";
 import { toast } from "@orbis/ui";
@@ -36,9 +40,25 @@ const tasks = $derived(tasksQuery.data ?? []);
 
 const diagnosticsQuery = createAutopilotDiagnosticsQuery(() => orgId);
 const diagnostics = $derived(diagnosticsQuery.data);
+const capabilitiesQuery = createIntegrationCapabilitiesQuery(() => orgId);
+const capabilities = $derived(capabilitiesQuery.data ?? []);
+const notificationChannels = $derived(
+  Array.from(
+    new Set(
+      capabilities
+        .filter((c) =>
+          ["email", "sms", "whatsapp", "push"].includes(c.method_id),
+        )
+        .map((c) => c.method_id.toUpperCase()),
+    ),
+  ),
+);
 
 // Mutations
 const runTickMutation = useRunAutopilotTick();
+const executeTaskMutation = useExecuteAutopilotTask();
+const retryTaskMutation = useRetryAutopilotTask();
+const dismissTaskMutation = useDismissAutopilotTask();
 
 // Diagnostics state
 const hasDiagnosticsWarning = $derived(
@@ -133,11 +153,7 @@ function getTaskTypeLabel(type: string): string {
     case "year_activate":
       return m.common_phase_active();
     case "year_close":
-      return (
-        m.common_autopilot_task_period_lock?.() ||
-        m.autopilot_task_period_lock?.() ||
-        type
-      );
+      return m.common_autopilot_task_year_close();
     case "generate_report":
     case "report_generation":
       return m.common_autopilot_task_report_generation();
@@ -240,7 +256,7 @@ async function handleRunTick() {
               <Bolt size={16} strokeWidth={1.8} class="text-foreground" />
               
               {#if hasDiagnosticsWarning}
-                <span class="absolute -top-0.5 -inset-e-0.5 size-1.5 rounded-full bg-destructive border border-background animate-pulse"></span>
+                <span class="absolute -top-0.5 -inset-e-0.5 size-1.5 rounded-full bg-destructive border border-background"></span>
               {:else if config?.enabled}
                 <span class="absolute -top-0.5 -inset-e-0.5 size-1.5 rounded-full bg-success border border-background"></span>
               {:else}
@@ -335,12 +351,48 @@ async function handleRunTick() {
       </div>
     {/if}
 
+    <!-- Active Alert Channels Strip -->
+    <div class="flex flex-wrap items-center justify-between gap-2 border-b border-border/50 bg-muted/15 px-3.5 py-1.5 text-[10px] text-muted-foreground">
+      <span>{m.common_autopilot_channels_label()}</span>
+      <span class="font-medium text-foreground">
+        {notificationChannels.length > 0 ? notificationChannels.join(" · ") : m.common_autopilot_in_app_only()}
+      </span>
+    </div>
+
     <!-- Planned Tasks List -->
     <AutopilotSuggestions 
       {tasks} 
       isLoading={tasksQuery.isLoading} 
       {config} 
-      {getTaskTypeLabel} 
+      {getTaskTypeLabel}
+      busyTaskId={executeTaskMutation.isPending
+        ? String(executeTaskMutation.variables ?? "")
+        : retryTaskMutation.isPending
+          ? String(retryTaskMutation.variables ?? "")
+          : dismissTaskMutation.isPending
+            ? String(dismissTaskMutation.variables ?? "")
+            : ""}
+      onexecute={async (id) => {
+        try {
+          await executeTaskMutation.mutateAsync(id);
+        } catch (e) {
+          toast.error(extractErrorMessage(e));
+        }
+      }}
+      onretry={async (id) => {
+        try {
+          await retryTaskMutation.mutateAsync(id);
+        } catch (e) {
+          toast.error(extractErrorMessage(e));
+        }
+      }}
+      ondismiss={async (id) => {
+        try {
+          await dismissTaskMutation.mutateAsync(id);
+        } catch (e) {
+          toast.error(extractErrorMessage(e));
+        }
+      }}
     />
 
     <!-- Manual Execution Actions -->

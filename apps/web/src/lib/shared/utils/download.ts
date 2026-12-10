@@ -107,3 +107,33 @@ export async function saveExportedFile(options: {
   toast.success(message);
   return true;
 }
+
+const REPORT_MIME_MAP: Record<
+  "pdf" | "xlsx" | "csv" | "zip" | "json",
+  { mimeType: string; filterName: string }
+> = {
+  pdf: { mimeType: "application/pdf", filterName: "PDF" },
+  xlsx: {
+    mimeType:
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    filterName: "Excel",
+  },
+  csv: { mimeType: "text/csv; charset=utf-8", filterName: "CSV" },
+  zip: { mimeType: "application/zip", filterName: "ZIP Archive" },
+  json: { mimeType: "application/json", filterName: "JSON" },
+};
+
+export function saveReportOutput(
+  data: Uint8Array,
+  filename: string,
+  ext: "pdf" | "xlsx" | "csv" | "zip" | "json",
+): Promise<boolean> {
+  const meta = REPORT_MIME_MAP[ext];
+  return saveExportedFile({
+    data,
+    filename,
+    mimeType: meta.mimeType,
+    filterName: meta.filterName,
+    extensions: [ext],
+  });
+}

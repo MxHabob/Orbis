@@ -131,8 +131,8 @@ async function handleDeactivate() {
 
 <form class="flex flex-col gap-4" onsubmit={handleActivate}>
   {#if showPlanSummary && licenseStore.isActive}
-    <div class="flex flex-col gap-3 rounded-lg border border-emerald-500/25 bg-emerald-500/5 p-4">
-      <div class="flex items-center gap-2 text-sm font-semibold text-emerald-700 dark:text-emerald-400">
+    <div class="flex flex-col gap-3 rounded-lg border border-success/25 bg-success/5 p-4">
+      <div class="flex items-center gap-2 text-sm font-semibold text-success">
         <Check size={16} />
         <span>{m.license_active_title()}</span>
       </div>
@@ -189,11 +189,11 @@ async function handleDeactivate() {
 
   {#if activationSuccess || (licenseStore.isOperational && !showPlanSummary)}
     <div
-      class="flex items-center gap-2 rounded-md border border-emerald-500/20 bg-emerald-500/10 p-3"
+      class="flex items-center gap-2 rounded-md border border-success/20 bg-success/10 p-3"
       role="status"
     >
-      <Check size={14} class="shrink-0 text-emerald-600 dark:text-emerald-400" />
-      <span class="text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
+      <Check size={14} class="shrink-0 text-success" />
+      <span class="text-[11px] font-medium text-success">
         {m.license_activation_success()}
       </span>
     </div>

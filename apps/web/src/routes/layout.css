@@ -65,7 +65,6 @@ html.dark {
 
 html:not(.dark) {
   color-scheme: light;
-  --muted-foreground: oklch(0.47 0 0);
 }
 
 html[data-font-size="comfortable"] {
@@ -119,6 +118,26 @@ html.dark[data-contrast="enhanced"] {
   --primary-foreground: #21183a;
 }
 
+@media (prefers-contrast: more) {
+  html:not([data-contrast="normal"]):not([data-contrast="high"]):not(.dark) {
+    --muted-foreground: #414141;
+    --border: #8a8a8a;
+    --sidebar-border: var(--border);
+    --ring: #59478e;
+    --primary: #59478e;
+    --primary-foreground: #fff;
+  }
+
+  html.dark:not([data-contrast="normal"]):not([data-contrast="high"]) {
+    --muted-foreground: #ccc;
+    --border: #858585;
+    --sidebar-border: var(--border);
+    --ring: #c5b7f5;
+    --primary: #c5b7f5;
+    --primary-foreground: #21183a;
+  }
+}
+
 html[data-contrast="high"] {
   --sidebar: var(--background);
   --sidebar-foreground: var(--foreground);
@@ -148,6 +167,12 @@ html[data-contrast="high"]:not(.dark) {
   --primary-foreground: #fff;
   --destructive: #b00020;
   --destructive-foreground: #fff;
+  --success: #0b6e31;
+  --success-foreground: #fff;
+  --warning: #8a4b00;
+  --warning-foreground: #fff;
+  --info: #004e98;
+  --info-foreground: #fff;
 }
 
 html.dark[data-contrast="high"] {
@@ -168,6 +193,12 @@ html.dark[data-contrast="high"] {
   --primary-foreground: #000;
   --destructive: #ff8a8a;
   --destructive-foreground: #000;
+  --success: #7ee787;
+  --success-foreground: #000;
+  --warning: #ffd166;
+  --warning-foreground: #000;
+  --info: #79c0ff;
+  --info-foreground: #000;
 }
 
 html[data-focus-indicator="strong"] :focus-visible {
@@ -184,7 +215,6 @@ html[data-focus-indicator="strong"] :focus-visible {
 html {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  text-rendering: optimizeLegibility;
 }
 
 html[data-motion="reduce"] *,

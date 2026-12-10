@@ -54,10 +54,10 @@ const dotClass = $derived(
   statusVariant === "rose"
     ? "bg-destructive"
     : statusVariant === "emerald"
-      ? "bg-emerald-500"
+      ? "bg-success"
       : statusVariant === "primary"
         ? "bg-primary"
-        : "bg-amber-500",
+        : "bg-warning",
 );
 </script>
 
@@ -65,7 +65,7 @@ const dotClass = $derived(
   <div
     class="fixed bottom-9 left-1/2 -translate-x-1/2 z-50 w-fit max-w-[calc(100%-2rem)] {maxWidthClass} pointer-events-auto select-none"
   >
-    <div class="bg-card/95 backdrop-blur-md border border-border/70 shadow-lg rounded-lg px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-2.5">
+    <div class="bg-card border border-border/70 shadow-lg rounded-lg px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-2.5">
       <!-- Status Dot & Concise Message -->
       <div class="flex min-w-0 items-center gap-2 ps-1 text-start">
         <span class="size-2 shrink-0 rounded-full {dotClass}"></span>

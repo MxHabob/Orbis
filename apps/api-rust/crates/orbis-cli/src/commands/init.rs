@@ -4,8 +4,8 @@ use std::path::PathBuf;
 
 use crate::core::config::{
     CliState, DEFAULT_API_IMAGE, DEFAULT_API_PORT, DEFAULT_POSTGRES_IMAGE, DEFAULT_WEB_IMAGE,
-    DEFAULT_WEB_PORT, DbProvider, DeployTarget, default_sqlite_url, ensure_server_config_file,
-    find_server_binary,
+    DEFAULT_WEB_PORT, DbProvider, DeployTarget, default_sqlite_url, discover_existing_sqlite_dbs,
+    ensure_server_config_file, find_server_binary, sqlite_url_for_path,
 };
 use crate::core::{database, docker, license, r2};
 use crate::ui::{output, prompts};
@@ -204,7 +204,41 @@ pub async fn execute() -> Result<()> {
                 "SQLite is not shared across containers; PostgreSQL is recommended for Docker.",
             );
         }
-        state.database_url = default_sqlite_url();
+        let discovered = discover_existing_sqlite_dbs();
+        if discovered.is_empty() {
+            state.database_url = default_sqlite_url();
+        } else {
+            let mut options: Vec<String> = discovered
+                .iter()
+                .map(|p| format!("Use existing DB: {}", p.display()))
+                .collect();
+            let create_opt = format!(
+                "Use default CLI DB: {}",
+                CliState::state_dir().join("orbis.db").display()
+            );
+            let custom_opt = "Specify a custom SQLite .db file path...".to_string();
+            options.push(create_opt.clone());
+            options.push(custom_opt.clone());
+
+            let option_refs: Vec<&str> = options.iter().map(String::as_str).collect();
+            let choice = prompts::prompt_select("Select SQLite database file:", option_refs)?;
+            if choice == custom_opt.as_str() {
+                let raw = prompts::prompt_text_with_default(
+                    "SQLite file path:",
+                    &CliState::state_dir().join("orbis.db").display().to_string(),
+                )?;
+                state.database_url = sqlite_url_for_path(&PathBuf::from(raw.trim()));
+            } else if choice == create_opt.as_str() {
+                state.database_url = default_sqlite_url();
+            } else if let Some(idx) = discovered
+                .iter()
+                .position(|p| format!("Use existing DB: {}", p.display()) == choice)
+            {
+                state.database_url = sqlite_url_for_path(&discovered[idx]);
+            } else {
+                state.database_url = default_sqlite_url();
+            }
+        }
         output::print_progress_ok(&format!("SQLite configured: {}", state.database_url));
     }
 

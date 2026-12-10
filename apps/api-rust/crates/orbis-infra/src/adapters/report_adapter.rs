@@ -3159,11 +3159,27 @@ impl ReportDataProvider for FinanceReportDataProvider {
                     .transpose()
             };
             let text = |column: &str| -> Result<String, DomainError> {
-                row.try_get::<Option<String>>("", column)
-                    .map(|value| value.unwrap_or_default())
-                    .map_err(|error| {
-                        DomainError::Internal(format!("Invalid finance field {column}: {error}"))
-                    })
+                match row.try_get::<Option<String>>("", column) {
+                    Ok(value) => Ok(value.unwrap_or_default()),
+                    Err(_) => {
+                        if let Ok(Some(uuid)) = row.try_get::<Option<Uuid>>("", column) {
+                            return Ok(uuid.to_string());
+                        }
+                        match row.try_get::<Option<Vec<u8>>>("", column) {
+                            Ok(Some(bytes)) => {
+                                if let Ok(uuid) = Uuid::from_slice(&bytes) {
+                                    Ok(uuid.to_string())
+                                } else {
+                                    Ok(String::from_utf8_lossy(&bytes).into_owned())
+                                }
+                            }
+                            Ok(None) => Ok(String::new()),
+                            Err(error) => Err(DomainError::Internal(format!(
+                                "Invalid finance field {column}: {error}"
+                            ))),
+                        }
+                    }
+                }
             };
             data.push(serde_json::json!({
                 "id": text("record_id")?, "label": text("label")?,

@@ -2057,7 +2057,7 @@ fn payment_model(p: &DomainPayment) -> payment::ActiveModel {
     }
 }
 
-const FEE_OVERVIEW_CURRENCY: &str = "COALESCE((SELECT je.currency_code FROM journal_entries je WHERE je.org_id = sf.org_id AND je.source_type = 'student_fee_invoice' AND je.source_id = sf.id ORDER BY je.created_at, je.id LIMIT 1), ft.currency_code, '')";
+const FEE_OVERVIEW_CURRENCY: &str = "COALESCE(NULLIF((SELECT je.currency_code FROM journal_entries je WHERE je.org_id = sf.org_id AND je.source_type = 'student_fee_invoice' AND je.source_id = sf.id ORDER BY je.created_at, je.id LIMIT 1), ''), NULLIF(ft.currency_code, ''), '')";
 const FEE_OVERVIEW_BRANCH: &str = "COALESCE(sec.org_unit_id, s.org_unit_id)";
 
 #[async_trait]

@@ -7,7 +7,7 @@ import { uiStore, licenseStore } from "$lib/stores";
 
 const dotColor = $derived.by(() => {
   if (licenseStore.isExpired || licenseStore.isRevoked) return "bg-destructive";
-  if (licenseStore.isTrial || licenseStore.isExpiring) return "bg-amber-500";
+  if (licenseStore.isTrial || licenseStore.isExpiring) return "bg-warning";
   return "bg-primary";
 });
 </script>

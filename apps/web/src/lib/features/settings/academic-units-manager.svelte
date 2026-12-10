@@ -321,7 +321,7 @@ async function handleDeleteUnit(unit: any) {
   const confirmed = await confirmStore.prompt({
     title: m.common_action_delete(),
     description: m.settings_ui_delete_org_unit_confirm({
-      name: unit.name_ar || unit.name,
+      name: l(unit.name_ar, unit.name),
     }),
     confirmText: m.common_action_delete(),
     variant: "destructive",

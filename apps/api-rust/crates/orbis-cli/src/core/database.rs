@@ -1,4 +1,4 @@
-use anyhow::{Context, Result, anyhow};
+use anyhow::{Context, Result};
 use orbis_app::services::SystemService;
 use orbis_infra::migration::Migrator;
 use orbis_infra::repositories::system_repo::SystemRepoImpl;
@@ -48,9 +48,15 @@ pub async fn get_full_status() -> SystemStatus {
         Some(state) => state.host_database_url(),
         None => match std::env::var("DATABASE_URL") {
             Ok(u) if !u.trim().is_empty() => u,
-            _ => match orbis_infra::config::resolve_database_url() {
-                Ok(u) => u,
-                Err(_) => return SystemStatus::default(),
+            _ => match crate::core::config::discover_existing_sqlite_dbs()
+                .into_iter()
+                .next()
+            {
+                Some(path) => crate::core::config::sqlite_url_for_path(&path),
+                None => match orbis_infra::config::resolve_database_url() {
+                    Ok(u) => u,
+                    Err(_) => return SystemStatus::default(),
+                },
             },
         },
     };
@@ -116,33 +122,7 @@ pub async fn run_migrations(db_url: &str) -> Result<()> {
 }
 
 pub async fn pending_migrations_count(db_url: &str) -> Result<usize> {
-    let db = Database::connect(db_url).await?;
+    let db = fast_connect(db_url).await?;
     let pending = Migrator::get_pending_migrations(&db).await?;
     Ok(pending.len())
-}
-
-pub async fn reset_database(db_url: &str) -> Result<()> {
-    if db_url.starts_with("sqlite:") {
-        let path_str = db_url
-            .replace("sqlite://", "")
-            .replace("?mode=rwc", "")
-            .replace("?mode=ro", "");
-        let path = std::path::Path::new(&path_str);
-        if path.exists() {
-            std::fs::remove_file(path)
-                .with_context(|| format!("Failed to remove SQLite file {}", path.display()))?;
-        }
-        return Ok(());
-    }
-
-    let db = Database::connect(db_url)
-        .await
-        .map_err(|e| anyhow!("Failed to connect to PostgreSQL: {e}"))?;
-    db.execute(Statement::from_string(
-        DbBackend::Postgres,
-        "DROP SCHEMA public CASCADE; CREATE SCHEMA public;",
-    ))
-    .await
-    .map_err(|e| anyhow!("Failed to reset PostgreSQL schema: {e}"))?;
-    Ok(())
 }

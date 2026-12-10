@@ -137,6 +137,14 @@ pub struct AppState {
 }
 
 impl AppState {
+    pub fn emit_invalidation(&self, tenant_id: uuid::Uuid, entity: &str, path: &str) {
+        let _ = self.invalidation_tx.send(InvalidationEvent {
+            tenant_id,
+            entity: entity.to_string(),
+            path: path.to_string(),
+        });
+    }
+
     pub fn build(
         db: DatabaseConnection,
         license_runtime: Arc<dyn orbis_app::ports::license::LicenseRuntime>,

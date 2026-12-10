@@ -9,6 +9,7 @@ import {
 } from "$lib/api/period-override";
 import * as m from "$lib/paraglide/messages";
 import { getLocale } from "$lib/paraglide/runtime";
+import { l } from "$lib/core/i18n";
 import { buildExportFilename } from "$lib/shared/utils/export";
 import { periodOverrides } from "$lib/shared/utils/period-override.svelte";
 import {

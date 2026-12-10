@@ -1067,3 +1067,266 @@ impl BatchPrintConfig {
             .collect()
     }
 }
+
+// ═══════════════════════════════════════════════════════════════
+// 9. UNIFIED EXTRACTION SCOPE & EXECUTION CONTRACT
+// ═══════════════════════════════════════════════════════════════
+
+/// Canonical extraction scope across all reporting and export pipelines.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ExtractionScope {
+    /// Single student.
+    Student { student_id: Uuid },
+    /// Explicit group of students.
+    StudentGroup { student_ids: Vec<Uuid> },
+    /// Single classroom section.
+    Section { section_id: Uuid },
+    /// Entire grade / academic level (all its sections).
+    Grade {
+        #[serde(default)]
+        grade_id: Option<Uuid>,
+        #[serde(default)]
+        level: Option<String>,
+    },
+    /// All grades & sections within the tenant (bounded by caller's org_unit_path).
+    Organization,
+    /// Specific organizational unit (branch / campus / department).
+    OrgUnit { org_unit_path: String },
+}
+
+impl ExtractionScope {
+    pub fn kind_str(&self) -> &'static str {
+        match self {
+            Self::Student { .. } => "student",
+            Self::StudentGroup { .. } => "student_group",
+            Self::Section { .. } => "section",
+            Self::Grade { .. } => "grade",
+            Self::Organization => "organization",
+            Self::OrgUnit { .. } => "org_unit",
+        }
+    }
+
+    pub fn validate(&self) -> Result<(), crate::errors::DomainError> {
+        match self {
+            Self::StudentGroup { student_ids } if student_ids.is_empty() => {
+                Err(crate::errors::DomainError::Validation(
+                    "student_group scope requires at least one student_id".into(),
+                ))
+            }
+            Self::Grade {
+                grade_id: None,
+                level,
+            } if level.as_deref().map(str::trim).unwrap_or("").is_empty() => {
+                Err(crate::errors::DomainError::Validation(
+                    "grade scope requires grade_id or non-empty level".into(),
+                ))
+            }
+            Self::OrgUnit { org_unit_path } if org_unit_path.trim().is_empty() => {
+                Err(crate::errors::DomainError::Validation(
+                    "org_unit scope requires a non-empty org_unit_path".into(),
+                ))
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// Derives an `ExtractionScope` from legacy `ParamValue` maps.
+    pub fn from_legacy_params(parameters: &std::collections::HashMap<String, ParamValue>) -> Self {
+        if let Some(id_str) = parameters.get("student_id").and_then(ParamValue::as_str)
+            && let Ok(student_id) = Uuid::parse_str(id_str.trim())
+        {
+            return Self::Student { student_id };
+        }
+        if let Some(ids) = parameters
+            .get("student_ids")
+            .and_then(ParamValue::as_id_list)
+        {
+            let parsed: Vec<Uuid> = ids
+                .iter()
+                .filter_map(|s| Uuid::parse_str(s.trim()).ok())
+                .collect();
+            if !parsed.is_empty() {
+                return Self::StudentGroup {
+                    student_ids: parsed,
+                };
+            }
+        }
+        if let Some(id_str) = parameters
+            .get("section_id")
+            .or_else(|| parameters.get("class_id"))
+            .and_then(ParamValue::as_str)
+            && let Ok(section_id) = Uuid::parse_str(id_str.trim())
+        {
+            return Self::Section { section_id };
+        }
+        let grade_id = parameters
+            .get("grade_id")
+            .and_then(ParamValue::as_str)
+            .and_then(|s| Uuid::parse_str(s.trim()).ok());
+        let level = parameters
+            .get("level")
+            .and_then(ParamValue::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(String::from);
+        if grade_id.is_some() || level.is_some() {
+            return Self::Grade { grade_id, level };
+        }
+        if let Some(path) = parameters
+            .get("org_unit_path")
+            .and_then(ParamValue::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            return Self::OrgUnit {
+                org_unit_path: path.to_string(),
+            };
+        }
+        Self::Organization
+    }
+}
+
+/// Bounded pagination/batching specification for large dataset extraction.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct BatchSpec {
+    pub page: u64,
+    pub page_size: u64,
+}
+
+impl Default for BatchSpec {
+    fn default() -> Self {
+        Self {
+            page: 1,
+            page_size: 200,
+        }
+    }
+}
+
+impl BatchSpec {
+    pub const MAX_PAGE_SIZE: u64 = 500;
+
+    pub fn clamped(page: u64, page_size: u64) -> Self {
+        Self {
+            page: page.max(1),
+            page_size: page_size.clamp(1, Self::MAX_PAGE_SIZE),
+        }
+    }
+
+    pub fn offset(&self) -> u64 {
+        (self.page.saturating_sub(1)).saturating_mul(self.page_size)
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum DeliveryMode {
+    #[default]
+    Auto,
+    Sync,
+    Async,
+}
+
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum BundleMode {
+    #[default]
+    Auto,
+    Zip,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UnifiedReportRequest {
+    pub report_code: String,
+    #[serde(default)]
+    pub scope: Option<ExtractionScope>,
+    #[serde(default)]
+    pub parameters: std::collections::HashMap<String, ParamValue>,
+    pub format: OutputFormat,
+    #[serde(default)]
+    pub delivery: DeliveryMode,
+    #[serde(default)]
+    pub bundle: BundleMode,
+    #[serde(default)]
+    pub template_id: Option<Uuid>,
+    #[serde(default)]
+    pub locale: ReportLocale,
+    #[serde(default)]
+    pub batch: Option<BatchSpec>,
+}
+
+#[cfg(test)]
+mod scope_tests {
+    use super::*;
+
+    #[test]
+    fn extraction_scope_validation_rejects_empty_targets() {
+        assert!(
+            ExtractionScope::StudentGroup {
+                student_ids: vec![]
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(
+            ExtractionScope::Grade {
+                grade_id: None,
+                level: Some("  ".into())
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(
+            ExtractionScope::OrgUnit {
+                org_unit_path: "".into()
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(ExtractionScope::Organization.validate().is_ok());
+        assert!(
+            ExtractionScope::Section {
+                section_id: Uuid::new_v4()
+            }
+            .validate()
+            .is_ok()
+        );
+    }
+
+    #[test]
+    fn extraction_scope_maps_legacy_parameters() {
+        let sec_id = Uuid::new_v4();
+        let mut params = std::collections::HashMap::new();
+        params.insert("class_id".into(), ParamValue::Id(sec_id.to_string()));
+        assert_eq!(
+            ExtractionScope::from_legacy_params(&params),
+            ExtractionScope::Section { section_id: sec_id }
+        );
+
+        let st_id = Uuid::new_v4();
+        params.insert("student_id".into(), ParamValue::Id(st_id.to_string()));
+        assert_eq!(
+            ExtractionScope::from_legacy_params(&params),
+            ExtractionScope::Student { student_id: st_id }
+        );
+
+        let empty = std::collections::HashMap::new();
+        assert_eq!(
+            ExtractionScope::from_legacy_params(&empty),
+            ExtractionScope::Organization
+        );
+    }
+
+    #[test]
+    fn batch_spec_clamps_bounds_and_computes_offset() {
+        let b = BatchSpec::clamped(0, 9999);
+        assert_eq!(b.page, 1);
+        assert_eq!(b.page_size, BatchSpec::MAX_PAGE_SIZE);
+        assert_eq!(b.offset(), 0);
+
+        let b2 = BatchSpec::clamped(3, 100);
+        assert_eq!(b2.offset(), 200);
+    }
+}
