@@ -307,12 +307,20 @@
 
 .orbis-hcell.emphasis,
 .orbis-cell.emphasis:not(.is-ranged):not(.is-error) {
-  background: color-mix(in oklab, var(--primary) 10%, var(--orbis-row-surface, var(--card)));
+  background: color-mix(
+    in oklab,
+    var(--primary) 10%,
+    var(--orbis-row-surface, var(--card))
+  );
   font-weight: 600;
 }
 
 .orbis-cell.pinned.emphasis:not(.is-ranged, .is-error)::before {
-  background: color-mix(in oklab, var(--primary) 10%, var(--orbis-row-surface, var(--card)));
+  background: color-mix(
+    in oklab,
+    var(--primary) 10%,
+    var(--orbis-row-surface, var(--card))
+  );
 }
 
 .orbis-hcell--group {
@@ -573,8 +581,14 @@
   font-weight: 700;
 }
 
-.orbis-grid:focus-within .active-row
-  > .row-indicator:not(.is-error, .is-ranged, .emphasis, [class*="orbis-mark-"]) {
+.orbis-grid:focus-within
+  .active-row
+  > .row-indicator:not(
+    .is-error,
+    .is-ranged,
+    .emphasis,
+    [class*="orbis-mark-"]
+  ) {
   --orbis-indicator-surface: color-mix(
     in oklab,
     var(--primary) 16%,
@@ -583,8 +597,14 @@
   background-color: var(--orbis-indicator-surface);
 }
 
-.orbis-grid:focus-within .active-row
-  > .row-indicator.pinned:not(.is-error, .is-ranged, .emphasis, [class*="orbis-mark-"])::before {
+.orbis-grid:focus-within
+  .active-row
+  > .row-indicator.pinned:not(
+    .is-error,
+    .is-ranged,
+    .emphasis,
+    [class*="orbis-mark-"]
+  )::before {
   background-color: var(--orbis-indicator-surface);
 }
 
@@ -933,7 +953,11 @@
 
 .orbis-cell[class*="orbis-mark-"]:not(.is-error, .is-ranged),
 .orbis-cell.pinned[class*="orbis-mark-"]:not(.is-error, .is-ranged)::before {
-  background: color-mix(in oklab, var(--orbis-mark) 20%, var(--orbis-row-surface, var(--card)));
+  background: color-mix(
+    in oklab,
+    var(--orbis-mark) 20%,
+    var(--orbis-row-surface, var(--card))
+  );
 }
 
 .orbis-cell.pinned.is-error::before {
