@@ -47,8 +47,9 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       MULVERSE_API_BASE_URL: ${{ vars.MULVERSE_API_BASE_URL }}
       MULVERSE_API_TOKEN: ${{ secrets.MULVERSE_RELEASE_API_TOKEN }}
-      MULVERSE_APPLICATION_ID: ${{ inputs.application == 'desktop' && (vars.MULVERSE_APPLICATION_ID || vars.MULVERSE_PRODUCT_ID) || inputs.application == 'mobile' && vars.MULVERSE_MOBILE_APPLICATION_ID || inputs.application == 'web' && vars.MULVERSE_WEB_APPLICATION_ID || inputs.application == 'api' && vars.MULVERSE_API_APPLICATION_ID || '' }}
-      RELEASE_APPLICATION: ${{ inputs.application }}
+      MULVERSE_APPLICATION_ID: ${{ vars.MULVERSE_APPLICATION_ID || vars.MULVERSE_PRODUCT_ID }}
+      RELEASE_TRIGGER_COMPONENT: ${{ inputs.application }}
+      RELEASE_REQUIRE_COMPLETE: ${{ github.event_name == 'workflow_dispatch' && github.workflow == 'Sync Mulverse Release' }}
       MULVERSE_CHANNEL_STABLE_KEY: ${{ inputs.channel }}
       TAURI_UPDATER_ENDPOINT: ${{ vars.TAURI_UPDATER_ENDPOINT }}
       RELEASE_VERSION: ${{ inputs.version }}
@@ -71,15 +72,15 @@ jobs:
       - name: Normalize release tag
         run: |
           set -euo pipefail
-          case "$RELEASE_APPLICATION" in
+          case "$RELEASE_TRIGGER_COMPONENT" in
             desktop|mobile|web|api) ;;
             *) echo "::error::Unknown release application."; exit 1 ;;
           esac
           if [[ -z "$MULVERSE_APPLICATION_ID" ]]; then
-            echo "::error::Configure the Mulverse Application ID for $RELEASE_APPLICATION."
+            echo "::error::Configure the Mulverse Application ID for Orbis."
             exit 1
           fi
-          version="${RELEASE_VERSION#"${RELEASE_APPLICATION}-"}"
+          version="${RELEASE_VERSION#"${RELEASE_TRIGGER_COMPONENT}-"}"
           version="${version#v}"
           if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "::error::Expected a version in MAJOR.MINOR.PATCH format."
@@ -87,9 +88,5 @@ jobs:
           fi
           echo "RELEASE_VERSION=$version" >> "$GITHUB_ENV"
 
-      - name: Download and verify the signed desktop files in R2
-        if: inputs.application == 'desktop'
-        run: node scripts/download-desktop-release-r2.mjs
-
-      - name: Publish the existing release to Mulverse
+      - name: Reconcile the Orbis release from R2
         run: node scripts/sync-mulverse-release.mjs
