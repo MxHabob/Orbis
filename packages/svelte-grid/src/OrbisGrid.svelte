@@ -47,6 +47,7 @@ import {
 } from "./engine";
 import {
   countFilterConditions,
+  isIndexColumn,
   isUtilityColumn,
   toBuilderFilter,
 } from "./engine/cell-display";
@@ -200,6 +201,13 @@ const visibleCols = $derived.by(() => {
     (requested ? pinned : scrolling).push(effective);
   }
   return [...pinned, ...scrolling];
+});
+
+const rowIndicatorColumn = $derived.by(() => {
+  const index = visibleCols.findIndex(isIndexColumn);
+  if (index !== -1) return index;
+  const firstDataColumn = visibleCols.findIndex((col) => !isUtilityColumn(col));
+  return firstDataColumn === -1 ? 0 : firstDataColumn;
 });
 
 let root: HTMLDivElement | null = $state(null);
@@ -2129,6 +2137,7 @@ export function scrollToColumnProp(prop: string) {
             <div
               class="orbis-row"
               class:selected={rowSelected}
+              class:active-row={selection.active?.row === r}
               style:top="{r * rowSize}px"
               role="row"
               aria-rowindex={r + 1}
@@ -2141,6 +2150,7 @@ export function scrollToColumnProp(prop: string) {
                 <div
                   class={cellClass(row, col, r, c, rowSelected)}
                   class:is-editing={isEdit}
+                  class:row-indicator={c === rowIndicatorColumn}
                   class:pinned={c < frozenCount}
                   class:pinned-last={c === frozenCount - 1}
                   style:inset-inline-start={c < frozenCount ? `${columnOffsets[c]}px` : undefined}
