@@ -6,13 +6,10 @@
 
 import { View } from "react-native";
 import { Stack, router } from "expo-router";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { HEADER_CONTENT_OFFSET, Header } from "@/components/header";
+import { Header } from "@/components/header";
 import { EmptyState } from "@/components/ui/empty-state";
 
 export default function NotFoundScreen() {
-  const insets = useSafeAreaInsets();
-
   return (
     <>
       <Stack.Screen options={{ headerShown: false }} />
@@ -24,7 +21,7 @@ export default function NotFoundScreen() {
         />
         <View
           className="flex-1 items-center justify-center px-four"
-          style={{ paddingTop: insets.top + HEADER_CONTENT_OFFSET }}
+          style={{ paddingTop: 8 }}
         >
           <EmptyState
             icon="alert-circle-outline"

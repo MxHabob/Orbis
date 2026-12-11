@@ -51,8 +51,9 @@ export function useNotificationsStream(): void {
     const scheduleReconnect = () => {
       if (isCancelled) return;
       if (xhr) {
-        xhr.abort();
+        const previous = xhr;
         xhr = null;
+        previous.abort();
       }
       if (reconnectTimeout) {
         clearTimeout(reconnectTimeout);
@@ -76,6 +77,7 @@ export function useNotificationsStream(): void {
         xhr.setRequestHeader("Authorization", `Bearer ${token}`);
 
         let lastIndex = 0;
+        let pending = "";
 
         xhr.onprogress = () => {
           if (isCancelled || !xhr) return;
@@ -85,28 +87,34 @@ export function useNotificationsStream(): void {
           const chunk = text.slice(lastIndex);
           lastIndex = text.length;
 
-          // SSE parsing: events are separated by double newline
-          const messages = chunk.split("\n\n");
+          const messages = (pending + chunk).split(/\r?\n\r?\n/);
+          pending = messages.pop() ?? "";
           for (const message of messages) {
-            const lines = message.split("\n");
+            const lines = message.split(/\r?\n/);
             let eventType = "message";
-            let data = "";
+            const data: string[] = [];
 
             for (const line of lines) {
               if (line.startsWith("event:")) {
                 eventType = line.slice(6).trim();
               } else if (line.startsWith("data:")) {
-                data += line.slice(5).trim();
+                data.push(line.slice(5).replace(/^ /, ""));
               }
             }
 
-            if (eventType === "notification" && data) {
+            if (eventType === "notification" && data.length > 0) {
               try {
-                const notif = JSON.parse(data) as NotificationDto;
+                const notif = JSON.parse(data.join("\n")) as NotificationDto;
                 // Invalidate query caches
                 void queryClient.invalidateQueries({
                   queryKey: queryKeys.notifications.all,
                 });
+
+                if (notif.source_event === "GuardianPaymentConfirmed") {
+                  void queryClient.invalidateQueries({
+                    queryKey: queryKeys.finance.all,
+                  });
+                }
 
                 // Display toast
                 const title =
@@ -154,8 +162,9 @@ export function useNotificationsStream(): void {
         clearTimeout(reconnectTimeout);
       }
       if (xhr) {
-        xhr.abort();
+        const previous = xhr;
         xhr = null;
+        previous.abort();
       }
       unsubscribeNetwork();
     };

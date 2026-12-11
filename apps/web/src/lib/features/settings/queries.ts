@@ -230,7 +230,9 @@ export function orgSettingsQueryOptions(orgId: string) {
 }
 
 export function createOrgSettingsQuery(orgId: () => string) {
-  return createQuery<OrganizationSettingsDto>(() => orgSettingsQueryOptions(orgId()));
+  return createQuery<OrganizationSettingsDto>(() =>
+    orgSettingsQueryOptions(orgId()),
+  );
 }
 
 /** Update organization settings mutation. */

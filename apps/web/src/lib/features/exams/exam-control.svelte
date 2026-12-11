@@ -144,11 +144,14 @@ async function openDocumentPrint() {
       sectionSelection: {
         initialSectionId: sectionId,
         xlsxBundle: "zip",
-        options: (printSections.data ?? []).filter((section) => section.is_active).map((section) => ({
-          id: section.id,
-          label: l(section.name_ar, section.name) || section.name,
-          xlsxBundle: section.id === sectionId && subjects.length <= 1 ? "auto" : "zip",
-        })),
+        options: (printSections.data ?? [])
+          .filter((section) => section.is_active)
+          .map((section) => ({
+            id: section.id,
+            label: l(section.name_ar, section.name) || section.name,
+            xlsxBundle:
+              section.id === sectionId && subjects.length <= 1 ? "auto" : "zip",
+          })),
       },
       unifiedReport: report,
     });

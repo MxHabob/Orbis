@@ -318,20 +318,23 @@ class OperationStore {
 
   trackBulkFee(jobId: string, orgId: string, total: number) {
     if (!this.operations.some((operation) => operation.jobId === jobId)) {
-      this.operations = [{
-        id: jobId,
-        jobId,
-        jobType: "finance.bulk_fee",
-        orgId,
-        kind: "background-job",
-        title: m.finance_bulk_fee_title(),
-        status: "running",
-        processed: 0,
-        total,
-        committed: 0,
-        failed: 0,
-        updatedAt: Date.now(),
-      }, ...this.operations];
+      this.operations = [
+        {
+          id: jobId,
+          jobId,
+          jobType: "finance.bulk_fee",
+          orgId,
+          kind: "background-job",
+          title: m.finance_bulk_fee_title(),
+          status: "running",
+          processed: 0,
+          total,
+          committed: 0,
+          failed: 0,
+          updatedAt: Date.now(),
+        },
+        ...this.operations,
+      ];
       this.persist();
     }
     this.wakeServerSync?.();
@@ -363,7 +366,11 @@ class OperationStore {
 
       const existingIdx = next.findIndex((op) => op.jobId === job.id);
       const current = next[existingIdx];
-      if (job.job_type === "finance.bulk_fee" && job.status !== "running" && current?.status !== job.status) {
+      if (
+        job.job_type === "finance.bulk_fee" &&
+        job.status !== "running" &&
+        current?.status !== job.status
+      ) {
         refreshFees = true;
       }
 
@@ -426,7 +433,8 @@ class OperationStore {
       }
     }
 
-    if (refreshFees) void queryClient.invalidateQueries({ queryKey: queryKeys.finance.all });
+    if (refreshFees)
+      void queryClient.invalidateQueries({ queryKey: queryKeys.finance.all });
 
     if (changed) {
       this.operations = next.slice(0, 10);
@@ -476,7 +484,10 @@ class OperationStore {
     }
   }
 
-  private syncFromServer(isDisposed: () => boolean, onSynced: () => void): void {
+  private syncFromServer(
+    isDisposed: () => boolean,
+    onSynced: () => void,
+  ): void {
     if (isDisposed()) return;
     if (authStore.isAuthenticated) {
       void api

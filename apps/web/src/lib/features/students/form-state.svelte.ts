@@ -247,7 +247,8 @@ export class StudentFormState {
         this.originalStudent = student;
         this.registrationStatus = student.student?.status || "active";
         this.studyMode =
-          (student.enrollment?.study_mode as typeof this.studyMode) || "regular";
+          (student.enrollment?.study_mode as typeof this.studyMode) ||
+          "regular";
         this.personal.populate(student);
         await Promise.all([
           this.financial.populate(student),
@@ -255,12 +256,15 @@ export class StudentFormState {
           this.document.populate(student),
         ]);
 
-        void api.listTemplates({ entityType: "student" }).then((templates) => {
-          this.availableTemplates = templates ?? [];
-          this.selectedTemplateId = this.availableTemplates[0]?.id ?? "";
-        }).catch((error) => {
-          console.error("Failed to load document templates:", error);
-        });
+        void api
+          .listTemplates({ entityType: "student" })
+          .then((templates) => {
+            this.availableTemplates = templates ?? [];
+            this.selectedTemplateId = this.availableTemplates[0]?.id ?? "";
+          })
+          .catch((error) => {
+            console.error("Failed to load document templates:", error);
+          });
       }
     } catch (e: unknown) {
       this.initializationFailed = true;

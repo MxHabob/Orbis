@@ -9,11 +9,8 @@
  * actions. The container itself is transparent so content can scroll beneath.
  */
 
-import {
-  AppNotification,
-  ChevronLeft,
-  ChevronRight,
-} from "@orbis/icons/native";
+import { AppNotification } from "@orbis/icons/native";
+import { NavigationChevron } from "@/components/ui/navigation-chevron";
 import { GlassView, isLiquidGlassAvailable } from "expo-glass-effect";
 import { useRouter } from "expo-router";
 import type React from "react";
@@ -32,8 +29,6 @@ import { useAuth } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import { useUnreadCountQuery } from "@/hooks/use-api-queries";
 import { Text } from "@/components/ui/text";
-
-export const HEADER_CONTENT_OFFSET = 36;
 
 // ---------------------------------------------------------------------------
 // Types
@@ -208,11 +203,11 @@ export function Header({
                 />
               ) : null}
               {showBack ? (
-                isArabic ? (
-                  <ChevronRight size={26} color={theme.foreground} />
-                ) : (
-                  <ChevronLeft size={26} color={theme.foreground} />
-                )
+                <NavigationChevron
+                  toward="start"
+                  size={26}
+                  color={theme.foreground}
+                />
               ) : (
                 <Avatar
                   name={

@@ -333,6 +333,33 @@ impl NotificationService {
         ctx: &RequestContext,
         event: &DomainEvent,
     ) -> Result<(), DomainError> {
+        if let DomainEvent::PaymentReceived { payment_id, .. } = event
+            && let Some(request) = self
+                .notification_repo
+                .find_by_correlation_id(&format!("guardian-checkout-{payment_id}"))
+                .await?
+            && request.org_id == ctx.tenant_id
+            && request.source_event == "GuardianCheckoutLink"
+            && let Some(student_id) = request.entity_id
+        {
+            self.create(CreateNotificationInput {
+                org_id: ctx.tenant_id,
+                recipient_user_id: request.recipient_user_id,
+                category: "finance".into(),
+                priority: "normal".into(),
+                title: "Payment confirmed".into(),
+                title_ar: Some("تم تأكيد الدفع".into()),
+                body: "Your school recorded the payment. Open the fee statement to see the updated balance.".into(),
+                body_ar: Some("سجّلت المدرسة الدفعة. يمكنك مراجعة الرصيد المحدّث في كشف الرسوم.".into()),
+                entity_type: Some("student".into()),
+                entity_id: Some(student_id),
+                action_route: Some(format!("/(app)/student/{student_id}/fees")),
+                source_event: "GuardianPaymentConfirmed".into(),
+                correlation_id: format!("guardian-payment-confirmed-{payment_id}"),
+                expires_at: None,
+            }).await?;
+        }
+
         let recipient_user_id = match ctx.actor {
             orbis_domain::iam::actor::Actor::User(uid) => uid,
             _ => return Ok(()),

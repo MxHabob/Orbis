@@ -174,7 +174,9 @@ impl ScopeResolverPort for DbScopeResolver {
                         .all(&self.db)
                         .await
                         .map_err(|error| {
-                            DomainError::Internal(format!("Scope section group lookup failed: {error}"))
+                            DomainError::Internal(format!(
+                                "Scope section group lookup failed: {error}"
+                            ))
                         })?;
                     allowed.extend(verified);
                 }

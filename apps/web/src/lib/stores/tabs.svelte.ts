@@ -51,7 +51,8 @@ class TabsStore {
   }
 
   clearDrafts() {
-    for (const id of this.drafts.keys()) this.setTabDirty(this.hydratedOrgId, id, false);
+    for (const id of this.drafts.keys())
+      this.setTabDirty(this.hydratedOrgId, id, false);
     this.drafts.clear();
   }
 

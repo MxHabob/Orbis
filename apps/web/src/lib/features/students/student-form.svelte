@@ -22,7 +22,10 @@ import {
   createClassesQuery,
   createSectionsSummaryQuery,
 } from "$lib/features/academics";
-import { createOrgSettingsQuery, orgSettingsQueryOptions } from "$lib/features/settings/queries";
+import {
+  createOrgSettingsQuery,
+  orgSettingsQueryOptions,
+} from "$lib/features/settings/queries";
 import { useQueryClient } from "@tanstack/svelte-query";
 import { academicContext } from "$lib/stores/academic-context.svelte";
 import { effectiveContext } from "$lib/stores/effective-context.svelte";
@@ -112,7 +115,9 @@ function initializeForm() {
   const current = draft;
   if (current.initialization) return current.initialization;
   current.initialization = (async () => {
-    await current.form.init(() => queryClient.fetchQuery(orgSettingsQueryOptions(orgId)));
+    await current.form.init(() =>
+      queryClient.fetchQuery(orgSettingsQueryOptions(orgId)),
+    );
     if (!current.form.initializationFailed) {
       current.initialSectionId = current.form.personal.sectionId;
       current.initialFormSnapshot = getFormSnapshot(current.form);
@@ -125,9 +130,11 @@ function initializeForm() {
 
 const activeFormTabId = $derived.by(() => {
   const pathname = deLocalizeUrl(page.url).pathname;
-  return tabsStore.tabs.find(
-    (tab) => tab.id === tabsStore.activeTabId && tab.path === pathname,
-  )?.id ?? "";
+  return (
+    tabsStore.tabs.find(
+      (tab) => tab.id === tabsStore.activeTabId && tab.path === pathname,
+    )?.id ?? ""
+  );
 });
 
 $effect(() => {
@@ -139,12 +146,18 @@ $effect(() => {
       const previousTabId = tabId;
       tabId = nextTabId;
       guard.bindTab(tabId);
-      draft = tabsStore.getOrCreateDraft(tabId, previousTabId ? createDraft : () => draft);
+      draft = tabsStore.getOrCreateDraft(
+        tabId,
+        previousTabId ? createDraft : () => draft,
+      );
       attemptedSave = null;
       guard.setDirty(isFormDirty);
     }
     const top = draft.scrollTop;
-    if (draft.initialFormSnapshot === null && !draft.form.initializationFailed) {
+    if (
+      draft.initialFormSnapshot === null &&
+      !draft.form.initializationFailed
+    ) {
       await initializeForm();
     }
     await tick();
@@ -182,7 +195,9 @@ const steps = [
 type StepId = (typeof steps)[number]["id"];
 let stepPanels = $state<HTMLDivElement>();
 let scrollArea = $state<HTMLDivElement>();
-const stepIndex = $derived(steps.findIndex((step) => step.id === draft.activeStep));
+const stepIndex = $derived(
+  steps.findIndex((step) => step.id === draft.activeStep),
+);
 const isReview = $derived(draft.activeStep === "review");
 
 async function openStep(step: StepId, fromReview = false) {
@@ -364,7 +379,8 @@ async function focusFieldIssue(
   if (step && step !== draft.activeStep) await openStep(step, isReview);
   attemptedSave = attempt;
   const field =
-    findField(issue.id) ?? findField(`registration-${draft.activeStep}-heading`);
+    findField(issue.id) ??
+    findField(`registration-${draft.activeStep}-heading`);
   field?.focus({ preventScroll: true });
   field?.scrollIntoView({ block: "center", inline: "nearest" });
 }

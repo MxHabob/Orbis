@@ -7,9 +7,8 @@
 import React from "react";
 import { View } from "react-native";
 import { useRouter } from "expo-router";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { HEADER_CONTENT_OFFSET, Header } from "@/components/header";
+import { Header } from "@/components/header";
 import { ScreenScrollView } from "@/components/layout/screen-scroll-view";
 import { Avatar } from "@/components/ui/avatar";
 import { Card } from "@/components/ui/card";
@@ -33,7 +32,6 @@ const roleKeys: Record<string, TranslationKey> = {
 
 export default function AccountScreen() {
   const router = useRouter();
-  const insets = useSafeAreaInsets();
   const { user } = useAuth();
   const { t, isArabic, formatDate } = useI18n();
 
@@ -47,7 +45,7 @@ export default function AccountScreen() {
         />
         <View
           className="flex-1 items-center justify-center p-four"
-          style={{ paddingTop: insets.top + HEADER_CONTENT_OFFSET }}
+          style={{ paddingTop: 8 }}
         >
           <EmptyState
             title={t("common_error")}
@@ -76,7 +74,7 @@ export default function AccountScreen() {
       <ScreenScrollView
         edges={["bottom", "left", "right"]}
         contentContainerStyle={{
-          paddingTop: insets.top + HEADER_CONTENT_OFFSET,
+          paddingTop: 8,
         }}
         scrollViewProps={{
           contentContainerClassName: "gap-six px-four pb-eight",

@@ -1,4 +1,7 @@
 {
+  "finance_ui_checkout_notify_guardian": "Send the link to the guardian responsible for payment",
+  "finance_ui_checkout_guardian_notified": "The link was delivered to the guardian’s inbox.",
+  "finance_ui_checkout_guardian_not_delivered": "The link is ready. In-app delivery was unavailable.",
   "finance_collection_rate_description": "The institution's current collection rate compared with assessed fees of {totalFees} and collected payments of {totalPaid} is:",
   "finance_payroll_title": "Payroll",
   "finance_payroll_month": "Payroll month",

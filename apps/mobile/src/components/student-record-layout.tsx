@@ -27,6 +27,8 @@ interface StudentRecordLayoutProps {
   errorTitle?: string;
   errorDescription?: string;
   onRetry: () => void;
+  refreshing?: boolean;
+  onRefresh?: () => void;
   children: ReactNode;
   contentContainerClassName?: string;
 }
@@ -43,6 +45,8 @@ export function StudentRecordLayout({
   errorTitle,
   errorDescription,
   onRetry,
+  refreshing,
+  onRefresh,
   children,
   contentContainerClassName = "gap-five pb-[120px] px-four",
 }: StudentRecordLayoutProps) {
@@ -65,6 +69,8 @@ export function StudentRecordLayout({
 
       <ScreenScrollView
         edges={["bottom", "left", "right"]}
+        refreshing={refreshing}
+        onRefresh={onRefresh}
         contentContainerStyle={{
           paddingTop: 12,
         }}

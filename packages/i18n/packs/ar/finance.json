@@ -1,4 +1,7 @@
 {
+  "finance_ui_checkout_notify_guardian": "إرسال الرابط إلى ولي الأمر المسؤول عن الدفع",
+  "finance_ui_checkout_guardian_notified": "أُرسل الرابط إلى إشعارات ولي الأمر.",
+  "finance_ui_checkout_guardian_not_delivered": "أُنشئ الرابط. تعذّر تسليمه في التطبيق.",
   "finance_collection_rate_description": "إن نسبة التحصيل الحالية للمؤسسة مقارنة بإجمالي الرسوم المقررة {totalFees} والمبالغ المحصلة {totalPaid} هي:",
   "finance_payroll_title": "مسير الرواتب",
   "finance_payroll_month": "شهر الرواتب",

@@ -1289,9 +1289,18 @@ mod scope_tests {
         };
         let value = serde_json::to_value(&scope).unwrap();
         assert_eq!(value["kind"], "section_group");
-        assert_eq!(serde_json::from_value::<ExtractionScope>(value).unwrap(), scope);
+        assert_eq!(
+            serde_json::from_value::<ExtractionScope>(value).unwrap(),
+            scope
+        );
         assert!(scope.validate().is_ok());
-        assert!(ExtractionScope::SectionGroup { section_ids: vec![] }.validate().is_err());
+        assert!(
+            ExtractionScope::SectionGroup {
+                section_ids: vec![]
+            }
+            .validate()
+            .is_err()
+        );
     }
 
     #[test]

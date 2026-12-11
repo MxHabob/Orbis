@@ -130,7 +130,11 @@ export interface PrintScopeOption {
 }
 
 export interface PrintSectionSelection {
-  options: { id: string; label: string; xlsxBundle?: UnifiedPrintExtraAction["bundle"] }[];
+  options: {
+    id: string;
+    label: string;
+    xlsxBundle?: UnifiedPrintExtraAction["bundle"];
+  }[];
   initialSectionId?: string;
   initialSectionStudentIds?: string[];
   xlsxBundle?: UnifiedPrintExtraAction["bundle"];
@@ -177,56 +181,75 @@ let {
 
 let selectedTemplateId = $state<string>("");
 let selectedScopeId = $state<string>("");
-let sectionValues = $state<string[]>(untrack(() => [
-  sectionSelection?.selectedStudents
-    ? SELECTED_STUDENTS
-    : sectionSelection && scopes?.[0]
-      ? SCOPE_OPTION_PREFIX + scopes[0].id
-      : sectionSelection?.initialSectionId ?? ALL_SECTIONS,
-]));
+let sectionValues = $state<string[]>(
+  untrack(() => [
+    sectionSelection?.selectedStudents
+      ? SELECTED_STUDENTS
+      : sectionSelection && scopes?.[0]
+        ? SCOPE_OPTION_PREFIX + scopes[0].id
+        : (sectionSelection?.initialSectionId ?? ALL_SECTIONS),
+  ]),
+);
 const activeScopeOption = $derived(
   sectionSelection
-    ? scopes?.find((scope) => sectionValues.includes(SCOPE_OPTION_PREFIX + scope.id))
-    : scopes?.find((scope) => scope.id === selectedScopeId) ?? scopes?.[0],
+    ? scopes?.find((scope) =>
+        sectionValues.includes(SCOPE_OPTION_PREFIX + scope.id),
+      )
+    : (scopes?.find((scope) => scope.id === selectedScopeId) ?? scopes?.[0]),
 );
 const sectionScope = $derived.by((): ReportExtractionScope | undefined => {
   if (!sectionSelection || sectionValues.length === 0) return undefined;
   if (activeScopeOption) return activeScopeOption.scope;
   if (sectionValues.includes(ALL_SECTIONS)) return { kind: "organization" };
-  if (sectionValues.includes(SELECTED_STUDENTS) && sectionSelection.selectedStudents) {
-    return { kind: "student_group", student_ids: sectionSelection.selectedStudents.ids };
+  if (
+    sectionValues.includes(SELECTED_STUDENTS) &&
+    sectionSelection.selectedStudents
+  ) {
+    return {
+      kind: "student_group",
+      student_ids: sectionSelection.selectedStudents.ids,
+    };
   }
   return sectionValues.length === 1
     ? { kind: "section", section_id: sectionValues[0] }
     : { kind: "section_group", section_ids: sectionValues };
 });
-const sectionScopeMissing = $derived(Boolean(sectionSelection && !sectionScope));
+const sectionScopeMissing = $derived(
+  Boolean(sectionSelection && !sectionScope),
+);
 const sectionSelectionLabel = $derived.by(() => {
   if (activeScopeOption) return activeScopeOption.label;
-  if (sectionValues.includes(ALL_SECTIONS)) return m.common_print_all_sections();
-  if (sectionValues.includes(SELECTED_STUDENTS)) return sectionSelection?.selectedStudents?.label;
+  if (sectionValues.includes(ALL_SECTIONS))
+    return m.common_print_all_sections();
+  if (sectionValues.includes(SELECTED_STUDENTS))
+    return sectionSelection?.selectedStudents?.label;
   if (sectionValues.length === 1) {
-    return sectionSelection?.options.find(({ id }) => id === sectionValues[0])?.label;
+    return sectionSelection?.options.find(({ id }) => id === sectionValues[0])
+      ?.label;
   }
   if (sectionValues.length > 1) {
-    return m.common_print_selected_sections({ count: formatNumber(sectionValues.length) });
+    return m.common_print_selected_sections({
+      count: formatNumber(sectionValues.length),
+    });
   }
   return m.common_print_choose_sections();
 });
 const effectiveEntityIds = $derived.by(() => {
   if (!sectionSelection) return activeScopeOption?.entityIds ?? entityIds;
   if (sectionScope?.kind === "student_group") return sectionScope.student_ids;
-  if (sectionScope?.kind === "section" &&
-      sectionScope.section_id === sectionSelection.initialSectionId) {
+  if (
+    sectionScope?.kind === "section" &&
+    sectionScope.section_id === sectionSelection.initialSectionId
+  ) {
     return sectionSelection.initialSectionStudentIds ?? [];
   }
   return [];
 });
 const entityLabel = $derived(
   effectiveEntityIds.length === 1
-    ? (sectionSelection && sectionScope?.kind !== "student_group"
-        ? undefined
-        : (activeScopeOption?.entityLabels ?? entityLabels)[0])
+    ? sectionSelection && sectionScope?.kind !== "student_group"
+      ? undefined
+      : (activeScopeOption?.entityLabels ?? entityLabels)[0]
     : undefined,
 );
 const effectiveParameters = $derived(
@@ -398,13 +421,18 @@ async function runUnifiedExtraAction(action: UnifiedPrintExtraAction) {
   exportingUnifiedExtra = true;
   try {
     const scope = action.scope ?? effectiveUnifiedScope ?? unifiedReport.scope;
-    const sectionBundle = scope.kind === "section"
-      ? sectionSelection?.options.find((option) => option.id === scope.section_id)?.xlsxBundle
-      : undefined;
+    const sectionBundle =
+      scope.kind === "section"
+        ? sectionSelection?.options.find(
+            (option) => option.id === scope.section_id,
+          )?.xlsxBundle
+        : undefined;
     const bundle =
       action.bundle ??
       (action.format === "xlsx" && !action.scope
-        ? activeScopeOption?.xlsxBundle ?? sectionBundle ?? sectionSelection?.xlsxBundle
+        ? (activeScopeOption?.xlsxBundle ??
+          sectionBundle ??
+          sectionSelection?.xlsxBundle)
         : undefined) ??
       (action.format === "xlsx" && scope.kind !== "section" ? "zip" : "auto");
     if (selectedTemplate) ensureTemplateConfig(selectedTemplate);
@@ -693,7 +721,8 @@ async function generatePdf(mode: "preview" | "output"): Promise<boolean> {
     return false;
   }
   const sampleSize = multiUpLayout.itemsPerSheet;
-  const useSectionSample = sectionSelection && effectiveReportCode && !fullPageReport;
+  const useSectionSample =
+    sectionSelection && effectiveReportCode && !fullPageReport;
   const useEntitySample =
     entityType === "student" &&
     !unifiedReport &&
@@ -701,7 +730,8 @@ async function generatePdf(mode: "preview" | "output"): Promise<boolean> {
     !sourceKey &&
     !effectiveParameters &&
     effectiveEntityIds.length > sampleSize;
-  const useSample = mode === "preview" && (Boolean(useSectionSample) || useEntitySample);
+  const useSample =
+    mode === "preview" && (Boolean(useSectionSample) || useEntitySample);
   const requestedEntityIds = useSample
     ? effectiveEntityIds.slice(0, sampleSize)
     : effectiveEntityIds;
@@ -730,7 +760,8 @@ async function generatePdf(mode: "preview" | "output"): Promise<boolean> {
             templateId: selectedTemplateKey || undefined,
             reportCode: effectiveReportCode,
             scope: sectionScope,
-            previewLimit: useSample && useSectionSample ? sampleSize : undefined,
+            previewLimit:
+              useSample && useSectionSample ? sampleSize : undefined,
             sourceKey,
             entityType,
             entityIds: effectiveReportCode ? undefined : requestedEntityIds,
@@ -792,9 +823,15 @@ async function downloadCurrentPdf() {
 
 function handleSectionChange(values: string[]) {
   const isExclusive = (value: string) =>
-    value === ALL_SECTIONS || value === SELECTED_STUDENTS || value.startsWith(SCOPE_OPTION_PREFIX);
-  const exclusive = values.find((value) => isExclusive(value) && !sectionValues.includes(value));
-  sectionValues = exclusive ? [exclusive] : values.filter((value) => !isExclusive(value));
+    value === ALL_SECTIONS ||
+    value === SELECTED_STUDENTS ||
+    value.startsWith(SCOPE_OPTION_PREFIX);
+  const exclusive = values.find(
+    (value) => isExclusive(value) && !sectionValues.includes(value),
+  );
+  sectionValues = exclusive
+    ? [exclusive]
+    : values.filter((value) => !isExclusive(value));
   invalidatePreview();
 }
 

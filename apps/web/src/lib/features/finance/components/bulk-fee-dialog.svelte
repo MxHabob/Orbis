@@ -1,17 +1,35 @@
 <script lang="ts">
-import { api, extractErrorMessage, queryKeys, type BulkStudentFeeRequest, type FeeTemplateDto } from "$lib/api";
+import {
+  api,
+  extractErrorMessage,
+  queryKeys,
+  type BulkStudentFeeRequest,
+  type FeeTemplateDto,
+} from "$lib/api";
 import * as m from "$lib/paraglide/messages";
 import { untrack } from "svelte";
 import { createQuery } from "@tanstack/svelte-query";
 import { Button } from "@orbis/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@orbis/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@orbis/ui/dialog";
 import { Label } from "@orbis/ui/label";
 import SearchableSelect from "$lib/shared/components/searchable-select.svelte";
 import { toast } from "@orbis/ui";
 import { operationStore } from "$lib/stores/operation-store.svelte";
 import { l, formatCurrency } from "$lib/core/i18n";
 
-let { open = $bindable(false), orgId, templates, initialTemplateId = "" }: {
+let {
+  open = $bindable(false),
+  orgId,
+  templates,
+  initialTemplateId = "",
+}: {
   open?: boolean;
   orgId: string;
   templates: FeeTemplateDto[];
@@ -23,9 +41,18 @@ const sectionsQuery = createQuery(() => ({
   queryFn: () => api.listBulkFeeSections(),
 }));
 const sections = $derived(sectionsQuery.data ?? []);
-const levels = $derived([...new Set(sections.flatMap((section) => section.level ? [section.level] : []))]
-  .sort((left, right) => left.localeCompare(right, undefined, { numeric: true })));
-const activeTemplates = $derived(templates.filter((template) => template.is_active));
+const levels = $derived(
+  [
+    ...new Set(
+      sections.flatMap((section) => (section.level ? [section.level] : [])),
+    ),
+  ].sort((left, right) =>
+    left.localeCompare(right, undefined, { numeric: true }),
+  ),
+);
+const activeTemplates = $derived(
+  templates.filter((template) => template.is_active),
+);
 
 let templateId = $state(untrack(() => initialTemplateId));
 let level = $state("");
@@ -48,13 +75,16 @@ async function preview() {
   if (!template || busy) return;
   clearPreview();
   const scope = {
-    template_id: template.id, template_revision: template.updated_at,
-    level: level || undefined, section_id: sectionId || undefined,
+    template_id: template.id,
+    template_revision: template.updated_at,
+    level: level || undefined,
+    section_id: sectionId || undefined,
   };
   busy = true;
   try {
     const result = await api.bulkStudentFee(scope);
-    if (!("enrollment_ids" in result)) throw new Error(m.finance_bulk_fee_error());
+    if (!("enrollment_ids" in result))
+      throw new Error(m.finance_bulk_fee_error());
     approved = result.enrollment_ids;
     approvedScope = scope;
   } catch (cause) {
@@ -66,11 +96,15 @@ async function preview() {
 
 async function apply() {
   if (!approvedScope || !approved?.length || busy) return;
-  const id = jobId ??= crypto.randomUUID();
+  const id = (jobId ??= crypto.randomUUID());
   busy = true;
   error = "";
   try {
-    const result = await api.bulkStudentFee({ ...approvedScope, enrollment_ids: approved, job_id: id });
+    const result = await api.bulkStudentFee({
+      ...approvedScope,
+      enrollment_ids: approved,
+      job_id: id,
+    });
     if (!("job_id" in result)) throw new Error(m.finance_bulk_fee_error());
     operationStore.trackBulkFee(result.job_id, orgId, approved.length);
     toast.success(m.finance_bulk_fee_queued());

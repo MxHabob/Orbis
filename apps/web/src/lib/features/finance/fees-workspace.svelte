@@ -79,9 +79,14 @@ let formError = $state("");
 
 // Active Action Form
 let bulkOpen = $state(false);
-const bulkFeeOperation = $derived(operationStore.operations
-  .filter((operation) => operation.jobType === "finance.bulk_fee" && operation.orgId === orgId)
-  .sort((left, right) => right.updatedAt - left.updatedAt)[0]);
+const bulkFeeOperation = $derived(
+  operationStore.operations
+    .filter(
+      (operation) =>
+        operation.jobType === "finance.bulk_fee" && operation.orgId === orgId,
+    )
+    .sort((left, right) => right.updatedAt - left.updatedAt)[0],
+);
 let activeForm = $state<"none" | "create" | "split" | "refund">("none");
 
 // Create Fee Form

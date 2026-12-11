@@ -40,7 +40,7 @@ export default function InstitutionSelectScreen() {
   }>();
   const insets = useSafeAreaInsets();
   const theme = useTheme();
-  const { t, locale, setLocale, isArabic } = useI18n();
+  const { t, locale, isArabic } = useI18n();
   const {
     isInitializing,
     institutions: savedInstitutions,
@@ -167,10 +167,6 @@ export default function InstitutionSelectScreen() {
     ],
   );
 
-  const toggleLanguage = useCallback(() => {
-    void setLocale(locale === "ar" ? "en" : "ar");
-  }, [locale, setLocale]);
-
   const directoryError = directoryQuery.isError
     ? t("auth_institution_search_error")
     : null;
@@ -209,14 +205,7 @@ export default function InstitutionSelectScreen() {
   return (
     <Screen edges={["top", "left", "right"]}>
       <View className="flex-1">
-        <InstitutionPickerHeader
-          title={t("auth_institution_search_title")}
-          languageLabel={locale === "ar" ? "English" : "العربية"}
-          accessibilityLabel={
-            locale === "ar" ? "Switch to English" : "التبديل إلى العربية"
-          }
-          onToggleLanguage={toggleLanguage}
-        />
+        <InstitutionPickerHeader title={t("auth_institution_search_title")} />
 
         <View className="flex-1 overflow-hidden bg-background">
           <FlatList

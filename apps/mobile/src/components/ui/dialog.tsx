@@ -17,6 +17,7 @@ import {
 } from "react-native";
 import Animated, { ZoomIn } from "react-native-reanimated";
 import { useTheme } from "@/hooks/use-theme";
+import { useI18n } from "@/lib/i18n";
 import { useColorScheme } from "@/hooks/use-color-scheme";
 import { Text } from "@/components/ui/text";
 
@@ -50,6 +51,7 @@ export interface DialogProps {
 
 export function Dialog({ visible, onClose, children }: DialogProps) {
   const theme = useTheme();
+  const { isArabic, t } = useI18n();
   const colorScheme = useColorScheme();
   const isDark = colorScheme === "dark";
   const [shouldRender, setShouldRender] = useState(visible);
@@ -79,10 +81,13 @@ export function Dialog({ visible, onClose, children }: DialogProps) {
         statusBarTranslucent
         onRequestClose={onClose}
       >
-        <View style={styles.backdrop}>
+        <View
+          className={isDark ? "dark" : undefined}
+          style={[styles.backdrop, { direction: isArabic ? "rtl" : "ltr" }]}
+        >
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Close dialog"
+            accessibilityLabel={t("common_cancel")}
             style={StyleSheet.absoluteFill}
             onPress={onClose}
           />

@@ -1546,7 +1546,9 @@ pub async fn batch_print(
         ));
     }
     if req.scope.is_some() && req.report_code.is_none() {
-        return Err(ApiError::bad_request("A report scope requires a report code"));
+        return Err(ApiError::bad_request(
+            "A report scope requires a report code",
+        ));
     }
     let mut contexts: Option<Vec<serde_json::Value>> = None;
     let mut document_json: Option<String> = None;
@@ -1669,7 +1671,9 @@ pub async fn batch_print(
                 ));
             }
             let scope = match req.scope.as_ref() {
-                Some(scope) => super::manual_sheets::resolve_print_scope(&state, &auth, scope).await?,
+                Some(scope) => {
+                    super::manual_sheets::resolve_print_scope(&state, &auth, scope).await?
+                }
                 None => orbis_app::ports::reporting::ResolvedScope {
                     org_id: ctx.tenant_id,
                     org_unit_path_prefix: ctx.org_unit_path.clone(),
@@ -1680,13 +1684,7 @@ pub async fn batch_print(
             };
             // The source, rather than caller-supplied contexts, owns the rows for catalog reports.
             let documents = provider
-                .fetch_documents(
-                    &ctx,
-                    &scope,
-                    org_context,
-                    &parameters,
-                    &locale,
-                )
+                .fetch_documents(&ctx, &scope, org_context, &parameters, &locale)
                 .await?;
             if let Some(document) = documents.first() {
                 title = Some(document.title.clone());

@@ -149,6 +149,8 @@ let sourceToken = $state("");
 let methodReference = $state("");
 let gatewayFlowMode = $state<"pos_reference" | "payment_link">("pos_reference");
 let checkoutLinkUrl = $state("");
+let notifyFeePayerAccountId = $state("");
+let checkoutNotified = $state<boolean | null>(null);
 let checkoutQrDataUrl = $state("");
 let pendingPaymentId = $state("");
 let isCreatingCheckoutLink = $state(false);
@@ -425,6 +427,8 @@ function clearForm() {
   sourceToken = "";
   methodReference = "";
   checkoutLinkUrl = "";
+  notifyFeePayerAccountId = "";
+  checkoutNotified = null;
   checkoutQrDataUrl = "";
   pendingPaymentId = "";
   paymentAttemptKeys.clear();
@@ -478,6 +482,10 @@ async function handleCreateCheckoutLink() {
   stopStatusPoll();
   try {
     const res = await api.createPaymentCheckoutLink({
+      notify_fee_payer: Boolean(
+        checkoutStudentAccountId &&
+          notifyFeePayerAccountId === first.account_id,
+      ),
       account_id: activeTreasuryId,
       receivable_account_id: first.account_id,
       amount: first.amount,
@@ -489,6 +497,7 @@ async function handleCreateCheckoutLink() {
       description: first.notes || undefined,
     });
     checkoutLinkUrl = res.checkout_url;
+    checkoutNotified = res.guardian_notification_created ?? null;
     pendingPaymentId = res.payment_id;
     checkoutQrDataUrl = await QRCode.toDataURL(res.checkout_url, {
       width: 160,
@@ -522,6 +531,12 @@ const receivableAccountIds = $derived(
 );
 const accountsById = $derived(
   new Map(accounts.map((account) => [String(account.id), account])),
+);
+const checkoutStudentAccountId = $derived(
+  receiptLines.length === 1 &&
+    accountsById.get(receiptLines[0]?.accountId)?.entity_type === "student"
+    ? receiptLines[0].accountId
+    : "",
 );
 const enrollmentsById = $derived(
   new Map(students.map((item) => [item.id, item])),
@@ -1211,7 +1226,25 @@ async function exportCsv() {
                 <p class="text-xs text-muted-foreground">
                   {m.finance_ui_awaiting_parent_payment()}
                 </p>
+                {#if checkoutStudentAccountId && !checkoutLinkUrl}
+                  <label class="flex min-h-8 items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={notifyFeePayerAccountId === checkoutStudentAccountId}
+                      onchange={(event) => {
+                        notifyFeePayerAccountId = event.currentTarget.checked ? checkoutStudentAccountId : "";
+                      }}
+                      disabled={isCreatingCheckoutLink}
+                    />
+                    {m.finance_ui_checkout_notify_guardian()}
+                  </label>
+                {/if}
                 {#if checkoutLinkUrl}
+                  {#if checkoutNotified !== null}
+                    <p role="status" class="text-xs text-muted-foreground">
+                      {checkoutNotified ? m.finance_ui_checkout_guardian_notified() : m.finance_ui_checkout_guardian_not_delivered()}
+                    </p>
+                  {/if}
                   <div class="flex flex-col gap-3 rounded-md border border-border bg-background p-3 sm:flex-row sm:items-center">
                     {#if checkoutQrDataUrl}
                       <img

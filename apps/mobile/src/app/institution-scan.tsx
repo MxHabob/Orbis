@@ -1,297 +1,220 @@
+import { Bolt, Camera, XMark } from "@orbis/icons/native";
 import { CameraView, useCameraPermissions } from "expo-camera";
-import { useRouter } from "expo-router";
-import { useCallback, useRef, useState } from "react";
-import { Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Camera, XMark } from "@orbis/icons/native";
+import { useIsFocused, useRouter } from "expo-router";
+import { useEffect, useRef, useState } from "react";
+import { AppState, Linking, Pressable, StyleSheet, View } from "react-native";
+import Svg, { Path } from "react-native-svg";
+import { Screen } from "@/components/layout/screen";
 import { Button } from "@/components/ui/button";
 import { LoadingIndicator } from "@/components/ui/loading-indicator";
+import { Text } from "@/components/ui/text";
 import { useTheme } from "@/hooks/use-theme";
 import { useI18n } from "@/lib/i18n";
-import { Text } from "@/components/ui/text";
+
+const QR_SETTINGS = { barcodeTypes: ["qr" as const] };
 
 export default function InstitutionScanScreen() {
   const router = useRouter();
-  const insets = useSafeAreaInsets();
-  const { height, width } = useWindowDimensions();
+  const isFocused = useIsFocused();
   const theme = useTheme();
   const { t } = useI18n();
-  const [permission, requestPermission] = useCameraPermissions();
-  const [cameraReady, setCameraReady] = useState(false);
-  const [cameraError, setCameraError] = useState(false);
-  const [permissionRequestError, setPermissionRequestError] = useState(false);
-  const scannedRef = useRef(false);
-  const frameSize = Math.min(width - 72, height * 0.36, 320);
-
-  const scanCode = useCallback(
-    ({ data }: { data: string }) => {
-      if (scannedRef.current) return;
-      scannedRef.current = true;
-      router.dismissTo({
-        pathname: "/institution-select",
-        params: { institutionQr: data },
-      });
-    },
-    [router],
+  const [permission, requestPermission, refreshPermission] =
+    useCameraPermissions();
+  const [cameraState, setCameraState] = useState<"loading" | "ready" | "error">(
+    "loading",
   );
+  const [permissionPending, setPermissionPending] = useState(false);
+  const [permissionError, setPermissionError] = useState(false);
+  const [torch, setTorch] = useState(false);
+  const [frameSize, setFrameSize] = useState(232);
+  const scanned = useRef(false);
 
-  const enableCamera = useCallback(async () => {
-    setPermissionRequestError(false);
+  useEffect(() => {
+    if (!isFocused) return;
+    const listener = AppState.addEventListener("change", (state) => {
+      if (state === "active")
+        void refreshPermission().catch(() => setPermissionError(true));
+      else setTorch(false);
+    });
+    return () => listener.remove();
+  }, [isFocused, refreshPermission]);
+
+  const canScan = isFocused && permission?.granted && cameraState !== "error";
+  const showGuide = canScan && cameraState === "ready";
+
+  async function enableCamera() {
+    setPermissionError(false);
+    setPermissionPending(true);
     try {
-      await requestPermission();
-    } catch (error: unknown) {
-      console.error(
-        "[Institution Scan] Camera permission request failed.",
-        error,
-      );
-      setPermissionRequestError(true);
+      if (permission?.canAskAgain === false) await Linking.openSettings();
+      else await requestPermission();
+    } catch {
+      setPermissionError(true);
+    } finally {
+      setPermissionPending(false);
     }
-  }, [requestPermission]);
-
-  const retryCamera = useCallback(() => {
-    setCameraError(false);
-    setCameraReady(false);
-  }, []);
+  }
 
   return (
-    <View style={[styles.screen, { backgroundColor: theme.background }]}>
+    <Screen
+      backgroundColor="#101012"
+      statusBarStyle="light"
+      style={styles.screen}
+    >
       <View
-        style={[
-          styles.content,
-          {
-            paddingTop: insets.top + 12,
-            paddingBottom: Math.max(insets.bottom, 16),
-          },
-        ]}
+        style={styles.header}
+        className="flex-row items-center gap-three px-five py-two"
       >
-        <View style={styles.header}>
-          <View style={styles.headerText}>
-            <Text
-              className="text-2xl leading-8 font-bold"
-              style={{ color: theme.foreground }}
-            >
-              {t("auth_institution_local_camera_title")}
-            </Text>
-            <Text
-              className="mt-1 text-sm leading-5"
-              style={{ color: theme.mutedForeground }}
-            >
-              {t("auth_institution_local_camera_hint")}
-            </Text>
-          </View>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={t("common_cancel")}
-            onPress={() => router.back()}
-            hitSlop={8}
-            style={[
-              styles.closeButton,
-              {
-                borderColor: theme.border,
-                backgroundColor: theme.backgroundElement,
-              },
-            ]}
-          >
-            <XMark size={22} color={theme.foreground} />
-          </Pressable>
-        </View>
+        <Text
+          accessibilityRole="header"
+          className="flex-1 text-start text-xl font-bold text-white"
+        >
+          {t("auth_institution_local_camera_title")}
+        </Text>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={t("common_cancel")}
+          onPress={() => router.back()}
+          style={styles.control}
+        >
+          <XMark size={22} color="#fff" />
+        </Pressable>
+      </View>
 
-        {permission?.granted ? (
-          <View
-            style={[
-              styles.preview,
-              { backgroundColor: theme.backgroundElement },
-            ]}
-          >
-            <CameraView
-              key={cameraError ? "camera-retry" : "camera"}
-              active
-              facing="back"
-              style={styles.camera}
-              barcodeScannerSettings={{ barcodeTypes: ["qr"] }}
-              onCameraReady={() => setCameraReady(true)}
-              onBarcodeScanned={scanCode}
-              onMountError={(error) => {
-                console.error(
-                  "[Institution Scan] Camera preview failed to start.",
-                  error,
-                );
-                setCameraError(true);
-              }}
-            />
-            {!cameraReady && !cameraError ? (
-              <View pointerEvents="none" style={styles.cameraLoading}>
-                <LoadingIndicator size="lg" color={theme.primary} />
-              </View>
-            ) : null}
-
-            {cameraError ? (
-              <View
-                style={[
-                  styles.cameraError,
-                  { backgroundColor: theme.backgroundElement },
-                ]}
-              >
-                <Text
-                  className="text-center text-base font-semibold"
-                  style={{ color: theme.foreground }}
-                >
-                  {t("auth_institution_local_camera_error")}
-                </Text>
-                <Button
-                  title={t("common_retry")}
-                  variant="outline"
-                  onPress={retryCamera}
+      <View
+        style={styles.stage}
+        onLayout={({ nativeEvent: { layout } }) =>
+          setFrameSize(
+            Math.max(
+              0,
+              Math.min(280, layout.width * 0.72, layout.height * 0.72),
+            ),
+          )
+        }
+      >
+        {canScan ? (
+          <CameraView
+            facing="back"
+            style={StyleSheet.absoluteFill}
+            enableTorch={torch}
+            barcodeScannerSettings={QR_SETTINGS}
+            onCameraReady={() => setCameraState("ready")}
+            onMountError={() => {
+              setTorch(false);
+              setCameraState("error");
+            }}
+            onBarcodeScanned={
+              showGuide
+                ? ({ data }) => {
+                    if (scanned.current || !data.trim()) return;
+                    scanned.current = true;
+                    setTorch(false);
+                    router.dismissTo({
+                      pathname: "/institution-select",
+                      params: { institutionQr: data },
+                    });
+                  }
+                : undefined
+            }
+          />
+        ) : null}
+        {showGuide ? (
+          <View pointerEvents="none" style={styles.mask}>
+            <View style={styles.shade} />
+            <View style={[styles.maskRow, { height: frameSize }]}>
+              <View style={styles.shade} />
+              <Svg width={frameSize} height={frameSize} viewBox="0 0 240 240">
+                <Path
+                  d="M4 41V17Q4 4 17 4H41 M199 4H223Q236 4 236 17V41 M236 199V223Q236 236 223 236H199 M41 236H17Q4 236 4 223V199"
+                  fill="none"
+                  stroke="#fff"
+                  strokeWidth={4}
+                  strokeLinecap="round"
                 />
-              </View>
-            ) : null}
-
-            {cameraReady && !cameraError ? (
-              <View pointerEvents="none" style={styles.scanGuide}>
-                <View
-                  style={[
-                    styles.scanFrame,
-                    { width: frameSize, height: frameSize },
-                  ]}
-                >
-                  <View style={[styles.corner, styles.topStart]} />
-                  <View style={[styles.corner, styles.topEnd]} />
-                  <View style={[styles.corner, styles.bottomStart]} />
-                  <View style={[styles.corner, styles.bottomEnd]} />
-                </View>
-              </View>
-            ) : null}
+              </Svg>
+              <View style={styles.shade} />
+            </View>
+            <View style={styles.shade} />
           </View>
         ) : (
-          <View
-            style={[
-              styles.permissionState,
-              { backgroundColor: theme.backgroundElement },
-            ]}
-          >
-            <Camera size={28} color={theme.primary} />
+          <View className="items-center gap-four px-six">
+            {!permission || canScan ? (
+              <LoadingIndicator size="lg" color="#fff" />
+            ) : (
+              <Camera size={32} color="#fff" />
+            )}
             <Text
-              className="text-center text-base leading-6"
-              style={{ color: theme.mutedForeground }}
+              accessibilityLiveRegion="polite"
+              className="text-center text-sm text-white"
             >
-              {permission || permissionRequestError
+              {permissionError || cameraState === "error"
                 ? t("auth_institution_local_camera_error")
-                : t("auth_institution_local_camera_loading")}
+                : permission && !permission.granted
+                  ? t("auth_scan_permission")
+                  : t("auth_institution_local_camera_loading")}
             </Text>
-            {permission ? (
+            {cameraState === "error" ? (
               <Button
-                title={t("auth_institution_local_camera_enable")}
+                title={t("common_retry")}
+                onPress={() => setCameraState("loading")}
+              />
+            ) : permission && !permission.granted ? (
+              <Button
+                loading={permissionPending}
+                disabled={permissionPending}
+                title={t(
+                  permission.canAskAgain
+                    ? "auth_institution_local_camera_enable"
+                    : "auth_scan_settings",
+                )}
                 onPress={() => void enableCamera()}
               />
-            ) : (
-              <LoadingIndicator size="lg" color={theme.primary} />
-            )}
+            ) : null}
           </View>
         )}
       </View>
-    </View>
+
+      {showGuide ? (
+        <View className="items-center gap-three px-five pb-four pt-three">
+          <Text className="text-center text-sm text-white">
+            {t("auth_institution_local_camera_hint")}
+          </Text>
+          <Pressable
+            accessibilityRole="switch"
+            accessibilityLabel={t("auth_scan_torch")}
+            accessibilityState={{ checked: torch }}
+            onPress={() => setTorch((enabled) => !enabled)}
+            style={[
+              styles.control,
+              torch && { backgroundColor: theme.primary },
+            ]}
+          >
+            <Bolt size={23} color={torch ? theme.primaryForeground : "#fff"} />
+          </Pressable>
+        </View>
+      ) : null}
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: {
+  screen: { backgroundColor: "#101012" },
+  header: { backgroundColor: "#101012" },
+  stage: {
     flex: 1,
-  },
-  content: {
-    flex: 1,
-    paddingHorizontal: 16,
-    gap: 20,
-  },
-  preview: {
-    flex: 1,
-    minHeight: 240,
     overflow: "hidden",
-    borderRadius: 28,
-  },
-  camera: {
-    flex: 1,
-  },
-  cameraLoading: {
-    ...StyleSheet.absoluteFill,
-    alignItems: "center",
     justifyContent: "center",
+    backgroundColor: "#080809",
   },
-  cameraError: {
-    ...StyleSheet.absoluteFill,
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 16,
-    paddingHorizontal: 24,
-  },
-  permissionState: {
-    flex: 1,
-    minHeight: 240,
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 16,
-    paddingHorizontal: 24,
-    borderRadius: 28,
-  },
-  closeButton: {
-    height: 48,
+  mask: { ...StyleSheet.absoluteFill },
+  maskRow: { flexDirection: "row" },
+  shade: { flex: 1, backgroundColor: "rgba(0, 0, 0, 0.55)" },
+  control: {
     width: 48,
-    alignItems: "center",
-    justifyContent: "center",
+    height: 48,
     borderRadius: 24,
-    borderWidth: 1,
-  },
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 16,
-    minHeight: 56,
-  },
-  scanGuide: {
-    ...StyleSheet.absoluteFill,
     alignItems: "center",
     justifyContent: "center",
-  },
-  scanFrame: {
-    position: "relative",
-    borderWidth: 1,
-    borderColor: "rgba(255, 255, 255, 0.72)",
-    borderRadius: 28,
-    backgroundColor: "rgba(255, 255, 255, 0.025)",
-  },
-  corner: {
-    position: "absolute",
-    width: 32,
-    height: 32,
-    borderColor: "#FFFFFF",
-    borderWidth: 4,
-    borderRadius: 8,
-  },
-  topStart: {
-    top: -2,
-    left: -2,
-    borderRightWidth: 0,
-    borderBottomWidth: 0,
-  },
-  topEnd: {
-    top: -2,
-    right: -2,
-    borderLeftWidth: 0,
-    borderBottomWidth: 0,
-  },
-  bottomStart: {
-    bottom: -2,
-    left: -2,
-    borderRightWidth: 0,
-    borderTopWidth: 0,
-  },
-  bottomEnd: {
-    bottom: -2,
-    right: -2,
-    borderLeftWidth: 0,
-    borderTopWidth: 0,
-  },
-  headerText: {
-    flex: 1,
+    backgroundColor: "rgba(255, 255, 255, 0.13)",
   },
 });

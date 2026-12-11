@@ -7,9 +7,8 @@
 import React, { useEffect, useState } from "react";
 import { Pressable, View } from "react-native";
 import { useRouter } from "expo-router";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { HEADER_CONTENT_OFFSET, Header } from "@/components/header";
+import { Header } from "@/components/header";
 import { ScreenScrollView } from "@/components/layout/screen-scroll-view";
 import { Card } from "@/components/ui/card";
 import {
@@ -24,21 +23,21 @@ import {
   saveThemePreference,
   type ThemePreference,
 } from "@/lib/theme-preference";
-import { Check, ChevronLeft, ChevronRight } from "@orbis/icons/native";
+import { Check } from "@orbis/icons/native";
+import { LanguageToggle } from "@/components/ui/language-toggle";
+import { NavigationChevron } from "@/components/ui/navigation-chevron";
 import { Text } from "@/components/ui/text";
 
 const themeOptions: ThemePreference[] = ["system", "light", "dark"];
 
 export default function PreferencesScreen() {
   const router = useRouter();
-  const insets = useSafeAreaInsets();
   const theme = useTheme();
   const toast = useToast();
-  const { t, locale, setLocale, isArabic } = useI18n();
+  const { t } = useI18n();
   const [themePreference, setThemePreference] =
     useState<ThemePreference>("system");
   const [isThemeLoading, setIsThemeLoading] = useState(true);
-  const DirectionChevron = isArabic ? ChevronLeft : ChevronRight;
 
   useEffect(() => {
     let isMounted = true;
@@ -62,18 +61,6 @@ export default function PreferencesScreen() {
     };
   }, [t, toast]);
 
-  const handleLocaleChange = async (nextLocale: "ar" | "en") => {
-    try {
-      await setLocale(nextLocale);
-    } catch (error) {
-      console.error(
-        "[Orbis Mobile Preferences] Failed to save language.",
-        error,
-      );
-      toast.error(t("profile_preference_save_error"));
-    }
-  };
-
   const handleThemeChange = async (preference: ThemePreference) => {
     try {
       await saveThemePreference(preference);
@@ -90,29 +77,19 @@ export default function PreferencesScreen() {
       <ScreenScrollView
         edges={["bottom", "left", "right"]}
         contentContainerStyle={{
-          paddingTop: insets.top + HEADER_CONTENT_OFFSET,
+          paddingTop: 8,
         }}
         scrollViewProps={{
           contentContainerClassName: "gap-six px-four pb-eight",
         }}
       >
-        <Card variant="default" padding="none">
-          <SettingsPanelTitle title={t("pref_language")} />
-          <PreferenceRow
-            label={t("pref_language_ar")}
-            description={t("pref_language_ar_sub")}
-            selected={locale === "ar"}
-            checkColor={theme.primaryForeground}
-            onPress={() => void handleLocaleChange("ar")}
-          />
-          <SettingsPanelDivider />
-          <PreferenceRow
-            label={t("pref_language_en")}
-            description={t("pref_language_en_sub")}
-            selected={locale === "en"}
-            checkColor={theme.primaryForeground}
-            onPress={() => void handleLocaleChange("en")}
-          />
+        <Card variant="default" padding="four">
+          <View className="flex-row items-center justify-between gap-three">
+            <Text className="flex-1 text-start text-base font-semibold">
+              {t("mobile_app_language")}
+            </Text>
+            <LanguageToggle />
+          </View>
         </Card>
 
         <Card variant="default" padding="none">
@@ -149,7 +126,7 @@ export default function PreferencesScreen() {
                 {t("home_notifications_description")}
               </Text>
             </View>
-            <DirectionChevron size={17} color={theme.mutedForeground} />
+            <NavigationChevron size={17} color={theme.mutedForeground} />
           </Pressable>
         </Card>
       </ScreenScrollView>

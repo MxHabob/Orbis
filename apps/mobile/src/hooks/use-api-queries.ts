@@ -1025,29 +1025,55 @@ export function useStudentScheduleQuery(studentId?: string) {
 /**
  * Fetch Student Fees and Payments
  */
+type StudentFeePage = {
+  items: StudentFeeDto[];
+  page: number;
+  total_pages: number;
+};
+
 export function useFeesQuery(studentId?: string) {
-  return useQuery({
-    queryKey: queryKeys.finance.studentFees({ studentId }),
-    queryFn: async (): Promise<StudentFeeDto[]> => {
+  return useInfiniteQuery({
+    queryKey: [...queryKeys.finance.studentFees({ studentId }), "pages"],
+    initialPageParam: 1,
+    queryFn: async ({ pageParam, signal }): Promise<StudentFeePage> => {
       if (!studentId) throw new Error("A student ID is required.");
-      const response = await api.client.get<
-        { 200: StudentFeeDto[] },
-        unknown,
-        true
-      >({
+      const response = await api.client.get({
         url: "/api/v1/student-fees",
-        query: { student_id: studentId },
+        query: {
+          student_id: studentId,
+          page: pageParam,
+          sort_by: "due_date",
+          sort_dir: "asc",
+        },
+        signal,
         throwOnError: true,
       });
-      const fees = extractData<StudentFeeDto[]>(response);
-      if (!Array.isArray(fees)) {
-        throw new Error("The student fees response was not a list.");
-      }
-      return fees;
+      return extractData<StudentFeePage>(response);
+    },
+    getNextPageParam: (page) =>
+      page.page < page.total_pages ? page.page + 1 : undefined,
+    enabled: Boolean(studentId),
+    staleTime: STALE_TIME,
+  });
+}
+
+type StudentFeeTotal = { currency: string; balance: string | number };
+
+export function useFeeTotalsQuery(studentId?: string) {
+  return useQuery({
+    queryKey: [...queryKeys.finance.studentFees({ studentId }), "summary"],
+    queryFn: async ({ signal }) => {
+      if (!studentId) throw new Error("A student ID is required.");
+      const response = await api.client.get({
+        url: "/api/v1/student-fees/summary",
+        query: { student_id: studentId },
+        signal,
+        throwOnError: true,
+      });
+      return extractData<StudentFeeTotal[]>(response);
     },
     enabled: Boolean(studentId),
     staleTime: STALE_TIME,
-    gcTime: GC_TIME,
   });
 }
 

@@ -55,9 +55,7 @@ import {
 import PeriodSelect from "$lib/features/academics/components/period-select.svelte";
 import SectionSelect from "$lib/features/academics/components/section-select.svelte";
 import ResultsLifecycleSheet from "$lib/features/academics/components/results-lifecycle-sheet.svelte";
-import {
-  type UnifiedPrintConfig,
-} from "$lib/shared/components/print-dialog.svelte";
+import { type UnifiedPrintConfig } from "$lib/shared/components/print-dialog.svelte";
 import PdfReportViewer from "$lib/shared/components/pdf-report-viewer.svelte";
 import {
   OrbisGrid,
@@ -551,20 +549,29 @@ function openDocumentPrint() {
       year_id: viewMode === "annual" ? selectedYearId : undefined,
     },
     sectionSelection: {
-      options: sections.filter((section) => section.is_active).map((section) => ({
-        id: section.id,
-        label: isRtl ? section.name_ar || section.name : section.name,
-      })),
-      initialSectionId: sections.some((section) => section.id === selectedSectionId && section.is_active)
+      options: sections
+        .filter((section) => section.is_active)
+        .map((section) => ({
+          id: section.id,
+          label: isRtl ? section.name_ar || section.name : section.name,
+        })),
+      initialSectionId: sections.some(
+        (section) => section.id === selectedSectionId && section.is_active,
+      )
         ? selectedSectionId
         : undefined,
-      initialSectionStudentIds: activeResults.map((student) => student.student_id),
-      selectedStudents: selectedStudentIds.size > 0
-        ? {
-            ids: targetStudentIds,
-            label: m.academics_results_print_selected({ count: formatNumber(targetStudentIds.length) }),
-          }
-        : undefined,
+      initialSectionStudentIds: activeResults.map(
+        (student) => student.student_id,
+      ),
+      selectedStudents:
+        selectedStudentIds.size > 0
+          ? {
+              ids: targetStudentIds,
+              label: m.academics_results_print_selected({
+                count: formatNumber(targetStudentIds.length),
+              }),
+            }
+          : undefined,
     },
     unifiedReport: {
       reportCode: resultsUnifiedZipConfig.reportCode,

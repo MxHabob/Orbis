@@ -3369,6 +3369,7 @@ export interface DiscoveredCapabilityDto {
 }
 
 export interface CreateCheckoutLinkRequest {
+  notify_fee_payer?: boolean;
   fee_id?: string;
   student_id?: string;
   enrollment_id?: string;
@@ -3391,6 +3392,7 @@ export interface CreateCheckoutLinkRequest {
 }
 
 export interface CheckoutLinkResultDto {
+  guardian_notification_created?: boolean | null;
   payment_id: string;
   provider_id: string;
   checkout_url: string;
@@ -3406,7 +3408,9 @@ export interface BulkStudentFeeRequest {
   job_id?: string;
 }
 
-export type BulkStudentFeeResult = { enrollment_ids: string[] } | { job_id: string };
+export type BulkStudentFeeResult =
+  | { enrollment_ids: string[] }
+  | { job_id: string };
 
 export interface BulkFeeCounts {
   created: number;
@@ -3414,4 +3418,7 @@ export interface BulkFeeCounts {
   skipped: number;
 }
 
-export type BulkFeeSection = Pick<SectionDto, "id" | "name" | "name_ar" | "level">;
+export type BulkFeeSection = Pick<
+  SectionDto,
+  "id" | "name" | "name_ar" | "level"
+>;

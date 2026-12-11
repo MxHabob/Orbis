@@ -199,27 +199,29 @@ const defaultFormFields: FieldConfig[] = [
 function parseFormFields(fields: unknown): FieldConfig[] {
   const formFields: FieldConfig[] =
     Array.isArray(fields) && fields.length > 0
-      ? fields.map((f: any): FieldConfig => ({
-          key: f.key === "passportNumber" ? passportField.key : f.key,
-          nameAr: f.name_ar || f.nameAr || f.name,
-          nameEn: f.name_en || f.nameEn || f.key,
-          isActive:
-            f.is_active !== undefined
-              ? Boolean(f.is_active)
-              : (f.isActive ?? true),
-          isRequired:
-            f.is_required !== undefined
-              ? Boolean(f.is_required)
-              : (f.isRequired ?? false),
-          preventDuplicate:
-            f.prevent_duplicate !== undefined
-              ? Boolean(f.prevent_duplicate)
-              : (f.preventDuplicate ?? false),
-          supportsDuplicate:
-            f.supports_duplicate !== undefined
-              ? Boolean(f.supports_duplicate)
-              : (f.supportsDuplicate ?? true),
-        }))
+      ? fields.map(
+          (f: any): FieldConfig => ({
+            key: f.key === "passportNumber" ? passportField.key : f.key,
+            nameAr: f.name_ar || f.nameAr || f.name,
+            nameEn: f.name_en || f.nameEn || f.key,
+            isActive:
+              f.is_active !== undefined
+                ? Boolean(f.is_active)
+                : (f.isActive ?? true),
+            isRequired:
+              f.is_required !== undefined
+                ? Boolean(f.is_required)
+                : (f.isRequired ?? false),
+            preventDuplicate:
+              f.prevent_duplicate !== undefined
+                ? Boolean(f.prevent_duplicate)
+                : (f.preventDuplicate ?? false),
+            supportsDuplicate:
+              f.supports_duplicate !== undefined
+                ? Boolean(f.supports_duplicate)
+                : (f.supportsDuplicate ?? true),
+          }),
+        )
       : [...defaultFormFields];
   const passportIndex = formFields.findIndex(
     (field) => field.key === passportField.key,
@@ -509,7 +511,10 @@ onMount(async () => {
       }
       if (currentSettings.admission) {
         const a = currentSettings.admission;
-        if (a.fields && JSON.stringify(formFields) === JSON.stringify(initialState.formFields)) {
+        if (
+          a.fields &&
+          JSON.stringify(formFields) === JSON.stringify(initialState.formFields)
+        ) {
           formFields = parseFormFields(a.fields);
         }
         if (a.numbering?.prefix) studentNumberPrefix = a.numbering.prefix;

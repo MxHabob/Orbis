@@ -96,8 +96,11 @@ function formatLevels(raw: any) {
 const templateActions: ActionItem[] = [
   { id: "edit", label: m.common_action_edit(), icon: "Pencil" },
   {
-    id: "bulk", label: m.finance_bulk_fee_title(), secondary: true,
-    visible: (row) => row.is_active === true && effectiveContext.hasPermission("finance:write"),
+    id: "bulk",
+    label: m.finance_bulk_fee_title(),
+    secondary: true,
+    visible: (row) =>
+      row.is_active === true && effectiveContext.hasPermission("finance:write"),
   },
   {
     id: "delete",
@@ -243,7 +246,11 @@ function handleCreate() {
 
 async function handleGridAction(event: GridActionEvent) {
   const row = event.row as any;
-  if (event.actionId === "bulk" && row.is_active && effectiveContext.hasPermission("finance:write")) {
+  if (
+    event.actionId === "bulk" &&
+    row.is_active &&
+    effectiveContext.hasPermission("finance:write")
+  ) {
     bulkTemplateId = row.id;
     bulkOpen = true;
   } else if (event.actionId === "dblclick" || event.actionId === "edit") {

@@ -46,9 +46,7 @@ import {
   type OrbisColumnDef,
 } from "@orbis/svelte-grid";
 import { exportToExcel } from "$lib/shared/utils/export";
-import {
-  type UnifiedPrintConfig,
-} from "$lib/shared/components/print-dialog.svelte";
+import { type UnifiedPrintConfig } from "$lib/shared/components/print-dialog.svelte";
 
 type AttendanceStatus = "present" | "absent" | "late" | "excused";
 
@@ -694,10 +692,12 @@ function openDocumentPrint() {
       defaultTemplateCode: "academic.student-manual-attendance-sheet",
       sectionSelection: {
         initialSectionId: selectedSectionId,
-        options: classes.filter((section) => section.is_active !== false).map((section) => ({
-          id: String(section.id),
-          label: l(section.name_ar, section.name) || section.name,
-        })),
+        options: classes
+          .filter((section) => section.is_active !== false)
+          .map((section) => ({
+            id: String(section.id),
+            label: l(section.name_ar, section.name) || section.name,
+          })),
       },
       unifiedReport: attendanceUnifiedReport,
     },

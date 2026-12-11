@@ -45,6 +45,7 @@ import Animated, {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useColorScheme } from "@/hooks/use-color-scheme";
 import { useTheme } from "@/hooks/use-theme";
+import { useI18n } from "@/lib/i18n";
 import { Text } from "@/components/ui/text";
 
 interface DrawerContextValue {
@@ -89,6 +90,7 @@ export function Drawer({
   const colorScheme = useColorScheme();
   const isDark = colorScheme === "dark";
   const theme = useTheme();
+  const { isArabic, t } = useI18n();
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
   const { height: keyboardHeight, progress: keyboardProgress } =
@@ -341,13 +343,17 @@ export function Drawer({
         onRequestClose={onClose}
       >
         <GestureHandlerRootView
+          className={isDark ? "dark" : undefined}
           onLayout={(event) => {
             modalHeight.value = event.nativeEvent.layout.height;
             if (!isKeyboardVisible.current) {
               modalBaseHeight.value = event.nativeEvent.layout.height;
             }
           }}
-          style={styles.modalContainer}
+          style={[
+            styles.modalContainer,
+            { direction: isArabic ? "rtl" : "ltr" },
+          ]}
         >
           <Animated.View style={[styles.backdrop, animatedBackdropStyle]}>
             {Platform.OS === "android" ? null : (
@@ -364,7 +370,7 @@ export function Drawer({
             />
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Close drawer"
+              accessibilityLabel={t("common_cancel")}
               style={StyleSheet.absoluteFill}
               onPress={onClose}
             />
