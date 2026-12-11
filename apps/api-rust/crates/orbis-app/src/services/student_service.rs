@@ -1466,9 +1466,15 @@ impl StudentService {
             reason,
             timestamp: Utc::now(),
         };
-        self.student_repo
-            .save_with_event(&student, ctx, &event)
-            .await?;
+        if new_status == StudentStatus::Withdrawn {
+            self.student_repo
+                .save_withdrawal_status_change(&student, ctx, &event)
+                .await?;
+        } else {
+            self.student_repo
+                .save_with_event(&student, ctx, &event)
+                .await?;
+        }
 
         Ok(student)
     }

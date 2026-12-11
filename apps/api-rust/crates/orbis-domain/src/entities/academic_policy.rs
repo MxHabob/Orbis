@@ -283,6 +283,8 @@ pub struct SubjectAnnualResult {
 pub struct StudentPeriodReportCard {
     pub student_id: Uuid,
     pub student_name: String,
+    #[serde(default)]
+    pub student_name_ar: Option<String>,
     pub student_number: Option<String>,
     pub section_id: Uuid,
     #[serde(alias = "class_name")]
@@ -326,6 +328,8 @@ pub struct SubjectPeriodScoreRow {
 pub struct StudentTermReportCard {
     pub student_id: Uuid,
     pub student_name: String,
+    #[serde(default)]
+    pub student_name_ar: Option<String>,
     pub student_number: Option<String>,
     pub section_id: Uuid,
     #[serde(alias = "class_name")]
@@ -370,6 +374,8 @@ pub struct StudentTermReportCard {
 pub struct StudentAnnualReportCard {
     pub student_id: Uuid,
     pub student_name: String,
+    #[serde(default)]
+    pub student_name_ar: Option<String>,
     pub student_number: Option<String>,
     pub section_id: Uuid,
     #[serde(alias = "class_name")]
@@ -410,6 +416,8 @@ pub struct StudentAnnualReportCard {
 pub struct StudentCertificateReportCard {
     pub student_id: Uuid,
     pub student_name: String,
+    #[serde(default)]
+    pub student_name_ar: Option<String>,
     pub student_number: Option<String>,
     pub section_id: Uuid,
     #[serde(alias = "class_name")]

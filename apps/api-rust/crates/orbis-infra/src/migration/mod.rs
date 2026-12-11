@@ -64,6 +64,7 @@ mod m20261212_000002_portrait_registers;
 mod m20261212_000003_ministry_certificate;
 mod m20261212_000004_ministry_certificate_uuid;
 mod m20261212_000005_grade_register_readability;
+mod m20261212_000006_sync_withdrawn_enrollments;
 
 pub struct Migrator;
 
@@ -170,6 +171,7 @@ impl MigratorTrait for Migrator {
             Box::new(m20261212_000003_ministry_certificate::Migration),
             Box::new(m20261212_000004_ministry_certificate_uuid::Migration),
             Box::new(m20261212_000005_grade_register_readability::Migration),
+            Box::new(m20261212_000006_sync_withdrawn_enrollments::Migration),
         ]
     }
 }

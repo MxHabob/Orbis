@@ -481,6 +481,12 @@ pub trait StudentRepository: Send + Sync {
         ctx: &RequestContext,
         event: &DomainEvent,
     ) -> Result<(), DomainError>;
+    async fn save_withdrawal_status_change(
+        &self,
+        student: &Student,
+        ctx: &RequestContext,
+        event: &DomainEvent,
+    ) -> Result<(), DomainError>;
     async fn create_with_license_limit(
         &self,
         student: &Student,

@@ -485,7 +485,15 @@ const targetStudentIds = $derived(
 );
 
 const studentNameById = $derived(
-  new Map(activeResults.map((r) => [r.student_id, r.student_name])),
+  new Map(
+    activeResults.map((r) => [
+      r.student_id,
+      l(
+        (r as { student_name_ar?: string | null }).student_name_ar,
+        r.student_name,
+      ) || r.student_name,
+    ]),
+  ),
 );
 
 const targetStudentLabels = $derived(
