@@ -1,71 +1,18 @@
-const tokenNames = [
-  "background",
-  "foreground",
-  "card",
-  "card-foreground",
-  "popover",
-  "popover-foreground",
-  "primary",
-  "primary-foreground",
-  "secondary",
-  "secondary-foreground",
-  "muted",
-  "muted-foreground",
-  "accent",
-  "accent-foreground",
-  "destructive",
-  "destructive-foreground",
-  "border",
-  "input",
-  "ring",
-  "chart-1",
-  "chart-2",
-  "chart-3",
-  "chart-4",
-  "chart-5",
-  "sidebar",
-  "sidebar-foreground",
-  "sidebar-primary",
-  "sidebar-primary-foreground",
-  "sidebar-accent",
-  "sidebar-accent-foreground",
-  "sidebar-border",
-  "sidebar-ring",
-  "brand-purple",
-  "brand-purple-light",
-  "brand-purple-dark",
-  "brand-lime",
-  "brand-lime-dark",
-  "brand-pink",
-  "brand-pink-light",
-  "brand-violet",
-  "brand-indigo",
-  "brand-rose",
-  "brand-lime-foreground",
-  "primary-light",
-  "primary-dark",
-  "background-element",
-  "background-selected",
-  "card-elevated",
-  "card-border",
-  "border-subtle",
-  "success",
-  "success-light",
-  "warning",
-  "warning-light",
-  "error",
-  "error-light",
-  "info",
-  "info-light",
-  "btn-shadow-primary",
-  "btn-shadow-secondary",
-  "btn-shadow-destructive",
-  "btn-shadow-lime",
-  "tab-bar-background",
-  "tab-bar-border",
-  "tab-bar-active",
-  "tab-bar-inactive",
-];
+const plugin = require("tailwindcss/plugin");
+const palette = require("./src/lib/theme-palette.json");
+
+const tokenNames = Object.keys(palette.light);
+const cssVariables = (colors) =>
+  Object.fromEntries(
+    Object.entries(colors).map(([key, hex]) => [
+      `--${key}`,
+      hex
+        .slice(1)
+        .match(/../g)
+        .map((channel) => parseInt(channel, 16))
+        .join(" "),
+    ]),
+  );
 
 const colors = Object.fromEntries(
   tokenNames.map((name) => [name, `rgb(var(--${name}) / <alpha-value>)`]),
@@ -84,15 +31,7 @@ module.exports = {
     extend: {
       colors,
       fontFamily: {
-        sans: [
-          "Rubik",
-          "system-ui",
-          "-apple-system",
-          "BlinkMacSystemFont",
-          "Segoe UI",
-          "Roboto",
-          "sans-serif",
-        ],
+        sans: ["System", "system-ui", "sans-serif"],
         mono: ["JetBrains Mono", "IBM Plex Mono", "monospace"],
       },
       spacing: {
@@ -119,5 +58,12 @@ module.exports = {
       },
     },
   },
-  plugins: [],
+  plugins: [
+    plugin(({ addBase }) => {
+      addBase({
+        ":root": cssVariables(palette.light),
+        ".dark:root": cssVariables(palette.dark),
+      });
+    }),
+  ],
 };

@@ -20,5 +20,7 @@ export {
   getPageDimensions,
   getPrintableArea,
   PAGE_SIZES,
+  SHEET_SIZES,
+  isSheetSize,
   type PageDimensions,
 } from "./page-sizes";

@@ -93,8 +93,11 @@ export type PageSize =
   | "A4"
   | "A3"
   | "A5"
+  | "A6"
+  | "B5"
   | "Letter"
   | "Legal"
+  | "Tabloid"
   | "ID_CARD"
   | "BADGE"
   | "Custom";

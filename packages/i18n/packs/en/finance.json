@@ -457,6 +457,7 @@
   "finance_ui_voucher_details": "Voucher details",
   "finance_ui_voucher_number_optional": "Voucher number (optional)",
   "finance_ui_year_to_date": "Year to date",
+  "finance_ui_all_time": "All time",
   "finance_ui_fee_status_cancelled": "Cancelled",
   "finance_ui_fee_status_refunded": "Refunded",
   "finance_ui_delete": "Delete",

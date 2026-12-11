@@ -38,7 +38,7 @@ import {
 } from "$lib/features/academics";
 import ErrorState from "$lib/shared/components/error-state.svelte";
 import EmptyState from "$lib/shared/components/empty-state.svelte";
-import { l, formatDate, getWeekdayOptions } from "$lib/core/i18n";
+import { l, getWeekdayOptions } from "$lib/core/i18n";
 import { createAllEmployeesQuery } from "$lib/features/employees/queries";
 import { academicContext } from "$lib/stores";
 import { openPrintDialog } from "$lib/stores/print.svelte";
@@ -540,136 +540,21 @@ const error = $derived(
 );
 
 function handleDirectPrint() {
-  const activePeriod = periods.find(
-    (p) => String(p.id) === String(effectiveActivePeriodId),
-  );
-  const periodTitle = activePeriod
-    ? l(activePeriod.name_ar ?? undefined, activePeriod.name) ||
-      activePeriod.name
-    : "";
-
-  let targetId = "master";
-  let targetTitle = m.academics_schedule_master_title();
-  let relevantLessons = scheduledLessons;
-
-  if (viewMode === "class" && selectedSectionId) {
-    const cls = classes.find((c) => String(c.id) === String(selectedSectionId));
-    targetId = String(selectedSectionId);
-    targetTitle = cls
-      ? m.academics_schedule_print_class({
-          name: l(cls.name_ar ?? undefined, cls.name) || cls.name,
-        })
-      : m.academics_schedule_print_class_fallback();
-    relevantLessons = scheduledLessons.filter(
-      (l) => String(l.section_id) === String(selectedSectionId),
-    );
-  } else if (viewMode === "teacher" && selectedTeacherId) {
-    const teach = teachers.find(
-      (t) => String(t.id) === String(selectedTeacherId),
-    );
-    targetId = String(selectedTeacherId);
-    targetTitle = teach
-      ? m.academics_schedule_print_teacher({
-          name:
-            l(teach.full_name_ar ?? undefined, teach.full_name) ||
-            teach.full_name,
-        })
-      : m.academics_schedule_print_teacher_fallback();
-    relevantLessons = scheduledLessons.filter(
-      (l) => String(l.teacher_id) === String(selectedTeacherId),
-    );
-  } else if (viewMode === "room" && selectedRoomId) {
-    const rm = rooms.find((r) => String(r.id) === String(selectedRoomId));
-    targetId = String(selectedRoomId);
-    targetTitle = rm
-      ? m.academics_schedule_print_room({
-          name: l(rm.name_ar ?? undefined, rm.name) || rm.name,
-        })
-      : m.academics_schedule_print_room_fallback();
-    relevantLessons = scheduledLessons.filter(
-      (l) => String(l.room_id) === String(selectedRoomId),
-    );
-  }
-
-  const scheduleRows = timeSlots.map((slot) => {
-    const isBreak = Boolean(slot.is_break);
-    const slotName =
-      l(slot.name_ar ?? undefined, slot.name) || `P${slot.slot_index}`;
-    const timeRange = `${slot.start_time?.slice(0, 5) || ""} - ${slot.end_time?.slice(0, 5) || ""}`;
-    const rowObj: Record<string, string> = {
-      slotName: `${slotName} (${timeRange})`,
-      timeRange,
-    };
-
-    for (const day of weekdays) {
-      const dayVal = String(day.value ?? day.day);
-      if (isBreak) {
-        rowObj[`day_${dayVal}`] =
-          l(slot.name_ar ?? undefined, slot.name) ||
-          m.common_onboarding_break_recess();
-      } else {
-        const lesson = relevantLessons.find(
-          (l) =>
-            Number(l.day_of_week) === Number(dayVal) &&
-            String(l.time_slot_id) === String(slot.id),
-        );
-        if (lesson) {
-          const sub = getSubjectName(lesson.subject_id);
-          const teacher =
-            viewMode !== "teacher" && lesson.teacher_id
-              ? ` (${getTeacherName(lesson.teacher_id)})`
-              : "";
-          const cls =
-            viewMode !== "class" && lesson.section_id
-              ? ` - ${getClassName(lesson.section_id)}`
-              : "";
-          const rm =
-            viewMode !== "room" && lesson.room_id
-              ? ` [${getRoomName(lesson.room_id)}]`
-              : "";
-          rowObj[`day_${dayVal}`] = `${sub}${teacher}${cls}${rm}`;
-        } else {
-          rowObj[`day_${dayVal}`] = "—";
-        }
-      }
-    }
-
-    return rowObj;
-  });
-
-  const scheduleContext = {
-    schedule: {
-      title: targetTitle,
-      periodName: periodTitle,
-      exportType: viewMode,
-      date: formatDate(new Date()),
-      totalSlots: timeSlots.length,
-      totalDays: weekdays.length,
-    },
-    weekdays: weekdays.map((d) => ({
-      day: d.value ?? d.day,
-      label: d.label,
-    })),
-    timeSlots: timeSlots.map((s) => ({
-      id: s.id,
-      name: l(s.name_ar ?? undefined, s.name) || `P${s.slot_index}`,
-      timeRange: `${s.start_time?.slice(0, 5) || ""} - ${s.end_time?.slice(0, 5) || ""}`,
-      isBreak: Boolean(s.is_break),
-    })),
-    matrix: scheduleRows,
-    lessons: relevantLessons.map((l) => ({
-      subject: getSubjectName(l.subject_id),
-      teacher: getTeacherName(l.teacher_id),
-      class: getClassName(l.section_id),
-      room: getRoomName(l.room_id),
-      day: l.day_of_week,
-      slotId: l.time_slot_id,
-    })),
-  };
-
-  openPrintDialog("schedule", [targetId], [targetTitle], {
+  if (!effectiveActivePeriodId) return;
+  openPrintDialog("schedule", [], undefined, {
     documentType: "SCHEDULE",
-    contexts: [scheduleContext],
+    sourceKey: "academic.class_schedule",
+    parameters: {
+      period_id: effectiveActivePeriodId,
+      section_id:
+        viewMode === "class" ? selectedSectionId || undefined : undefined,
+      teacher_id:
+        viewMode === "teacher" ? selectedTeacherId || undefined : undefined,
+      room_id: viewMode === "room" ? selectedRoomId || undefined : undefined,
+      subject_id:
+        viewMode === "subject" ? selectedSubjectId || undefined : undefined,
+      week_starts_on: String(weekStartsOn),
+    },
   });
 }
 </script>

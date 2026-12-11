@@ -22,9 +22,31 @@ function onAppStateChange(status: AppStateStatus) {
 }
 
 export function AppQueryProvider({ children }: { children: React.ReactNode }) {
-  const { isAuthenticated, orgId, userId } = useAuth();
-  const cacheScope = isAuthenticated ? `${orgId}:${userId}` : "guest";
+  const { isAuthenticated, orgId, userId, selectedInstitution } = useAuth();
+  const identityScope = isAuthenticated ? `${orgId}:${userId}` : "guest";
+  const cacheScope = isAuthenticated
+    ? `${selectedInstitution?.deployment_id ?? "local"}:${identityScope}`
+    : "guest";
+  return (
+    <ScopedQueryProvider
+      key={cacheScope}
+      cacheScope={cacheScope}
+      identityScope={identityScope}
+    >
+      {children}
+    </ScopedQueryProvider>
+  );
+}
 
+function ScopedQueryProvider({
+  children,
+  cacheScope,
+  identityScope,
+}: {
+  children: React.ReactNode;
+  cacheScope: string;
+  identityScope: string;
+}) {
   const [queryClient] = useState(
     () =>
       new QueryClient({
@@ -91,21 +113,16 @@ export function AppQueryProvider({ children }: { children: React.ReactNode }) {
   useEffect(
     () =>
       subscribeToSessionEnded((identity) => {
-        const identityScope = `${identity.orgId}:${identity.userId}`;
-        if (identityScope === cacheScope) {
-          void queryClient.cancelQueries().catch((error: unknown) => {
-            console.error(
-              "[Orbis Mobile Cache] Failed to cancel session queries.",
-              error,
-            );
-          });
-          queryClient.clear();
-        }
+        if (`${identity.orgId}:${identity.userId}` !== identityScope) return;
+        void queryClient.cancelQueries().catch((error: unknown) => {
+          console.error(
+            "[Orbis Mobile Cache] Failed to cancel session queries.",
+            error,
+          );
+        });
+        queryClient.clear();
 
-        const removeClient =
-          identityScope === cacheScope
-            ? activePersister.current.removeClient
-            : createOfflineQueryPersister(identityScope).removeClient;
+        const removeClient = activePersister.current.removeClient;
         if (removeClient) {
           void Promise.resolve(removeClient()).catch((error: unknown) => {
             console.error(
@@ -115,7 +132,7 @@ export function AppQueryProvider({ children }: { children: React.ReactNode }) {
           });
         }
       }),
-    [cacheScope, queryClient],
+    [identityScope, queryClient],
   );
 
   return (

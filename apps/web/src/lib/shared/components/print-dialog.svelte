@@ -1,5 +1,6 @@
 <script lang="ts">
-import { onDestroy } from "svelte";
+import { onDestroy, untrack } from "svelte";
+import { realtimeSync } from "$lib/api/realtime-sync";
 import {
   createMutation,
   createQuery,
@@ -57,6 +58,8 @@ import {
   suggestLayouts,
   createDefaultMultiUpConfig,
   getPageDimensions,
+  PAGE_SIZES,
+  isSheetSize,
   layoutLabel,
   layoutLabelAr,
 } from "@docforge/core";
@@ -64,17 +67,17 @@ import type { MultiUpConfig, MultiUpLayout } from "@docforge/core";
 
 import MultiUpPreview from "./multi-up-preview.svelte";
 import PrintConfigPanel from "./print-config-panel.svelte";
-import { resolveDocumentImageDataUri } from "$lib/features/documents/queries";
 import {
   createShowInFolderToastAction,
   downloadBlob,
   revealDownloadedPath,
+  saveReportOutput,
 } from "$lib/shared/utils/download";
 import { buildExportFilename } from "$lib/shared/utils/export";
 import {
   getSavedPrintActiveTab,
   getSavedPrintTemplateId,
-  printState,
+  getSavedPrintPreferences,
   savePrintActiveTab,
   savePrintPreferences,
   saveSelectedPrintTemplateId,
@@ -85,31 +88,122 @@ import SplitActionMenu, {
 
 // ── Props ────────────────────────────────────────────────────
 
+export interface UnifiedPrintExtraAction {
+  id: string;
+  label: string;
+  format: "pdf" | "xlsx" | "csv";
+  bundle?: "auto" | "zip";
+  scope?:
+    | { kind: "student"; student_id: string }
+    | { kind: "student_group"; student_ids: string[] }
+    | { kind: "section"; section_id: string }
+    | { kind: "grade"; grade_id?: string; level?: string }
+    | { kind: "organization" }
+    | { kind: "org_unit"; org_unit_path: string };
+  parameters?: Record<
+    string,
+    | { type: "id" | "text" | "enum" | "date"; value: string }
+    | { type: "id_list"; value: string[] }
+  >;
+  filenameBase?: string;
+}
+
+export interface UnifiedPrintConfig {
+  reportCode: string;
+  scope:
+    | { kind: "student"; student_id: string }
+    | { kind: "student_group"; student_ids: string[] }
+    | { kind: "section"; section_id: string }
+    | { kind: "grade"; grade_id?: string; level?: string }
+    | { kind: "organization" }
+    | { kind: "org_unit"; org_unit_path: string };
+  parameters?: Record<
+    string,
+    | { type: "id" | "text" | "enum" | "date"; value: string }
+    | { type: "id_list"; value: string[] }
+  >;
+  filenameBase?: string;
+  preferBatchPrint?: boolean;
+  extraActions?: UnifiedPrintExtraAction[];
+}
+
+export interface PrintScopeOption {
+  id: string;
+  label: string;
+  scope?: UnifiedPrintConfig["scope"];
+  entityIds?: string[];
+  entityLabels?: string[];
+  parameters?: Record<string, unknown>;
+  unifiedParameters?: UnifiedPrintConfig["parameters"];
+  xlsxBundle?: UnifiedPrintExtraAction["bundle"];
+  reportCode?: string;
+}
+
 let {
   open = $bindable(false),
   entityType,
   documentType,
+  defaultTemplateCode,
   entityIds = [],
   entityLabels = [],
-  contexts: suppliedContexts,
+  sourceKey,
   parameters: suppliedParameters,
+  reportCode,
+  unifiedReport,
+  scopes,
+  preparedPdf,
+  printCurrentPage = false,
 }: {
   open: boolean;
   entityType: string;
   documentType?: string;
+  defaultTemplateCode?: string;
   entityIds: string[];
   entityLabels?: string[];
-  contexts?: Record<string, unknown>[];
+  sourceKey?: string;
   parameters?: Record<string, unknown>;
+  reportCode?: string;
+  unifiedReport?: UnifiedPrintConfig;
+  scopes?: PrintScopeOption[];
+  preparedPdf?: { bytes: Uint8Array; title: string; filename?: string };
+  printCurrentPage?: boolean;
 } = $props();
 
 // ── State ────────────────────────────────────────────────────
 
 let selectedTemplateId = $state<string>("");
-let activeTab = $state(getSavedPrintActiveTab());
+let selectedScopeId = $state<string>("");
+const activeScopeOption = $derived(
+  scopes?.find((s) => s.id === selectedScopeId) ?? scopes?.[0],
+);
+const effectiveEntityIds = $derived(activeScopeOption?.entityIds ?? entityIds);
+const entityLabel = $derived(
+  effectiveEntityIds.length === 1
+    ? (activeScopeOption?.entityLabels ?? entityLabels)[0]
+    : undefined,
+);
+const effectiveParameters = $derived(
+  activeScopeOption?.parameters ?? suppliedParameters,
+);
+const effectiveReportCode = $derived(
+  activeScopeOption?.reportCode ?? reportCode,
+);
+const fullPageReport = $derived(
+  Boolean(unifiedReport && !unifiedReport.preferBatchPrint),
+);
+const effectiveUnifiedScope = $derived(
+  activeScopeOption?.scope ?? unifiedReport?.scope,
+);
+let activeTab = $state<"layout" | "preview">("preview");
 let pdfPreviewLoading = $state(false);
 let pdfUrl = $state<string | null>(null);
+// PDF.js uses zoom; native PDF viewers use the PDF open parameter view.
+const pdfPreviewUrl = $derived(
+  pdfUrl ? `${pdfUrl}#zoom=page-width&view=FitH` : undefined,
+);
 let pdfBytes: Uint8Array | null = null;
+let previewRevision = 0;
+let previewDirty = false;
 let previewError = $state<string | null>(null);
 let pdfPreviewFrame: HTMLIFrameElement | undefined = $state();
 let printAfterPreviewLoad = false;
@@ -120,31 +214,75 @@ let dialogOpenRequest = 0;
 let batchProgress = $state(0);
 let isBatchProcessing = $state(false);
 let batchStatusText = $state("");
-let batchJobId = $state<string | null>(null);
 let generatingPdf = $state(false);
+let showingPreviewSample = $state(false);
 
 // Multi-Up config (initialized when template is selected)
 let multiUpConfig = $state<MultiUpConfig>(createDefaultMultiUpConfig(90, 50));
+const paperParameters = $derived.by(
+  (): NonNullable<UnifiedPrintConfig["parameters"]> => ({
+    ...(multiUpConfig.sheetSize === "Custom"
+      ? {
+          paper_width_mm: {
+            type: "text",
+            value: String(
+              multiUpConfig.customSheetWidthMm ?? PAGE_SIZES.Custom.width,
+            ),
+          },
+          paper_height_mm: {
+            type: "text",
+            value: String(
+              multiUpConfig.customSheetHeightMm ?? PAGE_SIZES.Custom.height,
+            ),
+          },
+        }
+      : {}),
+    paper_size: { type: "enum" as const, value: multiUpConfig.sheetSize },
+    paper_orientation: {
+      type: "enum" as const,
+      value: multiUpConfig.sheetOrientation,
+    },
+  }),
+);
 let previewPage = $state(1);
 
 // ── Derived ──────────────────────────────────────────────────
 
+const ministryTemplateCode = "academic.student-certificate-yemeni-preprinted";
 const orgId = $derived(page.params.orgId);
 const isRtl = $derived(getLocale() === "ar");
 const templatesQuery = createQuery(() => ({
   queryKey: queryKeys.report.templates(orgId, {
     entityType,
     documentType,
+    ...(sourceKey ? { sourceKey } : {}),
     status: "published",
   }),
   queryFn: async () => {
-    if (entityType.startsWith("finance") && documentType) {
-      const list = await api.listTemplates({
-        entityType,
-        documentType,
-        status: "published",
-      });
-      return Array.isArray(list) ? list : [];
+    if (
+      sourceKey ||
+      ((entityType.startsWith("finance") || defaultTemplateCode) &&
+        documentType)
+    ) {
+      const keys = [
+        ...new Set(
+          [entityType, sourceKey].filter((key): key is string => Boolean(key)),
+        ),
+      ];
+      const sources = await Promise.all(
+        keys.map((key) =>
+          api.listTemplates({
+            entityType: key,
+            documentType,
+            status: "published",
+          }),
+        ),
+      );
+      return [
+        ...new Map(
+          sources.flat().map((template) => [template.id, template]),
+        ).values(),
+      ];
     }
 
     let list = await api.listTemplates({
@@ -167,14 +305,24 @@ const templatesQuery = createQuery(() => ({
     }
     return items;
   },
-  enabled: Boolean(open && entityType && orgId),
+  enabled: Boolean(
+    open && entityType && orgId && !preparedPdf && !printCurrentPage,
+  ),
   staleTime: 60_000,
 }));
 const batchPrintMutation = createMutation(() => ({
   mutationFn: (request: BatchPrintParams) => api.batchPrint(request),
 }));
 const queryClient = useQueryClient();
-const templates = $derived(templatesQuery.data ?? []);
+const templates = $derived(
+  (templatesQuery.data ?? []).filter(
+    (template) =>
+      template.code !== ministryTemplateCode ||
+      (documentType === "ANNUAL_CERTIFICATE" &&
+        unifiedReport?.preferBatchPrint === true &&
+        effectiveParameters?.mode === "annual"),
+  ),
+);
 const loadingTemplates = $derived(templatesQuery.isFetching);
 const selectedTemplate = $derived(
   templates.find((template) => template.id === selectedTemplateId) ??
@@ -182,15 +330,123 @@ const selectedTemplate = $derived(
     templates[0] ??
     null,
 );
+const preprintedA4 = $derived(selectedTemplate?.code === ministryTemplateCode);
+const reportDefaultTemplate = { id: "report-default" };
 let configuredTemplateId = "";
+let exportingUnifiedExtra = $state(false);
+const printPage = untrack(() => page.route.id ?? page.url.pathname);
+const printScopeKey = $derived(
+  JSON.stringify([
+    printPage,
+    entityType,
+    documentType ?? null,
+    sourceKey ?? null,
+    defaultTemplateCode ?? null,
+    reportCode ?? unifiedReport?.reportCode ?? null,
+  ]),
+);
+
+async function runUnifiedExtraAction(action: UnifiedPrintExtraAction) {
+  if (!unifiedReport) return;
+  exportingUnifiedExtra = true;
+  try {
+    const scope = action.scope ?? effectiveUnifiedScope ?? unifiedReport.scope;
+    const bundle =
+      action.bundle ??
+      (action.format === "xlsx" && !action.scope
+        ? activeScopeOption?.xlsxBundle
+        : undefined) ??
+      (action.format === "xlsx" && scope.kind !== "section" ? "zip" : "auto");
+    if (selectedTemplate) ensureTemplateConfig(selectedTemplate);
+    const archiveLayout: NonNullable<UnifiedPrintConfig["parameters"]> =
+      unifiedReport.preferBatchPrint &&
+      bundle === "zip" &&
+      action.format === "pdf"
+        ? {
+            print_layout: {
+              type: "text" as const,
+              value: serializeMultiUpConfig(multiUpConfig),
+            },
+          }
+        : {};
+    const bytes = await api.executeReport({
+      reportCode: unifiedReport.reportCode,
+      scope,
+      parameters: {
+        ...unifiedReport.parameters,
+        ...(!action.scope ? activeScopeOption?.unifiedParameters : {}),
+        ...(action.parameters ?? {}),
+        ...archiveLayout,
+        ...(fullPageReport && action.format === "pdf" ? paperParameters : {}),
+      },
+      format: action.format,
+      delivery: "sync",
+      bundle,
+      templateId: selectedTemplateKey || undefined,
+      locale: getLocale() === "ar" ? "ar" : "en",
+    });
+    const ext = bundle === "zip" ? "zip" : action.format;
+    const filename = buildExportFilename(
+      [
+        action.filenameBase ??
+          unifiedReport.filenameBase ??
+          unifiedReport.reportCode,
+        new Date().toISOString().slice(0, 10),
+      ],
+      ext,
+    );
+    await saveReportOutput(bytes, filename, ext);
+  } catch (e: unknown) {
+    toast.error(extractErrorMessage(e));
+  } finally {
+    exportingUnifiedExtra = false;
+  }
+}
+
 const printActions = $derived<SplitActionItem[]>([
+  {
+    id: "preview",
+    label: m.common_action_preview(),
+    icon: Refresh,
+    disabled: generatingPdf || isBatchProcessing || exportingUnifiedExtra,
+    onSelect: handlePreviewRequest,
+  },
   {
     id: "save-pdf",
     label: m.common_print_multi_up_download(),
     icon: Download,
-    disabled: !pdfBytes || generatingPdf || isBatchProcessing,
-    onSelect: savePdf,
+    disabled: generatingPdf || isBatchProcessing || exportingUnifiedExtra,
+    onSelect: () => void downloadCurrentPdf(),
   },
+  ...(unifiedReport?.extraActions ?? []).map((act) => ({
+    id: act.id,
+    label: act.label,
+    icon: Download,
+    disabled: generatingPdf || isBatchProcessing || exportingUnifiedExtra,
+    onSelect: () => void runUnifiedExtraAction(act),
+  })),
+  ...((selectedTemplate || fullPageReport || effectiveReportCode) &&
+  !preprintedA4
+    ? [
+        {
+          id: "reset-print-layout",
+          label: m.common_print_reset_layout(),
+          separatorBefore: true,
+          disabled: isBatchProcessing || exportingUnifiedExtra,
+          onSelect: resetPrintLayout,
+        },
+      ]
+    : []),
+  ...(selectedTemplate && !selectedTemplate.is_default && !preprintedA4
+    ? [
+        {
+          id: "default-template",
+          label: m.settings_templates_action_set_default(),
+          separatorBefore: true,
+          onSelect: () => void setSelectedTemplateDefault(),
+        },
+      ]
+    : []),
 ]);
 const selectedTemplateKey = $derived(selectedTemplate?.id ?? "");
 const templateLoadError = $derived(
@@ -200,7 +456,7 @@ const templateLoadError = $derived(
 // Compute layout reactively whenever config changes
 const multiUpLayout = $derived(computeMultiUpLayout(multiUpConfig));
 const totalSheets = $derived(
-  computeTotalSheets(entityIds.length, multiUpLayout.itemsPerSheet),
+  computeTotalSheets(effectiveEntityIds.length, multiUpLayout.itemsPerSheet),
 );
 
 // Suggested layouts for the current template dimensions
@@ -224,6 +480,7 @@ async function setSelectedTemplateDefault() {
       queryKeys.report.templates(orgId, {
         entityType,
         documentType,
+        ...(sourceKey ? { sourceKey } : {}),
         status: "published",
       }),
       (current: typeof templates | undefined) =>
@@ -241,38 +498,48 @@ async function setSelectedTemplateDefault() {
 }
 
 function updateConfigFromTemplate(template: Record<string, any>) {
-  // Extract template dimensions from document JSON
+  const rawJson = template.documentJson ?? template.document_json;
+  let doc;
   try {
-    const rawJson = template.documentJson ?? template.document_json;
-    const doc = typeof rawJson === "string" ? JSON.parse(rawJson) : rawJson;
-    const pageSetup = doc?.meta?.pageSetup ?? doc?.meta?.page_setup;
-    if (pageSetup) {
-      const orientation = pageSetup.orientation ?? "portrait";
-      const { width, height } = getPageDimensions(
-        pageSetup.size ?? "A4",
-        orientation,
-        pageSetup.width ?? pageSetup.width_mm,
-        pageSetup.height ?? pageSetup.height_mm,
-      );
-      const defaults = createDefaultMultiUpConfig(width, height);
-      multiUpConfig = {
-        ...defaults,
-        ...printState.preferences,
-        sheetMargins: {
-          ...defaults.sheetMargins,
-          ...printState.preferences.sheetMargins,
-        },
-        sheetOrientation:
-          printState.preferences.sheetOrientation ?? orientation,
-        fillOrder:
-          printState.preferences.fillOrder ?? (isRtl ? "rtl-ttb" : "ltr-ttb"),
-        scaleToFit:
-          printState.preferences.scaleToFit ?? defaults.scaleToFit ?? true,
-      };
-    }
+    doc = typeof rawJson === "string" ? JSON.parse(rawJson) : rawJson;
   } catch {
-    // Use defaults
+    // The template summary still provides the paper dimensions.
   }
+  const pageSetup = doc?.meta?.pageSetup ?? doc?.meta?.page_setup;
+  const requestedSize = pageSetup?.size ?? template.page_size ?? "A4";
+  const size = isSheetSize(requestedSize) ? requestedSize : "A4";
+  const orientation =
+    (pageSetup?.orientation ?? template.orientation) === "landscape"
+      ? "landscape"
+      : "portrait";
+  const { width, height } = getPageDimensions(
+    size,
+    orientation,
+    pageSetup?.width ?? pageSetup?.width_mm ?? template.page_width_mm,
+    pageSetup?.height ?? pageSetup?.height_mm ?? template.page_height_mm,
+  );
+  const defaults = createDefaultMultiUpConfig(width, height);
+  const preferences = getSavedPrintPreferences(printScopeKey, template.id);
+  const useTemplatePaper =
+    fullPageReport || (size !== "ID_CARD" && size !== "BADGE");
+  multiUpConfig = {
+    ...defaults,
+    ...(useTemplatePaper
+      ? {
+          sheetSize: size,
+          sheetOrientation: orientation,
+          sheetMargins: { top: 0, bottom: 0, left: 0, right: 0 },
+        }
+      : {}),
+    ...(size === "Custom"
+      ? {
+          customSheetWidthMm: orientation === "landscape" ? height : width,
+          customSheetHeightMm: orientation === "landscape" ? width : height,
+        }
+      : {}),
+    ...preferences,
+    fillOrder: preferences.fillOrder ?? (isRtl ? "rtl-ttb" : "ltr-ttb"),
+  };
 }
 
 function ensureTemplateConfig(template: Record<string, any>) {
@@ -284,11 +551,15 @@ function ensureTemplateConfig(template: Record<string, any>) {
 // ── Helpers ──────────────────────────────────────────────────
 
 function clearPdfPreview() {
+  previewRevision += 1;
+  previewDirty = false;
+  generatingPdf = false;
   clearPdfLoadTimeout();
   pdfPreviewLoading = false;
   if (pdfUrl?.startsWith("blob:")) URL.revokeObjectURL(pdfUrl);
   pdfUrl = null;
   pdfBytes = null;
+  showingPreviewSample = false;
 }
 
 function clearPdfLoadTimeout() {
@@ -298,7 +569,23 @@ function clearPdfLoadTimeout() {
   }
 }
 
+const unsubscribeAssessment = realtimeSync.subscribe(
+  "assessment",
+  (_entity, path) => {
+    if (!open || preparedPdf || printCurrentPage || !path) return;
+    if (
+      !path.startsWith("/api/v1/grades") &&
+      !path.startsWith("/api/v1/academic-results") &&
+      !path.includes("/secret-grades")
+    )
+      return;
+    if (isBatchProcessing) previewDirty = true;
+    else invalidatePreview();
+  },
+);
+
 onDestroy(() => {
+  unsubscribeAssessment();
   clearPdfLoadTimeout();
   clearPdfPreview();
 });
@@ -327,123 +614,79 @@ function serializeMultiUpConfig(config: MultiUpConfig): string {
 
 // ── Preview Generation ───────────────────────────────────────
 
-async function resolveContexts(): Promise<Record<string, unknown>[]> {
-  if (suppliedContexts) return suppliedContexts;
-  if (entityType === "student") {
-    const students = await Promise.all(
-      entityIds.map((id) => api.getStudent(id)),
-    );
-    const enrollments = await Promise.all(
-      students.map(({ student }) =>
-        api.listEnrollments({ student_id: student.id, page_size: 100 }),
-      ),
-    );
-    const activeEnrollments = enrollments.map((studentEnrollments) => {
-      const latestWithStatus = (status: string) =>
-        studentEnrollments
-          .filter((item) => item.status === status)
-          .sort((left, right) =>
-            right.enrollment_date.localeCompare(left.enrollment_date),
-          )[0] ?? null;
-
-      return latestWithStatus("active") ?? latestWithStatus("pending_approval");
-    });
-    const sectionIds = [
-      ...new Set(
-        activeEnrollments
-          .map((enrollment) => enrollment?.section_id)
-          .filter((id): id is string => Boolean(id)),
-      ),
-    ];
-    const classes = await Promise.all(
-      sectionIds.map((id) => api.getSection(id)),
-    );
-    const classesById = new Map(classes.map((item) => [item.id, item]));
-
-    return Promise.all(
-      students.map(async ({ student, person }, index) => {
-        const enrollment = activeEnrollments[index];
-        const classInfo = enrollment?.section_id
-          ? classesById.get(enrollment.section_id)
-          : undefined;
-        const avatarSource = person.avatar_url ?? student.avatar_url;
-        const avatarUrl = avatarSource
-          ? await resolveDocumentImageDataUri(
-              avatarSource,
-              "student",
-              student.id,
-            )
-          : undefined;
-        return {
-          student: {
-            ...student,
-            name: person.full_name,
-            nameAr: person.full_name_ar ?? student.name_ar ?? student.full_name,
-            studentNumber: student.student_number,
-            student_number: student.student_number,
-            nationalId:
-              person.national_id ??
-              student.national_id ??
-              person.passport_number ??
-              student.passport_number,
-            national_id:
-              person.national_id ??
-              student.national_id ??
-              person.passport_number ??
-              student.passport_number,
-            avatar_url: avatarUrl,
-            avatarUrl,
-            sectionId: enrollment?.section_id,
-            sectionName: isRtl
-              ? (classInfo?.name_ar ?? classInfo?.name)
-              : classInfo?.name,
-            sectionNameAr: classInfo?.name_ar,
-            section_name: isRtl
-              ? (classInfo?.name_ar ?? classInfo?.name)
-              : classInfo?.name,
-            section_name_ar: classInfo?.name_ar,
-            class_code: classInfo?.code,
-            level: classInfo?.level,
-          },
-          person: { ...person, avatar_url: avatarUrl },
-          enrollment,
-          class: classInfo,
-          label: entityLabels[index],
-        };
-      }),
-    );
+function fetchBatchPdf(request: BatchPrintParams): Promise<Uint8Array> {
+  if (request.entityType !== "student") {
+    return batchPrintMutation.mutateAsync(request);
   }
-  return entityIds.map((id, index) => ({
-    entity: { id, label: entityLabels[index] },
-  }));
+  return queryClient.fetchQuery({
+    queryKey: [...queryKeys.student.all, "print", orgId, request],
+    queryFn: () => api.batchPrint(request),
+    staleTime: 0,
+    gcTime: 0,
+    retry: false,
+  });
 }
 
-async function generatePdf(): Promise<boolean> {
-  if (!selectedTemplateKey) {
+async function generatePdf(mode: "preview" | "output"): Promise<boolean> {
+  if (!selectedTemplateKey && !fullPageReport && !effectiveReportCode) {
     previewError = m.common_print_multi_up_no_templates();
     return false;
   }
-  if (entityIds.length === 0) {
+  if (
+    !unifiedReport &&
+    !effectiveReportCode &&
+    !effectiveParameters &&
+    effectiveEntityIds.length === 0
+  ) {
     previewError = m.shared_ui_print_preview_failed();
     return false;
   }
-  generatingPdf = true;
+  const sampleSize = multiUpLayout.itemsPerSheet;
+  const useSample =
+    mode === "preview" &&
+    entityType === "student" &&
+    !unifiedReport &&
+    !effectiveReportCode &&
+    !sourceKey &&
+    !effectiveParameters &&
+    effectiveEntityIds.length > sampleSize;
+  const requestedEntityIds = useSample
+    ? effectiveEntityIds.slice(0, sampleSize)
+    : effectiveEntityIds;
   clearPdfPreview();
+  generatingPdf = true;
+  const revision = previewRevision;
   previewError = null;
   try {
-    const template = selectedTemplate;
-    if (!template) throw new Error(m.common_print_multi_up_no_templates());
+    const generatedBytes =
+      unifiedReport && !unifiedReport.preferBatchPrint
+        ? await api.executeReport({
+            reportCode: unifiedReport.reportCode,
+            scope: effectiveUnifiedScope ?? unifiedReport.scope,
+            parameters: {
+              ...unifiedReport.parameters,
+              ...activeScopeOption?.unifiedParameters,
+              ...paperParameters,
+            },
+            format: "pdf",
+            delivery: "sync",
+            bundle: "merged_pdf",
+            templateId: selectedTemplateKey || undefined,
+            locale: getLocale() === "ar" ? "ar" : "en",
+          })
+        : await fetchBatchPdf({
+            templateId: selectedTemplateKey || undefined,
+            reportCode: effectiveReportCode,
+            sourceKey,
+            entityType,
+            entityIds: effectiveReportCode ? undefined : requestedEntityIds,
+            parameters: effectiveParameters,
+            title: selectedTemplate?.name,
+            batchConfig: JSON.parse(serializeMultiUpConfig(multiUpConfig)),
+            locale: getLocale(),
+          });
+    if (revision !== previewRevision) return false;
 
-    const docJson = template.document_json;
-    const generatedBytes = await batchPrintMutation.mutateAsync({
-      templateId: selectedTemplateKey,
-      documentJson: suppliedParameters ? undefined : docJson,
-      contexts: suppliedParameters ? undefined : await resolveContexts(),
-      parameters: suppliedParameters,
-      title: template.name,
-      batchConfig: JSON.parse(serializeMultiUpConfig(multiUpConfig)),
-      locale: getLocale(),
-    });
     const isPdf =
       generatedBytes.length >= 4 &&
       generatedBytes[0] === 0x25 &&
@@ -452,7 +695,8 @@ async function generatePdf(): Promise<boolean> {
       generatedBytes[3] === 0x46;
     if (!isPdf) throw new Error(m.shared_ui_print_preview_failed());
 
-    pdfBytes = generatedBytes;
+    showingPreviewSample = useSample;
+    if (!useSample) pdfBytes = generatedBytes;
     pdfUrl = URL.createObjectURL(
       new Blob([new Uint8Array(generatedBytes)], { type: "application/pdf" }),
     );
@@ -471,34 +715,57 @@ async function generatePdf(): Promise<boolean> {
     }, 1200);
     return true;
   } catch (e: unknown) {
+    if (revision !== previewRevision) return false;
     previewError = extractErrorMessage(e) || m.shared_ui_print_preview_failed();
     console.error("Failed to generate print preview:", e);
     toast.error(previewError);
     return false;
   } finally {
-    generatingPdf = false;
+    if (revision === previewRevision) generatingPdf = false;
   }
+}
+
+async function downloadCurrentPdf() {
+  if (previewDirty) invalidatePreview();
+  if (selectedTemplate) ensureTemplateConfig(selectedTemplate);
+  if (
+    (pdfBytes && (entityType !== "student" || preparedPdf)) ||
+    (await generatePdf("output"))
+  ) {
+    await savePdf();
+  }
+}
+
+function handleScopeChange(nextScopeId: string | undefined) {
+  if (!nextScopeId) return;
+  selectedScopeId = nextScopeId;
+  ensureTemplateConfig(selectedTemplate ?? reportDefaultTemplate);
+  invalidatePreview();
 }
 
 function handleTemplateChange(templateId: string | undefined) {
   if (!templateId) return;
   selectedTemplateId = templateId;
-  saveSelectedPrintTemplateId(entityType, documentType, templateId);
-  clearPdfPreview();
-  previewError = null;
+  saveSelectedPrintTemplateId(printScopeKey, templateId);
+  invalidatePreview();
   const template = templates.find((item) => item.id === templateId);
   if (template) ensureTemplateConfig(template);
-  void generatePdf();
+  if (template?.code === ministryTemplateCode) activeTab = "preview";
 }
 
 function handlePreviewRequest() {
-  if (loadingTemplates) return;
-  if (templatesQuery.isError || templates.length === 0) {
+  if (loadingTemplates || generatingPdf || isBatchProcessing) return;
+  if (
+    !fullPageReport &&
+    !effectiveReportCode &&
+    (templatesQuery.isError || templates.length === 0)
+  ) {
     void reloadTemplates(true);
     return;
   }
   if (selectedTemplate) ensureTemplateConfig(selectedTemplate);
-  void generatePdf();
+  activeTab = "preview";
+  void generatePdf("preview");
 }
 
 async function reloadTemplates(force = false) {
@@ -509,11 +776,19 @@ async function reloadTemplates(force = false) {
       : templatesQuery.data;
   if (!open || requestId !== dialogOpenRequest || !data?.length) return;
 
-  const savedTemplateId = getSavedPrintTemplateId(entityType, documentType);
+  const savedTemplateId = getSavedPrintTemplateId(printScopeKey);
   const initialTemplate =
     (savedTemplateId
       ? data.find((template) => template.id === savedTemplateId)
       : undefined) ??
+    (defaultTemplateCode
+      ? data.find((template) => template.code === defaultTemplateCode)
+      : undefined) ??
+    data.find(
+      (template) =>
+        template.document_type === documentType && template.is_default,
+    ) ??
+    data.find((template) => template.document_type === documentType) ??
     data.find((template) => template.is_default) ??
     data[0];
   if (!initialTemplate) return;
@@ -523,19 +798,29 @@ async function reloadTemplates(force = false) {
   previewError = null;
 }
 
-function handleConfigChange() {
-  savePrintPreferences(multiUpConfig);
+function invalidatePreview() {
+  printAfterPreviewLoad = false;
   clearPdfPreview();
   previewError = null;
 }
 
+function handleConfigChange() {
+  const templateId = selectedTemplateKey || reportDefaultTemplate.id;
+  savePrintPreferences(printScopeKey, templateId, multiUpConfig);
+  invalidatePreview();
+}
+
+function resetPrintLayout() {
+  const template = selectedTemplate ?? reportDefaultTemplate;
+  savePrintPreferences(printScopeKey, template.id, null);
+  updateConfigFromTemplate(template);
+  invalidatePreview();
+}
+
 function handleTabChange(value: string) {
-  const nextTab = value === "preview" ? "preview" : "layout";
+  const nextTab = fullPageReport || value === "preview" ? "preview" : "layout";
   activeTab = nextTab;
-  savePrintActiveTab(nextTab);
-  if (nextTab === "preview" && !pdfUrl && !generatingPdf) {
-    handlePreviewRequest();
-  }
+  if (!fullPageReport) savePrintActiveTab(printScopeKey, nextTab);
 }
 
 let wasOpen = false;
@@ -547,10 +832,21 @@ $effect(() => {
     previewError = null;
     batchProgress = 0;
     isBatchProcessing = false;
-    batchJobId = null;
     previewPage = 1;
-    activeTab = getSavedPrintActiveTab();
-    void reloadTemplates();
+    activeTab = fullPageReport
+      ? "preview"
+      : getSavedPrintActiveTab(printScopeKey);
+    if (preparedPdf) {
+      pdfBytes = preparedPdf.bytes;
+      pdfUrl = URL.createObjectURL(
+        new Blob([new Uint8Array(pdfBytes)], { type: "application/pdf" }),
+      );
+    } else if (!printCurrentPage) {
+      untrack(() => {
+        ensureTemplateConfig(reportDefaultTemplate);
+        void reloadTemplates();
+      });
+    }
   } else if (!open && wasOpen) {
     wasOpen = false;
     dialogOpenRequest += 1;
@@ -625,13 +921,29 @@ function handlePdfPreviewError() {
 
 async function handlePrintAction() {
   if (isBatchProcessing || generatingPdf) return;
-  if (!selectedTemplateKey) {
+  if (previewDirty) invalidatePreview();
+  if (!selectedTemplateKey && !fullPageReport && !effectiveReportCode) {
     toast.error(m.common_print_multi_up_no_templates());
     return;
   }
-  if (entityIds.length === 0) {
+  if (
+    !unifiedReport &&
+    !effectiveReportCode &&
+    !effectiveParameters &&
+    effectiveEntityIds.length === 0
+  ) {
     previewError = m.shared_ui_print_preview_failed();
     toast.error(previewError);
+    return;
+  }
+
+  if (pdfBytes && pdfUrl && (entityType !== "student" || preparedPdf)) {
+    if (activeTab !== "preview" || pdfPreviewLoading) {
+      printAfterPreviewLoad = true;
+      activeTab = "preview";
+    } else {
+      triggerFramePrint();
+    }
     return;
   }
 
@@ -640,7 +952,12 @@ async function handlePrintAction() {
   batchStatusText = m.common_print_multi_up_processing();
   if (selectedTemplate) ensureTemplateConfig(selectedTemplate);
   printAfterPreviewLoad = true;
-  if (!(await generatePdf())) {
+  const requestId = dialogOpenRequest;
+  const output = generatePdf("output");
+  const revision = previewRevision;
+  const generated = await output;
+  if (requestId !== dialogOpenRequest || revision !== previewRevision) return;
+  if (!generated) {
     printAfterPreviewLoad = false;
     isBatchProcessing = false;
     return;
@@ -651,7 +968,9 @@ async function handlePrintAction() {
 }
 
 async function savePdf() {
-  if (!pdfBytes) {
+  const revision = previewRevision;
+  const bytes = pdfBytes;
+  if (!bytes) {
     toast.error(m.shared_ui_print_preview_failed());
     return;
   }
@@ -662,19 +981,21 @@ async function savePdf() {
       : entityType === "employee"
         ? m.export_entity_employees()
         : entityType;
-  const filename = buildExportFilename(
-    [
-      m.export_filename_bulk_print(),
-      entityLabel,
-      selectedTemplate?.name,
-      new Date().toISOString().slice(0, 10),
-    ],
-    "pdf",
-  );
+  const filename =
+    preparedPdf?.filename ??
+    buildExportFilename(
+      [
+        preparedPdf?.title ?? m.export_filename_bulk_print(),
+        entityLabel,
+        selectedTemplate?.name,
+        new Date().toISOString().slice(0, 10),
+      ],
+      "pdf",
+    );
   try {
     if (!isDesktopApp) {
       downloadBlob(
-        new Blob([new Uint8Array(pdfBytes)], { type: "application/pdf" }),
+        new Blob([new Uint8Array(bytes)], { type: "application/pdf" }),
         filename,
       );
       toast.success(m.common_print_multi_up_pdf_saved());
@@ -690,8 +1011,9 @@ async function savePdf() {
       filters: [{ name: "PDF", extensions: ["pdf"] }],
     });
     if (!path) return;
+    if (revision !== previewRevision) return;
 
-    await writeFile(path, new Uint8Array(pdfBytes));
+    await writeFile(path, new Uint8Array(bytes));
     toast.success(m.common_print_multi_up_pdf_saved(), {
       action: createShowInFolderToastAction(revealDownloadedPath(path)),
     });
@@ -720,16 +1042,61 @@ function applySuggestion(suggestion: MultiUpLayout) {
     <DialogHeader class="shrink-0">
       <DialogTitle class="flex items-center gap-2">
         <Grid class="text-primary h-5 w-5" />
-        <span>{m.common_print_multi_up_title()}</span>
+        <span>{preparedPdf?.title ?? (printCurrentPage ? m.titlebar_menu_print() : m.common_print_multi_up_title())}</span>
+        {#if entityLabel}
+          <span class="min-w-0 truncate text-sm font-normal text-muted-foreground">{entityLabel}</span>
+        {/if}
       </DialogTitle>
     </DialogHeader>
 
+    {#if preparedPdf || printCurrentPage}
+      {#if preparedPdf && pdfUrl}
+        <iframe
+          bind:this={pdfPreviewFrame}
+          src={pdfPreviewUrl}
+          title={preparedPdf.title}
+          class="w-full flex-1 border-none"
+        ></iframe>
+      {/if}
+      <DialogFooter>
+        <Button variant="outline" onclick={() => (open = false)}>
+          {m.common_action_cancel()}
+        </Button>
+        <Button onclick={() => {
+          if (preparedPdf) {
+            triggerFramePrint();
+          } else {
+            open = false;
+            requestAnimationFrame(() => window.print());
+          }
+        }}>
+          {m.titlebar_menu_print()}
+        </Button>
+      </DialogFooter>
+    {:else}
     <!-- ═══ Main Content: Config + Preview ═══ -->
     <div class="relative flex-1 min-h-0 overflow-hidden">
       <div class="absolute inset-0 flex flex-col md:flex-row gap-3 md:gap-4 overflow-hidden py-2 md:py-3">
 
         <!-- Left Panel: Config -->
         <div class="w-full max-h-[36%] min-h-0 md:max-h-none md:w-60 flex flex-col gap-3 shrink-0 overflow-y-auto scrollbar-hide">
+          {#if scopes && scopes.length > 1}
+            <div class="flex flex-col gap-1.5">
+              <Label class="text-xs font-semibold text-muted-foreground">
+                {m.common_print_scope()}
+              </Label>
+              <Select type="single" value={activeScopeOption?.id ?? ""} onValueChange={handleScopeChange}>
+                <SelectTrigger class="h-8 text-xs" disabled={isBatchProcessing}>
+                  <span class="truncate">{activeScopeOption?.label ?? ""}</span>
+                </SelectTrigger>
+                <SelectContent>
+                  {#each scopes as sc (sc.id)}
+                    <SelectItem value={sc.id}>{sc.label}</SelectItem>
+                  {/each}
+                </SelectContent>
+              </Select>
+            </div>
+          {/if}
           <!-- Template Selection -->
           <div class="flex flex-col gap-1.5">
             <Label class="text-xs font-semibold text-muted-foreground">
@@ -752,7 +1119,7 @@ function applySuggestion(suggestion: MultiUpLayout) {
               {/if}
             {:else}
               <Select type="single" value={selectedTemplateKey} onValueChange={handleTemplateChange}>
-                <SelectTrigger class="h-8 text-xs" disabled={generatingPdf || loadingTemplates}>
+                <SelectTrigger class="h-8 text-xs" disabled={isBatchProcessing || loadingTemplates}>
                   {(() => {
                     return selectedTemplate ? (isRtl && selectedTemplate.name_ar ? selectedTemplate.name_ar : selectedTemplate.name) : m.common_print_multi_up_template_placeholder();
                   })()}
@@ -765,24 +1132,14 @@ function applySuggestion(suggestion: MultiUpLayout) {
                   {/each}
                 </SelectContent>
               </Select>
-              {#if selectedTemplate && !selectedTemplate.is_default}
-                <Button
-                  variant="outline"
-                  size="xs"
-                  class="mt-1 w-full"
-                  onclick={setSelectedTemplateDefault}
-                >
-                  {m.settings_templates_action_set_default()}
-                </Button>
-              {/if}
             {/if}
           </div>
 
-          <!-- Stats Card -->
-          <div class="bg-card border border-border rounded-xl p-3 flex flex-col gap-2">
+          {#if !fullPageReport && !preprintedA4 && effectiveEntityIds.length > 0}
+          <div class="bg-card border border-border rounded-md p-3 flex flex-col gap-2">
             <div class="flex items-center justify-between text-[10px] text-muted-foreground border-b border-border/40 pb-2">
               <span>{m.common_print_multi_up_records_selected()}</span>
-              <Badge variant="secondary" class="text-[10px]">{entityIds.length}</Badge>
+              <Badge variant="secondary" class="text-[10px]">{effectiveEntityIds.length}</Badge>
             </div>
             <div class="flex items-center justify-between text-[10px] text-muted-foreground border-b border-border/40 pb-2">
               <span>{m.common_print_multi_up_items_per_sheet()}</span>
@@ -798,67 +1155,70 @@ function applySuggestion(suggestion: MultiUpLayout) {
             </div>
           </div>
 
+          {/if}
           <Separator />
 
-          <!-- Print Config Panel -->
+          {#if preprintedA4}
+            <p class="text-xs leading-normal text-muted-foreground">{m.common_print_preprinted_a4_hint()}</p>
+          {:else}
           <PrintConfigPanel
             bind:config={multiUpConfig}
+            fullPage={fullPageReport}
             onConfigChange={handleConfigChange}
-            disabled={isBatchProcessing || (activeTab === "preview" && generatingPdf)}
+            disabled={isBatchProcessing}
           />
+          {/if}
         </div>
 
         <!-- Right Panel: Preview -->
         <div class="min-h-0 min-w-0 flex-1 flex flex-col gap-2 md:gap-3 overflow-hidden">
-          <Tabs value={activeTab} onValueChange={handleTabChange} class="min-h-0 min-w-0 flex-1 flex flex-col overflow-hidden">
+          <Tabs value={preprintedA4 ? "preview" : activeTab} onValueChange={handleTabChange} class="min-h-0 min-w-0 flex-1 flex flex-col overflow-hidden">
             <TabsList class="w-full shrink-0">
               <TabsTrigger value="preview" class="flex-1 text-xs">
                 {m.common_action_preview()}
               </TabsTrigger>
+              {#if !fullPageReport && !preprintedA4}
               <TabsTrigger value="layout" class="flex-1 text-xs">
                 {m.common_print_multi_up_layout_preview()}
               </TabsTrigger>
+              {/if}
             </TabsList>
 
             <!-- Rendered document preview -->
             <TabsContent value="preview" class="min-h-0 min-w-0 flex-1 border border-border rounded-xl bg-muted/20 mt-2 relative overflow-hidden flex items-center justify-center">
               {#if generatingPdf || pdfPreviewLoading}
-                <div class="absolute inset-0 bg-background/60 backdrop-blur-xs flex flex-col items-center justify-center gap-2 z-10">
-                  <LoadingIndicator class="text-primary"  size={20} />
-                  <p class="text-[10px] font-semibold">{m.common_print_multi_up_preview_loading()}</p>
+                <div role="status" class="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-background/60 px-3 text-center backdrop-blur-xs">
+                  <LoadingIndicator class="text-primary" size={20} />
+                  <p class="font-sans text-xs leading-normal font-medium">{m.common_print_multi_up_preview_loading()}</p>
+                  {#if !isBatchProcessing}
+                    <Button variant="outline" size="sm" onclick={invalidatePreview}>
+                      {m.common_action_cancel()}
+                    </Button>
+                  {/if}
                 </div>
               {/if}
 
               {#if pdfUrl}
+                {#if showingPreviewSample}
+                  <p class="absolute inset-x-0 bottom-0 z-10 bg-background px-3 py-1 text-center text-xs text-muted-foreground">
+                    {m.common_print_multi_up_preview_sample()}
+                  </p>
+                {/if}
                 <iframe
                   bind:this={pdfPreviewFrame}
-                  src={pdfUrl}
+                  src={pdfPreviewUrl}
                   title={m.shared_ui_multi_up_print_preview()}
-                  class="w-full h-full border-none"
+                  class={showingPreviewSample ? "w-full h-full border-none pb-6" : "w-full h-full border-none"}
                   onload={handlePdfPreviewLoad}
                   onerror={handlePdfPreviewError}
                 ></iframe>
-              {:else}
+              {:else if !generatingPdf && !pdfPreviewLoading}
                 <div class="text-muted-foreground flex flex-col items-center gap-2 text-[10px]">
                   <DocumentPage size={28} />
                   <p class={previewError || templateLoadError ? "text-destructive" : ""}>
                     {previewError || templateLoadError ||
-                      (generatingPdf
-                        ? m.common_print_multi_up_preview_loading()
-                        : m.common_print_multi_up_preview_empty())}
+                      m.common_print_multi_up_preview_empty()}
                   </p>
-                  <Button
-                    variant="outline"
-                    size="xs"
-                    onclick={handlePreviewRequest}
-                    disabled={generatingPdf || loadingTemplates || entityIds.length === 0}
-                    class="mt-2 cursor-pointer"
-                  >
-                    <Refresh size={12} class="me-1" />
-                    {templatesQuery.isError || templates.length === 0
-                      ? m.common_retry()
-                      : m.common_action_preview()}
-                  </Button>
                 </div>
               {/if}
             </TabsContent>
@@ -867,7 +1227,7 @@ function applySuggestion(suggestion: MultiUpLayout) {
             <TabsContent value="layout" class="min-h-0 min-w-0 flex-1 flex items-center justify-center p-2 md:p-3 border border-border rounded-xl bg-muted/10 mt-2 overflow-hidden">
               <MultiUpPreview
                 layout={multiUpLayout}
-                totalRecords={entityIds.length}
+                totalRecords={effectiveEntityIds.length}
                 cutLineWidthMm={multiUpConfig.cutLineWidthMm}
                 cutLineColor={multiUpConfig.cutLineColor}
                 sheetMargins={multiUpConfig.sheetMargins}
@@ -877,7 +1237,7 @@ function applySuggestion(suggestion: MultiUpLayout) {
           </Tabs>
 
           <!-- Suggested Layouts -->
-          {#if suggestions.length > 1}
+          {#if !fullPageReport && !preprintedA4 && suggestions.length > 1}
             <div class="flex flex-col gap-1.5">
               <Label class="text-[10px] text-muted-foreground font-semibold">
                 {m.common_print_multi_up_suggested_layouts()}
@@ -888,7 +1248,7 @@ function applySuggestion(suggestion: MultiUpLayout) {
                     variant={suggestion.itemsPerSheet === multiUpLayout.itemsPerSheet ? "default" : "outline"}
                     size="xs"
                     class="text-[10px] cursor-pointer"
-                    disabled={isBatchProcessing || (activeTab === "preview" && generatingPdf)}
+                    disabled={isBatchProcessing}
                     onclick={() => applySuggestion(suggestion)}
                   >
                     {suggestion.columns}×{suggestion.rows}={suggestion.itemsPerSheet}
@@ -914,7 +1274,7 @@ function applySuggestion(suggestion: MultiUpLayout) {
             <Progress value={batchProgress} class="h-2 w-full" />
           </div>
           {#if batchProgress === 100}
-            <div class="flex items-center gap-2 text-emerald-500 text-xs font-semibold mt-2">
+            <div class="flex items-center gap-2 text-success text-xs font-semibold mt-2">
               <CheckCircle size={16} />
               <span>{m.common_print_multi_up_complete()}</span>
             </div>
@@ -936,17 +1296,16 @@ function applySuggestion(suggestion: MultiUpLayout) {
       </Button>
 
       <SplitActionMenu
-        label={entityIds.length > multiUpLayout.itemsPerSheet
-          ? m.common_print_multi_up_start_batch_count({ count: String(entityIds.length) })
-          : m.common_print_multi_up_start_batch()}
+        label={m.shared_ui_print()}
         menuLabel={m.operations_ui_actions()}
         icon={Printer}
         actions={printActions}
         variant="lime"
         size="lg"
-        disabled={!selectedTemplateKey || generatingPdf || isBatchProcessing || loadingTemplates || entityIds.length === 0}
+        disabled={(!selectedTemplateKey && !fullPageReport && !effectiveReportCode) || generatingPdf || isBatchProcessing || loadingTemplates || (!unifiedReport && !effectiveReportCode && !effectiveParameters && effectiveEntityIds.length === 0)}
         onprimary={handlePrintAction}
       />
     </DialogFooter>
+    {/if}
   </DialogContent>
 </Dialog>

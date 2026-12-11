@@ -161,3 +161,17 @@ export type CreateTimeSlotInput = z.infer<typeof createTimeSlotInputSchema>;
 export type ClassFormInput = z.infer<typeof classFormInputSchema>;
 export type ClassSubjectFormInput = z.infer<typeof classSubjectFormInputSchema>;
 export type LessonFormInput = z.infer<typeof lessonFormInputSchema>;
+
+export function createGradeScoreSchema(maxScore: number) {
+  return z
+    .string()
+    .trim()
+    .transform((value) =>
+      value
+        .replace(/[٠-٩۰-۹]/g, (digit) => String(digit.charCodeAt(0) & 15))
+        .replace("٫", "."),
+    )
+    .pipe(z.string().regex(/^\d+(?:\.\d+)?$/))
+    .transform(Number)
+    .pipe(z.number().finite().min(0).max(maxScore));
+}

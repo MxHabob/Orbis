@@ -5391,7 +5391,7 @@ impl AssessmentService {
                     Some("monthly_assessment" | "monthly_exam")
                 )
         });
-        let entries: Vec<(Uuid, serde_json::Value)> = if is_monthly {
+        let entries: Vec<(Uuid, u32, serde_json::Value)> = if is_monthly {
             let cards = self
                 .calculate_class_period_report_cards(
                     ctx,
@@ -5407,7 +5407,7 @@ impl AssessmentService {
                     let payload = serde_json::to_value(&card).map_err(|e| {
                         DomainError::Internal(format!("Snapshot serialization failed: {e}"))
                     })?;
-                    Ok((card.student_id, payload))
+                    Ok((card.student_id, card.policy_version, payload))
                 })
                 .collect::<Result<Vec<_>, DomainError>>()?
         } else {
@@ -5420,26 +5420,34 @@ impl AssessmentService {
                     let payload = serde_json::to_value(&card).map_err(|e| {
                         DomainError::Internal(format!("Snapshot serialization failed: {e}"))
                     })?;
-                    Ok((card.student_id, payload))
+                    Ok((card.student_id, card.policy_version, payload))
                 })
                 .collect::<Result<Vec<_>, DomainError>>()?
         };
         let now = chrono::Utc::now();
         let actor_id = ctx.user_id().unwrap_or_default();
         let result_key = format!("term:{period_id}");
-        let mut out = Vec::with_capacity(entries.len());
+        let mut current: HashMap<_, _> = snapshot_repo
+            .find_latest_for_scope(ctx.tenant_id, Some(period_id), None, "term_report_card")
+            .await?
+            .into_iter()
+            .filter(|snap| snap.result_key == result_key)
+            .map(|snap| (snap.learner_id, snap))
+            .collect();
+        let mut changes = Vec::with_capacity(entries.len() * 2);
 
-        for (student_id, payload) in entries {
-            let existing = snapshot_repo
-                .find_latest_for_learner_key(ctx.tenant_id, student_id, &result_key)
-                .await?;
+        for (student_id, policy_version, payload) in entries {
+            let existing = current.remove(&student_id);
+            if existing.as_ref().is_some_and(ResultSnapshot::is_finalized) {
+                continue;
+            }
             let revision = existing.as_ref().map_or(1, |s| s.revision + 1);
             let mut snap = ResultSnapshot::new(
                 ctx.tenant_id,
                 student_id,
                 "term_report_card",
                 result_key.clone(),
-                1,
+                policy_version,
                 now,
                 payload,
             )
@@ -5453,14 +5461,17 @@ impl AssessmentService {
                 snap.supersedes_snapshot_id = Some(prev.id);
                 if prev.state != ResultLifecycleState::Archived {
                     prev.state = ResultLifecycleState::Archived;
-                    snapshot_repo.save(&prev).await?;
+                    changes.push(prev);
                 }
             }
-            out.push(snap);
+            changes.push(snap);
         }
 
-        snapshot_repo.save_batch(&out).await?;
-        Ok(out)
+        snapshot_repo.save_batch(&changes).await?;
+        Ok(changes
+            .into_iter()
+            .filter(|snap| snap.state == ResultLifecycleState::Approved)
+            .collect())
     }
 
     /// Freeze and approve annual report card snapshots for a section & academic calendar.
@@ -5482,12 +5493,20 @@ impl AssessmentService {
         let now = chrono::Utc::now();
         let actor_id = ctx.user_id().unwrap_or_default();
         let result_key = format!("annual:{calendar_id}");
-        let mut out = Vec::with_capacity(cards.len());
+        let mut current: HashMap<_, _> = snapshot_repo
+            .find_latest_for_scope(ctx.tenant_id, None, Some(calendar_id), "annual_report_card")
+            .await?
+            .into_iter()
+            .filter(|snap| snap.result_key == result_key)
+            .map(|snap| (snap.learner_id, snap))
+            .collect();
+        let mut changes = Vec::with_capacity(cards.len() * 2);
 
         for card in cards {
-            let existing = snapshot_repo
-                .find_latest_for_learner_key(ctx.tenant_id, card.student_id, &result_key)
-                .await?;
+            let existing = current.remove(&card.student_id);
+            if existing.as_ref().is_some_and(ResultSnapshot::is_finalized) {
+                continue;
+            }
             let revision = existing.as_ref().map_or(1, |s| s.revision + 1);
             let payload = serde_json::to_value(&card).map_err(|e| {
                 DomainError::Internal(format!("Snapshot serialization failed: {e}"))
@@ -5497,7 +5516,7 @@ impl AssessmentService {
                 card.student_id,
                 "annual_report_card",
                 result_key.clone(),
-                1,
+                card.policy_version,
                 now,
                 payload,
             )
@@ -5511,14 +5530,17 @@ impl AssessmentService {
                 snap.supersedes_snapshot_id = Some(prev.id);
                 if prev.state != ResultLifecycleState::Archived {
                     prev.state = ResultLifecycleState::Archived;
-                    snapshot_repo.save(&prev).await?;
+                    changes.push(prev);
                 }
             }
-            out.push(snap);
+            changes.push(snap);
         }
 
-        snapshot_repo.save_batch(&out).await?;
-        Ok(out)
+        snapshot_repo.save_batch(&changes).await?;
+        Ok(changes
+            .into_iter()
+            .filter(|snap| snap.state == ResultLifecycleState::Approved)
+            .collect())
     }
 
     /// Publish approved snapshots in scope (optionally scoped to a section).
@@ -5540,11 +5562,11 @@ impl AssessmentService {
             Some(sid) => self.section_student_ids(ctx.tenant_id, sid).await?,
             None => None,
         };
-        let mut snaps = snapshot_repo
+        let snaps = snapshot_repo
             .find_latest_for_scope(ctx.tenant_id, period_id, calendar_id, result_type)
             .await?;
-        let mut updated = 0u64;
-        for snap in &mut snaps {
+        let mut changes = Vec::new();
+        for mut snap in snaps {
             if let Some(ref allowed) = section_students
                 && !allowed.contains(&snap.learner_id)
             {
@@ -5552,11 +5574,11 @@ impl AssessmentService {
             }
             if snap.state == ResultLifecycleState::Approved {
                 snap.state = ResultLifecycleState::Published;
-                snapshot_repo.save(snap).await?;
-                updated += 1;
+                changes.push(snap);
             }
         }
-        Ok(updated)
+        snapshot_repo.save_batch(&changes).await?;
+        Ok(changes.len() as u64)
     }
 
     /// Archive locked snapshots in scope (optionally scoped to a section) and create draft revisions.
@@ -5584,11 +5606,11 @@ impl AssessmentService {
             Some(sid) => self.section_student_ids(ctx.tenant_id, sid).await?,
             None => None,
         };
-        let mut snaps = snapshot_repo
+        let snaps = snapshot_repo
             .find_latest_for_scope(ctx.tenant_id, period_id, calendar_id, result_type)
             .await?;
-        let mut revised = 0u64;
-        for snap in &mut snaps {
+        let mut changes = Vec::new();
+        for mut snap in snaps {
             if let Some(ref allowed) = section_students
                 && !allowed.contains(&snap.learner_id)
             {
@@ -5604,12 +5626,12 @@ impl AssessmentService {
                     .map_err(DomainError::Validation)?;
                 next.state = ResultLifecycleState::Draft;
                 snap.state = ResultLifecycleState::Archived;
-                snapshot_repo.save(snap).await?;
-                snapshot_repo.save(&next).await?;
-                revised += 1;
+                changes.push(snap);
+                changes.push(next);
             }
         }
-        Ok(revised)
+        snapshot_repo.save_batch(&changes).await?;
+        Ok((changes.len() / 2) as u64)
     }
 
     /// List latest active snapshots for a period or calendar scope.

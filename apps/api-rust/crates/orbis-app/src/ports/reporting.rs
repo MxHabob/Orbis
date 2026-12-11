@@ -151,6 +151,21 @@ pub trait ReportDataProvider: Send + Sync {
         true
     }
 
+    /// Resolve the actual print contexts from the same provider used for tabular reports.
+    async fn fetch_documents(
+        &self,
+        _ctx: &crate::context::RequestContext,
+        scope: &ResolvedScope,
+        org_context: &OrgReportContext,
+        parameters: &HashMap<String, ParamValue>,
+        locale: &ReportLocale,
+    ) -> Result<Vec<PrintDocumentData>, DomainError> {
+        let dataset = self
+            .fetch_data(scope.org_id, org_context, parameters, locale)
+            .await?;
+        Ok(project_report_documents(dataset, locale))
+    }
+
     /// Fetch data and return a fully populated ReportDataset.
     async fn fetch_data(
         &self,
@@ -159,6 +174,34 @@ pub trait ReportDataProvider: Send + Sync {
         parameters: &HashMap<String, ParamValue>,
         locale: &ReportLocale,
     ) -> Result<ReportDataset, DomainError>;
+}
+
+pub fn project_report_documents(
+    dataset: ReportDataset,
+    locale: &ReportLocale,
+) -> Vec<PrintDocumentData> {
+    let title = if locale.is_rtl() {
+        dataset.report_name_ar
+    } else {
+        dataset.report_name
+    };
+    dataset
+        .rows
+        .into_iter()
+        .map(|row| {
+            let mut context = row.as_object().cloned().unwrap_or_default();
+            context.insert("row".into(), row);
+            PrintDocumentData {
+                folder: String::new(),
+                filename_stem: dataset.report_code.clone(),
+                title: title.clone(),
+                subtitle: String::new(),
+                headers: Vec::new(),
+                rows: Vec::new(),
+                context_data: context.into(),
+            }
+        })
+        .collect()
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -212,4 +255,29 @@ pub trait DataProviderRegistry: Send + Sync {
 pub trait RendererRegistry: Send + Sync {
     fn get_renderer(&self, format: &OutputFormat) -> Option<&dyn DocumentRenderer>;
     fn register_renderer(&mut self, renderer: Box<dyn DocumentRenderer>);
+}
+
+// ═══════════════════════════════════════════════════════════════
+// UNIFIED EXTRACTION SCOPE & BATCH EXECUTION PORTS
+// ═══════════════════════════════════════════════════════════════
+
+/// Tenant- and branch-isolated resolved extraction scope.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ResolvedScope {
+    pub org_id: Uuid,
+    pub org_unit_path_prefix: Option<String>,
+    pub scope: orbis_domain::entities::report::ExtractionScope,
+    pub section_ids: Vec<Uuid>,
+    pub student_ids: Vec<Uuid>,
+}
+
+/// Resolves an `ExtractionScope` into concrete tenant/branch-scoped entity IDs
+/// while enforcing tenant and organizational-unit isolation.
+#[async_trait]
+pub trait ScopeResolverPort: Send + Sync {
+    async fn resolve_scope(
+        &self,
+        ctx: &crate::context::RequestContext,
+        scope: &orbis_domain::entities::report::ExtractionScope,
+    ) -> Result<ResolvedScope, DomainError>;
 }

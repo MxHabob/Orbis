@@ -199,6 +199,7 @@ export const queryKeys = {
   // ── Assessment ──────────────────────────────────────────────
   assessment: {
     all: ["assessment"] as const,
+    classResults: ["assessment", "class-results"] as const,
     schemes: (orgId?: string) =>
       [...queryKeys.assessment.all, "schemes", orgId ?? "current"] as const,
     scheme: (id: string) =>

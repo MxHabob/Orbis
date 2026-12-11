@@ -12,7 +12,7 @@
 // ZERO Orbis dependencies. Pure geometry + unit conversion.
 // ═══════════════════════════════════════════════════════════════
 
-use crate::model::document::Orientation;
+use crate::model::document::{Orientation, PageSize};
 use crate::render::types::{mm_to_pt, Color, LineElement, PositionedElement};
 use serde::{Deserialize, Serialize};
 
@@ -25,20 +25,35 @@ pub enum SheetSize {
     A4,
     A3,
     A5,
+    A6,
+    B5,
     Letter,
     Legal,
-    Custom { width_mm: f64, height_mm: f64 },
+    Tabloid,
+    #[serde(rename = "ID_CARD")]
+    IdCard,
+    #[serde(rename = "BADGE")]
+    Badge,
+    Custom {
+        width_mm: f64,
+        height_mm: f64,
+    },
 }
 
 impl SheetSize {
     /// Get dimensions in mm (width, height) for portrait orientation.
     pub fn dimensions_mm(&self) -> (f64, f64) {
         match self {
-            SheetSize::A4 => (210.0, 297.0),
-            SheetSize::A3 => (297.0, 420.0),
-            SheetSize::A5 => (148.0, 210.0),
-            SheetSize::Letter => (216.0, 279.0),
-            SheetSize::Legal => (216.0, 356.0),
+            SheetSize::A4 => PageSize::A4.dimensions(),
+            SheetSize::A3 => PageSize::A3.dimensions(),
+            SheetSize::A5 => PageSize::A5.dimensions(),
+            SheetSize::A6 => PageSize::A6.dimensions(),
+            SheetSize::B5 => PageSize::B5.dimensions(),
+            SheetSize::Letter => PageSize::Letter.dimensions(),
+            SheetSize::Legal => PageSize::Legal.dimensions(),
+            SheetSize::Tabloid => PageSize::Tabloid.dimensions(),
+            SheetSize::IdCard => PageSize::IdCard.dimensions(),
+            SheetSize::Badge => PageSize::Badge.dimensions(),
             SheetSize::Custom {
                 width_mm,
                 height_mm,
@@ -236,8 +251,8 @@ impl MultiUpConfig {
 
         let items_per_sheet = columns * rows;
 
-        // Step 4: Compute scale (when forced_grid + scale_to_fit are active) and slot positions
-        let scale: f32 = if self.forced_grid.is_some() && self.scale_to_fit {
+        // Step 4: Compute scale and slot positions
+        let scale: f32 = if self.scale_to_fit {
             let avail_slot_w = ((printable_w
                 - self.gap_horizontal_mm * (columns.saturating_sub(1)) as f64)
                 / columns as f64)
@@ -895,6 +910,35 @@ mod tests {
         assert_eq!(layout.columns, 1);
         assert_eq!(layout.rows, 1);
         assert_eq!(layout.items_per_sheet, 1);
+    }
+
+    #[test]
+    fn supported_print_sheet_sizes_match_template_page_dimensions() {
+        for size in [
+            "A4", "A3", "A5", "A6", "B5", "Letter", "Legal", "Tabloid", "ID_CARD", "BADGE",
+        ] {
+            let sheet: SheetSize =
+                serde_json::from_value(serde_json::json!({ "type": size })).unwrap();
+            let page: PageSize = serde_json::from_value(serde_json::json!(size)).unwrap();
+            assert_eq!(sheet.dimensions_mm(), page.dimensions(), "{size}");
+        }
+    }
+
+    #[test]
+    fn automatic_layout_fits_an_oversized_template_to_the_chosen_sheet() {
+        let mut config = make_config(SheetSize::A6, Orientation::Portrait, 210.0, 297.0);
+        config.scale_to_fit = true;
+        let layout = config.compute_layout();
+        assert_eq!(layout.items_per_sheet, 1);
+        let slot = &layout.slots[0];
+        assert!(
+            slot.width_pt
+                <= mm_to_pt(105.0 - config.sheet_margins.left - config.sheet_margins.right) + 0.01
+        );
+        assert!(
+            slot.height_pt
+                <= mm_to_pt(148.0 - config.sheet_margins.top - config.sheet_margins.bottom) + 0.01
+        );
     }
 
     #[test]

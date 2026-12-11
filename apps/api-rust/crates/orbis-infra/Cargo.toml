@@ -12,6 +12,7 @@ docforge-engine.workspace = true
 async-trait.workspace = true
 uuid.workspace = true
 tokio.workspace = true
+futures-util = "0.3"
 chrono.workspace = true
 bcrypt.workspace = true
 jsonwebtoken.workspace = true

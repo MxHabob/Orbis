@@ -4,12 +4,14 @@
  * Stack navigator for unauthenticated flows (Sign In, Register, Password Recovery, MFA).
  */
 
+import { useI18n } from "@/lib/i18n";
 import { useAuth } from "@/lib/api";
 import { Redirect, Stack } from "expo-router";
 import { View } from "react-native";
 import { LoadingIndicator } from "@/components/ui/loading-indicator";
 
 export default function AuthLayout() {
+  const { isArabic } = useI18n();
   const { isAuthenticated, isInitializing, selectedInstitution } = useAuth();
 
   if (isInitializing) {
@@ -32,7 +34,7 @@ export default function AuthLayout() {
     <Stack
       screenOptions={{
         headerShown: false,
-        animation: "slide_from_right",
+        animation: isArabic ? "slide_from_left" : "slide_from_right",
       }}
     >
       <Stack.Screen name="sign-in" options={{ headerShown: false }} />

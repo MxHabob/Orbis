@@ -63,11 +63,11 @@ export const InstitutionCard = memo(function InstitutionCard({
           : institution.deployment_name
       }`}
       accessibilityState={{
-        disabled: disabled || isCurrent,
+        disabled: disabled || (isCurrent && !isLauncher),
         selected: isCurrent,
         busy: isBusy,
       }}
-      disabled={disabled || isCurrent}
+      disabled={disabled || (isCurrent && !isLauncher)}
       onPress={handlePress}
       style={({ pressed }) => [
         width ? { width } : undefined,
@@ -81,34 +81,30 @@ export const InstitutionCard = memo(function InstitutionCard({
           isCurrent ? "border-primary/40 bg-primary/5" : "border-border bg-card"
         } ${isFeatured ? "min-h-[112px]" : "min-h-[84px]"}`}
       >
-        {isLauncher ? (
-          <View className="me-4 h-3 w-3 rounded-full bg-success" />
-        ) : (
-          <View
-            className={`items-center justify-center overflow-hidden rounded-md bg-background-element ${
-              isFeatured ? "me-4 h-16 w-16" : "me-3 h-14 w-14"
-            }`}
-          >
-            {logoUrl && failedLogoUrl !== logoUrl ? (
-              <Image
-                source={{ uri: logoUrl }}
-                contentFit="contain"
-                cachePolicy="memory-disk"
-                transition={120}
-                onError={() => setFailedLogoUrl(logoUrl)}
-                style={
-                  isFeatured
-                    ? { width: 52, height: 52 }
-                    : { width: 44, height: 44 }
-                }
-              />
-            ) : institution.logo_url ? (
-              <BuildingOffice size={24} color={theme.primary} />
-            ) : (
-              <Text className="text-xl font-bold text-primary">{initials}</Text>
-            )}
-          </View>
-        )}
+        <View
+          className={`items-center justify-center overflow-hidden rounded-md bg-background-element ${
+            isFeatured ? "me-4 h-16 w-16" : "me-3 h-14 w-14"
+          }`}
+        >
+          {logoUrl && failedLogoUrl !== logoUrl ? (
+            <Image
+              source={{ uri: logoUrl }}
+              contentFit="contain"
+              cachePolicy="memory-disk"
+              transition={120}
+              onError={() => setFailedLogoUrl(logoUrl)}
+              style={
+                isFeatured
+                  ? { width: 52, height: 52 }
+                  : { width: 44, height: 44 }
+              }
+            />
+          ) : institution.logo_url ? (
+            <BuildingOffice size={24} color={theme.primary} />
+          ) : (
+            <Text className="text-xl font-bold text-primary">{initials}</Text>
+          )}
+        </View>
 
         <View className="min-w-0 flex-1">
           <Text
@@ -120,14 +116,6 @@ export const InstitutionCard = memo(function InstitutionCard({
             }`}
           >
             {name}
-          </Text>
-          <Text
-            numberOfLines={1}
-            className={`text-start text-xs leading-4 text-muted-foreground ${isLauncher ? "" : "mt-1"}`}
-          >
-            {isLauncher
-              ? institution.endpoint_url
-              : institution.deployment_name}
           </Text>
           {!isLauncher && isCurrent && currentLabel ? (
             <Text className="mt-1 text-start text-xs font-medium text-primary">

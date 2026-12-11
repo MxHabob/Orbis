@@ -352,7 +352,7 @@ async function handleSubmit(e: SubmitEvent) {
                 units.find((u) => String(u.id) === effectiveUnitId)?.name ||
                 m.common_word_unit()}
             </SelectTrigger>
-            <SelectContent class="max-h-52">
+            <SelectContent class="[--orbis-overlay-max-height:13rem]">
               {#each units as u (u.id)}
                 <SelectItem value={String(u.id)}>
                   {u.name_ar || u.name}

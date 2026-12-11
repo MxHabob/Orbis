@@ -5,7 +5,7 @@ use sea_orm::entity::prelude::*;
 /// - Schools: a stable class/division (e.g. "Grade 1 / Section A")
 /// - Universities: a course section (e.g. "CS101 - Section 01")
 /// - Institutes: a cohort or training group (e.g. "Cohort 2025-A")
-#[derive(Clone, Debug, PartialEq, DeriveEntityModel)]
+#[derive(Clone, Debug, PartialEq, DeriveEntityModel, serde::Serialize)]
 #[sea_orm(table_name = "sections")]
 pub struct Model {
     #[sea_orm(primary_key, auto_increment = false)]

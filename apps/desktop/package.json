@@ -2,7 +2,7 @@
   "name": "@orbis/desktop",
   "productName": "Orbis",
   "private": true,
-  "version": "1.2.27",
+  "version": "1.2.28",
   "type": "module",
   "scripts": {
     "tauri": "tauri",

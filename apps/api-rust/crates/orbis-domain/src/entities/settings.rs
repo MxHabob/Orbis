@@ -679,7 +679,7 @@ impl Default for FinanceSettings {
             invoice_due_days: 14,
             late_fee_type: "fixed".to_string(),
             late_fee_value: 0.0,
-            allow_partial_payments: false,
+            allow_partial_payments: true,
             cashier_cash_accounts: None,
             primary_payment_gateway_id: None,
             invoicing_integration_id: None,

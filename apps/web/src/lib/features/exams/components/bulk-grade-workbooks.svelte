@@ -1,13 +1,15 @@
 <script lang="ts">
-import { ArrowUpTray, ChevronDown, Download, Search } from "@orbis/icons";
+import { ArrowUpTray, Download, Printer, Refresh, Search } from "@orbis/icons";
 import * as m from "$lib/paraglide/messages";
 import type { AcademicPeriodDto } from "$lib/api";
 import { LoadingIndicator } from "@orbis/ui";
-import { Badge } from "@orbis/ui/badge";
 import { Button } from "@orbis/ui/button";
 import { Checkbox } from "@orbis/ui/checkbox";
 import { Input } from "@orbis/ui/input";
-import { Popover, PopoverContent, PopoverTrigger } from "@orbis/ui/popover";
+import { Popover, PopoverContent } from "@orbis/ui/popover";
+import SplitActionMenu, {
+  type SplitActionMenuItem,
+} from "$lib/shared/components/split-action-menu.svelte";
 import type { GradeWorkbookPlan } from "../grade-workbook";
 import { createBulkWorkbookState } from "../bulk-grade-workbooks.svelte.ts";
 
@@ -22,6 +24,10 @@ let {
   onBusyChange,
   onStageWorkbook,
   onJumpToInvalid,
+  onPrint,
+  onRefresh,
+  onCalculate,
+  isDirty = false,
 }: {
   orgId: string;
   period: AcademicPeriodDto;
@@ -36,9 +42,13 @@ let {
     fileName: string,
   ) => void | Promise<void>;
   onJumpToInvalid?: () => void;
+  onPrint?: () => void;
+  onRefresh?: () => void;
+  onCalculate?: () => void;
+  isDirty?: boolean;
 } = $props();
 
-const state = createBulkWorkbookState({
+const workbook = createBulkWorkbookState({
   getOrgId: () => orgId,
   getPeriod: () => period,
   getCurrentSectionId: () => currentSectionId,
@@ -50,17 +60,85 @@ const state = createBulkWorkbookState({
 
 let fileInput: HTMLInputElement;
 
+let actionAnchor = $state<HTMLDivElement | null>(null);
+const actionBusy = $derived(blocked || workbook.busy);
+const actions = $derived<SplitActionMenuItem[]>([
+  {
+    id: "export",
+    label: m.common_action_export(),
+    icon: Download,
+    items: [
+      {
+        id: "sections",
+        label: m.exams_workbook_select_sections({
+          count: workbook.selectedIds.length,
+        }),
+        onSelect: openSectionPicker,
+      },
+      {
+        id: "download",
+        label: m.academics_teacher_sheet_export_xlsx(),
+        icon: Download,
+        disabled: !workbook.selectedIds.length,
+        onSelect: exportSelectedSections,
+      },
+    ],
+  },
+  ...(canEdit
+    ? [
+        {
+          id: "import",
+          label: m.common_action_import(),
+          icon: ArrowUpTray,
+          onSelect: () => fileInput?.click(),
+        },
+      ]
+    : []),
+  ...(onRefresh
+    ? [
+        {
+          id: "refresh",
+          label: isDirty
+            ? m.exams_grade_sheet_discard()
+            : m.common_control_refresh(),
+          icon: Refresh,
+          destructive: isDirty,
+          separatorBefore: true,
+          onSelect: onRefresh,
+        },
+      ]
+    : []),
+  ...(onCalculate
+    ? [
+        {
+          id: "calculate",
+          label: m.common_control_calculate_ranking(),
+          disabled: isDirty,
+          onSelect: onCalculate,
+        },
+      ]
+    : []),
+]);
+function openSectionPicker() {
+  workbook.sectionsPopoverOpen = true;
+}
+
+function exportSelectedSections() {
+  workbook.sectionsPopoverOpen = false;
+  void workbook.exportSections();
+}
+
 function onFileChange(event: Event) {
   const input = event.currentTarget as HTMLInputElement;
   const file = input.files?.[0];
   input.value = "";
-  void state.importFile(file);
+  void workbook.importFile(file);
 }
 </script>
 
 <input bind:this={fileInput} type="file" accept=".xlsx" class="hidden" onchange={onFileChange} />
 
-{#if state.busy}
+{#if workbook.busy}
   <LoadingIndicator size={14} />
 {/if}
 {#if invalidCount > 0 && onJumpToInvalid}
@@ -77,40 +155,20 @@ function onFileChange(event: Event) {
     })}
   </Button>
 {/if}
-<div class="inline-flex items-center">
-  <Button
-    size="sm"
+<div bind:this={actionAnchor} class="inline-flex items-center">
+  <SplitActionMenu
     variant="outline"
-    class="rounded-e-none border-e-0"
-    disabled={blocked || state.busy || !state.selectedIds.length}
-    onclick={state.exportSections}
-  >
-    <Download class="size-3.5" />
-    {m.common_action_export()}
-    {#if state.selectedIds.length}
-      <Badge variant="secondary" class="ms-1 h-4 px-1 text-[10px]">
-        {state.selectedIds.length}
-      </Badge>
-    {/if}
-  </Button>
-  <Popover bind:open={state.sectionsPopoverOpen}>
-    <PopoverTrigger>
-      {#snippet child({ props })}
-        <Button
-          {...props}
-          size="sm"
-          variant="outline"
-          class="rounded-s-none px-2"
-          disabled={blocked || state.busy}
-          aria-label={m.exams_workbook_select_sections({ count: state.selectedIds.length })}
-        >
-          <ChevronDown class="size-3.5" />
-        </Button>
-      {/snippet}
-    </PopoverTrigger>
-    <PopoverContent class="w-72 p-2" align="end">
+    label={onPrint ? m.shared_ui_print() : m.common_action_export()}
+    menuLabel={m.operations_ui_actions()}
+    icon={onPrint ? Printer : Download}
+    {actions}
+    disabled={actionBusy}
+    onprimary={onPrint ?? openSectionPicker}
+  />
+  <Popover bind:open={workbook.sectionsPopoverOpen}>
+    <PopoverContent customAnchor={actionAnchor} class="w-72 p-2" align="end">
       <Input
-        bind:value={state.filter}
+        bind:value={workbook.filter}
         type="search"
         aria-label={m.common_control_select_class()}
         placeholder={m.common_control_select_class()}
@@ -121,8 +179,8 @@ function onFileChange(event: Event) {
           variant="ghost"
           size="sm"
           class="h-7 px-2 text-xs"
-          disabled={blocked || state.busy || !state.filtered.length}
-          onclick={state.selectVisible}
+          disabled={blocked || workbook.busy || !workbook.filtered.length}
+          onclick={workbook.selectVisible}
         >
           {m.exams_workbook_select_visible()}
         </Button>
@@ -130,38 +188,40 @@ function onFileChange(event: Event) {
           variant="ghost"
           size="sm"
           class="h-7 px-2 text-xs"
-          disabled={blocked || state.busy || !state.selectedIds.length}
-          onclick={state.clearSelection}
+          disabled={blocked || workbook.busy || !workbook.selectedIds.length}
+          onclick={workbook.clearSelection}
         >
           {m.operations_ui_clear_selection()}
         </Button>
       </div>
       <div class="max-h-48 space-y-0.5 overflow-y-auto">
-        {#each state.filtered as section (section.id)}
+        {#each workbook.filtered as section (section.id)}
           <label class="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-xs hover:bg-accent">
             <Checkbox
-              checked={state.selectedIds.includes(section.id)}
-              disabled={blocked || state.busy}
-              onCheckedChange={() => state.toggle(section.id)}
+              checked={workbook.selectedIds.includes(section.id)}
+              disabled={blocked || workbook.busy}
+              onCheckedChange={() => workbook.toggle(section.id)}
             />
-            <span class="truncate">{state.label(section)}</span>
+            <span class="truncate">{workbook.label(section)}</span>
             <span class="ms-auto text-[11px] text-muted-foreground">{section.code}</span>
           </label>
         {:else}
           <p class="px-2 py-1 text-xs text-muted-foreground">
-            {state.classesLoading ? m.common_loading() : m.common_control_no_data()}
+            {workbook.classesLoading ? m.common_loading() : m.common_control_no_data()}
           </p>
         {/each}
       </div>
-      {#if state.classesError}
-        <Button variant="ghost" size="sm" class="mt-1 h-7 w-full text-xs" onclick={state.refetchClasses}>
+      {#if workbook.classesError}
+        <Button variant="ghost" size="sm" class="mt-1 h-7 w-full text-xs" onclick={workbook.refetchClasses}>
           {m.common_action_retry()}
         </Button>
       {/if}
+      <div class="mt-2 flex justify-end border-t pt-2">
+        <Button size="sm" disabled={actionBusy || !workbook.selectedIds.length} onclick={exportSelectedSections}>
+          <Download class="size-3.5" />
+          {m.academics_teacher_sheet_export_xlsx()}
+        </Button>
+      </div>
     </PopoverContent>
   </Popover>
 </div>
-<Button size="sm" variant="outline" disabled={blocked || state.busy || !canEdit} onclick={() => fileInput?.click()}>
-  <ArrowUpTray class="size-3.5" />
-  {m.common_action_import()}
-</Button>

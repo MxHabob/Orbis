@@ -47,9 +47,17 @@ export function useUnsavedGuard(options: UnsavedGuardOptions = {}) {
   const boundTabId = tabsStore.activeTabId;
   const boundOrgId = String(page.params.orgId || "");
 
-  async function confirmLeave(): Promise<boolean> {
-    if (!isDirty) return true;
+  let pendingConfirmation: Promise<boolean> | null = null;
 
+  function confirmLeave(): Promise<boolean> {
+    if (!isDirty) return Promise.resolve(true);
+    pendingConfirmation ??= promptToLeave().finally(() => {
+      pendingConfirmation = null;
+    });
+    return pendingConfirmation;
+  }
+
+  async function promptToLeave(): Promise<boolean> {
     const title = options.title ?? m.common_unsaved_changes();
     const description = options.description ?? m.common_unsaved_changes_desc();
     const discardText = options.discardText ?? m.common_unsaved_discard();
@@ -123,15 +131,17 @@ export function useUnsavedGuard(options: UnsavedGuardOptions = {}) {
       return;
     }
 
-    // Cancel the navigation first, then ask
     navigation.cancel();
 
-    const shouldLeave = await confirmLeave();
-    if (shouldLeave && navigation.to?.url) {
-      if (navigation.type === "leave" || navigation.to.route.id === null) {
-        window.location.href = navigation.to.url.href;
+    // Browser unloads without a destination use the browser's native confirmation.
+    const target = navigation.to;
+    if (!target || pendingConfirmation) return;
+
+    if (await confirmLeave()) {
+      if (target.route.id === null) {
+        window.location.href = target.url.href;
       } else {
-        void goto(navigation.to.url);
+        void goto(target.url);
       }
     }
   });

@@ -2,6 +2,8 @@ use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use sea_orm::{
     ActiveModelTrait, ColumnTrait, DatabaseConnection, EntityTrait, QueryFilter, QueryOrder, Set,
+    TransactionTrait,
+    sea_query::{Expr, OnConflict},
 };
 use uuid::Uuid;
 
@@ -134,10 +136,55 @@ impl ResultSnapshotRepository for PgResultSnapshotRepo {
     }
 
     async fn save_batch(&self, snapshots: &[ResultSnapshot]) -> Result<(), DomainError> {
-        for snap in snapshots {
-            self.save(snap).await?;
+        use result_snapshot::Column;
+        if snapshots.is_empty() {
+            return Ok(());
         }
-        Ok(())
+        let db_error = |error: sea_orm::DbErr| DomainError::Internal(error.to_string());
+        let txn = self.db.begin().await.map_err(db_error)?;
+        for chunk in snapshots.chunks(40) {
+            let rows = chunk
+                .iter()
+                .map(domain_to_active)
+                .collect::<Result<Vec<_>, _>>()?;
+            let affected = ResultSnapshotEntity::insert_many(rows)
+                .on_conflict(
+                    OnConflict::column(Column::Id)
+                        .update_columns([
+                            Column::OrgId,
+                            Column::LearnerId,
+                            Column::SubjectId,
+                            Column::PeriodId,
+                            Column::CalendarId,
+                            Column::ResultType,
+                            Column::ResultKey,
+                            Column::PolicyVersion,
+                            Column::Revision,
+                            Column::State,
+                            Column::ParentSnapshotId,
+                            Column::SupersedesSnapshotId,
+                            Column::InputReferencesJson,
+                            Column::PayloadJson,
+                            Column::CorrectionReason,
+                            Column::ProducedAt,
+                            Column::ApprovedBy,
+                            Column::ApprovedAt,
+                        ])
+                        .action_and_where(
+                            Expr::col((ResultSnapshotEntity, Column::State)).ne("archived"),
+                        )
+                        .to_owned(),
+                )
+                .exec_without_returning(&txn)
+                .await
+                .map_err(db_error)?;
+            if affected != chunk.len() as u64 {
+                return Err(DomainError::ConcurrencyConflict(
+                    "A result snapshot was archived by another operation".into(),
+                ));
+            }
+        }
+        txn.commit().await.map_err(db_error)
     }
 
     async fn find_latest_for_scope(
@@ -279,5 +326,95 @@ impl ResultSnapshotRepository for PgResultSnapshotRepo {
             }
         }
         Ok(false)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sea_orm::{ConnectionTrait, Database};
+    use sea_orm_migration::MigratorTrait;
+
+    #[tokio::test]
+    async fn snapshot_batch_rolls_back_archival_when_a_later_chunk_fails() {
+        let db = Database::connect("sqlite::memory:").await.unwrap();
+        crate::migration::Migrator::up(&db, None).await.unwrap();
+        let repository = PgResultSnapshotRepo::new(db.clone());
+        let org = Uuid::new_v4();
+        let learner = Uuid::new_v4();
+        let mut current = ResultSnapshot::new(
+            org,
+            learner,
+            "term_report_card",
+            "term:test",
+            3,
+            Utc::now(),
+            serde_json::json!({ "total_score": 90 }),
+        );
+        current.state = ResultLifecycleState::Approved;
+        repository.save_batch(&[current.clone()]).await.unwrap();
+
+        let mut archived = current.clone();
+        archived.state = ResultLifecycleState::Archived;
+        let mut updated = current
+            .new_revision(
+                4,
+                serde_json::json!({ "total_score": 95 }),
+                Some("Correction"),
+            )
+            .unwrap();
+        updated.state = ResultLifecycleState::Approved;
+        let mut changes = vec![archived.clone()];
+        for _ in 0..39 {
+            changes.push(ResultSnapshot::new(
+                org,
+                Uuid::new_v4(),
+                "term_report_card",
+                "term:test",
+                4,
+                Utc::now(),
+                serde_json::json!({}),
+            ));
+        }
+        changes.push(updated.clone());
+        db.execute_unprepared(
+            "CREATE TRIGGER fail_revision BEFORE INSERT ON result_snapshots
+             WHEN NEW.revision = 2 BEGIN SELECT RAISE(ABORT, 'test failure'); END",
+        )
+        .await
+        .unwrap();
+        assert!(repository.save_batch(&changes).await.is_err());
+        let retained = repository
+            .find_latest_for_learner_key(org, learner, "term:test")
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(retained.id, current.id);
+        assert_eq!(retained.state, ResultLifecycleState::Approved);
+        assert_eq!(
+            ResultSnapshotEntity::find().all(&db).await.unwrap().len(),
+            1
+        );
+
+        db.execute_unprepared("DROP TRIGGER fail_revision")
+            .await
+            .unwrap();
+        repository
+            .save_batch(&[archived, updated.clone()])
+            .await
+            .unwrap();
+        let latest = repository
+            .find_latest_for_learner_key(org, learner, "term:test")
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(latest.id, updated.id);
+        assert_eq!(latest.policy_version, 4);
+        assert_eq!(latest.payload["total_score"], 95);
+        current.state = ResultLifecycleState::Published;
+        assert!(matches!(
+            repository.save_batch(&[current]).await,
+            Err(DomainError::ConcurrencyConflict(_))
+        ));
     }
 }

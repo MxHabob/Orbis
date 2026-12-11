@@ -365,7 +365,9 @@ impl FontCache {
 /// different system-installed font with the same requested template family.
 pub fn create_font_system_for_font(cached_font: &CachedFont) -> (cosmic_text::FontSystem, String) {
     let mut font_db = cosmic_text::fontdb::Database::new();
-    font_db.load_font_data(cached_font.data.as_ref().clone());
+    font_db.load_font_source(cosmic_text::fontdb::Source::Binary(
+        cached_font.data.clone(),
+    ));
     let font_system = cosmic_text::FontSystem::new_with_locale_and_db("en-US".to_string(), font_db);
     let family = font_system
         .db()
@@ -385,10 +387,10 @@ pub fn create_font_system_with_fallbacks(
     primary: &CachedFont,
 ) -> (cosmic_text::FontSystem, String) {
     let mut font_db = cosmic_text::fontdb::Database::new();
-    font_db.load_font_data(primary.data.as_ref().clone());
+    font_db.load_font_source(cosmic_text::fontdb::Source::Binary(primary.data.clone()));
     for extra in cache.all_fonts() {
         if !std::sync::Arc::ptr_eq(&extra.data, &primary.data) {
-            font_db.load_font_data(extra.data.as_ref().clone());
+            font_db.load_font_source(cosmic_text::fontdb::Source::Binary(extra.data.clone()));
         }
     }
     let font_system = cosmic_text::FontSystem::new_with_locale_and_db("en-US".to_string(), font_db);

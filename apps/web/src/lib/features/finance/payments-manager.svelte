@@ -9,6 +9,7 @@
   - Real backend payment recording and printable receipts
 -->
 <script lang="ts">
+import { openPrintDialog } from "$lib/stores/print.svelte";
 import JournalLineDetails from "./components/journal-line-details.svelte";
 import VoucherMetadata from "./components/voucher-metadata.svelte";
 import { authStore } from "$lib/stores";
@@ -63,17 +64,12 @@ import {
 } from "@orbis/svelte-grid";
 import AccountSearchInput from "$lib/features/finance/components/account-search-input.svelte";
 import { tick } from "svelte";
-import {
-  financeRecordColumn,
-  paymentMethodLabel,
-  receiptPrintContext,
-} from "./record-presentation";
+import { financeRecordColumn, paymentMethodLabel } from "./record-presentation";
 import FinanceRecordDialog from "./components/finance-record-dialog.svelte";
 import FinanceInlineFormCard from "$lib/features/finance/components/finance-inline-form-card.svelte";
 import DateRangeFilter from "$lib/shared/components/date-range-filter.svelte";
 import { createDefaultDateRange } from "$lib/shared/components/date-range";
 import CurrencySelector from "$lib/shared/components/currency-selector.svelte";
-import PrintDialog from "$lib/shared/components/print-dialog.svelte";
 import { formatDateKey } from "$lib/core/i18n/format";
 import { formatCurrency, formatDate, isAr } from "$lib/core/i18n";
 import { orgContext } from "$lib/stores/org-context.svelte";
@@ -280,7 +276,6 @@ async function loadMorePayments() {
 }
 
 // Print
-let printDialogOpen = $state(false);
 let paymentSelection = $state<SelectionSnapshot>({
   mode: "explicit",
   ids: new Set(),
@@ -675,12 +670,15 @@ const selectedPayments = $derived(
       : paymentSelection.ids.has(payment.id),
   ),
 );
-let printRows = $state.raw<(typeof gridSource)[number][]>([]);
 
 function openPrint(rows: (typeof gridSource)[number][]) {
   if (!rows.length) return;
-  printRows = rows;
-  printDialogOpen = true;
+  openPrintDialog(
+    "finance",
+    rows.map((row) => row.id),
+    rows.map((row) => row.receipt_display),
+    { documentType: "RECEIPT", sourceKey: "finance.payment_receipt" },
+  );
 }
 
 async function printDetail() {
@@ -690,12 +688,6 @@ async function printDetail() {
   await tick();
   openPrint([row]);
 }
-
-const paymentPrintContexts = $derived(
-  printRows.map((payment) =>
-    receiptPrintContext(payment, payment.counter_account_display),
-  ),
-);
 
 function handlePaymentSelection(selection: SelectionSnapshot) {
   paymentSelection = selection;
@@ -1276,12 +1268,3 @@ async function exportCsv() {
 >
   <JournalLineDetails entry={receiptJournal.data} accountName={receiptAccountName} />
 </FinanceRecordDialog>
-
-<PrintDialog
-  bind:open={printDialogOpen}
-  entityType="finance"
-  documentType="RECEIPT"
-  entityIds={printRows.map((payment) => payment.id)}
-  entityLabels={printRows.map((payment) => payment.receipt_display)}
-  contexts={paymentPrintContexts}
-/>

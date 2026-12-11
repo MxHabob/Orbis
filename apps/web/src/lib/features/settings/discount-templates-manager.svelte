@@ -80,7 +80,7 @@ const gridSource = $derived(
   templates.map((tpl, i) => ({
     ...tpl,
     __idx: i + 1,
-    name: tpl.name_ar || tpl.name || "—",
+    name: l(tpl.name_ar, tpl.name) || "—",
     discount_type: getTypeLabel(tpl.discount_type || ""),
     value: getFormattedValue(tpl),
     status: tpl.is_active ? "active" : "inactive",

@@ -16215,6 +16215,7 @@
           "effective_context": {
             "$ref": "#/components/schemas/EffectiveContextDto"
           },
+          "mfa_enrollment_required": { "type": "boolean" },
           "org_id": { "type": "string", "format": "uuid" },
           "session": {
             "allOf": [{ "$ref": "#/components/schemas/SessionMetadataDto" }],

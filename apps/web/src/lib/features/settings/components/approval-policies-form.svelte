@@ -355,7 +355,7 @@ async function handleSubmit(e: SubmitEvent) {
                     <Plus size={11} />
                     <span>{m.approvals_policies_add_role()}</span>
                   </DropdownMenuTrigger>
-                  <DropdownMenuContent class="max-h-60 overflow-y-auto scrollbar-hide">
+                  <DropdownMenuContent class="[--orbis-overlay-max-height:15rem] overflow-y-auto scrollbar-hide">
                     {#each (rolesQuery.data ?? []).filter((r) => r.id && !unitRoles.includes(String(r.id))) as role (role.id)}
                       <DropdownMenuItem
                         class="text-xs cursor-pointer"
@@ -420,7 +420,7 @@ async function handleSubmit(e: SubmitEvent) {
                     <Plus size={11} />
                     <span>{m.approvals_policies_add_role()}</span>
                   </DropdownMenuTrigger>
-                  <DropdownMenuContent class="max-h-60 overflow-y-auto scrollbar-hide">
+                  <DropdownMenuContent class="[--orbis-overlay-max-height:15rem] overflow-y-auto scrollbar-hide">
                     {#each (rolesQuery.data ?? []).filter((r) => r.id && !orgRoles.includes(String(r.id))) as role (role.id)}
                       <DropdownMenuItem
                         class="text-xs cursor-pointer"

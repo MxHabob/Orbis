@@ -1087,11 +1087,7 @@ async fn enforce_api_license(
 
     let response = next.run(Request::from_parts(parts, body)).await;
     if !method.is_safe() && response.status().is_success() {
-        let _ = state.invalidation_tx.send(state::InvalidationEvent {
-            tenant_id: auth.tenant_id,
-            entity: invalidation_entity_for_path(&path).to_string(),
-            path,
-        });
+        state.emit_invalidation(auth.tenant_id, invalidation_entity_for_path(&path), &path);
     }
     response
 }
@@ -1099,10 +1095,14 @@ async fn enforce_api_license(
 fn invalidation_entity_for_path(path: &str) -> &'static str {
     let trimmed = path.strip_prefix("/api/v1/").unwrap_or(path);
     let segment = trimmed.split('/').next().unwrap_or("system");
+    if segment == "exams" && trimmed.contains("/secret-grades") {
+        return "assessment";
+    }
     match segment {
         "students" | "enrollments" => "students",
         "employees" => "employees",
         "grades"
+        | "academic-results"
         | "assessment-schemes"
         | "attendance"
         | "behavior-records"
@@ -1121,6 +1121,7 @@ fn invalidation_entity_for_path(path: &str) -> &'static str {
         "notifications" => "notifications",
         "reports" | "report-definitions" | "report-templates" => "reports",
         "workflows" | "override-requests" => "workflows",
+        "jobs" | "bulk-import" => "jobs",
         _ => "system",
     }
 }

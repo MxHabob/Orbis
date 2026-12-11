@@ -6,6 +6,7 @@
  * filterable timeline of incidents, and parent dependent switching.
  */
 
+import { getRoleWorkspace } from "@/lib/api/roles";
 import React, { useState } from "react";
 import { View, Pressable } from "react-native";
 import { StudentRecordLayout } from "@/components/student-record-layout";
@@ -44,12 +45,9 @@ export default function BehaviorTabScreen() {
     "all",
   );
 
-  const normalizedActiveRole = activeRole.toLowerCase();
-  const isStudent = normalizedActiveRole.includes("student");
-  const isGuardian = ["parent", "guardian", "family"].includes(
-    normalizedActiveRole,
-  );
-
+  const workspace = getRoleWorkspace(activeRole);
+  const isStudent = workspace === "student";
+  const isGuardian = workspace === "guardian";
   const requestedStudentId = isStudent
     ? "me"
     : isGuardian

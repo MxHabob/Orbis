@@ -54,10 +54,69 @@ fn current_platform_keys() -> Vec<&'static str> {
     }
 }
 
+async fn extract_archive_to(
+    archive_path: &Path,
+    filename: &str,
+    dest_dir: &Path,
+    fallback_bin: &Path,
+) -> Result<()> {
+    if filename.ends_with(".tar.gz") || filename.ends_with(".tgz") {
+        let status = Command::new("tar")
+            .args([
+                "-xzf",
+                &archive_path.to_string_lossy(),
+                "-C",
+                &dest_dir.to_string_lossy(),
+            ])
+            .status()?;
+        let _ = fs::remove_file(archive_path);
+        if !status.success() {
+            return Err(anyhow!("Failed to extract {filename}"));
+        }
+    } else if filename.ends_with(".zip") {
+        #[cfg(target_os = "windows")]
+        {
+            let status = Command::new("powershell")
+                .args([
+                    "-NoProfile",
+                    "-Command",
+                    &format!(
+                        "Expand-Archive -LiteralPath '{}' -DestinationPath '{}' -Force",
+                        archive_path.display(),
+                        dest_dir.display()
+                    ),
+                ])
+                .status()?;
+            let _ = fs::remove_file(archive_path);
+            if !status.success() {
+                return Err(anyhow!("Failed to extract {filename}"));
+            }
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            let status = Command::new("unzip")
+                .args([
+                    "-o",
+                    &archive_path.to_string_lossy(),
+                    "-d",
+                    &dest_dir.to_string_lossy(),
+                ])
+                .status()?;
+            let _ = fs::remove_file(archive_path);
+            if !status.success() {
+                return Err(anyhow!("Failed to extract {filename}"));
+            }
+        }
+    } else if archive_path != fallback_bin {
+        fs::rename(archive_path, fallback_bin)?;
+    }
+    Ok(())
+}
+
 /// Downloads and installs `orbis-server` for the current platform from Cloudflare R2
 /// (`https://updates.mulverse.com/orbis/api/latest.json`).
 /// Returns `Ok(Some(binary_path))` when installed, or `Ok(None)` if no native API binary
-/// is published for this OS/architecture (for example Windows, which uses Docker).
+/// is published for this OS/architecture.
 pub async fn download_and_install_server_binary() -> Result<Option<PathBuf>> {
     let client = Client::new();
     let manifest_url = format!("{}/api/latest.json", r2_base_url());
@@ -108,57 +167,7 @@ pub async fn download_and_install_server_binary() -> Result<Option<PathBuf>> {
 
     output::print_step(&format!("Downloading {} from R2...", asset.filename));
     download_file_to(&client, &asset.url, &archive_path).await?;
-
-    if asset.filename.ends_with(".tar.gz") || asset.filename.ends_with(".tgz") {
-        let status = Command::new("tar")
-            .args([
-                "-xzf",
-                &archive_path.to_string_lossy(),
-                "-C",
-                &bin_dir.to_string_lossy(),
-            ])
-            .status()?;
-        let _ = fs::remove_file(&archive_path);
-        if !status.success() {
-            return Err(anyhow!("Failed to extract {}", asset.filename));
-        }
-    } else if asset.filename.ends_with(".zip") {
-        #[cfg(target_os = "windows")]
-        {
-            let status = Command::new("powershell")
-                .args([
-                    "-NoProfile",
-                    "-Command",
-                    &format!(
-                        "Expand-Archive -LiteralPath '{}' -DestinationPath '{}' -Force",
-                        archive_path.display(),
-                        bin_dir.display()
-                    ),
-                ])
-                .status()?;
-            let _ = fs::remove_file(&archive_path);
-            if !status.success() {
-                return Err(anyhow!("Failed to extract {}", asset.filename));
-            }
-        }
-        #[cfg(not(target_os = "windows"))]
-        {
-            let status = Command::new("unzip")
-                .args([
-                    "-o",
-                    &archive_path.to_string_lossy(),
-                    "-d",
-                    &bin_dir.to_string_lossy(),
-                ])
-                .status()?;
-            let _ = fs::remove_file(&archive_path);
-            if !status.success() {
-                return Err(anyhow!("Failed to extract {}", asset.filename));
-            }
-        }
-    } else if archive_path != installed_bin {
-        fs::rename(&archive_path, &installed_bin)?;
-    }
+    extract_archive_to(&archive_path, &asset.filename, &bin_dir, &installed_bin).await?;
 
     if !installed_bin.exists() {
         return Err(anyhow!(
@@ -181,6 +190,175 @@ pub async fn download_and_install_server_binary() -> Result<Option<PathBuf>> {
         installed_bin.display()
     ));
     Ok(Some(installed_bin))
+}
+
+fn parse_semver(raw: &str) -> Option<(u64, u64, u64)> {
+    let trimmed = raw.trim().trim_start_matches('v');
+    let mut parts = trimmed.split('.');
+    let major = parts.next()?.parse::<u64>().ok()?;
+    let minor = parts.next()?.parse::<u64>().ok()?;
+    let patch = parts
+        .next()?
+        .split(['-', '+'])
+        .next()?
+        .parse::<u64>()
+        .ok()?;
+    Some((major, minor, patch))
+}
+
+pub fn is_newer_version(latest: &str, current: &str) -> bool {
+    match (parse_semver(latest), parse_semver(current)) {
+        (Some(l), Some(c)) => l > c,
+        _ => false,
+    }
+}
+
+pub fn cleanup_stale_old_binary() {
+    if let Ok(exe) = std::env::current_exe() {
+        let mut old_name = exe.as_os_str().to_os_string();
+        old_name.push(".old");
+        let old_path = PathBuf::from(old_name);
+        if old_path.exists() {
+            let _ = fs::remove_file(&old_path);
+        }
+    }
+}
+
+/// Fast non-blocking check against R2 `cli/latest.json` (2s timeout).
+pub async fn check_cli_update() -> Option<String> {
+    let client = Client::builder()
+        .timeout(std::time::Duration::from_secs(2))
+        .build()
+        .ok()?;
+    let manifest_url = format!("{}/cli/latest.json", r2_base_url());
+    let res = client
+        .get(&manifest_url)
+        .header(
+            USER_AGENT,
+            format!("orbis-cli/{}", env!("CARGO_PKG_VERSION")),
+        )
+        .send()
+        .await
+        .ok()?;
+    if !res.status().is_success() {
+        return None;
+    }
+    let manifest: R2ComponentManifest = res.json().await.ok()?;
+    if is_newer_version(&manifest.version, env!("CARGO_PKG_VERSION")) {
+        Some(manifest.version)
+    } else {
+        None
+    }
+}
+
+/// Self-updates `orbis` / `orbis.exe` from Cloudflare R2 (`cli/latest.json`).
+pub async fn self_update_cli() -> Result<()> {
+    let client = Client::new();
+    let manifest_url = format!("{}/cli/latest.json", r2_base_url());
+    output::print_progress_pending(&format!(
+        "Checking latest Orbis CLI release on R2 ({manifest_url})..."
+    ));
+
+    let res = client
+        .get(&manifest_url)
+        .header(
+            USER_AGENT,
+            format!("orbis-cli/{}", env!("CARGO_PKG_VERSION")),
+        )
+        .send()
+        .await?;
+    if !res.status().is_success() {
+        return Err(anyhow!(
+            "Failed to fetch CLI manifest from R2 ({}): HTTP {}",
+            manifest_url,
+            res.status()
+        ));
+    }
+
+    let manifest: R2ComponentManifest = res.json().await?;
+    let current = env!("CARGO_PKG_VERSION");
+    if !is_newer_version(&manifest.version, current) {
+        output::print_success(&format!("Orbis CLI v{current} is already up to date."));
+        return Ok(());
+    }
+
+    let asset = current_platform_keys()
+        .into_iter()
+        .find_map(|key| manifest.platforms.get(key))
+        .or_else(|| {
+            let os_token = if cfg!(target_os = "windows") {
+                "windows"
+            } else {
+                "linux"
+            };
+            manifest
+                .platforms
+                .values()
+                .find(|a| a.filename.to_lowercase().contains(os_token))
+        })
+        .ok_or_else(|| {
+            anyhow!(
+                "No CLI binary published for this platform in v{}.",
+                manifest.version
+            )
+        })?;
+
+    let stage_dir = std::env::temp_dir().join(format!("orbis-cli-update-{}", manifest.version));
+    let _ = fs::remove_dir_all(&stage_dir);
+    fs::create_dir_all(&stage_dir)?;
+
+    let bin_name = if cfg!(windows) { "orbis.exe" } else { "orbis" };
+    let staged_bin = stage_dir.join(bin_name);
+    let archive_path = stage_dir.join(&asset.filename);
+
+    output::print_step(&format!("Downloading {} from R2...", asset.filename));
+    download_file_to(&client, &asset.url, &archive_path).await?;
+    extract_archive_to(&archive_path, &asset.filename, &stage_dir, &staged_bin).await?;
+
+    if !staged_bin.exists() {
+        return Err(anyhow!(
+            "Downloaded {} but `{}` was not found after extraction.",
+            asset.filename,
+            staged_bin.display()
+        ));
+    }
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mut perms = fs::metadata(&staged_bin)?.permissions();
+        perms.set_mode(0o755);
+        fs::set_permissions(&staged_bin, perms)?;
+    }
+
+    let current_exe = std::env::current_exe()?;
+    let mut old_name = current_exe.as_os_str().to_os_string();
+    old_name.push(".old");
+    let old_exe = PathBuf::from(old_name);
+    let _ = fs::remove_file(&old_exe);
+
+    #[cfg(target_os = "windows")]
+    {
+        fs::rename(&current_exe, &old_exe)
+            .map_err(|e| anyhow!("Failed to stage running executable for replacement: {e}"))?;
+        if let Err(e) = fs::copy(&staged_bin, &current_exe) {
+            let _ = fs::rename(&old_exe, &current_exe);
+            return Err(anyhow!("Failed to install updated orbis.exe: {e}"));
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        if fs::rename(&staged_bin, &current_exe).is_err() {
+            fs::copy(&staged_bin, &current_exe)?;
+        }
+    }
+
+    let _ = fs::remove_dir_all(&stage_dir);
+    output::print_success(&format!(
+        "Updated Orbis CLI from v{current} to v{}. Please restart `orbis` to run the new version.",
+        manifest.version
+    ));
+    Ok(())
 }
 
 fn find_matching_api_asset(
@@ -254,4 +432,17 @@ async fn download_file_to(client: &Client, url: &str, dest_path: &Path) -> Resul
 
     pb.finish_with_message("Download complete");
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn compares_semver_versions() {
+        assert!(is_newer_version("1.2.28", "1.2.27"));
+        assert!(is_newer_version("v2.0.0", "1.9.9"));
+        assert!(!is_newer_version("1.2.27", "1.2.27"));
+        assert!(!is_newer_version("1.2.26", "1.2.27"));
+    }
 }

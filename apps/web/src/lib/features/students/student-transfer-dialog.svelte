@@ -136,7 +136,7 @@ async function submit() {
         <SelectContent
           align="start"
           side="bottom"
-          class="max-h-72 min-w-[18rem] text-start"
+          class="[--orbis-overlay-max-height:18rem] min-w-[18rem] text-start"
         >
           {#each availableClasses as classItem (classItem.id)}
             <SelectItem value={classItem.id}>

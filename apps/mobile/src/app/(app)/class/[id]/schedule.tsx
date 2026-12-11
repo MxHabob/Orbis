@@ -1,3 +1,4 @@
+import { useEffectiveContext } from "@/providers/effective-context";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -26,6 +27,7 @@ export default function ClassScheduleScreen() {
   const router = useRouter();
   const scheduleQuery = useClassScheduleQuery(classId);
   const { t, isArabic } = useI18n();
+  const { hasPermission } = useEffectiveContext();
   const schedule = scheduleQuery.data ?? [];
   const getNextLessonDate = (dayOfWeek: number) => {
     const date = new Date();
@@ -40,8 +42,12 @@ export default function ClassScheduleScreen() {
   return (
     <StudentRecordLayout
       title={t("teacher_class_schedule")}
-      isPending={Boolean(classId) && scheduleQuery.isPending}
-      isError={!classId || scheduleQuery.isError}
+      isPending={scheduleQuery.isInScope && scheduleQuery.isPending}
+      isError={!scheduleQuery.isInScope || scheduleQuery.isError}
+      canRetry={scheduleQuery.isInScope}
+      errorDescription={
+        scheduleQuery.isInScope ? undefined : t("class_access_denied")
+      }
       onRetry={() => void scheduleQuery.refetch()}
     >
       {schedule.length === 0 ? (
@@ -81,21 +87,23 @@ export default function ClassScheduleScreen() {
                             {timeSlot.start_time} – {timeSlot.end_time}
                           </Text>
                         </View>
-                        <Button
-                          title={t("teacher_mark_attendance")}
-                          variant="outline"
-                          onPress={() =>
-                            router.push({
-                              pathname: "/(app)/class/[id]/attendance",
-                              params: {
-                                id: classId ?? "",
-                                lessonId: lesson.id,
-                                date: getNextLessonDate(timeSlot.day_of_week),
-                              },
-                            })
-                          }
-                          fullWidth
-                        />
+                        {hasPermission("attendance:write") ? (
+                          <Button
+                            title={t("teacher_mark_attendance")}
+                            variant="outline"
+                            onPress={() =>
+                              router.push({
+                                pathname: "/(app)/class/[id]/attendance",
+                                params: {
+                                  id: classId ?? "",
+                                  lessonId: lesson.id,
+                                  date: getNextLessonDate(timeSlot.day_of_week),
+                                },
+                              })
+                            }
+                            fullWidth
+                          />
+                        ) : null}
                       </View>
                     </Card>
                   ),

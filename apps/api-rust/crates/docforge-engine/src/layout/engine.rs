@@ -15,17 +15,22 @@ use crate::model::nodes::{TemplateNode, TextProps};
 use crate::render::font_cache::FontCache;
 use crate::render::types::*;
 use serde_json::Value;
+use std::cell::RefCell;
 use std::collections::HashMap;
 
 /// Main Layout Engine structure.
 pub struct LayoutEngine<'a> {
     fonts: &'a FontCache,
+    measurement_fonts: RefCell<HashMap<String, (cosmic_text::FontSystem, String)>>,
 }
 
 impl<'a> LayoutEngine<'a> {
     /// Create a new layout engine with a given font cache.
     pub fn new(fonts: &'a FontCache) -> Self {
-        Self { fonts }
+        Self {
+            fonts,
+            measurement_fonts: RefCell::new(HashMap::new()),
+        }
     }
 
     /// Layout a TemplateDocument using the provided data context.
@@ -259,7 +264,7 @@ impl<'a> LayoutEngine<'a> {
                                 font_size,
                                 line_height,
                                 max_w,
-                                self.fonts,
+                                self,
                             );
 
                             let final_width = match known_dimensions.width {
@@ -398,7 +403,7 @@ impl<'a> LayoutEngine<'a> {
         use crate::layout::multi_up::{generate_cut_lines, paginate_contexts, transform_element};
 
         let multi_up = multi_up_config.compute_layout();
-        let slot_scale = if multi_up_config.forced_grid.is_some() && multi_up_config.scale_to_fit {
+        let slot_scale = if multi_up_config.scale_to_fit {
             let first_slot = multi_up.slots.first();
             first_slot
                 .map(|s| {
@@ -632,9 +637,10 @@ fn layout_absolute_node(
         EvaluatedNode::QRCode(n) => {
             let correction =
                 crate::render::barcode_gen::QrErrorCorrection::from_str(&n.props.error_correction);
+            let size = if pos.height.is_some() { w.min(h) } else { w };
             let svg_content = crate::render::barcode_gen::generate_qr_svg(
                 &n.props.data,
-                w,
+                size,
                 correction,
                 "#000000",
                 "#ffffff",
@@ -642,8 +648,8 @@ fn layout_absolute_node(
             Ok(vec![PositionedElement::QrCodeSvg(SvgElement {
                 x,
                 y,
-                width: w,
-                height: h,
+                width: size,
+                height: size,
                 svg_content,
             })])
         }
@@ -1140,8 +1146,10 @@ pub fn layout_table_elements(
                 let avail_w = (resolved_col_widths[i] - 2.0 * padding).max(12.0);
                 let approx_char_w = (header_font_size * 0.52).max(3.0);
                 let chars_per_line = (avail_w / approx_char_w).floor().max(1.0) as usize;
-                let char_count = text.chars().count().max(1);
-                ((char_count + chars_per_line - 1) / chars_per_line).clamp(1, 3)
+                text.split('\n')
+                    .map(|line| line.chars().count().max(1).div_ceil(chars_per_line))
+                    .sum::<usize>()
+                    .clamp(1, 3)
             })
             .max()
             .unwrap_or(1);
@@ -1753,80 +1761,40 @@ fn build_taffy_node(
     }
 }
 
-#[allow(dead_code)]
-fn measure_text_height(
-    content: &str,
-    family: &str,
-    font_size: f32,
-    line_height: f32,
-    max_width: f32,
-    fonts: &FontCache,
-) -> f32 {
-    let (mut font_system, shaping_family) = if let Some(cached_font) = fonts.get_font(
-        family,
-        400,
-        crate::render::font_cache::FontStyleKind::Normal,
-    ) {
-        crate::render::font_cache::create_font_system_with_fallbacks(fonts, cached_font)
-    } else {
-        (cosmic_text::FontSystem::new(), family.to_string())
-    };
-
-    let attrs = cosmic_text::Attrs::new().family(cosmic_text::Family::Name(&shaping_family));
-    let metrics = cosmic_text::Metrics::new(font_size, line_height);
-    let mut buffer = cosmic_text::Buffer::new(&mut font_system, metrics);
-
-    buffer.set_size(&mut font_system, Some(max_width), None);
-    buffer.set_text(
-        &mut font_system,
-        content,
-        attrs,
-        cosmic_text::Shaping::Advanced,
-    );
-    buffer.shape_until_scroll(&mut font_system, false);
-
-    // Sum layout runs
-    let mut height = 0.0;
-    for run in buffer.layout_runs() {
-        height = run.line_y + line_height;
-    }
-    if height == 0.0 {
-        line_height
-    } else {
-        height
-    }
-}
-
 fn measure_text_size(
     content: &str,
     family: &str,
     font_size: f32,
     line_height: f32,
     max_width: f32,
-    fonts: &FontCache,
+    engine: &LayoutEngine<'_>,
 ) -> (f32, f32) {
-    let (mut font_system, shaping_family) = if let Some(cached_font) = fonts.get_font(
-        family,
-        400,
-        crate::render::font_cache::FontStyleKind::Normal,
-    ) {
-        crate::render::font_cache::create_font_system_with_fallbacks(fonts, cached_font)
-    } else {
-        (cosmic_text::FontSystem::new(), family.to_string())
-    };
+    let mut measurement_fonts = engine.measurement_fonts.borrow_mut();
+    let (font_system, shaping_family) =
+        measurement_fonts
+            .entry(family.to_owned())
+            .or_insert_with(|| {
+                if let Some(cached_font) = engine.fonts.get_font(
+                    family,
+                    400,
+                    crate::render::font_cache::FontStyleKind::Normal,
+                ) {
+                    crate::render::font_cache::create_font_system_with_fallbacks(
+                        engine.fonts,
+                        cached_font,
+                    )
+                } else {
+                    (cosmic_text::FontSystem::new(), family.to_string())
+                }
+            });
 
-    let attrs = cosmic_text::Attrs::new().family(cosmic_text::Family::Name(&shaping_family));
+    let attrs = cosmic_text::Attrs::new().family(cosmic_text::Family::Name(shaping_family));
     let metrics = cosmic_text::Metrics::new(font_size, line_height);
-    let mut buffer = cosmic_text::Buffer::new(&mut font_system, metrics);
+    let mut buffer = cosmic_text::Buffer::new(font_system, metrics);
 
-    buffer.set_size(&mut font_system, Some(max_width), None);
-    buffer.set_text(
-        &mut font_system,
-        content,
-        attrs,
-        cosmic_text::Shaping::Advanced,
-    );
-    buffer.shape_until_scroll(&mut font_system, false);
+    buffer.set_size(font_system, Some(max_width), None);
+    buffer.set_text(font_system, content, attrs, cosmic_text::Shaping::Advanced);
+    buffer.shape_until_scroll(font_system, false);
 
     let mut max_run_width: f32 = 0.0;
     let mut height = 0.0;

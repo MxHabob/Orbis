@@ -33,7 +33,7 @@ const boundedProgress = $derived(
 </script>
 
 <header
-  class="z-20 mx-4 mt-3 w-[calc(100%-2rem)] max-w-5xl shrink-0 self-center rounded-lg border border-border/70 bg-background/90 px-4 py-3 shadow-md backdrop-blur sm:mt-4 sm:px-6"
+  class="z-20 mx-4 mt-3 w-[calc(100%-2rem)] max-w-5xl shrink-0 self-center rounded-lg border border-border/70 bg-background px-4 py-3 shadow-md sm:mt-4 sm:px-6"
   aria-busy={isLoading}
 >
   <div class="mx-auto flex w-full max-w-5xl items-center justify-between gap-4">

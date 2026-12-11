@@ -1,5 +1,5 @@
 import { colorScheme } from "nativewind";
-import { Appearance, Platform } from "react-native";
+import { Platform } from "react-native";
 import {
   deleteSecureItem,
   getSecureItem,
@@ -24,11 +24,13 @@ export async function loadThemePreference(): Promise<ThemePreference> {
 export function applyThemePreference(preference: ThemePreference) {
   colorScheme.set(preference);
   if (
-    Platform.OS !== "web" &&
-    typeof Appearance.setColorScheme === "function"
+    Platform.OS === "web" &&
+    preference === "system" &&
+    typeof window !== "undefined"
   ) {
-    Appearance.setColorScheme(
-      preference === "system" ? "unspecified" : preference,
+    document.documentElement.classList.toggle(
+      "dark",
+      window.matchMedia("(prefers-color-scheme: dark)").matches,
     );
   }
 }

@@ -1,4 +1,5 @@
 <script lang="ts">
+import { openPrintDialog } from "$lib/stores/print.svelte";
 import VoucherMetadata from "./components/voucher-metadata.svelte";
 import { formatDateKey } from "$lib/core/i18n/format";
 import { authStore } from "$lib/stores";
@@ -25,7 +26,7 @@ import {
   type StudentFeeDto,
   type PaymentDto,
 } from "$lib/api";
-import { paymentMethodLabel, receiptPrintContext } from "./record-presentation";
+import { paymentMethodLabel } from "./record-presentation";
 import {
   gatewayAttemptMessage,
   gatewayAttemptStorageKey,
@@ -34,7 +35,6 @@ import {
 } from "./payment-attempt-key";
 import PaymentMethodField from "./components/payment-method-field.svelte";
 import AccountSearchInput from "$lib/features/finance/components/account-search-input.svelte";
-import PrintDialog from "$lib/shared/components/print-dialog.svelte";
 import { Search, XMark } from "@orbis/icons";
 import { Button } from "@orbis/ui/button";
 import { Input } from "@orbis/ui/input";
@@ -77,10 +77,6 @@ let shouldPrintReceipt = $state(true);
 let showDetails = $state(false);
 const searchOptionsId = $props.id();
 let lastReceiptPayment = $state<PaymentDto | null>(null);
-let lastReceiptNotes = $state("");
-let printReceiptOpen = $state(false);
-let printReceiptPayment = $state<PaymentDto | null>(null);
-let printReceiptContext = $state<Record<string, unknown>[]>([]);
 
 // ── Queries & Mutations ───────────────────────────────────────────────
 
@@ -488,12 +484,11 @@ async function handlePaymentSubmit(e: SubmitEvent) {
 
     toast.success(m.common_payment_toast_success());
     lastReceiptPayment = payment;
-    lastReceiptNotes = notes.trim();
 
     resetPayment();
 
     if (shouldPrintReceipt) {
-      handlePrintReceipt(payment, lastReceiptNotes || payment.reference || "");
+      handlePrintReceipt(payment);
     }
   } catch (err) {
     paymentError =
@@ -506,18 +501,16 @@ async function handlePaymentSubmit(e: SubmitEvent) {
   }
 }
 
-function handlePrintReceipt(
-  payment: PaymentDto,
-  description = payment.reference || "",
-) {
-  printReceiptPayment = payment;
-  const payer =
-    payment.payer_name ||
-    (selectedStudent && selectedStudent.id === payment.student_id
-      ? studentName(selectedStudent)
-      : "");
-  printReceiptContext = [receiptPrintContext(payment, payer, description)];
-  printReceiptOpen = true;
+function handlePrintReceipt(payment: PaymentDto) {
+  openPrintDialog(
+    "finance",
+    [payment.id],
+    [payment.receipt_number || payment.id.slice(0, 8)],
+    {
+      documentType: "RECEIPT",
+      sourceKey: "finance.payment_receipt",
+    },
+  );
 }
 
 // ── Keyboard Shortcuts ────────────────────────────────────────────────
@@ -593,14 +586,6 @@ const rtl = $derived(getLocale() === "ar");
     </Button>
   </header>
 
-  <PrintDialog
-    bind:open={printReceiptOpen}
-    entityType="finance"
-    documentType="RECEIPT"
-    entityIds={printReceiptPayment ? [printReceiptPayment.id] : []}
-    entityLabels={printReceiptPayment ? [printReceiptPayment.receipt_number || printReceiptPayment.id.slice(0, 8)] : []}
-    contexts={printReceiptContext}
-  />
 
   <div class="grid min-h-0 flex-1 content-start overflow-y-auto @min-[52rem]/pos:grid-cols-[minmax(0,1fr)_minmax(20rem,0.7fr)] @min-[52rem]/pos:content-stretch @min-[52rem]/pos:overflow-hidden">
     <section aria-label={m.finance_ui_pos_student_search_placeholder()} class="min-w-0 space-y-4 p-4 @min-[52rem]/pos:overflow-y-auto">
@@ -969,7 +954,7 @@ const rtl = $derived(getLocale() === "ar");
         </Button>
         {#if lastReceiptPayment}
           <Button type="button" variant="ghost" size="sm" disabled={isSubmittingPayment}
-            onclick={() => { if (lastReceiptPayment) handlePrintReceipt(lastReceiptPayment, lastReceiptNotes || lastReceiptPayment.reference || ""); }}>
+            onclick={() => { if (lastReceiptPayment) handlePrintReceipt(lastReceiptPayment); }}>
             {m.finance_ui_reprint_last_receipt({ number: lastReceiptPayment.receipt_number || lastReceiptPayment.id.slice(0, 8) })}
           </Button>
         {/if}

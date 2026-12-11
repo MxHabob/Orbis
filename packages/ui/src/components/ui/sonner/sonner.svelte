@@ -134,11 +134,11 @@ const flyY = $derived(position.startsWith("top") ? -8 : 8);
     background: var(--color-muted-foreground);
   }
 
-  [data-variant="success"] .toast-dot { background: rgb(16 185 129); }
+  [data-variant="success"] .toast-dot { background: var(--color-success); }
   [data-variant="error"] .toast-dot,
   [data-variant="destructive"] .toast-dot { background: var(--color-destructive); }
-  [data-variant="warning"] .toast-dot { background: rgb(245 158 11); }
-  [data-variant="info"] .toast-dot,
+  [data-variant="warning"] .toast-dot { background: var(--color-warning); }
+  [data-variant="info"] .toast-dot { background: var(--color-info); }
   [data-variant="ai"] .toast-dot { background: var(--color-primary); }
 
   .toast-content {

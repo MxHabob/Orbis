@@ -138,7 +138,7 @@ function openConnectionSetup() {
 >
   {#if canRenderChildren}
     <div
-      class="h-full min-h-0 min-w-0 {locked ? 'pointer-events-none select-none blur-sm' : ''}"
+      class="h-full min-h-0 min-w-0 {locked ? 'pointer-events-none select-none opacity-40' : ''}"
       aria-hidden={locked}
       inert={locked}
     >
@@ -148,7 +148,7 @@ function openConnectionSetup() {
 
   {#if locked}
     <div
-      class="absolute inset-0 z-40 flex items-center justify-center overflow-auto bg-background/75 p-6 backdrop-blur-sm"
+      class="absolute inset-0 z-40 flex items-center justify-center overflow-auto bg-background/90 p-6"
       role="status"
     >
       <div class="flex max-w-md flex-col items-center gap-3 rounded-xl border border-border bg-card/95 p-6 text-center shadow-xl">

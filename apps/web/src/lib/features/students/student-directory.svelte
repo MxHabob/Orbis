@@ -3,12 +3,12 @@
   Main workspace for students directory. Integrates filters, table, and batch actions.
 -->
 <script lang="ts">
+import { openPrintDialog } from "$lib/stores/print.svelte";
 import * as m from "$lib/paraglide/messages";
 import MainViewport from "$lib/shell/main-viewport.svelte";
 import { Button } from "@orbis/ui/button";
 import { ArrowUpTray, DocumentChartBar, Plus, XMark } from "@orbis/icons";
 import StudentsTableSkeleton from "$lib/shared/skeletons/students-table-skeleton.svelte";
-import PrintDialog from "$lib/shared/components/print-dialog.svelte";
 import SettingsBottomBar from "$lib/shared/components/settings-bottom-bar.svelte";
 import SidebarNav from "$lib/shell/sidebar-nav.svelte";
 import StudentTable from "$lib/features/students/student-table.svelte";
@@ -29,7 +29,11 @@ import {
 } from "$lib/features/students";
 
 let { orgId }: { orgId: string } = $props();
-const directory = createStudentDirectoryQuery(() => orgId);
+let studyModeFilter = $state<string>("all");
+const directory = createStudentDirectoryQuery(
+  () => orgId,
+  () => studyModeFilter,
+);
 const deleteStudentsMutation = createDeleteStudentsMutation();
 const allStudents = $derived(
   directory.studentsQuery.data?.pages.flatMap((page) => page.items) ?? [],
@@ -49,52 +53,9 @@ if (
   directory.setStatusFilter("all");
   directory.setEnrollmentStatusFilter("pending_approval");
 }
-let studyModeFilter = $state<string>("all");
-
-const studentStudyModeById = $derived.by(() => {
-  const map = new Map<string, string>();
-  for (const e of enrollments) {
-    if (!e.study_mode) continue;
-    if (e.status === "active" || !map.has(e.student_id)) {
-      map.set(e.student_id, e.study_mode);
-    }
-  }
-  return map;
-});
-
-const pendingStudentIds = $derived(
-  new Set([
-    ...enrollments
-      .filter((e) => e.status === "pending_approval")
-      .map((e) => e.student_id),
-    ...allStudents
-      .filter((row) => row.enrollment?.status === "pending_approval")
-      .map((row) => row.student?.id)
-      .filter((id): id is string => Boolean(id)),
-  ]),
-);
-
-const students = $derived.by(() => {
-  let list = allStudents;
-  if (directory.enrollmentStatusFilter === "pending_approval") {
-    list = list.filter(
-      (row) =>
-        row.enrollment?.status === "pending_approval" ||
-        pendingStudentIds.has(row.student?.id ?? ""),
-    );
-  }
-  if (studyModeFilter !== "all") {
-    list = list.filter((row) => {
-      const id = row.student?.id ?? "";
-      const mode = studentStudyModeById.get(id) ?? row.enrollment?.study_mode;
-      return mode === studyModeFilter;
-    });
-  }
-  return list;
-});
+const students = $derived(allStudents);
 const isArabic = $derived(getLocale() === "ar");
 
-let printDialogOpen = $state(false);
 let isDeletingStudents = $state(false);
 let transferDialogOpen = $state(false);
 let selectedStudentIds = $state<Set<string>>(new Set());
@@ -159,6 +120,40 @@ async function deleteSelectedStudents() {
   } finally {
     isDeletingStudents = false;
   }
+}
+
+function openDocumentPrint() {
+  const ids = Array.from(selectedStudentIds);
+  openPrintDialog("student", ids, selectedStudentLabels, {
+    scopes: [
+      ...(ids.length
+        ? [
+            {
+              id: "selected",
+              label: m.common_print_multi_up_records_selected(),
+              scope: {
+                kind: "student_group" as const,
+                student_ids: ids,
+              },
+              entityIds: ids,
+              entityLabels: selectedStudentLabels,
+            },
+          ]
+        : []),
+      {
+        id: "filtered",
+        label: m.common_print_scope(),
+        entityIds: [],
+        entityLabels: [],
+        parameters: {
+          student_filter: {
+            ...directory.getStudentFilter(),
+            section_id: directory.selectedSectionId ?? undefined,
+          },
+        },
+      },
+    ],
+  });
 }
 </script>
 
@@ -306,7 +301,7 @@ async function deleteSelectedStudents() {
               {orgId}
             >
               {#snippet extraToolbarActions()}
-                {#if directory.enrollmentStatusFilter === "pending_approval" && (pendingStudentIds.size > 0 || students.length > 0)}
+                {#if directory.enrollmentStatusFilter === "pending_approval" && students.length > 0}
                   <Button
                     href={localizeHref(`/${orgId}/approvals`)}
                     variant="outline"
@@ -325,6 +320,11 @@ async function deleteSelectedStudents() {
                       label: m.common_bulk_hub_title(),
                       icon: ArrowUpTray,
                       onSelect: () => goto(localizeHref(`/${orgId}/settings/bulk-input`)),
+                    },
+                    {
+                      id: "print",
+                      label: m.common_print_templates(),
+                      onSelect: openDocumentPrint,
                     },
                     {
                       id: "export",
@@ -405,7 +405,7 @@ async function deleteSelectedStudents() {
         variant="default"
         size="sm"
         class="h-7 px-2.5 text-xs font-semibold"
-        onclick={() => printDialogOpen = true}
+        onclick={openDocumentPrint}
       >
         {m.common_print_templates()}
       </Button>
@@ -423,11 +423,5 @@ async function deleteSelectedStudents() {
     }}
   />
 
-  <PrintDialog
-    bind:open={printDialogOpen}
-    entityType="student"
-    entityIds={Array.from(selectedStudentIds)}
-    entityLabels={selectedStudentLabels}
-  />
 
 </div>

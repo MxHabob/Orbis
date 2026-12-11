@@ -1,5 +1,6 @@
 import {
   generateNodeId,
+  isSheetSize,
   validateDocument,
   type TemplateDocument,
   type TemplateNode,
@@ -270,19 +271,8 @@ export function applyTemplateAiDesign(toolContent: string): string {
       ...generatedMargins,
     },
   };
-  const pageSizes = new Set([
-    "A4",
-    "A3",
-    "A5",
-    "Letter",
-    "Legal",
-    "ID_CARD",
-    "BADGE",
-    "Custom",
-  ]);
   if (
-    typeof pageSetup.size !== "string" ||
-    !pageSizes.has(pageSetup.size) ||
+    !isSheetSize(pageSetup.size) ||
     (pageSetup.orientation !== "portrait" &&
       pageSetup.orientation !== "landscape") ||
     pageSetup.unit !== "mm" ||

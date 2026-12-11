@@ -4,11 +4,13 @@
   across any period (monthly, midterm, term) or full academic year.
 -->
 <script lang="ts">
+import { createQuery } from "@tanstack/svelte-query";
+import { openPrintDialog } from "$lib/stores/print.svelte";
 import * as m from "$lib/paraglide/messages";
 import {
   api,
   extractErrorMessage,
-  type AcademicResultSnapshotDto,
+  queryKeys,
   type StudentAnnualReportCard,
   type StudentTermReportCard,
 } from "$lib/api";
@@ -17,7 +19,7 @@ type StudentPeriodReportCard = Awaited<
   ReturnType<typeof api.getClassPeriodResults>
 >[number];
 import { toast } from "@orbis/ui";
-import { formatDecimal, formatNumber, formatPercent } from "$lib/core/i18n";
+import { formatDecimal, formatNumber, formatPercent, l } from "$lib/core/i18n";
 import {
   academicContext,
   authStore,
@@ -44,6 +46,7 @@ import {
 import {
   ChartBar,
   DocumentCheck,
+  DocumentDuplicate,
   InfoCircle,
   Printer,
   Refresh,
@@ -52,7 +55,10 @@ import {
 import PeriodSelect from "$lib/features/academics/components/period-select.svelte";
 import SectionSelect from "$lib/features/academics/components/section-select.svelte";
 import ResultsLifecycleSheet from "$lib/features/academics/components/results-lifecycle-sheet.svelte";
-import PrintDialog from "$lib/shared/components/print-dialog.svelte";
+import {
+  type PrintScopeOption,
+  type UnifiedPrintConfig,
+} from "$lib/shared/components/print-dialog.svelte";
 import PdfReportViewer from "$lib/shared/components/pdf-report-viewer.svelte";
 import {
   OrbisGrid,
@@ -61,6 +67,8 @@ import {
   type OrbisColumnDef,
 } from "@orbis/svelte-grid";
 import { getLocale } from "$lib/paraglide/runtime";
+import { buildExportFilename } from "$lib/shared/utils/export";
+import { saveReportOutput } from "$lib/shared/utils/download";
 
 let { orgId }: { orgId: string } = $props();
 
@@ -92,19 +100,12 @@ const selectedPeriodId = $derived(periodPref.value);
 const selectedYearId = $derived(yearPref.value);
 const selectedSectionId = $derived(sectionPref.value);
 
-let isLoadingResults = $state(false);
-let resultError = $state<string | null>(null);
-let periodResults = $state<StudentPeriodReportCard[]>([]);
-let termResults = $state<StudentTermReportCard[]>([]);
-let annualResults = $state<StudentAnnualReportCard[]>([]);
 let selectedStudentIds = $state<Set<string>>(new Set());
 
 // Printing dialogs
-let printDialogOpen = $state(false);
 let pdfViewerOpen = $state(false);
 let pdfReportCode = $state("rep.academic.student-term-report-card");
 let pdfReportTitle = $state("");
-let snapshots = $state<AcademicResultSnapshotDto[]>([]);
 let isLifecycleSheetOpen = $state(false);
 
 const canApproveResults = $derived(
@@ -115,10 +116,38 @@ const activeResultType = $derived(
   viewMode === "annual" ? "annual_report_card" : "term_report_card",
 );
 
-const scopedSnapshots = $derived.by(() => {
-  if (!selectedSectionId || activeResults.length === 0) {
-    return snapshots;
+const snapshotsQuery = createQuery(() => {
+  const annual = viewMode === "annual";
+  const id = annual ? selectedYearId : selectedPeriodId;
+  const type = activeResultType;
+  return {
+    queryKey: [
+      ...queryKeys.assessment.all,
+      "result-snapshots",
+      orgId,
+      type,
+      id,
+    ] as const,
+    enabled: Boolean(orgId && id),
+    queryFn: () =>
+      api.listResultSnapshots({
+        period_id: annual ? undefined : id,
+        calendar_id: annual ? id : undefined,
+        result_type: type,
+      }),
+  };
+});
+const snapshots = $derived(snapshotsQuery.data ?? []);
+
+async function loadSnapshots() {
+  if (viewMode === "annual" ? selectedYearId : selectedPeriodId) {
+    await snapshotsQuery.refetch();
   }
+}
+
+const scopedSnapshots = $derived.by(() => {
+  if (!selectedSectionId) return snapshots;
+  if (activeResults.length === 0) return [];
   const classStudentIds = new Set(activeResults.map((r) => r.student_id));
   return snapshots.filter((s) => classStudentIds.has(s.learner_id));
 });
@@ -134,52 +163,21 @@ const snapshotSummary = $derived.by(() => {
     else if (st === "published") publishedCount++;
     if (s.revision > maxRevision) maxRevision = s.revision;
   }
+  const expectedCount = selectedSectionId
+    ? activeResults.length
+    : scopedSnapshots.length;
   const state: "draft" | "approved" | "published" =
-    publishedCount > 0 ? "published" : approvedCount > 0 ? "approved" : "draft";
+    publishedCount === expectedCount
+      ? "published"
+      : approvedCount + publishedCount === expectedCount
+        ? "approved"
+        : "draft";
   return { state, maxRevision, count: scopedSnapshots.length };
 });
 
 const isRevisionOpen = $derived(
   snapshotSummary?.state === "draft" && snapshotSummary.maxRevision > 1,
 );
-
-let snapshotRequestId = 0;
-
-async function loadSnapshots() {
-  if (!orgId) return;
-  if (viewMode === "period" && !selectedPeriodId) {
-    snapshots = [];
-    return;
-  }
-  if (viewMode === "annual" && !selectedYearId) {
-    snapshots = [];
-    return;
-  }
-  const reqId = ++snapshotRequestId;
-  try {
-    const res = await api.listResultSnapshots({
-      period_id:
-        viewMode === "period" ? selectedPeriodId || undefined : undefined,
-      calendar_id:
-        viewMode === "annual" ? selectedYearId || undefined : undefined,
-      result_type: activeResultType,
-    });
-    if (reqId !== snapshotRequestId) return;
-    snapshots = res;
-  } catch {
-    if (reqId !== snapshotRequestId) return;
-    snapshots = [];
-  }
-}
-
-// Lifecycle actions moved into ResultsLifecycleSheet / ResultsLifecycleForm
-
-$effect(() => {
-  void viewMode;
-  void selectedPeriodId;
-  void selectedYearId;
-  void loadSnapshots();
-});
 
 const periodsQuery = createPeriodsQuery(() => orgId);
 const sectionsQuery = createSectionsQuery(() => orgId);
@@ -215,14 +213,6 @@ const printDocumentType = $derived(
       : "MIDTERM_CERTIFICATE",
 );
 
-const activeResults = $derived(
-  viewMode === "period"
-    ? isMonthlyPeriod
-      ? periodResults
-      : termResults
-    : annualResults,
-);
-
 const yearNames = $derived(
   new Map(
     academicContext.allYears.map((y) => [
@@ -232,74 +222,71 @@ const yearNames = $derived(
   ),
 );
 
-// ── Load class results (period or annual) ───────────────────
-let activeRequestId = 0;
+const resultsQuery = createQuery(() => {
+  const sectionId = selectedSectionId;
+  const mode =
+    viewMode === "annual" ? "annual" : isMonthlyPeriod ? "month" : "term";
+  const scopeId = mode === "annual" ? selectedYearId : selectedPeriodId;
+  return {
+    queryKey: [
+      ...queryKeys.assessment.classResults,
+      orgId,
+      sectionId,
+      mode,
+      scopeId,
+    ] as const,
+    enabled: Boolean(orgId && sectionId && scopeId),
+    queryFn: async (): Promise<{
+      period: StudentPeriodReportCard[];
+      term: StudentTermReportCard[];
+      annual: StudentAnnualReportCard[];
+    }> => ({
+      period:
+        mode === "month"
+          ? await api.getClassPeriodResults(sectionId, scopeId)
+          : [],
+      term:
+        mode === "term"
+          ? await api.getClassTermResults(sectionId, scopeId)
+          : [],
+      annual:
+        mode === "annual"
+          ? await api.getClassAnnualResults(sectionId, scopeId)
+          : [],
+    }),
+  };
+});
+
+const periodResults = $derived(resultsQuery.data?.period ?? []);
+const termResults = $derived(resultsQuery.data?.term ?? []);
+const annualResults = $derived(resultsQuery.data?.annual ?? []);
+const activeResults = $derived(
+  viewMode === "period"
+    ? isMonthlyPeriod
+      ? periodResults
+      : termResults
+    : annualResults,
+);
+const isLoadingResults = $derived(resultsQuery.isLoading);
+const resultError = $derived(
+  resultsQuery.error ? extractErrorMessage(resultsQuery.error) : null,
+);
 
 async function loadResults() {
-  if (!selectedSectionId) return;
-  if (viewMode === "period" && !selectedPeriodId) return;
-  if (viewMode === "annual" && !selectedYearId) return;
-
-  const requestId = ++activeRequestId;
-  isLoadingResults = true;
-  resultError = null;
-  selectedStudentIds = new Set();
-  try {
-    if (viewMode === "period") {
-      if (isMonthlyPeriod) {
-        const data = await api.getClassPeriodResults(
-          selectedSectionId,
-          selectedPeriodId,
-        );
-        if (requestId !== activeRequestId) return;
-        periodResults = data;
-        termResults = [];
-        annualResults = [];
-      } else {
-        const data = await api.getClassTermResults(
-          selectedSectionId,
-          selectedPeriodId,
-        );
-        if (requestId !== activeRequestId) return;
-        termResults = data;
-        periodResults = [];
-        annualResults = [];
-      }
-    } else {
-      const data = await api.getClassAnnualResults(
-        selectedSectionId,
-        selectedYearId,
-      );
-      if (requestId !== activeRequestId) return;
-      annualResults = data;
-      periodResults = [];
-      termResults = [];
-    }
-  } catch (err) {
-    if (requestId !== activeRequestId) return;
-    resultError = extractErrorMessage(err);
-    periodResults = [];
-    termResults = [];
-    annualResults = [];
-  } finally {
-    if (requestId === activeRequestId) {
-      isLoadingResults = false;
-    }
-  }
+  if (
+    !selectedSectionId ||
+    !(viewMode === "annual" ? selectedYearId : selectedPeriodId)
+  )
+    return;
+  await resultsQuery.refetch();
 }
 
 $effect(() => {
-  if (
-    selectedSectionId &&
-    ((viewMode === "period" && selectedPeriodId) ||
-      (viewMode === "annual" && selectedYearId))
-  ) {
-    void loadResults();
-  } else {
-    periodResults = [];
-    termResults = [];
-    annualResults = [];
-  }
+  void selectedSectionId;
+  void viewMode;
+  void selectedPeriodId;
+  void selectedYearId;
+  selectedStudentIds = new Set();
 });
 
 // ── Summary stats ───────────────────────────────────────────
@@ -450,7 +437,11 @@ const gridSource = $derived(
     id: r.student_id,
     __rowIndex: i + 1,
     student_id: r.student_id,
-    student_name: r.student_name,
+    student_name:
+      l(
+        (r as { student_name_ar?: string | null }).student_name_ar,
+        r.student_name,
+      ) || r.student_name,
     student_number: r.student_number,
     total_score: Number(r.total_score),
     max_possible_score: Number(r.max_possible_score),
@@ -513,6 +504,13 @@ const printParameters = $derived<Record<string, unknown>>({
   locale: getLocale(),
 });
 
+const allClassesPrintParameters = $derived<Record<string, unknown>>({
+  mode: viewMode,
+  period_id: viewMode === "period" ? selectedPeriodId : undefined,
+  year_id: viewMode === "annual" ? selectedYearId : undefined,
+  locale: getLocale(),
+});
+
 function openClassPdfReport() {
   pdfReportCode =
     viewMode === "annual"
@@ -523,6 +521,117 @@ function openClassPdfReport() {
       ? m.academics_results_class_annual_certificates()
       : m.academics_results_class_period_reports();
   pdfViewerOpen = true;
+}
+
+const currentGradeLevel = $derived(
+  sections.find((section) => section.id === selectedSectionId)?.level?.trim(),
+);
+
+const certificateReportCode = $derived(
+  viewMode === "annual"
+    ? "rep.academic.student-certificate"
+    : "rep.academic.student-term-report-card",
+);
+
+const resultsPrintScopes = $derived<PrintScopeOption[]>([
+  ...(selectedStudentIds.size > 0
+    ? [
+        {
+          id: "selected",
+          label: m.academics_results_print_selected({
+            count: formatNumber(selectedStudentIds.size),
+          }),
+          scope: {
+            kind: "student_group" as const,
+            student_ids: targetStudentIds,
+          },
+          entityIds: targetStudentIds,
+          entityLabels: targetStudentLabels,
+          parameters: printParameters,
+        },
+      ]
+    : []),
+  {
+    id: "class",
+    label: m.academics_results_print_class({
+      count: formatNumber(activeResults.length),
+    }),
+    scope: { kind: "section" as const, section_id: selectedSectionId },
+    entityIds: activeResults.map((result) => result.student_id),
+    entityLabels: activeResults.map((result) => result.student_name),
+    parameters: { ...printParameters, student_ids: undefined },
+  },
+  ...(currentGradeLevel
+    ? [
+        {
+          id: "grade",
+          label: m.academics_results_print_current_grade(),
+          scope: { kind: "grade" as const, level: currentGradeLevel },
+          entityIds: [],
+          entityLabels: [],
+          parameters: {
+            ...allClassesPrintParameters,
+            level: currentGradeLevel,
+          },
+          reportCode: certificateReportCode,
+        },
+      ]
+    : []),
+  {
+    id: "all",
+    label: m.academics_results_print_all_classes(),
+    scope: { kind: "organization" as const },
+    entityIds: [],
+    entityLabels: [],
+    parameters: allClassesPrintParameters,
+    reportCode: certificateReportCode,
+  },
+]);
+
+const resultsUnifiedZipConfig = $derived<UnifiedPrintConfig>({
+  reportCode: certificateReportCode,
+  scope: { kind: "organization" },
+  parameters: {
+    ...(viewMode === "period" && selectedPeriodId
+      ? { period_id: { type: "id", value: selectedPeriodId } }
+      : {}),
+    ...(viewMode === "annual" && selectedYearId
+      ? { year_id: { type: "id", value: selectedYearId } }
+      : {}),
+  },
+  filenameBase: m.export_filename_all_classes_certificates(),
+  extraActions: [
+    {
+      id: "zip-all-classes",
+      label: m.academics_results_all_classes_certificates_zip(),
+      format: "pdf",
+      bundle: "zip",
+      scope: { kind: "organization" },
+    },
+    {
+      id: "zip-by-section",
+      label: m.academics_results_certificates_zip_by_section(),
+      format: "pdf",
+      bundle: "zip",
+      parameters: { certificate_grouping: { type: "enum", value: "section" } },
+    },
+  ],
+});
+
+function openDocumentPrint() {
+  openPrintDialog("student", targetStudentIds, targetStudentLabels, {
+    documentType: printDocumentType,
+    scopes: resultsPrintScopes,
+    parameters: printParameters,
+    unifiedReport: {
+      reportCode: resultsUnifiedZipConfig.reportCode,
+      scope: resultsUnifiedZipConfig.scope,
+      parameters: resultsUnifiedZipConfig.parameters,
+      filenameBase: resultsUnifiedZipConfig.filenameBase,
+      preferBatchPrint: true,
+      extraActions: resultsUnifiedZipConfig.extraActions,
+    },
+  });
 }
 </script>
 
@@ -784,24 +893,10 @@ function openClassPdfReport() {
             >
               {#snippet toolbarActions()}
                 <Button
-                  variant="outline"
-                  size="sm"
-                  class="h-8 gap-1.5 text-xs font-medium"
-                  onclick={openClassPdfReport}
-                >
-                  <Printer size={13} />
-                  <span>
-                    {viewMode === "annual"
-                      ? m.academics_results_annual_report_pdf()
-                      : m.academics_results_period_report_pdf()}
-                  </span>
-                </Button>
-
-                <Button
                   variant="default"
                   size="sm"
                   class="h-8 gap-1.5 text-xs font-semibold"
-                  onclick={() => (printDialogOpen = true)}
+                  onclick={openDocumentPrint}
                 >
                   <Printer size={13} />
                   <span>
@@ -822,14 +917,6 @@ function openClassPdfReport() {
     {/if}
 </div>
 
-<PrintDialog
-  bind:open={printDialogOpen}
-  entityType="student"
-  documentType={printDocumentType}
-  entityIds={targetStudentIds}
-  entityLabels={targetStudentLabels}
-  parameters={printParameters}
-/>
 
 <PdfReportViewer
   bind:open={pdfViewerOpen}

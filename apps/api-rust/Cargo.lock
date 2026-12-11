@@ -2383,7 +2383,7 @@ dependencies = [
 
 [[package]]
 name = "orbis-app"
-version = "1.2.27"
+version = "1.2.28"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
@@ -2402,7 +2402,7 @@ dependencies = [
 
 [[package]]
 name = "orbis-cli"
-version = "0.1.0"
+version = "1.2.28"
 dependencies = [
  "anyhow",
  "bcrypt",
@@ -2451,6 +2451,7 @@ dependencies = [
  "docforge-engine",
  "ed25519-dalek",
  "fs2",
+ "futures-util",
  "hex",
  "hkdf",
  "hmac",
@@ -2480,7 +2481,7 @@ dependencies = [
 
 [[package]]
 name = "orbis-server"
-version = "1.2.27"
+version = "1.2.28"
 dependencies = [
  "aes-gcm",
  "axum",

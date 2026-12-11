@@ -137,6 +137,14 @@ pub struct AppState {
 }
 
 impl AppState {
+    pub fn emit_invalidation(&self, tenant_id: uuid::Uuid, entity: &str, path: &str) {
+        let _ = self.invalidation_tx.send(InvalidationEvent {
+            tenant_id,
+            entity: entity.to_string(),
+            path: path.to_string(),
+        });
+    }
+
     pub fn build(
         db: DatabaseConnection,
         license_runtime: Arc<dyn orbis_app::ports::license::LicenseRuntime>,
@@ -279,7 +287,6 @@ impl AppState {
             &mut provider_registry,
             db.clone(),
         );
-        let provider_registry = Arc::new(provider_registry);
 
         let org_context_resolver = Arc::new(DbOrgContextResolver { db: db.clone() });
 
@@ -314,6 +321,12 @@ impl AppState {
             .with_account_balance_repo(finance_repo.clone())
             .with_org_unit_repo(org_unit_repo.clone()),
         );
+
+        use orbis_app::ports::reporting::DataProviderRegistry;
+        provider_registry.register_provider(Box::new(AccountStatementPrintProvider {
+            finance: finance_service.clone(),
+        }));
+        let provider_registry = Arc::new(provider_registry);
 
         let student_service = Arc::new(
             orbis_app::services::StudentService::new(

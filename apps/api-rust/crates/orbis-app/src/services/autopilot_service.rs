@@ -112,12 +112,14 @@ impl AutopilotService {
             Vec::new()
         };
         let should_execute = |task: &AutopilotTask| {
-            let period_lifecycle = (settings.autopilot.auto_advance_periods
-                && task.task_type == TaskType::PeriodActivate)
-                || (settings.autopilot.auto_period_lock && task.task_type == TaskType::PeriodLock);
-            period_lifecycle
-                || (settings.autopilot.mode == "automatic"
-                    && matches!(task.risk_level, RiskLevel::Low | RiskLevel::Medium))
+            if settings.autopilot.mode != "automatic" {
+                return false;
+            }
+            match task.task_type {
+                TaskType::PeriodActivate => settings.autopilot.auto_advance_periods,
+                TaskType::PeriodLock => settings.autopilot.auto_period_lock,
+                _ => matches!(task.risk_level, RiskLevel::Low | RiskLevel::Medium),
+            }
         };
 
         let mut output_tasks = Vec::new();
@@ -130,7 +132,7 @@ impl AutopilotService {
                 "policy:{}:{}:{}",
                 task.task_type.as_str(),
                 task.target_id.unwrap_or_default(),
-                task.scheduled_at.timestamp(),
+                task.scheduled_at.format("%Y-%m-%d"),
             ));
             let proposed_id = task.id;
             let scheduled = match self.task_repo.schedule_task(&task).await {

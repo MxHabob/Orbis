@@ -141,6 +141,8 @@ export {
   mmToPt,
   mmToPx,
   PAGE_SIZES,
+  SHEET_SIZES,
+  isSheetSize,
   ptToMm,
   ptToPx,
   pxToMm,

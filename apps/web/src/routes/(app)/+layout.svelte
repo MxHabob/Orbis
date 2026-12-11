@@ -28,13 +28,14 @@ let { children } = $props();
 
 {#if printState.isOpen}
 	{#await import("$lib/shared/components/print-dialog.svelte") then { default: PrintDialog }}
+		{#key printState.requestId}
 		<PrintDialog
 			bind:open={printState.isOpen}
 			entityType={printState.entityType}
-			documentType={printState.documentType}
 			entityIds={printState.entityIds}
 			entityLabels={printState.entityLabels}
-			contexts={printState.contexts}
+			{...printState.options}
 		/>
+		{/key}
 	{/await}
 {/if}

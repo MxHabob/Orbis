@@ -215,9 +215,11 @@ pub async fn execute(email: Option<String>, generate: bool) -> Result<()> {
     // ── Fetch admin accounts ────────────────────────────────────────────
     let admins = fetch_admins(&db).await?;
     if admins.is_empty() {
-        output::print_error("No active administrator accounts found in the database.");
+        output::print_error(
+            "No active administrator accounts found in the database. Complete initial setup/onboarding first.",
+        );
         return Err(anyhow!(
-            "No administrator accounts available for password reset."
+            "No administrator accounts available yet (setup is still pending)."
         ));
     }
 

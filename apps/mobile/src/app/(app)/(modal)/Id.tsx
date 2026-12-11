@@ -1,3 +1,4 @@
+import { getRoleWorkspace } from "@/lib/api/roles";
 import { getPages, type TemplateDocument } from "@docforge/core";
 import { XMark } from "@orbis/icons/native";
 import { useRouter } from "expo-router";
@@ -25,11 +26,9 @@ export default function DigitalIdModalScreen() {
   const { activeRole, dependents, selectedDependent, setSelectedDependentId } =
     useEffectiveContext();
   const { t, isArabic } = useI18n();
-  const normalizedActiveRole = activeRole.toLowerCase();
-  const isStudent = normalizedActiveRole.includes("student");
-  const isGuardian = ["parent", "guardian", "family"].includes(
-    normalizedActiveRole,
-  );
+  const workspace = getRoleWorkspace(activeRole);
+  const isStudent = workspace === "student";
+  const isGuardian = workspace === "guardian";
   const requestedStudentId = isStudent
     ? "me"
     : isGuardian

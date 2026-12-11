@@ -1,5 +1,6 @@
 import {
   api,
+  queryClient,
   type StudentDocumentFulfillmentDto,
   type DocumentRequirementDto,
   type DocumentDto,
@@ -66,8 +67,12 @@ export class DocumentInfoState {
           },
         );
       } else {
-        this.requirements = await api
-          .listDocumentRequirements()
+        this.requirements = await queryClient
+          .ensureQueryData({
+            queryKey: ["document-requirements", this.orgId],
+            queryFn: () => api.listDocumentRequirements(),
+            staleTime: 5 * 60 * 1000,
+          })
           .catch(() => []);
       }
     } catch (err) {

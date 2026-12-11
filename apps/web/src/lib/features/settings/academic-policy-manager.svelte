@@ -29,6 +29,7 @@ import type {
   CalculationRoundingMode,
   CalculationUnit,
 } from "$lib/api";
+import { l } from "$lib/core/i18n";
 import SettingsFormSkeleton from "$lib/shared/skeletons/settings-form-skeleton.svelte";
 import SettingsBottomBar from "$lib/shared/components/settings-bottom-bar.svelte";
 
@@ -97,7 +98,7 @@ function syncFromActiveScheme() {
   customPlanReadOnly = false;
   toast.success(
     m.settings_calc_preset_applied({
-      name: activeScheme.name_ar || activeScheme.name,
+      name: l(activeScheme.name_ar, activeScheme.name) ?? "",
     }),
   );
 }

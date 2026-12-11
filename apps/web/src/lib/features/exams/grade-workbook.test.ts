@@ -41,6 +41,7 @@ function scope(id: string, score?: number): GradeWorkbookSheet {
     subjects: [
       {
         id: "math",
+        subjectId: "math-subject",
         name: "Math",
         schemeId: "scheme",
         schemeRevision: "1",
@@ -126,6 +127,7 @@ test("one workbook imports every subject and assessment component using student 
   });
   current.subjects.push({
     id: "science",
+    subjectId: "science-subject",
     name: "Science",
     schemeId: "scheme",
     schemeRevision: "1",

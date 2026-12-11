@@ -164,7 +164,7 @@ async function pay() {
                             : m.finance_ui_account_statement_account_placeholder();
                         })()}
                       </SelectTrigger>
-                      <SelectContent class="max-h-56 overflow-y-auto">
+                      <SelectContent class="[--orbis-overlay-max-height:14rem]">
                         {#each banks as bank (bank.id)}
                           <SelectItem value={bank.id} class="text-sm">
                             {bank.name_ar || bank.name}

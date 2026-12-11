@@ -117,7 +117,7 @@ fn color_gradient_row(text: &str, is_shadow: bool) -> String {
 }
 
 /// Renders the authentic Antigravity / Gemini CLI Header Layout with 3D ORBIS CLI Banner
-pub fn print_banner(db_exists: bool, setup_completed: bool) {
+pub fn print_banner(db_exists: bool, setup_completed: bool, available_update: Option<&str>) {
     // Clear screen cleanly
     print!("{}[2J{}[1;1H", 27 as char, 27 as char);
 
@@ -198,12 +198,21 @@ pub fn print_banner(db_exists: bool, setup_completed: bool) {
     let config_dir_display = crate::core::config::CliState::state_dir()
         .display()
         .to_string();
+    let db_summary = crate::core::config::describe_active_database();
+    let update_note = available_update
+        .map(|v| {
+            format!("  ↑ v{v} available (self-update)")
+                .truecolor(COLOR_AMBER.0, COLOR_AMBER.1, COLOR_AMBER.2)
+                .to_string()
+        })
+        .unwrap_or_default();
     println!(
-        "  {} ({})    {}    {}",
+        "  {} ({})    {}    {}{}",
         m(&config_dir_display),
-        "orbis.db".truecolor(COLOR_WHITE.0, COLOR_WHITE.1, COLOR_WHITE.2),
+        db_summary.truecolor(COLOR_WHITE.0, COLOR_WHITE.1, COLOR_WHITE.2),
         status_text,
-        "https://www.mulverse.com".truecolor(COLOR_MUTED.0, COLOR_MUTED.1, COLOR_MUTED.2)
+        "https://www.mulverse.com".truecolor(COLOR_MUTED.0, COLOR_MUTED.1, COLOR_MUTED.2),
+        update_note
     );
     println!(
         "  {}\n",

@@ -15,15 +15,24 @@ export interface PageDimensions {
  * For landscape, width and height are swapped.
  */
 export const PAGE_SIZES: Record<PageSize, PageDimensions> = {
-  A3: { width: 297, height: 420 },
   A4: { width: 210, height: 297 },
+  A3: { width: 297, height: 420 },
   A5: { width: 148, height: 210 },
+  A6: { width: 105, height: 148 },
+  B5: { width: 176, height: 250 },
   Letter: { width: 216, height: 279 },
   Legal: { width: 216, height: 356 },
+  Tabloid: { width: 279.4, height: 431.8 },
   ID_CARD: { width: 53.98, height: 85.6 },
   BADGE: { width: 54, height: 86 },
   Custom: { width: 210, height: 297 }, // default to A4
 };
+
+export const SHEET_SIZES = Object.keys(PAGE_SIZES) as PageSize[];
+
+export function isSheetSize(value: unknown): value is PageSize {
+  return typeof value === "string" && Object.hasOwn(PAGE_SIZES, value);
+}
 
 /**
  * Get the effective page dimensions accounting for orientation.
@@ -43,7 +52,7 @@ export function getPageDimensions(
       height: customHeight ?? PAGE_SIZES.Custom.height,
     };
   } else {
-    dims = { ...PAGE_SIZES[size] };
+    dims = { ...(PAGE_SIZES[size] ?? PAGE_SIZES.A4) };
   }
 
   if (orientation === "landscape") {

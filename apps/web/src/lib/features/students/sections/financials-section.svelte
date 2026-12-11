@@ -156,7 +156,7 @@ const canEditFees = $derived(effectiveContext.hasPermission("finance:write"));
                       {state.financial.discountTemplates.find(d => d.id === state.financial.selectedDiscountTemplateId)?.name || m.ui_copy_select_template_2e406eb0()}
                     </span>
                   </SelectTrigger>
-                  <SelectContent class="text-start max-h-48 overflow-y-auto" align="end">
+                  <SelectContent class="text-start [--orbis-overlay-max-height:12rem]" align="end">
                     {#each state.financial.discountTemplates.filter((item) => item.is_active && !item.is_approval_required && item.eligibility_rules == null) as tpl}
                       <SelectItem value={tpl.id} class="text-xs text-start cursor-pointer justify-start">
                         {tpl.name_ar || tpl.name} ({tpl.discount_type === 'percentage' ? `${tpl.value}%` : formatCurrency(Number(tpl.value), state.currency)})

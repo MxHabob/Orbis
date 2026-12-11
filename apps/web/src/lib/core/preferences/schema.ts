@@ -1,6 +1,15 @@
 import type { PreferenceScope } from "../persistence/storage-key";
 
 export type ThemeMode = "light" | "dark" | "system";
+export type ThemePackId =
+  | "orbis-modern"
+  | "midnight-slate"
+  | "emerald-academy"
+  | "warm-sand"
+  | "github-primer"
+  | "tokyo-night"
+  | "catppuccin"
+  | "graphite-mono";
 export type FontSize = "default" | "comfortable" | "large" | "larger";
 export type FontWeight = "default" | "medium" | "bold";
 export type ContrastPreference = "normal" | "enhanced" | "high";
@@ -20,6 +29,7 @@ export type SpeechLanguage = "auto" | "ar" | "en";
 export interface PreferenceValueMap {
   // Device scope
   "device.theme": ThemeMode;
+  "device.themePack": ThemePackId;
   "device.toastPosition": ToastPosition;
   "device.speech.voiceURI": string;
   "device.speech.rate": number;
@@ -127,6 +137,23 @@ export const PREFERENCE_DEFINITIONS: {
     defaultValue: "system",
     validate: (v): v is ThemeMode =>
       v === "light" || v === "dark" || v === "system",
+  },
+  "device.themePack": {
+    key: "device.themePack",
+    scope: "device",
+    domain: "appearance",
+    storageKeyName: "theme_pack",
+    schemaVersion: 1,
+    defaultValue: "orbis-modern",
+    validate: (v): v is ThemePackId =>
+      v === "orbis-modern" ||
+      v === "midnight-slate" ||
+      v === "emerald-academy" ||
+      v === "warm-sand" ||
+      v === "github-primer" ||
+      v === "tokyo-night" ||
+      v === "catppuccin" ||
+      v === "graphite-mono",
   },
   "device.toastPosition": {
     key: "device.toastPosition",

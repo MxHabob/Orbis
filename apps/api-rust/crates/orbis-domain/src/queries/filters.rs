@@ -79,6 +79,7 @@ pub struct StudentFilter {
     pub status: Option<StudentStatus>,
     #[serde(default)]
     pub enrollment_status: Option<EnrollmentStatus>,
+    pub study_mode: Option<StudyMode>,
     pub standing: Option<AcademicStanding>,
     pub search: Option<String>,
     pub pagination: Option<PaginationParams>,

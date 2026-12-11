@@ -4,14 +4,16 @@
  * Nested Stack Navigator for Student & Child Context Workflows.
  */
 
+import { useI18n } from "@/lib/i18n";
 import { Stack } from "expo-router";
 
 export default function StudentContextLayout() {
+  const { isArabic } = useI18n();
   return (
     <Stack
       screenOptions={{
         headerShown: false,
-        animation: "slide_from_right",
+        animation: isArabic ? "slide_from_left" : "slide_from_right",
       }}
     >
       <Stack.Screen name="index" options={{ headerShown: false }} />

@@ -3,6 +3,7 @@ import * as m from "$lib/paraglide/messages";
 /**
  * PageSetupPanel — Page size, orientation, margins, background color.
  */
+import { PAGE_SIZES, SHEET_SIZES } from "@docforge/core";
 import type { EditorStore } from "../stores/editor-store.svelte";
 import { Input } from "@orbis/ui/input";
 import { Label } from "@orbis/ui/label";
@@ -20,16 +21,20 @@ let {
 const pageSetup = $derived(store.document.meta.pageSetup);
 const margins = $derived(pageSetup.margins);
 
-const pageSizes = [
-  { id: "A4", label: "A4 (210×297)", w: 210, h: 297 },
-  { id: "A3", label: "A3 (297×420)", w: 297, h: 420 },
-  { id: "A5", label: "A5 (148×210)", w: 148, h: 210 },
-  { id: "Letter", label: "Letter (216×279)", w: 216, h: 279 },
-  { id: "Legal", label: "Legal (216×356)", w: 216, h: 356 },
-  { id: "ID_CARD", label: m.template_size_id_card(), w: 53.98, h: 85.6 },
-  { id: "BADGE", label: m.template_size_badge(), w: 54, h: 86 },
-  { id: "Custom", label: m.template_size_custom(), w: 0, h: 0 },
-];
+const pageSizes = $derived(
+  SHEET_SIZES.map((id) => ({
+    id,
+    label:
+      id === "ID_CARD"
+        ? m.common_print_sheet_id_card()
+        : id === "BADGE"
+          ? m.common_print_sheet_badge()
+          : id === "Custom"
+            ? m.common_print_sheet_custom()
+            : id,
+    ...PAGE_SIZES[id],
+  })),
+);
 
 function updatePageSetup(updates: Record<string, unknown>) {
   store.updatePageSetup(updates as any);
@@ -66,9 +71,9 @@ function toggleOrientation() {
               <DocumentPage size={14} />
             </div>
             <div class="size-info">
-              <span class="size-name">{size.id}</span>
-              {#if size.w > 0}
-                <span class="size-dims">{size.w}×{size.h}</span>
+              <span class="size-name">{size.label}</span>
+              {#if size.id !== "Custom"}
+                <span class="size-dims">{size.width}×{size.height}</span>
               {/if}
             </div>
           </button>

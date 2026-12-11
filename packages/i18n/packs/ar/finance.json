@@ -457,6 +457,7 @@
   "finance_ui_voucher_details": "بيانات السند",
   "finance_ui_voucher_number_optional": "رقم السند (اختياري)",
   "finance_ui_year_to_date": "حتى الآن",
+  "finance_ui_all_time": "كل الفترات",
   "finance_ui_fee_status_cancelled": "ملغاة",
   "finance_ui_fee_status_refunded": "مستردة",
   "finance_ui_delete": "حذف",

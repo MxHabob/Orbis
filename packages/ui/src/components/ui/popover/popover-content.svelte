@@ -37,7 +37,7 @@ const getDirection = useDocumentDirection();
 		{align}
 		{collisionPadding}
 		class={cn(
-			"bg-popover border text-popover-foreground data-open:animate-in data-closed:animate-out data-closed:fade-out-0 data-open:fade-in-0 flex flex-col gap-2.5 rounded-md p-2.5 text-sm shadow-md duration-75 z-50 w-72 origin-(--transform-origin) outline-hidden",
+			"bg-popover border text-popover-foreground data-open:animate-in data-closed:animate-out data-closed:fade-out-0 data-open:fade-in-0 flex flex-col gap-2.5 rounded-md p-2.5 text-sm shadow-md duration-75 z-50 max-h-[min(var(--bits-popover-content-available-height,100dvh),var(--orbis-overlay-max-height,100dvh))] w-72 overflow-y-auto overscroll-contain origin-(--transform-origin) outline-hidden",
 			className
 		)}
 		{...restProps}

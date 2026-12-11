@@ -1,4 +1,8 @@
-import type { MultiUpConfig } from "@docforge/core";
+import type {
+  PrintScopeOption,
+  UnifiedPrintConfig,
+} from "$lib/shared/components/print-dialog.svelte";
+import { isSheetSize, type MultiUpConfig } from "@docforge/core";
 import { preferencesService } from "$lib/core/preferences/preferences.svelte";
 
 // ═══════════════════════════════════════════════════════════════
@@ -11,20 +15,26 @@ export type PrintPreferences = Omit<
   "templateWidthMm" | "templateHeightMm"
 >;
 
+interface PrintRequestOptions {
+  sourceKey?: string;
+  documentType?: string;
+  defaultTemplateCode?: string;
+  parameters?: Record<string, unknown>;
+  reportCode?: string;
+  scopes?: PrintScopeOption[];
+  unifiedReport?: UnifiedPrintConfig;
+  preparedPdf?: { bytes: Uint8Array; title: string; filename?: string };
+  printCurrentPage?: boolean;
+}
+
 export interface PrintDialogState {
   isOpen: boolean;
   entityType: string;
-  documentType?: string;
+  requestId: number;
+  options?: PrintRequestOptions;
   entityIds: string[];
   entityLabels?: string[];
-  contexts?: Record<string, unknown>[];
-  preferences: Partial<PrintPreferences>;
 }
-
-const PRINT_PREFERENCES_KEY = "orbis_print_preferences";
-const PRINT_TEMPLATE_MAP_KEY = "orbis_print_selected_templates";
-const PRINT_ACTIVE_TAB_KEY = "orbis_print_active_tab";
-const SHEET_SIZES = ["A4", "A3", "A5", "Letter", "Legal", "Custom"] as const;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
@@ -38,11 +48,8 @@ function readPrintPreferences(value: unknown): Partial<PrintPreferences> {
   if (!isRecord(value)) return {};
 
   const preferences: Partial<PrintPreferences> = {};
-  if (
-    typeof value.sheetSize === "string" &&
-    SHEET_SIZES.includes(value.sheetSize as (typeof SHEET_SIZES)[number])
-  ) {
-    preferences.sheetSize = value.sheetSize as PrintPreferences["sheetSize"];
+  if (isSheetSize(value.sheetSize)) {
+    preferences.sheetSize = value.sheetSize;
   }
   if (
     value.sheetOrientation === "portrait" ||
@@ -118,114 +125,67 @@ function readPrintPreferences(value: unknown): Partial<PrintPreferences> {
   return preferences;
 }
 
-function loadPrintPreferences(): Partial<PrintPreferences> {
-  const fromPrefs = readPrintPreferences(
-    preferencesService.get("print.preferences"),
-  );
-  if (Object.keys(fromPrefs).length > 0) return fromPrefs;
-  if (typeof localStorage === "undefined") return {};
-  try {
-    const saved = localStorage.getItem(PRINT_PREFERENCES_KEY);
-    if (!saved) return {};
-    const parsed = readPrintPreferences(JSON.parse(saved));
-    if (Object.keys(parsed).length > 0) {
-      preferencesService.set("print.preferences", parsed);
-    }
-    return parsed;
-  } catch (error) {
-    console.error("Failed to restore print preferences:", error);
-    return {};
-  }
+// Existing global preferences have no page or template identity.
+function getPrintSettings(scope: string) {
+  const entry = preferencesService.get("print.preferences")[scope];
+  return isRecord(entry) ? entry : {};
 }
 
-// Global reactive state
+function savePrintSettings(scope: string, entry: Record<string, unknown>) {
+  preferencesService.set("print.preferences", {
+    ...preferencesService.get("print.preferences"),
+    [scope]: entry,
+  });
+}
+
 export const printState = $state<PrintDialogState>({
   isOpen: false,
   entityType: "",
-  documentType: undefined,
+  requestId: 0,
   entityIds: [],
-  preferences: loadPrintPreferences(),
 });
 
-export function savePrintPreferences(config: MultiUpConfig) {
-  const {
-    templateWidthMm: _templateWidthMm,
-    templateHeightMm: _templateHeightMm,
-    ...configPreferences
-  } = config;
-  const preferences = readPrintPreferences(configPreferences);
-  printState.preferences = preferences;
-  preferencesService.set("print.preferences", preferences);
+export function getSavedPrintPreferences(scope: string, templateId: string) {
+  const { layouts } = getPrintSettings(scope);
+  return readPrintPreferences(
+    isRecord(layouts) ? layouts[templateId] : undefined,
+  );
 }
 
-function getTemplateScopeKey(entityType: string, documentType?: string) {
-  return `${entityType}::${documentType ?? ""}`;
-}
-
-function loadSelectedTemplates(): Record<string, string> {
-  const fromPrefs = preferencesService.get("print.selectedTemplates");
-  if (Object.keys(fromPrefs).length > 0) return fromPrefs;
-  if (typeof localStorage === "undefined") return {};
-  try {
-    const raw = localStorage.getItem(PRINT_TEMPLATE_MAP_KEY);
-    if (!raw) return {};
-    const parsed = JSON.parse(raw);
-    if (!isRecord(parsed)) return {};
-    const sanitized = Object.fromEntries(
-      Object.entries(parsed).filter(
-        ([, v]) => typeof v === "string" && v.trim(),
-      ),
-    ) as Record<string, string>;
-    if (Object.keys(sanitized).length > 0) {
-      preferencesService.set("print.selectedTemplates", sanitized);
-    }
-    return sanitized;
-  } catch {
-    return {};
+export function savePrintPreferences(
+  scope: string,
+  templateId: string,
+  config: MultiUpConfig | null,
+) {
+  const entry = getPrintSettings(scope);
+  const layouts = isRecord(entry.layouts) ? { ...entry.layouts } : {};
+  if (config) {
+    layouts[templateId] = readPrintPreferences(config);
+  } else {
+    delete layouts[templateId];
   }
+  savePrintSettings(scope, { ...entry, layouts });
 }
 
-export function getSavedPrintTemplateId(
-  entityType: string,
-  documentType?: string,
-): string | null {
-  const map = loadSelectedTemplates();
-  const id = map[getTemplateScopeKey(entityType, documentType)];
+export function getSavedPrintTemplateId(scope: string): string | null {
+  const id = preferencesService.get("print.selectedTemplates")[scope];
   return typeof id === "string" && id.trim() ? id : null;
 }
 
-export function saveSelectedPrintTemplateId(
-  entityType: string,
-  documentType: string | undefined,
-  templateId: string,
-) {
+export function saveSelectedPrintTemplateId(scope: string, templateId: string) {
   if (!templateId) return;
-  const next = {
-    ...loadSelectedTemplates(),
-    [getTemplateScopeKey(entityType, documentType)]: templateId,
-  };
-  preferencesService.set("print.selectedTemplates", next);
+  preferencesService.set("print.selectedTemplates", {
+    ...preferencesService.get("print.selectedTemplates"),
+    [scope]: templateId,
+  });
 }
 
-export function getSavedPrintActiveTab(): "layout" | "preview" {
-  const fromPrefs = preferencesService.get("print.activeTab");
-  if (fromPrefs === "preview") return "preview";
-  if (typeof localStorage === "undefined") return "layout";
-  try {
-    const tab = localStorage.getItem(PRINT_ACTIVE_TAB_KEY);
-    if (tab === "preview") {
-      preferencesService.set("print.activeTab", "preview");
-      return "preview";
-    }
-    return "layout";
-  } catch {
-    return "layout";
-  }
+export function getSavedPrintActiveTab(scope: string): "layout" | "preview" {
+  return getPrintSettings(scope).activeTab === "layout" ? "layout" : "preview";
 }
 
-export function savePrintActiveTab(tab: string) {
-  if (tab !== "layout" && tab !== "preview") return;
-  preferencesService.set("print.activeTab", tab);
+export function savePrintActiveTab(scope: string, tab: "layout" | "preview") {
+  savePrintSettings(scope, { ...getPrintSettings(scope), activeTab: tab });
 }
 
 /**
@@ -238,17 +198,13 @@ export function openPrintDialog(
   entityType: string,
   entityIds: string[],
   entityLabels?: string[],
-  options?: {
-    documentType?: string;
-    contexts?: Record<string, unknown>[];
-  },
+  options?: PrintRequestOptions,
 ) {
-  printState.preferences = loadPrintPreferences();
   printState.entityType = entityType;
-  printState.documentType = options?.documentType;
+  printState.options = options;
+  printState.requestId += 1;
   printState.entityIds = entityIds;
   printState.entityLabels = entityLabels;
-  printState.contexts = options?.contexts;
   printState.isOpen = true;
 }
 

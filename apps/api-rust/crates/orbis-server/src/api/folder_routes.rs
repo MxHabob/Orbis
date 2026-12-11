@@ -307,12 +307,12 @@ pub fn folder_routes() -> Router<AppState> {
             get(list_curriculum_folders).post(get_or_create_curriculum_folder),
         )
         .route(
-            "/api/v1/folders/student/{student_id}",
+            "/api/v1/folders/student/:student_id",
             get(get_or_create_student_folder),
         )
         .route(
-            "/api/v1/folders/{id}",
+            "/api/v1/folders/:id",
             get(get_folder).patch(update_folder).delete(delete_folder),
         )
-        .route("/api/v1/folders/{id}/contents", get(get_folder_contents))
+        .route("/api/v1/folders/:id/contents", get(get_folder_contents))
 }

@@ -1,15 +1,9 @@
-import {
-  AvatarController,
-  type AvatarHat,
-  Avatar as CompanionAvatar,
-  pickNextAvatarHat,
-} from "@orbis/avatar-engine/native";
-import React, { useCallback, useEffect, useState } from "react";
-import { View } from "react-native";
+import { useState } from "react";
+import { Image } from "expo-image";
+import { View, useWindowDimensions } from "react-native";
 import { ScreenScrollView } from "@/components/layout/screen-scroll-view";
 import { Button } from "@/components/ui/button";
 import { LanguageToggle } from "@/components/ui/language-toggle";
-import { OrganizationLogo } from "@/components/ui/organization-logo";
 import { useI18n } from "@/lib/i18n";
 import { Text } from "@/components/ui/text";
 
@@ -19,27 +13,13 @@ export function WelcomeOnboarding({
   onContinue: () => Promise<void>;
 }) {
   const { t, locale, setLocale } = useI18n();
+  const { height } = useWindowDimensions();
+  const compact = height < 680;
   const [isContinuing, setIsContinuing] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [avatarHat, setAvatarHat] = useState<AvatarHat>("graduation");
-  const [avatarController] = useState(() => new AvatarController());
-
-  useEffect(
-    () => () => {
-      avatarController.destroy();
-    },
-    [avatarController],
-  );
-
-  const handleAvatarPress = useCallback(() => {
-    setAvatarHat((current) => pickNextAvatarHat(current));
-    avatarController.tapReaction();
-  }, [avatarController]);
-
   async function handleContinue() {
     setIsContinuing(true);
     setErrorMessage(null);
-    avatarController.celebrate();
     try {
       await onContinue();
     } catch (error) {
@@ -47,7 +27,6 @@ export function WelcomeOnboarding({
         "[Mobile Onboarding] Failed to save completion state.",
         error,
       );
-      avatarController.error();
       setErrorMessage(t("onboarding_continue_error"));
     } finally {
       setIsContinuing(false);
@@ -57,13 +36,19 @@ export function WelcomeOnboarding({
   return (
     <ScreenScrollView
       edges={["top", "bottom", "left", "right"]}
-      scrollViewProps={{
-        contentContainerClassName:
-          "flex-grow justify-between gap-eight px-six pb-six pt-four",
+      contentContainerStyle={{
+        flexGrow: 1,
+        width: "100%",
+        maxWidth: 480,
+        alignSelf: "center",
+        justifyContent: "space-between",
+        gap: compact ? 20 : 32,
+        paddingHorizontal: 24,
+        paddingTop: 16,
+        paddingBottom: 24,
       }}
     >
-      <View className="flex-row items-center justify-between">
-        <OrganizationLogo size={36} />
+      <View className="flex-row items-center justify-end">
         <LanguageToggle
           accessibilityLabel={
             locale === "ar" ? "Switch to English" : "التبديل إلى العربية"
@@ -82,22 +67,23 @@ export function WelcomeOnboarding({
         />
       </View>
 
-      <View className="items-center gap-six py-eight">
-        <CompanionAvatar
-          size={136}
-          controller={avatarController}
-          hat={avatarHat}
-          label={t("onboarding_title")}
-          onPress={handleAvatarPress}
+      <View className="items-center gap-five">
+        <Image
+          source={require("../../../assets/images/icon.png")}
+          accessibilityIgnoresInvertColors
+          contentFit="contain"
+          style={{
+            width: compact ? 72 : 96,
+            height: compact ? 72 : 96,
+            borderRadius: 22,
+          }}
         />
-        <View className="max-w-sm gap-three">
-          <Text className="text-center text-[28px] leading-9 font-bold tracking-tight text-foreground">
-            {t("onboarding_title")}
-          </Text>
-          <Text className="text-center text-[15px] leading-6 text-muted-foreground">
-            {t("onboarding_description")}
-          </Text>
-        </View>
+        <Text
+          accessibilityRole="header"
+          className="text-center text-3xl font-bold text-foreground"
+        >
+          Orbis
+        </Text>
       </View>
 
       <View className="gap-three">
@@ -110,7 +96,7 @@ export function WelcomeOnboarding({
           </Text>
         ) : null}
         <Button
-          title={t("onboarding_continue")}
+          title={t("auth_institution_search_title")}
           onPress={() => void handleContinue()}
           loading={isContinuing}
           disabled={isContinuing}

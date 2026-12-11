@@ -312,6 +312,48 @@ export class ApiTransport {
     return unwrapHttpResponse<T>(parsed);
   }
 
+  async requestBlob(
+    method: "GET" | "POST",
+    path: string,
+    body?: unknown,
+    isRetry = false,
+  ): Promise<Uint8Array> {
+    const headers: Record<string, string> = this.buildRequestHeaders();
+    if (body !== undefined) {
+      headers["Content-Type"] = "application/json";
+    }
+    const response = await this.transportFetch(`${this.baseUrl}${path}`, {
+      method,
+      headers,
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+    if (
+      response.status === 401 &&
+      !isRetry &&
+      !path.includes("/api/v1/auth/")
+    ) {
+      const nextToken = await invokeSessionRecovery({
+        status: response.status,
+        url: `${this.baseUrl}${path}`,
+      });
+      if (nextToken) {
+        this.setToken(nextToken);
+        notifyTokenUpdated(nextToken);
+        return this.requestBlob(method, path, body, true);
+      }
+    }
+    if (!response.ok) {
+      let errBody: unknown = response.statusText;
+      try {
+        errBody = await response.json();
+      } catch {
+        // fallback to statusText
+      }
+      throw new ApiRequestError(response.status, errBody);
+    }
+    return new Uint8Array(await response.arrayBuffer());
+  }
+
   async invokeDesktop<T>(
     command: string,
     args?: Record<string, unknown>,

@@ -363,7 +363,7 @@
   "auth_login_sign_in_to_continue": "سجل الدخول للمتابعة",
   "auth_login_stay_signed_in": "البقاء متصلاً على هذا الجهاز",
   "auth_login_submit": "تسجيل الدخول",
-  "auth_login_submitting": "جارٍ تسجيل الدخول...",
+  "auth_login_submitting": "تسجيل الدخول…",
   "auth_login_terms_prefix": "بتسجيل دخولك فإنك توافق على",
   "auth_mfa_admin_enrollment_warning": "تتطلب سياسة المؤسسة تفعيل التحقق الثنائي (MFA) لحسابك الإداري من إعدادات الحساب.",
   "auth_provider_back_to_login": "العودة لتسجيل الدخول",

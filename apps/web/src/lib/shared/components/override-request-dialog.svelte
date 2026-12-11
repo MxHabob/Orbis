@@ -140,7 +140,7 @@ async function submit(event: SubmitEvent) {
           </div>
         {/if}
         {#if request.draftPreserved}
-          <p class="rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-300">
+          <p class="rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-xs text-warning">
             {m.common_override_draft_preserved()}
           </p>
         {/if}

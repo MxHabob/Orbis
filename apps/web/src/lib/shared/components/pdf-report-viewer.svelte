@@ -1,4 +1,5 @@
 <script lang="ts">
+import { openPrintDialog } from "$lib/stores/print.svelte";
 import { LoadingIndicator } from "@orbis/ui";
 import * as m from "$lib/paraglide/messages";
 /**
@@ -171,27 +172,11 @@ $effect(() => {
 });
 
 function handleNativePrint() {
-  if (!pdfUrl) return;
-
-  const iframe = document.getElementById(
-    "report-viewer-iframe",
-  ) as HTMLIFrameElement | null;
-  try {
-    if (iframe?.contentWindow) {
-      iframe.contentWindow.focus();
-      iframe.contentWindow.print();
-      return;
-    }
-  } catch {
-    // Fallback below for WebKitGTK / cross-context PDF viewers
-  }
-
-  const popup = window.open(pdfUrl, "_blank");
-  if (popup) {
-    popup.focus();
-    return;
-  }
-  handleDownload();
+  if (!currentBytes || !currentMime.includes("pdf")) return;
+  openPrintDialog("report", [], undefined, {
+    preparedPdf: { bytes: currentBytes, title: reportTitle, filename },
+  });
+  open = false;
 }
 
 function handleDownload() {
@@ -263,7 +248,7 @@ function handleDownload() {
     <DialogFooter class="shrink-0 p-4 border-t border-border bg-card flex items-center sm:justify-between">
       <div class="flex items-center gap-2 hidden sm:flex">
         {#if pdfUrl}
-            <div class="flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400 text-xs font-semibold px-2 py-1 bg-emerald-500/10 rounded-md">
+            <div class="flex items-center gap-1.5 text-success text-xs font-semibold px-2 py-1 bg-success/10 rounded-md">
                 <CheckCircle size={14} />
                 <span>{m.shared_ui_ready()}</span>
             </div>

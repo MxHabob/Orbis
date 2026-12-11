@@ -212,6 +212,7 @@ let isScrolledX = $state(false);
 let measureRafId: number | null = null;
 let mountLoadRafId: number | null = null;
 let scrollLeftRafId: number | null = null;
+let scrollTopRafId: number | null = null;
 let viewportH = $state(400);
 let viewportW = $state(800);
 let sorts = $state<SortSpec[]>([]);
@@ -910,20 +911,26 @@ function syncScrollNow() {
     }
   }
 
-  const stepPx = Math.max(1, rowStep * rowSize);
-  const currentBucket = Math.floor(virtualScrollTop / stepPx);
-  const nextBucket = Math.floor(nextTop / stepPx);
-  if (
-    currentBucket !== nextBucket ||
-    (nextTop === 0 && virtualScrollTop !== 0)
-  ) {
-    virtualScrollTop = nextTop;
-    scrollTop = nextTop;
-  } else if (totalHeight - nextTop - viewportBodyHeight <= rowSize * 8) {
-    scrollTop = nextTop;
+  if (scrollTopRafId === null) {
+    scrollTopRafId = requestAnimationFrame(() => {
+      scrollTopRafId = null;
+      if (!bodyEl) return;
+      const top = bodyEl.scrollTop;
+      const stepPx = Math.max(1, rowStep * rowSize);
+      const currentBucket = Math.floor(virtualScrollTop / stepPx);
+      const nextBucket = Math.floor(top / stepPx);
+      if (
+        currentBucket !== nextBucket ||
+        (top === 0 && virtualScrollTop !== 0)
+      ) {
+        virtualScrollTop = top;
+        scrollTop = top;
+      } else if (totalHeight - top - viewportBodyHeight <= rowSize * 8) {
+        scrollTop = top;
+      }
+      requestMoreIfNeeded();
+    });
   }
-
-  requestMoreIfNeeded();
 }
 
 function requestMoreIfNeeded(force = false) {
@@ -2042,6 +2049,10 @@ export function scrollToColumnProp(prop: string) {
         if (scrollLeftRafId !== null) {
           cancelAnimationFrame(scrollLeftRafId);
           scrollLeftRafId = null;
+        }
+        if (scrollTopRafId !== null) {
+          cancelAnimationFrame(scrollTopRafId);
+          scrollTopRafId = null;
         }
         if (serverQueryTimer !== null) {
           clearTimeout(serverQueryTimer);

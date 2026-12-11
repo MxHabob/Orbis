@@ -1,3 +1,4 @@
+import { getPageDimensions } from "@docforge/core";
 import { FloppyDisk, Grid } from "@orbis/icons";
 import * as m from "$lib/paraglide/messages";
 // ═══════════════════════════════════════════════════════════════
@@ -1025,6 +1026,21 @@ export function createEditorStore(initialDoc: TemplateDocument) {
 
   // ── Cleanup ──────────────────────────────────────────────
 
+  function loadDocument(doc: TemplateDocument): void {
+    if (autoSaveTimer) clearTimeout(autoSaveTimer);
+    autoSaveTimer = null;
+    document = doc;
+    savedSnapshot = JSON.stringify(doc);
+    isDirty = false;
+    liveEdit = null;
+    selectedIds = [];
+    activeGroupId = null;
+    editingNodeId = null;
+    activePageIndex = 0;
+    undoStack = [];
+    redoStack = [];
+  }
+
   function destroy(): void {
     if (autoSaveTimer) clearTimeout(autoSaveTimer);
   }
@@ -1610,15 +1626,9 @@ export function createEditorStore(initialDoc: TemplateDocument) {
     getNodeBounds,
 
     // Load
-    loadDocument(doc: TemplateDocument) {
-      document = doc;
-      savedSnapshot = JSON.stringify(doc);
-      isDirty = false;
-      liveEdit = null;
-      selectedIds = [];
-      activePageIndex = 0;
-      undoStack = [];
-      redoStack = [];
+    loadDocument,
+    discardChanges() {
+      loadDocument(JSON.parse(savedSnapshot) as TemplateDocument);
     },
     restoreDraft(draftDoc: TemplateDocument) {
       document = draftDoc;
@@ -1661,33 +1671,21 @@ export type EditorStore = ReturnType<typeof createEditorStore>;
 // ── Helpers ──────────────────────────────────────────────────
 
 function getEffectivePageWidth(setup: PageSetup): number {
-  const size = getEffectivePageDimensions(setup);
-  return setup.orientation === "landscape" ? size.height : size.width;
+  return getPageDimensions(
+    setup.size,
+    setup.orientation,
+    setup.width,
+    setup.height,
+  ).width;
 }
 
 function getEffectivePageHeight(setup: PageSetup): number {
-  const size = getEffectivePageDimensions(setup);
-  return setup.orientation === "landscape" ? size.width : size.height;
-}
-
-function getEffectivePageDimensions(setup: PageSetup): {
-  width: number;
-  height: number;
-} {
-  const sizes: Record<string, { width: number; height: number }> = {
-    A4: { width: 210, height: 297 },
-    A3: { width: 297, height: 420 },
-    A5: { width: 148, height: 210 },
-    Letter: { width: 216, height: 279 },
-    Legal: { width: 216, height: 356 },
-    ID_CARD: { width: 53.98, height: 85.6 },
-    BADGE: { width: 54, height: 86 },
-  };
-  const size =
-    setup.size === "Custom"
-      ? { width: setup.width ?? 210, height: setup.height ?? 297 }
-      : (sizes[setup.size] ?? { width: 210, height: 297 });
-  return size;
+  return getPageDimensions(
+    setup.size,
+    setup.orientation,
+    setup.width,
+    setup.height,
+  ).height;
 }
 
 function createDefaultNode(

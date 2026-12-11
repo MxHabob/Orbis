@@ -229,7 +229,7 @@ async function handleSubmit(e: SubmitEvent) {
                   m.common_period_form_parent_none()
                 : m.common_period_form_parent_none()}
             </SelectTrigger>
-            <SelectContent class="max-h-60 overflow-y-auto">
+            <SelectContent class="[--orbis-overlay-max-height:15rem]">
               <SelectItem value="">{m.common_period_form_parent_none()}</SelectItem>
               {#each periodsList as p}
                 <SelectItem value={String(p.id)}>

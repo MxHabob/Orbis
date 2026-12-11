@@ -107,8 +107,11 @@ pub enum PageSize {
     A4,
     A3,
     A5,
+    A6,
+    B5,
     Letter,
     Legal,
+    Tabloid,
     #[serde(rename = "ID_CARD")]
     IdCard,
     #[serde(rename = "BADGE")]
@@ -123,8 +126,11 @@ impl PageSize {
             PageSize::A4 => (210.0, 297.0),
             PageSize::A3 => (297.0, 420.0),
             PageSize::A5 => (148.0, 210.0),
+            PageSize::A6 => (105.0, 148.0),
+            PageSize::B5 => (176.0, 250.0),
             PageSize::Letter => (216.0, 279.0),
             PageSize::Legal => (216.0, 356.0),
+            PageSize::Tabloid => (279.4, 431.8),
             PageSize::IdCard => (53.98, 85.6),
             PageSize::Badge => (54.0, 86.0),
             PageSize::Custom => (210.0, 297.0), // default to A4

@@ -299,7 +299,7 @@ export async function exportTemplateAsPdf(
   doc: TemplateDocument,
   title: string | undefined,
   locale: string,
-): Promise<"saved" | "printed" | "failed"> {
+): Promise<"saved" | "failed"> {
   try {
     const plainDoc = buildPlainDocumentWithoutVariables(doc);
     const pdfBytes = await api.previewTemplate(
@@ -323,20 +323,6 @@ export async function exportTemplateAsPdf(
     });
     return saved ? "saved" : "failed";
   } catch {
-    const res = await cloneActivePageSvg();
-    if (!res) return "failed";
-    const xml = new XMLSerializer().serializeToString(res.svg);
-    const filename = getSafeTemplateFileName(title, "pdf");
-    const printHtml = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${filename}</title><style>@page{margin:0}body{margin:0;display:flex;justify-content:center;align-items:flex-start;background:#fff}svg{width:100%;height:auto;display:block}</style></head><body>${xml}<script>window.onload=()=>{window.focus();window.print();}<\/script></body></html>`;
-    const blobUrl = URL.createObjectURL(
-      new Blob([printHtml], { type: "text/html;charset=utf-8" }),
-    );
-    const win = window.open(blobUrl, "_blank");
-    if (!win) {
-      URL.revokeObjectURL(blobUrl);
-      return "failed";
-    }
-    setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
-    return "printed";
+    return "failed";
   }
 }

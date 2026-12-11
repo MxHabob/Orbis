@@ -1,5 +1,6 @@
 import type { ApiTransport } from "../transport";
 import { ApiRequestError } from "../transport";
+import { realtimeSync } from "../realtime-sync";
 import {
   registerStudent as sdk_registerStudent,
   checkDuplicate as sdk_checkDuplicate,
@@ -368,7 +369,7 @@ export function createPeopleApi(transport: ApiTransport) {
       items: BulkRegisterStudentCommandItem[],
       options?: { atomic?: boolean; dryRun?: boolean },
     ): Promise<BulkRegisterJobDto> {
-      return requestJson<BulkRegisterJobDto>(
+      const job = await requestJson<BulkRegisterJobDto>(
         "/api/v1/students/bulk-register/jobs",
         {
           method: "POST",
@@ -379,6 +380,8 @@ export function createPeopleApi(transport: ApiTransport) {
           }),
         },
       );
+      realtimeSync.emitLocal("jobs", "/api/v1/students/bulk-register/jobs");
+      return job;
     },
 
     async getBulkRegisterJob(
@@ -499,7 +502,7 @@ export function createPeopleApi(transport: ApiTransport) {
       items: BulkRegisterEmployeeCommandItem[],
       options?: { atomic?: boolean; dryRun?: boolean },
     ): Promise<BulkRegisterEmployeeJobDto> {
-      return requestJson<BulkRegisterEmployeeJobDto>(
+      const job = await requestJson<BulkRegisterEmployeeJobDto>(
         "/api/v1/employees/bulk-register/jobs",
         {
           method: "POST",
@@ -510,6 +513,8 @@ export function createPeopleApi(transport: ApiTransport) {
           }),
         },
       );
+      realtimeSync.emitLocal("jobs", "/api/v1/employees/bulk-register/jobs");
+      return job;
     },
 
     async getBulkRegisterEmployeeJob(

@@ -2,7 +2,7 @@ import { goto } from "$app/navigation";
 import { page } from "$app/state";
 import * as m from "$lib/paraglide/messages";
 import { getLocale, localizeHref } from "$lib/paraglide/runtime";
-import { formatDate } from "$lib/core/i18n";
+import { formatDate, l } from "$lib/core/i18n";
 import { api, extractErrorMessage } from "$lib/api";
 import type { EmployeeDetailDto } from "$lib/api/types";
 import { buildExportFilename, exportToExcel } from "$lib/shared/utils/export";
@@ -323,8 +323,7 @@ export function createEmployeeDirectoryState(getOrgId: () => string) {
       __idx: i + 1,
       __selected: selectedIds.has(emp.id),
       full_name:
-        emp.full_name ||
-        emp.full_name_ar ||
+        l(emp.full_name_ar, emp.full_name) ||
         `${emp.first_name} ${emp.last_name}`,
       job_dept:
         emp.department || emp.org_unit_name

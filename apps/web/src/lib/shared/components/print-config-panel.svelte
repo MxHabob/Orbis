@@ -21,31 +21,63 @@ import {
 } from "@orbis/ui/accordion";
 import { Separator } from "@orbis/ui/separator";
 
-import type { MultiUpConfig, SheetSize } from "@docforge/core";
+import {
+  isSheetSize,
+  PAGE_SIZES,
+  SHEET_SIZES,
+  type MultiUpConfig,
+  type SheetSize,
+} from "@docforge/core";
 
 let {
   config = $bindable(),
   onConfigChange,
   disabled = false,
+  fullPage = false,
 }: {
   config: MultiUpConfig;
   onConfigChange?: () => void;
   disabled?: boolean;
+  fullPage?: boolean;
 } = $props();
 
-const sheetSizes: { value: SheetSize; label: string }[] = [
-  { value: "A4", label: "A4 (210×297mm)" },
-  { value: "A3", label: "A3 (297×420mm)" },
-  { value: "A5", label: "A5 (148×210mm)" },
-  { value: "Letter", label: "Letter (216×279mm)" },
-  { value: "Legal", label: "Legal (216×356mm)" },
-];
+function sheetSizeLabel(size: SheetSize) {
+  if (size === "Custom") return m.common_print_sheet_custom();
+  const { width, height } = PAGE_SIZES[size];
+  const name =
+    size === "ID_CARD"
+      ? m.common_print_sheet_id_card()
+      : size === "BADGE"
+        ? m.common_print_sheet_badge()
+        : size;
+  return `${name} (${width}×${height} mm)`;
+}
 
-function onSheetSizeChange(val: string) {
-  if (val) {
-    config.sheetSize = val as SheetSize;
-    onConfigChange?.();
+function onSheetSizeChange(value: string | undefined) {
+  if (!isSheetSize(value)) return;
+  if (value === "Custom") {
+    const current = PAGE_SIZES[config.sheetSize];
+    config.customSheetWidthMm ??= current.width;
+    config.customSheetHeightMm ??= current.height;
   }
+  config.sheetSize = value;
+  onConfigChange?.();
+}
+
+function updateCustomDimension(
+  field: "customSheetWidthMm" | "customSheetHeightMm",
+  input: HTMLInputElement,
+) {
+  const value = input.valueAsNumber;
+  if (!Number.isFinite(value) || value <= 0) {
+    input.value = String(
+      config[field] ??
+        PAGE_SIZES.Custom[field === "customSheetWidthMm" ? "width" : "height"],
+    );
+    return;
+  }
+  config[field] = value;
+  onConfigChange?.();
 }
 
 function onOrientationChange(val: string) {
@@ -65,6 +97,7 @@ function onFillOrderChange(val: string) {
 const layoutPreset = $derived.by(() => {
   if (!config.forcedGrid) return "auto";
   const { columns, rows } = config.forcedGrid;
+  if (columns === 1 && rows === 1) return "1";
   if ((columns === 2 && rows === 1) || (columns === 1 && rows === 2))
     return "2";
   if (columns === 2 && rows === 2) return "4";
@@ -73,18 +106,23 @@ const layoutPreset = $derived.by(() => {
   return "custom";
 });
 
+const layoutOptions = $derived([
+  { value: "auto", label: m.common_print_multi_up_layout_auto() },
+  { value: "1", label: m.common_print_layout_1() },
+  { value: "2", label: m.common_print_multi_up_layout_2() },
+  { value: "4", label: m.common_print_multi_up_layout_4() },
+  { value: "6", label: m.common_print_multi_up_layout_6() },
+  { value: "custom", label: m.common_print_multi_up_layout_custom() },
+]);
+
 function onLayoutPresetChange(val: string) {
   if (!val) return;
   const isLandscape = config.sheetOrientation === "landscape";
-  if (
-    val !== "auto" &&
-    config.sheetSize === "A5" &&
-    (val === "2" || val === "4" || val === "6")
-  ) {
-    config.sheetSize = "A4";
-  }
   if (val === "auto") {
     config.forcedGrid = undefined;
+  } else if (val === "1") {
+    config.forcedGrid = { columns: 1, rows: 1 };
+    config.scaleToFit = true;
   } else if (val === "2") {
     config.forcedGrid = isLandscape
       ? { columns: 2, rows: 1 }
@@ -123,15 +161,30 @@ function updateForcedGrid(field: "columns" | "rows", value: number) {
     </Label>
     <Select type="single" value={config.sheetSize} onValueChange={onSheetSizeChange} {disabled}>
       <SelectTrigger class="h-8 text-xs" {disabled}>
-        {sheetSizes.find(s => s.value === config.sheetSize)?.label ?? config.sheetSize}
+        {sheetSizeLabel(config.sheetSize)}
       </SelectTrigger>
       <SelectContent>
-        {#each sheetSizes as size (size.value)}
-          <SelectItem value={size.value}>{size.label}</SelectItem>
+        {#each SHEET_SIZES as size (size)}
+          <SelectItem value={size}>{sheetSizeLabel(size)}</SelectItem>
         {/each}
       </SelectContent>
     </Select>
   </div>
+
+  {#if config.sheetSize === "Custom"}
+    <div class="grid grid-cols-2 gap-2">
+      <label class="flex flex-col gap-1 text-xs">
+        {m.common_print_sheet_width_mm()}
+        <Input type="number" min={1} step="any" value={config.customSheetWidthMm ?? PAGE_SIZES.Custom.width}
+          onchange={(event) => updateCustomDimension("customSheetWidthMm", event.currentTarget)} {disabled} />
+      </label>
+      <label class="flex flex-col gap-1 text-xs">
+        {m.common_print_sheet_height_mm()}
+        <Input type="number" min={1} step="any" value={config.customSheetHeightMm ?? PAGE_SIZES.Custom.height}
+          onchange={(event) => updateCustomDimension("customSheetHeightMm", event.currentTarget)} {disabled} />
+      </label>
+    </div>
+  {/if}
 
   <!-- Orientation -->
   <div class="flex flex-col gap-1.5">
@@ -149,6 +202,7 @@ function updateForcedGrid(field: "columns" | "rows", value: number) {
     </Select>
   </div>
 
+  {#if !fullPage}
   <!-- Items per sheet / Forced grid -->
   <div class="flex flex-col gap-1.5">
     <Label class="text-xs font-semibold text-muted-foreground">
@@ -156,22 +210,12 @@ function updateForcedGrid(field: "columns" | "rows", value: number) {
     </Label>
     <Select type="single" value={layoutPreset} onValueChange={onLayoutPresetChange} {disabled}>
       <SelectTrigger class="h-8 text-xs" {disabled}>
-        {layoutPreset === "auto"
-          ? m.common_print_multi_up_layout_auto()
-          : layoutPreset === "2"
-            ? m.common_print_multi_up_layout_2()
-            : layoutPreset === "4"
-              ? m.common_print_multi_up_layout_4()
-              : layoutPreset === "6"
-                ? m.common_print_multi_up_layout_6()
-                : m.common_print_multi_up_layout_custom()}
+        {layoutOptions.find((option) => option.value === layoutPreset)?.label}
       </SelectTrigger>
       <SelectContent>
-        <SelectItem value="auto">{m.common_print_multi_up_layout_auto()}</SelectItem>
-        <SelectItem value="2">{m.common_print_multi_up_layout_2()}</SelectItem>
-        <SelectItem value="4">{m.common_print_multi_up_layout_4()}</SelectItem>
-        <SelectItem value="6">{m.common_print_multi_up_layout_6()}</SelectItem>
-        <SelectItem value="custom">{m.common_print_multi_up_layout_custom()}</SelectItem>
+        {#each layoutOptions as option (option.value)}
+          <SelectItem value={option.value}>{option.label}</SelectItem>
+        {/each}
       </SelectContent>
     </Select>
 
@@ -339,4 +383,5 @@ function updateForcedGrid(field: "columns" | "rows", value: number) {
       </AccordionContent>
     </AccordionItem>
   </Accordion>
+  {/if}
 </div>

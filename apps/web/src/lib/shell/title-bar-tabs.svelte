@@ -284,7 +284,7 @@ onMount(() => {
         <div class="relative z-10 flex items-center gap-1.5 min-w-0 flex-1">
           <span
             class="size-1.5 rounded-full shrink-0 transition-colors duration-150 {tab.dirty
-              ? 'bg-amber-500'
+              ? 'bg-warning'
               : active
                 ? 'bg-primary'
                 : 'bg-transparent'}"
@@ -349,7 +349,7 @@ onMount(() => {
           <DropdownMenuContent
             align="end"
             sideOffset={6}
-            class="w-60 max-h-72 overflow-y-auto p-1 z-50 select-none"
+            class="w-60 [--orbis-overlay-max-height:18rem] overflow-y-auto p-1 z-50 select-none"
           >
             {#each tabsStore.tabs as tab (tab.id)}
               {@const active = tab.id === tabsStore.activeTabId}
@@ -363,7 +363,7 @@ onMount(() => {
                 <div class="flex items-center gap-2 min-w-0 flex-1">
                   <span
                     class="size-1.5 rounded-full shrink-0 {tab.dirty
-                      ? 'bg-amber-500'
+                      ? 'bg-warning'
                       : active
                         ? 'bg-primary'
                         : 'bg-muted-foreground/35'}"

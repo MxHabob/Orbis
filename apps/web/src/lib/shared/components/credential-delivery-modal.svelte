@@ -127,8 +127,8 @@ function handleClose() {
               onclick={() => copyToClipboard(provisioning?.username || "", "username")}
             >
               {#if copiedUsername}
-                <Check size={12} class="text-emerald-500" />
-                <span class="text-emerald-500">{m.common_mfa_enroll_copied()}</span>
+                <Check size={12} class="text-success" />
+                <span class="text-success">{m.common_mfa_enroll_copied()}</span>
               {:else}
                 <Clipboard size={12} />
                 <span>{m.common_mfa_enroll_copy()}</span>
@@ -142,9 +142,9 @@ function handleClose() {
 
         <!-- Temporary Password Row (if present) -->
         {#if provisioning.temporary_password}
-          <div class="flex flex-col gap-1.5 rounded-lg border border-amber-500/30 bg-amber-500/5 dark:bg-amber-950/10 p-3 shadow-xs">
+          <div class="flex flex-col gap-1.5 rounded-lg border border-warning/30 bg-warning/5 p-3 shadow-xs">
             <div class="flex items-center justify-between">
-              <span class="text-xs font-semibold text-amber-700 dark:text-amber-400 flex items-center gap-1.5">
+              <span class="text-xs font-semibold text-warning flex items-center gap-1.5">
                 <LockClosed size={13} />
                 {m.credentials_password()}
               </span>
@@ -163,12 +163,12 @@ function handleClose() {
                 </button>
                 <button
                   type="button"
-                  class="flex items-center gap-1 text-[11px] text-amber-700 dark:text-amber-400 hover:underline cursor-pointer"
+                  class="flex items-center gap-1 text-[11px] text-warning hover:underline cursor-pointer"
                   onclick={() => copyToClipboard(provisioning?.temporary_password || "", "password")}
                 >
                   {#if copiedPassword}
-                    <Check size={12} class="text-emerald-500" />
-                    <span class="text-emerald-500">{m.common_mfa_enroll_copied()}</span>
+                    <Check size={12} class="text-success" />
+                    <span class="text-success">{m.common_mfa_enroll_copied()}</span>
                   {:else}
                     <Clipboard size={12} />
                     <span>{m.common_mfa_enroll_copy()}</span>
@@ -176,7 +176,7 @@ function handleClose() {
                 </button>
               </div>
             </div>
-            <div class="font-mono text-base font-bold tracking-wider text-amber-900 dark:text-amber-200 select-all">
+            <div class="font-mono text-base font-bold tracking-wider text-foreground select-all">
               {showPassword ? provisioning.temporary_password : "••••••••••••••••"}
             </div>
           </div>
@@ -184,7 +184,7 @@ function handleClose() {
 
         <!-- Security Warning Box -->
         <div class="flex items-start gap-2.5 rounded-lg bg-muted/60 p-3 border border-border/50 text-xs text-muted-foreground">
-          <InfoCircle size={15} class="shrink-0 text-amber-500 mt-0.5" />
+          <InfoCircle size={15} class="shrink-0 text-warning mt-0.5" />
           <div class="flex flex-col gap-0.5">
             <span class="font-semibold text-foreground">
               {m.credentials_must_change()}
@@ -214,8 +214,8 @@ function handleClose() {
         onclick={handleCopyAll}
       >
         {#if copiedAll}
-          <Check size={13} class="text-emerald-500" />
-          <span class="text-emerald-500">{m.common_mfa_enroll_copied()}</span>
+          <Check size={13} class="text-success" />
+          <span class="text-success">{m.common_mfa_enroll_copied()}</span>
         {:else}
           <Clipboard size={13} />
           <span>{m.credentials_copy_all()}</span>

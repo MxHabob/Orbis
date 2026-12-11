@@ -1,5 +1,7 @@
 import {
   api,
+  queryClient,
+  queryKeys,
   type FeeTemplateDto,
   type StudentFeeDto,
   type StudentDetailDto,
@@ -30,8 +32,20 @@ export class FinancialInfoState {
     this.isLoading = true;
     try {
       const [feeTpls, discountTpls] = await Promise.all([
-        api.listFeeTemplates().catch(() => []),
-        api.listDiscountTemplates().catch(() => []),
+        queryClient
+          .ensureQueryData({
+            queryKey: queryKeys.finance.feeTemplates(this.orgId),
+            queryFn: () => api.listFeeTemplates(),
+            staleTime: 5 * 60 * 1000,
+          })
+          .catch(() => []),
+        queryClient
+          .ensureQueryData({
+            queryKey: queryKeys.finance.discountTemplates(this.orgId),
+            queryFn: () => api.listDiscountTemplates(),
+            staleTime: 5 * 60 * 1000,
+          })
+          .catch(() => []),
       ]);
       this.feeTemplates = feeTpls || [];
       this.discountTemplates = discountTpls || [];

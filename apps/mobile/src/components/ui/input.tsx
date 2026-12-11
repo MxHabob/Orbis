@@ -22,6 +22,7 @@ import {
 import { Eye, EyeSlash } from "@orbis/icons/native";
 import { useTheme } from "@/hooks/use-theme";
 import { useColorScheme } from "@/hooks/use-color-scheme";
+import { useI18n } from "@/lib/i18n";
 import { Text } from "@/components/ui/text";
 
 export interface InputProps extends TextInputProps {
@@ -30,6 +31,7 @@ export interface InputProps extends TextInputProps {
   hint?: string;
   icon?: React.ReactNode;
   containerStyle?: ViewStyle;
+  inputDirection?: "ltr" | "rtl";
 }
 
 export const Input = React.memo<InputProps>(
@@ -40,10 +42,12 @@ export const Input = React.memo<InputProps>(
     icon,
     secureTextEntry,
     containerStyle,
+    inputDirection,
     style,
     ...props
   }) => {
     const theme = useTheme();
+    const { isArabic, t } = useI18n();
     const colorScheme = useColorScheme();
     const isDark = colorScheme === "dark";
 
@@ -52,11 +56,21 @@ export const Input = React.memo<InputProps>(
 
     const isPassword = !!secureTextEntry;
     const isActualSecure = isPassword && !showPassword;
+    const isStructured =
+      isPassword ||
+      props.keyboardType === "email-address" ||
+      props.keyboardType === "url" ||
+      props.keyboardType === "phone-pad" ||
+      props.keyboardType === "numeric" ||
+      props.keyboardType === "number-pad" ||
+      props.keyboardType === "decimal-pad";
+    const writingDirection =
+      inputDirection ?? (isStructured || !isArabic ? "ltr" : "rtl");
 
     return (
       <View className="w-full gap-1" style={containerStyle}>
         {label && (
-          <Text className="mb-0.5 text-xs leading-4 font-semibold text-foreground">
+          <Text className="mb-0.5 text-start text-sm leading-5 font-semibold text-foreground">
             {label}
           </Text>
         )}
@@ -79,33 +93,39 @@ export const Input = React.memo<InputProps>(
           )}
 
           <TextInput
-            className="flex-1 py-2.5 text-[15px] leading-5 text-foreground"
+            {...props}
+            accessibilityLabel={props.accessibilityLabel ?? label}
+            className="min-w-0 flex-1 py-2.5 font-sans text-[16px] leading-5 text-foreground"
             style={[
               {
                 backgroundColor: "transparent",
+                writingDirection,
+                textAlign: writingDirection === "rtl" ? "right" : "left",
               },
               style,
             ]}
             placeholderTextColor={theme.textMuted}
             secureTextEntry={isActualSecure}
-            onFocus={() => setIsFocused(true)}
-            onBlur={() => setIsFocused(false)}
+            onFocus={(event) => {
+              setIsFocused(true);
+              props.onFocus?.(event);
+            }}
+            onBlur={(event) => {
+              setIsFocused(false);
+              props.onBlur?.(event);
+            }}
             cursorColor={theme.primary}
             selectionColor={theme.primaryLight}
             underlineColorAndroid="transparent"
-            importantForAutofill="no"
-            autoComplete="off"
-            textContentType="none"
-            {...props}
           />
 
           {isPassword && (
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={
-                showPassword ? "Hide password" : "Show password"
-              }
-              className="p-one"
+              accessibilityLabel={t(
+                showPassword ? "auth_hide_password" : "auth_show_password",
+              )}
+              className="min-h-11 min-w-11 items-center justify-center"
               onPress={() => setShowPassword(!showPassword)}
               hitSlop={8}
             >
@@ -119,11 +139,11 @@ export const Input = React.memo<InputProps>(
         </View>
 
         {error ? (
-          <Text className="mt-0.5 text-[11px] leading-[14px] font-medium text-error">
+          <Text className="mt-0.5 text-start text-xs leading-4 font-medium text-error">
             {error}
           </Text>
         ) : hint ? (
-          <Text className="mt-0.5 text-[11px] leading-[14px] font-medium text-muted-foreground">
+          <Text className="mt-0.5 text-start text-xs leading-4 font-medium text-muted-foreground">
             {hint}
           </Text>
         ) : null}

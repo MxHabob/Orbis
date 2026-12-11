@@ -13,7 +13,7 @@ import { Button } from "@orbis/ui/button";
 import { Input } from "@orbis/ui/input";
 import { Plus, Refresh, Search } from "@orbis/icons";
 import { getLocale } from "$lib/paraglide/runtime";
-import { formatCurrency, formatDate } from "$lib/core/i18n";
+import { formatCurrency, formatDate, l } from "$lib/core/i18n";
 import { toast } from "@orbis/ui";
 import FeeTemplateSheet from "$lib/features/finance/components/fee-template-sheet.svelte";
 import {
@@ -104,7 +104,7 @@ const gridSource = $derived(
   templates.map((tpl, i) => ({
     ...tpl,
     __idx: i + 1,
-    name: tpl.name_ar || tpl.name || "—",
+    name: l(tpl.name_ar, tpl.name) || "—",
     amount: formatCurrency(
       Number(tpl.default_amount || 0),
       tpl.currency || "YER",

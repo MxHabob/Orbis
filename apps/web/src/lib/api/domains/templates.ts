@@ -1,3 +1,4 @@
+import { realtimeSync } from "../realtime-sync";
 import type { ApiTransport } from "../transport";
 import {
   createTemplate as sdk_createTemplate,
@@ -55,18 +56,20 @@ export function createTemplatesApi(transport: ApiTransport) {
       entityType?: string;
       status?: string;
     }): Promise<TemplateDto[]> {
-      return (
-        (await transport.call(
-          sdk_listTemplates({
-            client: transport.client,
-            query: {
-              document_type: filter?.documentType,
-              entity_type: filter?.entityType,
-              status: filter?.status,
-            },
-          }),
-        )) ?? []
+      const templates = await transport.call(
+        sdk_listTemplates({
+          client: transport.client,
+          query: {
+            document_type: filter?.documentType,
+            entity_type: filter?.entityType,
+            status: filter?.status,
+          },
+        }),
       );
+      if (!Array.isArray(templates)) {
+        throw new Error("Invalid template list response");
+      }
+      return templates;
     },
 
     async updateTemplate(
@@ -212,14 +215,15 @@ export function createTemplatesApi(transport: ApiTransport) {
       period_id?: string;
       calendar_id?: string;
     }) {
-      return (
+      const result =
         (await transport.call(
           transport.client.post<{ 200: AcademicResultSnapshotDto[] }>({
             url: "/api/v1/academic-results/approve",
             body: req,
           }),
-        )) ?? []
-      );
+        )) ?? [];
+      realtimeSync.emitLocal("assessment", "/api/v1/academic-results/approve");
+      return result;
     },
 
     async publishResultSnapshots(req: {
@@ -228,12 +232,14 @@ export function createTemplatesApi(transport: ApiTransport) {
       section_id?: string;
       result_type: string;
     }) {
-      return transport.call(
+      const result = await transport.call(
         transport.client.post<{ 200: { count: number } }>({
           url: "/api/v1/academic-results/publish",
           body: req,
         }),
       );
+      realtimeSync.emitLocal("assessment", "/api/v1/academic-results/publish");
+      return result;
     },
 
     async reviseResultSnapshots(req: {
@@ -243,12 +249,14 @@ export function createTemplatesApi(transport: ApiTransport) {
       result_type: string;
       reason: string;
     }) {
-      return transport.call(
+      const result = await transport.call(
         transport.client.post<{ 200: { count: number } }>({
           url: "/api/v1/academic-results/revise",
           body: req,
         }),
       );
+      realtimeSync.emitLocal("assessment", "/api/v1/academic-results/revise");
+      return result;
     },
 
     // ── Template Bindings ───────────────────────────────────────
@@ -345,6 +353,29 @@ export function createTemplatesApi(transport: ApiTransport) {
         sdk_batchPrint({ client: transport.client, body: req as any }),
       );
       return new Uint8Array(await response.arrayBuffer());
+    },
+
+    async executeReport(req: {
+      reportCode: string;
+      scope?:
+        | { kind: "student"; student_id: string }
+        | { kind: "student_group"; student_ids: string[] }
+        | { kind: "section"; section_id: string }
+        | { kind: "grade"; grade_id?: string; level?: string }
+        | { kind: "organization" }
+        | { kind: "org_unit"; org_unit_path: string };
+      parameters?: Record<
+        string,
+        | { type: "id" | "text" | "enum" | "date"; value: string }
+        | { type: "id_list"; value: string[] }
+      >;
+      format: "pdf" | "xlsx" | "csv" | "html" | "json" | "data_only";
+      delivery?: "auto" | "sync" | "async";
+      bundle?: "auto" | "zip" | "merged_pdf";
+      templateId?: string;
+      locale?: "ar" | "en";
+    }): Promise<Uint8Array> {
+      return transport.requestBlob("POST", "/api/v1/reports/execute", req);
     },
 
     async listAuditLogs(

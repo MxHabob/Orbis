@@ -12,8 +12,8 @@
 import type { EditorStore } from "../stores/editor-store.svelte";
 import * as m from "$lib/paraglide/messages";
 import { mmToPx, pxToMm } from "@docforge/core/canvas";
-import { findNode, getPages } from "@docforge/core";
-import type { SnapLine, BoundingBox } from "@docforge/core";
+import { findNode, getPageDimensions, getPages } from "@docforge/core";
+import type { SnapLine, BoundingBox, PageSetup } from "@docforge/core";
 import { calcSmartSnap, calcSmartResizeSnap } from "@docforge/core";
 import SnapLinesOverlay from "./snap-lines-overlay.svelte";
 
@@ -655,51 +655,22 @@ function collectOtherNodeBounds(excludeIds: Set<string>): BoundingBox[] {
   return bounds;
 }
 
-function getPageW(setup: any): number {
-  const sizes: Record<string, number> = {
-    A4: 210,
-    A3: 297,
-    A5: 148,
-    Letter: 216,
-    Legal: 216,
-    ID_CARD: 85.6,
-    BADGE: 86,
-  };
-  const w =
-    setup.size === "Custom" ? (setup.width ?? 210) : (sizes[setup.size] ?? 210);
-  const h =
-    setup.size === "Custom"
-      ? (setup.height ?? 297)
-      : ((
-          {
-            A4: 297,
-            A3: 420,
-            A5: 210,
-            Letter: 279,
-            Legal: 356,
-            ID_CARD: 53.98,
-            BADGE: 54,
-          } as any
-        )[setup.size] ?? 297);
-  return setup.orientation === "landscape" ? h : w;
+function getPageW(setup: PageSetup): number {
+  return getPageDimensions(
+    setup.size,
+    setup.orientation,
+    setup.width,
+    setup.height,
+  ).width;
 }
 
-function getPageH(setup: any): number {
-  const w = getPageW({ ...setup, orientation: "portrait" });
-  const sizes: Record<string, number> = {
-    A4: 297,
-    A3: 420,
-    A5: 210,
-    Letter: 279,
-    Legal: 356,
-    ID_CARD: 53.98,
-    BADGE: 54,
-  };
-  const h =
-    setup.size === "Custom"
-      ? (setup.height ?? 297)
-      : (sizes[setup.size] ?? 297);
-  return setup.orientation === "landscape" ? w : h;
+function getPageH(setup: PageSetup): number {
+  return getPageDimensions(
+    setup.size,
+    setup.orientation,
+    setup.width,
+    setup.height,
+  ).height;
 }
 
 // Handle positions for a rect

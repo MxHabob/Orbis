@@ -10,6 +10,7 @@
   4. RelatedActions Footer (complete section operations & batch print)
 -->
 <script lang="ts">
+import { openPrintDialog } from "$lib/stores/print.svelte";
 import * as m from "$lib/paraglide/messages";
 import { localizeHref } from "$lib/paraglide/runtime";
 import { quadOut } from "svelte/easing";
@@ -37,7 +38,6 @@ import RelatedActions, {
 import SectionScheduleWidget from "$lib/shared/components/section-schedule-widget.svelte";
 import SectionSubjectsWidget from "$lib/shared/components/section-subjects-widget.svelte";
 import SectionAiInsights from "$lib/features/academics/components/section-ai-insights.svelte";
-import PrintDialog from "$lib/shared/components/print-dialog.svelte";
 
 let { orgId, sectionId }: { orgId: string; sectionId: string } = $props();
 
@@ -81,8 +81,6 @@ const studentLabels = $derived(
       m.common_word_student(),
   ),
 );
-
-let printDialogOpen = $state(false);
 
 const isLoading = $derived(classQuery.isLoading);
 const fatalError = $derived(
@@ -306,11 +304,15 @@ const relatedFooterActions = $derived<FooterAction[]>(
           label: m.common_print_templates(),
           icon: Printer,
           disabled: studentIds.length === 0,
-          onclick: () => (printDialogOpen = true),
+          onclick: openDocumentPrint,
         },
       ]
     : [],
 );
+
+function openDocumentPrint() {
+  openPrintDialog("student", studentIds, studentLabels);
+}
 </script>
 
 <div class="flex h-full w-full flex-col gap-4 overflow-y-auto scrollbar-hide pb-6 font-sans text-start select-none">
@@ -500,10 +502,3 @@ const relatedFooterActions = $derived<FooterAction[]>(
     />
   {/if}
 </div>
-
-<PrintDialog
-  bind:open={printDialogOpen}
-  entityType="student"
-  entityIds={studentIds}
-  entityLabels={studentLabels}
-/>

@@ -22,25 +22,84 @@ const ENTITY_TO_QUERY_ROOTS: Record<string, readonly (readonly string[])[]> = {
   notifications: [["notifications"]],
   reports: [["report"]],
   workflows: [["workflow"], ["finance"], ["assessment"]],
+  jobs: [["jobs"]],
   system: [["org"]],
 };
+
+type EntityListener = (entity: string, path?: string) => void;
+type ConnectionState = { baseUrl: string | null; token: string | null };
+type ConnectionListener = (conn: ConnectionState) => void;
 
 class RealtimeInvalidationClient {
   private abortController: AbortController | null = null;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  private listeners = new Map<string, Set<EntityListener>>();
+  private connectionListeners = new Set<ConnectionListener>();
   private baseUrl: string | null = null;
   private token: string | null = null;
   private backoffMs = 1000;
   private active = false;
+
+  emitLocal(entity: string, path?: string): void {
+    const entityListeners = this.listeners.get(entity);
+    if (entityListeners) {
+      for (const listener of entityListeners) {
+        listener(entity, path);
+      }
+    }
+    const roots = ENTITY_TO_QUERY_ROOTS[entity];
+    if (roots) {
+      for (const queryKey of roots) {
+        void queryClient.invalidateQueries({
+          queryKey: [...queryKey],
+        });
+      }
+    }
+  }
+
+  subscribe(entity: string, listener: EntityListener): () => void {
+    let set = this.listeners.get(entity);
+    if (!set) {
+      set = new Set();
+      this.listeners.set(entity, set);
+    }
+    set.add(listener);
+    return () => {
+      const current = this.listeners.get(entity);
+      if (!current) return;
+      current.delete(listener);
+      if (current.size === 0) this.listeners.delete(entity);
+    };
+  }
+
+  getConnection(): ConnectionState {
+    return { baseUrl: this.baseUrl, token: this.token };
+  }
+
+  subscribeConnection(listener: ConnectionListener): () => void {
+    this.connectionListeners.add(listener);
+    listener(this.getConnection());
+    return () => {
+      this.connectionListeners.delete(listener);
+    };
+  }
+
+  private emitConnection(): void {
+    const state = this.getConnection();
+    for (const listener of this.connectionListeners) {
+      listener(state);
+    }
+  }
 
   configure(baseUrl: string | null, token: string | null): void {
     const normalized = baseUrl ? baseUrl.replace(/\/$/, "") : null;
     if (this.baseUrl === normalized && this.token === token && this.active) {
       return;
     }
-    this.stop();
+    this.stopInternal(false);
     this.baseUrl = normalized;
     this.token = token;
+    this.emitConnection();
     if (this.baseUrl && this.token && typeof fetch === "function") {
       this.active = true;
       this.backoffMs = 1000;
@@ -49,7 +108,19 @@ class RealtimeInvalidationClient {
   }
 
   stop(): void {
+    const hadConnection = this.baseUrl !== null || this.token !== null;
+    this.stopInternal(true);
+    if (hadConnection) {
+      this.emitConnection();
+    }
+  }
+
+  private stopInternal(clearCredentials: boolean): void {
     this.active = false;
+    if (clearCredentials) {
+      this.baseUrl = null;
+      this.token = null;
+    }
     if (this.reconnectTimer !== null) {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
@@ -142,7 +213,16 @@ class RealtimeInvalidationClient {
     try {
       const payload = JSON.parse(dataLines.join("\n")) as {
         entity?: string;
+        path?: string;
       };
+      if (payload.entity) {
+        const entityListeners = this.listeners.get(payload.entity);
+        if (entityListeners) {
+          for (const listener of entityListeners) {
+            listener(payload.entity, payload.path);
+          }
+        }
+      }
       const roots = payload.entity
         ? ENTITY_TO_QUERY_ROOTS[payload.entity]
         : undefined;

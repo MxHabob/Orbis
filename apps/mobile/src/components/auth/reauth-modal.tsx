@@ -52,10 +52,6 @@ export function MobileReauthModal() {
   const title = isArabic
     ? "أعد تأكيد دخولك للمتابعة"
     : "Verify your identity to continue";
-  const subtitle = isArabic
-    ? "تعديلاتك الحالية محفوظة. أعد إدخال كلمة المرور لاستئناف الحفظ دون فقدان بياناتك."
-    : "Your unsaved changes are still on screen. Re-enter your password to resume saving without losing work.";
-
   const handleVerify = async () => {
     if (!accountIdentifier) {
       setErrorMessage(
@@ -72,7 +68,6 @@ export function MobileReauthModal() {
         const res = await mfaChallenge({
           mfa_token: mfaToken,
           code: mfaCode.trim(),
-          remember_device: true,
         });
         if (!res.token) {
           throw new Error(
@@ -149,10 +144,6 @@ export function MobileReauthModal() {
                 ) : null}
               </View>
             </View>
-
-            <Text className="text-xs leading-5 text-muted-foreground">
-              {subtitle}
-            </Text>
 
             {!mfaToken && !user?.email && !storedIdentifier ? (
               <Input

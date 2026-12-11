@@ -6,6 +6,7 @@
  * and roster directory.
  */
 
+import { useEffectiveContext } from "@/providers/effective-context";
 import { View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { StudentRecordLayout } from "@/components/student-record-layout";
@@ -33,6 +34,7 @@ export default function ClassIndexScreen() {
   const router = useRouter();
   const theme = useTheme();
   const { t, isArabic } = useI18n();
+  const { hasPermission } = useEffectiveContext();
 
   const classItem = classQuery.data?.classItem;
   const className = classItem
@@ -89,62 +91,68 @@ export default function ClassIndexScreen() {
             </Text>
 
             <View className="flex-row gap-three">
-              <Card
-                variant="interactive"
-                padding="four"
-                accessibilityRole="button"
-                accessibilityLabel={t("teacher_mark_attendance")}
-                onPress={() =>
-                  router.push({
-                    pathname: "/(app)/class/[id]/attendance",
-                    params: { id: classQuery.data.classItem.id },
-                  })
-                }
-                className="min-h-24 flex-1 items-center justify-center gap-two"
-              >
-                <ClipboardDocumentCheck size={24} color={theme.primary} />
-                <Text className="text-center text-xs font-bold text-primary">
-                  {t("teacher_mark_attendance")}
-                </Text>
-              </Card>
+              {hasPermission("attendance:write") ? (
+                <Card
+                  variant="interactive"
+                  padding="four"
+                  accessibilityRole="button"
+                  accessibilityLabel={t("teacher_mark_attendance")}
+                  onPress={() =>
+                    router.push({
+                      pathname: "/(app)/class/[id]/attendance",
+                      params: { id: classQuery.data.classItem.id },
+                    })
+                  }
+                  className="min-h-24 flex-1 items-center justify-center gap-two"
+                >
+                  <ClipboardDocumentCheck size={24} color={theme.primary} />
+                  <Text className="text-center text-xs font-bold text-primary">
+                    {t("teacher_mark_attendance")}
+                  </Text>
+                </Card>
+              ) : null}
 
-              <Card
-                variant="interactive"
-                padding="four"
-                accessibilityRole="button"
-                accessibilityLabel={t("teacher_record_grades")}
-                onPress={() =>
-                  router.push({
-                    pathname: "/(app)/class/[id]/grades",
-                    params: { id: classQuery.data.classItem.id },
-                  })
-                }
-                className="min-h-24 flex-1 items-center justify-center gap-two"
-              >
-                <ChartBar size={24} color={theme.foreground} />
-                <Text className="text-center text-xs font-bold text-foreground">
-                  {t("teacher_record_grades")}
-                </Text>
-              </Card>
+              {hasPermission("grade:write") ? (
+                <Card
+                  variant="interactive"
+                  padding="four"
+                  accessibilityRole="button"
+                  accessibilityLabel={t("teacher_record_grades")}
+                  onPress={() =>
+                    router.push({
+                      pathname: "/(app)/class/[id]/grades",
+                      params: { id: classQuery.data.classItem.id },
+                    })
+                  }
+                  className="min-h-24 flex-1 items-center justify-center gap-two"
+                >
+                  <ChartBar size={24} color={theme.foreground} />
+                  <Text className="text-center text-xs font-bold text-foreground">
+                    {t("teacher_record_grades")}
+                  </Text>
+                </Card>
+              ) : null}
 
-              <Card
-                variant="interactive"
-                padding="four"
-                accessibilityRole="button"
-                accessibilityLabel={t("teacher_class_schedule")}
-                onPress={() =>
-                  router.push({
-                    pathname: "/(app)/class/[id]/schedule",
-                    params: { id: classQuery.data.classItem.id },
-                  })
-                }
-                className="min-h-24 flex-1 items-center justify-center gap-two"
-              >
-                <Calendar size={24} color={theme.foreground} />
-                <Text className="text-center text-xs font-bold text-foreground">
-                  {t("teacher_class_schedule")}
-                </Text>
-              </Card>
+              {hasPermission("schedule:read") ? (
+                <Card
+                  variant="interactive"
+                  padding="four"
+                  accessibilityRole="button"
+                  accessibilityLabel={t("teacher_class_schedule")}
+                  onPress={() =>
+                    router.push({
+                      pathname: "/(app)/class/[id]/schedule",
+                      params: { id: classQuery.data.classItem.id },
+                    })
+                  }
+                  className="min-h-24 flex-1 items-center justify-center gap-two"
+                >
+                  <Calendar size={24} color={theme.foreground} />
+                  <Text className="text-center text-xs font-bold text-foreground">
+                    {t("teacher_class_schedule")}
+                  </Text>
+                </Card>
+              ) : null}
             </View>
           </View>
 

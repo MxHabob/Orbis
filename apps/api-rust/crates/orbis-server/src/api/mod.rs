@@ -241,6 +241,7 @@ pub mod grade_import_parser;
 pub mod group_routes;
 pub mod iam_routes;
 pub mod integration_routes;
+pub mod manual_sheets;
 pub mod mulverse_routes;
 pub mod notification_routes;
 pub mod onboarding_routes;

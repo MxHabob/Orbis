@@ -269,12 +269,13 @@ pub struct CancelReportResponse {
 #[serde(rename_all = "camelCase")]
 pub struct BatchPrintRequest {
     pub template_id: Option<Uuid>,
-    pub document_json: Option<String>,
-    pub contexts: Option<Vec<serde_json::Value>>,
     pub title: Option<String>,
     pub report_code: Option<String>,
     pub parameters: Option<serde_json::Value>,
     pub batch_config: serde_json::Value,
+    pub entity_type: Option<String>,
+    pub entity_ids: Option<Vec<Uuid>>,
+    pub source_key: Option<String>,
     pub locale: Option<String>,
 }
 
@@ -1373,7 +1374,7 @@ async fn require_any_permission(
     Ok(())
 }
 
-async fn check_report_permissions(
+pub(super) async fn check_report_permissions(
     state: &AppState,
     ctx: &orbis_app::context::RequestContext,
     report_code: &str,
@@ -1521,8 +1522,11 @@ pub async fn batch_print(
     auth: AuthContext,
     Json(req): Json<BatchPrintRequest>,
 ) -> Result<impl IntoResponse, ApiError> {
-    let ctx = auth.0;
-    let config: docforge_engine::layout::multi_up::MultiUpConfig =
+    let started = std::time::Instant::now();
+    let ctx = auth.0.clone();
+    let org_context = tokio::sync::OnceCell::new();
+    let resolve_org = || state.report_org_context_resolver.resolve(ctx.tenant_id);
+    let mut config: docforge_engine::layout::multi_up::MultiUpConfig =
         serde_json::from_value(req.batch_config)
             .map_err(|e| ApiError::bad_request(format!("Invalid batch config: {}", e)))?;
 
@@ -1534,8 +1538,29 @@ pub async fn batch_print(
     let req_locale = req.locale.clone();
     let raw_parameters = req.parameters.clone();
     let mut title = req.title.clone();
-    let mut contexts = req.contexts;
-    let mut document_json = req.document_json;
+    if req.source_key.is_some() && req.report_code.is_some() {
+        return Err(ApiError::bad_request(
+            "Select a report or a document source",
+        ));
+    }
+    let mut contexts: Option<Vec<serde_json::Value>> = None;
+    let mut document_json: Option<String> = None;
+
+    let explicit_template = if let Some(template_id) = req.template_id {
+        let template = state
+            .report_template_repo
+            .find_by_id(template_id)
+            .await?
+            .ok_or_else(|| ApiError::not_found("Print template not found"))?;
+        validate_batch_template(&template, ctx.tenant_id)?;
+        Some(template)
+    } else {
+        None
+    };
+    let preprinted_a4 = explicit_template
+        .as_ref()
+        .and_then(|template| template.code.as_deref())
+        == Some(orbis_infra::repositories::template_catalog::YEMEN_PREPRINTED_CERTIFICATE);
 
     if let Some(report_code) = req.report_code.as_deref() {
         check_report_permissions(&state, &ctx, report_code).await?;
@@ -1545,54 +1570,110 @@ pub async fn batch_print(
             .await
             .map_err(|error| ApiError::internal(error.to_string()))?
             .ok_or_else(|| ApiError::not_found("Report definition not found"))?;
-        let org_context = state
-            .report_org_context_resolver
-            .resolve(ctx.tenant_id)
-            .await
-            .map_err(|error| ApiError::internal(error.to_string()))?;
+        if !definition.is_active {
+            return Err(ApiError::bad_request(
+                "This report is unavailable for printing",
+            ));
+        }
         let parameters: HashMap<String, ParamValue> = req
             .parameters
-            .map(serde_json::from_value)
-            .transpose()
-            .map_err(|error| ApiError::bad_request(format!("Invalid report parameters: {error}")))?
+            .map(|value| match value {
+                serde_json::Value::Object(object) => object
+                    .into_iter()
+                    .map(|(key, value)| {
+                        coerce_report_parameter_value(value).map(|value| (key, value))
+                    })
+                    .collect::<Result<HashMap<_, _>, _>>(),
+                _ => Err(ApiError::bad_request("Report parameters must be an object")),
+            })
+            .transpose()?
             .unwrap_or_default();
-        let provider = state
-            .report_provider_registry
-            .get_provider(&definition.data_provider_key)
-            .ok_or_else(|| {
-                ApiError::bad_request(format!(
-                    "No data provider for key: {}",
-                    definition.data_provider_key
-                ))
-            })?;
-        let dataset = provider
-            .fetch_data(ctx.tenant_id, &org_context, &parameters, &locale)
-            .await
-            .map_err(|error| ApiError::internal(error.to_string()))?;
-
-        title = Some(if locale.is_rtl() {
-            dataset.report_name_ar.clone()
+        if let Some(mode) = super::manual_sheets::certificate_report_mode(report_code) {
+            let scope = ExtractionScope::from_legacy_params(&parameters);
+            let resolved = super::manual_sheets::resolve_print_scope(&state, &auth, &scope).await?;
+            let sections = super::manual_sheets::certificate_sections(&state, &resolved).await?;
+            let period_param = |key: &str| -> Result<Option<Uuid>, ApiError> {
+                parameters
+                    .get(key)
+                    .map(|value| {
+                        value
+                            .as_str()
+                            .and_then(|id| Uuid::parse_str(id).ok())
+                            .ok_or_else(|| ApiError::bad_request(format!("Invalid {key}")))
+                    })
+                    .transpose()
+            };
+            let request = super::assessment_routes::ClassCertificateContextsRequest {
+                mode: Some(mode.into()),
+                period_id: period_param("period_id")?,
+                year_id: period_param("year_id")?,
+                student_ids: (!resolved.student_ids.is_empty()).then_some(resolved.student_ids),
+                locale: req_locale.clone(),
+            };
+            let mut rows = Vec::new();
+            for section in sections {
+                rows.extend(
+                    super::assessment_routes::resolve_class_certificate_contexts(
+                        &state,
+                        &ctx,
+                        section.id,
+                        request.clone(),
+                        preprinted_a4,
+                    )
+                    .await?
+                    .contexts,
+                );
+            }
+            if rows.is_empty() {
+                return Err(ApiError::bad_request(
+                    "No student certificates found for the selected period/sections",
+                ));
+            }
+            contexts = Some(rows);
         } else {
-            dataset.report_name.clone()
-        });
-        if contexts.is_none() {
-            let mut rows_contexts: Vec<serde_json::Value> = dataset
-                .rows
-                .into_iter()
-                .map(|row| {
-                    let mut context = row.as_object().cloned().unwrap_or_default();
-                    context.insert("row".into(), row);
-                    serde_json::Value::Object(context)
-                })
-                .collect();
-            orbis_infra::adapters::report_adapter::enrich_batch_print_contexts_from_db(
-                &state.db,
-                &mut rows_contexts,
-                &org_context,
-            )
-            .await
-            .map_err(ApiError::bad_request)?;
-            contexts = Some(rows_contexts);
+            let org_context = org_context
+                .get_or_try_init(resolve_org)
+                .await
+                .map_err(|error| ApiError::internal(error.to_string()))?;
+            let provider = state
+                .report_provider_registry
+                .get_provider(&definition.data_provider_key)
+                .ok_or_else(|| {
+                    ApiError::bad_request(format!(
+                        "No data provider for key: {}",
+                        definition.data_provider_key
+                    ))
+                })?;
+            if !provider.supports_report_code(report_code) {
+                return Err(ApiError::bad_request(
+                    "This report is unavailable for tabular printing",
+                ));
+            }
+            // The source, rather than caller-supplied contexts, owns the rows for catalog reports.
+            let documents = provider
+                .fetch_documents(
+                    &ctx,
+                    &orbis_app::ports::reporting::ResolvedScope {
+                        org_id: ctx.tenant_id,
+                        org_unit_path_prefix: ctx.org_unit_path.clone(),
+                        scope: ExtractionScope::from_legacy_params(&parameters),
+                        section_ids: Vec::new(),
+                        student_ids: Vec::new(),
+                    },
+                    org_context,
+                    &parameters,
+                    &locale,
+                )
+                .await?;
+            if let Some(document) = documents.first() {
+                title = Some(document.title.clone());
+            }
+            contexts = Some(
+                documents
+                    .into_iter()
+                    .map(|document| document.context_data)
+                    .collect(),
+            );
         }
 
         if req.template_id.is_none() {
@@ -1624,6 +1705,154 @@ pub async fn batch_print(
         .await?;
     }
 
+    if let Some(source_key) = req.source_key.as_deref() {
+        let schedule = source_key == "academic.class_schedule";
+        if !schedule
+            && !matches!(
+                source_key,
+                "finance.payment_receipt" | "finance.journal_entries" | "finance.account_statement"
+            )
+        {
+            return Err(ApiError::bad_request("Unknown document source"));
+        }
+        let schema = orbis_domain::entities::docforge_schema::find_docforge_data_source(source_key)
+            .ok_or_else(|| {
+                ApiError::internal(format!("Missing document source schema {source_key}"))
+            })?;
+        state
+            .permission_checker
+            .check(
+                &ctx,
+                if schedule {
+                    Permission::ScheduleRead
+                } else {
+                    Permission::FinanceRead
+                },
+            )
+            .await?;
+        let actor_units = if let Some(actor_id) = ctx.actor.id() {
+            state
+                .permission_checker
+                .get_org_unit_scope(actor_id, ctx.tenant_id)
+                .await?
+        } else {
+            None
+        };
+        if !schedule && actor_units.is_some() {
+            return Err(ApiError::forbidden(
+                "This document source requires organization-wide finance access",
+            ));
+        }
+        let template_id = req
+            .template_id
+            .ok_or_else(|| ApiError::bad_request("Select a published template"))?;
+        let template = state
+            .report_template_repo
+            .find_by_id(template_id)
+            .await?
+            .ok_or_else(|| ApiError::not_found("Print template not found"))?;
+        validate_batch_template(&template, ctx.tenant_id)?;
+        if !template
+            .document_type
+            .eq_ignore_ascii_case(&schema.document_type)
+            || (orbis_domain::entities::docforge_schema::find_docforge_data_source(
+                &template.entity_type,
+            )
+            .is_some()
+                && template.entity_type != source_key
+                && !(source_key == "finance.journal_entries"
+                    && template.entity_type == "finance.accounting_report"))
+        {
+            return Err(ApiError::bad_request(
+                "Template is incompatible with the selected data source",
+            ));
+        }
+        let mut seen = HashSet::new();
+        let records: Vec<_> = req
+            .entity_ids
+            .as_ref()
+            .into_iter()
+            .flatten()
+            .filter(|id| seen.insert(**id))
+            .map(ToString::to_string)
+            .collect();
+        if !schedule && (records.is_empty() || records.len() > 500) {
+            return Err(ApiError::bad_request(
+                "Select between 1 and 500 records to print",
+            ));
+        }
+        let mut parameters = HashMap::from([("record_ids".into(), ParamValue::IdList(records))]);
+        if source_key == "finance.account_statement" {
+            let Some([account_id]) = req.entity_ids.as_deref() else {
+                return Err(ApiError::bad_request("Select one account"));
+            };
+            parameters.insert("account_id".into(), ParamValue::Id(account_id.to_string()));
+            for key in ["start_date", "end_date", "currency_code"] {
+                if let Some(value) = raw_parameters
+                    .as_ref()
+                    .and_then(|params| params.get(key))
+                    .and_then(|value| value.as_str())
+                {
+                    parameters.insert(key.into(), ParamValue::Text(value.into()));
+                }
+            }
+        }
+        if req.entity_type.as_deref() == Some("finance_disbursement") {
+            parameters.insert(
+                "voucher_kind".into(),
+                ParamValue::Enum("disbursement".into()),
+            );
+        }
+        let resolver = orbis_infra::reporting::DbScopeResolver::new(state.db.clone());
+        let mut scope = orbis_app::ports::reporting::ResolvedScope {
+            org_id: ctx.tenant_id,
+            org_unit_path_prefix: None,
+            scope: ExtractionScope::Organization,
+            section_ids: Vec::new(),
+            student_ids: Vec::new(),
+        };
+        if schedule {
+            use orbis_app::ports::reporting::ScopeResolverPort;
+            scope = resolver
+                .resolve_scope(&ctx, &ExtractionScope::Organization)
+                .await?;
+            if let Some(units) = actor_units {
+                let allowed = resolver.sections_in_units(ctx.tenant_id, &units).await?;
+                scope.section_ids.retain(|id| allowed.contains(id));
+            }
+            for key in [
+                "period_id",
+                "section_id",
+                "teacher_id",
+                "room_id",
+                "subject_id",
+                "week_starts_on",
+            ] {
+                if let Some(value) = raw_parameters
+                    .as_ref()
+                    .and_then(|params| params.get(key))
+                    .and_then(|value| value.as_str())
+                {
+                    parameters.insert(key.into(), ParamValue::Text(value.into()));
+                }
+            }
+        }
+        let provider = state
+            .report_provider_registry
+            .get_provider(source_key)
+            .ok_or_else(|| ApiError::internal(format!("Missing document provider {source_key}")))?;
+        let org = org_context.get_or_try_init(resolve_org).await?;
+        let documents = provider
+            .fetch_documents(&ctx, &scope, org, &parameters, &locale)
+            .await?;
+        contexts = Some(
+            documents
+                .into_iter()
+                .map(|document| document.context_data)
+                .collect(),
+        );
+    }
+
     if contexts.is_none()
         && let Some(params_val) = raw_parameters.as_ref()
         && let Some(class_id_str) = params_val.get("class_id").and_then(|v| v.as_str())
@@ -1637,20 +1866,137 @@ pub async fn batch_print(
             cert_req.locale = req_locale.clone();
         }
         let resolved = super::assessment_routes::resolve_class_certificate_contexts(
-            &state, &ctx, class_id, cert_req,
+            &state,
+            &ctx,
+            class_id,
+            cert_req,
+            preprinted_a4,
         )
         .await?;
         contexts = Some(resolved.contexts);
     }
 
-    if let Some(template_id) = req.template_id {
-        let template = state
-            .report_template_repo
-            .find_by_id(template_id)
-            .await
-            .map_err(|error| ApiError::internal(error.to_string()))?
-            .ok_or_else(|| ApiError::not_found("Print template not found"))?;
-        validate_batch_template(&template, ctx.tenant_id)?;
+    if contexts.is_none() && req.report_code.is_none() && req.entity_ids.is_some() {
+        let mut ids = req.entity_ids.unwrap_or_default();
+        let mut seen = HashSet::new();
+        ids.retain(|id| seen.insert(*id));
+        let actor_units = if let Some(actor_id) = ctx.actor.id() {
+            state
+                .permission_checker
+                .get_org_unit_scope(actor_id, ctx.tenant_id)
+                .await?
+        } else {
+            None
+        };
+
+        match req.entity_type.as_deref() {
+            Some("student") => {
+                state
+                    .permission_checker
+                    .check(&ctx, Permission::StudentRead)
+                    .await?;
+                let allowed_sections = if let Some(units) = actor_units {
+                    Some(
+                        orbis_infra::reporting::DbScopeResolver::new(state.db.clone())
+                            .sections_in_units(ctx.tenant_id, &units)
+                            .await?
+                            .into_iter()
+                            .collect::<Vec<_>>(),
+                    )
+                } else {
+                    None
+                };
+                if let Some(selection) = raw_parameters
+                    .as_ref()
+                    .and_then(|params| params.get("student_filter"))
+                {
+                    use orbis_domain::queries::filters::PaginationParams;
+                    let query: super::student_routes::StudentQuery =
+                        serde_json::from_value(selection.clone()).map_err(|error| {
+                            ApiError::bad_request(format!("Invalid student filters: {error}"))
+                        })?;
+                    let mut filter =
+                        super::student_routes::student_list_filter(&state, &ctx, query).await?;
+                    filter.pagination = Some(PaginationParams {
+                        page: Some(1),
+                        page_size: Some(PaginationParams::MAX_PAGE_SIZE),
+                        ..Default::default()
+                    });
+                    ids.clear();
+                    let mut page = 1;
+                    loop {
+                        let result = state
+                            .student_service
+                            .list_students(ctx.tenant_id, filter.clone())
+                            .await?;
+                        ids.extend(result.items.into_iter().map(|detail| detail.student.id));
+                        if page >= result.total_pages {
+                            break;
+                        }
+                        page += 1;
+                        if let Some(pagination) = &mut filter.pagination {
+                            pagination.page = Some(page);
+                        }
+                    }
+                }
+                let provider = state
+                    .report_provider_registry
+                    .get_provider("org.id_and_badges")
+                    .ok_or_else(|| ApiError::internal("Student document provider is missing"))?;
+                let org = org_context.get_or_try_init(resolve_org).await?;
+                let restrict = allowed_sections.is_some();
+                let scope = orbis_app::ports::reporting::ResolvedScope {
+                    org_id: ctx.tenant_id,
+                    org_unit_path_prefix: ctx.org_unit_path.clone(),
+                    scope: ExtractionScope::Organization,
+                    section_ids: allowed_sections.unwrap_or_default(),
+                    student_ids: ids,
+                };
+                contexts = Some(
+                    provider
+                        .fetch_documents(
+                            &ctx,
+                            &scope,
+                            org,
+                            &HashMap::from([(
+                                "restrict_sections".into(),
+                                ParamValue::Boolean(restrict),
+                            )]),
+                            &locale,
+                        )
+                        .await?
+                        .into_iter()
+                        .map(|document| document.context_data)
+                        .collect(),
+                );
+            }
+            _ if !ids.is_empty() => {
+                contexts = Some(
+                    ids.into_iter()
+                        .map(|id| {
+                            serde_json::json!({
+                                "entity": {"id": id}
+                            })
+                        })
+                        .collect(),
+                );
+            }
+            _ => {}
+        }
+    }
+
+    if let Some(template) = explicit_template {
+        if preprinted_a4 {
+            if !contexts.as_ref().is_some_and(|rows| {
+                !rows.is_empty() && rows.iter().all(|row| row["ministry"].is_object())
+            }) || req.source_key.is_some()
+            {
+                return Err(ApiError::bad_request(
+                    "Select an annual class result for the ministry sheet",
+                ));
+            }
+            super::manual_sheets::set_preprinted_a4_layout(&mut config);
+        }
         title = Some(template.name.clone());
         document_json = Some(published_template_document(&state, &template).await?);
     }
@@ -1666,42 +2012,63 @@ pub async fn batch_print(
         &mut parsed_doc,
     )
     .await;
-    let document_json = serde_json::to_string(&parsed_doc)
-        .map_err(|error| ApiError::internal(format!("Failed to serialize template: {error}")))?;
     let contexts = contexts
         .filter(|contexts| !contexts.is_empty())
         .ok_or_else(|| ApiError::bad_request("At least one data context is required"))?;
-    let org_context = state
-        .report_org_context_resolver
-        .resolve(ctx.tenant_id)
+    let org_context = org_context
+        .get_or_try_init(resolve_org)
         .await
         .map_err(|error| ApiError::internal(error.to_string()))?;
     let mut contexts = contexts;
     orbis_infra::adapters::report_adapter::enrich_batch_print_contexts_from_db(
         &state.db,
         &mut contexts,
-        &org_context,
+        org_context,
     )
     .await
     .map_err(ApiError::bad_request)?;
+    let data_elapsed = started.elapsed();
+    let images_started = std::time::Instant::now();
     orbis_infra::adapters::report_adapter::resolve_context_image_urls(
         &ctx,
         &state.file_storage_service,
         &mut contexts,
     )
     .await;
-    let pdf = docforge_engine::render::multi_up_renderer::render_multi_up(
-        &document_json,
-        &contexts,
-        &config,
-        title,
-    )
+    if preprinted_a4 {
+        orbis_infra::adapters::report_adapter::bind_certificate_rows(&parsed_doc, &mut contexts)
+            .map_err(ApiError::bad_request)?;
+    }
+    let images_elapsed = images_started.elapsed();
+    let render_started = std::time::Instant::now();
+    let records = contexts.len();
+    let pdf = tokio::task::spawn_blocking(move || {
+        docforge_engine::render::multi_up_renderer::render_multi_up(
+            &parsed_doc,
+            &contexts,
+            &config,
+            title,
+        )
+    })
+    .await
+    .map_err(|error| ApiError::internal(error.to_string()))?
     .map_err(|error| ApiError::bad_request(error.to_string()))?;
 
+    tracing::debug!(
+        records,
+        data_ms = data_elapsed.as_millis() as u64,
+        images_ms = images_elapsed.as_millis() as u64,
+        render_ms = render_started.elapsed().as_millis() as u64,
+        total_ms = started.elapsed().as_millis() as u64,
+        "Batch print completed"
+    );
     Ok(([(header::CONTENT_TYPE, "application/pdf")], pdf.bytes))
 }
 
-fn validate_batch_template(template: &ReportTemplate, org_id: Uuid) -> Result<(), ApiError> {
+pub(super) fn validate_batch_template(
+    template: &ReportTemplate,
+    org_id: Uuid,
+) -> Result<(), ApiError> {
     if template.org_id != org_id || template.deleted_at.is_some() {
         return Err(ApiError::not_found("Print template not found"));
     }
@@ -1713,7 +2080,7 @@ fn validate_batch_template(template: &ReportTemplate, org_id: Uuid) -> Result<()
     Ok(())
 }
 
-async fn published_template_document(
+pub(super) async fn published_template_document(
     state: &AppState,
     template: &ReportTemplate,
 ) -> Result<String, ApiError> {
@@ -1978,10 +2345,6 @@ pub async fn list_audit_events(
     Ok(ApiResponse::ok(dtos))
 }
 
-// ═══════════════════════════════════════════════════════════════
-// ROUTER
-// ═══════════════════════════════════════════════════════════════
-
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route(
@@ -2013,6 +2376,26 @@ pub fn routes() -> Router<AppState> {
             get(list_template_bindings).post(create_template_binding),
         )
         .route("/api/v1/reports/generate", post(generate_report))
+        .route(
+            "/api/v1/reports/execute",
+            post(super::manual_sheets::execute_unified_report),
+        )
+        .route(
+            "/api/v1/reports/teacher-grade-sheets/export",
+            post(super::manual_sheets::export_teacher_grade_sheets),
+        )
+        .route(
+            "/api/v1/reports/teacher-grade-sheets/zip",
+            post(super::manual_sheets::export_teacher_grade_sheets),
+        )
+        .route(
+            "/api/v1/reports/attendance-sheets/export",
+            post(super::manual_sheets::export_attendance_sheets),
+        )
+        .route(
+            "/api/v1/reports/certificates/zip",
+            post(super::manual_sheets::export_certificates_zip),
+        )
         .route("/api/v1/reports/custom", post(create_custom_report))
         .route(
             "/api/v1/reports/jobs/:id/status",

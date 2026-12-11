@@ -25,11 +25,11 @@ async function handleAction() {
 
 {#if sessionManager.warningVisible && !sessionManager.reauthRequired}
   <div
-    class="fixed bottom-4 end-4 z-50 flex max-w-md items-center gap-3 rounded-lg border border-amber-500/40 bg-card px-4 py-3 shadow-lg"
+    class="fixed bottom-4 end-4 z-50 flex max-w-md items-center gap-3 rounded-lg border border-warning/40 bg-card px-4 py-3 shadow-lg"
     role="status"
     aria-live="polite"
   >
-    <div class="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-amber-500/15 text-amber-600 dark:text-amber-400">
+    <div class="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-warning/15 text-warning">
       <Clock size={16} />
     </div>
     <div class="min-w-0 flex-1 text-start">
@@ -39,7 +39,7 @@ async function handleAction() {
         {:else}
           {m.session_warning_expiring_idle()}
         {/if}
-        <span class="ms-1 font-mono text-amber-600 dark:text-amber-400">
+        <span class="ms-1 font-mono text-warning">
           {formatCountdown(sessionManager.secondsRemaining)}
         </span>
       </p>

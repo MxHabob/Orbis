@@ -20,10 +20,6 @@ import { createprogressionJobsQuery } from "$lib/features/academics/promotion-qu
 import { updateManager } from "$lib/features/system/update-manager.svelte";
 import type { BulkCommitResult } from "$lib/features/bulk-entry/types";
 import type { SolverSetupStatusDto } from "$lib/api/types";
-import type {
-  BulkRegisterJobDto,
-  BulkRegisterEmployeeJobDto,
-} from "$lib/api/types";
 import { formatDate } from "$lib/core/i18n";
 import { l } from "$lib/core/i18n/locale";
 import { Progress } from "@orbis/ui/progress";
@@ -350,80 +346,16 @@ async function dismissChangelogBadge() {
   }
 }
 
-function resolveJobTitle(jobType: string): string {
-  switch (jobType) {
-    case "bulk_register_students":
-      return m.bulk_entry_profile_students();
-    case "bulk_register_employees":
-      return m.employees_nav_title();
-    case "report.generate":
-      return m.common_nav_reports();
-    case "grades.import":
-    case "grades.secret_import":
-      return m.academics_nav_grade_entry();
-    case "student.progression":
-      return m.common_promo_title();
-    default:
-      return jobType;
-  }
-}
-
 onMount(() => {
   void updateManager.initialize();
   void checkChangelogNotification();
   let disposed = false;
+  const stopJobSync = operationStore.startRealtimeSync();
 
-  const pollBackgroundJobs = () => {
-    if (disposed) return;
-    if (authStore.isAuthenticated) {
-      void api
-        .listActiveJobs()
-        .then((jobs) => {
-          if (disposed) return;
-          operationStore.syncActiveJobs(jobs, resolveJobTitle);
-        })
-        .catch(() => {
-          // Non-fatal background sync error
-        });
-    }
-
-    for (const operation of operationStore.operations) {
-      if (
-        operation.kind !== "bulk-import" ||
-        !operation.jobId ||
-        operation.status === "completed" ||
-        operation.status === "failed"
-      ) {
-        continue;
-      }
-      const jobRequest =
-        operation.jobProfile === "employees"
-          ? api.getBulkRegisterEmployeeJob(operation.jobId)
-          : api.getBulkRegisterJob(operation.jobId);
-      void jobRequest
-        .then((job) => {
-          if (!job || disposed) return;
-          if (operation.jobProfile === "employees") {
-            operationStore.syncEmployeeJob(
-              operation.id,
-              job as BulkRegisterEmployeeJobDto,
-            );
-          } else {
-            operationStore.syncJob(operation.id, job as BulkRegisterJobDto);
-          }
-        })
-        .catch((error) => {
-          console.error("Failed to sync bulk import job", error);
-        });
-    }
-  };
-
-  pollBackgroundJobs();
-  const jobPoll = window.setInterval(pollBackgroundJobs, 1000);
   if (!isDesktopApp) {
     return () => {
       disposed = true;
-      window.clearInterval(jobPoll);
+      stopJobSync();
     };
   }
 
@@ -476,7 +408,7 @@ onMount(() => {
 
   return () => {
     disposed = true;
-    window.clearInterval(jobPoll);
+    stopJobSync();
     unlistenSolver?.();
     if (solverReadyTimer) clearTimeout(solverReadyTimer);
   };
@@ -579,7 +511,7 @@ async function retrySolverSetup() {
               class="flex h-7 min-w-0 max-w-[30vw] items-center gap-1.5 border-e border-border/60 px-2.5 transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring {isLicenseUrgent
                 ? 'bg-destructive/10 text-destructive'
                 : shouldShowLicenseAlert && !isLicenseAlertDismissed
-                  ? 'bg-amber-500/10 text-amber-700 dark:text-amber-400'
+                  ? 'bg-warning/10 text-warning'
                   : ''}"
               title={`${m.license_status_title()}: ${licenseStatusLabel}`}
               aria-label={`${m.license_status_title()}: ${licenseStatusSummary}`}
@@ -626,7 +558,7 @@ async function retrySolverSetup() {
               <p
                 class="text-xs {isLicenseUrgent
                   ? 'text-destructive'
-                  : 'text-amber-700 dark:text-amber-400'}"
+                  : 'text-warning'}"
               >
                 {licenseAlertMessage}
               </p>
@@ -718,7 +650,7 @@ async function retrySolverSetup() {
         side="top"
         align="start"
         sideOffset={6}
-        class="flex max-h-[min(24rem,calc(100dvh-3rem))] w-[min(360px,calc(100dvw-1rem))] flex-col gap-0 overflow-y-auto rounded-md border border-border bg-card p-0 text-foreground shadow-md"
+        class="flex [--orbis-overlay-max-height:min(24rem,calc(100dvh-3rem))] w-[min(360px,calc(100dvw-1rem))] flex-col gap-0 overflow-y-auto rounded-md border border-border bg-card p-0 text-foreground shadow-md"
       >
         <h2 class="border-b border-border px-3 py-2 text-xs font-semibold">
           {m.ui_shell_status_operations()}
@@ -744,12 +676,12 @@ async function retrySolverSetup() {
                 {:else if operation.status === "completed"}
                   <CheckCircle
                     size={15}
-                    class="mt-0.5 shrink-0 text-emerald-600 dark:text-emerald-400"
+                    class="mt-0.5 shrink-0 text-success"
                   />
                 {:else if operation.status === "interrupted"}
                   <XMark
                     size={15}
-                    class="mt-0.5 shrink-0 text-amber-600 dark:text-amber-400"
+                    class="mt-0.5 shrink-0 text-warning"
                   />
                 {:else}
                   <XMark size={15} class="mt-0.5 shrink-0 text-destructive" />
@@ -812,7 +744,7 @@ async function retrySolverSetup() {
                       {/if}
                     </div>
                     {#if operation.status === "interrupted"}
-                      <p class="mt-1.5 text-xs leading-4 text-amber-700 dark:text-amber-300">
+                      <p class="mt-1.5 text-xs leading-4 text-warning">
                         {m.ui_shell_status_interrupted_after_refresh()}
                       </p>
                     {/if}

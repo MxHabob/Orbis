@@ -1,11 +1,11 @@
-import { memo, type ReactNode } from "react";
-import { ScrollView, View } from "react-native";
+import { type ReactNode } from "react";
+import { View } from "react-native";
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { HomeTileData } from "./types";
 import { Text } from "@/components/ui/text";
 
-export const HomeSection = memo(function HomeSection({
+export function HomeSection({
   title,
   children,
 }: {
@@ -14,26 +14,22 @@ export const HomeSection = memo(function HomeSection({
 }) {
   return (
     <View className="gap-three">
-      <Text className="text-base font-semibold tracking-tight text-foreground">
-        {title}
-      </Text>
+      <View className="gap-one">
+        <Text
+          accessibilityRole="header"
+          className="text-start text-lg font-semibold text-foreground"
+        >
+          {title}
+        </Text>
+      </View>
       {children}
     </View>
   );
-});
+}
 
-export const QuickActionRow = memo(function QuickActionRow({
-  items,
-}: {
-  items: HomeTileData[];
-}) {
+export function HomeTileGrid({ items }: { items: HomeTileData[] }) {
   return (
-    <ScrollView
-      horizontal
-      nestedScrollEnabled
-      showsHorizontalScrollIndicator={false}
-      contentContainerClassName="gap-three px-one"
-    >
+    <View className="gap-two">
       {items.map((item) => (
         <Card
           key={item.id}
@@ -41,74 +37,35 @@ export const QuickActionRow = memo(function QuickActionRow({
           padding="three"
           onPress={item.onPress}
           accessibilityRole="button"
-          accessibilityLabel={item.title}
-          style={{ width: 168, minHeight: 76 }}
+          accessibilityState={{ selected: item.selected }}
+          className={item.selected ? "border-ring" : undefined}
         >
-          <View className="flex-1 flex-row items-center gap-three">
+          <View className="min-h-10 flex-row items-center gap-three">
             <View className="h-10 w-10 items-center justify-center rounded-md bg-primary/10">
               {item.icon}
             </View>
-            <Text
-              numberOfLines={2}
-              className="flex-1 text-sm font-semibold leading-5 text-foreground"
-            >
-              {item.title}
-            </Text>
-          </View>
-        </Card>
-      ))}
-    </ScrollView>
-  );
-});
-
-export const HomeTileGrid = memo(function HomeTileGrid({
-  items,
-}: {
-  items: HomeTileData[];
-}) {
-  return (
-    <View className="flex-row flex-wrap justify-between gap-y-three">
-      {items.map((item) => (
-        <Card
-          key={item.id}
-          variant="interactive"
-          padding="four"
-          onPress={item.onPress}
-          accessibilityRole="button"
-          accessibilityLabel={item.title}
-          style={{ width: "48%", minHeight: 108 }}
-        >
-          <View className="flex-1 justify-between gap-three">
-            <View className="h-11 w-11 items-center justify-center rounded-md bg-primary/10">
-              {item.icon}
-            </View>
-            <Text
-              numberOfLines={1}
-              className="text-sm font-semibold leading-5 text-foreground"
-            >
-              {item.title}
-            </Text>
-            {item.subtitle ? (
-              <Text
-                numberOfLines={1}
-                className="text-xs leading-4 text-muted-foreground"
-              >
-                {item.subtitle}
+            <View className="min-w-0 flex-1 gap-half">
+              <Text className="text-start text-sm font-semibold text-foreground">
+                {item.title}
               </Text>
-            ) : null}
+              {item.subtitle ? (
+                <Text className="text-start text-xs text-muted-foreground">
+                  {item.subtitle}
+                </Text>
+              ) : null}
+            </View>
           </View>
         </Card>
       ))}
     </View>
   );
-});
+}
 
-export const HomeTileSkeletonGrid = memo(function HomeTileSkeletonGrid() {
+export function HomeTileSkeletonGrid() {
   return (
-    <View className="flex-row flex-wrap justify-between gap-y-three">
-      {["first", "second"].map((key) => (
-        <Skeleton key={key} width="48%" height={108} borderRadius={8} />
-      ))}
+    <View className="gap-two">
+      <Skeleton width="100%" height={60} borderRadius={8} />
+      <Skeleton width="100%" height={60} borderRadius={8} />
     </View>
   );
-});
+}

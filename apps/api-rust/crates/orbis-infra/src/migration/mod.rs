@@ -60,6 +60,10 @@ mod m20261211_000002_fix_sqlite_numeric_defaults;
 mod m20261211_000003_sqlite_real_affinity;
 mod m20261211_000004_tax_support;
 mod m20261212_000001_person_normalized_name;
+mod m20261212_000002_portrait_registers;
+mod m20261212_000003_ministry_certificate;
+mod m20261212_000004_ministry_certificate_uuid;
+mod m20261212_000005_grade_register_readability;
 
 pub struct Migrator;
 
@@ -162,6 +166,10 @@ impl MigratorTrait for Migrator {
             Box::new(m20261211_000003_sqlite_real_affinity::Migration),
             Box::new(m20261211_000004_tax_support::Migration),
             Box::new(m20261212_000001_person_normalized_name::Migration),
+            Box::new(m20261212_000002_portrait_registers::Migration),
+            Box::new(m20261212_000003_ministry_certificate::Migration),
+            Box::new(m20261212_000004_ministry_certificate_uuid::Migration),
+            Box::new(m20261212_000005_grade_register_readability::Migration),
         ]
     }
 }
@@ -222,6 +230,74 @@ mod sqlite_tests {
                 .await
                 .unwrap_or_else(|error| panic!("desktop SQLite migration {name} failed: {error}"));
         }
+    }
+
+    #[tokio::test]
+    async fn sqlite_ministry_certificate_migration_repairs_template_listing() {
+        use crate::models::report::report_template;
+        use sea_orm::{ConnectionTrait, Database, EntityTrait, Statement};
+        use uuid::Uuid;
+
+        let db = Database::connect("sqlite::memory:").await.unwrap();
+        let migration_count = Migrator::migrations()
+            .iter()
+            .position(|migration| {
+                migration.name() == m20261212_000003_ministry_certificate::Migration.name()
+            })
+            .unwrap() as u32;
+        Migrator::up(&db, Some(migration_count)).await.unwrap();
+        db.execute_unprepared(
+            "INSERT INTO report_templates
+                (id, org_id, code, name, document_type, entity_type, status, version,
+                 page_size, orientation, margins_json, document_json, locale, is_system,
+                 is_default, created_by, created_at, updated_at)
+             VALUES (randomblob(16), randomblob(16), 'academic.student-certificate-yemeni',
+                     'Certificate', 'REPORT', 'student', 'published', 1, 'A4', 'portrait',
+                     '{}', '{}', 'ar', TRUE, TRUE, randomblob(16),
+                     CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)",
+        )
+        .await
+        .unwrap();
+
+        Migrator::up(&db, Some(1)).await.unwrap();
+        let templates = report_template::Entity::find().all(&db).await.unwrap();
+        assert_eq!(templates.len(), 2);
+        let certificate = templates
+            .iter()
+            .find(|template| !template.is_default)
+            .unwrap();
+        let id = certificate.id;
+        let code = certificate.code.as_deref().unwrap();
+        db.execute(Statement::from_sql_and_values(
+            db.get_database_backend(),
+            "UPDATE report_templates SET id = $1 WHERE code = $2",
+            [id.simple().to_string().into(), code.into()],
+        ))
+        .await
+        .unwrap();
+        db.execute(Statement::from_sql_and_values(
+            db.get_database_backend(),
+            "UPDATE report_templates SET master_template_id = $1 WHERE is_default = TRUE",
+            [id.simple().to_string().into()],
+        ))
+        .await
+        .unwrap();
+        assert!(report_template::Entity::find().all(&db).await.is_err());
+
+        Migrator::up(&db, Some(1)).await.unwrap();
+        let templates = report_template::Entity::find().all(&db).await.unwrap();
+        assert_eq!(templates.len(), 2);
+        let certificate = templates.iter().find(|template| template.id == id).unwrap();
+        assert_eq!(certificate.code.as_deref(), Some(code));
+        assert_eq!(
+            templates
+                .iter()
+                .find(|template| template.is_default)
+                .unwrap()
+                .master_template_id,
+            Some(id)
+        );
+        assert_ne!(id, Uuid::nil());
     }
 
     #[tokio::test]

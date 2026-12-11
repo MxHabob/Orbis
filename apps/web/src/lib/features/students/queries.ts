@@ -6,6 +6,7 @@ import {
   createInfiniteQuery,
   createQuery,
   createMutation,
+  keepPreviousData,
   useQueryClient,
 } from "@tanstack/svelte-query";
 import * as m from "$lib/paraglide/messages";
@@ -36,9 +37,13 @@ import { toast } from "@orbis/ui";
 import { academicContext } from "$lib/stores";
 
 /** Query and actions for the students directory screen. */
-export function createStudentDirectoryQuery(orgId: () => string) {
+export function createStudentDirectoryQuery(
+  orgId: () => string,
+  studyMode: () => string = () => "all",
+) {
   const getStudentFilter = () => ({
-    class_id: studentsStore.selectedSectionId ?? undefined,
+    sectionId: studentsStore.selectedSectionId ?? undefined,
+    study_mode: studyMode() === "all" ? undefined : studyMode(),
     status:
       studentsStore.statusFilter === "all"
         ? undefined
@@ -64,6 +69,7 @@ export function createStudentDirectoryQuery(orgId: () => string) {
     initialPageParam: 1,
     getNextPageParam: (lastPage) =>
       lastPage.page < lastPage.total_pages ? lastPage.page + 1 : undefined,
+    placeholderData: keepPreviousData,
     enabled: !!orgId(),
     staleTime: 2 * 60 * 1000,
   }));
@@ -240,6 +246,7 @@ export function createStudentDirectoryQuery(orgId: () => string) {
         ? m.students_load_error({ error: extractErrorMessage(error) })
         : "";
     },
+    getStudentFilter,
     get statusFilter() {
       return studentsStore.statusFilter;
     },
@@ -290,6 +297,7 @@ export function createStudentsQuery(
       filter?.() as Record<string, unknown>,
     ),
     queryFn: () => api.listStudents(filter?.()),
+    placeholderData: keepPreviousData,
     enabled: !!orgId(),
     staleTime: 2 * 60 * 1000,
   }));
@@ -320,21 +328,8 @@ export function createEnrollmentsQuery(
       filter?.() as Record<string, unknown>,
     ),
     queryFn: () => api.listEnrollments(filter?.()),
+    placeholderData: keepPreviousData,
     enabled: !!orgId(),
-    staleTime: 2 * 60 * 1000,
-  }));
-}
-
-/** Single enrollment for detail pages. */
-export function createEnrollmentQuery(
-  idOrOrg: () => string,
-  maybeId?: () => string,
-) {
-  const enrollmentId = () => (maybeId ? maybeId() : idOrOrg());
-  return createQuery(() => ({
-    queryKey: queryKeys.student.enrollment(enrollmentId()),
-    queryFn: () => api.getEnrollment(enrollmentId()),
-    enabled: !!enrollmentId(),
     staleTime: 2 * 60 * 1000,
   }));
 }
@@ -374,26 +369,6 @@ export function createStudentDocumentsQuery(studentId: () => string) {
   return createQuery(() => ({
     queryKey: queryKeys.student.documents(studentId()),
     queryFn: () => api.listDocumentsByEntity("student", studentId()),
-    enabled: !!studentId(),
-    staleTime: 2 * 60 * 1000,
-  }));
-}
-
-/** Evaluated document requirements for a student. */
-export function createStudentDocumentRequirementsQuery(
-  studentId: () => string,
-  gradeLevelId?: () => string | undefined,
-  isNational?: () => boolean | undefined,
-  isTransfer?: () => boolean | undefined,
-) {
-  return createQuery(() => ({
-    queryKey: queryKeys.student.documentRequirements(studentId()),
-    queryFn: () =>
-      api.evaluateStudentDocumentRequirements(studentId(), {
-        grade_level_id: gradeLevelId?.(),
-        is_national: isNational?.(),
-        is_transfer: isTransfer?.(),
-      }),
     enabled: !!studentId(),
     staleTime: 2 * 60 * 1000,
   }));
@@ -689,32 +664,6 @@ export function createStudentAnnualResultsQuery(
       api.getStudentAnnualResults(
         studentId(),
         calendarId(),
-        sectionId() || undefined,
-      ),
-    enabled: !!orgId() && !!studentId() && !!calendarId() && enabled(),
-  }));
-}
-
-export function createStudentCertificateResultsQuery(
-  orgId: () => string,
-  studentId: () => string,
-  calendarId: () => string,
-  sectionId: () => string | undefined,
-  enabled: () => boolean = () => true,
-) {
-  return createQuery(() => ({
-    queryKey: [
-      "assessment-certificate-results",
-      studentId(),
-      calendarId(),
-      "general",
-      sectionId() ?? "",
-    ],
-    queryFn: () =>
-      api.getStudentCertificateResults(
-        studentId(),
-        calendarId(),
-        "general",
         sectionId() || undefined,
       ),
     enabled: !!orgId() && !!studentId() && !!calendarId() && enabled(),

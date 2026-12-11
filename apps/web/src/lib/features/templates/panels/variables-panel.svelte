@@ -2,6 +2,7 @@
 import * as m from "$lib/paraglide/messages";
 import type { EditorStore } from "../stores/editor-store.svelte";
 import type { VariableDefinition } from "@docforge/core";
+import SubjectSelect from "$lib/features/academics/components/subject-select.svelte";
 import { Input } from "@orbis/ui/input";
 import { Button } from "@orbis/ui/button";
 import { Badge } from "@orbis/ui/badge";
@@ -158,6 +159,34 @@ const variableEntries = $derived(
     .sort((a, b) => a[0].localeCompare(b[0])),
 );
 
+const certificateRows = $derived(
+  Object.keys(store.document.variables ?? {})
+    .flatMap((key) => {
+      const match = /^ministry\.row(\d+)\.annual$/.exec(key);
+      return match
+        ? [{ key: `ministry.row${match[1]}`, number: Number(match[1]) + 1 }]
+        : [];
+    })
+    .sort((a, b) => a.number - b.number),
+);
+
+function bindCertificateSubject(row: string, subjectId: string | null) {
+  const previous = store.document.variables;
+  const variables = { ...previous };
+  if (subjectId) {
+    variables[row] = { type: "string", source: subjectId };
+  } else {
+    delete variables[row];
+  }
+  store.executeCommand({
+    type: "update-variables",
+    description: m.template_certificate_subject_rows(),
+    descriptionAr: m.template_certificate_subject_rows(),
+    execute: (doc) => ({ ...doc, variables }),
+    undo: (doc) => ({ ...doc, variables: previous }),
+  });
+}
+
 // ── Actions ──────────────────────────────────────────────────
 
 function insertVariable(varName: string) {
@@ -299,6 +328,26 @@ function handleDragStart(e: DragEvent, varName: string) {
       </Tooltip>
     </div>
   </div>
+
+  {#if certificateRows.length}
+    <details class="shrink-0 border-b border-border px-3 py-2 text-sm">
+      <summary class="cursor-pointer font-medium">{m.template_certificate_subject_rows()}</summary>
+      <div class="mt-2 max-h-64 space-y-2 overflow-y-auto">
+        {#each certificateRows as row (row.key)}
+          <div class="space-y-1">
+            <label for={row.key} class="text-xs">{m.template_certificate_subject_row({ row: row.number })}</label>
+            <SubjectSelect
+              id={row.key}
+              value={store.document.variables?.[row.key]?.source ?? null}
+              showAllOption
+              allOptionLabel={m.common_unassigned()}
+              onchange={(subjectId) => bindCertificateSubject(row.key, subjectId)}
+            />
+          </div>
+        {/each}
+      </div>
+    </details>
+  {/if}
 
   <!-- Search -->
       <div class="px-3 pb-2 shrink-0">

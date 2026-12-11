@@ -9,6 +9,7 @@
   - Real backend double-entry recording and printable vouchers
 -->
 <script lang="ts">
+import { openPrintDialog } from "$lib/stores/print.svelte";
 import JournalLineDetails from "./components/journal-line-details.svelte";
 import VoucherMetadata from "./components/voucher-metadata.svelte";
 import { authStore } from "$lib/stores";
@@ -49,7 +50,6 @@ import FinanceInlineFormCard from "$lib/features/finance/components/finance-inli
 import DateRangeFilter from "$lib/shared/components/date-range-filter.svelte";
 import { createDefaultDateRange } from "$lib/shared/components/date-range";
 import CurrencySelector from "$lib/shared/components/currency-selector.svelte";
-import PrintDialog from "$lib/shared/components/print-dialog.svelte";
 import { formatDateKey } from "$lib/core/i18n/format";
 import { formatCurrency, formatDate, isAr } from "$lib/core/i18n";
 import { orgContext } from "$lib/stores/org-context.svelte";
@@ -170,7 +170,6 @@ let methodFilter = $state("all");
 let dateRange = $state(createDefaultDateRange());
 
 // Print
-let printDialogOpen = $state(false);
 let disbursementSelection = $state<SelectionSnapshot>({
   mode: "explicit",
   ids: new Set(),
@@ -433,12 +432,15 @@ const selectedDisbursements = $derived(
       : disbursementSelection.ids.has(disbursement.id),
   ),
 );
-let printRows = $state.raw<(typeof gridSource)[number][]>([]);
 
 function openPrint(rows: (typeof gridSource)[number][]) {
   if (!rows.length) return;
-  printRows = rows;
-  printDialogOpen = true;
+  openPrintDialog(
+    "finance_disbursement",
+    rows.map((row) => row.id),
+    rows.map((row) => row.receipt_display),
+    { documentType: "VOUCHER", sourceKey: "finance.journal_entries" },
+  );
 }
 
 async function printDetail() {
@@ -448,30 +450,6 @@ async function printDetail() {
   await tick();
   openPrint([row]);
 }
-
-const disbursementPrintContexts = $derived(
-  printRows.map((disbursement) => ({
-    voucher: {
-      number: disbursement.reference_number || disbursement.id.slice(0, 8),
-      date: disbursement.accounting_date || "",
-      primaryName: disbursement.beneficiary_display,
-      secondaryName: disbursement.treasury_display,
-      amount: Number(
-        disbursement.amount || disbursement.lines?.[0]?.debit_amount || 0,
-      ),
-      currency: disbursement.currency_code || orgContext.baseCurrency,
-      description:
-        disbursement.description_ar || disbursement.description || "",
-    },
-    $org: {
-      name: orgContext.name,
-      name_ar: orgContext.nameAr,
-      currency: disbursement.currency_code || orgContext.baseCurrency,
-      logo_url: orgContext.logo,
-      primary_color: orgContext.primaryColor,
-    },
-  })),
-);
 
 function handleDisbursementSelection(selection: SelectionSnapshot) {
   disbursementSelection = selection;
@@ -883,12 +861,3 @@ async function exportCsv() {
 >
   <JournalLineDetails entry={detailRow} accountName={getAccountName} />
 </FinanceRecordDialog>
-
-<PrintDialog
-  bind:open={printDialogOpen}
-  entityType="finance_disbursement"
-  documentType="VOUCHER"
-  entityIds={printRows.map((disbursement) => disbursement.id)}
-  entityLabels={printRows.map((disbursement) => disbursement.receipt_display)}
-  contexts={disbursementPrintContexts}
-/>

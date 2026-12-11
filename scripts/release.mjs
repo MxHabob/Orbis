@@ -15,6 +15,7 @@ const RELEASE_FILES = [
   "apps/api-rust/package.json",
   "apps/api-rust/Cargo.lock",
   "apps/api-rust/crates/orbis-app/Cargo.toml",
+  "apps/api-rust/crates/orbis-cli/Cargo.toml",
   "apps/api-rust/crates/orbis-server/Cargo.toml",
   "apps/desktop/package.json",
   "apps/web/package.json",
@@ -24,6 +25,7 @@ const RELEASE_FILES = [
   "apps/desktop/src-tauri/Cargo.lock",
   "apps/desktop/src-tauri/tauri.conf.json",
   "apps/desktop/src-tauri/tauri.staging.conf.json",
+  "apps/desktop/src-tauri/release-notes.json",
   "bun.lock",
 ];
 

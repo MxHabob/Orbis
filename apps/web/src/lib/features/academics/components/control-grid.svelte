@@ -21,7 +21,7 @@ import {
 } from "../../exams/grid-speech-adapter";
 
 interface Props {
-  children?: Snippet;
+  children?: Snippet<[{ hasSheet: boolean; canCalculate: boolean }]>;
   gridRef?: ReturnType<typeof OrbisGrid> | null;
   cellStyle?: (row: GridRow, column: OrbisColumnDef) => string;
   sectionId: string | null;
@@ -41,15 +41,9 @@ interface Props {
   isDirty: boolean;
   busy: boolean;
   isSaving: boolean;
-  isExporting: boolean;
-  isImporting: boolean;
-  isCalculating: boolean;
   onRefresh: () => void;
   onSave: () => void;
   onRowsChange: (event: GridRowsChangeEvent) => void;
-  onCalculate: () => void;
-  onExport: () => void;
-  onImport: () => void;
   onRequestOverride?: () => void;
   hasPendingOverride?: boolean;
   hideClassFilter?: boolean;
@@ -78,15 +72,9 @@ let {
   isDirty,
   busy,
   isSaving,
-  isExporting,
-  isImporting,
-  isCalculating,
   onRefresh,
   onSave,
   onRowsChange,
-  onCalculate,
-  onExport,
-  onImport,
   onRequestOverride,
   hasPendingOverride = false,
   hideClassFilter = false,
@@ -181,31 +169,11 @@ const hasSheet = $derived(Boolean(configuredSubjects.length && rows.length));
         <span class="me-auto text-xs text-muted-foreground" role="status">
           {isDirty ? m.common_unsaved_changes() : m.exams_grade_sheet_student_count({ count: visibleRows.length })}
         </span>
-        <Button variant="outline" size="sm" onclick={onRefresh} disabled={busy}>
-          {isDirty ? m.exams_grade_sheet_discard() : m.common_control_refresh()}
-        </Button>
       {:else}
         <span class="me-auto"></span>
       {/if}
-      {@render children?.()}
-      {#if !children && hasSheet}
-        <Button variant="outline" size="sm" onclick={onExport} disabled={isExporting || busy}>
-          {m.common_action_export()}
-        </Button>
-        {#if canEdit}
-          <Button variant="outline" size="sm" onclick={onImport} disabled={busy}>
-            {#if isImporting}<LoadingIndicator size={12} />{/if}
-            {m.common_action_import()}
-          </Button>
-        {/if}
-      {/if}
+      {@render children?.({ hasSheet, canCalculate: Boolean(hasSheet && canEdit && subjectId && subjectId !== "all") })}
       {#if hasSheet && canEdit}
-        {#if subjectId && subjectId !== "all"}
-          <Button variant="outline" size="sm" onclick={onCalculate} disabled={busy || isDirty}>
-            {#if isCalculating}<LoadingIndicator size={12} />{/if}
-            {m.common_control_calculate_ranking()}
-          </Button>
-        {/if}
         <Button variant="lime" size="sm" onclick={onSave} disabled={busy || !isDirty}>
           {#if isSaving}<LoadingIndicator size={12} />{/if}
           {m.common_action_save()}

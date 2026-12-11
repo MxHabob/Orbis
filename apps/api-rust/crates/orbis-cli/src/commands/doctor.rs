@@ -28,15 +28,18 @@ pub async fn execute() -> Result<()> {
         let container_name = state.container_name.clone();
         move || match target {
             DeployTarget::Docker => {
-                let daemon = docker::is_docker_available();
+                let installed = docker::is_docker_installed();
+                let daemon = installed && docker::is_docker_available();
                 let running = daemon && docker::container_running(&container_name);
                 vec![
                     (
                         "Docker Daemon",
-                        if daemon {
+                        if !installed {
+                            "Not installed".into()
+                        } else if daemon {
                             "Running".into()
                         } else {
-                            "Unavailable".into()
+                            "Installed, daemon stopped".into()
                         },
                         daemon,
                     ),
@@ -104,6 +107,15 @@ pub async fn execute() -> Result<()> {
                             "Pending".into()
                         },
                         r.has_admin,
+                    ));
+                    out.push((
+                        "Academic Calendar",
+                        if r.has_academic_calendar {
+                            "Configured".into()
+                        } else {
+                            "Pending (complete onboarding)".into()
+                        },
+                        r.has_academic_calendar,
                     ));
                 }
                 Err(e) => out.push(("System Readiness", format!("Query error: {e}"), false)),

@@ -5,8 +5,13 @@
  * and user state management in the Orbis Mobile Application.
  */
 
+import {
+  effectiveContextSchema,
+  mfaChallengeFieldsSchema,
+} from "@orbis/schemas";
 import type {
   EffectiveContextDto,
+  SessionResponse,
   LoginResponse,
   MfaChallengeRequest,
   MfaVerifyEnrollmentRequest,
@@ -25,22 +30,23 @@ import {
   useState,
 } from "react";
 import {
-  API_BASE_URL,
   api,
   configureApiBaseUrl,
   refreshMobileAccessToken,
+  suspendInstitutionRequests,
+  validateInstitutionEndpoint,
 } from "./client";
 import {
   authStorage,
   deleteSecureItem,
+  deleteInstitutionSession,
   getSecureItem,
   getInstitutionSession,
   STORAGE_KEYS,
   setSecureItem,
   setInstitutionSession,
-  type InstitutionSessionSnapshot,
 } from "./storage";
-import { ApiRequestError, OrbisError } from "./types";
+import { OrbisError } from "./types";
 import {
   notifySessionEnded,
   subscribeToSessionInvalidation,
@@ -73,18 +79,21 @@ export interface AuthState {
 export interface AuthContextType extends AuthState {
   login: (email: string, password: string) => Promise<LoginResponse>;
   loginWithGoogle: (idToken: string) => Promise<LoginResponse>;
+  pendingMfaToken: string | null;
+  requiresMfaEnrollment: boolean;
   mfaChallenge: (req: MfaChallengeRequest) => Promise<LoginResponse>;
-  mfaVerifyEnrollment: (req: MfaVerifyEnrollmentRequest) => Promise<boolean>;
+  mfaVerifyEnrollment: (req: MfaVerifyEnrollmentRequest) => Promise<string[]>;
   setSession: (session: {
     token: string;
     refresh_token?: string | null;
     user: UserDto;
     effective_context?: EffectiveContextDto | null;
     session?: SessionMetadataDto | null;
+    mfa_enrollment_required?: boolean;
   }) => Promise<void>;
   logout: () => Promise<void>;
   restoreSession: () => Promise<void>;
-  refreshSessionData: () => Promise<void>;
+  refreshSessionData: (signal?: AbortSignal) => Promise<void>;
   checkSetupStatus: () => Promise<boolean | null>;
   clearError: () => void;
   selectInstitution: (institution: DirectoryInstitution) => Promise<void>;
@@ -100,6 +109,15 @@ function unwrapApiData<T>(response: unknown): T {
   const sdkData = hasData(response) ? response.data : response;
   const apiData = hasData(sdkData) ? sdkData.data : sdkData;
   return apiData as T;
+}
+
+function parseStoredJson(value?: string | null): unknown {
+  if (!value) return null;
+  try {
+    return JSON.parse(value);
+  } catch {
+    return null;
+  }
 }
 
 function isUserDto(value: unknown): value is UserDto {
@@ -122,35 +140,12 @@ function isUserDto(value: unknown): value is UserDto {
 }
 
 function isEffectiveContextDto(value: unknown): value is EffectiveContextDto {
-  if (typeof value !== "object" || value === null) return false;
-
-  const context = value as Record<string, unknown>;
-  return (
-    typeof context.effective_role === "string" &&
-    Array.isArray(context.roles) &&
-    context.roles.every((role) => typeof role === "string") &&
-    Array.isArray(context.permissions) &&
-    context.permissions.every((permission) => typeof permission === "string") &&
-    Array.isArray(context.dependents) &&
-    context.dependents.every(
-      (dependent) =>
-        typeof dependent === "object" &&
-        dependent !== null &&
-        "student_id" in dependent &&
-        typeof dependent.student_id === "string",
-    ) &&
-    Array.isArray(context.teaching_classes) &&
-    context.teaching_classes.every(
-      (teachingClass) =>
-        typeof teachingClass === "object" &&
-        teachingClass !== null &&
-        "section_id" in teachingClass &&
-        typeof teachingClass.section_id === "string",
-    )
-  );
+  return effectiveContextSchema.safeParse(value).success;
 }
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const [mfaEnrollmentRequired, setMfaEnrollmentRequired] = useState(false);
+  const [pendingMfaToken, setPendingMfaToken] = useState<string | null>(null);
   const [user, setUser] = useState<UserDto | null>(null);
   const userRef = useRef(user);
   useEffect(() => {
@@ -174,6 +169,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [selectedInstitution, setSelectedInstitution] =
     useState<DirectoryInstitution | null>(null);
   const selectedInstitutionRef = useRef(selectedInstitution);
+  const switchingInstitution = useRef(false);
   useEffect(() => {
     selectedInstitutionRef.current = selectedInstitution;
   }, [selectedInstitution]);
@@ -215,6 +211,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       user: UserDto;
       effective_context?: EffectiveContextDto | null;
       session?: SessionMetadataDto | null;
+      mfa_enrollment_required?: boolean;
     }) => {
       if (
         res.effective_context &&
@@ -232,6 +229,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         notifySessionEnded({ orgId: user.org_id, userId: user.id });
       }
 
+      setMfaEnrollmentRequired(Boolean(res.mfa_enrollment_required));
       setToken(res.token);
       setUser(res.user);
       setEffectiveContext(res.effective_context ?? null);
@@ -245,11 +243,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setSecureItem(STORAGE_KEYS.TOKEN, res.token),
         setSecureItem(STORAGE_KEYS.USER, JSON.stringify(res.user)),
       ];
-      if (res.refresh_token) {
-        writes.push(
-          setSecureItem(STORAGE_KEYS.REFRESH_TOKEN, res.refresh_token),
-        );
-      }
+      writes.push(
+        res.refresh_token
+          ? setSecureItem(STORAGE_KEYS.REFRESH_TOKEN, res.refresh_token)
+          : deleteSecureItem(STORAGE_KEYS.REFRESH_TOKEN),
+      );
       if (res.session) {
         writes.push(
           setSecureItem(STORAGE_KEYS.SESSION_META, JSON.stringify(res.session)),
@@ -274,8 +272,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           res.refresh_token ?? (await authStorage.getRefreshToken());
         await setInstitutionSession(selectedInstitution.deployment_id, {
           token: res.token,
+          endpoint: selectedInstitution.endpoint_url,
+          loginIdentifier: await authStorage.getLoginIdentifier(),
           refreshToken: currentRefresh,
           sessionMeta: res.session ? JSON.stringify(res.session) : null,
+          mfaEnrollmentRequired: Boolean(res.mfa_enrollment_required),
           user: JSON.stringify(res.user),
           effectiveContext: res.effective_context
             ? JSON.stringify(res.effective_context)
@@ -290,8 +291,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const login = useCallback(
     async (email: string, password: string): Promise<LoginResponse> => {
+      if (!selectedInstitutionRef.current || switchingInstitution.current) {
+        throw new Error("Choose an institution before signing in.");
+      }
       setIsLoading(true);
       setError(null);
+      setPendingMfaToken(null);
       try {
         const deviceId = await authStorage.getOrCreateDeviceId();
         await authStorage.setLoginIdentifier(email.trim());
@@ -306,6 +311,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           throwOnError: true,
         });
         const data = unwrapApiData<LoginResponse>(res);
+        if (data?.mfa_required) setPendingMfaToken(data.mfa_token ?? null);
         if (data?.token && data?.user) {
           await setSession({
             token: data.token,
@@ -313,6 +319,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             user: data.user,
             effective_context: data.effective_context,
             session: data.session,
+            mfa_enrollment_required: data.mfa_enrollment_required,
           });
         }
         return data;
@@ -349,6 +356,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             user: data.user,
             effective_context: data.effective_context,
             session: data.session,
+            mfa_enrollment_required: data.mfa_enrollment_required,
           });
         }
         return data;
@@ -372,19 +380,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const res = await api.mfaChallenge({
           body: {
             ...req,
+            ...mfaChallengeFieldsSchema.parse(req),
             client_platform: "mobile",
             device_id: req.device_id ?? deviceId,
-          } as any,
+          },
           throwOnError: true,
         });
         const data = unwrapApiData<LoginResponse>(res);
         if (data?.token && data?.user) {
+          setPendingMfaToken(null);
           await setSession({
             token: data.token,
             refresh_token: data.refresh_token,
             user: data.user,
             effective_context: data.effective_context,
             session: data.session,
+            mfa_enrollment_required: data.mfa_enrollment_required,
           });
         }
         return data;
@@ -400,384 +411,262 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   const mfaVerifyEnrollment = useCallback(
-    async (req: MfaVerifyEnrollmentRequest): Promise<boolean> => {
+    async (req: MfaVerifyEnrollmentRequest): Promise<string[]> => {
       const res = await api.mfaVerifyEnrollment({
         body: req,
         throwOnError: true,
       });
-      return unwrapApiData<boolean>(res);
+      return unwrapApiData<string[]>(res);
     },
     [],
   );
 
+  const logoutPending = useRef(false);
   const logout = useCallback(async () => {
+    if (logoutPending.current) return;
+    logoutPending.current = true;
+    const institution = selectedInstitutionRef.current;
+    const currentUser = userRef.current;
     try {
-      const activeToken = await authStorage.getAccessToken();
-      if (activeToken) {
+      if (await authStorage.getAccessToken()) {
         await api.logoutSession({ body: { all_sessions: false } });
       }
     } catch {
-      // Ignore network/401 errors during logout
-    }
-
-    const currentUser = userRef.current;
-    if (currentUser) {
-      notifySessionEnded({
-        orgId: currentUser.org_id,
-        userId: currentUser.id,
-      });
-    }
-
-    setUser(null);
-    setEffectiveContext(null);
-    setToken(null);
-    setSessionMeta(null);
-    setIsSetupComplete(null);
-
-    const removals: Promise<void>[] = [
-      deleteSecureItem(STORAGE_KEYS.TOKEN),
-      deleteSecureItem(STORAGE_KEYS.REFRESH_TOKEN),
-      deleteSecureItem(STORAGE_KEYS.SESSION_META),
-      deleteSecureItem(STORAGE_KEYS.USER),
-      deleteSecureItem(STORAGE_KEYS.EFFECTIVE_CONTEXT),
-      deleteSecureItem(STORAGE_KEYS.SETUP_COMPLETE),
-    ];
-    if (selectedInstitutionRef.current) {
-      const sessionsRaw = await getSecureItem(
-        STORAGE_KEYS.INSTITUTION_SESSIONS,
-      );
-      if (sessionsRaw) {
-        const sessions: Record<string, InstitutionSessionSnapshot> =
-          JSON.parse(sessionsRaw);
-        delete sessions[selectedInstitutionRef.current.deployment_id];
-        removals.push(
-          setSecureItem(
-            STORAGE_KEYS.INSTITUTION_SESSIONS,
-            JSON.stringify(sessions),
-          ),
-        );
+      // Local credentials must still be cleared when the institution is offline.
+    } finally {
+      try {
+        await suspendInstitutionRequests();
+        setPendingMfaToken(null);
+        setMfaEnrollmentRequired(false);
+        if (currentUser)
+          notifySessionEnded({
+            orgId: currentUser.org_id,
+            userId: currentUser.id,
+          });
+        userRef.current = null;
+        setUser(null);
+        setEffectiveContext(null);
+        setToken(null);
+        setSessionMeta(null);
+        setIsSetupComplete(null);
+        await Promise.all([
+          authStorage.clear(),
+          deleteSecureItem(STORAGE_KEYS.SETUP_COMPLETE),
+          ...(institution
+            ? [deleteInstitutionSession(institution.deployment_id)]
+            : []),
+        ]);
+      } finally {
+        if (institution)
+          configureApiBaseUrl(
+            institution.endpoint_url,
+            institution.deployment_id,
+          );
+        logoutPending.current = false;
       }
     }
-    await Promise.all(removals);
   }, []);
 
+  const activateInstitution = useCallback(
+    async (institution: DirectoryInstitution | null, allowRestore = true) => {
+      const endpoint = institution
+        ? validateInstitutionEndpoint(institution.endpoint_url)
+        : null;
+      const snapshot =
+        institution && allowRestore
+          ? await getInstitutionSession(institution.deployment_id)
+          : null;
+      const matchesEndpoint =
+        snapshot &&
+        (!snapshot.endpoint || snapshot.endpoint === institution?.endpoint_url);
+      const cachedUser = parseStoredJson(
+        matchesEndpoint ? snapshot.user : null,
+      );
+      const context = parseStoredJson(
+        matchesEndpoint ? snapshot.effectiveContext : null,
+      );
+      const cachedUserMatches =
+        isUserDto(cachedUser) &&
+        cachedUser.org_id === institution?.organization_id;
+      const session = cachedUserMatches ? snapshot : null;
+      const restoredUser = cachedUserMatches ? cachedUser : null;
+
+      await Promise.all([
+        session?.loginIdentifier
+          ? authStorage.setLoginIdentifier(session.loginIdentifier)
+          : deleteSecureItem(STORAGE_KEYS.LOGIN_IDENTIFIER),
+        session
+          ? setSecureItem(STORAGE_KEYS.TOKEN, session.token)
+          : deleteSecureItem(STORAGE_KEYS.TOKEN),
+        session?.refreshToken
+          ? setSecureItem(STORAGE_KEYS.REFRESH_TOKEN, session.refreshToken)
+          : deleteSecureItem(STORAGE_KEYS.REFRESH_TOKEN),
+        session?.sessionMeta
+          ? setSecureItem(STORAGE_KEYS.SESSION_META, session.sessionMeta)
+          : deleteSecureItem(STORAGE_KEYS.SESSION_META),
+        session
+          ? setSecureItem(STORAGE_KEYS.USER, session.user)
+          : deleteSecureItem(STORAGE_KEYS.USER),
+        session?.effectiveContext
+          ? setSecureItem(
+              STORAGE_KEYS.EFFECTIVE_CONTEXT,
+              session.effectiveContext,
+            )
+          : deleteSecureItem(STORAGE_KEYS.EFFECTIVE_CONTEXT),
+        session?.setupComplete
+          ? setSecureItem(STORAGE_KEYS.SETUP_COMPLETE, session.setupComplete)
+          : deleteSecureItem(STORAGE_KEYS.SETUP_COMPLETE),
+      ]);
+      selectedInstitutionRef.current = institution;
+      userRef.current = restoredUser;
+      if (endpoint) configureApiBaseUrl(endpoint, institution?.deployment_id);
+      setSelectedInstitution(institution);
+      setPendingMfaToken(null);
+      setMfaEnrollmentRequired(Boolean(session?.mfaEnrollmentRequired));
+      setUser(restoredUser);
+      setToken(session?.token ?? null);
+      setEffectiveContext(
+        session && isEffectiveContextDto(context) ? context : null,
+      );
+      setSessionMeta(
+        parseStoredJson(session?.sessionMeta) as SessionMetadataDto | null,
+      );
+      setIsSetupComplete(
+        session?.setupComplete == null
+          ? null
+          : session.setupComplete === "true",
+      );
+      setError(null);
+    },
+    [],
+  );
+
   const restoreSession = useCallback(async () => {
+    if (switchingInstitution.current) return;
+    switchingInstitution.current = true;
     setIsInitializing(true);
     try {
-      const [
-        savedToken,
-        savedSessionMetaStr,
-        savedUserStr,
-        savedCtxStr,
-        savedSetup,
-        savedApiBaseUrl,
-        savedInstitutions,
-        activeInstitutionId,
-      ] = await Promise.all([
-        getSecureItem(STORAGE_KEYS.TOKEN),
-        getSecureItem(STORAGE_KEYS.SESSION_META),
-        getSecureItem(STORAGE_KEYS.USER),
-        getSecureItem(STORAGE_KEYS.EFFECTIVE_CONTEXT),
-        getSecureItem(STORAGE_KEYS.SETUP_COMPLETE),
-        getSecureItem(STORAGE_KEYS.API_BASE_URL),
+      await suspendInstitutionRequests();
+      const [savedInstitutions, selectedId] = await Promise.all([
         getSavedInstitutions(),
         getSecureItem(STORAGE_KEYS.ACTIVE_INSTITUTION_ID),
       ]);
-
-      const activeInstitution =
-        savedInstitutions.find(
-          (institution) => institution.deployment_id === activeInstitutionId,
-        ) ?? null;
-
       setInstitutions(savedInstitutions);
-      selectedInstitutionRef.current = activeInstitution;
-      setSelectedInstitution(activeInstitution);
-
-      if (activeInstitution) {
-        configureApiBaseUrl(activeInstitution.endpoint_url);
-      } else {
-        configureApiBaseUrl(API_BASE_URL);
-        if (savedApiBaseUrl) {
-          await deleteSecureItem(STORAGE_KEYS.API_BASE_URL);
-        }
-      }
-      if (savedToken) {
-        setToken(savedToken);
-        if (savedSessionMetaStr) {
-          try {
-            setSessionMeta(
-              JSON.parse(savedSessionMetaStr) as SessionMetadataDto,
-            );
-          } catch {
-            // Ignore corrupted cached session metadata
-          }
-        }
-        let restoredUser: UserDto | null = null;
-
-        if (savedUserStr) {
-          try {
-            const cachedUser: unknown = JSON.parse(savedUserStr);
-            if (!isUserDto(cachedUser)) {
-              throw new Error("Cached user data has an invalid shape.");
-            }
-            restoredUser = cachedUser;
-            setUser(cachedUser);
-          } catch (error) {
-            console.warn("[Auth] Discarding invalid cached user:", error);
-            await deleteSecureItem(STORAGE_KEYS.USER);
-          }
-        }
-
-        if (savedCtxStr) {
-          try {
-            const cachedContext: unknown = JSON.parse(savedCtxStr);
-            if (!isEffectiveContextDto(cachedContext)) {
-              throw new Error("Cached effective context has an invalid shape.");
-            }
-            setEffectiveContext(cachedContext);
-          } catch (error) {
-            console.warn("[Auth] Discarding invalid cached context:", error);
-            await deleteSecureItem(STORAGE_KEYS.EFFECTIVE_CONTEXT);
-          }
-        }
-
-        if (savedSetup !== null) {
-          if (savedSetup === "true" || savedSetup === "false") {
-            setIsSetupComplete(savedSetup === "true");
-          }
-        }
-
-        if (onlineManager.isOnline()) {
-          try {
-            const res = await api.getSession({ throwOnError: true });
-            const session = unwrapApiData<{
-              user?: UserDto;
-              effective_context?: EffectiveContextDto;
-              session?: SessionMetadataDto | null;
-            }>(res);
-            if (session?.session) {
-              setSessionMeta(session.session);
-              await setSecureItem(
-                STORAGE_KEYS.SESSION_META,
-                JSON.stringify(session.session),
-              );
-            }
-            const latestToken = await authStorage.getAccessToken();
-            if (latestToken && latestToken !== savedToken) {
-              setToken(latestToken);
-            }
-            if (isUserDto(session?.user)) {
-              restoredUser = session.user;
-              setUser(session.user);
-              await setSecureItem(
-                STORAGE_KEYS.USER,
-                JSON.stringify(session.user),
-              );
-            } else if (!restoredUser) {
-              console.warn(
-                "[Auth] Session response did not contain a valid user.",
-              );
-              await logout();
-            }
-            if (isEffectiveContextDto(session?.effective_context)) {
-              setEffectiveContext(session.effective_context);
-              await setSecureItem(
-                STORAGE_KEYS.EFFECTIVE_CONTEXT,
-                JSON.stringify(session.effective_context),
-              );
-            }
-          } catch (sessionErr) {
-            console.warn("[Auth] Session validation notice:", sessionErr);
-            const isInvalidToken =
-              (sessionErr instanceof ApiRequestError &&
-                (sessionErr.status === 401 || sessionErr.status === 403)) ||
-              (sessionErr instanceof Error &&
-                (sessionErr.message.toLowerCase().includes("unauthorized") ||
-                  sessionErr.message
-                    .toLowerCase()
-                    .includes("invalid or expired token") ||
-                  sessionErr.message
-                    .toLowerCase()
-                    .includes("invalidsignature")));
-
-            if (isInvalidToken || !restoredUser) {
-              await logout();
-            }
-          }
-        } else if (!restoredUser) {
-          await logout();
-        }
-      }
-    } catch (err) {
-      console.warn("[Auth] Restore session error:", err);
+      await activateInstitution(
+        savedInstitutions.find(
+          ({ deployment_id }) => deployment_id === selectedId,
+        ) ?? null,
+      );
+    } catch (error) {
+      console.error("[Auth] Could not restore the institution session.", error);
     } finally {
+      switchingInstitution.current = false;
       setIsInitializing(false);
     }
-  }, [logout]);
+  }, [activateInstitution]);
 
   const selectInstitution = useCallback(
     async (institution: DirectoryInstitution) => {
-      const previousInstitution = selectedInstitutionRef.current;
-      if (previousInstitution && token && user) {
-        const sessionsRaw = await getSecureItem(
-          STORAGE_KEYS.INSTITUTION_SESSIONS,
+      if (switchingInstitution.current || logoutPending.current) return;
+      validateInstitutionEndpoint(institution.endpoint_url);
+      const previous = selectedInstitutionRef.current;
+      switchingInstitution.current = true;
+      setIsInitializing(true);
+      try {
+        await suspendInstitutionRequests();
+        const known = (await getSavedInstitutions()).find(
+          ({ deployment_id }) => deployment_id === institution.deployment_id,
         );
-        const sessions: Record<string, InstitutionSessionSnapshot> = sessionsRaw
-          ? JSON.parse(sessionsRaw)
-          : {};
-        const currentRefresh = await authStorage.getRefreshToken();
-        sessions[previousInstitution.deployment_id] = {
-          token,
-          refreshToken: currentRefresh,
-          sessionMeta: sessionMeta ? JSON.stringify(sessionMeta) : null,
-          user: JSON.stringify(user),
-          effectiveContext: effectiveContext
-            ? JSON.stringify(effectiveContext)
-            : null,
-          setupComplete:
-            isSetupComplete === null
-              ? null
-              : isSetupComplete
-                ? "true"
-                : "false",
-        };
-        await setSecureItem(
-          STORAGE_KEYS.INSTITUTION_SESSIONS,
-          JSON.stringify(sessions),
-        );
+        const sameConnection =
+          known?.endpoint_url === institution.endpoint_url &&
+          known.organization_id === institution.organization_id;
+        if (!sameConnection)
+          await deleteInstitutionSession(institution.deployment_id);
+        await activateInstitution(institution, sameConnection);
+        setInstitutions(await saveSelectedInstitution(institution));
+      } catch (error) {
+        await suspendInstitutionRequests();
+        await activateInstitution(previous);
+        throw error;
+      } finally {
+        switchingInstitution.current = false;
+        setIsInitializing(false);
       }
-
-      const savedInstitutions = await saveSelectedInstitution(institution);
-      const snapshot = await getInstitutionSession(institution.deployment_id);
-      configureApiBaseUrl(institution.endpoint_url);
-      if (
-        previousInstitution &&
-        previousInstitution.deployment_id !== institution.deployment_id &&
-        user
-      ) {
-        notifySessionEnded({ orgId: user.org_id, userId: user.id });
-      }
-
-      const cachedUser: unknown = snapshot ? JSON.parse(snapshot.user) : null;
-      const restoredUser = isUserDto(cachedUser) ? cachedUser : null;
-      const cachedContext: unknown = snapshot?.effectiveContext
-        ? JSON.parse(snapshot.effectiveContext)
-        : null;
-      const restoredContext = isEffectiveContextDto(cachedContext)
-        ? cachedContext
-        : null;
-
-      const restoredSessionMeta = snapshot?.sessionMeta
-        ? (JSON.parse(snapshot.sessionMeta) as SessionMetadataDto)
-        : null;
-
-      setInstitutions(savedInstitutions);
-      selectedInstitutionRef.current = institution;
-      setSelectedInstitution(institution);
-      setToken(restoredUser && snapshot ? snapshot.token : null);
-      setSessionMeta(restoredUser && snapshot ? restoredSessionMeta : null);
-      setUser(restoredUser);
-      setEffectiveContext(restoredContext);
-      setIsSetupComplete(
-        snapshot?.setupComplete === "true"
-          ? true
-          : snapshot?.setupComplete === "false"
-            ? false
-            : null,
-      );
-      setError(null);
-
-      await Promise.all([
-        restoredUser && snapshot
-          ? setSecureItem(STORAGE_KEYS.TOKEN, snapshot.token)
-          : deleteSecureItem(STORAGE_KEYS.TOKEN),
-        restoredUser && snapshot?.refreshToken
-          ? setSecureItem(STORAGE_KEYS.REFRESH_TOKEN, snapshot.refreshToken)
-          : deleteSecureItem(STORAGE_KEYS.REFRESH_TOKEN),
-        restoredUser && snapshot?.sessionMeta
-          ? setSecureItem(STORAGE_KEYS.SESSION_META, snapshot.sessionMeta)
-          : deleteSecureItem(STORAGE_KEYS.SESSION_META),
-        restoredUser
-          ? setSecureItem(STORAGE_KEYS.USER, JSON.stringify(restoredUser))
-          : deleteSecureItem(STORAGE_KEYS.USER),
-        restoredContext
-          ? setSecureItem(
-              STORAGE_KEYS.EFFECTIVE_CONTEXT,
-              JSON.stringify(restoredContext),
-            )
-          : deleteSecureItem(STORAGE_KEYS.EFFECTIVE_CONTEXT),
-        snapshot?.setupComplete
-          ? setSecureItem(STORAGE_KEYS.SETUP_COMPLETE, snapshot.setupComplete)
-          : deleteSecureItem(STORAGE_KEYS.SETUP_COMPLETE),
-      ]);
-
-      await restoreSession();
     },
-    [
-      effectiveContext,
-      isSetupComplete,
-      restoreSession,
-      sessionMeta,
-      token,
-      user,
-    ],
+    [activateInstitution],
   );
 
-  const refreshSessionData = useCallback(async () => {
-    const res = await api.getSession({ throwOnError: true });
-    const session = unwrapApiData<{
-      user?: UserDto;
-      effective_context?: EffectiveContextDto | null;
-    }>(res);
-    if (!isUserDto(session?.user)) {
-      throw new Error("The session response did not include a user.");
-    }
-
-    setUser(session.user);
-    const writes = [
-      setSecureItem(STORAGE_KEYS.USER, JSON.stringify(session.user)),
-    ];
-    if ("effective_context" in session) {
-      const nextContext = session.effective_context ?? null;
-      if (nextContext && !isEffectiveContextDto(nextContext)) {
+  const refreshSessionData = useCallback(
+    async (signal?: AbortSignal) => {
+      const currentUser = userRef.current;
+      const deployment = selectedInstitutionRef.current?.deployment_id;
+      if (!currentUser || !token) return;
+      const response = await api.getSession({
+        throwOnError: true,
+        signal,
+        headers: { "X-Orbis-Passive": "1" },
+      });
+      const session = unwrapApiData<SessionResponse>(response);
+      if (
+        signal?.aborted ||
+        userRef.current?.id !== currentUser.id ||
+        userRef.current.org_id !== currentUser.org_id ||
+        selectedInstitutionRef.current?.deployment_id !== deployment
+      )
+        return;
+      if (
+        !isUserDto(session?.user) ||
+        session.user.id !== currentUser.id ||
+        session.org_id !== currentUser.org_id ||
+        !isEffectiveContextDto(session.effective_context)
+      ) {
         throw new Error(
-          "The session response included an invalid effective context.",
+          "The session response did not match the active account.",
         );
       }
-      setEffectiveContext(nextContext);
-      writes.push(
-        nextContext
-          ? setSecureItem(
-              STORAGE_KEYS.EFFECTIVE_CONTEXT,
-              JSON.stringify(nextContext),
-            )
-          : deleteSecureItem(STORAGE_KEYS.EFFECTIVE_CONTEXT),
-      );
-    }
-    await Promise.all(writes);
-    if (selectedInstitutionRef.current && token) {
-      const currentContext =
-        "effective_context" in session
-          ? (session.effective_context ?? null)
-          : null;
-      await setInstitutionSession(
-        selectedInstitutionRef.current.deployment_id,
-        {
-          token,
-          user: JSON.stringify(session.user),
-          effectiveContext: currentContext
-            ? JSON.stringify(currentContext)
-            : null,
-          setupComplete:
-            isSetupComplete === null
-              ? null
-              : isSetupComplete
-                ? "true"
-                : "false",
-        },
-      );
-    }
-  }, [isSetupComplete, token]);
+
+      const userJson = JSON.stringify(session.user);
+      const contextJson = JSON.stringify(session.effective_context);
+      const enrollmentRequired =
+        session.mfa_enrollment_required ??
+        (mfaEnrollmentRequired && !session.user.is_mfa_enabled);
+      if (
+        userJson === JSON.stringify(currentUser) &&
+        contextJson === JSON.stringify(effectiveContext) &&
+        enrollmentRequired === mfaEnrollmentRequired
+      )
+        return;
+
+      setMfaEnrollmentRequired(enrollmentRequired);
+
+      setUser(session.user);
+      setEffectiveContext(session.effective_context);
+      const writes = [
+        setSecureItem(STORAGE_KEYS.USER, userJson),
+        setSecureItem(STORAGE_KEYS.EFFECTIVE_CONTEXT, contextJson),
+      ];
+      if (deployment) {
+        writes.push(
+          setInstitutionSession(deployment, {
+            token: (await authStorage.getAccessToken()) ?? token,
+            endpoint: selectedInstitutionRef.current?.endpoint_url,
+            loginIdentifier: await authStorage.getLoginIdentifier(),
+            user: userJson,
+            effectiveContext: contextJson,
+            refreshToken: await authStorage.getRefreshToken(),
+            sessionMeta: session.session
+              ? JSON.stringify(session.session)
+              : null,
+            mfaEnrollmentRequired: enrollmentRequired,
+            setupComplete:
+              isSetupComplete === null ? null : String(isSetupComplete),
+          }),
+        );
+      }
+      await Promise.all(writes);
+    },
+    [effectiveContext, isSetupComplete, mfaEnrollmentRequired, token],
+  );
 
   useEffect(() => {
     return subscribeToSessionInvalidation(() => {
@@ -836,6 +725,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       selectedInstitution,
       login,
       loginWithGoogle,
+      pendingMfaToken,
+      requiresMfaEnrollment: mfaEnrollmentRequired && !user?.is_mfa_enabled,
       mfaChallenge,
       mfaVerifyEnrollment,
       setSession,
@@ -863,6 +754,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       selectedInstitution,
       login,
       loginWithGoogle,
+      pendingMfaToken,
+      mfaEnrollmentRequired,
       mfaChallenge,
       mfaVerifyEnrollment,
       setSession,

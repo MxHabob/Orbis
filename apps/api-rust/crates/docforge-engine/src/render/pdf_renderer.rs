@@ -91,6 +91,7 @@ fn build_pdf_document(
     };
 
     let mut doc = Document::new();
+    let mut text_fonts = HashMap::new();
 
     // Set metadata
     let mut meta = krilla::metadata::Metadata::new();
@@ -163,7 +164,7 @@ fn build_pdf_document(
                     surface.draw_path(&path);
                 }
                 PositionedElement::Text(text) => {
-                    render_text_to_surface(&mut surface, text, fonts)?;
+                    render_text_to_surface(&mut surface, text, fonts, &mut text_fonts)?;
                 }
                 PositionedElement::Image(img) => {
                     let interpolate = false;
@@ -190,7 +191,7 @@ fn build_pdf_document(
                     }
                 }
                 PositionedElement::BarcodeSvg(svg) | PositionedElement::QrCodeSvg(svg) => {
-                    draw_svg_rects(&mut surface, &svg.svg_content, svg.x, svg.y);
+                    draw_svg_rects(&mut surface, svg);
                 }
             }
         }
@@ -235,11 +236,23 @@ fn resolve_line_alignment(align: TextAlign, is_rtl: bool) -> cosmic_text::Align 
     }
 }
 
+type TextFontKey = (String, u16, FontStyleKind);
+
+struct PdfTextFont {
+    font_system: cosmic_text::FontSystem,
+    shaping_family: String,
+    weight: u16,
+    style: FontStyleKind,
+    fallback: krilla::text::Font,
+    glyph_fonts: HashMap<cosmic_text::fontdb::ID, krilla::text::Font>,
+}
+
 /// Render a single positioned text element to page surface using cosmic-text + krilla low-level glyphs API.
 fn render_text_to_surface(
     surface: &mut krilla::surface::Surface,
     text_elem: &TextElement,
     fonts: &FontCache,
+    text_fonts: &mut HashMap<TextFontKey, PdfTextFont>,
 ) -> Result<(), DocforgeError> {
     use krilla::{
         color::rgb,
@@ -253,28 +266,45 @@ fn render_text_to_surface(
         FontStyle::Normal => FontStyleKind::Normal,
     };
 
-    let cached_font = fonts
-        .get_font(
-            &text_elem.font_family,
-            text_elem.font_weight.to_css_weight(),
-            style_kind,
-        )
-        .ok_or_else(|| DocforgeError::FontNotFound {
-            family: text_elem.font_family.clone(),
-            weight: format!("{:?}", text_elem.font_weight),
-        })?;
-
-    let krilla_font = krilla::text::Font::new(cached_font.data.as_ref().clone().into(), 0)
-        .ok_or_else(|| DocforgeError::Render("Failed to load font in krilla".to_string()))?;
-
-    let (mut font_system, shaping_family) = create_font_system_with_fallbacks(fonts, cached_font);
-    let mut krilla_fonts: HashMap<cosmic_text::fontdb::ID, krilla::text::Font> = HashMap::new();
-
+    let weight = text_elem.font_weight.to_css_weight();
+    let key = (text_elem.font_family.clone(), weight, style_kind);
+    let text_font = match text_fonts.entry(key) {
+        std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
+        std::collections::hash_map::Entry::Vacant(entry) => {
+            let cached = fonts
+                .get_font(&text_elem.font_family, weight, style_kind)
+                .ok_or_else(|| DocforgeError::FontNotFound {
+                    family: text_elem.font_family.clone(),
+                    weight: format!("{:?}", text_elem.font_weight),
+                })?;
+            let fallback = krilla::text::Font::new(cached.data.as_ref().clone().into(), 0)
+                .ok_or_else(|| {
+                    DocforgeError::Render("Failed to load font in krilla".to_string())
+                })?;
+            let (font_system, shaping_family) = create_font_system_with_fallbacks(fonts, cached);
+            entry.insert(PdfTextFont {
+                font_system,
+                shaping_family,
+                weight: cached.weight,
+                style: cached.style,
+                fallback,
+                glyph_fonts: HashMap::new(),
+            })
+        }
+    };
+    let PdfTextFont {
+        font_system,
+        shaping_family,
+        weight,
+        style,
+        fallback,
+        glyph_fonts,
+    } = text_font;
     let mut attrs = cosmic_text::Attrs::new()
-        .family(cosmic_text::Family::Name(&shaping_family))
-        .weight(cosmic_text::Weight(cached_font.weight));
+        .family(cosmic_text::Family::Name(shaping_family))
+        .weight(cosmic_text::Weight(*weight));
 
-    if cached_font.style == FontStyleKind::Italic {
+    if *style == FontStyleKind::Italic {
         attrs = attrs.style(cosmic_text::Style::Italic);
     }
 
@@ -286,22 +316,13 @@ fn render_text_to_surface(
     };
 
     let metrics = cosmic_text::Metrics::new(font_size, line_height);
-    let mut buffer = cosmic_text::Buffer::new(&mut font_system, metrics);
+    let mut buffer = cosmic_text::Buffer::new(font_system, metrics);
 
-    buffer.set_size(
-        &mut font_system,
-        Some(text_elem.width),
-        Some(text_elem.height),
-    );
+    buffer.set_size(font_system, Some(text_elem.width), Some(text_elem.height));
 
     let content = apply_text_direction(&text_elem.content, text_elem.direction);
 
-    buffer.set_text(
-        &mut font_system,
-        &content,
-        attrs,
-        cosmic_text::Shaping::Advanced,
-    );
+    buffer.set_text(font_system, &content, attrs, cosmic_text::Shaping::Advanced);
 
     for line in buffer.lines.iter_mut() {
         let is_rtl = unicode_bidi::BidiInfo::new(line.text(), None)
@@ -311,7 +332,7 @@ fn render_text_to_surface(
         line.set_align(Some(resolve_line_alignment(text_elem.text_align, is_rtl)));
     }
 
-    buffer.shape_until_scroll(&mut font_system, false);
+    buffer.shape_until_scroll(font_system, false);
 
     let fill_color = &text_elem.color;
     surface.set_fill(Some(Fill {
@@ -325,7 +346,7 @@ fn render_text_to_surface(
         for glyph_range in glyph_run_ranges(run.glyphs) {
             let glyphs = &run.glyphs[glyph_range];
             let run_font_id = glyphs[0].font_id;
-            let run_font = krilla_fonts
+            let run_font = glyph_fonts
                 .entry(run_font_id)
                 .or_insert_with(|| {
                     font_system
@@ -334,7 +355,7 @@ fn render_text_to_surface(
                             krilla::text::Font::new(bytes.to_vec().into(), face_idx)
                         })
                         .flatten()
-                        .unwrap_or_else(|| krilla_font.clone())
+                        .unwrap_or_else(|| fallback.clone())
                 })
                 .clone();
 
@@ -412,45 +433,64 @@ fn glyph_run_ranges(glyphs: &[cosmic_text::LayoutGlyph]) -> Vec<Range<usize>> {
 }
 
 /// Draw simple SVG rect shapes (like native Barcode/QR components) onto the surface.
-fn draw_svg_rects(
-    surface: &mut krilla::surface::Surface,
-    svg_content: &str,
-    offset_x: f32,
-    offset_y: f32,
-) {
+fn draw_svg_rects(surface: &mut krilla::surface::Surface, svg: &SvgElement) {
     use krilla::{
         color::rgb,
-        geom::{PathBuilder, Rect},
+        geom::PathBuilder,
         num::NormalizedF32,
         paint::{Fill, FillRule},
     };
 
-    for line in svg_content.lines() {
-        if line.contains("<rect") {
-            let x = extract_xml_attr(line, "x").unwrap_or(0.0);
-            let y = extract_xml_attr(line, "y").unwrap_or(0.0);
-            let w = extract_xml_attr(line, "width").unwrap_or(0.0);
-            let h = extract_xml_attr(line, "height").unwrap_or(0.0);
-            let fill_color = extract_xml_attr_str(line, "fill").unwrap_or("#000000".to_string());
-
-            if w > 0.0 && h > 0.0 {
-                if let Some(rect) = Rect::from_xywh(offset_x + x, offset_y + y, w, h) {
-                    let mut pb = PathBuilder::new();
-                    pb.push_rect(rect);
-                    if let Some(path) = pb.finish() {
-                        let color = Color::from_hex(&fill_color).unwrap_or(Color::BLACK);
-                        surface.set_fill(Some(Fill {
-                            paint: rgb::Color::new(color.r, color.g, color.b).into(),
-                            opacity: NormalizedF32::ONE,
-                            rule: FillRule::NonZero,
-                        }));
-                        surface.set_stroke(None);
-                        surface.draw_path(&path);
-                    }
-                }
-            }
+    for (rect, color) in positioned_svg_rects(svg) {
+        let mut path = PathBuilder::new();
+        path.push_rect(rect);
+        if let Some(path) = path.finish() {
+            surface.set_fill(Some(Fill {
+                paint: rgb::Color::new(color.r, color.g, color.b).into(),
+                opacity: NormalizedF32::ONE,
+                rule: FillRule::NonZero,
+            }));
+            surface.set_stroke(None);
+            surface.draw_path(&path);
         }
     }
+}
+
+fn positioned_svg_rects(
+    svg: &SvgElement,
+) -> impl Iterator<Item = (krilla::geom::Rect, Color)> + '_ {
+    // These generators emit a zero-origin SVG whose root dimensions match its viewBox.
+    let mut lines = svg.svg_content.lines();
+    let viewport = lines.next().unwrap_or_default();
+    let scale = |attr, target| {
+        extract_xml_attr(viewport, attr)
+            .filter(|size| *size > 0.0 && size.is_finite())
+            .map_or(1.0, |size| target / size)
+    };
+    let scale_x = scale("width", svg.width);
+    let scale_y = scale("height", svg.height);
+    lines.filter_map(move |line| {
+        if !line.contains("<rect") {
+            return None;
+        }
+        let x = extract_xml_attr(line, "x").unwrap_or(0.0);
+        let y = extract_xml_attr(line, "y").unwrap_or(0.0);
+        let width = extract_xml_attr(line, "width")?;
+        let height = extract_xml_attr(line, "height")?;
+        if width <= 0.0 || height <= 0.0 {
+            return None;
+        }
+        let rect = krilla::geom::Rect::from_xywh(
+            svg.x + x * scale_x,
+            svg.y + y * scale_y,
+            width * scale_x,
+            height * scale_y,
+        )?;
+        let color = extract_xml_attr_str(line, "fill")
+            .and_then(|value| Color::from_hex(&value))
+            .unwrap_or(Color::BLACK);
+        Some((rect, color))
+    })
 }
 
 fn extract_xml_attr(line: &str, attr: &str) -> Option<f32> {
@@ -494,6 +534,54 @@ mod tests {
     use crate::render::barcode_gen::{
         generate_barcode_svg, generate_qr_svg, BarcodeFormat, QrErrorCorrection,
     };
+
+    #[test]
+    fn multi_up_scales_qr_and_barcode_rectangles_with_their_slots() {
+        use crate::layout::multi_up::transform_element;
+
+        let qr = SvgElement {
+            x: 70.0,
+            y: 28.0,
+            width: 30.0,
+            height: 30.0,
+            svg_content: generate_qr_svg(
+                "STD-0195",
+                30.0,
+                QrErrorCorrection::Medium,
+                "#000000",
+                "#ffffff",
+            )
+            .unwrap(),
+        };
+        let barcode = SvgElement {
+            x: 5.0,
+            y: 15.0,
+            width: 80.0,
+            height: 20.0,
+            svg_content: generate_barcode_svg(BarcodeFormat::Code128, "STD-0195", 80.0, 20.0)
+                .unwrap(),
+        };
+        for element in [
+            PositionedElement::QrCodeSvg(qr),
+            PositionedElement::BarcodeSvg(barcode),
+        ] {
+            let transformed = transform_element(&element, 100.0, 150.0, 0.4);
+            let (PositionedElement::QrCodeSvg(svg) | PositionedElement::BarcodeSvg(svg)) =
+                transformed
+            else {
+                unreachable!()
+            };
+            let rects: Vec<_> = positioned_svg_rects(&svg).map(|(rect, _)| rect).collect();
+            assert!(!rects.is_empty());
+            let epsilon = 0.01;
+            for rect in rects {
+                assert!(rect.left() >= svg.x && rect.top() >= svg.y);
+                assert!(rect.right() <= svg.x + svg.width + epsilon);
+                assert!(rect.bottom() <= svg.y + svg.height + epsilon);
+                assert!(rect.width() > 0.0 && rect.height() > 0.0);
+            }
+        }
+    }
 
     #[test]
     fn test_text_direction_sets_paragraph_base_and_logical_alignment() {

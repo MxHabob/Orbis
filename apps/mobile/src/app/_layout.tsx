@@ -11,9 +11,10 @@ import "../global.css";
 import { Stack, DarkTheme, DefaultTheme, ThemeProvider } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import * as SystemUI from "expo-system-ui";
-import { Pressable, View, useColorScheme } from "react-native";
+import { Platform, Pressable, View } from "react-native";
 import { Text } from "@/components/ui/text";
 
+import { useColorScheme } from "@/hooks/use-color-scheme";
 import { useTheme } from "@/hooks/use-theme";
 import { useI18n } from "@/lib/i18n";
 import { AppProviders } from "@/providers/app-providers";
@@ -91,7 +92,9 @@ function RootLayoutContent() {
   const isDark = colorScheme === "dark";
   const currentColors = useTheme();
   const systemBackgroundColor = currentColors.background;
-  const { isArabic } = useI18n();
+  const { isArabic, isReady: isLocaleReady, locale, t } = useI18n();
+  const direction = isArabic ? "rtl" : "ltr";
+  const isReady = isThemeReady && isLocaleReady;
 
   const navigationTheme = useMemo(() => {
     const base = isDark ? DarkTheme : DefaultTheme;
@@ -136,9 +139,18 @@ function RootLayoutContent() {
   }, []);
 
   useEffect(() => {
-    if (!isThemeReady) return;
+    if (!isReady) return;
+    if (Platform.OS === "web" && typeof document !== "undefined") {
+      document.documentElement.lang = locale;
+      document.documentElement.dir = direction;
+      document.documentElement.classList.toggle("dark", isDark);
+      document.documentElement.style.colorScheme = isDark ? "dark" : "light";
+    }
+  }, [direction, isDark, isReady, locale]);
 
-    SystemUI.setBackgroundColorAsync(systemBackgroundColor).catch(
+  useEffect(() => {
+    if (!isReady || Platform.OS === "web") return;
+    void SystemUI.setBackgroundColorAsync(systemBackgroundColor).catch(
       (error: unknown) => {
         console.error(
           "[Orbis Mobile Theme] Failed to synchronize the system background.",
@@ -146,31 +158,30 @@ function RootLayoutContent() {
         );
       },
     );
+  }, [isReady, systemBackgroundColor]);
 
-    void SplashScreen.hideAsync().catch((error: unknown) => {
-      console.error(
-        "[Orbis Mobile Startup] Failed to hide the native splash screen.",
-        error,
-      );
-    });
-  }, [isThemeReady, systemBackgroundColor]);
+  useEffect(() => {
+    if (isReady) void SplashScreen.hideAsync().catch(console.error);
+  }, [isReady]);
+
+  if (!isReady) return null;
 
   return (
     <ThemeProvider value={navigationTheme}>
       <ThemedStatusBar />
       <View
         className={isDark ? "flex-1 dark" : "flex-1"}
-        style={{ direction: isArabic ? "rtl" : "ltr" }}
+        style={{ direction, backgroundColor: currentColors.background }}
       >
         <ToastProvider>
           <OfflineStatusBanner visible={isOffline} />
           <Stack
             screenOptions={{
               headerShown: false,
-              animation: "slide_from_right",
+              animation: isArabic ? "slide_from_left" : "slide_from_right",
               contentStyle: {
                 backgroundColor: currentColors.background,
-                direction: isArabic ? "rtl" : "ltr",
+                direction,
               },
             }}
           >
@@ -193,7 +204,7 @@ function RootLayoutContent() {
             />
             <Stack.Screen
               name="+not-found"
-              options={{ title: "Oops!", headerShown: true }}
+              options={{ title: t("common_error"), headerShown: true }}
             />
           </Stack>
         </ToastProvider>

@@ -28,7 +28,7 @@ let {
 </script>
 
 <footer
-  class="z-20 mx-4 mb-3 w-[calc(100%-2rem)] max-w-5xl shrink-0 self-center rounded-lg border border-border/70 bg-background/90 px-3 py-3 shadow-md backdrop-blur sm:mb-4 sm:px-6"
+  class="z-20 mx-4 mb-3 w-[calc(100%-2rem)] max-w-5xl shrink-0 self-center rounded-lg border border-border/70 bg-background px-3 py-3 shadow-md sm:mb-4 sm:px-6"
 >
   <nav
     class="mx-auto flex w-full max-w-5xl items-center justify-between gap-2"

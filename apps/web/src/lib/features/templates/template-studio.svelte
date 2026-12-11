@@ -113,7 +113,10 @@ if (boundTabId) {
 const unsavedGuard = useUnsavedGuard({
   preserveDraftOnTabSwitch: true,
   onSave: () => saveTemplate(),
-  onDiscard: clearDraftForTab,
+  onDiscard: () => {
+    store.discardChanges();
+    clearDraftForTab();
+  },
 });
 
 $effect(() => {
