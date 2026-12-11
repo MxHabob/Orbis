@@ -1,160 +1,95 @@
-name: Retry Mulverse Release Sync
+name: Sync Mulverse Release
 
 on:
+  workflow_call:
+    inputs:
+      application:
+        default: desktop
+        type: string
+      version:
+        required: true
+        type: string
+      channel:
+        default: stable
+        type: string
+    secrets:
+      MULVERSE_RELEASE_API_TOKEN:
+        required: true
   workflow_dispatch:
     inputs:
+      application:
+        description: Application release to synchronize
+        default: desktop
+        type: choice
+        options: [desktop, mobile, web, api]
       version:
-        description: Release version to sync (for example 1.2.3)
+        description: Release version or tag (for example v1.2.3)
         required: true
         type: string
       channel:
         description: Mulverse release channel stable_key
-        required: false
         default: stable
         type: string
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
-  group: mulverse-release-${{ inputs.version }}-${{ inputs.channel }}
+  group: mulverse-${{ inputs.application }}-${{ startsWith(inputs.version, 'v') && inputs.version || format('v{0}', inputs.version) }}
   cancel-in-progress: false
 
 jobs:
   sync:
-    name: Retry Mulverse release sync
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
-      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_TOKEN: ${{ github.token }}
       MULVERSE_API_BASE_URL: ${{ vars.MULVERSE_API_BASE_URL }}
       MULVERSE_API_TOKEN: ${{ secrets.MULVERSE_RELEASE_API_TOKEN }}
-      MULVERSE_PRODUCT_ID: ${{ vars.MULVERSE_PRODUCT_ID }}
+      MULVERSE_APPLICATION_ID: ${{ inputs.application == 'desktop' && (vars.MULVERSE_APPLICATION_ID || vars.MULVERSE_PRODUCT_ID) || inputs.application == 'mobile' && vars.MULVERSE_MOBILE_APPLICATION_ID || inputs.application == 'web' && vars.MULVERSE_WEB_APPLICATION_ID || inputs.application == 'api' && vars.MULVERSE_API_APPLICATION_ID || '' }}
+      RELEASE_APPLICATION: ${{ inputs.application }}
       MULVERSE_CHANNEL_STABLE_KEY: ${{ inputs.channel }}
+      TAURI_UPDATER_ENDPOINT: ${{ vars.TAURI_UPDATER_ENDPOINT }}
       RELEASE_VERSION: ${{ inputs.version }}
       RELEASE_ARTIFACT_DIR: release-artifacts
     steps:
-      - name: Checkout default branch
-        uses: actions/checkout@v4
-
-      - name: Require dispatch from main
+      - name: Require manual syncs from main
+        if: github.workflow == 'Sync Mulverse Release'
         env:
-          REF: ${{ github.ref }}
+          RELEASE_REF: ${{ github.ref }}
         run: |
-          if [[ "$REF" != "refs/heads/main" ]]; then
-            echo "::error::Mulverse sync retries must be dispatched from main."
+          if [[ "$RELEASE_REF" != "refs/heads/main" ]]; then
+            echo "::error::Manual Mulverse syncs must be dispatched from main."
             exit 1
           fi
 
-      - name: Validate requested release version
-        shell: bash
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Normalize release tag
         run: |
           set -euo pipefail
-          VERSION="${RELEASE_VERSION#v}"
-          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "::error::Version must use MAJOR.MINOR.PATCH."
+          case "$RELEASE_APPLICATION" in
+            desktop|mobile|web|api) ;;
+            *) echo "::error::Unknown release application."; exit 1 ;;
+          esac
+          if [[ -z "$MULVERSE_APPLICATION_ID" ]]; then
+            echo "::error::Configure the Mulverse Application ID for $RELEASE_APPLICATION."
             exit 1
           fi
-          echo "RELEASE_VERSION=$VERSION" >> "$GITHUB_ENV"
-          echo "RELEASE_TAG=v$VERSION" >> "$GITHUB_ENV"
-
-      - name: Validate Mulverse API configuration
-        env:
-          MULVERSE_API_BASE_URL: ${{ vars.MULVERSE_API_BASE_URL }}
-          MULVERSE_RELEASE_API_TOKEN: ${{ secrets.MULVERSE_RELEASE_API_TOKEN }}
-          MULVERSE_PRODUCT_ID: ${{ vars.MULVERSE_PRODUCT_ID }}
-        run: |
-          node <<'NODE'
-          const required = [
-            "MULVERSE_API_BASE_URL",
-            "MULVERSE_RELEASE_API_TOKEN",
-            "MULVERSE_PRODUCT_ID",
-          ];
-          const missing = required.filter(
-            (name) => !process.env[name]?.trim(),
-          );
-          if (missing.length) {
-            console.error(
-              `::error::Configure these repository Actions secrets before retrying Mulverse sync: ${missing.join(", ")}.`,
-            );
-            process.exit(1);
-          }
-
-          let apiUrl;
-          try {
-            apiUrl = new URL(process.env.MULVERSE_API_BASE_URL);
-          } catch {
-            console.error(
-              "::error::MULVERSE_API_BASE_URL must be a valid HTTPS URL.",
-            );
-            process.exit(1);
-          }
-          if (
-            apiUrl.protocol !== "https:" ||
-            apiUrl.username ||
-            apiUrl.password ||
-            apiUrl.search ||
-            apiUrl.hash
-          ) {
-            console.error(
-              "::error::MULVERSE_API_BASE_URL must be an HTTPS URL without credentials, query parameters, or a fragment.",
-            );
-            process.exit(1);
-          }
-          console.log("Mulverse API configuration is present and valid.");
-          NODE
-
-      - name: Download signed updater artifacts from the private release
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p "$RELEASE_ARTIFACT_DIR"
-          asset_names="$(gh release view "$RELEASE_TAG" \
-            --repo "$GITHUB_REPOSITORY" \
-            --json assets \
-            --jq '.assets[].name')"
-          if [[ -z "$asset_names" ]]; then
-            echo "::error::Release $RELEASE_TAG has no uploaded assets. Publish the desktop release before retrying Mulverse sync."
+          version="${RELEASE_VERSION#"${RELEASE_APPLICATION}-"}"
+          version="${version#v}"
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Expected a version in MAJOR.MINOR.PATCH format."
             exit 1
           fi
+          echo "RELEASE_VERSION=$version" >> "$GITHUB_ENV"
 
-          echo "Assets currently published for $RELEASE_TAG:"
-          printf '%s\n' "$asset_names"
-          export RELEASE_ASSET_NAMES="$asset_names"
-          node <<'NODE'
-          const names = (process.env.RELEASE_ASSET_NAMES ?? '')
-            .split(/\r?\n/)
-            .filter(Boolean);
-          const required = [
-            ['Windows NSIS installer', (name) => /-setup\.exe$/i.test(name)],
-            ['Windows NSIS signature', (name) => /-setup\.exe\.sig$/i.test(name)],
-            ['macOS updater archive', (name) => /\.app\.tar\.gz$/i.test(name)],
-            ['macOS updater signature', (name) => /\.app\.tar\.gz\.sig$/i.test(name)],
-            ['Tauri updater metadata', (name) => name.toLowerCase() === 'latest.json'],
-          ];
-          const missing = [];
-          for (const [label, matches] of required) {
-            const count = names.filter(matches).length;
-            if (count !== 1) {
-              missing.push(`${label} (expected 1, found ${count})`);
-            }
-          }
-          if (missing.length) {
-            console.error(
-              `::error::Release ${process.env.RELEASE_TAG} is not ready for Mulverse sync. Missing or ambiguous assets: ${missing.join('; ')}. Wait for the Desktop Release workflow to publish its signed assets, then retry.`,
-            );
-            process.exit(1);
-          }
-          NODE
+      - name: Download and verify the signed desktop files in R2
+        if: inputs.application == 'desktop'
+        run: node scripts/download-desktop-release-r2.mjs
 
-          gh release download "$RELEASE_TAG" \
-            --repo "$GITHUB_REPOSITORY" \
-            --dir "$RELEASE_ARTIFACT_DIR" \
-            --pattern "*-setup.exe" \
-            --pattern "*-setup.exe.sig" \
-            --pattern "*.app.tar.gz" \
-            --pattern "*.app.tar.gz.sig" \
-            --pattern "latest.json"
-
-      - name: Sync release idempotently to Mulverse
+      - name: Publish the existing release to Mulverse
         run: node scripts/sync-mulverse-release.mjs

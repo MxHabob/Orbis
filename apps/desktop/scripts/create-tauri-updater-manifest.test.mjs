@@ -223,6 +223,7 @@ test("plans Orbis R2 uploads under the isolated product prefix", () => {
         `s3://mulverse-desktop-updates/orbis/releases/${release.tag}/${windowsName}`,
         `s3://mulverse-desktop-updates/orbis/releases/${release.tag}/${macName}`,
         `s3://mulverse-desktop-updates/orbis/releases/${release.tag}/${linuxName}`,
+        `s3://mulverse-desktop-updates/orbis/releases/${release.tag}/latest.json`,
         "s3://mulverse-desktop-updates/orbis/latest.json",
       ],
     );
