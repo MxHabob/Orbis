@@ -2,10 +2,10 @@
   "schemaVersion": 1,
   "releases": [
     {
-      "version": "1.2.27",
-      "releaseDate": "2026-12-09",
-      "title": "Orbis v1.2.27",
-      "subtitle": "Discover what's new in this release.",
+      "version": "1.2.28",
+      "releaseDate": "2026-12-11",
+      "title": "Orbis v1.2.28",
+      "subtitle": "This release updates the mobile institution hub and sign-in flow, unifies more print actions in the shared dialog, and improves grade sheets, certificates, and student ID cards.",
       "sections": [
         {
           "type": "feature",
@@ -13,7 +13,85 @@
           "items": [
             {
               "title": "Added",
-              "description": "unified pipeline, parent payment links, and editable shortcuts (integrations,finance,ui)"
+              "description": "Mobile institution switching with separate connections, sessions, and cached data for each institution."
+            },
+            {
+              "title": "Added",
+              "description": "Institution-required two-factor enrollment on mobile, with authenticator setup and recovery codes."
+            },
+            {
+              "title": "Added",
+              "description": "A role-aware mobile home with shortcuts for students, guardians, teachers, and authorized administrators."
+            },
+            {
+              "title": "Added",
+              "description": "More paper sizes, custom dimensions, and shared layout settings for preview and PDF output."
+            }
+          ]
+        },
+        {
+          "type": "fix",
+          "title": "Fixed",
+          "items": [
+            {
+              "title": "Fixed",
+              "description": "Student ID batch printing now works with desktop SQLite. QR codes and barcodes scale with the cards when several cards share a page."
+            },
+            {
+              "title": "Fixed",
+              "description": "Grade entry on mobile uses the teaching context and active grading periods, with assessment components and score limits from the server."
+            },
+            {
+              "title": "Fixed",
+              "description": "ZIP certificate exports honor the selected sheet layout. Student record upload routes resolve their archive folder before sending the file."
+            },
+            {
+              "title": "Fixed",
+              "description": "Mobile Arabic and English alignment, shared light and dark colors, and institution-specific notification connections."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "version": "1.2.27",
+      "releaseDate": "2026-12-09",
+      "title": "Orbis v1.2.27",
+      "subtitle": "Unified the integration pipeline across all app-store providers, added capability-driven discovery for payment and communication channels, introduced parent checkout payment links with QR codes and webhook-confirmed ledger posting, and fixed Arabic-layout `Ctrl+Z`/`Y`/`A` shortcuts in shared form inputs.",
+      "sections": [
+        {
+          "type": "feature",
+          "title": "Added",
+          "items": [
+            {
+              "title": "Added",
+              "description": "Unified integration driver registry, capability discovery (`/api/v1/integrations/capabilities`), and webhook normalization across all providers"
+            },
+            {
+              "title": "Added",
+              "description": "Parent payment link generation (`POST /api/v1/payments/checkout-link`) with pending attempt reservation, QR code sharing, and automatic webhook posting"
+            },
+            {
+              "title": "Added",
+              "description": "Floating non-shifting search dropdown for `AccountSearchInput` and simplified single-CTA receipt workflow"
+            },
+            {
+              "title": "Added",
+              "description": "Shared `OtpInput` component and Arabic-layout `Ctrl+Z` / `Ctrl+Y` / `Ctrl+A` shortcut support in `@orbis/ui` `Input` and `Textarea`"
+            }
+          ]
+        },
+        {
+          "type": "fix",
+          "title": "Fixed",
+          "items": [
+            {
+              "title": "Fixed",
+              "description": "Finance overview aggregation, discount/fee template validation, and academic policy input trimming"
+            },
+            {
+              "title": "Fixed",
+              "description": "Notification, user provisioning, guardian call, and AI picker UIs decoupled from hardcoded provider names"
             }
           ]
         }
