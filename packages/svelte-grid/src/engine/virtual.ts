@@ -133,6 +133,18 @@ export function visibleOffsetWindow(
   return { start, end, offset: offsets[start]!, count: end - start };
 }
 
+/** Keep the entire viewport covered until the next horizontal scroll step. */
+export function steppedOffsetWindow(
+  anchor: number,
+  viewport: number,
+  offsets: readonly number[],
+  step: number,
+): VirtualWindow {
+  const start = Math.max(0, anchor - step);
+  const end = anchor + viewport + step * 2;
+  return visibleOffsetWindow(start, end - start, offsets, 2);
+}
+
 export function totalSize(count: number, itemSize: number): number {
   return Math.max(0, count) * Math.max(0, itemSize);
 }

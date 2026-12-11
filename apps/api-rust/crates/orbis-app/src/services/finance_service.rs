@@ -202,6 +202,137 @@ fn is_receivable_account(account: &Account, org_id: Uuid, currency_code: &str) -
         && account_accepts_currency(account, currency_code)
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum FeeAssessment {
+    Registration,
+    Recurring,
+    Current,
+}
+
+pub(crate) fn fee_template_matches(
+    template: &FeeTemplate,
+    section_level: Option<&str>,
+    study_mode: StudyMode,
+) -> bool {
+    template.applicable_levels.as_ref().is_none_or(|levels| {
+        levels.is_empty()
+            || section_level.is_some_and(|level| {
+                levels
+                    .iter()
+                    .any(|allowed| allowed.trim().eq_ignore_ascii_case(level.trim()))
+            })
+    }) && template
+        .applicable_study_modes
+        .as_ref()
+        .is_none_or(|modes| {
+            modes.is_empty()
+                || modes
+                    .iter()
+                    .any(|allowed| allowed.trim().eq_ignore_ascii_case(&study_mode.to_string()))
+        })
+}
+
+fn fee_cycle(
+    frequency: FeeFrequency,
+    year: Option<Uuid>,
+    period_id: Uuid,
+    periods: &[orbis_domain::entities::academic_period::AcademicPeriod],
+    at: chrono::DateTime<Utc>,
+    month: &str,
+) -> Option<String> {
+    Some(match frequency {
+        FeeFrequency::Once => "once".into(),
+        FeeFrequency::Monthly => format!("month:{month}"),
+        FeeFrequency::Annual => year.map_or_else(
+            || format!("period:{period_id}"),
+            |year| format!("year:{year}"),
+        ),
+        FeeFrequency::PerTerm => {
+            let anchor = periods.iter().find(|period| period.id == period_id);
+            let term = anchor
+                .filter(|period| period.period_type.is_term())
+                .or_else(|| {
+                    let parent = anchor.and_then(|period| period.parent_id);
+                    periods
+                        .iter()
+                        .find(|period| period.period_type.is_term() && Some(period.id) == parent)
+                })
+                .or_else(|| {
+                    periods
+                        .iter()
+                        .filter(|period| {
+                            period.period_type.is_term()
+                                && period.start_date <= at
+                                && at <= period.end_date
+                        })
+                        .max_by_key(|period| (period.start_date, period.id))
+                })?;
+            format!("period:{}", term.id)
+        }
+    })
+}
+
+fn already_in_fee_cycle(
+    fee: &StudentFee,
+    key: &str,
+    cycle: &str,
+    enrollment_period: Uuid,
+    periods: &[orbis_domain::entities::academic_period::AcademicPeriod],
+    timezone: chrono_tz::Tz,
+) -> bool {
+    // Once a cycle was billed, retries must not revive a cancelled or refunded invoice.
+    if fee.billing_key.as_deref() == Some(key) || cycle == "once" {
+        return true;
+    }
+    if fee.installment_number.is_some_and(|number| number != 1) {
+        return false;
+    }
+    if let Some(month) = cycle.strip_prefix("month:") {
+        return !fee
+            .billing_key
+            .as_deref()
+            .is_some_and(|key| key.contains(":month:"))
+            && fee
+                .created_at
+                .with_timezone(&timezone)
+                .format("%Y-%m")
+                .to_string()
+                == month;
+    }
+    if cycle.starts_with("year:") {
+        return fee.period_id == enrollment_period
+            || periods.iter().any(|period| period.id == fee.period_id);
+    }
+    let Some(term) = cycle
+        .strip_prefix("period:")
+        .and_then(|id| Uuid::parse_str(id).ok())
+    else {
+        return false;
+    };
+    if let Some(billed_term) = fee
+        .billing_key
+        .as_deref()
+        .and_then(|key| key.rsplit_once(":period:"))
+        .and_then(|(_, id)| Uuid::parse_str(id).ok())
+        && periods
+            .iter()
+            .any(|period| period.id == billed_term && period.period_type.is_term())
+    {
+        return billed_term == term;
+    }
+    fee.billing_key.is_none() && fee.period_id == term
+        || periods.iter().any(|period| {
+            period.id == term
+                && period.start_date <= fee.created_at
+                && fee.created_at <= period.end_date
+                && (fee.period_id == enrollment_period
+                    || period.id == fee.period_id
+                    || periods.iter().any(|subperiod| {
+                        subperiod.id == fee.period_id && subperiod.parent_id == Some(term)
+                    }))
+        })
+}
+
 fn parse_fee_frequency(value: &str) -> Result<FeeFrequency, DomainError> {
     match value.trim().to_ascii_lowercase().as_str() {
         "once" => Ok(FeeFrequency::Once),
@@ -1045,7 +1176,10 @@ impl FinanceService {
         Ok(())
     }
 
-    async fn organization_timezone(&self, org_id: Uuid) -> Result<chrono_tz::Tz, DomainError> {
+    pub(crate) async fn organization_timezone(
+        &self,
+        org_id: Uuid,
+    ) -> Result<chrono_tz::Tz, DomainError> {
         let organization = self
             .organization_repo
             .find_by_id(org_id)
@@ -2366,20 +2500,76 @@ impl FinanceService {
                 DomainError::NotFound(format!("Fee Template {} not found", template_id))
             })?;
 
+        let (year, periods) = self.fee_billing_periods(org_id, period_id).await?;
+        let timezone = self.organization_timezone(org_id).await?;
+        let now = Utc::now();
+        self.bill_selected_template(
+            ctx,
+            period_id,
+            student_id,
+            enrollment_id,
+            &template,
+            discount_amount,
+            due_date,
+            year,
+            &periods,
+            now,
+            timezone,
+            None,
+        )
+        .await
+        .map(|(fee, _)| fee)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) async fn bill_selected_template(
+        &self,
+        ctx: &RequestContext,
+        period_id: Uuid,
+        student_id: Uuid,
+        enrollment_id: Option<Uuid>,
+        template: &FeeTemplate,
+        discount_amount: Option<Decimal>,
+        due_date: Option<NaiveDate>,
+        year: Option<Uuid>,
+        periods: &[orbis_domain::entities::academic_period::AcademicPeriod],
+        now: chrono::DateTime<Utc>,
+        timezone: chrono_tz::Tz,
+        org_unit_id: Option<Uuid>,
+    ) -> Result<(StudentFee, bool), DomainError> {
+        let org_id = ctx.tenant_id;
+        let month = now.with_timezone(&timezone).format("%Y-%m").to_string();
+        let cycle = fee_cycle(template.frequency, year, period_id, periods, now, &month)
+            .ok_or_else(|| DomainError::Validation("Choose a term for this fee".into()))?;
+        let key = format!("mandatory:{}:student:{}:{cycle}", template.id, student_id);
+        if let Some(existing) = self
+            .student_fee_repo
+            .find_by_student(student_id)
+            .await?
+            .into_iter()
+            .find(|fee| {
+                fee.org_id == org_id
+                    && fee.fee_template_id == template.id
+                    && already_in_fee_cycle(fee, &key, &cycle, period_id, periods, timezone)
+            })
+        {
+            return Ok((existing, false));
+        }
+
         self.create_fee_invoice_from_template(
             ctx,
             org_id,
             period_id,
             student_id,
             enrollment_id,
-            &template,
+            template,
             discount_amount,
             None,
             due_date,
             None,
+            Some(key),
             None,
-            None,
-            None,
+            org_unit_id,
         )
         .await
     }
@@ -2438,15 +2628,24 @@ impl FinanceService {
                 .map_err(|error| DomainError::Internal(error.to_string()))?,
             None => self.fee_template_repo.find_by_org(ctx.tenant_id).await?,
         };
+        let (year, periods) = self
+            .fee_billing_periods(ctx.tenant_id, enrollment.period_id)
+            .await?;
+        let timezone = self.organization_timezone(ctx.tenant_id).await?;
+        let month = enrollment
+            .meta
+            .get("registration_billing_month")
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_owned)
+            .unwrap_or_else(|| {
+                enrollment
+                    .enrolled_at
+                    .with_timezone(&timezone)
+                    .format("%Y-%m")
+                    .to_string()
+            });
         let mut fees = Vec::new();
         for (template_id, amount) in selection {
-            if existing.iter().any(|fee| {
-                fee.org_id == ctx.tenant_id
-                    && fee.fee_template_id == template_id
-                    && fee.period_id == enrollment.period_id
-            }) {
-                continue;
-            }
             let mut template = templates
                 .iter()
                 .find(|template| {
@@ -2460,12 +2659,46 @@ impl FinanceService {
                     DomainError::NotFound("Selected optional fee template is unavailable".into())
                 })?;
             template.default_amount = amount;
+            let cycle = fee_cycle(
+                template.frequency,
+                year,
+                enrollment.period_id,
+                &periods,
+                enrollment.enrolled_at,
+                &month,
+            )
+            .or_else(|| {
+                periods
+                    .iter()
+                    .filter(|period| {
+                        period.period_type.is_term() && period.start_date > enrollment.enrolled_at
+                    })
+                    .min_by_key(|period| (period.start_date, period.id))
+                    .map(|period| format!("period:{}", period.id))
+            })
+            .ok_or_else(|| {
+                DomainError::Validation("Selected fee requires a configured academic term".into())
+            })?;
             let key = format!(
-                "registration:{}:student:{}:period:{}",
-                template.id, enrollment.student_id, enrollment.period_id
+                "mandatory:{}:student:{}:{cycle}",
+                template.id, enrollment.student_id
             );
-            fees.push(
-                self.create_fee_invoice_from_template(
+            if existing.iter().any(|fee| {
+                fee.org_id == ctx.tenant_id
+                    && fee.fee_template_id == template_id
+                    && already_in_fee_cycle(
+                        fee,
+                        &key,
+                        &cycle,
+                        enrollment.period_id,
+                        &periods,
+                        timezone,
+                    )
+            }) {
+                continue;
+            }
+            let (fee, inserted) = self
+                .create_fee_invoice_from_template(
                     ctx,
                     ctx.tenant_id,
                     enrollment.period_id,
@@ -2480,8 +2713,10 @@ impl FinanceService {
                     None,
                     org_unit_id,
                 )
-                .await?,
-            );
+                .await?;
+            if inserted {
+                fees.push(fee);
+            }
         }
         Ok(fees)
     }
@@ -2523,7 +2758,6 @@ impl FinanceService {
         section_level: Option<&str>,
         study_mode: StudyMode,
     ) -> Result<Vec<FeeTemplate>, DomainError> {
-        let mode = study_mode.to_string();
         let mut templates: Vec<_> = self
             .fee_template_repo
             .find_by_org(org_id)
@@ -2533,23 +2767,7 @@ impl FinanceService {
                 template.org_id == org_id
                     && template.is_mandatory
                     && template.is_active
-                    && template.applicable_levels.as_ref().is_none_or(|levels| {
-                        levels.is_empty()
-                            || section_level.is_some_and(|level| {
-                                levels.iter().any(|allowed| {
-                                    allowed.trim().eq_ignore_ascii_case(level.trim())
-                                })
-                            })
-                    })
-                    && template
-                        .applicable_study_modes
-                        .as_ref()
-                        .is_none_or(|modes| {
-                            modes.is_empty()
-                                || modes
-                                    .iter()
-                                    .any(|allowed| allowed.trim().eq_ignore_ascii_case(&mode))
-                        })
+                    && fee_template_matches(template, section_level, study_mode)
             })
             .collect();
         templates.sort_unstable_by(|a, b| a.code.cmp(&b.code).then(a.id.cmp(&b.id)));
@@ -2643,6 +2861,34 @@ impl FinanceService {
         Ok(serde_json::json!({"code": code, "allocations": allocations}))
     }
 
+    async fn fee_billing_periods(
+        &self,
+        org_id: Uuid,
+        period_id: Uuid,
+    ) -> Result<
+        (
+            Option<Uuid>,
+            Vec<orbis_domain::entities::academic_period::AcademicPeriod>,
+        ),
+        DomainError,
+    > {
+        let Some(repo) = &self.period_repo else {
+            return Ok((None, Vec::new()));
+        };
+        let period = repo
+            .find_by_id(period_id)
+            .await?
+            .filter(|period| period.org_id == org_id)
+            .ok_or_else(|| DomainError::NotFound("Academic period not found".into()))?;
+        let periods = repo
+            .find_by_year(period.year_id)
+            .await?
+            .into_iter()
+            .filter(|period| period.org_id == org_id)
+            .collect();
+        Ok((Some(period.year_id), periods))
+    }
+
     /// Assess and post all mandatory fee templates applicable to a student's enrollment.
     /// Guarantees double-entry accounting integrity and idempotency per period/template.
     pub async fn assess_enrollment_fees(
@@ -2665,7 +2911,7 @@ impl FinanceService {
             section_level,
             study_mode,
             org_unit_id,
-            false,
+            FeeAssessment::Registration,
         )
         .await
     }
@@ -2680,7 +2926,7 @@ impl FinanceService {
         section_level: Option<&str>,
         study_mode: StudyMode,
         org_unit_id: Option<Uuid>,
-        monthly_only: bool,
+        assessment: FeeAssessment,
     ) -> Result<Vec<StudentFee>, DomainError> {
         if org_id != ctx.tenant_id {
             return Err(DomainError::Unauthorized("Organization mismatch".into()));
@@ -2695,7 +2941,7 @@ impl FinanceService {
         };
         let snapshot = enrollment
             .as_ref()
-            .filter(|_| !monthly_only)
+            .filter(|_| assessment == FeeAssessment::Registration)
             .and_then(|row| row.meta.get("registration_fee_templates"));
         let templates: Vec<FeeTemplate> = match snapshot {
             Some(snapshot) => serde_json::from_value::<Vec<FeeTemplate>>(snapshot.clone())
@@ -2736,64 +2982,31 @@ impl FinanceService {
         let registration_discount = enrollment
             .as_ref()
             .and_then(|row| row.meta.get("registration_discount"));
-        let mut academic_year = None;
-        let mut year_period_ids = HashSet::from([period_id]);
-        if !monthly_only
-            && templates
-                .iter()
-                .any(|template| template.frequency == FeeFrequency::Annual)
-            && let Some(repo) = &self.period_repo
-        {
-            let period = repo
-                .find_by_id(period_id)
-                .await?
-                .filter(|period| period.org_id == org_id)
-                .ok_or_else(|| DomainError::NotFound("Academic period not found".into()))?;
-            academic_year = Some(period.year_id);
-            year_period_ids.extend(
-                repo.find_by_year(period.year_id)
-                    .await?
-                    .into_iter()
-                    .filter(|period| period.org_id == org_id)
-                    .map(|period| period.id),
-            );
-        }
+        let (academic_year, periods) = self.fee_billing_periods(org_id, period_id).await?;
         let mut created_fees = Vec::new();
-        for template in templates
-            .into_iter()
-            .filter(|template| !monthly_only || template.frequency == FeeFrequency::Monthly)
-        {
-            let monthly_key = format!(
-                "mandatory:{}:student:{}:month:{}",
-                template.id, student_id, billing_month
-            );
-            let already_billed = existing_fees.iter().any(|existing| {
-                existing.org_id == org_id
-                    && existing.fee_template_id == template.id
-                    && existing.status != FeeStatus::Cancelled
-                    && (existing.status != FeeStatus::Refunded
-                        || existing.balance_due > Decimal::ZERO)
-                    && match template.frequency {
-                        FeeFrequency::Once => true,
-                        FeeFrequency::Monthly => {
-                            existing.installment_number.is_none_or(|number| number == 1)
-                                && match existing.billing_key.as_deref() {
-                                    Some(key) if key.contains(":month:") => key == monthly_key,
-                                    _ => {
-                                        existing
-                                            .created_at
-                                            .with_timezone(&timezone)
-                                            .format("%Y-%m")
-                                            .to_string()
-                                            == billing_month
-                                    }
-                                }
-                        }
-                        FeeFrequency::Annual => year_period_ids.contains(&existing.period_id),
-                        FeeFrequency::PerTerm => existing.period_id == period_id,
-                    }
-            });
-            if already_billed {
+        for template in templates.into_iter().filter(|template| {
+            assessment != FeeAssessment::Recurring
+                || matches!(
+                    template.frequency,
+                    FeeFrequency::Monthly | FeeFrequency::PerTerm
+                )
+        }) {
+            let Some(cycle) = fee_cycle(
+                template.frequency,
+                academic_year,
+                period_id,
+                &periods,
+                billing_time,
+                &billing_month,
+            ) else {
+                continue;
+            };
+            let key = format!("mandatory:{}:student:{}:{cycle}", template.id, student_id);
+            if existing_fees.iter().any(|fee| {
+                fee.org_id == org_id
+                    && fee.fee_template_id == template.id
+                    && already_in_fee_cycle(fee, &key, &cycle, period_id, &periods, timezone)
+            }) {
                 continue;
             }
 
@@ -2808,7 +3021,7 @@ impl FinanceService {
                 .map_err(|error| DomainError::Internal(error.to_string()))?;
             let discount_code = discount.and_then(|plan| plan.get("code")?.as_str());
 
-            let fee = self
+            let (fee, inserted) = self
                 .create_fee_invoice_from_template(
                     ctx,
                     org_id,
@@ -2820,27 +3033,14 @@ impl FinanceService {
                     discount_code,
                     None,
                     None,
-                    Some(match template.frequency {
-                        FeeFrequency::Once => {
-                            format!("mandatory:{}:student:{}:once", template.id, student_id)
-                        }
-                        FeeFrequency::Monthly => monthly_key,
-                        FeeFrequency::Annual if academic_year.is_some() => format!(
-                            "mandatory:{}:student:{}:year:{}",
-                            template.id,
-                            student_id,
-                            academic_year.unwrap_or(period_id)
-                        ),
-                        _ => format!(
-                            "mandatory:{}:student:{}:period:{}",
-                            template.id, student_id, period_id
-                        ),
-                    }),
+                    Some(key),
                     Some(format!("Auto-assigned mandatory fee: {}", template.name)),
                     org_unit_id,
                 )
                 .await?;
-            created_fees.push(fee);
+            if inserted {
+                created_fees.push(fee);
+            }
         }
 
         Ok(created_fees)
@@ -2862,7 +3062,7 @@ impl FinanceService {
         billing_key: Option<String>,
         notes: Option<String>,
         org_unit_id: Option<Uuid>,
-    ) -> Result<StudentFee, DomainError> {
+    ) -> Result<(StudentFee, bool), DomainError> {
         if template.org_id != org_id {
             return Err(DomainError::Unauthorized(
                 "Fee template belongs to another organization".into(),
@@ -2897,6 +3097,9 @@ impl FinanceService {
 
         let now = Utc::now();
         let current_date = self.current_financial_date(org_id).await?;
+        let accounting_calendar = self
+            .validate_and_resolve_calendar(org_id, current_date)
+            .await?;
         let fee_id = Uuid::new_v4();
 
         let org_settings = self.policy_repo.get_settings(org_id).await?;
@@ -3110,7 +3313,7 @@ impl FinanceService {
             updated_at: now,
             updated_by: ctx.user_id(),
             org_unit_id: resolved_org_unit_id,
-            calendar_id: None,
+            calendar_id: accounting_calendar,
             period_id: None,
             document_type: Some("student_fee".into()),
             version: 1,
@@ -3120,11 +3323,8 @@ impl FinanceService {
             .student_fee_repo
             .save_fee_invoice(ctx, &fee, &invoice_entry)
             .await?;
-        if saved_fee.id != fee.id {
-            return Ok(saved_fee);
-        }
-
-        Ok(saved_fee)
+        let inserted = saved_fee.id == fee.id;
+        Ok((saved_fee, inserted))
     }
 
     pub async fn create_fee_template(
@@ -3796,6 +3996,13 @@ impl FinanceService {
             .check(ctx, Permission::FinanceWrite)
             .await?;
 
+        let reason = reason.trim();
+        if reason.is_empty() || reason.chars().count() > 500 {
+            return Err(DomainError::Validation(
+                "Enter a reversal reason between 1 and 500 characters".into(),
+            ));
+        }
+
         let original_entry = self
             .journal_repo
             .find_by_id(entry_id)
@@ -3815,14 +4022,18 @@ impl FinanceService {
                 | "account_receipt"
                 | "student_fee_invoice"
                 | "student_fee_refund"
+                | "receipt_correction"
+                | "closing"
+                | "reversal"
+                | "journal_reversal"
         ) {
             return Err(DomainError::Validation(
                 "Manage this entry from its source document".into(),
             ));
         }
-        if original_entry.is_reversed {
+        if original_entry.is_reversed || original_entry.status != JournalPostingStatus::Posted {
             return Err(DomainError::Validation(
-                "Journal entry is already reversed".into(),
+                "Only posted, unreconciled journal entries can be reversed".into(),
             ));
         }
 
@@ -3868,10 +4079,26 @@ impl FinanceService {
         )
         .await?;
 
-        let now = Utc::now();
-        let current_date = self.current_financial_date(org_id).await?;
-        let user_id = ctx.user_id().unwrap_or(Uuid::nil());
+        let date = self.current_financial_date(org_id).await?;
+        let calendar_id = self.validate_and_resolve_calendar(org_id, date).await?;
+        let mut reversing_entry = Self::reversal_entry(ctx, original_entry, date, reason);
+        reversing_entry.calendar_id = calendar_id;
+        reversing_entry.period_id = None;
+        self.journal_repo
+            .save_reversal(ctx, &reversing_entry, entry_id, reason, None)
+            .await?;
+        Ok(reversing_entry)
+    }
 
+    fn reversal_entry(
+        ctx: &RequestContext,
+        original_entry: JournalEntry,
+        current_date: NaiveDate,
+        reason: &str,
+    ) -> JournalEntry {
+        let now = Utc::now();
+        let org_id = original_entry.org_id;
+        let user_id = ctx.user_id().unwrap_or(Uuid::nil());
         // Create opposing reversing entry
         let reversal_id = Uuid::new_v4();
         let reversal_lines: Vec<JournalEntryLine> = original_entry
@@ -3895,7 +4122,7 @@ impl FinanceService {
             })
             .collect();
 
-        let reversing_entry = JournalEntry {
+        JournalEntry {
             id: reversal_id,
             org_id,
             reference_number: format!("REV-{}", original_entry.reference_number),
@@ -3927,12 +4154,178 @@ impl FinanceService {
             period_id: original_entry.period_id,
             document_type: Some("reversal".into()),
             version: 1,
-        };
+        }
+    }
 
-        self.journal_repo
-            .save_reversal(ctx, &reversing_entry, entry_id, &reason)
+    pub async fn edit_payment_reference(
+        &self,
+        ctx: &RequestContext,
+        payment_id: Uuid,
+        reference: String,
+        reason: String,
+    ) -> Result<(), DomainError> {
+        self.permission_checker
+            .check(ctx, Permission::ProcessPayment)
             .await?;
-        Ok(reversing_entry)
+        let reference = reference.trim();
+        let reason = reason.trim();
+        if reference.chars().count() > 200 || reason.is_empty() || reason.chars().count() > 500 {
+            return Err(DomainError::Validation(
+                "Invalid reference or edit reason".into(),
+            ));
+        }
+        let payment = self
+            .payment_repo
+            .find_by_id(payment_id)
+            .await?
+            .filter(|payment| payment.org_id == ctx.tenant_id)
+            .ok_or_else(|| DomainError::NotFound("Payment not found".into()))?;
+        if !matches!(
+            payment.method,
+            PaymentMethod::Cash | PaymentMethod::BankTransfer | PaymentMethod::Check
+        ) {
+            return Err(DomainError::Validation(
+                "Gateway payment references cannot be changed".into(),
+            ));
+        }
+        self.validate_cashier_posting_accounts(ctx, ctx.tenant_id, [payment.account_id])
+            .await?;
+        self.payment_repo
+            .update_payment_reference(
+                ctx,
+                &payment,
+                (!reference.is_empty()).then(|| reference.to_owned()),
+                reason,
+            )
+            .await
+    }
+
+    pub async fn correct_payment(
+        &self,
+        ctx: &RequestContext,
+        org_id: Uuid,
+        payment_id: Uuid,
+        reason: String,
+    ) -> Result<JournalEntry, DomainError> {
+        self.permission_checker
+            .check(ctx, Permission::ProcessPayment)
+            .await?;
+        let reason = reason.trim();
+        if reason.is_empty() || reason.chars().count() > 500 {
+            return Err(DomainError::Validation(
+                "Enter a correction reason between 1 and 500 characters".into(),
+            ));
+        }
+        let payment = self
+            .payment_repo
+            .find_by_id(payment_id)
+            .await?
+            .filter(|payment| payment.org_id == org_id)
+            .ok_or_else(|| DomainError::NotFound("Payment not found".into()))?;
+        if !matches!(
+            payment.method,
+            PaymentMethod::Cash | PaymentMethod::BankTransfer | PaymentMethod::Check
+        ) {
+            return Err(DomainError::Validation(
+                "Only manual receipts can be corrected here".into(),
+            ));
+        }
+        let original_id = payment
+            .journal_entry_id
+            .ok_or_else(|| DomainError::Validation("Payment has no posted journal entry".into()))?;
+        let original = self
+            .journal_repo
+            .find_by_id(original_id)
+            .await?
+            .filter(|entry| {
+                entry.org_id == org_id
+                    && entry.source_id == Some(payment.id)
+                    && matches!(
+                        entry.source_type.as_str(),
+                        "student_payment" | "account_receipt" | "payment"
+                    )
+            })
+            .ok_or_else(|| DomainError::NotFound("Original receipt journal not found".into()))?;
+        if original.is_reversed || original.status != JournalPostingStatus::Posted {
+            return Err(DomainError::Conflict(
+                "Receipt is already reversed or has been reconciled".into(),
+            ));
+        }
+        self.validate_cashier_posting_accounts(
+            ctx,
+            org_id,
+            original
+                .lines
+                .iter()
+                .map(|line| line.account_id)
+                .chain([payment.account_id]),
+        )
+        .await?;
+
+        let date = self.current_financial_date(org_id).await?;
+        let calendar_id = self.validate_and_resolve_calendar(org_id, date).await?;
+        let fee_update = if let Some(fee_id) = payment.fee_id {
+            let previous = self
+                .student_fee_repo
+                .find_by_id(fee_id)
+                .await?
+                .filter(|fee| {
+                    fee.org_id == org_id
+                        && fee.paid_amount >= payment.amount
+                        && !matches!(fee.status, FeeStatus::Cancelled | FeeStatus::Refunded)
+                })
+                .ok_or_else(|| {
+                    DomainError::Conflict("Original fee balance cannot be restored".into())
+                })?;
+            let mut updated = previous.clone();
+            updated.paid_amount -= payment.amount;
+            updated.balance_due = (updated.net_amount - updated.paid_amount).max(Decimal::ZERO);
+            updated.status = if updated.paid_amount > Decimal::ZERO {
+                FeeStatus::PartiallyPaid
+            } else if updated.due_date < date {
+                FeeStatus::Overdue
+            } else {
+                FeeStatus::Pending
+            };
+            updated.updated_at = Utc::now();
+            Some((previous, updated))
+        } else {
+            // Legacy automatic allocations do not store a per-fee breakdown for the receipt.
+            let accounts = self.account_repo.find_by_org(org_id).await?;
+            let has_student_counterpart = original.lines.iter().any(|line| {
+                line.credit_amount > Decimal::ZERO
+                    && accounts.iter().any(|account| {
+                        account.id == line.account_id
+                            && account.entity_type.as_deref() == Some("student")
+                    })
+            });
+            if payment.student_id.is_some() || has_student_counterpart {
+                return Err(DomainError::Validation(
+                    "This receipt has no exact per-fee allocation to reverse".into(),
+                ));
+            }
+            None
+        };
+        let mut reversal = Self::reversal_entry(ctx, original, date, reason);
+        reversal.source_type = "receipt_correction".into();
+        reversal.document_type = Some("receipt_correction".into());
+        reversal.calendar_id = calendar_id;
+        reversal.period_id = None;
+        self.journal_repo
+            .save_reversal(
+                ctx,
+                &reversal,
+                original_id,
+                reason,
+                Some((
+                    payment.id,
+                    fee_update
+                        .as_ref()
+                        .map(|(previous, updated)| (previous, updated)),
+                )),
+            )
+            .await?;
+        Ok(reversal)
     }
 
     /// Process a refund for a student fee
@@ -4482,6 +4875,12 @@ impl FinanceService {
             return Err(DomainError::Unauthorized("Organization mismatch".into()));
         }
 
+        if payment.journal_entry_id.is_some() {
+            return Err(DomainError::Validation(
+                "Correct the posted receipt instead of deleting it".into(),
+            ));
+        }
+
         self.validate_cashier_posting_accounts(ctx, org_id, [payment.account_id])
             .await?;
 
@@ -4566,9 +4965,10 @@ impl FinanceService {
                 | "account_receipt"
                 | "student_fee_invoice"
                 | "student_fee_refund"
+                | "receipt_correction"
                 | "reversal"
         ) || entry.is_reversed
-            || entry.status == JournalPostingStatus::Reconciled
+            || entry.status != JournalPostingStatus::Draft
         {
             return Err(DomainError::Validation(
                 "This journal entry must be managed through its source or reversal history".into(),
@@ -6411,14 +6811,20 @@ impl FinanceService {
             .calendar_repo
             .as_ref()
             .ok_or_else(|| DomainError::Internal("Calendar repository not configured".into()))?;
-        let mut cal = cal_repo
+        let cal = cal_repo
             .find_by_id(calendar_id)
             .await?
             .ok_or_else(|| DomainError::NotFound("Calendar not found".into()))?;
         if cal.org_id != org_id {
             return Err(DomainError::Unauthorized("Organization mismatch".into()));
         }
-        if cal.closing_entry_id.is_some() || cal.status == AcademicCalendarStatus::Closed {
+        if cal.closing_entry_id.is_some()
+            || cal.is_locked
+            || matches!(
+                cal.status,
+                AcademicCalendarStatus::Closed | AcademicCalendarStatus::Archived
+            )
+        {
             return Err(DomainError::Conflict(
                 "Calendar is already financially closed".into(),
             ));
@@ -6563,14 +6969,6 @@ impl FinanceService {
             version: 1,
         };
         self.journal_repo.save(ctx, &entry).await?;
-
-        cal.closing_entry_id = Some(entry.id);
-        cal.status = AcademicCalendarStatus::Closed;
-        cal.is_locked = true;
-        cal.locked_at = Some(now);
-        cal.locked_by = ctx.user_id();
-        cal.updated_at = now;
-        cal_repo.save(ctx, &cal).await?;
 
         Ok(entry)
     }
@@ -7057,6 +7455,138 @@ impl FinanceService {
 #[cfg(test)]
 mod treasury_account_tests {
     use super::*;
+
+    fn billing_test_period(
+        org_id: Uuid,
+        year_id: Uuid,
+        parent_id: Option<Uuid>,
+    ) -> orbis_domain::entities::academic_period::AcademicPeriod {
+        use orbis_domain::entities::academic_period::{
+            AcademicPeriodState, PeriodKind, PeriodType,
+        };
+        let now = Utc::now();
+        orbis_domain::entities::academic_period::AcademicPeriod {
+            id: Uuid::new_v4(),
+            org_id,
+            year_id,
+            parent_id,
+            name: "Grading period".into(),
+            name_ar: None,
+            code: None,
+            period_type: PeriodType::Custom,
+            period_kind: PeriodKind::Teaching,
+            state: AcademicPeriodState::GradeSubmission,
+            start_date: now,
+            end_date: now,
+            hijri_start: None,
+            hijri_end: None,
+            enrollment_starts_at: None,
+            enrollment_ends_at: None,
+            is_enrollment_open: false,
+            grade_entry_starts_at: None,
+            grade_entry_ends_at: None,
+            is_grade_entry_open: true,
+            exam_starts_at: None,
+            exam_ends_at: None,
+            is_locked: false,
+            locked_at: None,
+            locked_by: None,
+            sort_order: None,
+            metadata: None,
+            created_at: now,
+            updated_at: now,
+        }
+    }
+
+    #[test]
+    fn billing_cycles_follow_the_actual_term_and_the_organization_month() {
+        use orbis_domain::entities::academic_period::PeriodType;
+        let year = Uuid::new_v4();
+        let org = Uuid::new_v4();
+        let starts = Utc.with_ymd_and_hms(2026, 9, 1, 0, 0, 0).unwrap();
+        let mut annual = billing_test_period(org, year, None);
+        annual.period_type = PeriodType::Annual;
+        annual.start_date = starts;
+        annual.end_date = starts + chrono::Duration::days(290);
+        let mut first = billing_test_period(org, year, None);
+        first.period_type = PeriodType::Semester;
+        first.start_date = starts;
+        first.end_date = starts + chrono::Duration::days(100);
+        let mut second = billing_test_period(org, year, None);
+        second.period_type = PeriodType::Semester;
+        second.start_date = first.end_date + chrono::Duration::days(5);
+        second.end_date = annual.end_date;
+        let mut month = billing_test_period(org, year, Some(first.id));
+        month.period_type = PeriodType::Month;
+        let periods = [annual.clone(), first.clone(), second.clone(), month.clone()];
+        let at = second.start_date;
+        assert_eq!(
+            fee_cycle(
+                FeeFrequency::PerTerm,
+                Some(year),
+                annual.id,
+                &periods,
+                at,
+                "2026-12"
+            ),
+            Some(format!("period:{}", second.id))
+        );
+        assert_eq!(
+            fee_cycle(
+                FeeFrequency::PerTerm,
+                Some(year),
+                month.id,
+                &periods,
+                starts,
+                "2026-09"
+            ),
+            Some(format!("period:{}", first.id))
+        );
+        assert_eq!(
+            fee_cycle(
+                FeeFrequency::PerTerm,
+                Some(year),
+                annual.id,
+                &periods,
+                first.end_date + chrono::Duration::days(1),
+                "2026-12"
+            ),
+            None
+        );
+        assert_eq!(
+            fee_cycle(
+                FeeFrequency::Annual,
+                Some(year),
+                second.id,
+                &periods,
+                at,
+                "2026-12"
+            ),
+            Some(format!("year:{year}"))
+        );
+        assert_eq!(
+            fee_cycle(
+                FeeFrequency::Monthly,
+                Some(year),
+                annual.id,
+                &periods,
+                at,
+                "2026-12"
+            ),
+            Some("month:2026-12".into())
+        );
+        assert_eq!(
+            fee_cycle(
+                FeeFrequency::Once,
+                Some(year),
+                first.id,
+                &periods,
+                at,
+                "2026-12"
+            ),
+            Some("once".into())
+        );
+    }
 
     #[test]
     fn statement_balances_stay_separate_by_currency_and_period() {

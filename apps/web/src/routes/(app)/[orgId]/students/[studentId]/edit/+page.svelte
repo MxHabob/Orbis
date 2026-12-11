@@ -7,5 +7,7 @@ const studentId = $derived(page.params.studentId || "");
 </script>
 
 <div class="h-full w-full overflow-hidden">
-  <StudentForm {orgId} {studentId} />
+  {#key `${orgId}:${studentId}`}
+    <StudentForm {orgId} {studentId} />
+  {/key}
 </div>

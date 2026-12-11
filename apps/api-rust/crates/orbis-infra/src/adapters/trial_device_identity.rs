@@ -50,14 +50,14 @@ pub fn load_or_create_snapshot_key(app_data_dir: &Path) -> Result<Zeroizing<[u8;
 }
 
 fn load_or_create_32_byte_secret(
-    app_data_dir: &Path,
+    _app_data_dir: &Path,
     service: &str,
     account: &str,
     #[cfg(target_os = "linux")] headless_file: &str,
 ) -> Result<Zeroizing<[u8; 32]>, String> {
     #[cfg(target_os = "linux")]
     if !has_linux_secret_service() {
-        return load_or_create_secret_file(&app_data_dir.join(headless_file));
+        return load_or_create_secret_file(&_app_data_dir.join(headless_file));
     }
 
     let entry = Entry::new(service, account).map_err(|error| {
@@ -73,7 +73,7 @@ fn load_or_create_32_byte_secret(
         }
         #[cfg(target_os = "linux")]
         Err(error) if is_keyring_unavailable(&error) => {
-            load_or_create_secret_file(&app_data_dir.join(headless_file))
+            load_or_create_secret_file(&_app_data_dir.join(headless_file))
         }
         Err(error) => Err(format!(
             "Failed to read secret from the operating system's secure key store: {error}"

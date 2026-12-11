@@ -5,6 +5,8 @@ const tabDrafts = new Map<string, string>();
 <script lang="ts">
 import { goto } from "$app/navigation";
 import { api } from "$lib/api/client";
+import { queryKeys } from "$lib/api/query-keys";
+import { useQueryClient } from "@tanstack/svelte-query";
 import type { TemplateDto, UpdateTemplateRequest } from "$lib/api/types";
 import { l } from "$lib/core/i18n";
 import * as m from "$lib/paraglide/messages";
@@ -35,10 +37,12 @@ import PropertiesInspector from "./panels/properties-inspector.svelte";
 import { copyNodes, cutNodes, pasteNodes } from "./stores/clipboard-manager";
 import { createEditorStore } from "./stores/editor-store.svelte";
 import { registerTemplateAiEditor } from "./template-ai-bridge";
-import { templateBindingSchemas } from "./binding-schemas";
+import { resolveTemplateBindingSchemas, templateBindingSchemas } from "./binding-schemas";
 import { templatePreviewData } from "./preview-data";
 
 let { orgId, templateId }: { orgId: string; templateId: string } = $props();
+
+const queryClient = useQueryClient();
 
 // State
 let templateRecord = $state<TemplateDto | null>(null);
@@ -202,6 +206,17 @@ async function initEditor() {
     }
 
     store.setSystemSchemas(templateBindingSchemas());
+    void queryClient.fetchQuery({
+      queryKey: queryKeys.report.dataSourceSchemas(orgId),
+      queryFn: () => api.listDocForgeSchemas(),
+      staleTime: 5 * 60 * 1000,
+    }).then((sources) => {
+      if (mounted && templateRecord?.id === data.id) {
+        store.setSystemSchemas(resolveTemplateBindingSchemas(sources, data));
+      }
+    }).catch(() => {
+      // Saved bindings and compatibility variables remain available offline.
+    });
     store.loadDocument(doc);
     const cachedDraft = tabDrafts.get(draftKey);
     if (cachedDraft) {

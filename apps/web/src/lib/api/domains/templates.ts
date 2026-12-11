@@ -33,6 +33,7 @@ import type {
   ReportDefinitionDto,
   ReportJobStatusDto,
   BatchPrintParams,
+  ReportExtractionScope,
   AuditLogDto,
 } from "../types";
 
@@ -357,13 +358,7 @@ export function createTemplatesApi(transport: ApiTransport) {
 
     async executeReport(req: {
       reportCode: string;
-      scope?:
-        | { kind: "student"; student_id: string }
-        | { kind: "student_group"; student_ids: string[] }
-        | { kind: "section"; section_id: string }
-        | { kind: "grade"; grade_id?: string; level?: string }
-        | { kind: "organization" }
-        | { kind: "org_unit"; org_unit_path: string };
+      scope?: ReportExtractionScope;
       parameters?: Record<
         string,
         | { type: "id" | "text" | "enum" | "date"; value: string }

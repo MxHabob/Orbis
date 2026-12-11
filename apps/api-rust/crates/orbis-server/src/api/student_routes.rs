@@ -1278,19 +1278,27 @@ pub async fn enrollment_billing_status(
     )?))
 }
 
+#[derive(Deserialize, utoipa::IntoParams)]
+pub struct AssessFeesQuery {
+    #[serde(default)]
+    current: bool,
+}
+
 #[utoipa::path(post, path = "/api/v1/enrollments/{id}/assess-fees",
-    params(("id" = Uuid, Path, description = "Enrollment ID")),
+    params(("id" = Uuid, Path, description = "Enrollment ID"), AssessFeesQuery),
     responses((status = 200, description = "Idempotent mandatory-fee assessment")),
     security(("bearer" = [])), tag = "Finance")]
 pub async fn assess_enrollment_fees(
     ctx: AuthContext,
     State(state): State<AppState>,
     Path(id): Path<Uuid>,
+    Query(query): Query<AssessFeesQuery>,
 ) -> Result<Json<ApiResponse<serde_json::Value>>, ApiError> {
-    if state
-        .student_service
-        .retry_enrollment_billing(&ctx, id)
-        .await?
+    if !query.current
+        && state
+            .student_service
+            .retry_enrollment_billing(&ctx, id)
+            .await?
     {
         return Ok(ApiResponse::ok(serde_json::json!({
             "assessed_count": 0, "fees": [], "queued": true,
@@ -1298,7 +1306,7 @@ pub async fn assess_enrollment_fees(
     }
     let fees = state
         .student_service
-        .assess_enrollment_fees(&ctx, id)
+        .assess_enrollment_fees(&ctx, id, query.current)
         .await?;
     Ok(ApiResponse::ok(serde_json::json!({
         "assessed_count": fees.len(),

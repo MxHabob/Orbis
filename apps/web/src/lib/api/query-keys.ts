@@ -408,6 +408,8 @@ export const queryKeys = {
   // ── Reports & Templates ─────────────────────────────────────
   report: {
     all: ["report"] as const,
+    dataSourceSchemas: (orgId: string) =>
+      ["report", "data-source-schemas", orgId] as const,
     definitions: (
       filterOrOrg?: string | { domain?: string; category?: string },
       filter?: { domain?: string; category?: string },

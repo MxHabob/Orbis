@@ -160,6 +160,26 @@ impl ScopeResolverPort for DbScopeResolver {
                 }
                 section_ids.push(*section_id);
             }
+            ExtractionScope::SectionGroup { section_ids: ids } => {
+                let mut allowed = HashSet::new();
+                for chunk in ids.chunks(500) {
+                    let verified = section::Entity::find()
+                        .select_only()
+                        .column(section::Column::Id)
+                        .filter(section::Column::OrgId.eq(org_id))
+                        .filter(section::Column::IsActive.eq(true))
+                        .filter(section::Column::IsDeleted.eq(false))
+                        .filter(section::Column::Id.is_in(chunk.iter().copied()))
+                        .into_tuple::<Uuid>()
+                        .all(&self.db)
+                        .await
+                        .map_err(|error| {
+                            DomainError::Internal(format!("Scope section group lookup failed: {error}"))
+                        })?;
+                    allowed.extend(verified);
+                }
+                section_ids.extend(ids.iter().copied().filter(|id| allowed.remove(id)));
+            }
             ExtractionScope::Grade { grade_id, level } => {
                 let rows = if let Some(gid) = grade_id {
                     self.db
@@ -260,6 +280,53 @@ impl ScopeResolverPort for DbScopeResolver {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn section_group_filters_tenants_and_inactive_sections_without_duplicates() {
+        let db = sea_orm::Database::connect("sqlite::memory:").await.unwrap();
+        db.execute_unprepared(
+            "CREATE TABLE sections (id BLOB, org_id BLOB, is_active BOOLEAN, is_deleted BOOLEAN)",
+        )
+        .await
+        .unwrap();
+
+        let org = Uuid::new_v4();
+        let first = Uuid::new_v4();
+        let second = Uuid::new_v4();
+        let inactive = Uuid::new_v4();
+        let foreign = Uuid::new_v4();
+        for (id, tenant, active) in [
+            (first, org, true),
+            (second, org, true),
+            (inactive, org, false),
+            (foreign, Uuid::new_v4(), true),
+        ] {
+            db.execute(Statement::from_sql_and_values(
+                sea_orm::DbBackend::Sqlite,
+                "INSERT INTO sections VALUES ($1, $2, $3, FALSE)",
+                [id.into(), tenant.into(), active.into()],
+            ))
+            .await
+            .unwrap();
+        }
+
+        let context = RequestContext {
+            tenant_id: org,
+            actor: orbis_domain::iam::actor::Actor::System,
+            request_id: "test-section-group".into(),
+            source: orbis_app::context::ActionSource::System,
+            org_unit_path: None,
+        };
+        let scope = ExtractionScope::SectionGroup {
+            section_ids: vec![second, foreign, first, inactive, second],
+        };
+        let resolved = DbScopeResolver::new(db)
+            .resolve_scope(&context, &scope)
+            .await
+            .unwrap();
+
+        assert_eq!(resolved.section_ids, vec![second, first]);
+    }
 
     #[test]
     fn org_unit_prefix_prevents_branch_escalation() {

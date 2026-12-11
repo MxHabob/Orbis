@@ -8,6 +8,7 @@ import {
 } from "@tanstack/svelte-query";
 import { LoadingIndicator } from "@orbis/ui";
 import * as m from "$lib/paraglide/messages";
+import { formatNumber } from "$lib/core/i18n";
 /**
  * PrintDialog — Enhanced bulk printing dialog with Multi-Up support.
  * Supports multiple documents per sheet with WYSIWYG preview.
@@ -19,6 +20,7 @@ import {
   isDesktopApp,
   queryKeys,
   type BatchPrintParams,
+  type ReportExtractionScope,
 } from "$lib/api";
 import { Button } from "@orbis/ui/button";
 import { Badge } from "@orbis/ui/badge";
@@ -93,13 +95,7 @@ export interface UnifiedPrintExtraAction {
   label: string;
   format: "pdf" | "xlsx" | "csv";
   bundle?: "auto" | "zip";
-  scope?:
-    | { kind: "student"; student_id: string }
-    | { kind: "student_group"; student_ids: string[] }
-    | { kind: "section"; section_id: string }
-    | { kind: "grade"; grade_id?: string; level?: string }
-    | { kind: "organization" }
-    | { kind: "org_unit"; org_unit_path: string };
+  scope?: ReportExtractionScope;
   parameters?: Record<
     string,
     | { type: "id" | "text" | "enum" | "date"; value: string }
@@ -110,13 +106,7 @@ export interface UnifiedPrintExtraAction {
 
 export interface UnifiedPrintConfig {
   reportCode: string;
-  scope:
-    | { kind: "student"; student_id: string }
-    | { kind: "student_group"; student_ids: string[] }
-    | { kind: "section"; section_id: string }
-    | { kind: "grade"; grade_id?: string; level?: string }
-    | { kind: "organization" }
-    | { kind: "org_unit"; org_unit_path: string };
+  scope: ReportExtractionScope;
   parameters?: Record<
     string,
     | { type: "id" | "text" | "enum" | "date"; value: string }
@@ -139,6 +129,18 @@ export interface PrintScopeOption {
   reportCode?: string;
 }
 
+export interface PrintSectionSelection {
+  options: { id: string; label: string; xlsxBundle?: UnifiedPrintExtraAction["bundle"] }[];
+  initialSectionId?: string;
+  initialSectionStudentIds?: string[];
+  xlsxBundle?: UnifiedPrintExtraAction["bundle"];
+  selectedStudents?: { ids: string[]; label: string };
+}
+
+const ALL_SECTIONS = "all-sections";
+const SELECTED_STUDENTS = "selected-students";
+const SCOPE_OPTION_PREFIX = "scope:";
+
 let {
   open = $bindable(false),
   entityType,
@@ -151,6 +153,7 @@ let {
   reportCode,
   unifiedReport,
   scopes,
+  sectionSelection,
   preparedPdf,
   printCurrentPage = false,
 }: {
@@ -165,6 +168,7 @@ let {
   reportCode?: string;
   unifiedReport?: UnifiedPrintConfig;
   scopes?: PrintScopeOption[];
+  sectionSelection?: PrintSectionSelection;
   preparedPdf?: { bytes: Uint8Array; title: string; filename?: string };
   printCurrentPage?: boolean;
 } = $props();
@@ -173,13 +177,56 @@ let {
 
 let selectedTemplateId = $state<string>("");
 let selectedScopeId = $state<string>("");
+let sectionValues = $state<string[]>(untrack(() => [
+  sectionSelection?.selectedStudents
+    ? SELECTED_STUDENTS
+    : sectionSelection && scopes?.[0]
+      ? SCOPE_OPTION_PREFIX + scopes[0].id
+      : sectionSelection?.initialSectionId ?? ALL_SECTIONS,
+]));
 const activeScopeOption = $derived(
-  scopes?.find((s) => s.id === selectedScopeId) ?? scopes?.[0],
+  sectionSelection
+    ? scopes?.find((scope) => sectionValues.includes(SCOPE_OPTION_PREFIX + scope.id))
+    : scopes?.find((scope) => scope.id === selectedScopeId) ?? scopes?.[0],
 );
-const effectiveEntityIds = $derived(activeScopeOption?.entityIds ?? entityIds);
+const sectionScope = $derived.by((): ReportExtractionScope | undefined => {
+  if (!sectionSelection || sectionValues.length === 0) return undefined;
+  if (activeScopeOption) return activeScopeOption.scope;
+  if (sectionValues.includes(ALL_SECTIONS)) return { kind: "organization" };
+  if (sectionValues.includes(SELECTED_STUDENTS) && sectionSelection.selectedStudents) {
+    return { kind: "student_group", student_ids: sectionSelection.selectedStudents.ids };
+  }
+  return sectionValues.length === 1
+    ? { kind: "section", section_id: sectionValues[0] }
+    : { kind: "section_group", section_ids: sectionValues };
+});
+const sectionScopeMissing = $derived(Boolean(sectionSelection && !sectionScope));
+const sectionSelectionLabel = $derived.by(() => {
+  if (activeScopeOption) return activeScopeOption.label;
+  if (sectionValues.includes(ALL_SECTIONS)) return m.common_print_all_sections();
+  if (sectionValues.includes(SELECTED_STUDENTS)) return sectionSelection?.selectedStudents?.label;
+  if (sectionValues.length === 1) {
+    return sectionSelection?.options.find(({ id }) => id === sectionValues[0])?.label;
+  }
+  if (sectionValues.length > 1) {
+    return m.common_print_selected_sections({ count: formatNumber(sectionValues.length) });
+  }
+  return m.common_print_choose_sections();
+});
+const effectiveEntityIds = $derived.by(() => {
+  if (!sectionSelection) return activeScopeOption?.entityIds ?? entityIds;
+  if (sectionScope?.kind === "student_group") return sectionScope.student_ids;
+  if (sectionScope?.kind === "section" &&
+      sectionScope.section_id === sectionSelection.initialSectionId) {
+    return sectionSelection.initialSectionStudentIds ?? [];
+  }
+  return [];
+});
 const entityLabel = $derived(
   effectiveEntityIds.length === 1
-    ? (activeScopeOption?.entityLabels ?? entityLabels)[0]
+    ? (sectionSelection && sectionScope?.kind !== "student_group"
+        ? undefined
+        : (activeScopeOption?.entityLabels ?? entityLabels)[0])
     : undefined,
 );
 const effectiveParameters = $derived(
@@ -192,7 +239,7 @@ const fullPageReport = $derived(
   Boolean(unifiedReport && !unifiedReport.preferBatchPrint),
 );
 const effectiveUnifiedScope = $derived(
-  activeScopeOption?.scope ?? unifiedReport?.scope,
+  sectionScope ?? activeScopeOption?.scope ?? unifiedReport?.scope,
 );
 let activeTab = $state<"layout" | "preview">("preview");
 let pdfPreviewLoading = $state(false);
@@ -347,14 +394,17 @@ const printScopeKey = $derived(
 );
 
 async function runUnifiedExtraAction(action: UnifiedPrintExtraAction) {
-  if (!unifiedReport) return;
+  if (!unifiedReport || sectionScopeMissing) return;
   exportingUnifiedExtra = true;
   try {
     const scope = action.scope ?? effectiveUnifiedScope ?? unifiedReport.scope;
+    const sectionBundle = scope.kind === "section"
+      ? sectionSelection?.options.find((option) => option.id === scope.section_id)?.xlsxBundle
+      : undefined;
     const bundle =
       action.bundle ??
       (action.format === "xlsx" && !action.scope
-        ? activeScopeOption?.xlsxBundle
+        ? activeScopeOption?.xlsxBundle ?? sectionBundle ?? sectionSelection?.xlsxBundle
         : undefined) ??
       (action.format === "xlsx" && scope.kind !== "section" ? "zip" : "auto");
     if (selectedTemplate) ensureTemplateConfig(selectedTemplate);
@@ -628,6 +678,7 @@ function fetchBatchPdf(request: BatchPrintParams): Promise<Uint8Array> {
 }
 
 async function generatePdf(mode: "preview" | "output"): Promise<boolean> {
+  if (sectionScopeMissing) return false;
   if (!selectedTemplateKey && !fullPageReport && !effectiveReportCode) {
     previewError = m.common_print_multi_up_no_templates();
     return false;
@@ -642,14 +693,15 @@ async function generatePdf(mode: "preview" | "output"): Promise<boolean> {
     return false;
   }
   const sampleSize = multiUpLayout.itemsPerSheet;
-  const useSample =
-    mode === "preview" &&
+  const useSectionSample = sectionSelection && effectiveReportCode && !fullPageReport;
+  const useEntitySample =
     entityType === "student" &&
     !unifiedReport &&
     !effectiveReportCode &&
     !sourceKey &&
     !effectiveParameters &&
     effectiveEntityIds.length > sampleSize;
+  const useSample = mode === "preview" && (Boolean(useSectionSample) || useEntitySample);
   const requestedEntityIds = useSample
     ? effectiveEntityIds.slice(0, sampleSize)
     : effectiveEntityIds;
@@ -677,6 +729,8 @@ async function generatePdf(mode: "preview" | "output"): Promise<boolean> {
         : await fetchBatchPdf({
             templateId: selectedTemplateKey || undefined,
             reportCode: effectiveReportCode,
+            scope: sectionScope,
+            previewLimit: useSample && useSectionSample ? sampleSize : undefined,
             sourceKey,
             entityType,
             entityIds: effectiveReportCode ? undefined : requestedEntityIds,
@@ -734,6 +788,14 @@ async function downloadCurrentPdf() {
   ) {
     await savePdf();
   }
+}
+
+function handleSectionChange(values: string[]) {
+  const isExclusive = (value: string) =>
+    value === ALL_SECTIONS || value === SELECTED_STUDENTS || value.startsWith(SCOPE_OPTION_PREFIX);
+  const exclusive = values.find((value) => isExclusive(value) && !sectionValues.includes(value));
+  sectionValues = exclusive ? [exclusive] : values.filter((value) => !isExclusive(value));
+  invalidatePreview();
 }
 
 function handleScopeChange(nextScopeId: string | undefined) {
@@ -920,7 +982,7 @@ function handlePdfPreviewError() {
 }
 
 async function handlePrintAction() {
-  if (isBatchProcessing || generatingPdf) return;
+  if (isBatchProcessing || generatingPdf || sectionScopeMissing) return;
   if (previewDirty) invalidatePreview();
   if (!selectedTemplateKey && !fullPageReport && !effectiveReportCode) {
     toast.error(m.common_print_multi_up_no_templates());
@@ -1080,7 +1142,30 @@ function applySuggestion(suggestion: MultiUpLayout) {
 
         <!-- Left Panel: Config -->
         <div class="w-full max-h-[36%] min-h-0 md:max-h-none md:w-60 flex flex-col gap-3 shrink-0 overflow-y-auto scrollbar-hide">
-          {#if scopes && scopes.length > 1}
+          {#if sectionSelection}
+            <div class="flex flex-col gap-1.5">
+              <Label id="print-sections-label" class="text-xs font-semibold text-muted-foreground">
+                {m.common_print_choose_sections()}
+              </Label>
+              <Select type="multiple" value={sectionValues} onValueChange={handleSectionChange}>
+                <SelectTrigger aria-labelledby="print-sections-label" class="h-8 text-xs" disabled={isBatchProcessing || exportingUnifiedExtra}>
+                  <span class="truncate">{sectionSelectionLabel}</span>
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={ALL_SECTIONS}>{m.common_print_all_sections()}</SelectItem>
+                  {#if sectionSelection.selectedStudents}
+                    <SelectItem value={SELECTED_STUDENTS}>{sectionSelection.selectedStudents.label}</SelectItem>
+                  {/if}
+                  {#each scopes ?? [] as option (option.id)}
+                    <SelectItem value={SCOPE_OPTION_PREFIX + option.id}>{option.label}</SelectItem>
+                  {/each}
+                  {#each sectionSelection.options as section (section.id)}
+                    <SelectItem value={section.id}>{section.label}</SelectItem>
+                  {/each}
+                </SelectContent>
+              </Select>
+            </div>
+          {:else if scopes && scopes.length > 1}
             <div class="flex flex-col gap-1.5">
               <Label class="text-xs font-semibold text-muted-foreground">
                 {m.common_print_scope()}
@@ -1302,7 +1387,7 @@ function applySuggestion(suggestion: MultiUpLayout) {
         actions={printActions}
         variant="lime"
         size="lg"
-        disabled={(!selectedTemplateKey && !fullPageReport && !effectiveReportCode) || generatingPdf || isBatchProcessing || loadingTemplates || (!unifiedReport && !effectiveReportCode && !effectiveParameters && effectiveEntityIds.length === 0)}
+        disabled={sectionScopeMissing || (!selectedTemplateKey && !fullPageReport && !effectiveReportCode) || generatingPdf || isBatchProcessing || loadingTemplates || (!unifiedReport && !effectiveReportCode && !effectiveParameters && effectiveEntityIds.length === 0)}
         onprimary={handlePrintAction}
       />
     </DialogFooter>

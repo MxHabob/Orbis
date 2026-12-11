@@ -12,7 +12,7 @@
 import { openPrintDialog } from "$lib/stores/print.svelte";
 import JournalLineDetails from "./components/journal-line-details.svelte";
 import VoucherMetadata from "./components/voucher-metadata.svelte";
-import { authStore } from "$lib/stores";
+import { authStore, effectiveContext } from "$lib/stores";
 import { createCashierAssignmentQuery } from "./queries";
 import {
   accountAcceptsCurrency,
@@ -35,6 +35,14 @@ import {
   type PaymentDto,
 } from "$lib/api";
 import { Button } from "@orbis/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@orbis/ui/dialog";
 import { Input } from "@orbis/ui/input";
 import { Label } from "@orbis/ui/label";
 import {
@@ -132,6 +140,7 @@ let showAddForm = $state(false);
 
 // Form Fields
 let receiptNumber = $state("");
+let replacementFeeId = $state<string | undefined>();
 let paymentDate = $state(formatDateKey(new Date()));
 let selectedTreasuryId = $state("");
 let selectedCurrency = $state(orgContext.baseCurrency || "");
@@ -411,6 +420,7 @@ onDestroy(() => {
 function clearForm() {
   stopStatusPoll();
   receiptNumber = "";
+  replacementFeeId = undefined;
   paymentDate = formatDateKey(new Date());
   sourceToken = "";
   methodReference = "";
@@ -566,6 +576,7 @@ async function handleSavePayment(continueEntry: boolean) {
     formError = m.finance_ui_payment_gateway_single_line();
     return;
   }
+  if (replacementFeeId && receiptLines.length !== 1) return;
   if (selectedPaymentMethodObj.requires_source_token && !sourceToken.trim()) {
     formError = m.finance_ui_payment_gateway_token_required();
     return;
@@ -584,7 +595,8 @@ async function handleSavePayment(continueEntry: boolean) {
       ? undefined
       : accountsById.get(first.account_id);
     const request = {
-      receivable_account_id: first.account_id,
+      fee_id: replacementFeeId,
+      receivable_account_id: replacementFeeId ? undefined : first.account_id,
       account_id: activeTreasuryId,
       amount: first.amount,
       additional_allocations: additional,
@@ -656,7 +668,14 @@ function toPaymentGridRow(p: PaymentDto, idx: number) {
     currency_display: curr,
     method_display: paymentMethodLabel(p.method),
     reference_display: p.reference || "—",
-    status_display: m.finance_ui_receipt_status(),
+    status_display:
+      p.status === "corrected"
+        ? m.finance_ui_receipt_corrected()
+        : p.status === "reconciled"
+          ? m.finance_ui_receipt_reconciled()
+          : p.status === "unposted"
+            ? m.finance_ui_draft_status()
+            : m.finance_ui_receipt_posted(),
   };
 }
 
@@ -664,10 +683,12 @@ const gridSource = $derived(payments.map(toPaymentGridRow));
 
 const filteredSource = $derived(gridSource);
 const selectedPayments = $derived(
-  filteredSource.filter((payment) =>
-    paymentSelection.mode === "allMatching"
-      ? !paymentSelection.ids.has(payment.id)
-      : paymentSelection.ids.has(payment.id),
+  filteredSource.filter(
+    (payment) =>
+      payment.status !== "corrected" &&
+      (paymentSelection.mode === "allMatching"
+        ? !paymentSelection.ids.has(payment.id)
+        : paymentSelection.ids.has(payment.id)),
   ),
 );
 
@@ -693,8 +714,56 @@ function handlePaymentSelection(selection: SelectionSnapshot) {
   paymentSelection = selection;
 }
 
-const detailsColumn = $derived(financeRecordColumn());
+function canEditReceipt(row: Record<string, unknown>) {
+  return (
+    effectiveContext.hasPermission("finance:payment") &&
+    row.status === "posted" &&
+    ["cash", "bank_transfer", "check"].includes(String(row.method))
+  );
+}
+
+function canCorrectReceipt(row: Record<string, unknown>) {
+  return canEditReceipt(row) && (!row.student_id || Boolean(row.fee_id));
+}
+
+const detailsColumn = $derived.by<OrbisColumnDef>(() => {
+  const column = financeRecordColumn();
+  return {
+    ...column,
+    pin: "colPinStart",
+    meta: {
+      items: [
+        { id: "view", icon: "Eye", label: m.finance_ui_open_record() },
+        {
+          id: "print",
+          icon: "Printer",
+          label: m.finance_ui_print(),
+          secondary: true,
+          visible: (row: Record<string, unknown>) => row.status !== "corrected",
+        },
+        {
+          id: "edit",
+          label: m.finance_ui_receipt_edit_reference(),
+          secondary: true,
+          visible: canEditReceipt,
+        },
+        {
+          id: "correct",
+          label: m.finance_ui_receipt_correct(),
+          secondary: true,
+          visible: canCorrectReceipt,
+        },
+      ],
+    },
+  };
+});
 let detailsOpen = $state(false);
+let correctionOpen = $state(false);
+let correctionRow = $state<(typeof gridSource)[number] | undefined>();
+let correctionReason = $state("");
+let editReference = $state<string | null>(null);
+let correctionError = $state("");
+let isCorrecting = $state(false);
 let detailRow = $state<(typeof gridSource)[number] | undefined>();
 const receiptJournal = createQuery(() => {
   const journalId = detailRow?.journal_entry_id ?? "";
@@ -709,12 +778,105 @@ function receiptAccountName(accountId: string) {
   return account?.name_ar || account?.name || accountId;
 }
 
+async function openCorrection(
+  row: (typeof gridSource)[number],
+  referenceOnly = false,
+) {
+  if (
+    !(referenceOnly ? canEditReceipt(row) : canCorrectReceipt(row)) ||
+    isCorrecting
+  )
+    return;
+  editReference = referenceOnly ? (row.reference ?? "") : null;
+  detailsOpen = false;
+  correctionRow = row;
+  correctionReason = "";
+  correctionError = "";
+  await tick();
+  correctionOpen = true;
+}
+
+async function submitCorrection(event: SubmitEvent) {
+  event.preventDefault();
+  const row = correctionRow;
+  const reason = correctionReason.trim();
+  if (!row || !canEditReceipt(row) || !reason || isCorrecting) return;
+  isCorrecting = true;
+  correctionError = "";
+  try {
+    const reference = editReference?.trim();
+    await api.updatePayment(
+      row.id,
+      reference === undefined
+        ? { operation: "reverse", reason }
+        : { operation: "reference", reference, reason },
+    );
+    detailRow =
+      reference === undefined
+        ? {
+            ...row,
+            status: "corrected",
+            status_display: m.finance_ui_receipt_corrected(),
+          }
+        : { ...row, reference, reference_display: reference || "—" };
+    correctionOpen = false;
+    await tick();
+    detailsOpen = true;
+    toast.success(
+      reference === undefined
+        ? m.finance_ui_receipt_correction_success()
+        : m.finance_ui_receipt_reference_updated(),
+    );
+    void refreshPaymentData(queryClient, orgId);
+  } catch (error) {
+    correctionError =
+      extractErrorMessage(error) || m.finance_ui_receipt_correction_error();
+  } finally {
+    isCorrecting = false;
+  }
+}
+
+function openReplacement() {
+  if (
+    detailRow?.status !== "corrected" ||
+    isSubmitting ||
+    pendingPaymentId ||
+    !receiptJournal.data
+  )
+    return;
+  const original = detailRow;
+  const journal = receiptJournal.data;
+  clearForm();
+  selectedCurrency = original.currency_code;
+  selectedTreasuryId = original.account_id;
+  paymentMethod = original.method;
+  replacementFeeId = original.fee_id ?? undefined;
+  if (journal) {
+    const lines = journal.lines.filter(
+      (line) => Number(line.credit_amount) > 0,
+    );
+    if (lines.length)
+      receiptLines = lines.map((line) => ({
+        ...createReceiptLine(),
+        accountId: line.account_id,
+        amount: Number(line.credit_amount),
+        notes: line.description || "",
+      }));
+  }
+  detailsOpen = false;
+  showAddForm = true;
+}
+
 function handleRecordAction(event: GridActionEvent) {
-  if (event.actionId !== "dblclick" && event.actionId !== "view") return;
   const row = gridSource.find((item) => item.id === event.row.id);
   if (!row) return;
-  detailRow = row;
-  detailsOpen = true;
+  if (event.actionId === "print") openPrint([row]);
+  if (event.actionId === "edit") void openCorrection(row, true);
+  if (event.actionId === "correct") void openCorrection(row);
+  if (event.actionId === "dblclick" || event.actionId === "view") {
+    detailRow = row;
+    detailsOpen = true;
+  }
 }
 
 const columns: OrbisColumnDef[] = [
@@ -981,7 +1143,7 @@ async function exportCsv() {
                 />
               </div>
               <PaymentMethodField
-                methods={availablePaymentMethods}
+                methods={replacementFeeId ? availablePaymentMethods.filter((method) => !method.is_digital_gateway) : availablePaymentMethods}
                 value={paymentMethod}
                 disabled={isSubmitting}
                 loading={paymentMethodsQuery.isFetching}
@@ -1124,7 +1286,7 @@ async function exportCsv() {
                   size="sm"
                   class="h-8 gap-1.5 text-xs"
                   onclick={addReceiptLineAndFocus}
-                  disabled={isSubmitting || selectedPaymentMethodObj?.is_digital_gateway}
+                  disabled={isSubmitting || selectedPaymentMethodObj?.is_digital_gateway || Boolean(replacementFeeId)}
                 >
                   <Plus size={14} />
                   {m.common_action_add()}
@@ -1164,7 +1326,7 @@ async function exportCsv() {
                         accounts={receivableAccounts}
                         onchange={(value) => (line.accountId = value ?? "")}
                         onkeydown={handleQuickAddReceiptLine}
-                        disabled={isSubmitting}
+                        disabled={isSubmitting || Boolean(replacementFeeId)}
                         class="h-9 w-full text-xs"
                       />
                     </div>
@@ -1263,8 +1425,48 @@ async function exportCsv() {
     { label: m.finance_ui_amount(), value: detailRow.amount_formatted },
     { label: m.finance_ui_currency(), value: detailRow.currency_display },
     { label: m.finance_ui_description_notes(), value: detailRow.reference },
+    { label: m.finance_ui_receipt_status(), value: detailRow.status_display },
+    ...(receiptJournal.data?.reversal_reason ? [{ label: m.finance_ui_receipt_correction_reason(), value: receiptJournal.data.reversal_reason }] : []),
   ] : []}
-  onprint={printDetail}
+  onprint={detailRow?.status === "corrected" ? undefined : printDetail}
 >
+  {#snippet actions()}
+    {#if detailRow && canEditReceipt(detailRow)}
+      <Button type="button" variant="outline" onclick={() => detailRow && openCorrection(detailRow, true)}>{m.finance_ui_receipt_edit_reference()}</Button>
+    {/if}
+    {#if detailRow && canCorrectReceipt(detailRow)}
+      <Button type="button" variant="outline" onclick={() => detailRow && openCorrection(detailRow)}>{m.finance_ui_receipt_correct()}</Button>
+    {:else if detailRow?.status === "corrected"}
+      <Button type="button" variant="outline" onclick={openReplacement} disabled={!receiptJournal.data || Boolean(pendingPaymentId)}>{m.finance_ui_receipt_replacement()}</Button>
+    {/if}
+  {/snippet}
   <JournalLineDetails entry={receiptJournal.data} accountName={receiptAccountName} />
 </FinanceRecordDialog>
+
+
+<Dialog bind:open={correctionOpen}>
+  <DialogContent>
+    <DialogHeader>
+      <DialogTitle>{editReference === null ? m.finance_ui_receipt_correct() : m.finance_ui_receipt_edit_reference()} · {correctionRow?.receipt_display}</DialogTitle>
+      <DialogDescription>{editReference === null ? m.finance_ui_receipt_correction_description() : m.finance_ui_receipt_edit_reference_description()}</DialogDescription>
+    </DialogHeader>
+    <form class="space-y-4" onsubmit={submitCorrection}>
+      <p class="text-sm">{correctionRow?.treasury_display} · {correctionRow?.amount_formatted}</p>
+      {#if editReference !== null}
+        <div class="space-y-2">
+          <Label for="receipt-edit-reference">{m.finance_ui_reference()}</Label>
+          <Input id="receipt-edit-reference" bind:value={editReference} maxlength={200} disabled={isCorrecting} />
+        </div>
+      {/if}
+      <div class="space-y-2">
+        <Label for="receipt-correction-reason">{m.finance_ui_receipt_correction_reason()}</Label>
+        <Input id="receipt-correction-reason" bind:value={correctionReason} required maxlength={500} disabled={isCorrecting} />
+      </div>
+      {#if correctionError}<p role="alert" class="text-sm text-destructive">{correctionError}</p>{/if}
+      <DialogFooter>
+        <Button type="button" variant="outline" disabled={isCorrecting} onclick={() => (correctionOpen = false)}>{m.finance_ui_cancel()}</Button>
+        <Button type="submit" variant="destructive" disabled={isCorrecting || !correctionReason.trim()}>{editReference === null ? m.finance_ui_receipt_correct() : m.common_action_save()}</Button>
+      </DialogFooter>
+    </form>
+  </DialogContent>
+</Dialog>

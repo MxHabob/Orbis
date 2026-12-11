@@ -323,6 +323,7 @@ pub struct PaymentDto {
     pub reference: Option<String>,
     pub receipt_number: Option<String>,
     pub journal_entry_id: Option<Uuid>,
+    pub status: String,
     pub paid_at: DateTime<Utc>,
     pub created_by: Option<Uuid>,
     pub created_at: DateTime<Utc>,
@@ -1067,6 +1068,125 @@ pub async fn list_fee_templates(
     Ok(ApiResponse::ok(dtos))
 }
 
+#[derive(Serialize, ToSchema)]
+pub struct BulkFeeSection {
+    id: Uuid,
+    name: String,
+    name_ar: Option<String>,
+    level: Option<String>,
+}
+
+#[utoipa::path(get, path = "/api/v1/student-fees/bulk",
+    responses((status = 200, body = Vec<BulkFeeSection>)), security(("bearer" = [])), tag = "Finance")]
+pub async fn bulk_fee_sections(
+    ctx: AuthContext,
+    State(state): State<AppState>,
+) -> Result<Json<ApiResponse<Vec<BulkFeeSection>>>, ApiError> {
+    let sections = state
+        .student_service
+        .bulk_fee_sections(&ctx)
+        .await?
+        .into_iter()
+        .map(|section| BulkFeeSection {
+            id: section.id,
+            name: section.name,
+            name_ar: section.name_ar,
+            level: section.level,
+        })
+        .collect();
+    Ok(ApiResponse::ok(sections))
+}
+
+#[derive(Deserialize, ToSchema)]
+pub struct BulkFeeRequest {
+    template_id: Uuid,
+    template_revision: DateTime<Utc>,
+    level: Option<String>,
+    section_id: Option<Uuid>,
+    enrollment_ids: Option<Vec<Uuid>>,
+    job_id: Option<Uuid>,
+}
+
+#[derive(Serialize, ToSchema)]
+#[serde(untagged)]
+pub enum BulkFeeResponse {
+    Preview { enrollment_ids: Vec<Uuid> },
+    Queued { job_id: Uuid },
+}
+
+#[utoipa::path(post, path = "/api/v1/student-fees/bulk", request_body = BulkFeeRequest,
+    responses((status = 200, body = BulkFeeResponse), (status = 202, body = BulkFeeResponse)),
+    security(("bearer" = [])), tag = "Finance")]
+pub async fn bulk_fee(
+    ctx: AuthContext,
+    State(state): State<AppState>,
+    Json(request): Json<BulkFeeRequest>,
+) -> Result<(axum::http::StatusCode, Json<ApiResponse<BulkFeeResponse>>), ApiError> {
+    use orbis_infra::repositories::job_persistence::{BulkFeeJobPayload, enqueue_bulk_fee};
+
+    let level = request
+        .level
+        .as_deref()
+        .map(str::trim)
+        .filter(|level| !level.is_empty());
+    match (request.job_id, request.enrollment_ids) {
+        (None, None) => {
+            let result = state
+                .student_service
+                .apply_bulk_fee(
+                    &ctx,
+                    request.template_id,
+                    request.template_revision,
+                    level,
+                    request.section_id,
+                    None,
+                    Utc::now(),
+                )
+                .await?;
+            Ok((
+                axum::http::StatusCode::OK,
+                ApiResponse::ok(BulkFeeResponse::Preview {
+                    enrollment_ids: result.enrollment_ids,
+                }),
+            ))
+        }
+        (Some(job_id), Some(mut enrollment_ids)) => {
+            state
+                .permission_checker
+                .check(
+                    &ctx,
+                    orbis_domain::iam::permission::Permission::FinanceWrite,
+                )
+                .await?;
+            enrollment_ids.sort_unstable();
+            enrollment_ids.dedup();
+            enqueue_bulk_fee(
+                &state.db,
+                &ctx,
+                job_id,
+                BulkFeeJobPayload {
+                    actor: ctx.actor.clone(),
+                    org_unit_path: ctx.org_unit_path.clone(),
+                    template_id: request.template_id,
+                    template_revision: request.template_revision,
+                    level: level.map(str::to_owned),
+                    section_id: request.section_id,
+                    enrollment_ids,
+                },
+            )
+            .await?;
+            state.emit_invalidation(ctx.tenant_id, "jobs", "/api/v1/jobs/active");
+            Ok((
+                axum::http::StatusCode::ACCEPTED,
+                ApiResponse::ok(BulkFeeResponse::Queued { job_id }),
+            ))
+        }
+        _ => Err(ApiError::bad_request(
+            "An enrollment selection and operation ID are required to queue billing",
+        )),
+    }
+}
+
 #[utoipa::path(post, path = "/api/v1/student-fees", request_body = GenerateFeeRequest,
     responses((status = 201, body = StudentFeeDto)), security(("bearer" = [])), tag = "Finance")]
 pub async fn generate_fee(
@@ -1453,6 +1573,7 @@ pub async fn process_payment(
         reference: pay.reference,
         receipt_number: pay.receipt_number,
         journal_entry_id: pay.journal_entry_id,
+        status: "posted".into(),
         paid_at: pay.paid_at,
         created_by: pay.created_by,
         created_at: pay.created_at,
@@ -1525,6 +1646,26 @@ pub async fn list_payments(
         .finance_service
         .list_payments(ctx.tenant_id, filter, q.from_date, q.to_date)
         .await?;
+    use orbis_infra::models::journal_entry;
+    use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
+    let journal_ids: Vec<_> = payments
+        .items
+        .iter()
+        .filter_map(|payment| payment.journal_entry_id)
+        .collect();
+    let journals: std::collections::HashMap<_, _> = if journal_ids.is_empty() {
+        Default::default()
+    } else {
+        journal_entry::Entity::find()
+            .filter(journal_entry::Column::OrgId.eq(ctx.tenant_id))
+            .filter(journal_entry::Column::Id.is_in(journal_ids))
+            .all(&state.db)
+            .await
+            .map_err(|error| ApiError::internal(error.to_string()))?
+            .into_iter()
+            .map(|entry| (entry.id, entry))
+            .collect()
+    };
     let result = PaginatedList::new(
         payments
             .items
@@ -1543,6 +1684,11 @@ pub async fn list_payments(
                 reference: p.reference,
                 receipt_number: p.receipt_number,
                 journal_entry_id: p.journal_entry_id,
+                status: match p.journal_entry_id.and_then(|id| journals.get(&id)) {
+                    Some(journal) if journal.is_reversed == Some(true) => "corrected".into(),
+                    Some(journal) => journal.status.clone().unwrap_or_else(|| "unposted".into()),
+                    None => "unposted".into(),
+                },
                 paid_at: p.paid_at,
                 created_by: p.created_by,
                 created_at: p.created_at,
@@ -2257,6 +2403,40 @@ pub async fn delete_student_fee(
     Ok(ApiResponse::ok(true))
 }
 
+#[derive(Deserialize, ToSchema)]
+#[serde(tag = "operation", rename_all = "snake_case")]
+pub enum UpdatePaymentRequest {
+    Reference { reference: String, reason: String },
+    Reverse { reason: String },
+}
+
+#[utoipa::path(patch, path = "/api/v1/payments/{id}",
+    params(("id" = Uuid, Path, description = "Payment ID")),
+    request_body = UpdatePaymentRequest,
+    responses((status = 200, body = bool)), security(("bearer" = [])), tag = "Finance")]
+pub async fn update_payment(
+    ctx: AuthContext,
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+    Json(req): Json<UpdatePaymentRequest>,
+) -> Result<Json<ApiResponse<bool>>, ApiError> {
+    match req {
+        UpdatePaymentRequest::Reference { reference, reason } => {
+            state
+                .finance_service
+                .edit_payment_reference(&ctx, id, reference, reason)
+                .await?;
+        }
+        UpdatePaymentRequest::Reverse { reason } => {
+            state
+                .finance_service
+                .correct_payment(&ctx, ctx.tenant_id, id, reason)
+                .await?;
+        }
+    }
+    Ok(ApiResponse::ok(true))
+}
+
 #[utoipa::path(delete, path = "/api/v1/payments/{id}",
     params(("id" = Uuid, Path, description = "Payment ID")),
     responses((status = 200, body = bool)), security(("bearer" = [])), tag = "Finance")]
@@ -2911,13 +3091,20 @@ pub fn routes() -> Router<AppState> {
         )
         .route("/api/v1/student-fees", post(generate_fee).get(list_fees))
         .route("/api/v1/student-fees/summary", get(summarize_student_fees))
+        .route(
+            "/api/v1/student-fees/bulk",
+            get(bulk_fee_sections).post(bulk_fee),
+        )
         .route("/api/v1/student-fees/:id", delete(delete_student_fee))
         .route("/api/v1/student-fees/:id/split", post(split_fee))
         .route("/api/v1/student-fees/:id/refund", post(refund_fee))
         .route("/api/v1/payments", post(process_payment).get(list_payments))
         .route("/api/v1/payments/checkout-link", post(create_checkout_link))
         .route("/api/v1/payments/attempts/:id", get(gateway_payment_status))
-        .route("/api/v1/payments/:id", delete(delete_payment))
+        .route(
+            "/api/v1/payments/:id",
+            patch(update_payment).delete(delete_payment),
+        )
         .route(
             "/api/v1/currencies",
             get(list_currencies).post(create_currency),

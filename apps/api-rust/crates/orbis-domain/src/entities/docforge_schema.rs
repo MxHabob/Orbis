@@ -333,25 +333,118 @@ pub fn list_docforge_data_sources() -> Vec<DocForgeDataSourceSchema> {
         }],
     });
 
-    let mut annual_fields = monthly_fields.clone();
-    annual_fields.push(field(
-        "summary.cumulative_gpa",
-        "Cumulative GPA",
-        "المعدل التراكمي",
-        "decimal",
-    ));
-    annual_fields.push(field(
-        "summary.failed_subjects_count",
-        "Failed Subjects",
-        "عدد مواد الرسوب",
-        "number",
-    ));
-    annual_fields.push(field(
-        "summary.is_resit_eligible",
-        "Resit Eligible",
-        "مؤهل للدور الثاني",
-        "boolean",
-    ));
+    let annual_fields = vec![
+        field("org.name", "School Name", "اسم المدرسة بالإنجليزية", "text"),
+        field("org.name_ar", "School Name (AR)", "اسم المدرسة", "text"),
+        field("org.logo_url", "School Logo", "شعار المدرسة", "image"),
+        field(
+            "AcademicCalendar.name",
+            "Academic Year",
+            "العام الدراسي",
+            "text",
+        ),
+        field("student.full_name", "Student Name", "اسم الطالب", "text"),
+        field("student.name_ar", "Arabic Name", "الاسم بالعربية", "text"),
+        field("student.name_en", "English Name", "الاسم بالإنجليزية", "text"),
+        field(
+            "student.student_number",
+            "Academic Number",
+            "الرقم الأكاديمي",
+            "text",
+        ),
+        field(
+            "student.school_number",
+            "School Number",
+            "الرقم المدرسي",
+            "text",
+        ),
+        field(
+            "student.section_name_ar",
+            "Section (AR)",
+            "الشعبة بالعربية",
+            "text",
+        ),
+        field(
+            "student.section_name_en",
+            "Section (EN)",
+            "الشعبة بالإنجليزية",
+            "text",
+        ),
+        field("student.grade_level", "Grade Level", "الصف الدراسي", "text"),
+        field("student.sex_ar", "Sex (AR)", "الجنس بالعربية", "text"),
+        field("student.sex_en", "Sex (EN)", "الجنس بالإنجليزية", "text"),
+        field(
+            "student.birth_date",
+            "Date of Birth",
+            "تاريخ الميلاد",
+            "date",
+        ),
+        field("student.birth_place", "Birthplace", "محل الميلاد", "text"),
+        field("student.nationality", "Nationality", "الجنسية", "text"),
+        field("report.gpa", "Cumulative GPA", "المعدل التراكمي", "decimal"),
+        field(
+            "report.max_possible_score",
+            "Max Score",
+            "الدرجة العظمى",
+            "decimal",
+        ),
+        field(
+            "report.overall_percentage",
+            "Percentage",
+            "النسبة المئوية",
+            "percentage",
+        ),
+        field("report.status", "Status", "حالة النتيجة", "status"),
+        field(
+            "summary.total_score",
+            "Annual Total",
+            "المجموع السنوي",
+            "decimal",
+        ),
+        field(
+            "summary.totalInWords",
+            "Total in Words (AR)",
+            "المجموع كتابة بالعربية",
+            "text",
+        ),
+        field(
+            "summary.totalInWordsEn",
+            "Total in Words (EN)",
+            "المجموع كتابة بالإنجليزية",
+            "text",
+        ),
+        field(
+            "summary.resultText",
+            "Result (AR)",
+            "النتيجة بالعربية",
+            "text",
+        ),
+        field(
+            "summary.resultTextEn",
+            "Result (EN)",
+            "النتيجة بالإنجليزية",
+            "text",
+        ),
+        field(
+            "summary.appreciation",
+            "Appreciation (AR)",
+            "التقدير بالعربية",
+            "text",
+        ),
+        field(
+            "summary.appreciationEn",
+            "Appreciation (EN)",
+            "التقدير بالإنجليزية",
+            "text",
+        ),
+        field(
+            "summary.percentage",
+            "Formatted Percentage",
+            "النسبة المئوية للطباعة",
+            "text",
+        ),
+        field("summary.rank", "Displayed Rank", "الترتيب الظاهر", "number"),
+    ];
 
     sources.push(DocForgeDataSourceSchema {
         key: "academic.annual_result".into(),
@@ -370,9 +463,15 @@ pub fn list_docforge_data_sources() -> Vec<DocForgeDataSourceSchema> {
             description: "Dynamic annual subject scores across all terms.".into(),
             description_ar: "جدول الدرجات السنوية شامل محصلة كل فصل والمجموع السنوي والتقدير.".into(),
             columns: vec![
-                field("subject_name_ar", "Subject", "المادة", "text"),
-                field("term1_total", "Term 1", "محصلة الترم الأول", "decimal"),
-                field("term2_total", "Term 2", "محصلة الترم الثاني", "decimal"),
+                field("subject_id", "Subject ID", "معرّف المادة", "text"),
+                field("subject_name", "Localized Subject Name", "اسم المادة حسب اللغة", "text"),
+                field("subject_name_ar", "Subject Name (AR)", "اسم المادة بالعربية", "text"),
+                field("term1_coursework", "Term 1 Coursework", "أعمال الفصل الأول", "decimal"),
+                field("term1_exam", "Term 1 Exam", "اختبار الفصل الأول", "decimal"),
+                field("term1_total", "Term 1 Total", "محصلة الفصل الأول", "decimal"),
+                field("term2_coursework", "Term 2 Coursework", "أعمال الفصل الثاني", "decimal"),
+                field("term2_exam", "Term 2 Exam", "اختبار الفصل الثاني", "decimal"),
+                field("term2_total", "Term 2 Total", "محصلة الفصل الثاني", "decimal"),
                 field("annual_total", "Annual Total", "المجموع السنوي", "decimal"),
                 field("annual_max", "Max Score", "النهاية العظمى", "decimal"),
                 field("percentage", "Percentage", "النسبة %", "percentage"),

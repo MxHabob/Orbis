@@ -45,7 +45,7 @@ pub async fn execute() -> Result<()> {
 
     let target_choice = prompts::prompt_select("Select deployment target:", target_options)?;
     state.target = if target_choice.starts_with("1.") {
-        if !docker::is_docker_available() && !docker::ensure_docker_ready_interactive()? {
+        if !docker::is_docker_available() && !docker::ensure_docker_ready_interactive().await? {
             return Err(anyhow!(
                 "Docker is required for Docker deployment. Re-run `orbis init` to choose Native Host or install Docker."
             ));
@@ -64,7 +64,7 @@ pub async fn execute() -> Result<()> {
                         "Switch to Docker deployment instead (will install/start Docker if needed)?",
                         true,
                     )? {
-                        if !docker::ensure_docker_ready_interactive()? {
+                        if !docker::ensure_docker_ready_interactive().await? {
                             return Err(anyhow!("Docker setup cancelled."));
                         }
                         DeployTarget::Docker
@@ -145,7 +145,7 @@ pub async fn execute() -> Result<()> {
     let db_choice = prompts::prompt_select("Select database engine:", db_options)?;
 
     if db_choice.starts_with("1.") {
-        if !docker::is_docker_available() && !docker::ensure_docker_ready_interactive()? {
+        if !docker::is_docker_available() && !docker::ensure_docker_ready_interactive().await? {
             return Err(anyhow!("Docker is required for Managed PostgreSQL."));
         }
         state.db_provider = DbProvider::DockerPostgres;

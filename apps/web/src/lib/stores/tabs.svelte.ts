@@ -38,6 +38,35 @@ class TabsStore {
   private hydratedOrgId = "";
   private activeGuard: { tabId: string; guard: TabGuardRegistration } | null =
     null;
+  private drafts = new Map<string, unknown>();
+
+  getOrCreateDraft<T>(tabId: string, create: () => T): T {
+    if (!tabId) return create();
+    if (!this.drafts.has(tabId)) this.drafts.set(tabId, create());
+    return this.drafts.get(tabId) as T;
+  }
+
+  clearDraft(tabId: string) {
+    this.drafts.delete(tabId);
+  }
+
+  clearDrafts() {
+    for (const id of this.drafts.keys()) this.setTabDirty(this.hydratedOrgId, id, false);
+    this.drafts.clear();
+  }
+
+  private appendTab(tab: OpenTab) {
+    const next = [...this.tabs];
+    if (next.length >= MAX_TABS) {
+      const index = next.findIndex((item) => !item.dirty);
+      if (index >= 0) {
+        this.clearDraft(next[index].id);
+        next.splice(index, 1);
+      }
+    }
+    this.tabs = [...next, tab];
+  }
+
   private draftCleanupHandlers = new Map<string, () => void>();
 
   private persist(orgId: string) {
@@ -60,6 +89,7 @@ class TabsStore {
     ) {
       return;
     }
+    this.clearDrafts();
     this.hydratedOrgId = orgId;
     try {
       const raw = sessionStorage.getItem(`${STORAGE_KEY}:${orgId}`);
@@ -152,9 +182,7 @@ class TabsStore {
         path: normalizedPath,
         title: safeTitle,
       };
-      const next = [...this.tabs, tab];
-      this.tabs =
-        next.length > MAX_TABS ? next.slice(next.length - MAX_TABS) : next;
+      this.appendTab(tab);
       this.activeTabId = tab.id;
       this.persist(orgId);
       return;
@@ -173,6 +201,7 @@ class TabsStore {
 
     const current = this.tabs[activeIndex];
     const pathChanged = current.path !== normalizedPath;
+    if (pathChanged) this.clearDraft(current.id);
     const shouldUpdateTitle =
       pathChanged || (!current.hasCustomTitle && current.title !== safeTitle);
     if (pathChanged || shouldUpdateTitle) {
@@ -266,9 +295,7 @@ class TabsStore {
     if (!(await this.canSwitchAwayFromActiveTab())) return;
 
     const tab: OpenTab = { id: createId(), path: targetPath, title };
-    const next = [...this.tabs, tab];
-    this.tabs =
-      next.length > MAX_TABS ? next.slice(next.length - MAX_TABS) : next;
+    this.appendTab(tab);
     this.activeTabId = tab.id;
     this.persist(orgId);
     this.navigateToTab(targetPath, "new-tab");
@@ -293,6 +320,7 @@ class TabsStore {
 
     const currentIdx = this.tabs.findIndex((t) => t.id === id);
     if (currentIdx === -1) return;
+    this.clearDraft(id);
     const removed = this.tabs[currentIdx];
     this.closedStack.push(removed);
     if (this.closedStack.length > MAX_TABS) {
@@ -344,9 +372,7 @@ class TabsStore {
     this.closedStack.pop();
     this.canReopen = this.closedStack.length > 0;
     const reopened: OpenTab = { ...last, id: createId(), dirty: false };
-    const next = [...this.tabs, reopened];
-    this.tabs =
-      next.length > MAX_TABS ? next.slice(next.length - MAX_TABS) : next;
+    this.appendTab(reopened);
     this.activeTabId = reopened.id;
     this.persist(orgId);
     this.navigateToTab(reopened.path, "new-tab");

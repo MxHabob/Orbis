@@ -815,6 +815,7 @@ export interface ActiveJobDto {
   failed: number;
   error?: string | null;
   updated_at: number;
+  fee_counts?: BulkFeeCounts;
 }
 
 export interface BulkRegisterJobDto {
@@ -972,7 +973,18 @@ export interface BulkApproveResponse {
   billing_warnings: string[];
 }
 
+export type ReportExtractionScope =
+  | { kind: "student"; student_id: string }
+  | { kind: "student_group"; student_ids: string[] }
+  | { kind: "section"; section_id: string }
+  | { kind: "section_group"; section_ids: string[] }
+  | { kind: "grade"; grade_id?: string; level?: string }
+  | { kind: "organization" }
+  | { kind: "org_unit"; org_unit_path: string };
+
 export interface BatchPrintParams {
+  scope?: ReportExtractionScope;
+  previewLimit?: number;
   sourceKey?: string;
   entityType?: string;
   entityIds?: string[];
@@ -2613,7 +2625,10 @@ export interface OrbisApiClient {
   enrollmentBillingStatus(
     id: string,
   ): Promise<{ status: string; error?: string | null } | null>;
-  assessEnrollmentFees(id: string): Promise<AssessEnrollmentFeesResultDto>;
+  assessEnrollmentFees(
+    id: string,
+    current?: boolean,
+  ): Promise<AssessEnrollmentFeesResultDto>;
   assignGuardian(req: AssignGuardianRequest): Promise<GuardianDto>;
   listGuardians(studentId: string): Promise<GuardianDto[]>;
   notifyGuardian(
@@ -2911,6 +2926,14 @@ export interface OrbisApiClient {
   listPaymentsPaginated(
     filter?: PaymentFilterParams,
   ): Promise<PaginatedList<PaymentDto>>;
+  listBulkFeeSections(): Promise<BulkFeeSection[]>;
+  bulkStudentFee(request: BulkStudentFeeRequest): Promise<BulkStudentFeeResult>;
+  updatePayment(
+    id: string,
+    request:
+      | { operation: "reference"; reference: string; reason: string }
+      | { operation: "reverse"; reason: string },
+  ): Promise<boolean>;
   deletePayment(id: string): Promise<boolean>;
   listCurrencies(): Promise<CurrencyDto[]>;
   createCurrency(request: CurrencyInput): Promise<void>;
@@ -3146,13 +3169,7 @@ export interface OrbisApiClient {
   batchPrint(req: BatchPrintParams): Promise<Uint8Array>;
   executeReport(req: {
     reportCode: string;
-    scope?:
-      | { kind: "student"; student_id: string }
-      | { kind: "student_group"; student_ids: string[] }
-      | { kind: "section"; section_id: string }
-      | { kind: "grade"; grade_id?: string; level?: string }
-      | { kind: "organization" }
-      | { kind: "org_unit"; org_unit_path: string };
+    scope?: ReportExtractionScope;
     parameters?: Record<
       string,
       | { type: "id" | "text" | "enum" | "date"; value: string }
@@ -3379,3 +3396,22 @@ export interface CheckoutLinkResultDto {
   checkout_url: string;
   external_reference: string;
 }
+
+export interface BulkStudentFeeRequest {
+  template_id: string;
+  template_revision: string;
+  level?: string;
+  section_id?: string;
+  enrollment_ids?: string[];
+  job_id?: string;
+}
+
+export type BulkStudentFeeResult = { enrollment_ids: string[] } | { job_id: string };
+
+export interface BulkFeeCounts {
+  created: number;
+  existing: number;
+  skipped: number;
+}
+
+export type BulkFeeSection = Pick<SectionDto, "id" | "name" | "name_ar" | "level">;

@@ -37,10 +37,10 @@ import {
   rowFromOffset,
   scrollForColumn,
   selectedCount,
+  steppedOffsetWindow,
   steppedVisibleWindow,
   toggleId,
   toTsv,
-  visibleOffsetWindow,
   type ContextMenuItem,
   type EditMode,
   type EntryAxis,
@@ -206,13 +206,10 @@ let root: HTMLDivElement | null = $state(null);
 let bodyEl: HTMLDivElement | null = $state(null);
 let sentinelEl: HTMLDivElement | null = $state(null);
 let scrollTop = $state(0);
-let virtualScrollTop = $state(0);
-let scrollLeft = $state(0);
-let isScrolledX = $state(false);
+let inlineScroll = $state(0);
+const isScrolledX = $derived(inlineScroll > 1);
 let measureRafId: number | null = null;
 let mountLoadRafId: number | null = null;
-let scrollLeftRafId: number | null = null;
-let scrollTopRafId: number | null = null;
 let viewportH = $state(400);
 let viewportW = $state(800);
 let sorts = $state<SortSpec[]>([]);
@@ -491,28 +488,33 @@ const totalHeaderHeight = $derived(headerRowSize * headerRowCount);
 const totalHeight = $derived(displayRows.length * rowSize);
 const viewportBodyHeight = $derived(Math.max(0, viewportH - totalHeaderHeight));
 
+const maxScrollTop = $derived(Math.max(0, totalHeight - viewportBodyHeight));
+const maxInlineScroll = $derived(Math.max(0, totalWidth - viewportW));
+const nearEnd = $derived(
+  totalHeight - scrollTop - viewportBodyHeight <= rowSize * 8,
+);
+
 $effect(() => {
-  const maxTop = Math.max(0, totalHeight - viewportBodyHeight);
-  if (scrollTop > maxTop + 1) {
-    scrollTop = maxTop;
-    virtualScrollTop = maxTop;
-    if (bodyEl) bodyEl.scrollTop = maxTop;
-  }
+  const maxTop = maxScrollTop;
+  const maxInline = maxInlineScroll;
+  const viewport = bodyEl;
+  if (!viewport) return;
+  untrack(() => {
+    if (viewport.scrollTop > maxTop + 1) viewport.scrollTop = maxTop;
+    updateScrollPosition(viewport, maxTop, maxInline);
+  });
 });
 
 $effect(() => {
   if (
-    !bodyEl ||
-    !hasMore ||
-    !onloadmore ||
-    loading ||
-    isLoadingMore ||
-    loadMoreError
+    nearEnd &&
+    bodyEl &&
+    hasMore &&
+    onloadmore &&
+    !loading &&
+    !isLoadingMore &&
+    !loadMoreError
   ) {
-    return;
-  }
-  const remaining = totalHeight - scrollTop - viewportBodyHeight;
-  if (remaining <= rowSize * 8) {
     untrack(() => requestMoreIfNeeded());
   }
 });
@@ -539,9 +541,13 @@ const rowOverscan = $derived(
   Math.max(12, resolveRowOverscan(viewportBodyHeight, rowSize)),
 );
 const rowStep = $derived(Math.max(4, Math.floor(rowOverscan / 2)));
+const rowStepPixels = $derived(Math.max(1, rowStep * rowSize));
+const rowAnchor = $derived(
+  Math.floor(scrollTop / rowStepPixels) * rowStepPixels,
+);
 const rowWindow = $derived(
   steppedVisibleWindow(
-    virtualScrollTop,
+    rowAnchor,
     viewportBodyHeight,
     rowSize,
     displayRows.length,
@@ -550,10 +556,24 @@ const rowWindow = $derived(
   ),
 );
 
+const mountedRows = $derived(
+  Array.from(
+    { length: rowWindow.count },
+    (_, index) => rowWindow.start + index,
+  ),
+);
+
 const scrollingOffsets = $derived(
   [...columnOffsets.slice(frozenCount), totalWidth].map(
     (offset) => offset - frozenWidth,
   ),
+);
+const scrollingViewportWidth = $derived(Math.max(0, viewportW - frozenWidth));
+const columnStep = $derived(
+  Math.max(1, Math.floor(scrollingViewportWidth / 4)),
+);
+const columnAnchor = $derived(
+  Math.floor(inlineScroll / columnStep) * columnStep,
 );
 const colWindow = $derived(
   visibleCols.length < 24
@@ -563,11 +583,11 @@ const colWindow = $derived(
         offset: 0,
         count: visibleCols.length - frozenCount,
       }
-    : visibleOffsetWindow(
-        Math.abs(scrollLeft),
-        Math.max(0, viewportW - frozenWidth),
+    : steppedOffsetWindow(
+        columnAnchor,
+        scrollingViewportWidth,
         scrollingOffsets,
-        4,
+        columnStep,
       ),
 );
 const firstScrollingColumn = $derived(frozenCount + colWindow.start);
@@ -621,7 +641,6 @@ function rowKey(row: GridRow, index: number): string {
 function resetQueryView() {
   if (bodyEl) bodyEl.scrollTop = 0;
   scrollTop = 0;
-  virtualScrollTop = 0;
   requestMoreIfNeeded();
 }
 
@@ -886,51 +905,20 @@ function scheduleMeasure() {
   measureRafId = requestAnimationFrame(measure);
 }
 
-/**
- * The sticky header shares the native scroll viewport with the cells.
- * Update virtualization in steps so scrolling does not rebuild every rendered row.
- */
+// Update both axes in the same scroll event. The derived anchors keep the
+// mounted ranges stable between steps and avoid an extra frame after a jump.
 function syncScrollNow() {
-  if (!bodyEl) return;
-  const nextTop = bodyEl.scrollTop;
-  const nextLeft = bodyEl.scrollLeft;
+  if (bodyEl) updateScrollPosition(bodyEl, maxScrollTop, maxInlineScroll);
+}
 
-  const scrolledX = Math.abs(nextLeft) > 1;
-  if (scrolledX !== isScrolledX) {
-    isScrolledX = scrolledX;
-  }
-
-  if (visibleCols.length >= 24 && nextLeft !== scrollLeft) {
-    if (scrollLeftRafId === null) {
-      scrollLeftRafId = requestAnimationFrame(() => {
-        scrollLeftRafId = null;
-        if (bodyEl && bodyEl.scrollLeft !== scrollLeft) {
-          scrollLeft = bodyEl.scrollLeft;
-        }
-      });
-    }
-  }
-
-  if (scrollTopRafId === null) {
-    scrollTopRafId = requestAnimationFrame(() => {
-      scrollTopRafId = null;
-      if (!bodyEl) return;
-      const top = bodyEl.scrollTop;
-      const stepPx = Math.max(1, rowStep * rowSize);
-      const currentBucket = Math.floor(virtualScrollTop / stepPx);
-      const nextBucket = Math.floor(top / stepPx);
-      if (
-        currentBucket !== nextBucket ||
-        (top === 0 && virtualScrollTop !== 0)
-      ) {
-        virtualScrollTop = top;
-        scrollTop = top;
-      } else if (totalHeight - top - viewportBodyHeight <= rowSize * 8) {
-        scrollTop = top;
-      }
-      requestMoreIfNeeded();
-    });
-  }
+function updateScrollPosition(
+  viewport: HTMLDivElement,
+  maxTop: number,
+  maxInline: number,
+) {
+  scrollTop = Math.max(0, Math.min(viewport.scrollTop, maxTop));
+  const left = rtl ? -viewport.scrollLeft : viewport.scrollLeft;
+  inlineScroll = Math.max(0, Math.min(left, maxInline));
 }
 
 function requestMoreIfNeeded(force = false) {
@@ -1033,11 +1021,8 @@ function scrollActiveCellIntoView(row: number, col: number) {
   } else if (top + rowSize > visibleBottom) {
     bodyEl.scrollTop = top + rowSize - viewportBodyHeight;
   }
-  virtualScrollTop = bodyEl.scrollTop;
-  scrollTop = bodyEl.scrollTop;
-  syncScrollNow();
-
   revealColumn(col);
+  syncScrollNow();
 }
 
 function revealColumn(col: number) {
@@ -1962,10 +1947,7 @@ export function clearFocus() {
 }
 export function scrollToRow(index: number) {
   if (!bodyEl) return;
-  const targetTop = index * rowSize;
-  bodyEl.scrollTop = targetTop;
-  virtualScrollTop = targetTop;
-  scrollTop = targetTop;
+  bodyEl.scrollTop = index * rowSize;
   syncScrollNow();
 }
 export function scrollToColumnIndex(index: number) {
@@ -2045,14 +2027,6 @@ export function scrollToColumnProp(prop: string) {
         if (mountLoadRafId !== null) {
           cancelAnimationFrame(mountLoadRafId);
           mountLoadRafId = null;
-        }
-        if (scrollLeftRafId !== null) {
-          cancelAnimationFrame(scrollLeftRafId);
-          scrollLeftRafId = null;
-        }
-        if (scrollTopRafId !== null) {
-          cancelAnimationFrame(scrollTopRafId);
-          scrollTopRafId = null;
         }
         if (serverQueryTimer !== null) {
           clearTimeout(serverQueryTimer);
@@ -2148,8 +2122,7 @@ export function scrollToColumnProp(prop: string) {
         style:height="{totalHeight}px"
         style:width="{totalWidth}px"
       >
-        {#each { length: rowWindow.count } as _, i (rowWindow.start + i)}
-          {@const r = rowWindow.start + i}
+        {#each mountedRows as r (r)}
           {@const row = displayRows[r]}
           {#if row}
             {@const rowSelected = isGridRowSelected(row, r)}

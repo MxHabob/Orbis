@@ -490,6 +490,13 @@ pub enum DomainEvent {
         amount: Decimal,
         timestamp: DateTime<Utc>,
     },
+    PaymentReferenceUpdated {
+        payment_id: Uuid,
+        previous_reference: Option<String>,
+        reference: Option<String>,
+        reason: String,
+        timestamp: DateTime<Utc>,
+    },
     PaymentDeleted {
         payment_id: Uuid,
         org_id: Uuid,
@@ -1028,6 +1035,9 @@ impl DomainEvent {
             }
             DomainEvent::PaymentReceived { payment_id, .. } => {
                 Some(("payment.received", "payment", *payment_id))
+            }
+            DomainEvent::PaymentReferenceUpdated { payment_id, .. } => {
+                Some(("payment.reference_updated", "payment", *payment_id))
             }
             DomainEvent::PaymentDeleted { payment_id, .. } => {
                 Some(("payment.deleted", "payment", *payment_id))

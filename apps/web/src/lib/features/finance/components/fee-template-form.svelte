@@ -228,6 +228,18 @@ const frequencyLabels = $derived(
 const selectedFrequencyLabel = $derived(
   frequencyLabels[form.values.frequency] ?? form.values.frequency,
 );
+const frequencyDescription = $derived.by(() => {
+  switch (form.values.frequency) {
+    case "once":
+      return m.finance_fee_cycle_once();
+    case "monthly":
+      return m.finance_fee_cycle_monthly();
+    case "termly":
+      return m.finance_fee_cycle_termly();
+    default:
+      return m.finance_fee_cycle_annual();
+  }
+});
 const taxPreview = $derived(
   calculateTaxPreview(
     Number(form.values.default_amount ?? 0),
@@ -358,6 +370,7 @@ async function handleSubmit() {
             {/each}
           </SelectContent>
         </Select>
+        <p class="text-xs text-muted-foreground">{frequencyDescription}</p>
         {/snippet}
       </FormField>
     </div>

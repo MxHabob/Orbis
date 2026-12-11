@@ -23,6 +23,8 @@ import {
   createStudentPaymentsQuery,
   createStudentQuery,
 } from "$lib/features/students/queries";
+import { createFeeTemplatesQuery } from "$lib/features/finance/queries";
+import { confirmStore } from "$lib/stores";
 import { getLocale } from "$lib/paraglide/runtime";
 import { formatCurrency } from "$lib/core/i18n";
 import { OrbisGrid, type OrbisColumnDef } from "@orbis/svelte-grid";
@@ -44,12 +46,22 @@ const billingStatus = $derived(billingJob.data?.status);
 
 let assessingFees = $state(false);
 
-async function assessFees() {
+async function assessFees(current = false) {
   const activeEnrollment = enrollment;
   if (assessingFees || activeEnrollment?.status !== "active") return;
+  if (
+    current &&
+    !(await confirmStore.prompt({
+      title: m.finance_student_apply_current_fees(),
+      description: m.finance_student_apply_current_fees_confirm(),
+      confirmText: m.finance_student_apply_current_fees(),
+      cancelText: m.finance_ui_cancel(),
+    }))
+  )
+    return;
   assessingFees = true;
   try {
-    const result = await api.assessEnrollmentFees(activeEnrollment.id);
+    const result = await api.assessEnrollmentFees(activeEnrollment.id, current);
     toast.success(
       result.queued
         ? m.finance_billing_pending()
@@ -74,6 +86,15 @@ $effect(() => {
   }
 });
 
+const feeTemplates = createFeeTemplatesQuery(() => orgId);
+const templateNames = $derived(
+  new Map(
+    (feeTemplates.data ?? []).map((item) => [
+      item.id,
+      (getLocale() === "ar" ? item.name_ar : item.name) || item.name,
+    ]),
+  ),
+);
 const fees = $derived<StudentFeeDto[]>(feesQuery.data ?? []);
 const payments = $derived<PaymentDto[]>(paymentsQuery.data ?? []);
 const isLoading = $derived(feesQuery.isLoading || paymentsQuery.isLoading);
@@ -109,7 +130,7 @@ const feesSource = $derived(
     return {
       ...f,
       __idx: i + 1,
-      fee_name: m.common_ft_category_tuition(),
+      fee_name: templateNames.get(f.fee_template_id) || "—",
       due_date: f.due_date || null,
       total: originalAmount,
       paid: paidAmount,
@@ -340,8 +361,11 @@ const rtl = $derived(getLocale() === "ar");
         <p class="text-destructive">{billingJob.data.error}</p>
       {/if}
       {#if enrollment?.status === "active" && effectiveContext.hasPermission("finance:write")}
-        <Button variant="outline" size="sm" class="self-start" disabled={assessingFees || billingStatus === "pending" || billingStatus === "processing"} onclick={assessFees}>
+        <Button variant="outline" size="sm" class="self-start" disabled={assessingFees || billingStatus === "pending" || billingStatus === "processing"} onclick={() => assessFees(false)}>
           {m.finance_student_fees_assess()}
+        </Button>
+        <Button variant="outline" size="sm" class="self-start" disabled={assessingFees || billingStatus === "pending" || billingStatus === "processing"} onclick={() => assessFees(true)}>
+          {m.finance_student_apply_current_fees()}
         </Button>
       {/if}
       <h3 class="text-xs font-semibold text-foreground">

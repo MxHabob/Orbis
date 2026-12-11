@@ -1,7 +1,11 @@
 <script lang="ts">
 import { LoadingIndicator } from "@orbis/ui";
 import * as m from "$lib/paraglide/messages";
-import { onMount, tick, untrack } from "svelte";
+import { page } from "$app/state";
+import { deLocalizeUrl } from "$lib/paraglide/runtime";
+import { tabsStore } from "$lib/stores/tabs.svelte";
+import { useUnsavedGuard } from "$lib/stores/unsaved-guard.svelte";
+import { tick, untrack } from "svelte";
 import { Button } from "@orbis/ui/button";
 import { Card } from "@orbis/ui/card";
 import { Check, ChevronDown, Printer } from "@orbis/icons";
@@ -18,6 +22,7 @@ import {
   createClassesQuery,
   createSectionsSummaryQuery,
 } from "$lib/features/academics";
+import { createOrgSettingsQuery, orgSettingsQueryOptions } from "$lib/features/settings/queries";
 import { useQueryClient } from "@tanstack/svelte-query";
 import { academicContext } from "$lib/stores/academic-context.svelte";
 import { effectiveContext } from "$lib/stores/effective-context.svelte";
@@ -32,15 +37,39 @@ import DocumentsSection from "./sections/documents-section.svelte";
 
 let { studentId, orgId }: { studentId?: string; orgId: string } = $props();
 
-const form = untrack(() => new StudentFormState(orgId, studentId));
+function createDraft() {
+  const state = $state({
+    form: new StudentFormState(orgId, studentId),
+    initialFormSnapshot: null as string | null,
+    initialSectionId: "",
+    activeStep: "profile" as StepId,
+    returnToReview: false,
+    scrollTop: 0,
+    initialization: null as Promise<void> | null,
+  });
+  return state;
+}
+
+let draft = $state.raw(untrack(createDraft));
+const form = $derived(draft.form);
+let tabId = "";
+const guard = useUnsavedGuard({
+  tabId: "",
+  preserveDraftOnTabSwitch: true,
+  onDiscard: () => tabsStore.clearDraft(tabId),
+});
 const queryClient = useQueryClient();
+const settingsQuery = createOrgSettingsQuery(() => orgId);
+$effect(() => {
+  const settings = settingsQuery.data;
+  const currentForm = form;
+  if (settings) untrack(() => currentForm.applySettings(settings));
+});
 const classesQuery = createClassesQuery(() => orgId);
 const sectionsSummaryQuery = createSectionsSummaryQuery(
   () => orgId,
   () => effectiveContext.currentPeriodId || academicContext.effectivePeriodId,
 );
-let initialFormSnapshot = $state<string | null>(null);
-let initialSectionId = $state("");
 const currentPeriod = $derived(
   academicContext.periods.find(
     (period) => period.id === effectiveContext.currentPeriodId,
@@ -76,19 +105,54 @@ $effect(() => {
   const defaultSectionId = untrack(() =>
     form.applyClassOptions(enrichedClasses, contextualIds),
   );
-  if (defaultSectionId) initialSectionId = defaultSectionId;
+  if (defaultSectionId) draft.initialSectionId = defaultSectionId;
 });
 
-async function initializeForm() {
-  await form.init();
-  if (!form.initializationFailed) {
-    initialSectionId = form.personal.sectionId;
-    initialFormSnapshot = getFormSnapshot();
-  }
+function initializeForm() {
+  const current = draft;
+  if (current.initialization) return current.initialization;
+  current.initialization = (async () => {
+    await current.form.init(() => queryClient.fetchQuery(orgSettingsQueryOptions(orgId)));
+    if (!current.form.initializationFailed) {
+      current.initialSectionId = current.form.personal.sectionId;
+      current.initialFormSnapshot = getFormSnapshot(current.form);
+    }
+  })().finally(() => {
+    current.initialization = null;
+  });
+  return current.initialization;
 }
 
-onMount(() => {
-  void initializeForm();
+const activeFormTabId = $derived.by(() => {
+  const pathname = deLocalizeUrl(page.url).pathname;
+  return tabsStore.tabs.find(
+    (tab) => tab.id === tabsStore.activeTabId && tab.path === pathname,
+  )?.id ?? "";
+});
+
+$effect(() => {
+  const nextTabId = activeFormTabId;
+  let current = true;
+  void tick().then(async () => {
+    if (!current || (!nextTabId && tabId)) return;
+    if (tabId !== nextTabId) {
+      const previousTabId = tabId;
+      tabId = nextTabId;
+      guard.bindTab(tabId);
+      draft = tabsStore.getOrCreateDraft(tabId, previousTabId ? createDraft : () => draft);
+      attemptedSave = null;
+      guard.setDirty(isFormDirty);
+    }
+    const top = draft.scrollTop;
+    if (draft.initialFormSnapshot === null && !draft.form.initializationFailed) {
+      await initializeForm();
+    }
+    await tick();
+    if (current) scrollArea?.scrollTo({ top });
+  });
+  return () => {
+    current = false;
+  };
 });
 
 const steps = [
@@ -116,18 +180,16 @@ const steps = [
 ] as const;
 
 type StepId = (typeof steps)[number]["id"];
-let activeStep = $state<StepId>("profile");
-let returnToReview = $state(false);
 let stepPanels = $state<HTMLDivElement>();
 let scrollArea = $state<HTMLDivElement>();
-const stepIndex = $derived(steps.findIndex((step) => step.id === activeStep));
-const isReview = $derived(activeStep === "review");
+const stepIndex = $derived(steps.findIndex((step) => step.id === draft.activeStep));
+const isReview = $derived(draft.activeStep === "review");
 
 async function openStep(step: StepId, fromReview = false) {
   if (form.isSaving) return;
-  if (step !== activeStep) attemptedSave = null;
-  activeStep = step;
-  returnToReview = fromReview;
+  if (step !== draft.activeStep) attemptedSave = null;
+  draft.activeStep = step;
+  draft.returnToReview = fromReview;
   await tick();
   scrollArea?.scrollTo({ top: 0 });
   stepPanels
@@ -188,7 +250,7 @@ const documentStats = $derived.by(() => {
   };
 });
 
-function getFormSnapshot(): string {
+function getFormSnapshot(form: StudentFormState): string {
   return JSON.stringify({
     personal: {
       nameAr: form.personal.nameAr,
@@ -243,13 +305,18 @@ function getFormSnapshot(): string {
 }
 
 const isFormDirty = $derived(
-  initialFormSnapshot !== null &&
-    (form.personal.sectionId !== initialSectionId ||
-      getFormSnapshot() !== initialFormSnapshot),
+  draft.initialFormSnapshot !== null &&
+    (form.personal.sectionId !== draft.initialSectionId ||
+      getFormSnapshot(form) !== draft.initialFormSnapshot),
 );
 
+$effect(() => {
+  const dirty = isFormDirty;
+  untrack(() => guard.setDirty(dirty));
+});
+
 const canSubmit = $derived(
-  initialFormSnapshot !== null &&
+  draft.initialFormSnapshot !== null &&
     !form.isInitializing &&
     !form.initializationFailed &&
     !classesQuery.isLoading &&
@@ -259,7 +326,7 @@ const canSubmit = $derived(
       (form.admissionPolicy.registrationEnabled && !!currentPeriod)),
 );
 const canSaveDraft = $derived(
-  initialFormSnapshot !== null &&
+  draft.initialFormSnapshot !== null &&
     !form.isInitializing &&
     !form.initializationFailed,
 );
@@ -294,22 +361,22 @@ async function focusFieldIssue(
     steps.find(
       (item) => item.id === panel?.getAttribute("data-registration-step"),
     )?.id;
-  if (step && step !== activeStep) await openStep(step, isReview);
+  if (step && step !== draft.activeStep) await openStep(step, isReview);
   attemptedSave = attempt;
   const field =
-    findField(issue.id) ?? findField(`registration-${activeStep}-heading`);
+    findField(issue.id) ?? findField(`registration-${draft.activeStep}-heading`);
   field?.focus({ preventScroll: true });
   field?.scrollIntoView({ block: "center", inline: "nearest" });
 }
 
 async function advance() {
-  const issue = getValidationIssue({ draft: false, step: activeStep });
+  const issue = getValidationIssue({ draft: false, step: draft.activeStep });
   if (issue) {
-    await focusFieldIssue(issue, { draft: false, step: activeStep });
+    await focusFieldIssue(issue, { draft: false, step: draft.activeStep });
     return;
   }
 
-  const next = returnToReview ? "review" : steps[stepIndex + 1]?.id;
+  const next = draft.returnToReview ? "review" : steps[stepIndex + 1]?.id;
   if (next) await openStep(next);
 }
 
@@ -321,7 +388,21 @@ async function handleSave(saveAsDraft = false) {
     return;
   }
   attemptedSave = null;
-  await form.handleSave(queryClient, saveAsDraft);
+  const submittedDraft = draft;
+  const submittedTabId = tabId;
+  const submittedOrgId = orgId;
+  const submittedPath = deLocalizeUrl(page.url).pathname;
+  await form.handleSave(queryClient, saveAsDraft, () => {
+    submittedDraft.initialSectionId = submittedDraft.form.personal.sectionId;
+    submittedDraft.initialFormSnapshot = getFormSnapshot(submittedDraft.form);
+    tabsStore.setTabDirty(submittedOrgId, submittedTabId, false);
+    tabsStore.clearDraft(submittedTabId);
+    if (draft === submittedDraft) guard.markClean();
+    return (
+      deLocalizeUrl(page.url).pathname === submittedPath &&
+      (!submittedTabId || tabsStore.activeTabId === submittedTabId)
+    );
+  });
 }
 
 const reviewItems = $derived([
@@ -362,13 +443,13 @@ const reviewItems = $derived([
 </script>
 
 <div class="flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden bg-background text-start text-foreground">
-  {#if initialFormSnapshot !== null && !form.isInitializing && !form.initializationFailed}
+  {#if draft.initialFormSnapshot !== null && !form.isInitializing && !form.initializationFailed}
     <div class="shrink-0 border-b border-border/60 bg-background/95">
       <div class="mx-auto w-full max-w-7xl px-4 py-2.5 sm:px-6 lg:px-8">
         <nav aria-label={m.student_registration_step_navigation()} class="rounded-lg border border-border/70 bg-muted/50 p-1">
           <ol class="flex flex-wrap gap-1">
             {#each steps as step, index (step.id)}
-              {@const isCurrent = step.id === activeStep}
+              {@const isCurrent = step.id === draft.activeStep}
               {@const isCompleted = index < stepIndex}
               <li class="flex-1 min-w-[120px]">
                 <Button
@@ -403,10 +484,10 @@ const reviewItems = $derived([
     </div>
   {/if}
 
-  <div bind:this={scrollArea} class="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+  <div bind:this={scrollArea} onscroll={(event) => { draft.scrollTop = event.currentTarget.scrollTop; }} class="min-h-0 flex-1 overflow-y-auto overscroll-contain">
     <div class="mx-auto w-full max-w-7xl space-y-4 px-4 py-4 sm:px-6 lg:px-8">
 
-      {#if form.isInitializing || (initialFormSnapshot === null && !form.initializationFailed)}
+      {#if form.isInitializing || (draft.initialFormSnapshot === null && !form.initializationFailed)}
         <div role="status" class="flex items-center justify-center gap-2 py-12 text-sm text-muted-foreground">
           <LoadingIndicator size={18} />
           {m.common_loading()}
@@ -450,13 +531,13 @@ const reviewItems = $derived([
         </div>
       {/if}
 
-      {#if initialFormSnapshot !== null && !form.isInitializing && !form.initializationFailed}
+      {#if draft.initialFormSnapshot !== null && !form.isInitializing && !form.initializationFailed}
         <div bind:this={stepPanels} class="w-full min-w-0">
             {#each steps as step, index (step.id)}
               <section
                 data-registration-step={step.id}
                 aria-labelledby={`registration-${step.id}-heading`}
-                hidden={activeStep !== step.id}
+                hidden={draft.activeStep !== step.id}
                 class="@container/form-section min-w-0"
               >
                 <h2 id={`registration-${step.id}-heading`} tabindex="-1" class="sr-only">
@@ -558,7 +639,7 @@ const reviewItems = $derived([
         {/if}
         {#if !isReview && (!form.isEditMode || isSavedDraft)}
           <Button class="min-w-32" onclick={advance} disabled={!canSaveDraft || form.isSaving}>
-            {returnToReview ? m.student_registration_review_return() : m.ui_onboarding_onboarding_footer_continue()}
+            {draft.returnToReview ? m.student_registration_review_return() : m.ui_onboarding_onboarding_footer_continue()}
           </Button>
         {:else}
         <Button

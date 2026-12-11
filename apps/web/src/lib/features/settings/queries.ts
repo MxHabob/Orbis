@@ -220,13 +220,17 @@ export function createDeleteOrgUnitMutation() {
 }
 
 /** Get organization settings. */
-export function createOrgSettingsQuery(orgId: () => string) {
-  return createQuery<OrganizationSettingsDto>(() => ({
-    queryKey: queryKeys.org.settings(orgId()),
+export function orgSettingsQueryOptions(orgId: string) {
+  return {
+    queryKey: queryKeys.org.settings(orgId),
     queryFn: () => api.getSettings(),
-    enabled: !!orgId(),
+    enabled: !!orgId,
     staleTime: 5 * 60 * 1000,
-  }));
+  };
+}
+
+export function createOrgSettingsQuery(orgId: () => string) {
+  return createQuery<OrganizationSettingsDto>(() => orgSettingsQueryOptions(orgId()));
 }
 
 /** Update organization settings mutation. */

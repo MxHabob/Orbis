@@ -1223,6 +1223,7 @@ pub trait JournalEntryRepository: Send + Sync {
         entry: &JournalEntry,
         original_id: Uuid,
         reason: &str,
+        receipt: Option<(Uuid, Option<(&StudentFee, &StudentFee)>)>,
     ) -> Result<(), DomainError>;
     async fn delete(&self, ctx: &RequestContext, entry: &JournalEntry) -> Result<(), DomainError>;
 }
@@ -1344,6 +1345,13 @@ pub trait PaymentRepository: Send + Sync {
         org_id: Uuid,
         filter: orbis_domain::queries::filters::PaymentFilter,
     ) -> Result<PaginatedList<Payment>, DomainError>;
+    async fn update_payment_reference(
+        &self,
+        ctx: &RequestContext,
+        payment: &Payment,
+        reference: Option<String>,
+        reason: &str,
+    ) -> Result<(), DomainError>;
     async fn delete_payment_posting(
         &self,
         ctx: &RequestContext,

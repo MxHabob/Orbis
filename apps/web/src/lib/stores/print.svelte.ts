@@ -1,5 +1,6 @@
 import type {
   PrintScopeOption,
+  PrintSectionSelection,
   UnifiedPrintConfig,
 } from "$lib/shared/components/print-dialog.svelte";
 import { isSheetSize, type MultiUpConfig } from "@docforge/core";
@@ -22,6 +23,7 @@ interface PrintRequestOptions {
   parameters?: Record<string, unknown>;
   reportCode?: string;
   scopes?: PrintScopeOption[];
+  sectionSelection?: PrintSectionSelection;
   unifiedReport?: UnifiedPrintConfig;
   preparedPdf?: { bytes: Uint8Array; title: string; filename?: string };
   printCurrentPage?: boolean;

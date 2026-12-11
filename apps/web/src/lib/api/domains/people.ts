@@ -312,7 +312,13 @@ export function createPeopleApi(transport: ApiTransport) {
 
     async assessEnrollmentFees(
       id: string,
+      current = false,
     ): Promise<import("../types").AssessEnrollmentFeesResultDto> {
+      if (current)
+        return transport.fetchApi(
+          `/api/v1/enrollments/${encodeURIComponent(id)}/assess-fees?current=true`,
+          { method: "POST" },
+        );
       return transport.call(
         sdk_assessEnrollmentFees({ client: transport.client, path: { id } }),
       ) as Promise<import("../types").AssessEnrollmentFeesResultDto>;
