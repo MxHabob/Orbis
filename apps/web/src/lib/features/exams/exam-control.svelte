@@ -94,6 +94,7 @@ async function openDocumentPrint() {
     ? [
         {
           id: "offering",
+          category: "subject",
           label: l(selected.name_ar, selected.name) || selected.name,
           scope,
           unifiedParameters: {
@@ -124,6 +125,7 @@ async function openDocumentPrint() {
           .join(" / ");
       scopes.push({
         id,
+        category: "teacher",
         label: m.academics_teacher_sheet_teacher_in_section({ name }),
         scope,
         unifiedParameters: { teacher_id: { type: "id", value: id } },

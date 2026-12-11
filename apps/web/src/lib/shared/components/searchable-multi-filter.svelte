@@ -20,16 +20,24 @@ let {
   groups,
   selectedValues = $bindable<string[]>([]),
   placeholder,
+  selectedLabel,
+  ariaLabelledby,
   searchPlaceholder = m.shared_ui_search_placeholder(),
   emptyText = m.shared_ui_select_no_results(),
   clearLabel = m.common_filter_clear(),
+  disabled = false,
+  onchange,
 }: {
   groups: SearchableMultiFilterGroup[];
   selectedValues?: string[];
   placeholder: string;
+  selectedLabel?: string;
+  ariaLabelledby?: string;
   searchPlaceholder?: string;
   emptyText?: string;
   clearLabel?: string;
+  disabled?: boolean;
+  onchange?: (values: string[]) => void;
 } = $props();
 
 let open = $state(false);
@@ -55,9 +63,16 @@ function isSelected(value: string) {
 }
 
 function toggle(value: string) {
-  selectedValues = isSelected(value)
-    ? selectedValues.filter((selected) => selected !== value)
-    : [...selectedValues, value];
+  updateSelection(
+    isSelected(value)
+      ? selectedValues.filter((selected) => selected !== value)
+      : [...selectedValues, value],
+  );
+}
+
+function updateSelection(values: string[]) {
+  selectedValues = values;
+  onchange?.(values);
 }
 
 function toggleGroup(groupId: string) {
@@ -80,10 +95,12 @@ function isGroupCollapsed(groupId: string) {
         size="sm"
         role="combobox"
         aria-expanded={open}
+        aria-labelledby={ariaLabelledby}
+        disabled={disabled}
         class="h-8 min-w-32 justify-between gap-2 px-2.5 text-xs font-normal"
       >
-        <span class="truncate">{placeholder}</span>
-        {#if selectedValues.length > 0}
+        <span class="truncate">{selectedLabel ?? placeholder}</span>
+        {#if selectedValues.length > 0 && !selectedLabel}
           <span class="rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
             {selectedValues.length}
           </span>
@@ -162,7 +179,7 @@ function isGroupCollapsed(groupId: string) {
           variant="ghost"
           size="sm"
           class="h-8 w-full text-xs text-muted-foreground"
-          onclick={() => (selectedValues = [])}
+          onclick={() => updateSelection([])}
         >
           {clearLabel}
         </Button>
