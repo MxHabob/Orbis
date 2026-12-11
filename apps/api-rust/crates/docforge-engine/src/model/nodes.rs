@@ -419,6 +419,9 @@ pub struct TableColumnDef {
     /// Text alignment: "left", "center", "right".
     #[serde(skip_serializing_if = "Option::is_none", alias = "align")]
     pub alignment: Option<String>,
+    /// Header-only text alignment, independent of body-cell alignment.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub header_alignment: Option<String>,
     /// Default fallback value if data is null/missing.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub default_value: Option<String>,

@@ -3191,11 +3191,12 @@ pub fn default_teacher_manual_grade_sheet_template() -> (
                             "columnsSource": "tableColumns",
                             "fitToBounds": false,
                             "columns": [
-                                { "header": "#", "headerAr": "م", "field": "index", "width": "5%", "alignment": "center" },
-                                { "header": "Student Name", "headerAr": "اسم الطالب", "field": "studentName", "width": "49%", "alignment": "start" },
-                                { "header": "Student No.", "headerAr": "الرقم الأكاديمي", "field": "studentNumber", "width": "15%", "alignment": "center" },
-                                { "header": "Total", "headerAr": "المجموع", "field": "total", "width": "10%", "alignment": "center" },
-                                { "header": "Notes", "headerAr": "الملاحظات", "field": "notes", "width": "21%", "alignment": "start" }
+                                { "header": "#", "headerAr": "م", "field": "index", "width": "3%", "alignment": "center", "headerAlignment": "center" },
+                                { "header": "Student Name", "headerAr": "اسم الطالب", "field": "studentName", "alignment": "start", "headerAlignment": "center" },
+                                { "header": "Student No.", "headerAr": "الرقم الأكاديمي", "field": "studentNumber", "width": "16%", "alignment": "center", "headerAlignment": "center" },
+                                { "header": "Total", "headerAr": "المجموع", "field": "total", "width": "8%", "alignment": "center", "headerAlignment": "center" },
+                                { "header": "Outcome", "headerAr": "المحصلة", "field": "outcome", "width": "8%", "alignment": "center", "headerAlignment": "center" },
+                                { "header": "Notes", "headerAr": "الملاحظات", "field": "notes", "alignment": "start", "headerAlignment": "center" }
                             ],
                             "showHeader": true,
                             "showGrid": true,
@@ -4114,7 +4115,46 @@ fn build_gov_official_certificate() -> MasterTemplateTuple {
 
 #[cfg(test)]
 mod tests {
-    use super::get_master_template_definitions;
+    use super::{default_teacher_manual_grade_sheet_template, get_master_template_definitions};
+
+    #[test]
+    fn grade_register_template_keeps_name_and_notes_columns_auto() {
+        let template = default_teacher_manual_grade_sheet_template();
+        let columns = template.7["pages"][0]["children"]
+            .as_array()
+            .and_then(|children| {
+                children
+                    .iter()
+                    .find(|node| node["id"] == "tgs-register-grid")
+            })
+            .and_then(|table| table["props"]["columns"].as_array())
+            .expect("grade register columns");
+
+        for field in ["studentName", "notes"] {
+            let column = columns
+                .iter()
+                .find(|column| column["field"] == field)
+                .expect("flexible column");
+            assert!(column.get("width").is_none());
+        }
+        assert_eq!(
+            columns
+                .iter()
+                .find(|column| column["field"] == "studentNumber")
+                .expect("student number column")["width"],
+            "16%"
+        );
+        let total_index = columns
+            .iter()
+            .position(|column| column["field"] == "total")
+            .expect("total column");
+        let outcome_index = columns
+            .iter()
+            .position(|column| column["field"] == "outcome")
+            .expect("outcome column");
+        assert_eq!(outcome_index, total_index + 1);
+        assert_eq!(columns[outcome_index]["headerAr"], "المحصلة");
+    }
 
     #[test]
     fn provisions_a5_grade_certificates_and_an_organization_letterhead() {

@@ -278,6 +278,10 @@ pub fn evaluate_node_tree(node: &TemplateNode, context: &Value) -> Vec<Evaluated
                                         static_col.width.clone().or(dynamic_col.width);
                                     dynamic_col.alignment =
                                         static_col.alignment.clone().or(dynamic_col.alignment);
+                                    dynamic_col.header_alignment = static_col
+                                        .header_alignment
+                                        .clone()
+                                        .or(dynamic_col.header_alignment);
                                     dynamic_col.is_visible = static_col.is_visible;
                                 }
                                 merged.push(dynamic_col);

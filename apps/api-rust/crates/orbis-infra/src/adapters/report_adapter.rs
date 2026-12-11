@@ -8095,6 +8095,30 @@ use orbis_app::ports::repositories::{
 };
 use orbis_domain::queries::filters::{PaginationParams, StudentFilter};
 
+fn grade_sheet_assessment_widths(component_count: usize) -> Vec<f64> {
+    if component_count == 0 {
+        return Vec::new();
+    }
+
+    vec![40.0 / component_count as f64; component_count]
+}
+
+#[cfg(test)]
+mod grade_sheet_layout_tests {
+    use super::grade_sheet_assessment_widths;
+
+    #[test]
+    fn assessment_columns_share_their_width_budget_equally() {
+        for component_count in [1, 3, 5, 8] {
+            let widths = grade_sheet_assessment_widths(component_count);
+            assert_eq!(widths.len(), component_count);
+            assert!(widths.iter().all(|width| (*width - widths[0]).abs() < 1e-9));
+            assert!((widths.iter().sum::<f64>() - 40.0).abs() < 1e-9);
+        }
+        assert!(grade_sheet_assessment_widths(0).is_empty());
+    }
+}
+
 struct ManualRosterProvider {
     key: &'static str,
     org_repo: OrgRepoImpl,
@@ -8435,9 +8459,9 @@ impl ManualRosterProvider {
                 .unwrap_or_default();
 
             let mut table_columns = vec![
-                serde_json::json!({ "header": "#", "headerAr": "م", "field": "index", "width": "3%", "alignment": "center" }),
-                serde_json::json!({ "header": "Student Name", "headerAr": "اسم الطالب", "field": "studentName", "width": if comps.is_empty() { "67%" } else { "25%" }, "alignment": "start" }),
-                serde_json::json!({ "header": "Student No.", "headerAr": "الرقم الأكاديمي", "field": "studentNumber", "width": "12%", "alignment": "center" }),
+                serde_json::json!({ "header": "#", "headerAr": "م", "field": "index", "width": "3%", "alignment": "center", "headerAlignment": "center" }),
+                serde_json::json!({ "header": "Student Name", "headerAr": "اسم الطالب", "field": "studentName", "alignment": "start", "headerAlignment": "center" }),
+                serde_json::json!({ "header": "Student No.", "headerAr": "الرقم الأكاديمي", "field": "studentNumber", "width": "16%", "alignment": "center", "headerAlignment": "center" }),
             ];
             let mut xlsx_headers = vec![
                 "#".to_string(),
@@ -8455,38 +8479,25 @@ impl ManualRosterProvider {
                 .to_string(),
             ];
 
-            // Give longer words more space so the printable header can wrap at word boundaries.
-            let component_labels: Vec<_> = comps
-                .iter()
-                .map(|comp| {
-                    let label = if is_ar {
-                        comp.name_ar.as_deref().unwrap_or(&comp.name)
-                    } else {
-                        &comp.name
-                    };
-                    let width_weight = label
-                        .split_whitespace()
-                        .map(|word| word.chars().count())
-                        .max()
-                        .unwrap_or_default()
-                        .max(5);
-                    (label, width_weight)
-                })
-                .collect();
-            let width_budget: usize = component_labels.iter().map(|(_, weight)| weight).sum();
+            let component_widths = grade_sheet_assessment_widths(comps.len());
             let mut total_max: f64 = 0.0;
-            for (comp, (label, width_weight)) in comps.iter().zip(component_labels) {
+            for (comp, component_width) in comps.iter().zip(component_widths) {
+                let label = if is_ar {
+                    comp.name_ar.as_deref().unwrap_or(&comp.name)
+                } else {
+                    &comp.name
+                };
                 let max_num = comp.max_score.to_f64().unwrap_or(0.0);
                 total_max += max_num;
-                let comp_width =
-                    format!("{:.3}%", 44.0 * width_weight as f64 / width_budget as f64);
+                let comp_width = format!("{component_width:.3}%");
                 let header_text = format!("{label} ({max_num})");
                 table_columns.push(serde_json::json!({
                     "header": format!("{label}\n({max_num})"),
                     "headerAr": format!("{label}\n({max_num})"),
                     "field": format!("comp_{}", comp.code),
                     "width": comp_width,
-                    "alignment": "center"
+                    "alignment": "center",
+                    "headerAlignment": "center"
                 }));
                 xlsx_headers.push(header_text);
             }
@@ -8503,16 +8514,26 @@ impl ManualRosterProvider {
                 "headerAr": total_header.replace(" (", "\n("),
                 "field": "total",
                 "width": "8%",
-                "alignment": "center"
+                "alignment": "center",
+                "headerAlignment": "center"
+            }));
+            table_columns.push(serde_json::json!({
+                "header": "Outcome",
+                "headerAr": "المحصلة",
+                "field": "outcome",
+                "width": "8%",
+                "alignment": "center",
+                "headerAlignment": "center"
             }));
             table_columns.push(serde_json::json!({
                 "header": "Notes",
                 "headerAr": "الملاحظات",
                 "field": "notes",
-                "width": "8%",
-                "alignment": "start"
+                "alignment": "start",
+                "headerAlignment": "center"
             }));
             xlsx_headers.push(total_header);
+            xlsx_headers.push(if is_ar { "المحصلة" } else { "Outcome" }.to_string());
             xlsx_headers.push(if is_ar { "الملاحظات" } else { "Notes" }.to_string());
 
             let doc_rows: Vec<serde_json::Value> = students
@@ -8523,6 +8544,7 @@ impl ManualRosterProvider {
                         "studentName": s.full_name,
                         "studentNumber": s.student_number,
                         "total": "",
+                        "outcome": "",
                         "notes": ""
                     });
                     for component in &comps {

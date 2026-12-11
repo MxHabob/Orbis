@@ -1212,7 +1212,9 @@ pub fn layout_table_elements(
                 &col.header
             };
 
-            let align = TextAlign::from_str_opt(col.alignment.as_deref());
+            let align = TextAlign::from_str_opt(
+                col.header_alignment.as_deref().or(col.alignment.as_deref()),
+            );
             let text_y = current_y + padding;
 
             elements.push(PositionedElement::Text(TextElement {
@@ -2385,6 +2387,7 @@ mod tests {
                     field: "seq".to_string(),
                     width: Some("10%".to_string()),
                     alignment: Some("center".to_string()),
+                    header_alignment: None,
                     default_value: None,
                     format: None,
                     is_visible: true,
@@ -2399,6 +2402,7 @@ mod tests {
                     field: "subject".to_string(),
                     width: Some("50%".to_string()),
                     alignment: Some("right".to_string()),
+                    header_alignment: Some("center".to_string()),
                     default_value: None,
                     format: None,
                     is_visible: true,
@@ -2413,6 +2417,7 @@ mod tests {
                     field: "score".to_string(),
                     width: Some("40%".to_string()),
                     alignment: Some("center".to_string()),
+                    header_alignment: None,
                     default_value: None,
                     format: None,
                     is_visible: true,
@@ -2513,6 +2518,14 @@ mod tests {
             has_header_subject,
             "Table header 'المادة' should be rendered"
         );
+        let subject_header = page.elements.iter().find_map(|el| match el {
+            PositionedElement::Text(text) if text.content == "المادة" => Some(text),
+            _ => None,
+        });
+        assert_eq!(
+            subject_header.map(|text| text.text_align),
+            Some(TextAlign::Center)
+        );
 
         // Ensure row content is present
         let has_row_quran = page.elements.iter().any(|el| {
@@ -2525,6 +2538,16 @@ mod tests {
         assert!(
             has_row_quran,
             "Table row 'القرآن الكريم' should be rendered"
+        );
+        let subject_cell = page.elements.iter().find_map(|el| match el {
+            PositionedElement::Text(text) if text.content == "القرآن الكريم" => {
+                Some(text)
+            }
+            _ => None,
+        });
+        assert_eq!(
+            subject_cell.map(|text| text.text_align),
+            Some(TextAlign::End)
         );
 
         // Ensure total sum (98 + 94 + 91 + 95 = 378) is computed and present
