@@ -183,6 +183,7 @@ function main() {
   const original = {
     apiPackage: read(paths.apiPackage),
     apiAppCargo: read(paths.apiAppCargo),
+    apiCliCargo: read(paths.apiCliCargo),
     apiServerCargo: read(paths.apiServerCargo),
     apiCargoLock: read(paths.apiCargoLock),
     package: read(paths.desktopPackage),
@@ -287,7 +288,7 @@ function main() {
     ),
     cargoLock: replaceCargoLockPackageVersion(
       replaceCargoLockPackageVersion(
-        original.cargoLock,
+        replaceCargoLockPackageVersion(original.cargoLock, "orbis-server", nextVersion),
         "orbis-app",
         nextVersion,
       ),
