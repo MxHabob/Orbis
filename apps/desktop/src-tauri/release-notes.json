@@ -2,6 +2,100 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "1.2.29",
+      "releaseDate": "2026-12-11",
+      "title": "Orbis v1.2.29",
+      "subtitle": "Print certificates, attendance registers, and grade sheets for the sections you choose. Grade-entry tables now show the active cell and row clearly during keyboard navigation. On mobile, scanning a school QR code and changing languages are simpler, and guardians can open school payment requests from their notifications.",
+      "sections": [
+        {
+          "type": "feature",
+          "title": "Added",
+          "items": [
+            {
+              "title": "Added",
+              "description": "Refactor syncMulverseRelease and add desktop release download functionality"
+            },
+            {
+              "title": "Added",
+              "description": "enhance row styling and add row indicator functionality (grid)"
+            },
+            {
+              "title": "Added",
+              "description": "add section selection to print request options (print)"
+            },
+            {
+              "title": "Added",
+              "description": "implement multi-factor authentication (MFA) enrollment process"
+            },
+            {
+              "title": "Added",
+              "description": "add futures-util dependency and enhance print dialog functionality"
+            },
+            {
+              "title": "Added",
+              "description": "enhance results review and bulk grading features"
+            }
+          ]
+        },
+        {
+          "type": "fix",
+          "title": "Fixed",
+          "items": [
+            {
+              "title": "Fixed",
+              "description": "synchronize CLI and server versions (release)"
+            }
+          ]
+        },
+        {
+          "type": "improvement",
+          "title": "Maintenance",
+          "items": [
+            {
+              "title": "Maintenance",
+              "description": "v1.2.28 (release)"
+            }
+          ]
+        },
+        {
+          "type": "improvement",
+          "title": "Other",
+          "items": [
+            {
+              "title": "Other",
+              "description": "style(grid): improve background color formatting and enhance row indicator styles"
+            },
+            {
+              "title": "Other",
+              "description": "Refactor language toggle and navigation chevrons; update institution selection screen"
+            },
+            {
+              "title": "Other",
+              "description": "Refactor page size handling and improve print configuration"
+            },
+            {
+              "title": "Other",
+              "description": "Refactor print functionality across various components"
+            },
+            {
+              "title": "Other",
+              "description": "Add theme initialization script and new theme packs"
+            }
+          ]
+        },
+        {
+          "type": "known",
+          "title": "Known Issues",
+          "items": [
+            {
+              "title": "Known Issues",
+              "description": "None documented."
+            }
+          ]
+        }
+      ]
+    },
+    {
       "version": "1.2.28",
       "releaseDate": "2026-12-11",
       "title": "Orbis v1.2.28",
