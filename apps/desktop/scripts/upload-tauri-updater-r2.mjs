@@ -305,6 +305,16 @@ export function createR2UploadPlan({
     ).toString();
   }
 
+  const releaseManifestDest = `${destination}${productPath}/releases/${tag}/latest.json`;
+  assertIsolatedDestination(releaseManifestDest, bucket, productPath);
+  plan.push({
+    source: manifestPath,
+    destination: releaseManifestDest,
+    endpointUrl: s3Endpoint,
+    cacheControl: manifestCacheControl,
+    contentType: "application/json",
+  });
+
   if (downloadsManifestPath) {
     const downloadsPayload = {
       schema_version: 1,

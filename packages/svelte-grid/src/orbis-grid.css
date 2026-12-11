@@ -215,7 +215,6 @@
   z-index: 4;
   min-width: 100%;
   background: var(--muted);
-  will-change: transform;
 }
 
 .orbis-grid-head {
@@ -281,7 +280,7 @@
   position: absolute;
   inset: 0;
   z-index: -1;
-  background: var(--card);
+  background: var(--orbis-row-surface, var(--card));
   pointer-events: none;
 }
 
@@ -302,29 +301,26 @@
   );
 }
 
-.orbis-row:hover
-  .orbis-cell.pinned:not(.is-ranged):not(.is-error):not(.emphasis) {
-  background: var(--accent);
-}
-
-.orbis-row.selected
-  .orbis-cell.pinned:not(.is-ranged):not(.is-error):not(.emphasis) {
-  background: color-mix(in oklab, var(--primary) 8%, var(--card));
-}
-
-.orbis-row.selected:hover
-  .orbis-cell.pinned:not(.is-ranged):not(.is-error):not(.emphasis) {
-  background: color-mix(in oklab, var(--primary) 12%, var(--accent));
-}
-
-.orbis-cell.pinned.is-ranged {
+.orbis-cell.pinned.is-ranged::before {
   background: color-mix(in oklab, var(--primary) 14%, var(--card));
 }
 
 .orbis-hcell.emphasis,
 .orbis-cell.emphasis:not(.is-ranged):not(.is-error) {
-  background: color-mix(in oklab, var(--primary) 10%, var(--card));
+  background: color-mix(
+    in oklab,
+    var(--primary) 10%,
+    var(--orbis-row-surface, var(--card))
+  );
   font-weight: 600;
+}
+
+.orbis-cell.pinned.emphasis:not(.is-ranged, .is-error)::before {
+  background: color-mix(
+    in oklab,
+    var(--primary) 10%,
+    var(--orbis-row-surface, var(--card))
+  );
 }
 
 .orbis-hcell--group {
@@ -508,19 +504,11 @@
   display: flex;
   height: var(--row-h);
   border-bottom: 1px solid var(--border);
-  background: transparent;
-}
-
-.orbis-row:hover {
-  background: var(--accent);
+  background: var(--orbis-row-surface, transparent);
 }
 
 .orbis-row.selected {
-  background: color-mix(in oklab, var(--primary) 8%, transparent);
-}
-
-.orbis-row.selected:hover {
-  background: color-mix(in oklab, var(--primary) 12%, var(--accent));
+  --orbis-row-surface: color-mix(in oklab, var(--primary) 8%, var(--card));
 }
 
 .orbis-cell {
@@ -552,8 +540,9 @@
   background: color-mix(in oklab, var(--primary) 14%, transparent);
 }
 
-.orbis-grid:focus-visible .orbis-cell.is-active {
-  box-shadow: none;
+.orbis-grid:focus-within .orbis-cell.is-active {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
 }
 
 .orbis-cell.is-editing {
@@ -575,6 +564,52 @@
 .orbis-index-text {
   font-family: var(--font-mono, monospace);
   color: var(--muted-foreground);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .orbis-row:hover {
+    --orbis-row-surface: var(--accent);
+  }
+
+  .orbis-row.selected:hover {
+    --orbis-row-surface: color-mix(in oklab, var(--primary) 12%, var(--accent));
+  }
+}
+
+.orbis-grid:focus-within .active-row > .row-indicator {
+  box-shadow: inset 0 -2px 0 var(--primary);
+  font-weight: 700;
+}
+
+.orbis-grid:focus-within
+  .active-row
+  > .row-indicator:not(
+    .is-error,
+    .is-ranged,
+    .emphasis,
+    [class*="orbis-mark-"]
+  ) {
+  --orbis-indicator-surface: color-mix(
+    in oklab,
+    var(--primary) 16%,
+    var(--orbis-row-surface, var(--card))
+  );
+  background-color: var(--orbis-indicator-surface);
+}
+
+.orbis-grid:focus-within
+  .active-row
+  > .row-indicator.pinned:not(
+    .is-error,
+    .is-ranged,
+    .emphasis,
+    [class*="orbis-mark-"]
+  )::before {
+  background-color: var(--orbis-indicator-surface);
+}
+
+.orbis-grid:focus-within .active-row > .row-indicator .orbis-index-text {
+  color: var(--foreground);
 }
 
 .orbis-editor {
@@ -904,14 +939,27 @@
 }
 
 .orbis-cell.orbis-mark-yellow {
-  background: rgb(234 179 8 / 0.2);
+  --orbis-mark: rgb(234 179 8);
 }
 .orbis-cell.orbis-mark-green {
-  background: rgb(34 197 94 / 0.2);
+  --orbis-mark: rgb(34 197 94);
 }
 .orbis-cell.orbis-mark-blue {
-  background: rgb(59 130 246 / 0.2);
+  --orbis-mark: rgb(59 130 246);
 }
 .orbis-cell.orbis-mark-rose {
-  background: rgb(244 63 94 / 0.2);
+  --orbis-mark: rgb(244 63 94);
+}
+
+.orbis-cell[class*="orbis-mark-"]:not(.is-error, .is-ranged),
+.orbis-cell.pinned[class*="orbis-mark-"]:not(.is-error, .is-ranged)::before {
+  background: color-mix(
+    in oklab,
+    var(--orbis-mark) 20%,
+    var(--orbis-row-surface, var(--card))
+  );
+}
+
+.orbis-cell.pinned.is-error::before {
+  background: color-mix(in oklab, var(--destructive) 16%, var(--card));
 }

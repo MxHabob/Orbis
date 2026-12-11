@@ -55,10 +55,7 @@ import {
 import PeriodSelect from "$lib/features/academics/components/period-select.svelte";
 import SectionSelect from "$lib/features/academics/components/section-select.svelte";
 import ResultsLifecycleSheet from "$lib/features/academics/components/results-lifecycle-sheet.svelte";
-import {
-  type PrintScopeOption,
-  type UnifiedPrintConfig,
-} from "$lib/shared/components/print-dialog.svelte";
+import { type UnifiedPrintConfig } from "$lib/shared/components/print-dialog.svelte";
 import PdfReportViewer from "$lib/shared/components/pdf-report-viewer.svelte";
 import {
   OrbisGrid,
@@ -495,22 +492,6 @@ const targetStudentLabels = $derived(
   targetStudentIds.map((id) => studentNameById.get(id) ?? id),
 );
 
-const printParameters = $derived<Record<string, unknown>>({
-  class_id: selectedSectionId,
-  mode: viewMode,
-  period_id: viewMode === "period" ? selectedPeriodId : undefined,
-  year_id: viewMode === "annual" ? selectedYearId : undefined,
-  student_ids: targetStudentIds,
-  locale: getLocale(),
-});
-
-const allClassesPrintParameters = $derived<Record<string, unknown>>({
-  mode: viewMode,
-  period_id: viewMode === "period" ? selectedPeriodId : undefined,
-  year_id: viewMode === "annual" ? selectedYearId : undefined,
-  locale: getLocale(),
-});
-
 function openClassPdfReport() {
   pdfReportCode =
     viewMode === "annual"
@@ -523,70 +504,11 @@ function openClassPdfReport() {
   pdfViewerOpen = true;
 }
 
-const currentGradeLevel = $derived(
-  sections.find((section) => section.id === selectedSectionId)?.level?.trim(),
-);
-
 const certificateReportCode = $derived(
   viewMode === "annual"
     ? "rep.academic.student-certificate"
     : "rep.academic.student-term-report-card",
 );
-
-const resultsPrintScopes = $derived<PrintScopeOption[]>([
-  ...(selectedStudentIds.size > 0
-    ? [
-        {
-          id: "selected",
-          label: m.academics_results_print_selected({
-            count: formatNumber(selectedStudentIds.size),
-          }),
-          scope: {
-            kind: "student_group" as const,
-            student_ids: targetStudentIds,
-          },
-          entityIds: targetStudentIds,
-          entityLabels: targetStudentLabels,
-          parameters: printParameters,
-        },
-      ]
-    : []),
-  {
-    id: "class",
-    label: m.academics_results_print_class({
-      count: formatNumber(activeResults.length),
-    }),
-    scope: { kind: "section" as const, section_id: selectedSectionId },
-    entityIds: activeResults.map((result) => result.student_id),
-    entityLabels: activeResults.map((result) => result.student_name),
-    parameters: { ...printParameters, student_ids: undefined },
-  },
-  ...(currentGradeLevel
-    ? [
-        {
-          id: "grade",
-          label: m.academics_results_print_current_grade(),
-          scope: { kind: "grade" as const, level: currentGradeLevel },
-          entityIds: [],
-          entityLabels: [],
-          parameters: {
-            ...allClassesPrintParameters,
-            level: currentGradeLevel,
-          },
-          reportCode: certificateReportCode,
-        },
-      ]
-    : []),
-  {
-    id: "all",
-    label: m.academics_results_print_all_classes(),
-    scope: { kind: "organization" as const },
-    entityIds: [],
-    entityLabels: [],
-    parameters: allClassesPrintParameters,
-    reportCode: certificateReportCode,
-  },
-]);
 
 const resultsUnifiedZipConfig = $derived<UnifiedPrintConfig>({
   reportCode: certificateReportCode,
@@ -599,14 +521,13 @@ const resultsUnifiedZipConfig = $derived<UnifiedPrintConfig>({
       ? { year_id: { type: "id", value: selectedYearId } }
       : {}),
   },
-  filenameBase: m.export_filename_all_classes_certificates(),
+  filenameBase: m.common_print_certificates_filename(),
   extraActions: [
     {
-      id: "zip-all-classes",
-      label: m.academics_results_all_classes_certificates_zip(),
+      id: "zip-by-student",
+      label: m.common_print_certificates_zip_by_student(),
       format: "pdf",
       bundle: "zip",
-      scope: { kind: "organization" },
     },
     {
       id: "zip-by-section",
@@ -621,8 +542,37 @@ const resultsUnifiedZipConfig = $derived<UnifiedPrintConfig>({
 function openDocumentPrint() {
   openPrintDialog("student", targetStudentIds, targetStudentLabels, {
     documentType: printDocumentType,
-    scopes: resultsPrintScopes,
-    parameters: printParameters,
+    reportCode: certificateReportCode,
+    parameters: {
+      mode: viewMode,
+      period_id: viewMode === "period" ? selectedPeriodId : undefined,
+      year_id: viewMode === "annual" ? selectedYearId : undefined,
+    },
+    sectionSelection: {
+      options: sections
+        .filter((section) => section.is_active)
+        .map((section) => ({
+          id: section.id,
+          label: isRtl ? section.name_ar || section.name : section.name,
+        })),
+      initialSectionId: sections.some(
+        (section) => section.id === selectedSectionId && section.is_active,
+      )
+        ? selectedSectionId
+        : undefined,
+      initialSectionStudentIds: activeResults.map(
+        (student) => student.student_id,
+      ),
+      selectedStudents:
+        selectedStudentIds.size > 0
+          ? {
+              ids: targetStudentIds,
+              label: m.academics_results_print_selected({
+                count: formatNumber(targetStudentIds.length),
+              }),
+            }
+          : undefined,
+    },
     unifiedReport: {
       reportCode: resultsUnifiedZipConfig.reportCode,
       scope: resultsUnifiedZipConfig.scope,
@@ -741,6 +691,21 @@ function openDocumentPrint() {
           {m.academics_results_manage_lifecycle()}
         </Button>
       {/if}
+
+      <Button
+        variant="default"
+        size="sm"
+        class="h-8 gap-1.5 text-xs font-semibold"
+        disabled={sections.length === 0 || !(viewMode === "period" ? selectedPeriodId : selectedYearId)}
+        onclick={openDocumentPrint}
+      >
+        <Printer size={13} />
+        <span>
+          {selectedStudentIds.size > 0
+            ? m.academics_results_print_selected({ count: formatNumber(selectedStudentIds.size) })
+            : m.academics_results_print_certificates()}
+        </span>
+      </Button>
 
       <Button
         variant="ghost"
@@ -890,27 +855,7 @@ function openDocumentPrint() {
               onaction={handleGridAction}
               rtl={isRtl}
               readonly
-            >
-              {#snippet toolbarActions()}
-                <Button
-                  variant="default"
-                  size="sm"
-                  class="h-8 gap-1.5 text-xs font-semibold"
-                  onclick={openDocumentPrint}
-                >
-                  <Printer size={13} />
-                  <span>
-                    {selectedStudentIds.size > 0
-                      ? m.academics_results_print_selected({
-                          count: formatNumber(selectedStudentIds.size),
-                        })
-                      : m.academics_results_print_class({
-                          count: formatNumber(activeResults.length),
-                        })}
-                  </span>
-                </Button>
-              {/snippet}
-            </OrbisGrid>
+            />
           </div>
         {/if}
       </div>

@@ -1,4 +1,9 @@
 {
+  "common_print_choose_sections": "Choose sections",
+  "common_print_all_sections": "All sections",
+  "common_print_selected_sections": "{count} sections selected",
+  "common_print_certificates_filename": "certificates",
+  "common_print_certificates_zip_by_student": "One certificate PDF per student (ZIP)",
   "bilingual_entry_failure": "Couldn't create a suggestion. You can continue entering the information manually.",
   "bilingual_entry_loading": "Preparing a local suggestion...",
   "common_account_avatar_gravatar_desc": "Manage your Gravatar on gravatar.com.",

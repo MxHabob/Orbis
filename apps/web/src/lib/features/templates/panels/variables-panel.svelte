@@ -1,6 +1,7 @@
 <script lang="ts">
 import * as m from "$lib/paraglide/messages";
 import type { EditorStore } from "../stores/editor-store.svelte";
+import { getLocale } from "$lib/paraglide/runtime";
 import type { VariableDefinition } from "@docforge/core";
 import SubjectSelect from "$lib/features/academics/components/subject-select.svelte";
 import { Input } from "@orbis/ui/input";
@@ -47,11 +48,16 @@ let expandedGroups = $state<Set<string>>(new Set(["all"]));
 
 // ── Derived ──────────────────────────────────────────────────
 
+type PanelVariable = VariableDefinition & {
+  isSystem?: boolean;
+  columns?: PanelVariable[];
+};
+
 function flattenSchema(
   schema: any,
   prefix = "",
-): Record<string, VariableDefinition & { isSystem?: boolean }> {
-  let result: Record<string, VariableDefinition & { isSystem?: boolean }> = {};
+): Record<string, PanelVariable> {
+  let result: Record<string, PanelVariable> = {};
   if (!schema || typeof schema !== "object") return result;
 
   // If the schema is an object with a `properties` map, unwrap its properties directly
@@ -100,6 +106,11 @@ function flattenSchema(
       result[fullPath] = {
         source: fullPath,
         type: "array",
+        columns: Object.values(
+          flattenSchema(
+            (value as { items?: { properties?: unknown } }).items?.properties,
+          ),
+        ),
         label: resolvedLabel,
         labelAr: resolvedLabelAr,
         isSystem: true,
@@ -117,9 +128,7 @@ function flattenSchema(
   return result;
 }
 
-const entityType = $derived(store.document.meta?.entityType || "");
 const systemVariables = $derived.by(() => {
-  let vars: Record<string, VariableDefinition & { isSystem?: boolean }> = {};
   const baseSchemas = store.systemSchemas || {};
   const schemas: Record<string, any> = { ...baseSchemas };
 
@@ -131,18 +140,16 @@ const systemVariables = $derived.by(() => {
     schemas.$org = schemas.org;
   }
 
-  if (entityType && schemas[entityType]) {
-    vars = { ...vars, ...flattenSchema(schemas[entityType], entityType) };
-  }
-  for (const [key, schema] of Object.entries(schemas)) {
-    if (key !== entityType) {
-      vars = { ...vars, ...flattenSchema(schema, key) };
-    }
-  }
-  return vars;
+  return flattenSchema(schemas);
 });
 
-const variables = $derived({ ...systemVariables, ...store.document.variables });
+const variables = $derived.by(() => {
+  const result = { ...systemVariables };
+  for (const [key, variable] of Object.entries(store.document.variables)) {
+    result[key] = { ...result[key], ...variable };
+  }
+  return result;
+});
 
 const variableEntries = $derived(
   Object.entries(variables)
@@ -162,10 +169,8 @@ const variableEntries = $derived(
 const certificateRows = $derived(
   Object.keys(store.document.variables ?? {})
     .flatMap((key) => {
-      const match = /^ministry\.row(\d+)\.annual$/.exec(key);
-      return match
-        ? [{ key: `ministry.row${match[1]}`, number: Number(match[1]) + 1 }]
-        : [];
+      const match = /^((?:subjectSlots|ministry)\.row(\d+))\.annual$/.exec(key);
+      return match ? [{ key: match[1], number: Number(match[2]) + 1 }] : [];
     })
     .sort((a, b) => a.number - b.number),
 );
@@ -436,12 +441,22 @@ function handleDragStart(e: DragEvent, varName: string) {
             <!-- Variable info -->
             <div class="flex flex-col grow min-w-0">
               <div class="flex items-center gap-1">
-                <span class="text-xs font-medium text-foreground truncate">{varDef.labelAr || varDef.label || varName}</span>
+                <span class="text-xs font-medium text-foreground truncate">{(getLocale() === "ar" ? varDef.labelAr : varDef.label) || varDef.label || varName}</span>
                 <!-- <Badge variant={getTypeBadgeVariant(varDef.type)} class="text-[7px] h-3 px-1">{getTypeLabel(varDef.type)}</Badge> -->
               </div>
               <span class="text-[10px] text-muted-foreground font-mono truncate">
                 {`{{${varName}}}`}
               </span>
+              {#if varDef.columns?.length}
+                <ul class="list-none space-y-0.5 pt-1 text-[10px] text-muted-foreground">
+                  {#each varDef.columns as column (column.source)}
+                    <li class="truncate" title={column.source}>
+                      {(getLocale() === "ar" ? column.labelAr : column.label) || column.source}
+                      <code dir="ltr">{column.source}</code>
+                    </li>
+                  {/each}
+                </ul>
+              {/if}
             </div>
 
             <!-- Actions (on hover) -->

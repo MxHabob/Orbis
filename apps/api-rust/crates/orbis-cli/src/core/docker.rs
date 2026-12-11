@@ -28,7 +28,7 @@ pub fn is_docker_available() -> bool {
 
 /// Ensures Docker is installed and its daemon is running, prompting the user
 /// step-by-step to install or start Docker when missing or stopped.
-pub fn ensure_docker_ready_interactive() -> Result<bool> {
+pub async fn ensure_docker_ready_interactive() -> Result<bool> {
     use crate::ui::{output, prompts};
 
     if is_docker_available() {
@@ -84,15 +84,17 @@ pub fn ensure_docker_ready_interactive() -> Result<bool> {
                 output::print_step(
                     "winget not found — downloading official Docker Desktop installer...",
                 );
-                let client = reqwest::blocking::Client::builder()
+                let client = reqwest::Client::builder()
                     .timeout(std::time::Duration::from_secs(300))
                     .build()?;
                 let bytes = client
                     .get(&installer_url)
                     .send()
+                    .await
                     .and_then(|r| r.error_for_status())
                     .context("Failed to download Docker Desktop Installer. Install manually from https://docs.docker.com/desktop/install/windows-install/ (requires Windows 10/11 64-bit + WSL 2).")?
-                    .bytes()?;
+                    .bytes()
+                    .await?;
                 std::fs::write(&installer_path, &bytes)
                     .context("Failed to save Docker Desktop Installer")?;
 

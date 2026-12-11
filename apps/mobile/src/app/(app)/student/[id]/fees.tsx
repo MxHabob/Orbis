@@ -1,29 +1,30 @@
-/**
- * @module @orbis/mobile/app/(app)/student/[id]/fees
- *
- * Student Financial Ledger & Tuition Fee Statement for Orbis Mobile.
- * Shows balance due, payment progress, invoice statuses, and due dates.
- */
-
-import React from "react";
-import { View } from "react-native";
-import { useLocalSearchParams } from "expo-router";
+import { Banknotes, CreditCard } from "@orbis/icons/native";
+import { useFocusEffect, useLocalSearchParams } from "expo-router";
+import { useCallback, useState } from "react";
+import { Pressable, View } from "react-native";
 import { StudentRecordLayout } from "@/components/student-record-layout";
-import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { EmptyState } from "@/components/ui/empty-state";
+import { Button } from "@/components/ui/button";
 import {
-  useCurrentOrgQuery,
+  Drawer,
+  DrawerContent,
+  DrawerHeader,
+  DrawerScrollView,
+  DrawerTitle,
+} from "@/components/ui/drawer";
+import { EmptyState } from "@/components/ui/empty-state";
+import { Text } from "@/components/ui/text";
+import {
   useFeesQuery,
+  useFeeTotalsQuery,
   useLinkedStudentId,
 } from "@/hooks/use-api-queries";
-import { formatCurrency, useI18n } from "@/lib/i18n";
 import { useTheme } from "@/hooks/use-theme";
+import type { StudentFeeDto } from "@/lib/api/types";
+import { useI18n } from "@/lib/i18n";
 import type { TranslationKey } from "@/lib/i18n/types";
-import { CreditCard, Banknotes } from "@orbis/icons/native";
-import { Text } from "@/components/ui/text";
 
-const feeStatusKeys: Record<string, TranslationKey> = {
+const STATUS_LABELS: Record<string, TranslationKey> = {
   pending: "student_fee_pending",
   partially_paid: "student_fee_partially_paid",
   paid: "student_fee_paid",
@@ -35,188 +36,183 @@ const feeStatusKeys: Record<string, TranslationKey> = {
 export default function StudentFeesScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const theme = useTheme();
-  const { t, formatDate } = useI18n();
-
-  const requestedStudentId = typeof id === "string" ? id : undefined;
+  const { t, formatDate, formatCurrency, formatNumber } = useI18n();
   const { studentId, isLinked, isResolving, identityMissing, retryIdentity } =
-    useLinkedStudentId(requestedStudentId);
+    useLinkedStudentId(typeof id === "string" ? id : undefined);
+  const query = useFeesQuery(studentId);
+  const totals = useFeeTotalsQuery(studentId);
+  const [selectedId, setSelectedId] = useState<string>();
+  const [detailOpen, setDetailOpen] = useState(false);
+  const fees = query.data?.pages.flatMap((page) => page.items) ?? [];
+  const selected = fees.find((fee) => fee.id === selectedId);
+  const statusLabel = (fee: StudentFeeDto) =>
+    t(STATUS_LABELS[fee.status.toLowerCase()] ?? "student_fee_pending");
 
-  const feesQuery = useFeesQuery(studentId);
-  const orgQuery = useCurrentOrgQuery();
-
-  const rawFees = feesQuery.data ?? [];
-  const fees = [...rawFees].sort((a, b) =>
-    a.due_date.localeCompare(b.due_date),
+  const refetchFees = query.refetch;
+  const refetchTotals = totals.refetch;
+  useFocusEffect(
+    useCallback(() => {
+      if (!studentId) return;
+      void refetchFees({ cancelRefetch: false });
+      void refetchTotals({ cancelRefetch: false });
+    }, [studentId, refetchFees, refetchTotals]),
   );
 
-  const balanceDue = fees.reduce((total, fee) => {
-    const amount = Number(fee.balance_due);
-    return Number.isFinite(amount) ? total + amount : total;
-  }, 0);
+  const currency =
+    totals.data?.length === 1 ? totals.data[0].currency : undefined;
+  const amount = (value: number | string) =>
+    currency
+      ? formatCurrency(Number(value), currency)
+      : formatNumber(Number(value));
 
-  const currency = orgQuery.data?.base_currency_code ?? "USD";
+  function refresh() {
+    void refetchFees();
+    void refetchTotals();
+  }
 
   return (
     <StudentRecordLayout
-      title={t("student_fees") || "Fees & Tuition"}
-      showBack={true}
-      isPending={isResolving || (isLinked && feesQuery.isPending)}
-      isError={!isResolving && (!isLinked || feesQuery.isError)}
-      canRetry={isLinked}
+      title={t("student_fees")}
+      isPending={isResolving || (isLinked && query.isPending)}
+      isError={!isResolving && (!isLinked || query.isError)}
       errorTitle={identityMissing ? t("student_profile_missing") : undefined}
       errorDescription={
         isLinked || isResolving || identityMissing
           ? undefined
           : t("student_access_denied")
       }
+      canRetry={isLinked || identityMissing}
+      refreshing={query.isRefetching || totals.isRefetching}
+      onRefresh={isLinked ? refresh : undefined}
       onRetry={() => {
-        if (isLinked) {
-          void feesQuery.refetch();
-          void orgQuery.refetch();
-        } else {
-          void retryIdentity();
-        }
+        if (isLinked) refresh();
+        else void retryIdentity();
       }}
     >
-      {/* 1. Total Balance Due Banner */}
-      <Card variant="default" padding="four">
-        <View className="flex-row items-center justify-between">
-          <View className="gap-half">
-            <Text className="text-xs font-semibold text-muted-foreground">
-              {t("student_total_balance_due") || "Total Balance Due"}
+      {totals.data?.length ? (
+        <View className="gap-two rounded-2xl border border-border-subtle bg-card px-five py-four">
+          <View className="flex-row items-center gap-two">
+            <CreditCard size={20} color={theme.primary} />
+            <Text className="flex-1 text-start text-sm font-medium text-muted-foreground">
+              {t("student_total_balance_due")}
             </Text>
+          </View>
+          {totals.data.map((total) => (
             <Text
-              className={`text-3xl font-extrabold ${
-                balanceDue > 0 ? "text-destructive" : "text-success"
-              }`}
+              key={total.currency}
+              className="text-start text-3xl font-bold"
             >
-              {formatCurrency(balanceDue, currency)}
+              {total.currency
+                ? formatCurrency(Number(total.balance), total.currency)
+                : formatNumber(Number(total.balance))}
             </Text>
-          </View>
-
-          <View className="h-12 w-12 items-center justify-center rounded-md bg-primary/10">
-            <CreditCard size={28} color={theme.primary} />
-          </View>
+          ))}
         </View>
-      </Card>
+      ) : null}
 
-      {/* 2. Fee Invoices Breakdown */}
       {fees.length === 0 ? (
-        <View className="py-ten">
-          <EmptyState
-            title={t("student_no_fees") || "No Fees Found"}
-            icon={<Banknotes size={32} color={theme.mutedForeground} />}
-          />
-        </View>
+        <EmptyState
+          title={t("student_no_fees")}
+          icon={<Banknotes size={27} color={theme.mutedForeground} />}
+        />
       ) : (
-        <View className="gap-three">
-          {fees.map((fee) => {
-            const status = fee.status.toLowerCase();
-            const statusKey = feeStatusKeys[status] ?? "student_fee_pending";
-            const isOverdue = status === "overdue";
-            const isPaid = status === "paid";
-
-            const net = Number(fee.net_amount) || 0;
-            const paid = Number(fee.paid_amount) || 0;
-            const percentPaid = net > 0 ? Math.round((paid / net) * 100) : 0;
-
-            return (
-              <Card
-                key={fee.id}
-                variant="outline"
-                padding="four"
-                className="gap-two"
-              >
-                <View className="flex-row items-center justify-between pb-one">
-                  <Text className="text-base font-bold text-foreground">
-                    {t("student_fee") || "Tuition Invoice"}
-                  </Text>
-
-                  <Badge
-                    variant={
-                      isOverdue
-                        ? "destructive"
-                        : isPaid
-                          ? "default"
-                          : "secondary"
-                    }
-                    className={`px-two py-half ${isPaid ? "bg-success/20" : ""}`}
-                  >
-                    <Text
-                      className={`text-[10px] font-bold ${
-                        isOverdue
-                          ? "text-destructive-foreground"
-                          : isPaid
-                            ? "text-success"
-                            : "text-foreground"
-                      }`}
-                    >
-                      {t(statusKey)}
-                    </Text>
-                  </Badge>
-                </View>
-
-                {/* Progress ratio */}
-                <View className="h-1.5 w-full overflow-hidden rounded-full bg-secondary my-one">
-                  <View
-                    style={{ width: `${Math.min(percentPaid, 100)}%` }}
-                    className={`h-full rounded-full ${
-                      isPaid ? "bg-success" : "bg-primary"
-                    }`}
-                  />
-                </View>
-
-                {/* Detailed financial attributes */}
-                <View className="gap-one border-t border-border/40 pt-two">
-                  <FeeAmount
-                    label={t("student_fee_amount") || "Total Amount"}
-                    value={formatCurrency(net, currency)}
-                  />
-                  <FeeAmount
-                    label={t("student_fee_paid_amount") || "Paid Amount"}
-                    value={formatCurrency(paid, currency)}
-                  />
-                  <FeeAmount
-                    label={t("student_fee_balance") || "Remaining Balance"}
-                    value={formatCurrency(
-                      Number(fee.balance_due) || 0,
-                      currency,
-                    )}
-                    highlight={Number(fee.balance_due) > 0}
-                  />
-                  <FeeAmount
-                    label={t("student_fee_due_date") || "Due Date"}
-                    value={formatDate(fee.due_date)}
-                  />
-                </View>
-              </Card>
-            );
-          })}
+        <View className="overflow-hidden rounded-2xl border border-border-subtle bg-card">
+          {fees.map((fee, index) => (
+            <Pressable
+              key={fee.id}
+              accessibilityRole="button"
+              accessibilityLabel={`${t("student_invoice_details")}, ${amount(fee.balance_due)}, ${statusLabel(fee)}`}
+              onPress={() => {
+                setSelectedId(fee.id);
+                setDetailOpen(true);
+              }}
+              className={`min-h-16 flex-row items-center gap-three px-four py-three active:bg-muted ${index > 0 ? "border-t border-border-subtle" : ""}`}
+            >
+              <View className="min-w-0 flex-1 gap-one">
+                <Text className="text-start text-sm font-semibold">
+                  {t("student_fee")}
+                </Text>
+                <Text className="text-start text-xs text-muted-foreground">
+                  {formatDate(fee.due_date)}
+                </Text>
+              </View>
+              <View className="items-end gap-one">
+                <Text className="text-end text-sm font-bold">
+                  {amount(fee.balance_due)}
+                </Text>
+                <Badge
+                  variant={
+                    fee.status.toLowerCase() === "overdue"
+                      ? "destructive"
+                      : "secondary"
+                  }
+                >
+                  <Text className="text-xs">{statusLabel(fee)}</Text>
+                </Badge>
+              </View>
+            </Pressable>
+          ))}
         </View>
       )}
+      {query.hasNextPage ? (
+        <Button
+          variant="outline"
+          title={t("student_fees_load_more")}
+          loading={query.isFetchingNextPage}
+          onPress={() => void query.fetchNextPage()}
+        />
+      ) : null}
+
+      <Drawer
+        visible={detailOpen && Boolean(selected)}
+        onClose={() => setDetailOpen(false)}
+      >
+        <DrawerContent>
+          {selected ? (
+            <>
+              <DrawerHeader>
+                <DrawerTitle>{t("student_invoice_details")}</DrawerTitle>
+              </DrawerHeader>
+              <DrawerScrollView contentContainerClassName="gap-three px-five pb-five">
+                <View className="items-start gap-one pb-three">
+                  <Text className="text-sm text-muted-foreground">
+                    {t("student_fee_balance")}
+                  </Text>
+                  <Text className="text-3xl font-bold">
+                    {amount(selected.balance_due)}
+                  </Text>
+                  <Badge variant="secondary">
+                    <Text className="text-xs">{statusLabel(selected)}</Text>
+                  </Badge>
+                </View>
+                <InvoiceLine
+                  label={t("student_fee_amount")}
+                  value={amount(selected.net_amount)}
+                />
+                <InvoiceLine
+                  label={t("student_fee_paid_amount")}
+                  value={amount(selected.paid_amount)}
+                />
+                <InvoiceLine
+                  label={t("student_fee_due_date")}
+                  value={formatDate(selected.due_date)}
+                />
+              </DrawerScrollView>
+            </>
+          ) : null}
+        </DrawerContent>
+      </Drawer>
     </StudentRecordLayout>
   );
 }
 
-function FeeAmount({
-  label,
-  value,
-  highlight = false,
-}: {
-  label: string;
-  value: string;
-  highlight?: boolean;
-}) {
+function InvoiceLine({ label, value }: { label: string; value: string }) {
   return (
-    <View className="flex-row items-center justify-between">
-      <Text className="text-xs text-muted-foreground">{label}</Text>
-      <Text
-        className={`text-xs font-semibold ${
-          highlight ? "text-destructive font-bold" : "text-foreground"
-        }`}
-      >
-        {value}
+    <View className="min-h-10 flex-row items-center justify-between gap-three border-t border-border-subtle">
+      <Text className="flex-1 text-start text-sm text-muted-foreground">
+        {label}
       </Text>
+      <Text className="text-end text-sm font-semibold">{value}</Text>
     </View>
   );
 }

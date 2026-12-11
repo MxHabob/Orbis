@@ -210,13 +210,24 @@ export class StudentFormState {
     return defaultSectionId;
   }
 
-  async init() {
+  applySettings(settings: OrganizationSettingsDto) {
+    const policies = parseRegistrationFieldPolicies(settings);
+    for (const [key, policy] of Object.entries(policies)) {
+      this.activeFields[key] = policy.active;
+      this.requiredFields[key] = policy.active && policy.required;
+      this.preventDuplicates[key] = policy.active && policy.preventDuplicate;
+    }
+
+    this.admissionPolicy = this.parseAdmissionPolicy(settings);
+  }
+
+  async init(loadSettings: () => Promise<OrganizationSettingsDto>) {
     this.isInitializing = true;
     this.initializationFailed = false;
     try {
       const [org, settings] = await Promise.all([
         api.getCurrentOrg(),
-        api.getSettings(),
+        loadSettings(),
         this.financial.init(),
         this.document.loadRequirements(),
       ]);
@@ -226,51 +237,34 @@ export class StudentFormState {
         this.currency = baseCurr;
       }
 
-      const policies = parseRegistrationFieldPolicies(settings);
-      for (const [key, policy] of Object.entries(policies)) {
-        this.activeFields[key] = policy.active;
-        this.requiredFields[key] = policy.active && policy.required;
-        this.preventDuplicates[key] = policy.active && policy.preventDuplicate;
-      }
-
-      this.admissionPolicy = this.parseAdmissionPolicy(settings);
+      this.applySettings(settings);
       this.document.setRequiredDocuments(
         this.getConfiguredRequiredDocuments(org.settings),
       );
 
-      // Load document templates for printing
-      try {
-        const templatesList = await api
-          .listTemplates({ entityType: "student" })
-          .catch(() => []);
-        this.availableTemplates = templatesList || [];
-        if (this.availableTemplates.length > 0) {
-          this.selectedTemplateId = this.availableTemplates[0].id;
-        }
-      } catch (err) {
-        console.error("Failed to load document templates:", err);
-      }
-
-      // In edit mode, load student profile
       if (this.isEditMode && this.studentId) {
-        let originalStudent: StudentDetailDto | null = null;
-        try {
-          originalStudent = await api.getStudent(this.studentId);
-        } catch (err) {
-          console.error("Failed to load student by ID from backend:", err);
-        }
-        this.originalStudent = originalStudent;
+        const student = await api.getStudent(this.studentId);
+        this.originalStudent = student;
+        this.registrationStatus = student.student?.status || "active";
+        this.studyMode =
+          (student.enrollment?.study_mode as typeof this.studyMode) ||
+          "regular";
+        this.personal.populate(student);
+        await Promise.all([
+          this.financial.populate(student),
+          this.guardian.populate(),
+          this.document.populate(student),
+        ]);
 
-        if (originalStudent) {
-          this.registrationStatus = originalStudent.student?.status || "active";
-          this.studyMode =
-            (originalStudent.enrollment?.study_mode as typeof this.studyMode) ||
-            "regular";
-          this.personal.populate(originalStudent);
-          await this.financial.populate(originalStudent);
-          await this.guardian.populate();
-          await this.document.populate(originalStudent);
-        }
+        void api
+          .listTemplates({ entityType: "student" })
+          .then((templates) => {
+            this.availableTemplates = templates ?? [];
+            this.selectedTemplateId = this.availableTemplates[0]?.id ?? "";
+          })
+          .catch((error) => {
+            console.error("Failed to load document templates:", error);
+          });
       }
     } catch (e: unknown) {
       this.initializationFailed = true;
@@ -683,7 +677,11 @@ export class StudentFormState {
     return null;
   }
 
-  async handleSave(queryClient?: QueryClient, saveAsDraft = false) {
+  async handleSave(
+    queryClient?: QueryClient,
+    saveAsDraft = false,
+    onSaved?: () => boolean,
+  ) {
     const isCompletingDraft =
       this.isEditMode &&
       this.originalStudent?.student?.status === "inactive" &&
@@ -1110,6 +1108,7 @@ export class StudentFormState {
         );
       }
 
+      if (onSaved?.() === false) return;
       goto(
         localizeHref(
           saveAsDraft

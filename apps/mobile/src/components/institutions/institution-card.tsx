@@ -1,14 +1,10 @@
 import { Image } from "expo-image";
 import { memo, useCallback, useState } from "react";
 import { Pressable, View } from "react-native";
-import {
-  BuildingOffice,
-  CheckCircle,
-  ChevronLeft,
-  ChevronRight,
-} from "@orbis/icons/native";
+import { BuildingOffice, CheckCircle } from "@orbis/icons/native";
 import type { DirectoryInstitution } from "@/lib/api/institution-discovery";
 import { useI18n } from "@/lib/i18n";
+import { NavigationChevron } from "@/components/ui/navigation-chevron";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { LoadingIndicator } from "@/components/ui/loading-indicator";
@@ -42,11 +38,10 @@ export const InstitutionCard = memo(function InstitutionCard({
 }: InstitutionCardProps) {
   const [failedLogoUrl, setFailedLogoUrl] = useState<string | null>(null);
   const theme = useTheme();
-  const { isArabic, t } = useI18n();
+  const { t } = useI18n();
   const isFeatured = variant === "featured";
   const isLinked = variant === "linked";
   const isLauncher = variant === "launcher";
-  const DirectionChevron = isArabic ? ChevronLeft : ChevronRight;
   const logoUrl = institution.logo_url;
   const initials = Array.from(name.trim())[0]?.toLocaleUpperCase() ?? "?";
   const handlePress = useCallback(
@@ -137,7 +132,7 @@ export const InstitutionCard = memo(function InstitutionCard({
           ) : isCurrent ? (
             <CheckCircle size={20} color={theme.primary} />
           ) : isLinked || isLauncher ? (
-            <DirectionChevron size={18} color={theme.mutedForeground} />
+            <NavigationChevron size={18} color={theme.mutedForeground} />
           ) : null}
         </View>
       </Card>

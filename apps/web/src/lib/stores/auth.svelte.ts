@@ -22,6 +22,7 @@ import { sessionLifecycle } from "$lib/core/session/session-lifecycle";
 import { preferencesService } from "$lib/core/preferences/preferences.svelte";
 import { academicContext } from "./academic-context.svelte";
 import { orgContext } from "./org-context.svelte";
+import { tabsStore } from "./tabs.svelte";
 
 class AuthStore {
   user = $state<UserDto | null>(null);
@@ -172,6 +173,7 @@ class AuthStore {
       }
     }
     sessionManager.stop();
+    tabsStore.clearDrafts();
     this.user = null;
     this.token = null;
     this.refreshToken = null;

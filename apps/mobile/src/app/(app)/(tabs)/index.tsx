@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { BookOpen, ChatBubbles, User } from "@orbis/icons/native";
+import { BookOpen, ChatBubbles, CreditCard, User } from "@orbis/icons/native";
 import {
   AssignmentChecklist,
   Attendance,
@@ -134,6 +134,25 @@ export default function HomeTabScreen() {
           }),
       },
     );
+  }
+
+  if (
+    studentRouteId &&
+    studentTarget &&
+    (workspace === "student" ||
+      (workspace === "guardian" && selectedDependent?.is_fee_payer))
+  ) {
+    const id = studentRouteId;
+    shortcuts.unshift({
+      id: "fees",
+      title: t("student_fees"),
+      icon: <CreditCard size={24} color={theme.primary} />,
+      onPress: () =>
+        router.push({
+          pathname: "/(app)/student/[id]/fees",
+          params: { id },
+        }),
+    });
   }
 
   if (workspace === "teacher" && section) {

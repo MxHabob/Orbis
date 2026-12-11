@@ -1,3 +1,9 @@
+import type { VariableType } from "@docforge/core";
+import type {
+  DocForgeDataSourceSchema,
+  DocForgeFieldDef,
+} from "$lib/api/entity-profile.types";
+import type { TemplateDto } from "$lib/api/types";
 import * as m from "$lib/paraglide/messages";
 
 export function templateBindingSchemas() {
@@ -291,4 +297,87 @@ export function templateBindingSchemas() {
     org: organization,
     $org: organization,
   };
+}
+
+type SchemaNode = {
+  type: VariableType | "object";
+  label?: string;
+  labelAr?: string;
+  properties?: Record<string, SchemaNode>;
+  items?: SchemaNode;
+};
+
+function variableType(dataType: string): VariableType {
+  switch (dataType) {
+    case "number":
+    case "decimal":
+    case "percentage":
+    case "currency":
+      return "number";
+    case "date":
+    case "datetime":
+    case "hijri_date":
+      return "date";
+    case "boolean":
+    case "image":
+    case "array":
+      return dataType;
+    default:
+      return "string";
+  }
+}
+
+function setSchemaPath(
+  schema: Record<string, SchemaNode>,
+  path: string,
+  node: SchemaNode,
+) {
+  const segments = path.split(".");
+  const key = segments.pop();
+  if (!key) return;
+  let properties = schema;
+  for (const segment of segments) {
+    const parent = (properties[segment] ??= { type: "object", properties: {} });
+    properties = parent.properties ??= {};
+  }
+  properties[key] = node;
+}
+
+export function resolveTemplateBindingSchemas(
+  sources: DocForgeDataSourceSchema[],
+  template: Pick<TemplateDto, "code" | "entity_type" | "document_type">,
+) {
+  const candidates = sources.filter(
+    (source) => source.document_type === template.document_type,
+  );
+  const provider =
+    sources.find((source) => source.provider_key === template.entity_type) ??
+    candidates.find(
+      (source) => source.provider_key.replaceAll("_", "-") === template.code,
+    ) ??
+    (candidates.length === 1 ? candidates[0] : undefined);
+  if (!provider) return templateBindingSchemas();
+
+  const schema: Record<string, SchemaNode> = {};
+  const fieldNode = (field: DocForgeFieldDef): SchemaNode => ({
+    type: variableType(field.data_type),
+    label: field.label,
+    labelAr: field.label_ar,
+  });
+  for (const field of provider.fields) {
+    setSchemaPath(schema, field.key, fieldNode(field));
+  }
+  for (const table of provider.tables) {
+    const columns: Record<string, SchemaNode> = {};
+    for (const column of table.columns) {
+      setSchemaPath(columns, column.key, fieldNode(column));
+    }
+    setSchemaPath(schema, table.key, {
+      type: "array",
+      label: table.label,
+      labelAr: table.label_ar,
+      items: { type: "object", properties: columns },
+    });
+  }
+  return schema;
 }

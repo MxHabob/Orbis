@@ -17,12 +17,14 @@ let {
   title,
   fields,
   children,
+  actions,
   onprint,
 }: {
   open?: boolean;
   title: string;
   fields: readonly { label: string; value?: string | null }[];
   children?: Snippet;
+  actions?: Snippet;
   onprint?: () => void;
 } = $props();
 </script>
@@ -48,6 +50,7 @@ let {
 
     <DialogFooter class="shrink-0 border-t border-border px-5 py-3">
       <Button type="button" variant="outline" onclick={() => (open = false)}>{m.common_action_close()}</Button>
+      {@render actions?.()}
       {#if onprint}
         <Button type="button" onclick={onprint}><Printer size={16} />{m.finance_ui_print()}</Button>
       {/if}

@@ -216,7 +216,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     ));
     let _scheduler_handle = autopilot_scheduler.spawn(60);
 
-    let monthly_billing = state.student_service.clone();
+    let recurring_billing = state.student_service.clone();
     let billing_org_repo = org_repo.clone();
     tokio::spawn(async move {
         let mut interval = tokio::time::interval(std::time::Duration::from_secs(6 * 60 * 60));
@@ -228,14 +228,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                         .into_iter()
                         .filter(|org| org.is_active && !org.is_deleted)
                     {
-                        if let Err(error) = monthly_billing.assess_current_month_fees(org.id).await
-                        {
-                            tracing::warn!(org_id = %org.id, %error, "Monthly billing failed");
+                        if let Err(error) = recurring_billing.assess_recurring_fees(org.id).await {
+                            tracing::warn!(org_id = %org.id, %error, "Recurring billing failed");
                         }
                     }
                 }
                 Err(error) => {
-                    tracing::warn!(%error, "Unable to load organizations for monthly billing")
+                    tracing::warn!(%error, "Unable to load organizations for recurring billing")
                 }
             }
         }

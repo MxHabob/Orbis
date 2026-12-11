@@ -7,9 +7,8 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { View } from "react-native";
 import { useRouter } from "expo-router";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { HEADER_CONTENT_OFFSET, Header } from "@/components/header";
+import { Header } from "@/components/header";
 import { ScreenScrollView } from "@/components/layout/screen-scroll-view";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -76,7 +75,6 @@ type PrefsMap = Record<string, PrefState>;
 
 export default function NotificationPreferencesScreen() {
   const router = useRouter();
-  const insets = useSafeAreaInsets();
   const theme = useTheme();
   const toast = useToast();
   const { t } = useI18n();
@@ -153,16 +151,13 @@ export default function NotificationPreferencesScreen() {
         onBack={() => router.back()}
       />
       {isLoading ? (
-        <View
-          className="flex-1"
-          style={{ paddingTop: insets.top + HEADER_CONTENT_OFFSET }}
-        >
+        <View className="flex-1" style={{ paddingTop: 8 }}>
           <LoadingState message={t("common_loading")} />
         </View>
       ) : isError ? (
         <View
           className="flex-1 items-center justify-center px-four"
-          style={{ paddingTop: insets.top + HEADER_CONTENT_OFFSET }}
+          style={{ paddingTop: 8 }}
         >
           <ExclamationCircle size={28} color={theme.destructive} />
           <Text className="mt-three mb-two text-center text-base font-semibold text-foreground">
@@ -189,7 +184,7 @@ export default function NotificationPreferencesScreen() {
         <ScreenScrollView
           edges={["bottom", "left", "right"]}
           contentContainerStyle={{
-            paddingTop: insets.top + HEADER_CONTENT_OFFSET,
+            paddingTop: 8,
           }}
           scrollViewProps={{
             contentContainerClassName: "gap-six px-four pb-eight",

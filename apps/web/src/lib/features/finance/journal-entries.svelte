@@ -48,6 +48,9 @@ import AccountSearchInput from "$lib/features/finance/components/account-search-
 import { tick } from "svelte";
 import { financeRecordColumn } from "./record-presentation";
 import FinanceRecordDialog from "./components/finance-record-dialog.svelte";
+import FinanceReversalDialog from "./components/finance-reversal-dialog.svelte";
+import { localizeHref } from "$lib/paraglide/runtime";
+import { effectiveContext } from "$lib/stores";
 import FinanceInlineFormCard from "$lib/features/finance/components/finance-inline-form-card.svelte";
 import DateRangeFilter from "$lib/shared/components/date-range-filter.svelte";
 import { createDefaultDateRange } from "$lib/shared/components/date-range";
@@ -59,7 +62,6 @@ import {
   SelectItem,
   SelectTrigger,
 } from "@orbis/ui/select";
-import { confirmStore } from "$lib/stores";
 import { orgContext } from "$lib/stores/org-context.svelte";
 import { accountQueryOptions } from "./queries";
 
@@ -468,31 +470,6 @@ async function handleSaveNew(continueEntry: boolean) {
   }
 }
 
-async function handleReverse(entry: JournalEntryDto) {
-  const confirmed = await confirmStore.prompt({
-    title: m.finance_ui_reverse_journal_entry(),
-    description: m.finance_ui_reverse_journal_entry_confirm({
-      number: entry.reference_number || entry.id.slice(0, 8),
-    }),
-    confirmText: m.finance_ui_reverse_entry(),
-    cancelText: m.finance_ui_cancel(),
-    variant: "destructive",
-  });
-
-  if (!confirmed) return;
-
-  try {
-    await api.reverseJournalEntry(entry.id, {
-      reason: m.finance_ui_journal_manual_reverse_reason(),
-    });
-    toast.success(m.finance_ui_journal_entry_reversed_success());
-    await loadData();
-  } catch (err: any) {
-    console.error("Failed to reverse journal entry:", err);
-    toast.error(err?.message || m.finance_ui_journal_entry_reverse_failed());
-  }
-}
-
 // ── Grid Data ─────────────────────────────────────────────────────────
 const gridSource = $derived(
   journalEntries.map((e, idx) => {
@@ -511,8 +488,9 @@ const gridSource = $derived(
       debit_account_display: debitAcc,
       credit_account_display: creditAcc,
       notes_display: e.description_ar || e.description || "—",
-      status_display:
-        e.status === "posted" || e.status === "reconciled"
+      status_display: e.is_reversed
+        ? m.finance_ui_entry_reversed()
+        : e.status === "posted" || e.status === "reconciled"
           ? m.finance_ui_posted_status()
           : e.status === "draft"
             ? m.finance_ui_draft_status()
@@ -566,16 +544,75 @@ function handleJournalSelection(selection: SelectionSnapshot) {
   journalSelection = selection;
 }
 
-const detailsColumn = $derived(financeRecordColumn());
+function canReverse(row: Record<string, unknown>) {
+  return (
+    effectiveContext.hasPermission("finance:write") &&
+    row.status === "posted" &&
+    row.is_reversed !== true &&
+    ["manual", "dual_currency", "inter_branch"].includes(
+      String(row.source_type),
+    )
+  );
+}
+
+const detailsColumn = $derived.by<OrbisColumnDef>(() => {
+  const column = financeRecordColumn();
+  return {
+    ...column,
+    pin: "colPinStart",
+    meta: {
+      items: [
+        { id: "view", icon: "Eye", label: m.finance_ui_open_record() },
+        {
+          id: "reverse",
+          label: m.finance_ui_reverse_entry(),
+          secondary: true,
+          visible: canReverse,
+        },
+      ],
+    },
+  };
+});
+const sourcePage = $derived.by(() => {
+  switch (detailRow?.source_type) {
+    case "student_payment":
+    case "account_receipt":
+    case "payment":
+    case "receipt_correction":
+      return { path: "payments", label: m.finance_layout_nav_payments() };
+    case "student_fee_invoice":
+    case "student_fee_refund":
+      return { path: "fees", label: m.finance_layout_nav_fees() };
+    case "disbursement_voucher":
+      return {
+        path: "disbursements",
+        label: m.finance_layout_nav_disbursements(),
+      };
+    case "closing":
+      return { path: "balances", label: m.finance_layout_nav_balances() };
+  }
+});
+
+let reversalOpen = $state(false);
 let detailsOpen = $state(false);
 let detailRow = $state<(typeof gridSource)[number] | undefined>();
 
+async function openReversal(row: (typeof gridSource)[number]) {
+  if (!canReverse(row)) return;
+  detailRow = row;
+  detailsOpen = false;
+  await tick();
+  reversalOpen = true;
+}
+
 function handleRecordAction(event: GridActionEvent) {
-  if (event.actionId !== "dblclick" && event.actionId !== "view") return;
   const row = gridSource.find((item) => item.id === event.row.id);
   if (!row) return;
-  detailRow = row;
-  detailsOpen = true;
+  if (event.actionId === "reverse") void openReversal(row);
+  if (event.actionId === "dblclick" || event.actionId === "view") {
+    detailRow = row;
+    detailsOpen = true;
+  }
 }
 
 const columns: OrbisColumnDef[] = [
@@ -1102,8 +1139,23 @@ async function exportCsv() {
     { label: m.finance_ui_currency(), value: detailRow.currency_display },
     { label: m.finance_ui_receipt_status(), value: detailRow.status_display },
     { label: m.finance_ui_description_notes(), value: detailRow.notes_display },
+    ...(detailRow.reversal_reason ? [{ label: m.finance_ui_receipt_correction_reason(), value: detailRow.reversal_reason }] : []),
   ] : []}
   onprint={printDetail}
 >
+  {#snippet actions()}
+    {#if detailRow && canReverse(detailRow)}
+      <Button type="button" variant="outline" onclick={() => detailRow && openReversal(detailRow)}>{m.finance_ui_reverse_entry()}</Button>
+    {:else if sourcePage}
+      <Button variant="outline" href={localizeHref(`/${orgId}/finance/${sourcePage.path}`)}>{sourcePage.label}</Button>
+    {/if}
+  {/snippet}
   <JournalLineDetails entry={detailRow} accountName={getAccountName} />
 </FinanceRecordDialog>
+
+{#if reversalOpen && detailRow}
+  {#key detailRow.id}
+    <FinanceReversalDialog bind:open={reversalOpen} entryId={detailRow.id} number={detailRow.ref_display}
+      title={m.finance_ui_reverse_entry()} onreversed={() => loadData(false)} />
+  {/key}
+{/if}

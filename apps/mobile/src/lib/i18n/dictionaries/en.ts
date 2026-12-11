@@ -503,6 +503,20 @@ export const en: Record<TranslationKey, string> = {
     "Could not access the camera. Check its permission and try again.",
   auth_institution_local_qr_error:
     "This QR code is invalid or does not contain a supported Orbis connection.",
+  auth_scan_permission: "Allow camera access to scan the school code.",
+  auth_scan_settings: "Open settings",
+  auth_scan_torch: "Camera light",
+  mobile_app_language: "App language",
+  mobile_language_error: "Could not save your language. Try again.",
+  notifications_payment_continue: "Continue to payment",
+  notifications_payment_pending_confirmation:
+    "You’ll be notified when the payment is recorded. You can check the balance in Fees.",
+  notifications_payment_open_error:
+    "Could not open the payment provider. Try again.",
+  notifications_filter: "Filter notifications",
+  notifications_open_details: "Open details",
+  student_fees_load_more: "Load more invoices",
+  student_invoice_details: "Invoice details",
   auth_institution_local_camera_title: "Scan school QR",
   auth_institution_local_camera_hint: "Fit the QR code inside the frame",
   auth_institution_local_camera_ready: "Ready to scan",

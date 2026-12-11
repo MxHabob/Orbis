@@ -1,6 +1,6 @@
 use async_trait::async_trait;
 use sea_orm::{
-    ActiveModelTrait, ColumnTrait, DatabaseConnection, EntityTrait, QueryFilter, Set,
+    ActiveModelTrait, ColumnTrait, DatabaseConnection, EntityTrait, QueryFilter, QuerySelect, Set,
     TransactionTrait,
 };
 use uuid::Uuid;
@@ -42,6 +42,25 @@ pub struct UserRepoImpl {
 
 #[async_trait]
 impl UserRepository for UserRepoImpl {
+    async fn active_ids_by_person(
+        &self,
+        org_id: Uuid,
+        person_id: Uuid,
+    ) -> Result<Vec<Uuid>, DomainError> {
+        UserEntity::find()
+            .select_only()
+            .column(user::Column::Id)
+            .filter(user::Column::OrgId.eq(org_id))
+            .filter(user::Column::PersonId.eq(person_id))
+            .filter(user::Column::Status.eq("active"))
+            .filter(user::Column::IsDeleted.eq(false))
+            .limit(2)
+            .into_tuple::<Uuid>()
+            .all(&self.db)
+            .await
+            .map_err(|error| DomainError::Internal(error.to_string()))
+    }
+
     async fn find_by_id(&self, id: Uuid) -> Result<Option<User>, DomainError> {
         let model = UserEntity::find_by_id(id)
             .one(&self.db)

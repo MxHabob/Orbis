@@ -46,6 +46,8 @@ import AccountSearchInput from "$lib/features/finance/components/account-search-
 import { tick } from "svelte";
 import { financeRecordColumn } from "./record-presentation";
 import FinanceRecordDialog from "./components/finance-record-dialog.svelte";
+import FinanceReversalDialog from "./components/finance-reversal-dialog.svelte";
+import { effectiveContext } from "$lib/stores";
 import FinanceInlineFormCard from "$lib/features/finance/components/finance-inline-form-card.svelte";
 import DateRangeFilter from "$lib/shared/components/date-range-filter.svelte";
 import { createDefaultDateRange } from "$lib/shared/components/date-range";
@@ -405,7 +407,9 @@ const gridSource = $derived(
       amount_formatted: formatCurrency(amt, curr),
       currency_display: curr,
       notes_display: d.description_ar || d.description || "—",
-      status_display: m.finance_ui_disbursed_status(),
+      status_display: d.is_reversed
+        ? m.finance_ui_entry_reversed()
+        : m.finance_ui_disbursed_status(),
     };
   }),
 );
@@ -434,6 +438,7 @@ const selectedDisbursements = $derived(
 );
 
 function openPrint(rows: (typeof gridSource)[number][]) {
+  rows = rows.filter((row) => !row.is_reversed);
   if (!rows.length) return;
   openPrintDialog(
     "finance_disbursement",
@@ -455,16 +460,53 @@ function handleDisbursementSelection(selection: SelectionSnapshot) {
   disbursementSelection = selection;
 }
 
-const detailsColumn = $derived(financeRecordColumn());
+function canReverse(row: Record<string, unknown>) {
+  return (
+    effectiveContext.hasPermission("finance:write") &&
+    row.status === "posted" &&
+    row.is_reversed !== true &&
+    row.source_type === "disbursement_voucher"
+  );
+}
+
+const detailsColumn = $derived.by<OrbisColumnDef>(() => {
+  const column = financeRecordColumn();
+  return {
+    ...column,
+    pin: "colPinStart",
+    meta: {
+      items: [
+        { id: "view", icon: "Eye", label: m.finance_ui_open_record() },
+        {
+          id: "reverse",
+          label: m.finance_ui_reverse_disbursement(),
+          secondary: true,
+          visible: canReverse,
+        },
+      ],
+    },
+  };
+});
+let reversalOpen = $state(false);
 let detailsOpen = $state(false);
 let detailRow = $state<(typeof gridSource)[number] | undefined>();
 
+async function openReversal(row: (typeof gridSource)[number]) {
+  if (!canReverse(row)) return;
+  detailRow = row;
+  detailsOpen = false;
+  await tick();
+  reversalOpen = true;
+}
+
 function handleRecordAction(event: GridActionEvent) {
-  if (event.actionId !== "dblclick" && event.actionId !== "view") return;
   const row = gridSource.find((item) => item.id === event.row.id);
   if (!row) return;
-  detailRow = row;
-  detailsOpen = true;
+  if (event.actionId === "reverse") void openReversal(row);
+  if (event.actionId === "dblclick" || event.actionId === "view") {
+    detailRow = row;
+    detailsOpen = true;
+  }
 }
 
 const columns: OrbisColumnDef[] = [
@@ -856,8 +898,22 @@ async function exportCsv() {
     { label: m.finance_ui_amount(), value: detailRow.amount_formatted },
     { label: m.finance_ui_currency(), value: detailRow.currency_display },
     { label: m.finance_ui_description_notes(), value: detailRow.notes_display },
+    ...(detailRow.reversal_reason ? [{ label: m.finance_ui_receipt_correction_reason(), value: detailRow.reversal_reason }] : []),
+    { label: m.finance_ui_receipt_status(), value: detailRow.status_display },
   ] : []}
-  onprint={printDetail}
+  onprint={detailRow?.is_reversed ? undefined : printDetail}
 >
+  {#snippet actions()}
+    {#if detailRow && canReverse(detailRow)}
+      <Button type="button" variant="outline" onclick={() => detailRow && openReversal(detailRow)}>{m.finance_ui_reverse_disbursement()}</Button>
+    {/if}
+  {/snippet}
   <JournalLineDetails entry={detailRow} accountName={getAccountName} />
 </FinanceRecordDialog>
+
+{#if reversalOpen && detailRow}
+  {#key detailRow.id}
+    <FinanceReversalDialog bind:open={reversalOpen} entryId={detailRow.id} number={detailRow.receipt_display}
+      title={m.finance_ui_reverse_disbursement()} onreversed={() => loadData(false)} />
+  {/key}
+{/if}

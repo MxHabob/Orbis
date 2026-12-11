@@ -30,6 +30,7 @@ export interface UnsavedGuardOptions {
    * background (marking the tab with a dirty dot) without interrupting the user.
    */
   preserveDraftOnTabSwitch?: boolean;
+  tabId?: string;
   /** Optional save callback; returns true (or resolves) if save succeeded */
   onSave?: () => Promise<boolean | void> | boolean | void;
   /** Optional callback to clear any tab-scoped draft when discarding */
@@ -44,7 +45,7 @@ export function useUnsavedGuard(options: UnsavedGuardOptions = {}) {
   let isDirty = $state(false);
   let unlistenWindowClose: (() => void) | null = null;
   let unregisterTabGuard: (() => void) | null = null;
-  const boundTabId = tabsStore.activeTabId;
+  let boundTabId = options.tabId ?? tabsStore.activeTabId;
   const boundOrgId = String(page.params.orgId || "");
 
   let pendingConfirmation: Promise<boolean> | null = null;
@@ -113,14 +114,20 @@ export function useUnsavedGuard(options: UnsavedGuardOptions = {}) {
     }
   }
 
-  if (boundTabId) {
-    unregisterTabGuard = tabsStore.registerGuard(boundTabId, {
-      isDirty: () => isDirty,
-      preserveDraftOnTabSwitch: options.preserveDraftOnTabSwitch,
-      confirmLeave,
-      onDiscard: options.onDiscard,
-    });
+  function bindTab(tabId: string) {
+    unregisterTabGuard?.();
+    boundTabId = tabId;
+    unregisterTabGuard = tabId
+      ? tabsStore.registerGuard(tabId, {
+          isDirty: () => isDirty,
+          preserveDraftOnTabSwitch: options.preserveDraftOnTabSwitch,
+          confirmLeave,
+          onDiscard: options.onDiscard,
+        })
+      : null;
   }
+
+  bindTab(boundTabId);
 
   // ── SvelteKit navigation guard ─────────────────────────────────
   beforeNavigate(async (navigation) => {
@@ -179,6 +186,7 @@ export function useUnsavedGuard(options: UnsavedGuardOptions = {}) {
     get isDirty() {
       return isDirty;
     },
+    bindTab,
     setDirty,
     /** Mark the form as clean (e.g., after a successful save) */
     markClean() {

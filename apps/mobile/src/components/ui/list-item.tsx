@@ -6,9 +6,8 @@
 
 import React from "react";
 import { View, Pressable, type ViewStyle } from "react-native";
-import { ChevronRight, ChevronLeft } from "@orbis/icons/native";
+import { NavigationChevron } from "@/components/ui/navigation-chevron";
 import { useTheme } from "@/hooks/use-theme";
-import { useI18n } from "@/lib/i18n";
 import { Text } from "@/components/ui/text";
 
 export interface ListItemProps {
@@ -37,7 +36,6 @@ export function ListItem({
   style,
 }: ListItemProps) {
   const theme = useTheme();
-  const { isArabic } = useI18n();
 
   const isInteractive = Boolean(onPress) && !disabled;
 
@@ -80,12 +78,9 @@ export function ListItem({
       {(right || chevron) && (
         <View className="ms-two flex-row items-center gap-two">
           {right}
-          {chevron &&
-            (isArabic ? (
-              <ChevronLeft size={18} color={theme.textMuted} />
-            ) : (
-              <ChevronRight size={18} color={theme.textMuted} />
-            ))}
+          {chevron ? (
+            <NavigationChevron size={18} color={theme.textMuted} />
+          ) : null}
         </View>
       )}
     </View>

@@ -1,4 +1,9 @@
 {
+  "common_print_choose_sections": "اختيار الشعب",
+  "common_print_all_sections": "كل الشعب",
+  "common_print_selected_sections": "{count} شعب محددة",
+  "common_print_certificates_filename": "الشهادات",
+  "common_print_certificates_zip_by_student": "ملف شهادة لكل طالب (ZIP)",
   "bilingual_entry_failure": "تعذر إنشاء الاقتراح، يمكنك متابعة الإدخال يدويًا.",
   "bilingual_entry_loading": "جارٍ إعداد اقتراح محلي...",
   "common_account_avatar_gravatar_desc": "إدارة الـ جرافاتار الخاص بك على موقع gravatar.com.",

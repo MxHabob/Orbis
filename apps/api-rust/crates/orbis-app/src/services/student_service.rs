@@ -30,6 +30,15 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 use uuid::Uuid;
 
+#[derive(Default, serde::Serialize)]
+pub struct BulkFeeResult {
+    pub enrollment_ids: Vec<Uuid>,
+    pub created: usize,
+    pub existing: usize,
+    pub skipped: usize,
+    pub failed: usize,
+}
+
 pub struct StudentService {
     pub student_repo: Arc<dyn StudentRepository>,
     pub person_repo: Arc<dyn PersonRepository>,
@@ -1531,8 +1540,8 @@ impl StudentService {
         Ok(enrollment)
     }
 
-    /// Assess the current month for enrollments in progress under automatic billing.
-    pub async fn assess_current_month_fees(&self, org_id: Uuid) -> Result<(), DomainError> {
+    /// Assess current monthly and term cycles for active automatic-billing enrollments.
+    pub async fn assess_recurring_fees(&self, org_id: Uuid) -> Result<(), DomainError> {
         let settings = self.settings_repo.get_settings(org_id).await?;
         if !settings.admission.policy.auto_assign_fees
             || !self
@@ -1543,13 +1552,16 @@ impl StudentService {
                 .any(|template| {
                     template.is_active
                         && template.is_mandatory
-                        && template.frequency == FeeFrequency::Monthly
+                        && matches!(
+                            template.frequency,
+                            FeeFrequency::Monthly | FeeFrequency::PerTerm
+                        )
                 })
         {
             return Ok(());
         }
         let finance = self.finance_service.as_ref().ok_or_else(|| {
-            DomainError::Internal("Finance service is unavailable for monthly billing".into())
+            DomainError::Internal("Finance service is unavailable for recurring billing".into())
         })?;
         let ctx = RequestContext {
             tenant_id: org_id,
@@ -1619,14 +1631,14 @@ impl StudentService {
                             section
                                 .and_then(|section| section.org_unit_id)
                                 .or(student.org_unit_id),
-                            true,
+                            super::finance_service::FeeAssessment::Recurring,
                         )
                         .await?;
                     Ok(())
                 }
                 .await
                 {
-                    tracing::warn!(enrollment_id = %enrollment.id, %error, "Monthly fee assessment failed");
+                    tracing::warn!(enrollment_id = %enrollment.id, %error, "Recurring fee assessment failed");
                 }
             }
         }
@@ -1725,12 +1737,224 @@ impl StudentService {
         }
     }
 
+    pub async fn bulk_fee_sections(
+        &self,
+        ctx: &RequestContext,
+    ) -> Result<Vec<orbis_domain::entities::section::Section>, DomainError> {
+        self.permission_checker
+            .check(ctx, Permission::FinanceWrite)
+            .await?;
+        Ok(self
+            .section_repo
+            .find_by_org(ctx.tenant_id)
+            .await?
+            .into_iter()
+            .filter(|section| {
+                section.org_id == ctx.tenant_id && section.is_active && !section.is_deleted
+            })
+            .collect())
+    }
+
+    /// Preview or apply one selected template to active enrollments in the given scope.
+    pub async fn apply_bulk_fee(
+        &self,
+        ctx: &RequestContext,
+        template_id: Uuid,
+        template_revision: chrono::DateTime<Utc>,
+        level: Option<&str>,
+        section_id: Option<Uuid>,
+        approved_enrollments: Option<Vec<Uuid>>,
+        billing_at: chrono::DateTime<Utc>,
+    ) -> Result<BulkFeeResult, DomainError> {
+        self.permission_checker
+            .check(ctx, Permission::FinanceWrite)
+            .await?;
+        let org_id = ctx.tenant_id;
+        let finance = self
+            .finance_service
+            .as_ref()
+            .ok_or_else(|| DomainError::Internal("Finance service is unavailable".into()))?;
+        let template = self
+            .fee_template_repo
+            .find_by_id(template_id)
+            .await?
+            .filter(|template| template.org_id == org_id && template.is_active)
+            .ok_or_else(|| DomainError::NotFound("Active fee template not found".into()))?;
+        if template.updated_at != template_revision {
+            return Err(DomainError::Conflict(
+                "The fee template changed. Refresh and review the scope again".into(),
+            ));
+        }
+        let now = billing_at;
+        let calendar = self
+            .calendar_repo
+            .find_current(org_id)
+            .await?
+            .filter(|calendar| calendar.org_id == org_id && !calendar.is_locked)
+            .ok_or_else(|| {
+                DomainError::Validation("An active, unlocked academic year is required".into())
+            })?;
+        let periods = self.period_repo.find_by_year(calendar.id).await?;
+
+        let current_periods: HashMap<_, _> = periods
+            .iter()
+            .filter(|period| {
+                period.org_id == org_id
+                    && period.start_date <= now
+                    && now <= period.end_date
+                    && !matches!(
+                        period.state,
+                        AcademicPeriodState::Closed | AcademicPeriodState::Archived
+                    )
+            })
+            .map(|period| (period.id, period.year_id))
+            .collect();
+        let sections: HashMap<_, _> = self
+            .bulk_fee_sections(ctx)
+            .await?
+            .into_iter()
+            .map(|section| (section.id, section))
+            .collect();
+        if section_id.is_some_and(|id| !sections.contains_key(&id)) {
+            return Err(DomainError::NotFound("Active section not found".into()));
+        }
+
+        let mut enrollments = Vec::new();
+        let mut approved = None;
+        let is_preview = approved_enrollments.is_none();
+        let mut result = BulkFeeResult::default();
+        if let Some(mut ids) = approved_enrollments {
+            if ids.is_empty() || ids.len() > 50 {
+                return Err(DomainError::Validation(
+                    "Choose between 1 and 50 approved enrollments per request".into(),
+                ));
+            }
+            ids.sort_unstable();
+            ids.dedup();
+            result.skipped = ids.len();
+            let selected = self.enrollment_repo.find_by_ids(&ids).await?;
+            let students: Vec<_> = selected
+                .iter()
+                .filter(|enrollment| enrollment.org_id == org_id)
+                .map(|enrollment| enrollment.student_id)
+                .collect();
+            let period_ids: Vec<_> = current_periods.keys().copied().collect();
+            enrollments = self
+                .enrollment_repo
+                .find_by_org_students_and_periods(org_id, &students, &period_ids)
+                .await?;
+            approved = Some(ids.into_iter().collect::<std::collections::HashSet<_>>());
+        } else {
+            for period_id in current_periods.keys() {
+                enrollments.extend(self.enrollment_repo.find_by_period(*period_id).await?);
+            }
+        }
+        enrollments.retain(|enrollment| {
+            enrollment.org_id == org_id
+                && enrollment.status == EnrollmentStatus::Active
+                && current_periods.contains_key(&enrollment.period_id)
+        });
+        // Select the most recent current enrollment before applying the grade or section filter.
+        enrollments.sort_unstable_by_key(|enrollment| {
+            std::cmp::Reverse((enrollment.enrolled_at, enrollment.id))
+        });
+        let mut seen = std::collections::HashSet::new();
+        enrollments.retain(|enrollment| seen.insert(enrollment.student_id));
+        if let Some(approved) = approved {
+            enrollments.retain(|enrollment| approved.contains(&enrollment.id));
+        }
+        enrollments.retain(|enrollment| {
+            let section = enrollment.section_id.and_then(|id| sections.get(&id));
+            let section_level = section.and_then(|section| section.level.as_deref());
+            (enrollment.section_id.is_none() || section.is_some())
+                && section_id.is_none_or(|id| enrollment.section_id == Some(id))
+                && level.is_none_or(|level| {
+                    section_level.is_some_and(|value| value.eq_ignore_ascii_case(level))
+                })
+                && super::finance_service::fee_template_matches(
+                    &template,
+                    section_level,
+                    enrollment.study_mode,
+                )
+        });
+
+        let mut active_students = HashMap::new();
+        let student_ids: Vec<_> = enrollments
+            .iter()
+            .map(|enrollment| enrollment.student_id)
+            .collect();
+        for chunk in student_ids.chunks(200) {
+            active_students.extend(
+                self.student_repo
+                    .find_by_ids(chunk)
+                    .await?
+                    .into_iter()
+                    .filter(|student| {
+                        student.org_id == org_id
+                            && !student.is_deleted
+                            && student.status == StudentStatus::Active
+                    })
+                    .map(|student| (student.id, student)),
+            );
+        }
+        enrollments.retain(|enrollment| active_students.contains_key(&enrollment.student_id));
+        if is_preview {
+            result.enrollment_ids = enrollments
+                .into_iter()
+                .map(|enrollment| enrollment.id)
+                .collect();
+            return Ok(result);
+        }
+
+        result.skipped = result.skipped.saturating_sub(enrollments.len());
+        let timezone = finance.organization_timezone(org_id).await?;
+        let mut by_year = HashMap::<Uuid, Vec<_>>::new();
+        for period in periods.into_iter().filter(|period| period.org_id == org_id) {
+            by_year.entry(period.year_id).or_default().push(period);
+        }
+        for enrollment in enrollments {
+            let year = current_periods[&enrollment.period_id];
+            let student = &active_students[&enrollment.student_id];
+            let org_unit = enrollment
+                .section_id
+                .and_then(|id| sections.get(&id))
+                .and_then(|section| section.org_unit_id)
+                .or(student.org_unit_id);
+            match finance
+                .bill_selected_template(
+                    ctx,
+                    enrollment.period_id,
+                    enrollment.student_id,
+                    Some(enrollment.id),
+                    &template,
+                    None,
+                    None,
+                    Some(year),
+                    &by_year[&year],
+                    now,
+                    timezone,
+                    org_unit,
+                )
+                .await
+            {
+                Ok((_, true)) => result.created += 1,
+                Ok((_, false)) => result.existing += 1,
+                Err(error) => {
+                    tracing::warn!(enrollment_id = %enrollment.id, template_id = %template.id, %error, "Bulk fee assessment failed");
+                    result.failed += 1;
+                }
+            }
+        }
+        Ok(result)
+    }
+
     /// Re-run idempotent mandatory-fee assessment for an active enrollment.
     /// This is the recovery path when approval completed but billing failed.
     pub async fn assess_enrollment_fees(
         &self,
         ctx: &RequestContext,
         enrollment_id: Uuid,
+        use_current_templates: bool,
     ) -> Result<Vec<StudentFee>, DomainError> {
         self.permission_checker
             .check(ctx, Permission::FinanceWrite)
@@ -1752,6 +1976,54 @@ impl StudentService {
             .await?
             .filter(|row| row.org_id == ctx.tenant_id)
             .ok_or_else(|| DomainError::NotFound("Student not found".into()))?;
+        if use_current_templates {
+            let finance = self.finance_service.as_ref().ok_or_else(|| {
+                DomainError::Internal("Finance service is unavailable for billing".into())
+            })?;
+            let period = self
+                .period_repo
+                .find_by_id(enrollment.period_id)
+                .await?
+                .filter(|period| period.org_id == ctx.tenant_id)
+                .ok_or_else(|| DomainError::NotFound("Enrollment period not found".into()))?;
+            let now = Utc::now();
+            if now < period.start_date || now > period.end_date {
+                return Err(DomainError::Validation(
+                    "Current fees can only be applied during the enrollment period".into(),
+                ));
+            }
+            let section = if let Some(id) = enrollment.section_id {
+                Some(
+                    self.section_repo
+                        .find_by_id(id)
+                        .await?
+                        .filter(|section| section.org_id == ctx.tenant_id && !section.is_deleted)
+                        .ok_or_else(|| {
+                            DomainError::NotFound("Enrollment section not found".into())
+                        })?,
+                )
+            } else {
+                None
+            };
+            return finance
+                .assess_mandatory_fees(
+                    ctx,
+                    ctx.tenant_id,
+                    enrollment.period_id,
+                    enrollment.student_id,
+                    enrollment.id,
+                    section
+                        .as_ref()
+                        .and_then(|section| section.level.as_deref()),
+                    enrollment.study_mode,
+                    section
+                        .as_ref()
+                        .and_then(|section| section.org_unit_id)
+                        .or(student.org_unit_id),
+                    super::finance_service::FeeAssessment::Current,
+                )
+                .await;
+        }
         let settings = self.settings_repo.get_settings(ctx.tenant_id).await?;
         self.assess_registration_fees(
             ctx,

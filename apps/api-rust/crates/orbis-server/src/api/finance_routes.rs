@@ -323,6 +323,7 @@ pub struct PaymentDto {
     pub reference: Option<String>,
     pub receipt_number: Option<String>,
     pub journal_entry_id: Option<Uuid>,
+    pub status: String,
     pub paid_at: DateTime<Utc>,
     pub created_by: Option<Uuid>,
     pub created_at: DateTime<Utc>,
@@ -1067,6 +1068,125 @@ pub async fn list_fee_templates(
     Ok(ApiResponse::ok(dtos))
 }
 
+#[derive(Serialize, ToSchema)]
+pub struct BulkFeeSection {
+    id: Uuid,
+    name: String,
+    name_ar: Option<String>,
+    level: Option<String>,
+}
+
+#[utoipa::path(get, path = "/api/v1/student-fees/bulk",
+    responses((status = 200, body = Vec<BulkFeeSection>)), security(("bearer" = [])), tag = "Finance")]
+pub async fn bulk_fee_sections(
+    ctx: AuthContext,
+    State(state): State<AppState>,
+) -> Result<Json<ApiResponse<Vec<BulkFeeSection>>>, ApiError> {
+    let sections = state
+        .student_service
+        .bulk_fee_sections(&ctx)
+        .await?
+        .into_iter()
+        .map(|section| BulkFeeSection {
+            id: section.id,
+            name: section.name,
+            name_ar: section.name_ar,
+            level: section.level,
+        })
+        .collect();
+    Ok(ApiResponse::ok(sections))
+}
+
+#[derive(Deserialize, ToSchema)]
+pub struct BulkFeeRequest {
+    template_id: Uuid,
+    template_revision: DateTime<Utc>,
+    level: Option<String>,
+    section_id: Option<Uuid>,
+    enrollment_ids: Option<Vec<Uuid>>,
+    job_id: Option<Uuid>,
+}
+
+#[derive(Serialize, ToSchema)]
+#[serde(untagged)]
+pub enum BulkFeeResponse {
+    Preview { enrollment_ids: Vec<Uuid> },
+    Queued { job_id: Uuid },
+}
+
+#[utoipa::path(post, path = "/api/v1/student-fees/bulk", request_body = BulkFeeRequest,
+    responses((status = 200, body = BulkFeeResponse), (status = 202, body = BulkFeeResponse)),
+    security(("bearer" = [])), tag = "Finance")]
+pub async fn bulk_fee(
+    ctx: AuthContext,
+    State(state): State<AppState>,
+    Json(request): Json<BulkFeeRequest>,
+) -> Result<(axum::http::StatusCode, Json<ApiResponse<BulkFeeResponse>>), ApiError> {
+    use orbis_infra::repositories::job_persistence::{BulkFeeJobPayload, enqueue_bulk_fee};
+
+    let level = request
+        .level
+        .as_deref()
+        .map(str::trim)
+        .filter(|level| !level.is_empty());
+    match (request.job_id, request.enrollment_ids) {
+        (None, None) => {
+            let result = state
+                .student_service
+                .apply_bulk_fee(
+                    &ctx,
+                    request.template_id,
+                    request.template_revision,
+                    level,
+                    request.section_id,
+                    None,
+                    Utc::now(),
+                )
+                .await?;
+            Ok((
+                axum::http::StatusCode::OK,
+                ApiResponse::ok(BulkFeeResponse::Preview {
+                    enrollment_ids: result.enrollment_ids,
+                }),
+            ))
+        }
+        (Some(job_id), Some(mut enrollment_ids)) => {
+            state
+                .permission_checker
+                .check(
+                    &ctx,
+                    orbis_domain::iam::permission::Permission::FinanceWrite,
+                )
+                .await?;
+            enrollment_ids.sort_unstable();
+            enrollment_ids.dedup();
+            enqueue_bulk_fee(
+                &state.db,
+                &ctx,
+                job_id,
+                BulkFeeJobPayload {
+                    actor: ctx.actor.clone(),
+                    org_unit_path: ctx.org_unit_path.clone(),
+                    template_id: request.template_id,
+                    template_revision: request.template_revision,
+                    level: level.map(str::to_owned),
+                    section_id: request.section_id,
+                    enrollment_ids,
+                },
+            )
+            .await?;
+            state.emit_invalidation(ctx.tenant_id, "jobs", "/api/v1/jobs/active");
+            Ok((
+                axum::http::StatusCode::ACCEPTED,
+                ApiResponse::ok(BulkFeeResponse::Queued { job_id }),
+            ))
+        }
+        _ => Err(ApiError::bad_request(
+            "An enrollment selection and operation ID are required to queue billing",
+        )),
+    }
+}
+
 #[utoipa::path(post, path = "/api/v1/student-fees", request_body = GenerateFeeRequest,
     responses((status = 201, body = StudentFeeDto)), security(("bearer" = [])), tag = "Finance")]
 pub async fn generate_fee(
@@ -1110,6 +1230,53 @@ pub async fn generate_fee(
     }))
 }
 
+async fn authorize_fee_view(
+    ctx: &AuthContext,
+    state: &AppState,
+    student_id: Option<Uuid>,
+) -> Result<(), ApiError> {
+    use orbis_domain::{errors::DomainError, iam::permission::Permission};
+
+    match state
+        .permission_checker
+        .check(ctx, Permission::FinanceRead)
+        .await
+    {
+        Ok(()) => return Ok(()),
+        Err(DomainError::Forbidden(_) | DomainError::Unauthorized(_)) => {}
+        Err(error) => return Err(error.into()),
+    }
+
+    let denied = || ApiError::forbidden("Student fee access denied");
+    let student_id = student_id.ok_or_else(denied)?;
+    let orbis_domain::iam::actor::Actor::User(actor_id) = ctx.actor else {
+        return Err(denied());
+    };
+    let user = state
+        .user_repo
+        .find_by_id(actor_id)
+        .await?
+        .filter(|user| user.org_id == ctx.tenant_id && !user.is_deleted)
+        .ok_or_else(denied)?;
+    let student = state
+        .student_repo
+        .find_by_id(student_id)
+        .await?
+        .filter(|student| student.org_id == ctx.tenant_id && !student.is_deleted)
+        .ok_or_else(denied)?;
+    if student.person_id == user.person_id
+        || state
+            .student_guardian_repo
+            .find_by_student(student_id)
+            .await?
+            .iter()
+            .any(|link| link.guardian_id == user.person_id && link.is_payer)
+    {
+        return Ok(());
+    }
+    Err(denied())
+}
+
 #[utoipa::path(get, path = "/api/v1/student-fees",
     responses((status = 200, body = StudentFeePageResponse)), security(("bearer" = [])), tag = "Finance")]
 pub async fn list_fees(
@@ -1117,10 +1284,7 @@ pub async fn list_fees(
     State(state): State<AppState>,
     Query(q): Query<FeeQuery>,
 ) -> Result<Json<ApiResponse<PaginatedList<StudentFeeDto>>>, ApiError> {
-    state
-        .permission_checker
-        .check(&ctx, orbis_domain::iam::permission::Permission::FinanceRead)
-        .await?;
+    authorize_fee_view(&ctx, &state, q.student_id).await?;
     let page = q.page.unwrap_or(1).max(1);
     let page_size = q.page_size.unwrap_or(50).clamp(1, 100);
     let filter = orbis_domain::queries::filters::StudentFeeFilter {
@@ -1187,10 +1351,7 @@ pub async fn summarize_student_fees(
     State(state): State<AppState>,
     Query(q): Query<FeeQuery>,
 ) -> Result<Json<ApiResponse<Vec<StudentFeeSummaryDto>>>, ApiError> {
-    state
-        .permission_checker
-        .check(&ctx, orbis_domain::iam::permission::Permission::FinanceRead)
-        .await?;
+    authorize_fee_view(&ctx, &state, q.student_id).await?;
     let summary = state
         .finance_service
         .summarize_student_fees(
@@ -1304,6 +1465,8 @@ pub async fn get_finance_overview(
 
 #[derive(Deserialize)]
 pub struct CreateCheckoutLinkRequest {
+    #[serde(default)]
+    pub notify_fee_payer: bool,
     pub fee_id: Option<Uuid>,
     pub student_id: Option<Uuid>,
     pub enrollment_id: Option<Uuid>,
@@ -1321,14 +1484,131 @@ pub struct CreateCheckoutLinkRequest {
     pub cancel_url: Option<String>,
 }
 
+#[derive(Serialize)]
+pub struct CheckoutLinkResponse {
+    #[serde(flatten)]
+    pub link: orbis_domain::entities::integration_pipeline::CheckoutLinkResult,
+    pub guardian_notification_created: Option<bool>,
+}
+
+async fn linked_checkout_payer(
+    state: &AppState,
+    ctx: &AuthContext,
+    request: &CreateCheckoutLinkRequest,
+) -> Result<(Uuid, Uuid), ApiError> {
+    use orbis_domain::iam::permission::Permission;
+
+    state
+        .permission_checker
+        .check(ctx, Permission::ProcessPayment)
+        .await?;
+    let unavailable = || {
+        ApiError::bad_request(
+            "Select one student account with one active fee payer to deliver a checkout link",
+        )
+    };
+    if request
+        .additional_allocations
+        .as_ref()
+        .is_some_and(|items| !items.is_empty())
+    {
+        return Err(unavailable());
+    }
+    let student_id = if let Some(fee_id) = request.fee_id {
+        state
+            .student_fee_repo
+            .find_by_id(fee_id)
+            .await?
+            .filter(|fee| fee.org_id == ctx.tenant_id)
+            .map(|fee| fee.student_id)
+    } else if let Some(account_id) = request.receivable_account_id {
+        state
+            .account_repo
+            .find_by_id(account_id)
+            .await?
+            .filter(|account| {
+                account.org_id == ctx.tenant_id && account.entity_type.as_deref() == Some("student")
+            })
+            .and_then(|account| account.entity_id)
+    } else {
+        None
+    }
+    .ok_or_else(unavailable)?;
+    state
+        .student_repo
+        .find_by_id(student_id)
+        .await?
+        .filter(|student| student.org_id == ctx.tenant_id && !student.is_deleted)
+        .ok_or_else(unavailable)?;
+    let payer_ids: std::collections::HashSet<_> = state
+        .student_guardian_repo
+        .find_by_student(student_id)
+        .await?
+        .into_iter()
+        .filter(|link| link.is_payer)
+        .map(|link| link.guardian_id)
+        .collect();
+    if payer_ids.len() != 1 {
+        return Err(unavailable());
+    }
+    let person_id = payer_ids.into_iter().next().ok_or_else(unavailable)?;
+    let recipients = state
+        .user_repo
+        .active_ids_by_person(ctx.tenant_id, person_id)
+        .await?;
+    let [recipient] = recipients.as_slice() else {
+        return Err(unavailable());
+    };
+    Ok((student_id, *recipient))
+}
+
+fn is_hosted_checkout_url(url: &str) -> bool {
+    !url.contains('\\')
+        && url.parse::<axum::http::Uri>().is_ok_and(|uri| {
+            uri.scheme_str() == Some("https")
+                && uri.authority().is_some_and(|authority| {
+                    !authority.as_str().contains('@') && !authority.host().is_empty()
+                })
+        })
+}
+
+#[cfg(test)]
+#[test]
+fn hosted_checkout_requires_https_without_credentials() {
+    assert!(is_hosted_checkout_url(
+        "https://payments.example.test/session/abc?ref=1"
+    ));
+    assert!(!is_hosted_checkout_url(
+        "http://payments.example.test/session/abc"
+    ));
+    assert!(!is_hosted_checkout_url(
+        "https://payments.example.test@other.example.test/session/abc"
+    ));
+    assert!(!is_hosted_checkout_url(
+        "//payments.example.test/session/abc"
+    ));
+    assert!(!is_hosted_checkout_url("orbis://pay"));
+}
+
 pub async fn create_checkout_link(
     ctx: AuthContext,
     State(state): State<AppState>,
     Json(p): Json<CreateCheckoutLinkRequest>,
-) -> Result<
-    Json<ApiResponse<orbis_domain::entities::integration_pipeline::CheckoutLinkResult>>,
-    ApiError,
-> {
+) -> Result<Json<ApiResponse<CheckoutLinkResponse>>, ApiError> {
+    let payer = if p.notify_fee_payer {
+        Some(linked_checkout_payer(&state, &ctx, &p).await?)
+    } else {
+        None
+    };
+    let requested_amount = p.amount;
+    let requested_currency = p
+        .currency_code
+        .as_deref()
+        .unwrap_or_default()
+        .to_uppercase();
+    let display_amount = format!("{requested_amount} {requested_currency}")
+        .trim_end()
+        .to_owned();
     let method = match p.method.to_lowercase().as_str() {
         "bank_transfer" => PaymentMethod::BankTransfer,
         "check" => PaymentMethod::Check,
@@ -1356,7 +1636,7 @@ pub async fn create_checkout_link(
             &ctx,
             ctx.tenant_id,
             p.fee_id,
-            p.student_id,
+            payer.map(|(student_id, _)| student_id).or(p.student_id),
             p.enrollment_id,
             p.account_id,
             p.receivable_account_id,
@@ -1382,7 +1662,42 @@ pub async fn create_checkout_link(
             cancel_url,
         )
         .await?;
-    Ok(ApiResponse::ok(link))
+    let guardian_notification_created = if let Some((student_id, recipient_user_id)) = payer {
+        if is_hosted_checkout_url(&link.checkout_url) {
+            let delivered = state
+                .notification_service
+                .create(orbis_app::services::CreateNotificationInput {
+                    org_id: ctx.tenant_id,
+                    recipient_user_id,
+                    category: "finance".into(),
+                    priority: "normal".into(),
+                    title: "School payment request".into(),
+                    title_ar: Some("طلب دفع من المدرسة".into()),
+                    body: format!(
+                        "Requested amount: {display_amount}. Review the details before paying."
+                    ),
+                    body_ar: Some(format!(
+                        "المبلغ المطلوب {display_amount}. راجع التفاصيل في بوابة الدفع قبل التأكيد."
+                    )),
+                    entity_type: Some("student".into()),
+                    entity_id: Some(student_id),
+                    action_route: Some(link.checkout_url.clone()),
+                    source_event: "GuardianCheckoutLink".into(),
+                    correlation_id: format!("guardian-checkout-{}", link.payment_id),
+                    expires_at: None,
+                })
+                .await;
+            Some(delivered.is_ok_and(|notification| !notification.is_dismissed))
+        } else {
+            Some(false)
+        }
+    } else {
+        None
+    };
+    Ok(ApiResponse::ok(CheckoutLinkResponse {
+        link,
+        guardian_notification_created,
+    }))
 }
 
 #[utoipa::path(post, path = "/api/v1/payments", request_body = ProcessPaymentRequest,
@@ -1453,6 +1768,7 @@ pub async fn process_payment(
         reference: pay.reference,
         receipt_number: pay.receipt_number,
         journal_entry_id: pay.journal_entry_id,
+        status: "posted".into(),
         paid_at: pay.paid_at,
         created_by: pay.created_by,
         created_at: pay.created_at,
@@ -1525,6 +1841,26 @@ pub async fn list_payments(
         .finance_service
         .list_payments(ctx.tenant_id, filter, q.from_date, q.to_date)
         .await?;
+    use orbis_infra::models::journal_entry;
+    use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
+    let journal_ids: Vec<_> = payments
+        .items
+        .iter()
+        .filter_map(|payment| payment.journal_entry_id)
+        .collect();
+    let journals: std::collections::HashMap<_, _> = if journal_ids.is_empty() {
+        Default::default()
+    } else {
+        journal_entry::Entity::find()
+            .filter(journal_entry::Column::OrgId.eq(ctx.tenant_id))
+            .filter(journal_entry::Column::Id.is_in(journal_ids))
+            .all(&state.db)
+            .await
+            .map_err(|error| ApiError::internal(error.to_string()))?
+            .into_iter()
+            .map(|entry| (entry.id, entry))
+            .collect()
+    };
     let result = PaginatedList::new(
         payments
             .items
@@ -1543,6 +1879,11 @@ pub async fn list_payments(
                 reference: p.reference,
                 receipt_number: p.receipt_number,
                 journal_entry_id: p.journal_entry_id,
+                status: match p.journal_entry_id.and_then(|id| journals.get(&id)) {
+                    Some(journal) if journal.is_reversed == Some(true) => "corrected".into(),
+                    Some(journal) => journal.status.clone().unwrap_or_else(|| "unposted".into()),
+                    None => "unposted".into(),
+                },
                 paid_at: p.paid_at,
                 created_by: p.created_by,
                 created_at: p.created_at,
@@ -2257,6 +2598,40 @@ pub async fn delete_student_fee(
     Ok(ApiResponse::ok(true))
 }
 
+#[derive(Deserialize, ToSchema)]
+#[serde(tag = "operation", rename_all = "snake_case")]
+pub enum UpdatePaymentRequest {
+    Reference { reference: String, reason: String },
+    Reverse { reason: String },
+}
+
+#[utoipa::path(patch, path = "/api/v1/payments/{id}",
+    params(("id" = Uuid, Path, description = "Payment ID")),
+    request_body = UpdatePaymentRequest,
+    responses((status = 200, body = bool)), security(("bearer" = [])), tag = "Finance")]
+pub async fn update_payment(
+    ctx: AuthContext,
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+    Json(req): Json<UpdatePaymentRequest>,
+) -> Result<Json<ApiResponse<bool>>, ApiError> {
+    match req {
+        UpdatePaymentRequest::Reference { reference, reason } => {
+            state
+                .finance_service
+                .edit_payment_reference(&ctx, id, reference, reason)
+                .await?;
+        }
+        UpdatePaymentRequest::Reverse { reason } => {
+            state
+                .finance_service
+                .correct_payment(&ctx, ctx.tenant_id, id, reason)
+                .await?;
+        }
+    }
+    Ok(ApiResponse::ok(true))
+}
+
 #[utoipa::path(delete, path = "/api/v1/payments/{id}",
     params(("id" = Uuid, Path, description = "Payment ID")),
     responses((status = 200, body = bool)), security(("bearer" = [])), tag = "Finance")]
@@ -2911,13 +3286,20 @@ pub fn routes() -> Router<AppState> {
         )
         .route("/api/v1/student-fees", post(generate_fee).get(list_fees))
         .route("/api/v1/student-fees/summary", get(summarize_student_fees))
+        .route(
+            "/api/v1/student-fees/bulk",
+            get(bulk_fee_sections).post(bulk_fee),
+        )
         .route("/api/v1/student-fees/:id", delete(delete_student_fee))
         .route("/api/v1/student-fees/:id/split", post(split_fee))
         .route("/api/v1/student-fees/:id/refund", post(refund_fee))
         .route("/api/v1/payments", post(process_payment).get(list_payments))
         .route("/api/v1/payments/checkout-link", post(create_checkout_link))
         .route("/api/v1/payments/attempts/:id", get(gateway_payment_status))
-        .route("/api/v1/payments/:id", delete(delete_payment))
+        .route(
+            "/api/v1/payments/:id",
+            patch(update_payment).delete(delete_payment),
+        )
         .route(
             "/api/v1/currencies",
             get(list_currencies).post(create_currency),

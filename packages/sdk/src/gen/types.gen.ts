@@ -2660,6 +2660,7 @@ export type PaginatedOverrideRequestsDto = {
 export type PaymentDto = {
   account_id: string;
   amount: string;
+  status?: string;
   created_at: string;
   created_by?: string | null;
   currency_code: string;

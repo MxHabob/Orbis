@@ -1261,6 +1261,61 @@ impl JournalEntryRepository for FinanceRepoImpl {
             .map_err(|error| DomainError::Internal(error.to_string()))?;
         insert_journal_lines(&txn, entry).await?;
         apply_account_balance_deltas(&txn, entry).await?;
+        if entry.source_type == "closing" {
+            use crate::models::academic_calendar;
+            let calendar_id = entry
+                .calendar_id
+                .filter(|id| Some(*id) == entry.source_id)
+                .ok_or_else(|| {
+                    DomainError::Validation("Closing journal requires its calendar".into())
+                })?;
+            let locked = academic_calendar::Entity::update_many()
+                .col_expr(
+                    academic_calendar::Column::ClosingEntryId,
+                    Expr::value(entry.id),
+                )
+                .col_expr(academic_calendar::Column::Status, Expr::value("closed"))
+                .col_expr(academic_calendar::Column::IsLocked, Expr::value(true))
+                .col_expr(
+                    academic_calendar::Column::LockedAt,
+                    Expr::value(entry.updated_at),
+                )
+                .col_expr(
+                    academic_calendar::Column::LockedBy,
+                    Expr::value(ctx.user_id()),
+                )
+                .col_expr(
+                    academic_calendar::Column::UpdatedAt,
+                    Expr::value(entry.updated_at),
+                )
+                .filter(academic_calendar::Column::Id.eq(calendar_id))
+                .filter(academic_calendar::Column::OrgId.eq(entry.org_id))
+                .filter(academic_calendar::Column::ClosingEntryId.is_null())
+                .filter(academic_calendar::Column::IsLocked.eq(false))
+                .filter(academic_calendar::Column::Status.is_not_in(["closed", "archived"]))
+                .exec(&txn)
+                .await
+                .map_err(|error| DomainError::Internal(error.to_string()))?;
+            if locked.rows_affected != 1 {
+                return Err(DomainError::ConcurrencyConflict(
+                    "Accounting calendar is already closed or locked".into(),
+                ));
+            }
+            super::domain_event_persistence::insert_event(
+                &txn,
+                ctx,
+                &DomainEvent::AcademicCalendarUpdated {
+                    year_id: calendar_id,
+                    org_id: entry.org_id,
+                    timestamp: entry.updated_at,
+                },
+                entry.org_id,
+                "academic_calendar",
+                Some(calendar_id),
+                None,
+            )
+            .await?;
+        }
         let event = if entry.status == JournalPostingStatus::Posted {
             DomainEvent::JournalEntryPosted {
                 entry_id: entry.id,
@@ -1296,6 +1351,7 @@ impl JournalEntryRepository for FinanceRepoImpl {
         entry: &DomainJournalEntry,
         original_id: Uuid,
         reason: &str,
+        receipt: Option<(Uuid, Option<(&DomainStudentFee, &DomainStudentFee)>)>,
     ) -> Result<(), DomainError> {
         if ctx.tenant_id != entry.org_id {
             return Err(DomainError::Unauthorized("Organization mismatch".into()));
@@ -1330,7 +1386,9 @@ impl JournalEntryRepository for FinanceRepoImpl {
                 Condition::any()
                     .add(journal_entry::Column::IsReversed.eq(false))
                     .add(journal_entry::Column::IsReversed.is_null()),
-            )
+            );
+        let update = update
+            .filter(journal_entry::Column::Status.eq("posted"))
             .exec(&txn)
             .await
             .map_err(|error| DomainError::Internal(error.to_string()))?;
@@ -1357,6 +1415,24 @@ impl JournalEntryRepository for FinanceRepoImpl {
             return Err(DomainError::Conflict(
                 "Reverse the payroll disbursement before reversing its accrual".into(),
             ));
+        }
+        if let Some((payment_id, fee_update)) = receipt {
+            if JournalEntryEntity::find()
+                .filter(journal_entry::Column::OrgId.eq(entry.org_id))
+                .filter(journal_entry::Column::SourceId.eq(payment_id))
+                .filter(journal_entry::Column::SourceType.eq("student_fee_refund"))
+                .one(&txn)
+                .await
+                .map_err(|error| DomainError::Internal(error.to_string()))?
+                .is_some()
+            {
+                return Err(DomainError::Conflict(
+                    "A receipt with refunds cannot be corrected".into(),
+                ));
+            }
+            if let Some((previous, updated)) = fee_update {
+                update_fee_balance(&txn, previous, updated).await?;
+            }
         }
         journal_header(entry)
             .insert(&txn)
@@ -1451,10 +1527,17 @@ fn map_fee_template_model_to_domain(m: fee_template::Model) -> DomainFeeTemplate
         applicable_study_modes: m
             .applicable_study_modes
             .and_then(|v| serde_json::from_value(v).ok()),
-        frequency: match m.frequency.as_deref().unwrap_or("per_term") {
+        frequency: match m
+            .frequency
+            .as_deref()
+            .unwrap_or("per_term")
+            .trim()
+            .to_ascii_lowercase()
+            .as_str()
+        {
             "once" => FeeFrequency::Once,
             "monthly" => FeeFrequency::Monthly,
-            "annual" => FeeFrequency::Annual,
+            "annual" | "yearly" => FeeFrequency::Annual,
             _ => FeeFrequency::PerTerm,
         },
         is_mandatory: m.is_mandatory,
@@ -2677,6 +2760,38 @@ impl StudentFeeRepository for FinanceRepoImpl {
             .begin()
             .await
             .map_err(|error| DomainError::Internal(error.to_string()))?;
+        let payment_id = entry
+            .source_id
+            .ok_or_else(|| DomainError::Validation("Refund has no original payment".into()))?;
+        let payment = PaymentEntity::find_by_id(payment_id)
+            .filter(payment::Column::OrgId.eq(entry.org_id))
+            .one(&txn)
+            .await
+            .map_err(|error| DomainError::Internal(error.to_string()))?
+            .ok_or_else(|| DomainError::Conflict("Original payment no longer exists".into()))?;
+        let journal_id = payment
+            .journal_entry_id
+            .ok_or_else(|| DomainError::Conflict("Original payment journal is missing".into()))?;
+        let updated_original = JournalEntryEntity::update_many()
+            .col_expr(
+                journal_entry::Column::Version,
+                Expr::col(journal_entry::Column::Version).add(1),
+            )
+            .filter(journal_entry::Column::Id.eq(journal_id))
+            .filter(journal_entry::Column::OrgId.eq(entry.org_id))
+            .filter(
+                Condition::any()
+                    .add(journal_entry::Column::IsReversed.eq(false))
+                    .add(journal_entry::Column::IsReversed.is_null()),
+            )
+            .exec(&txn)
+            .await
+            .map_err(|error| DomainError::Internal(error.to_string()))?;
+        if updated_original.rows_affected != 1 {
+            return Err(DomainError::Conflict(
+                "Original payment journal is missing or reversed".into(),
+            ));
+        }
         update_fee_balance(&txn, previous, updated).await?;
         journal_header(entry)
             .insert(&txn)
@@ -3208,6 +3323,76 @@ impl PaymentRepository for FinanceRepoImpl {
             page,
             page_size,
         ))
+    }
+
+    async fn update_payment_reference(
+        &self,
+        ctx: &RequestContext,
+        payment: &DomainPayment,
+        reference: Option<String>,
+        reason: &str,
+    ) -> Result<(), DomainError> {
+        let txn = self
+            .db
+            .begin()
+            .await
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        let journal_id = payment
+            .journal_entry_id
+            .ok_or_else(|| DomainError::Conflict("Receipt journal is missing".into()))?;
+        let reserved = JournalEntryEntity::update_many()
+            .col_expr(
+                journal_entry::Column::Version,
+                Expr::col(journal_entry::Column::Version).add(1),
+            )
+            .filter(journal_entry::Column::Id.eq(journal_id))
+            .filter(journal_entry::Column::OrgId.eq(ctx.tenant_id))
+            .filter(journal_entry::Column::Status.eq("posted"))
+            .filter(
+                Condition::any()
+                    .add(journal_entry::Column::IsReversed.eq(false))
+                    .add(journal_entry::Column::IsReversed.is_null()),
+            )
+            .exec(&txn)
+            .await
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        if reserved.rows_affected != 1 {
+            return Err(DomainError::Conflict("Receipt status has changed".into()));
+        }
+        let now = Utc::now();
+        let changed = PaymentEntity::update_many()
+            .col_expr(payment::Column::Reference, Expr::value(reference.clone()))
+            .col_expr(payment::Column::UpdatedAt, Expr::value(now))
+            .filter(payment::Column::Id.eq(payment.id))
+            .filter(payment::Column::OrgId.eq(ctx.tenant_id))
+            .filter(payment::Column::UpdatedAt.eq(payment.updated_at))
+            .exec(&txn)
+            .await
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        if changed.rows_affected != 1 {
+            return Err(DomainError::ConcurrencyConflict(
+                "Payment reference was changed by another user".into(),
+            ));
+        }
+        super::domain_event_persistence::insert_event(
+            &txn,
+            ctx,
+            &DomainEvent::PaymentReferenceUpdated {
+                payment_id: payment.id,
+                previous_reference: payment.reference.clone(),
+                reference,
+                reason: reason.to_owned(),
+                timestamp: now,
+            },
+            ctx.tenant_id,
+            "payment",
+            Some(payment.id),
+            payment.org_unit_id,
+        )
+        .await?;
+        txn.commit()
+            .await
+            .map_err(|e| DomainError::Internal(e.to_string()))
     }
 
     async fn delete_payment_posting(
@@ -5414,7 +5599,7 @@ mod tests {
         ));
         let reversal = test_entry(org_id, Uuid::new_v4(), now);
         assert!(matches!(
-            repo.save_reversal(&ctx, &reversal, accrual.id, "test")
+            repo.save_reversal(&ctx, &reversal, accrual.id, "test", None)
                 .await,
             Err(DomainError::Conflict(_))
         ));
@@ -5486,7 +5671,7 @@ mod tests {
             .map(|item| line(item.account_id, item.credit_amount, item.debit_amount))
             .collect();
         assert!(
-            repo.save_reversal(&ctx, &reversal, original.id, "duplicate ID")
+            repo.save_reversal(&ctx, &reversal, original.id, "duplicate ID", None)
                 .await
                 .is_err()
         );
@@ -5497,11 +5682,11 @@ mod tests {
         assert!(!stored.is_reversed);
 
         reversal.id = Uuid::new_v4();
-        repo.save_reversal(&ctx, &reversal, original.id, "test")
+        repo.save_reversal(&ctx, &reversal, original.id, "test", None)
             .await
             .unwrap();
         assert!(
-            repo.save_reversal(&ctx, &reversal, original.id, "second reversal")
+            repo.save_reversal(&ctx, &reversal, original.id, "second reversal", None)
                 .await
                 .is_err()
         );
@@ -5720,16 +5905,267 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn calendar_closing_commits_journal_and_lock_together() {
+        let db = Database::connect("sqlite::memory:").await.unwrap();
+        create_payment_tables(&db).await;
+        db.execute_unprepared(
+            "CREATE TABLE academic_calendars (
+            id BLOB PRIMARY KEY, org_id BLOB NOT NULL, status TEXT NOT NULL,
+            is_locked BOOLEAN NOT NULL, closing_entry_id BLOB NULL,
+            locked_at TEXT, locked_by BLOB, updated_at TEXT
+        )",
+        )
+        .await
+        .unwrap();
+        let repo = FinanceRepoImpl { db: db.clone() };
+        let org_id = Uuid::new_v4();
+        register_test_org(&db, org_id).await;
+        let ctx = test_context(org_id);
+        let calendar = Uuid::new_v4();
+        db.execute(Statement::from_sql_and_values(
+            sea_orm::DbBackend::Sqlite,
+            "INSERT INTO academic_calendars (id, org_id, status, is_locked) VALUES (?, ?, 'active', FALSE)",
+            [calendar.into(), org_id.into()],
+        )).await.unwrap();
+        let mut closing = test_entry(org_id, Uuid::new_v4(), Utc::now());
+        closing.calendar_id = Some(calendar);
+        closing.source_id = Some(calendar);
+        closing.source_type = "closing".into();
+        JournalEntryRepository::save(&repo, &ctx, &closing)
+            .await
+            .unwrap();
+        let row = db
+            .query_one(Statement::from_sql_and_values(
+                sea_orm::DbBackend::Sqlite,
+                "SELECT closing_entry_id, status, is_locked FROM academic_calendars WHERE id = ?",
+                [calendar.into()],
+            ))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            row.try_get::<Uuid>("", "closing_entry_id").unwrap(),
+            closing.id
+        );
+        assert_eq!(row.try_get::<String>("", "status").unwrap(), "closed");
+        assert!(row.try_get::<bool>("", "is_locked").unwrap());
+
+        let mut duplicate = closing.clone();
+        duplicate.id = Uuid::new_v4();
+        duplicate.reference_number = format!("CLOSE-{}", duplicate.id);
+        for line in &mut duplicate.lines {
+            line.id = Uuid::new_v4();
+        }
+        assert!(
+            JournalEntryRepository::save(&repo, &ctx, &duplicate)
+                .await
+                .is_err()
+        );
+        assert!(
+            JournalEntryRepository::find_by_id(&repo, duplicate.id)
+                .await
+                .unwrap()
+                .is_none()
+        );
+        let balances = account_balance::Entity::find()
+            .filter(account_balance::Column::OrgId.eq(org_id))
+            .all(&db)
+            .await
+            .unwrap();
+        assert_eq!(balances.len(), 2);
+        assert!(
+            balances
+                .iter()
+                .all(|row| row.period_debit + row.period_credit == closing.amount)
+        );
+    }
+
+    #[tokio::test]
+    async fn fee_billing_key_retries_keep_one_invoice_and_one_ledger_posting() {
+        let db = Database::connect("sqlite::memory:").await.unwrap();
+        create_payment_tables(&db).await;
+        db.execute_unprepared("CREATE UNIQUE INDEX idx_fee_cycle_test ON student_fees (org_id, billing_key) WHERE billing_key IS NOT NULL")
+            .await.unwrap();
+        let repo = FinanceRepoImpl { db: db.clone() };
+        let now = Utc::now();
+        let org_id = Uuid::new_v4();
+        register_test_org(&db, org_id).await;
+        let ctx = test_context(org_id);
+        let mut fee = test_fee(org_id, now);
+        fee.billing_key = Some(format!(
+            "mandatory:{}:student:{}:month:2026-12",
+            fee.fee_template_id, fee.student_id
+        ));
+        let mut invoice = test_entry(org_id, Uuid::new_v4(), now);
+        invoice.source_type = "student_fee_invoice".into();
+        invoice.source_id = Some(fee.id);
+        let first = repo.save_fee_invoice(&ctx, &fee, &invoice).await.unwrap();
+        let mut retry = fee.clone();
+        retry.id = Uuid::new_v4();
+        let mut retry_invoice = test_entry(org_id, Uuid::new_v4(), now);
+        retry_invoice.source_type = "student_fee_invoice".into();
+        retry_invoice.source_id = Some(retry.id);
+        let second = repo
+            .save_fee_invoice(&ctx, &retry, &retry_invoice)
+            .await
+            .unwrap();
+        assert_eq!(first.id, second.id);
+        assert_eq!(StudentFeeEntity::find().count(&db).await.unwrap(), 1);
+        assert_eq!(JournalEntryEntity::find().count(&db).await.unwrap(), 1);
+        let balances = account_balance::Entity::find().all(&db).await.unwrap();
+        assert_eq!(balances.len(), 2);
+        assert!(
+            balances
+                .iter()
+                .all(|row| row.period_debit + row.period_credit == invoice.amount)
+        );
+    }
+
+    #[tokio::test]
+    async fn receipt_reference_edit_preserves_the_ledger_and_audits_the_change() {
+        let db = Database::connect("sqlite::memory:").await.unwrap();
+        create_payment_tables(&db).await;
+        let repo = FinanceRepoImpl { db: db.clone() };
+        let now = Utc::now();
+        let org_id = Uuid::new_v4();
+        register_test_org(&db, org_id).await;
+        let ctx = test_context(org_id);
+        let fee = test_fee(org_id, now);
+        insert_test_fee(&repo, &fee).await;
+        let entry = test_entry(org_id, Uuid::new_v4(), now);
+        let payment = test_payment(org_id, fee.id, entry.debit_account_id, entry.id, now);
+        let mut paid_fee = fee.clone();
+        paid_fee.apply_payment(payment.amount);
+        repo.save_payment_posting(&ctx, &payment, &entry, &[(fee, paid_fee)])
+            .await
+            .unwrap();
+        let stored = PaymentRepository::find_by_id(&repo, payment.id)
+            .await
+            .unwrap()
+            .unwrap();
+        repo.update_payment_reference(&ctx, &stored, Some("BANK-18".into()), "Corrected typo")
+            .await
+            .unwrap();
+        let updated = PaymentRepository::find_by_id(&repo, payment.id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(updated.reference.as_deref(), Some("BANK-18"));
+        assert_eq!(updated.amount, payment.amount);
+        assert_eq!(updated.journal_entry_id, payment.journal_entry_id);
+        let journal = JournalEntryRepository::find_by_org(&repo, org_id)
+            .await
+            .unwrap();
+        assert_eq!(journal.len(), 1);
+        assert!(!journal[0].is_reversed);
+        let audit = crate::models::audit_event::Entity::find()
+            .filter(crate::models::audit_event::Column::Action.eq("payment.reference_updated"))
+            .one(&db)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(audit.metadata.is_some());
+    }
+
+    #[tokio::test]
+    async fn receipt_correction_preserves_payment_and_reverses_balances_once() {
+        let db = Database::connect("sqlite::memory:").await.unwrap();
+        create_payment_tables(&db).await;
+        let repo = FinanceRepoImpl { db: db.clone() };
+        let now = Utc::now();
+        let org_id = Uuid::new_v4();
+        register_test_org(&db, org_id).await;
+        let ctx = test_context(org_id);
+        let fee = test_fee(org_id, now);
+        insert_test_fee(&repo, &fee).await;
+        let mut entry = test_entry(org_id, Uuid::new_v4(), now);
+        let payment = test_payment(org_id, fee.id, entry.debit_account_id, entry.id, now);
+        entry.source_id = Some(payment.id);
+        let mut paid_fee = fee.clone();
+        paid_fee.apply_payment(payment.amount);
+        repo.save_payment_posting(&ctx, &payment, &entry, &[(fee.clone(), paid_fee.clone())])
+            .await
+            .unwrap();
+
+        let mut reversal = entry.clone();
+        reversal.id = Uuid::new_v4();
+        reversal.reference_number = format!("REV-{}", entry.reference_number);
+        reversal.source_type = "receipt_correction".into();
+        reversal.source_id = Some(entry.id);
+        for line in &mut reversal.lines {
+            line.id = Uuid::new_v4();
+            std::mem::swap(&mut line.debit_amount, &mut line.credit_amount);
+            std::mem::swap(&mut line.base_debit_amount, &mut line.base_credit_amount);
+        }
+        let correction = Some((payment.id, Some((&paid_fee, &fee))));
+        repo.save_reversal(&ctx, &reversal, entry.id, "Wrong amount", correction)
+            .await
+            .unwrap();
+        assert!(
+            repo.save_reversal(&ctx, &reversal, entry.id, "Retry", correction)
+                .await
+                .is_err()
+        );
+        assert!(
+            PaymentEntity::find_by_id(payment.id)
+                .one(&db)
+                .await
+                .unwrap()
+                .is_some()
+        );
+        assert!(
+            JournalEntryRepository::find_by_id(&repo, entry.id)
+                .await
+                .unwrap()
+                .unwrap()
+                .is_reversed
+        );
+        assert_eq!(
+            StudentFeeRepository::find_by_id(&repo, fee.id)
+                .await
+                .unwrap()
+                .unwrap()
+                .paid_amount,
+            fee.paid_amount
+        );
+        let balances = account_balance::Entity::find()
+            .filter(account_balance::Column::OrgId.eq(org_id))
+            .all(&db)
+            .await
+            .unwrap();
+        assert_eq!(balances.len(), 2);
+        assert!(
+            balances
+                .iter()
+                .all(|balance| balance.period_debit == balance.period_credit
+                    && balance.base_period_debit == balance.base_period_credit)
+        );
+    }
+
+    #[tokio::test]
     async fn fee_refund_rolls_back_when_the_journal_cannot_be_written() {
         let db = Database::connect("sqlite::memory:").await.unwrap();
         create_payment_tables(&db).await;
         let repo = FinanceRepoImpl { db };
         let now = Utc::now();
         let org_id = Uuid::new_v4();
-        let mut paid_fee = test_fee(org_id, now);
-        paid_fee.apply_payment(Decimal::from(40));
-        insert_test_fee(&repo, &paid_fee).await;
+        register_test_org(&repo.db, org_id).await;
+        let fee = test_fee(org_id, now);
+        insert_test_fee(&repo, &fee).await;
+        let original = test_entry(org_id, Uuid::new_v4(), now);
+        let payment = test_payment(org_id, fee.id, original.debit_account_id, original.id, now);
+        let mut paid_fee = fee.clone();
+        paid_fee.apply_payment(payment.amount);
+        repo.save_payment_posting(
+            &test_context(org_id),
+            &payment,
+            &original,
+            &[(fee, paid_fee.clone())],
+        )
+        .await
+        .unwrap();
         let mut refund = test_entry(org_id, Uuid::new_v4(), now);
+        refund.source_id = Some(payment.id);
         refund.amount = Decimal::from(20);
         refund.base_amount = refund.amount;
         JournalEntryRepository::save(&repo, &test_context(refund.org_id), &refund)

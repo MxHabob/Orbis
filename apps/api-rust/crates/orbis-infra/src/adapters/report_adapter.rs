@@ -463,6 +463,71 @@ mod xlsx_tests {
     use std::io::Read;
     use zip::ZipArchive;
 
+    #[tokio::test]
+    async fn general_ledger_keeps_the_original_and_the_reversal() {
+        use sea_orm::{ConnectionTrait, Database, DbBackend, Statement};
+
+        let db = Database::connect("sqlite::memory:").await.unwrap();
+        db.execute_unprepared(
+            "CREATE TABLE accounts (id TEXT, org_id BLOB, code TEXT, name_ar TEXT, name TEXT);
+             CREATE TABLE journal_entries (id TEXT, org_id BLOB, accounting_date TEXT, description TEXT,
+                 currency_code TEXT, status TEXT, is_reversed BOOLEAN, reference_number TEXT);
+             CREATE TABLE journal_entry_lines (id INTEGER, journal_entry_id TEXT, account_id TEXT,
+                 debit_amount NUMERIC, credit_amount NUMERIC);",
+        ).await.unwrap();
+        let org_id = Uuid::new_v4();
+        db.execute(Statement::from_sql_and_values(
+            DbBackend::Sqlite,
+            "INSERT INTO accounts VALUES ('cash', ?, '101', NULL, 'Cash')",
+            [org_id.into()],
+        ))
+        .await
+        .unwrap();
+        db.execute(Statement::from_sql_and_values(
+            DbBackend::Sqlite,
+            "INSERT INTO journal_entries VALUES
+               ('original', ?, '2026-01-01', 'Original', 'YER', 'posted', TRUE, 'D-1'),
+               ('reversal', ?, '2026-01-02', 'Reversal', 'YER', 'posted', FALSE, 'REV-D-1')",
+            [org_id.into(), org_id.into()],
+        ))
+        .await
+        .unwrap();
+        db.execute_unprepared(
+            "INSERT INTO journal_entry_lines VALUES
+                (1, 'original', 'cash', 0, 150), (2, 'reversal', 'cash', 150, 0)",
+        )
+        .await
+        .unwrap();
+
+        let provider = FinanceReportDataProvider {
+            db,
+            key: "finance.general_ledger",
+        };
+        let org = OrgReportContext {
+            id: org_id,
+            ..Default::default()
+        };
+        let report = provider
+            .fetch_data(org_id, &org, &HashMap::new(), &ReportLocale::default())
+            .await
+            .unwrap();
+        assert_eq!(report.rows.len(), 2);
+        assert!(
+            report
+                .rows
+                .iter()
+                .any(|row| row["status"] == "reversed" && row["credit"].as_f64() == Some(150.0))
+        );
+        assert_eq!(
+            report
+                .rows
+                .iter()
+                .map(|row| row["debit"].as_f64().unwrap() - row["credit"].as_f64().unwrap())
+                .sum::<f64>(),
+            0.0
+        );
+    }
+
     #[test]
     fn preprinted_ministry_certificate_fills_fixed_subject_rows_with_data_only() {
         use crate::repositories::template_catalog::default_yemen_preprinted_certificate;
@@ -480,14 +545,14 @@ mod xlsx_tests {
         let first = uuid::Uuid::new_v4();
         let second = uuid::Uuid::new_v4();
         let duplicate = uuid::Uuid::new_v4();
-        let mut context = json!({
+        let source = json!({
             "org": { "name_ar": "مدرسة التجربة", "name": "Test School" },
             "AcademicCalendar": { "name": "2025/2026" },
-            "ministry": { "nameAr": "طالب تجريبي", "nameEn": "Test Student" },
-            "summary": { "totalScore": 159, "resultText": "ناجح", "resultTextEn": "PASS" },
+            "student": { "name_ar": "طالب تجريبي", "name_en": "Test Student" },
+            "summary": { "total_score": 159, "resultText": "ناجح", "resultTextEn": "PASS" },
             "subjects": [
-                { "subjectId": second, "hasTerm1": true, "hasTerm1Exam": true,
-                  "term1Coursework": 18, "term1Exam": 29, "term1Score": 47, "annual_total": 95 },
+                { "subject_id": second, "term1_coursework": 18, "term1_exam": 29,
+                  "term1_total": 47, "term2_exam": 0, "annual_total": 95 },
                 { "subjectId": first, "hasTerm1": true, "hasTerm1Exam": false,
                   "term1Coursework": 16, "term1Exam": 0, "term1Score": 16, "annual_total": 64 },
                 { "subjectId": duplicate, "hasTerm1": true, "term1Score": 40 },
@@ -495,21 +560,41 @@ mod xlsx_tests {
                 { "hasTerm1": true, "term1Score": 999 },
             ],
         });
+        let mut context = source.clone();
         let mut document: TemplateDocument =
             serde_json::from_value(default_yemen_preprinted_certificate().7).unwrap();
         assert!(bind_certificate_rows(&document, std::slice::from_mut(&mut context)).is_err());
         for (slot, id) in [(0, first), (4, second), (7, duplicate)] {
             document.variables.insert(
-                format!("ministry.row{slot}"),
+                format!("subjectSlots.row{slot}"),
                 serde_json::from_value(json!({ "source": id, "type": "string" })).unwrap(),
             );
         }
         bind_certificate_rows(&document, std::slice::from_mut(&mut context)).unwrap();
-        assert_eq!(context["ministry"]["row0"]["annual"], 64);
-        assert_eq!(context["ministry"]["row4"]["term1Exam"], 29);
-        assert!(context["ministry"]["row0"]["term1Exam"].is_null());
-        assert!(context["ministry"]["row4"]["term2Exam"].is_null());
-        assert!(context["ministry"]["row7"]["term1Total"].is_null());
+        assert_eq!(context["subjectSlots"]["row0"]["annual"], 64);
+        assert_eq!(context["subjectSlots"]["row4"]["term1Exam"], 29);
+        assert!(context["subjectSlots"]["row0"]["term1Exam"].is_null());
+        assert_eq!(context["subjectSlots"]["row4"]["term2Exam"], 0);
+        assert!(context["subjectSlots"]["row7"]["term1Total"].is_null());
+
+        let old_document: TemplateDocument = serde_json::from_str(
+            &serde_json::to_string(&document)
+                .unwrap()
+                .replace("subjectSlots.row", "ministry.row")
+                .replace("student.name_en", "ministry.nameEn"),
+        )
+        .unwrap();
+        let mut old_context = source;
+        bind_certificate_rows(&old_document, std::slice::from_mut(&mut old_context)).unwrap();
+        assert_eq!(
+            old_context["ministry"]["row0"],
+            context["subjectSlots"]["row0"]
+        );
+        assert_eq!(
+            old_context["ministry"]["row4"],
+            context["subjectSlots"]["row4"]
+        );
+        assert_eq!(old_context["ministry"]["nameEn"], "Test Student");
 
         let fonts = FontCache::with_system_fonts();
         let layout = LayoutEngine::new(&fonts)
@@ -2713,10 +2798,13 @@ pub fn bind_certificate_rows(
         let Some(row_key) = field.strip_suffix(".annual") else {
             continue;
         };
-        let Some(slot) = row_key.strip_prefix("ministry.row") else {
+        let Some((namespace, slot)) = row_key.split_once(".row") else {
             continue;
         };
-        if slot.is_empty() || !slot.bytes().all(|byte| byte.is_ascii_digit()) {
+        if !matches!(namespace, "subjectSlots" | "ministry")
+            || slot.is_empty()
+            || !slot.bytes().all(|byte| byte.is_ascii_digit())
+        {
             continue;
         }
         let Some(variable) = document.variables.get(row_key) else {
@@ -2727,12 +2815,16 @@ pub fn bind_certificate_rows(
         if !assigned.insert(id) {
             return Err("A subject is assigned to more than one certificate row".into());
         }
-        bindings.push((format!("row{slot}"), id.to_string()));
+        bindings.push((namespace, format!("row{slot}"), id.to_string()));
     }
     if bindings.is_empty() {
         return Err("اربط خانات الشهادة بالمواد من لوحة المتغيرات في القالب قبل الطباعة.".into());
     }
 
+    let legacy = document
+        .variables
+        .keys()
+        .any(|key| key.starts_with("ministry."));
     let mut matched_subject = false;
     for context in contexts {
         let Some(subjects) = context["subjects"].as_array() else {
@@ -2740,39 +2832,83 @@ pub fn bind_certificate_rows(
         };
         let fields: Vec<_> = bindings
             .iter()
-            .map(|(field, id)| {
-                let mut matches = subjects
-                    .iter()
-                    .filter(|subject| subject["subjectId"].as_str() == Some(id));
+            .map(|(namespace, field, id)| {
+                let mut matches = subjects.iter().filter(|subject| {
+                    subject
+                        .get("subject_id")
+                        .unwrap_or(&subject["subjectId"])
+                        .as_str()
+                        == Some(id.as_str())
+                });
                 let row = matches.next().filter(|_| matches.next().is_none());
                 matched_subject |= row.is_some();
-                let score = |key: &str, flag: &str| {
-                    row.filter(|subject| subject[flag].as_bool() == Some(true))
-                        .and_then(|subject| subject.get(key))
-                        .cloned()
-                        .unwrap_or_default()
+                let score = |canonical: &str, legacy: &str, flag: &str| {
+                    row.and_then(|subject| {
+                        subject
+                            .get(canonical)
+                            .or_else(|| (subject[flag] == true).then(|| &subject[legacy]))
+                    })
+                    .cloned()
+                    .unwrap_or_default()
                 };
                 let annual = row
-                    .filter(|subject| subject["hasTerm1"] == true || subject["hasTerm2"] == true)
+                    .filter(|subject| {
+                        !subject["term1_total"].is_null()
+                            || !subject["term2_total"].is_null()
+                            || subject["hasTerm1"] == true
+                            || subject["hasTerm2"] == true
+                    })
                     .and_then(|subject| subject.get("annual_total"))
                     .cloned()
                     .unwrap_or_default();
                 (
+                    *namespace,
                     field.clone(),
                     json!({
                         "annual": annual,
-                        "term1Coursework": score("term1Coursework", "hasTerm1"),
-                        "term1Exam": score("term1Exam", "hasTerm1Exam"),
-                        "term1Total": score("term1Score", "hasTerm1"),
-                        "term2Coursework": score("term2Coursework", "hasTerm2"),
-                        "term2Exam": score("term2Exam", "hasTerm2Exam"),
-                        "term2Total": score("term2Score", "hasTerm2"),
+                        "term1Coursework": score("term1_coursework", "term1Coursework", "hasTerm1"),
+                        "term1Exam": score("term1_exam", "term1Exam", "hasTerm1Exam"),
+                        "term1Total": score("term1_total", "term1Score", "hasTerm1"),
+                        "term2Coursework": score("term2_coursework", "term2Coursework", "hasTerm2"),
+                        "term2Exam": score("term2_exam", "term2Exam", "hasTerm2Exam"),
+                        "term2Total": score("term2_total", "term2Score", "hasTerm2"),
                     }),
                 )
             })
             .collect();
-        if let Some(Value::Object(ministry)) = context.get_mut("ministry") {
-            ministry.extend(fields);
+        if legacy {
+            // Old saved layouts can keep their ministry.* tags. Project their values
+            // from the same fields used by the annual and current preprinted layouts.
+            let mut aliases = match context["ministry"].as_object() {
+                Some(existing) => existing.clone(),
+                None => serde_json::Map::new(),
+            };
+            for (old, canonical) in [
+                ("classAr", "grade_level"),
+                ("classEn", "grade_level"),
+                ("sectionAr", "section_name_ar"),
+                ("sectionEn", "section_name_en"),
+                ("nameAr", "name_ar"),
+                ("nameEn", "name_en"),
+                ("sexAr", "sex_ar"),
+                ("sexEn", "sex_en"),
+                ("birthDate", "birth_date"),
+                ("birthPlace", "birth_place"),
+                ("schoolNumber", "school_number"),
+                ("nationality", "nationality"),
+            ] {
+                if let Some(value) = context["student"].get(canonical) {
+                    aliases.insert(old.into(), value.clone());
+                }
+            }
+            context["ministry"] = Value::Object(aliases);
+        }
+        for (namespace, field, value) in fields {
+            if let Some(Value::Object(object)) = context.get_mut(namespace) {
+                object.insert(field, value);
+            } else {
+                context[namespace] = json!({ field: value });
+            }
         }
     }
     if !matched_subject {
@@ -3148,6 +3284,15 @@ impl ReportDataProvider for FinanceReportDataProvider {
                     .ok_or_else(|| DomainError::NotFound("Journal entry not found".into()))?;
                 let is_disbursement =
                     params.get("voucher_kind").and_then(ParamValue::as_str) == Some("disbursement");
+                if (is_disbursement || entry.source_type == "disbursement_voucher")
+                    && entry.is_reversed
+                {
+                    return Err(DomainError::Validation(if locale.is_rtl() {
+                        "لا يمكن طباعة سند صرف معكوس كسند ساري.".into()
+                    } else {
+                        "A reversed disbursement cannot be printed as an active voucher.".into()
+                    }));
+                }
                 let mut beneficiaries = Vec::new();
                 if is_disbursement {
                     for line in &entry.lines {
@@ -3382,18 +3527,21 @@ impl ReportDataProvider for FinanceReportDataProvider {
                     GROUP BY DATE(p.paid_at), p.method, COALESCE(NULLIF(p.currency_code, ''), 'UNKNOWN')
                     UNION ALL
                     SELECT j.accounting_date AS movement_date,
-                        'refund/' || p.method AS movement_type,
+                        (CASE WHEN j.source_type = 'receipt_correction' THEN 'correction/' ELSE 'refund/' END) || p.method AS movement_type,
                         COALESCE(NULLIF(p.currency_code, ''), 'UNKNOWN') AS currency,
                         COUNT(*) AS transaction_count,
                         -SUM(j.amount) AS amount
                     FROM journal_entries j
-                    JOIN payments p ON p.id = j.source_id AND p.org_id = j.org_id
-                    WHERE j.org_id = $1 AND j.source_type = 'student_fee_refund'
+                    JOIN payments p ON p.org_id = j.org_id AND (
+                        (j.source_type = 'student_fee_refund' AND p.id = j.source_id)
+                        OR (j.source_type = 'receipt_correction' AND p.journal_entry_id = j.source_id)
+                    )
+                    WHERE j.org_id = $1 AND j.source_type IN ('student_fee_refund', 'receipt_correction')
                         AND COALESCE(j.status, 'posted') = 'posted'
                         AND COALESCE(j.is_reversed, FALSE) = FALSE
                         AND ($2 IS NULL OR j.accounting_date >= $2)
                         AND ($3 IS NULL OR j.accounting_date <= $3)
-                    GROUP BY j.accounting_date, p.method, COALESCE(NULLIF(p.currency_code, ''), 'UNKNOWN')
+                    GROUP BY j.accounting_date, j.source_type, p.method, COALESCE(NULLIF(p.currency_code, ''), 'UNKNOWN')
                 )
                 SELECT CAST(movement_date AS text) || ':' || movement_type || ':' || currency AS record_id,
                     CAST(movement_date AS text) AS label, CAST(movement_date AS text) AS entry_date,
@@ -3418,18 +3566,21 @@ impl ReportDataProvider for FinanceReportDataProvider {
                     GROUP BY CAST(p.paid_at AT TIME ZONE $4 AS DATE), p.method, COALESCE(NULLIF(p.currency_code, ''), 'UNKNOWN')
                     UNION ALL
                     SELECT j.accounting_date AS movement_date,
-                        'refund/' || p.method AS movement_type,
+                        (CASE WHEN j.source_type = 'receipt_correction' THEN 'correction/' ELSE 'refund/' END) || p.method AS movement_type,
                         COALESCE(NULLIF(p.currency_code, ''), 'UNKNOWN') AS currency,
                         COUNT(*) AS transaction_count,
                         -SUM(j.amount) AS amount
                     FROM journal_entries j
-                    JOIN payments p ON p.id = j.source_id AND p.org_id = j.org_id
-                    WHERE j.org_id = $1 AND j.source_type = 'student_fee_refund'
+                    JOIN payments p ON p.org_id = j.org_id AND (
+                        (j.source_type = 'student_fee_refund' AND p.id = j.source_id)
+                        OR (j.source_type = 'receipt_correction' AND p.journal_entry_id = j.source_id)
+                    )
+                    WHERE j.org_id = $1 AND j.source_type IN ('student_fee_refund', 'receipt_correction')
                         AND COALESCE(j.status, 'posted') = 'posted'
                         AND COALESCE(j.is_reversed, FALSE) = FALSE
                         AND ($2 IS NULL OR j.accounting_date >= $2)
                         AND ($3 IS NULL OR j.accounting_date <= $3)
-                    GROUP BY j.accounting_date, p.method, COALESCE(NULLIF(p.currency_code, ''), 'UNKNOWN')
+                    GROUP BY j.accounting_date, j.source_type, p.method, COALESCE(NULLIF(p.currency_code, ''), 'UNKNOWN')
                 )
                 SELECT CAST(movement_date AS text) || ':' || movement_type || ':' || currency AS record_id,
                     CAST(movement_date AS text) AS label, CAST(movement_date AS text) AS entry_date,
@@ -3452,7 +3603,7 @@ impl ReportDataProvider for FinanceReportDataProvider {
                 'posted' AS status, a.code AS reference
                 FROM accounts a LEFT JOIN journal_entry_lines l ON l.account_id = a.id
                 LEFT JOIN journal_entries j ON j.id = l.journal_entry_id AND j.org_id = a.org_id
-                    AND COALESCE(j.status, 'posted') = 'posted' AND COALESCE(j.is_reversed, FALSE) = FALSE
+                    AND COALESCE(j.status, 'posted') IN ('posted', 'reconciled', 'reversed')
                     AND ($2 IS NULL OR j.accounting_date >= $2) AND ($3 IS NULL OR j.accounting_date <= $3)
                 WHERE a.org_id = $1 AND a.is_active = TRUE
                 GROUP BY a.id, a.org_id, a.code, a.name, a.name_ar, a.account_type, a.currency_code
@@ -3475,7 +3626,7 @@ impl ReportDataProvider for FinanceReportDataProvider {
                 FROM accounts a
                 LEFT JOIN journal_entry_lines l ON l.account_id = a.id
                 LEFT JOIN journal_entries j ON j.id = l.journal_entry_id AND j.org_id = a.org_id
-                    AND COALESCE(j.status, 'posted') = 'posted' AND COALESCE(j.is_reversed, FALSE) = FALSE
+                    AND COALESCE(j.status, 'posted') IN ('posted', 'reconciled', 'reversed')
                     AND (( $2 = 'balance' AND ($4 IS NULL OR j.accounting_date <= $4)) OR
                          ($2 <> 'balance' AND ($3 IS NULL OR j.accounting_date >= $3) AND ($4 IS NULL OR j.accounting_date <= $4)))
                 WHERE a.org_id = $1 AND a.is_active = TRUE AND (
@@ -3501,7 +3652,7 @@ impl ReportDataProvider for FinanceReportDataProvider {
                 FROM accounts a
                 LEFT JOIN journal_entry_lines l ON l.account_id = a.id
                 LEFT JOIN journal_entries j ON j.id = l.journal_entry_id AND j.org_id = a.org_id
-                    AND COALESCE(j.status, 'posted') = 'posted' AND COALESCE(j.is_reversed, FALSE) = FALSE
+                    AND COALESCE(j.status, 'posted') IN ('posted', 'reconciled', 'reversed')
                     AND ($2 IS NULL OR j.accounting_date >= $2) AND ($3 IS NULL OR j.accounting_date <= $3)
                 WHERE a.org_id = $1 AND a.is_active = TRUE
                     AND (a.code IN ('210501', '210506', '210401', '110401', '110501', '1108') OR a.sub_type IN ('vat_output', 'vat_input'))
@@ -3521,7 +3672,7 @@ impl ReportDataProvider for FinanceReportDataProvider {
                 FROM cost_centers cc
                 LEFT JOIN journal_entry_lines l ON l.cost_center_id = cc.id
                 LEFT JOIN journal_entries j ON j.id = l.journal_entry_id AND j.org_id = cc.org_id
-                    AND COALESCE(j.status, 'posted') = 'posted' AND COALESCE(j.is_reversed, FALSE) = FALSE
+                    AND COALESCE(j.status, 'posted') IN ('posted', 'reconciled', 'reversed')
                     AND ($2 IS NULL OR j.accounting_date >= $2) AND ($3 IS NULL OR j.accounting_date <= $3)
                 WHERE cc.org_id = $1
                 GROUP BY cc.id, cc.code, cc.name, cc.name_ar, cc.center_type, cc.is_active
@@ -3538,7 +3689,7 @@ impl ReportDataProvider for FinanceReportDataProvider {
                 FROM journal_entries j JOIN journal_entry_lines l ON l.journal_entry_id = j.id
                 JOIN accounts a ON a.id = l.account_id AND a.org_id = j.org_id
                 WHERE j.org_id = $1 AND ($4 = 'journal' OR
-                    (COALESCE(j.is_reversed, FALSE) = FALSE AND COALESCE(j.status, 'posted') = 'posted'))
+                    COALESCE(j.status, 'posted') IN ('posted', 'reconciled', 'reversed'))
                     AND ($2 IS NULL OR j.accounting_date >= $2) AND ($3 IS NULL OR j.accounting_date <= $3)
                 ORDER BY j.accounting_date DESC, j.reference_number, l.id LIMIT 5000"#
             }
@@ -3631,10 +3782,22 @@ impl ReportDataProvider for FinanceReportDataProvider {
         let mut data = Vec::with_capacity(rows.len());
         for row in &rows {
             let decimal = |column: &str| -> Result<Option<f64>, DomainError> {
-                let value: Option<rust_decimal::Decimal> =
-                    row.try_get("", column).map_err(|error| {
-                        DomainError::Internal(format!("Invalid finance field {column}: {error}"))
-                    })?;
+                let value = match row.try_get::<Option<rust_decimal::Decimal>>("", column) {
+                    Ok(value) => value,
+                    Err(error) if is_sqlite => row
+                        .try_get::<Option<i64>>("", column)
+                        .map(|value| value.map(rust_decimal::Decimal::from))
+                        .map_err(|_| {
+                            DomainError::Internal(format!(
+                                "Invalid finance field {column}: {error}"
+                            ))
+                        })?,
+                    Err(error) => {
+                        return Err(DomainError::Internal(format!(
+                            "Invalid finance field {column}: {error}"
+                        )));
+                    }
+                };
                 value
                     .map(|number| {
                         number.to_f64().ok_or_else(|| {
@@ -5564,7 +5727,9 @@ impl ReportDataProvider for PaymentReceiptDataProvider {
             ));
         };
         use crate::repositories::finance_repos::FinanceRepoImpl;
-        use orbis_app::ports::repositories::{AccountRepository, PaymentRepository};
+        use orbis_app::ports::repositories::{
+            AccountRepository, JournalEntryRepository, PaymentRepository,
+        };
         let repo = FinanceRepoImpl {
             db: self.db.clone(),
         };
@@ -5576,6 +5741,17 @@ impl ReportDataProvider for PaymentReceiptDataProvider {
                 .await?
                 .filter(|payment| payment.org_id == scope.org_id)
                 .ok_or_else(|| DomainError::NotFound("Payment not found".into()))?;
+            if let Some(journal_id) = payment.journal_entry_id
+                && JournalEntryRepository::find_by_id(&repo, journal_id)
+                    .await?
+                    .is_some_and(|entry| entry.org_id == scope.org_id && entry.is_reversed)
+            {
+                return Err(DomainError::Validation(if locale.is_rtl() {
+                    "لا يمكن طباعة سند قبض مصحّح كسند ساري.".into()
+                } else {
+                    "A corrected receipt cannot be printed as an active receipt.".into()
+                }));
+            }
             let student_name = if let Some(student_id) = payment.student_id {
                 let student_repo = StudentRepoImpl {
                     db: self.db.clone(),

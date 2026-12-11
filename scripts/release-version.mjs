@@ -288,7 +288,11 @@ function main() {
     ),
     cargoLock: replaceCargoLockPackageVersion(
       replaceCargoLockPackageVersion(
-        replaceCargoLockPackageVersion(original.cargoLock, "orbis-server", nextVersion),
+        replaceCargoLockPackageVersion(
+          original.cargoLock,
+          "orbis-server",
+          nextVersion,
+        ),
         "orbis-app",
         nextVersion,
       ),

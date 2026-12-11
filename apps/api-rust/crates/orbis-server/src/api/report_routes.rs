@@ -268,6 +268,8 @@ pub struct CancelReportResponse {
 #[derive(Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct BatchPrintRequest {
+    pub scope: Option<ExtractionScope>,
+    pub preview_limit: Option<usize>,
     pub template_id: Option<Uuid>,
     pub title: Option<String>,
     pub report_code: Option<String>,
@@ -1543,6 +1545,11 @@ pub async fn batch_print(
             "Select a report or a document source",
         ));
     }
+    if req.scope.is_some() && req.report_code.is_none() {
+        return Err(ApiError::bad_request(
+            "A report scope requires a report code",
+        ));
+    }
     let mut contexts: Option<Vec<serde_json::Value>> = None;
     let mut document_json: Option<String> = None;
 
@@ -1563,7 +1570,16 @@ pub async fn batch_print(
         == Some(orbis_infra::repositories::template_catalog::YEMEN_PREPRINTED_CERTIFICATE);
 
     if let Some(report_code) = req.report_code.as_deref() {
-        check_report_permissions(&state, &ctx, report_code).await?;
+        let certificate_mode = super::manual_sheets::certificate_report_mode(report_code);
+        if certificate_mode.is_some() && req.scope.is_some() {
+            // Scoped certificates follow the same authorization as certificate archives.
+            state
+                .permission_checker
+                .check(&ctx, Permission::GradeRead)
+                .await?;
+        } else {
+            check_report_permissions(&state, &ctx, report_code).await?;
+        }
         let definition = state
             .report_definition_repo
             .find_by_code(ctx.tenant_id, report_code)
@@ -1588,8 +1604,11 @@ pub async fn batch_print(
             })
             .transpose()?
             .unwrap_or_default();
-        if let Some(mode) = super::manual_sheets::certificate_report_mode(report_code) {
-            let scope = ExtractionScope::from_legacy_params(&parameters);
+        if let Some(mode) = certificate_mode {
+            let scope = req
+                .scope
+                .clone()
+                .unwrap_or_else(|| ExtractionScope::from_legacy_params(&parameters));
             let resolved = super::manual_sheets::resolve_print_scope(&state, &auth, &scope).await?;
             let sections = super::manual_sheets::certificate_sections(&state, &resolved).await?;
             let period_param = |key: &str| -> Result<Option<Uuid>, ApiError> {
@@ -1610,19 +1629,21 @@ pub async fn batch_print(
                 student_ids: (!resolved.student_ids.is_empty()).then_some(resolved.student_ids),
                 locale: req_locale.clone(),
             };
+            let limit = req.preview_limit.map(|limit| limit.clamp(1, 100));
             let mut rows = Vec::new();
             for section in sections {
-                rows.extend(
-                    super::assessment_routes::resolve_class_certificate_contexts(
-                        &state,
-                        &ctx,
-                        section.id,
-                        request.clone(),
-                        preprinted_a4,
-                    )
-                    .await?
-                    .contexts,
-                );
+                let result = super::assessment_routes::resolve_class_certificate_contexts(
+                    &state,
+                    &ctx,
+                    section.id,
+                    request.clone(),
+                )
+                .await?;
+                let remaining = limit.map_or(usize::MAX, |limit| limit - rows.len());
+                rows.extend(result.contexts.into_iter().take(remaining));
+                if limit.is_some_and(|limit| rows.len() >= limit) {
+                    break;
+                }
             }
             if rows.is_empty() {
                 return Err(ApiError::bad_request(
@@ -1649,21 +1670,21 @@ pub async fn batch_print(
                     "This report is unavailable for tabular printing",
                 ));
             }
+            let scope = match req.scope.as_ref() {
+                Some(scope) => {
+                    super::manual_sheets::resolve_print_scope(&state, &auth, scope).await?
+                }
+                None => orbis_app::ports::reporting::ResolvedScope {
+                    org_id: ctx.tenant_id,
+                    org_unit_path_prefix: ctx.org_unit_path.clone(),
+                    scope: ExtractionScope::from_legacy_params(&parameters),
+                    section_ids: Vec::new(),
+                    student_ids: Vec::new(),
+                },
+            };
             // The source, rather than caller-supplied contexts, owns the rows for catalog reports.
             let documents = provider
-                .fetch_documents(
-                    &ctx,
-                    &orbis_app::ports::reporting::ResolvedScope {
-                        org_id: ctx.tenant_id,
-                        org_unit_path_prefix: ctx.org_unit_path.clone(),
-                        scope: ExtractionScope::from_legacy_params(&parameters),
-                        section_ids: Vec::new(),
-                        student_ids: Vec::new(),
-                    },
-                    org_context,
-                    &parameters,
-                    &locale,
-                )
+                .fetch_documents(&ctx, &scope, org_context, &parameters, &locale)
                 .await?;
             if let Some(document) = documents.first() {
                 title = Some(document.title.clone());
@@ -1866,11 +1887,7 @@ pub async fn batch_print(
             cert_req.locale = req_locale.clone();
         }
         let resolved = super::assessment_routes::resolve_class_certificate_contexts(
-            &state,
-            &ctx,
-            class_id,
-            cert_req,
-            preprinted_a4,
+            &state, &ctx, class_id, cert_req,
         )
         .await?;
         contexts = Some(resolved.contexts);
@@ -1988,7 +2005,10 @@ pub async fn batch_print(
     if let Some(template) = explicit_template {
         if preprinted_a4 {
             if !contexts.as_ref().is_some_and(|rows| {
-                !rows.is_empty() && rows.iter().all(|row| row["ministry"].is_object())
+                !rows.is_empty()
+                    && rows
+                        .iter()
+                        .all(|row| row["report"]["period_type"] == "annual")
             }) || req.source_key.is_some()
             {
                 return Err(ApiError::bad_request(

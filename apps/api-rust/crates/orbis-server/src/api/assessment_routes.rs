@@ -2231,7 +2231,6 @@ fn annual_card_to_context(
     rank_is_tied: bool,
     year_id: Uuid,
     calendar_name: &str,
-    include_ministry_data: bool,
 ) -> serde_json::Value {
     let cal_name = if calendar_name.is_empty() {
         card.academic_calendar_name.clone()
@@ -2316,35 +2315,53 @@ fn annual_card_to_context(
             };
             let subject_name =
                 localized_name(is_rtl, &subj.subject_name, subj.subject_name_ar.as_deref());
-            if include_ministry_data {
-                map.insert("subjectId".into(), serde_json::json!(subj.subject_id));
-                map.insert(
-                    "hasTerm1".into(),
-                    serde_json::json!(subj.term_1_result.is_some()),
-                );
-                map.insert(
-                    "hasTerm2".into(),
-                    serde_json::json!(subj.term_2_result.is_some()),
-                );
-                map.insert(
-                    "hasTerm1Exam".into(),
+            map.extend(serde_json::Map::from_iter([
+                ("subject_id".into(), serde_json::json!(subj.subject_id)),
+                ("subjectId".into(), serde_json::json!(subj.subject_id)),
+                (
+                    "subject_name_ar".into(),
+                    serde_json::json!(
+                        subj.subject_name_ar
+                            .as_deref()
+                            .unwrap_or(&subj.subject_name)
+                    ),
+                ),
+                (
+                    "term1_coursework".into(),
+                    serde_json::json!(subj.term_1_result.as_ref().map(|_| t1_cw)),
+                ),
+                (
+                    "term1_exam".into(),
                     serde_json::json!(
                         subj.term_1_result
                             .as_ref()
-                            .and_then(|r| r.term_final_exam)
-                            .is_some()
+                            .and_then(|result| result.term_final_exam)
+                            .map(dec_f64)
                     ),
-                );
-                map.insert(
-                    "hasTerm2Exam".into(),
+                ),
+                (
+                    "term1_total".into(),
+                    serde_json::json!(subj.term_1_result.as_ref().map(|_| t1_total)),
+                ),
+                (
+                    "term2_coursework".into(),
+                    serde_json::json!(subj.term_2_result.as_ref().map(|_| t2_cw)),
+                ),
+                (
+                    "term2_exam".into(),
                     serde_json::json!(
                         subj.term_2_result
                             .as_ref()
-                            .and_then(|r| r.term_final_exam)
-                            .is_some()
+                            .and_then(|result| result.term_final_exam)
+                            .map(dec_f64)
                     ),
-                );
-            }
+                ),
+                (
+                    "term2_total".into(),
+                    serde_json::json!(subj.term_2_result.as_ref().map(|_| t2_total)),
+                ),
+                ("annual_max".into(), serde_json::json!(annual_max)),
+            ]));
             let grade_letter = subj.letter_grade.unwrap_or_else(|| "-".to_string());
 
             map.insert("seq".into(), serde_json::json!(idx + 1));
@@ -2381,6 +2398,7 @@ fn annual_card_to_context(
                 "percentage".into(),
                 serde_json::json!(dec_f64(subj.percentage)),
             );
+            map.insert("letter_grade".into(), serde_json::json!(grade_letter));
             map.insert("gradeLetter".into(), serde_json::json!(grade_letter));
             map.insert("appreciation".into(), serde_json::json!(grade_letter));
             map.insert("status".into(), serde_json::json!(subj.status.to_string()));
@@ -2412,13 +2430,13 @@ fn annual_card_to_context(
         card.cumulative_gpa,
         subjects,
     );
-    if include_ministry_data {
-        context["ministry"] = serde_json::json!({
-        "nameAr": card.student_name,
-        "sectionAr": card.section_name_ar.as_deref().unwrap_or(&card.section_name),
-        "sectionEn": card.section_name,
-        });
-    }
+    context["student"]["name_ar"] = serde_json::json!(card.student_name);
+    context["student"]["section_name_ar"] = serde_json::json!(
+        card.section_name_ar
+            .as_deref()
+            .unwrap_or(&card.section_name)
+    );
+    context["student"]["section_name_en"] = serde_json::json!(card.section_name);
     context
 }
 
@@ -2432,7 +2450,7 @@ pub async fn get_class_certificate_contexts(
     Path(section_id): Path<Uuid>,
     Json(req): Json<ClassCertificateContextsRequest>,
 ) -> Result<Json<ApiResponse<ClassCertificateContextsResponse>>, ApiError> {
-    let response = resolve_class_certificate_contexts(&state, &ctx, section_id, req, false).await?;
+    let response = resolve_class_certificate_contexts(&state, &ctx, section_id, req).await?;
     Ok(ApiResponse::ok(response))
 }
 
@@ -2441,7 +2459,6 @@ pub(crate) async fn resolve_class_certificate_contexts(
     ctx: &orbis_app::context::RequestContext,
     section_id: Uuid,
     req: ClassCertificateContextsRequest,
-    include_ministry_data: bool,
 ) -> Result<ClassCertificateContextsResponse, ApiError> {
     let is_rtl = req.locale.as_deref().unwrap_or("ar") == "ar";
     let student_filter: Option<std::collections::HashSet<Uuid>> = req
@@ -2487,7 +2504,7 @@ pub(crate) async fn resolve_class_certificate_contexts(
             })
             .map(|card| card.student_id)
             .collect();
-        let details: HashMap<_, _> = if !include_ministry_data || ids.is_empty() {
+        let details: HashMap<_, _> = if ids.is_empty() {
             HashMap::new()
         } else {
             state
@@ -2499,15 +2516,11 @@ pub(crate) async fn resolve_class_certificate_contexts(
                 .map(|detail| (detail.student.id, detail))
                 .collect()
         };
-        let section = if include_ministry_data {
-            state
-                .section_repo
-                .find_by_id(section_id)
-                .await?
-                .filter(|section| section.org_id == ctx.tenant_id)
-        } else {
-            None
-        };
+        let section = state
+            .section_repo
+            .find_by_id(section_id)
+            .await?
+            .filter(|section| section.org_id == ctx.tenant_id);
         let contexts = cards
             .into_iter()
             .filter(|c| {
@@ -2520,25 +2533,14 @@ pub(crate) async fn resolve_class_certificate_contexts(
                     .rank_in_class
                     .is_some_and(|r| rank_counts.get(&r).copied().unwrap_or(0) > 1);
                 let detail = details.get(&c.student_id);
-                let mut context = annual_card_to_context(
-                    c,
-                    is_rtl,
-                    is_tied,
-                    year_id,
-                    &cal_name,
-                    include_ministry_data,
-                );
-                if !include_ministry_data {
-                    return context;
-                }
-                let fields = &mut context["ministry"];
+                let mut context = annual_card_to_context(c, is_rtl, is_tied, year_id, &cal_name);
+                let fields = &mut context["student"];
                 if let Some(level) = section.as_ref().and_then(|s| s.level.as_deref()) {
-                    fields["classAr"] = serde_json::json!(level);
-                    fields["classEn"] = serde_json::json!(level);
+                    fields["grade_level"] = serde_json::json!(level);
                 }
                 if let Some(detail) = detail {
                     let person = &detail.person;
-                    fields["nameAr"] = serde_json::json!(
+                    fields["name_ar"] = serde_json::json!(
                         person.full_name_ar().unwrap_or_else(|| person.full_name())
                     );
                     let name_en = person.full_name();
@@ -2546,7 +2548,7 @@ pub(crate) async fn resolve_class_certificate_contexts(
                         .chars()
                         .any(|ch| ('\u{0600}'..='\u{06ff}').contains(&ch))
                     {
-                        fields["nameEn"] = serde_json::json!(name_en);
+                        fields["name_en"] = serde_json::json!(name_en);
                     }
                     let (sex_ar, sex_en) = match person
                         .gender
@@ -2558,13 +2560,13 @@ pub(crate) async fn resolve_class_certificate_contexts(
                         Some("female" | "f" | "أنثى") => ("أنثى", "Female"),
                         _ => ("", ""),
                     };
-                    fields["sexAr"] = serde_json::json!(sex_ar);
-                    fields["sexEn"] = serde_json::json!(sex_en);
-                    fields["birthDate"] =
+                    fields["sex_ar"] = serde_json::json!(sex_ar);
+                    fields["sex_en"] = serde_json::json!(sex_en);
+                    fields["birth_date"] =
                         serde_json::json!(person.birth_date.map(|d| d.to_string()));
-                    fields["birthPlace"] = serde_json::json!(person.place_of_birth);
+                    fields["birth_place"] = serde_json::json!(person.place_of_birth);
                     fields["nationality"] = serde_json::json!(person.nationality);
-                    fields["schoolNumber"] = detail
+                    fields["school_number"] = detail
                         .student
                         .meta
                         .get("school_number")

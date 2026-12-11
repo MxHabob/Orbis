@@ -105,6 +105,24 @@ pub trait UserRepository: Send + Sync {
     async fn find_by_id(&self, id: Uuid) -> Result<Option<User>, DomainError>;
     async fn find_by_email(&self, email: &str) -> Result<Option<User>, DomainError>;
     async fn find_by_org(&self, org_id: Uuid) -> Result<Vec<User>, DomainError>;
+    async fn active_ids_by_person(
+        &self,
+        org_id: Uuid,
+        person_id: Uuid,
+    ) -> Result<Vec<Uuid>, DomainError> {
+        Ok(self
+            .find_by_org(org_id)
+            .await?
+            .into_iter()
+            .filter(|user| {
+                user.org_id == org_id
+                    && user.person_id == person_id
+                    && !user.is_deleted
+                    && user.status == "active"
+            })
+            .map(|user| user.id)
+            .collect())
+    }
     async fn save(&self, user: &User) -> Result<(), DomainError>;
     async fn create_with_person(
         &self,
@@ -1223,6 +1241,7 @@ pub trait JournalEntryRepository: Send + Sync {
         entry: &JournalEntry,
         original_id: Uuid,
         reason: &str,
+        receipt: Option<(Uuid, Option<(&StudentFee, &StudentFee)>)>,
     ) -> Result<(), DomainError>;
     async fn delete(&self, ctx: &RequestContext, entry: &JournalEntry) -> Result<(), DomainError>;
 }
@@ -1344,6 +1363,13 @@ pub trait PaymentRepository: Send + Sync {
         org_id: Uuid,
         filter: orbis_domain::queries::filters::PaymentFilter,
     ) -> Result<PaginatedList<Payment>, DomainError>;
+    async fn update_payment_reference(
+        &self,
+        ctx: &RequestContext,
+        payment: &Payment,
+        reference: Option<String>,
+        reason: &str,
+    ) -> Result<(), DomainError>;
     async fn delete_payment_posting(
         &self,
         ctx: &RequestContext,

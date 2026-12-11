@@ -30,6 +30,7 @@ import {
   countFrozenColumns,
   resolveRowOverscan,
   scrollForColumn,
+  steppedOffsetWindow,
   steppedVisibleWindow,
   visibleVariableWindow,
   visibleOffsetWindow,
@@ -53,6 +54,25 @@ test("prefix-based horizontal virtualization matches the variable-width scan", (
         visibleVariableWindow(scroll, viewport, widths, 1),
       );
     }
+  }
+});
+
+test("stepped column windows cover variable widths after fast jumps in either direction", () => {
+  const offsets = [0];
+  for (let index = 0; index < 120; index++) {
+    offsets.push(offsets[index]! + (index % 3 === 0 ? 220 : 48));
+  }
+  const viewport = 640;
+  const step = 160;
+  const max = offsets.at(-1)! - viewport;
+  for (const left of [0, 159, 160, 5_402, max, 612, 0]) {
+    const anchor = Math.floor(left / step) * step;
+    const buffered = steppedOffsetWindow(anchor, viewport, offsets, step);
+    const visible = visibleOffsetWindow(left, viewport, offsets, 0);
+    expect(buffered.start).toBeLessThanOrEqual(visible.start);
+    expect(buffered.end).toBeGreaterThanOrEqual(visible.end);
+    expect(buffered.offset).toBe(offsets[buffered.start]!);
+    expect(buffered.count).toBeLessThan(32);
   }
 });
 

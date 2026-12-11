@@ -23,7 +23,7 @@ import { Text } from "@/components/ui/text";
 
 export default function SignInScreen() {
   const router = useRouter();
-  const { t, locale, setLocale, isArabic } = useI18n();
+  const { t, isArabic } = useI18n();
   const { login, selectedInstitution } = useAuth();
   const toast = useToast();
 
@@ -108,10 +108,6 @@ export default function SignInScreen() {
     });
   }
 
-  const toggleLanguage = () => {
-    void setLocale(locale === "ar" ? "en" : "ar");
-  };
-
   return (
     <Screen edges={["top", "bottom", "left", "right"]}>
       <KeyboardAwareView
@@ -119,23 +115,14 @@ export default function SignInScreen() {
         contentContainerStyle={{ flexGrow: 1 }}
       >
         <View className="w-full max-w-[480px] flex-1 gap-six self-center px-five pb-five pt-three">
-          <View className="min-h-11 flex-row items-center justify-end">
-            <LanguageToggle
-              accessibilityLabel={
-                locale === "ar" ? "Switch to English" : "التبديل إلى العربية"
-              }
-              onPress={toggleLanguage}
-              label={locale === "ar" ? "English" : "العربية"}
-            />
-          </View>
-
-          <View className="gap-two">
+          <View className="min-h-12 flex-row items-center gap-three">
             <Text
               accessibilityRole="header"
-              className="text-start text-[30px] leading-[38px] font-bold text-foreground"
+              className="flex-1 text-start text-2xl font-bold"
             >
               {t("auth_sign_in")}
             </Text>
+            <LanguageToggle />
           </View>
 
           <Card padding="four" className="gap-four">

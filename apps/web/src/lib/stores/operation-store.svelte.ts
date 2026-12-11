@@ -1,5 +1,6 @@
 import type {
   ActiveJobDto,
+  BulkFeeCounts,
   BulkRegisterJobDto,
   BulkRegisterEmployeeJobDto,
   BulkTransferStudentCommandResultDto,
@@ -9,11 +10,12 @@ import type {
   BulkProfileId,
   ChunkProgress,
 } from "$lib/features/bulk-entry/types";
-import { api } from "$lib/api";
+import { api, queryClient, queryKeys } from "$lib/api";
 import { realtimeSync } from "$lib/api/realtime-sync";
 import { soundEngine } from "$lib/core/sound/sound-engine.svelte";
 import * as m from "$lib/paraglide/messages";
 import { authStore } from "./auth.svelte";
+import { orgContext } from "./org-context.svelte";
 
 export type OperationStatus =
   | "running"
@@ -26,6 +28,10 @@ export type AppOperation = {
   sessionId?: string;
   kind: "bulk-import" | "student-transfer" | "background-job";
   jobId?: string;
+  jobType?: string;
+  orgId?: string;
+  feeCounts?: BulkFeeCounts;
+  error?: string | null;
   jobProfile?: BulkProfileId;
   title: string;
   status: OperationStatus;
@@ -103,6 +109,7 @@ function readOperations(markOwnRunningInterrupted = true): AppOperation[] {
 
 class OperationStore {
   private readonly sessionId = getTabSessionId();
+  private wakeServerSync?: () => void;
   private dismissedJobIds = readDismissedJobs();
   operations = $state<AppOperation[]>(readOperations(true));
   results = $state<Record<string, BulkCommitResult>>({});
@@ -309,11 +316,36 @@ class OperationStore {
     this.notifyTaskOutcome(prevStatus, "failed", id);
   }
 
+  trackBulkFee(jobId: string, orgId: string, total: number) {
+    if (!this.operations.some((operation) => operation.jobId === jobId)) {
+      this.operations = [
+        {
+          id: jobId,
+          jobId,
+          jobType: "finance.bulk_fee",
+          orgId,
+          kind: "background-job",
+          title: m.finance_bulk_fee_title(),
+          status: "running",
+          processed: 0,
+          total,
+          committed: 0,
+          failed: 0,
+          updatedAt: Date.now(),
+        },
+        ...this.operations,
+      ];
+      this.persist();
+    }
+    this.wakeServerSync?.();
+  }
+
   syncActiveJobs(
     activeJobs: ActiveJobDto[],
     resolveTitle: (jobType: string) => string,
   ) {
     let changed = false;
+    let refreshFees = false;
     const activeIds = new Set(activeJobs.map((j) => j.id));
     const next = this.operations.filter((op) => {
       if (
@@ -333,20 +365,33 @@ class OperationStore {
       }
 
       const existingIdx = next.findIndex((op) => op.jobId === job.id);
+      const current = next[existingIdx];
+      if (
+        job.job_type === "finance.bulk_fee" &&
+        job.status !== "running" &&
+        current?.status !== job.status
+      ) {
+        refreshFees = true;
+      }
 
       if (existingIdx >= 0) {
-        const current = next[existingIdx];
         if (
           current.status !== job.status ||
           current.processed !== job.processed ||
           current.total !== job.total ||
           current.progressPercent !== job.progress ||
           current.committed !== job.succeeded ||
-          current.failed !== job.failed
+          current.failed !== job.failed ||
+          current.jobType !== job.job_type ||
+          current.error !== job.error
         ) {
           next[existingIdx] = {
             ...current,
             status: job.status,
+            jobType: job.job_type,
+            orgId: orgContext.orgId,
+            feeCounts: job.fee_counts,
+            error: job.error,
             processed: job.processed,
             total: job.total,
             progressPercent: job.progress,
@@ -366,6 +411,10 @@ class OperationStore {
           sessionId: this.sessionId,
           kind,
           jobId: job.id,
+          jobType: job.job_type,
+          orgId: orgContext.orgId,
+          feeCounts: job.fee_counts,
+          error: job.error,
           jobProfile: isBulkEmployees
             ? "employees"
             : isBulkStudents
@@ -383,6 +432,9 @@ class OperationStore {
         changed = true;
       }
     }
+
+    if (refreshFees)
+      void queryClient.invalidateQueries({ queryKey: queryKeys.finance.all });
 
     if (changed) {
       this.operations = next.slice(0, 10);
@@ -423,6 +475,8 @@ class OperationStore {
       case "grades.import":
       case "grades.secret_import":
         return m.academics_nav_grade_entry();
+      case "finance.bulk_fee":
+        return m.finance_bulk_fee_title();
       case "student.progression":
         return m.common_promo_title();
       default:
@@ -430,7 +484,10 @@ class OperationStore {
     }
   }
 
-  private syncFromServer(isDisposed: () => boolean): void {
+  private syncFromServer(
+    isDisposed: () => boolean,
+    onSynced: () => void,
+  ): void {
     if (isDisposed()) return;
     if (authStore.isAuthenticated) {
       void api
@@ -440,6 +497,7 @@ class OperationStore {
             this.syncActiveJobs(jobs, (jobType) =>
               this.resolveJobTitle(jobType),
             );
+            onSynced();
           }
         })
         .catch(() => {
@@ -498,7 +556,7 @@ class OperationStore {
       activeRefreshTimer = window.setTimeout(() => {
         if (disposed) return;
         if (!document.hidden) {
-          this.syncFromServer(isDisposed);
+          this.syncFromServer(isDisposed, scheduleActiveRefresh);
         }
         scheduleActiveRefresh();
       }, 2000);
@@ -506,10 +564,11 @@ class OperationStore {
 
     const syncNow = () => {
       if (disposed || document.hidden) return;
-      this.syncFromServer(isDisposed);
+      this.syncFromServer(isDisposed, scheduleActiveRefresh);
       scheduleActiveRefresh();
     };
 
+    this.wakeServerSync = syncNow;
     const unsubRealtime = realtimeSync.subscribe("jobs", syncNow);
     const handleVisibility = () => {
       if (!disposed && !document.hidden) {
@@ -518,11 +577,12 @@ class OperationStore {
     };
     document.addEventListener("visibilitychange", handleVisibility);
 
-    this.syncFromServer(isDisposed);
+    this.syncFromServer(isDisposed, scheduleActiveRefresh);
     scheduleActiveRefresh();
 
     return () => {
       disposed = true;
+      if (this.wakeServerSync === syncNow) this.wakeServerSync = undefined;
       unsubRealtime();
       document.removeEventListener("visibilitychange", handleVisibility);
       if (activeRefreshTimer !== null) {

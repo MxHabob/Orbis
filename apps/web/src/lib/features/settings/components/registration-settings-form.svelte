@@ -85,6 +85,17 @@ interface FieldConfig {
   supportsDuplicate: boolean;
 }
 
+const passportField: FieldConfig = {
+  key: "passport_number",
+  label: m.common_form_passport_number,
+  nameAr: m.common_form_passport_number({}, { locale: "ar" }),
+  nameEn: m.common_form_passport_number({}, { locale: "en" }),
+  isActive: true,
+  isRequired: false,
+  preventDuplicate: false,
+  supportsDuplicate: false,
+};
+
 const defaultFormFields: FieldConfig[] = [
   {
     key: "national_id",
@@ -94,6 +105,7 @@ const defaultFormFields: FieldConfig[] = [
     preventDuplicate: true,
     supportsDuplicate: true,
   },
+  passportField,
   {
     key: "phone",
     label: m.common_form_student_phone,
@@ -184,6 +196,54 @@ const defaultFormFields: FieldConfig[] = [
   },
 ];
 
+function parseFormFields(fields: unknown): FieldConfig[] {
+  const formFields: FieldConfig[] =
+    Array.isArray(fields) && fields.length > 0
+      ? fields.map(
+          (f: any): FieldConfig => ({
+            key: f.key === "passportNumber" ? passportField.key : f.key,
+            nameAr: f.name_ar || f.nameAr || f.name,
+            nameEn: f.name_en || f.nameEn || f.key,
+            isActive:
+              f.is_active !== undefined
+                ? Boolean(f.is_active)
+                : (f.isActive ?? true),
+            isRequired:
+              f.is_required !== undefined
+                ? Boolean(f.is_required)
+                : (f.isRequired ?? false),
+            preventDuplicate:
+              f.prevent_duplicate !== undefined
+                ? Boolean(f.prevent_duplicate)
+                : (f.preventDuplicate ?? false),
+            supportsDuplicate:
+              f.supports_duplicate !== undefined
+                ? Boolean(f.supports_duplicate)
+                : (f.supportsDuplicate ?? true),
+          }),
+        )
+      : [...defaultFormFields];
+  const passportIndex = formFields.findIndex(
+    (field) => field.key === passportField.key,
+  );
+  if (passportIndex >= 0) {
+    const saved = formFields[passportIndex];
+    formFields[passportIndex] = {
+      ...passportField,
+      nameAr: saved.nameAr || passportField.nameAr,
+      nameEn: saved.nameEn || passportField.nameEn,
+      isActive: saved.isActive,
+      isRequired: saved.isRequired,
+    };
+  } else {
+    const nationalIdIndex = formFields.findIndex(
+      (field) => field.key === "national_id",
+    );
+    formFields.splice(nationalIdIndex + 1, 0, passportField);
+  }
+  return formFields;
+}
+
 function parseOrgRegistration(rawOrg: any) {
   let settingsObj: any = {};
   try {
@@ -203,7 +263,8 @@ function parseOrgRegistration(rawOrg: any) {
   const enr = settingsObj.enrollment || {};
   const num = adm.numbering || {};
   const pol = adm.policy || adm.policy_settings || adm;
-  const fields = adm.fields || adm.form_fields_list || [];
+  const fields = adm.fields || adm.form_fields_list || adm.formFieldsList || [];
+  const formFields = parseFormFields(fields);
   const sortCriteria = settingsObj.student_sort?.then_by || [];
 
   return {
@@ -278,30 +339,7 @@ function parseOrgRegistration(rawOrg: any) {
     requiredDocuments: Array.isArray(adm.required_documents_list)
       ? adm.required_documents_list
       : [],
-    formFields:
-      Array.isArray(fields) && fields.length > 0
-        ? fields.map((f: any) => ({
-            key: f.key,
-            nameAr: f.name_ar || f.nameAr || f.name,
-            nameEn: f.name_en || f.nameEn || f.key,
-            isActive:
-              f.is_active !== undefined
-                ? Boolean(f.is_active)
-                : (f.isActive ?? true),
-            isRequired:
-              f.is_required !== undefined
-                ? Boolean(f.is_required)
-                : (f.isRequired ?? false),
-            preventDuplicate:
-              f.prevent_duplicate !== undefined
-                ? Boolean(f.prevent_duplicate)
-                : (f.preventDuplicate ?? false),
-            supportsDuplicate:
-              f.supports_duplicate !== undefined
-                ? Boolean(f.supports_duplicate)
-                : (f.supportsDuplicate ?? true),
-          }))
-        : defaultFormFields,
+    formFields,
   };
 }
 
@@ -473,6 +511,12 @@ onMount(async () => {
       }
       if (currentSettings.admission) {
         const a = currentSettings.admission;
+        if (
+          a.fields &&
+          JSON.stringify(formFields) === JSON.stringify(initialState.formFields)
+        ) {
+          formFields = parseFormFields(a.fields);
+        }
         if (a.numbering?.prefix) studentNumberPrefix = a.numbering.prefix;
         if (a.numbering?.sequence_digits)
           studentNumberDigits = Number(a.numbering.sequence_digits);

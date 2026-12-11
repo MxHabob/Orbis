@@ -5,6 +5,7 @@ import { l } from "$lib/core/i18n";
 import { openPrintDialog } from "$lib/stores/print.svelte";
 import { academicContext } from "$lib/stores";
 import { ControlGrid } from "../academics";
+import { createSectionsQuery } from "../academics/queries";
 import BulkGradeWorkbooks from "./components/bulk-grade-workbooks.svelte";
 import {
   type PrintScopeOption,
@@ -32,6 +33,7 @@ const ctrl = createExamControlState(() => orgId, {
 });
 
 const queryClient = useQueryClient();
+const printSections = createSectionsQuery(() => orgId);
 let printOpening = $state(false);
 
 const teacherUnifiedReport = $derived<UnifiedPrintConfig | undefined>(
@@ -57,7 +59,6 @@ const teacherUnifiedReport = $derived<UnifiedPrintConfig | undefined>(
             label: m.academics_teacher_sheet_zip_by_teacher(),
             format: "pdf",
             bundle: "zip",
-            scope: { kind: "organization" },
             parameters: { group_by: { type: "text", value: "teacher" } },
             filenameBase: m.export_filename_teacher_grade_sheets(),
           },
@@ -66,7 +67,6 @@ const teacherUnifiedReport = $derived<UnifiedPrintConfig | undefined>(
             label: m.academics_teacher_sheet_zip_by_section(),
             format: "pdf",
             bundle: "zip",
-            scope: { kind: "organization" },
             parameters: { group_by: { type: "text", value: "section" } },
             filenameBase: m.export_filename_teacher_grade_sheets(),
           },
@@ -103,13 +103,6 @@ async function openDocumentPrint() {
         },
       ]
     : [];
-  scopes.push({
-    id: "section",
-    label: m.academics_teacher_sheet_current_section(),
-    scope,
-    xlsxBundle: subjects.length > 1 ? "zip" : "auto",
-  });
-
   printOpening = true;
   try {
     const teachers = await Promise.allSettled(
@@ -148,6 +141,18 @@ async function openDocumentPrint() {
       sourceKey: "academic.teacher_manual_grade_sheet",
       defaultTemplateCode: "academic.teacher-manual-grade-sheet",
       scopes,
+      sectionSelection: {
+        initialSectionId: sectionId,
+        xlsxBundle: "zip",
+        options: (printSections.data ?? [])
+          .filter((section) => section.is_active)
+          .map((section) => ({
+            id: section.id,
+            label: l(section.name_ar, section.name) || section.name,
+            xlsxBundle:
+              section.id === sectionId && subjects.length <= 1 ? "auto" : "zip",
+          })),
+      },
       unifiedReport: report,
     });
   } finally {

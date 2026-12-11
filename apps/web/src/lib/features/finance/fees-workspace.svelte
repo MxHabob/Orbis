@@ -57,6 +57,9 @@ import {
 } from "./installment-schedule";
 import { financeRecordColumn } from "./record-presentation";
 import FinanceRecordDialog from "./components/finance-record-dialog.svelte";
+import { operationStore } from "$lib/stores/operation-store.svelte";
+import BulkFeeDialog from "./components/bulk-fee-dialog.svelte";
+import { effectiveContext } from "$lib/stores";
 import FinanceInlineFormCard from "$lib/features/finance/components/finance-inline-form-card.svelte";
 import DateRangeFilter from "$lib/shared/components/date-range-filter.svelte";
 import type { DateRangeFilterValue } from "$lib/shared/components/date-range";
@@ -75,6 +78,15 @@ let isSubmitting = $state(false);
 let formError = $state("");
 
 // Active Action Form
+let bulkOpen = $state(false);
+const bulkFeeOperation = $derived(
+  operationStore.operations
+    .filter(
+      (operation) =>
+        operation.jobType === "finance.bulk_fee" && operation.orgId === orgId,
+    )
+    .sort((left, right) => right.updatedAt - left.updatedAt)[0],
+);
 let activeForm = $state<"none" | "create" | "split" | "refund">("none");
 
 // Create Fee Form
@@ -176,10 +188,12 @@ const refundPaymentsQuery = createPaymentsQuery(
   () => activeForm === "refund" && Boolean(selectedFeeForRefund),
 );
 const refundablePayments = $derived(
-  (refundPaymentsQuery.data ?? []).filter((payment) =>
-    ["cash", "bank_transfer", "check", "other"].includes(
-      payment.method.toLowerCase(),
-    ),
+  (refundPaymentsQuery.data ?? []).filter(
+    (payment) =>
+      payment.status !== "corrected" &&
+      ["cash", "bank_transfer", "check", "other"].includes(
+        payment.method.toLowerCase(),
+      ),
   ),
 );
 const refundPayment = $derived(
@@ -691,6 +705,12 @@ async function exportCsv() {
           {/if}
         </Button>
 
+        {#if effectiveContext.hasPermission("finance:write")}
+          <Button variant="outline" size="sm" onclick={() => (bulkOpen = true)}>
+            {m.finance_bulk_fee_title()}
+          </Button>
+        {/if}
+
         <Button
           variant={activeForm === "split" ? "secondary" : "outline"}
           size="sm"
@@ -758,6 +778,26 @@ async function exportCsv() {
         </Button>
       </div>
     </header>
+
+    {#if bulkFeeOperation}
+      <div class="shrink-0 rounded-md border px-3 py-2 text-sm" role="status">
+        <span class="font-medium">{m.finance_bulk_fee_title()}</span>
+        <span class="ms-2 text-muted-foreground">
+          {bulkFeeOperation.status === "running"
+            ? m.finance_bulk_fee_progress({ processed: bulkFeeOperation.processed, total: bulkFeeOperation.total })
+            : m.finance_bulk_fee_result({
+                processed: bulkFeeOperation.processed,
+                created: bulkFeeOperation.feeCounts?.created ?? 0,
+                existing: bulkFeeOperation.feeCounts?.existing ?? 0,
+                skipped: bulkFeeOperation.feeCounts?.skipped ?? 0,
+                failed: bulkFeeOperation.failed,
+              })}
+        </span>
+        {#if bulkFeeOperation.status === "failed" && bulkFeeOperation.error}
+          <p class="text-destructive">{bulkFeeOperation.error}</p>
+        {/if}
+      </div>
+    {/if}
 
     <!-- In-Page Creation Form Card -->
     {#if activeForm === "create"}
@@ -1094,4 +1134,24 @@ async function exportCsv() {
     { label: m.finance_ui_currency(), value: detailRow.currency_display },
     { label: m.finance_ui_receipt_status(), value: detailRow.status_display },
   ] : []}
-/>
+>
+  {#snippet actions()}
+    {#if detailRow && Number(detailRow.paid_amount) > 0 && effectiveContext.hasPermission("finance:payment")}
+      <Button type="button" variant="outline" onclick={() => {
+        if (!detailRow) return;
+        selectedFeeForRefund = detailRow;
+        refundPaymentId = null;
+        refundAmount = Number(detailRow.paid_amount);
+        refundNotes = "";
+        formError = "";
+        detailsOpen = false;
+        activeForm = "refund";
+      }}>{m.finance_ui_refund_fees()}</Button>
+    {/if}
+  {/snippet}
+</FinanceRecordDialog>
+
+
+{#if bulkOpen}
+  <BulkFeeDialog bind:open={bulkOpen} {orgId} templates={feeTemplates} />
+{/if}

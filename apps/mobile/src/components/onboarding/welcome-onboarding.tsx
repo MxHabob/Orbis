@@ -12,7 +12,7 @@ export function WelcomeOnboarding({
 }: {
   onContinue: () => Promise<void>;
 }) {
-  const { t, locale, setLocale } = useI18n();
+  const { t } = useI18n();
   const { height } = useWindowDimensions();
   const compact = height < 680;
   const [isContinuing, setIsContinuing] = useState(false);
@@ -49,22 +49,7 @@ export function WelcomeOnboarding({
       }}
     >
       <View className="flex-row items-center justify-end">
-        <LanguageToggle
-          accessibilityLabel={
-            locale === "ar" ? "Switch to English" : "التبديل إلى العربية"
-          }
-          label={locale === "ar" ? "English" : "العربية"}
-          onPress={() =>
-            void setLocale(locale === "ar" ? "en" : "ar").catch(
-              (error: unknown) => {
-                console.error(
-                  "[Mobile Onboarding] Failed to save the selected language.",
-                  error,
-                );
-              },
-            )
-          }
-        />
+        <LanguageToggle />
       </View>
 
       <View className="items-center gap-five">

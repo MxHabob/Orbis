@@ -415,3 +415,16 @@ jobs:
           generate_release_notes: true
           files: |
             github-release-assets/*
+
+  sync-mulverse:
+    name: Sync signed desktop release to Mulverse
+    needs: [validate, publish]
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/mulverse.yml
+    with:
+      version: ${{ needs.validate.outputs.version }}
+      channel: stable
+    secrets:
+      MULVERSE_RELEASE_API_TOKEN: ${{ secrets.MULVERSE_RELEASE_API_TOKEN }}

@@ -7,9 +7,8 @@
 import React, { useState } from "react";
 import { Pressable, View } from "react-native";
 import { useRouter } from "expo-router";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { HEADER_CONTENT_OFFSET, Header } from "@/components/header";
+import { Header } from "@/components/header";
 import { ScreenScrollView } from "@/components/layout/screen-scroll-view";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -38,7 +37,6 @@ import { Text } from "@/components/ui/text";
 
 export default function SecurityScreen() {
   const router = useRouter();
-  const insets = useSafeAreaInsets();
   const { user } = useAuth();
   const { t, formatDate } = useI18n();
   const toast = useToast();
@@ -78,7 +76,7 @@ export default function SecurityScreen() {
       <ScreenScrollView
         edges={["bottom", "left", "right"]}
         contentContainerStyle={{
-          paddingTop: insets.top + HEADER_CONTENT_OFFSET,
+          paddingTop: 8,
         }}
         scrollViewProps={{
           contentContainerClassName: "gap-six px-four pb-eight",

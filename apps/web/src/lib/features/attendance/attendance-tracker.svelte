@@ -46,10 +46,7 @@ import {
   type OrbisColumnDef,
 } from "@orbis/svelte-grid";
 import { exportToExcel } from "$lib/shared/utils/export";
-import {
-  type PrintScopeOption,
-  type UnifiedPrintConfig,
-} from "$lib/shared/components/print-dialog.svelte";
+import { type UnifiedPrintConfig } from "$lib/shared/components/print-dialog.svelte";
 
 type AttendanceStatus = "present" | "absent" | "late" | "excused";
 
@@ -601,28 +598,6 @@ async function handleExport() {
   );
 }
 
-const attendanceScopes = $derived<PrintScopeOption[]>(
-  selectedSectionId
-    ? [
-        {
-          id: "section",
-          label: (() => {
-            const cls = classes.find((c) => String(c.id) === selectedSectionId);
-            return cls
-              ? l(cls.name_ar, cls.name) || cls.name
-              : m.academics_attendance_manual_sheet();
-          })(),
-          scope: { kind: "section" as const, section_id: selectedSectionId },
-        },
-        {
-          id: "organization",
-          label: m.academics_attendance_zip_weekly(),
-          scope: { kind: "organization" as const },
-        },
-      ]
-    : [],
-);
-
 const attendanceUnifiedReport = $derived<UnifiedPrintConfig | undefined>(
   selectedSectionId
     ? {
@@ -660,7 +635,6 @@ const attendanceUnifiedReport = $derived<UnifiedPrintConfig | undefined>(
             label: m.academics_attendance_zip_monthly(),
             format: "pdf",
             bundle: "zip",
-            scope: { kind: "organization" },
             parameters: { cadence: { type: "text", value: "monthly" } },
           },
           {
@@ -668,7 +642,6 @@ const attendanceUnifiedReport = $derived<UnifiedPrintConfig | undefined>(
             label: m.academics_attendance_zip_weekly(),
             format: "pdf",
             bundle: "zip",
-            scope: { kind: "organization" },
             parameters: { cadence: { type: "text", value: "weekly" } },
           },
         ],
@@ -717,7 +690,15 @@ function openDocumentPrint() {
       documentType: "REPORT",
       sourceKey: "attendance.manual_register",
       defaultTemplateCode: "academic.student-manual-attendance-sheet",
-      scopes: attendanceScopes,
+      sectionSelection: {
+        initialSectionId: selectedSectionId,
+        options: classes
+          .filter((section) => section.is_active !== false)
+          .map((section) => ({
+            id: String(section.id),
+            label: l(section.name_ar, section.name) || section.name,
+          })),
+      },
       unifiedReport: attendanceUnifiedReport,
     },
   );

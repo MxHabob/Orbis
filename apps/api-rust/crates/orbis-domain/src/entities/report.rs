@@ -1085,7 +1085,7 @@ impl BatchPrintConfig {
 // ═══════════════════════════════════════════════════════════════
 
 /// Canonical extraction scope across all reporting and export pipelines.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, utoipa::ToSchema)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ExtractionScope {
     /// Single student.
@@ -1094,6 +1094,8 @@ pub enum ExtractionScope {
     StudentGroup { student_ids: Vec<Uuid> },
     /// Single classroom section.
     Section { section_id: Uuid },
+    /// Explicit group of classroom sections.
+    SectionGroup { section_ids: Vec<Uuid> },
     /// Entire grade / academic level (all its sections).
     Grade {
         #[serde(default)]
@@ -1113,6 +1115,7 @@ impl ExtractionScope {
             Self::Student { .. } => "student",
             Self::StudentGroup { .. } => "student_group",
             Self::Section { .. } => "section",
+            Self::SectionGroup { .. } => "section_group",
             Self::Grade { .. } => "grade",
             Self::Organization => "organization",
             Self::OrgUnit { .. } => "org_unit",
@@ -1124,6 +1127,11 @@ impl ExtractionScope {
             Self::StudentGroup { student_ids } if student_ids.is_empty() => {
                 Err(crate::errors::DomainError::Validation(
                     "student_group scope requires at least one student_id".into(),
+                ))
+            }
+            Self::SectionGroup { section_ids } if section_ids.is_empty() => {
+                Err(crate::errors::DomainError::Validation(
+                    "section_group scope requires at least one section_id".into(),
                 ))
             }
             Self::Grade {
@@ -1273,6 +1281,27 @@ pub struct UnifiedReportRequest {
 #[cfg(test)]
 mod scope_tests {
     use super::*;
+
+    #[test]
+    fn section_group_scope_round_trips_and_requires_selection() {
+        let scope = ExtractionScope::SectionGroup {
+            section_ids: vec![Uuid::new_v4(), Uuid::new_v4()],
+        };
+        let value = serde_json::to_value(&scope).unwrap();
+        assert_eq!(value["kind"], "section_group");
+        assert_eq!(
+            serde_json::from_value::<ExtractionScope>(value).unwrap(),
+            scope
+        );
+        assert!(scope.validate().is_ok());
+        assert!(
+            ExtractionScope::SectionGroup {
+                section_ids: vec![]
+            }
+            .validate()
+            .is_err()
+        );
+    }
 
     #[test]
     fn extraction_scope_validation_rejects_empty_targets() {

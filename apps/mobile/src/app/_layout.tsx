@@ -194,11 +194,11 @@ function RootLayoutContent() {
             <Stack.Screen
               name="institution-scan"
               options={{
-                presentation: "modal",
+                presentation: "fullScreenModal",
                 animation: "slide_from_bottom",
                 headerShown: false,
                 contentStyle: {
-                  backgroundColor: currentColors.background,
+                  backgroundColor: "#101012",
                 },
               }}
             />

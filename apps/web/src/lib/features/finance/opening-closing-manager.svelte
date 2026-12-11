@@ -469,7 +469,7 @@ const columns = $derived<OrbisColumnDef[]>([
             <SearchableSelect
               size="sm"
               bind:value={closeCalendarId}
-              items={calendars.filter((c) => c.status !== "closed")}
+              items={calendars.filter((calendar) => calendar.status !== "closed" && calendar.status !== "archived")}
               placeholder={m.finance_ui_oc_select_calendar()}
               getItemValue={(c) => c.id ?? ""}
               getItemLabel={(c) => l(c.name_ar, c.name) ?? ""}

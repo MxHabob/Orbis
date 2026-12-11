@@ -54,7 +54,9 @@ let { state }: { state: StudentFormState } = $props();
           <div class="flex min-w-0 flex-col gap-1.5">
             <div class="flex flex-col gap-1 text-start">
               <Label for="nationalId" class="text-xs font-semibold text-foreground">
-                {m.common_form_profile_nid_label()}
+                {state.activeFields.passport_number
+                  ? m.common_form_doc_national_id()
+                  : m.common_form_profile_nid_label()}
                 {#if state.requiredFields.national_id}<span class="text-destructive">*</span>{/if}
               </Label>
             </div>

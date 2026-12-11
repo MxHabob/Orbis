@@ -150,6 +150,17 @@ pub fn to_audit_event(
             Some(serde_json::json!({ "amount": { "new": amount } })),
             Some(serde_json::json!({ "fee_id": fee_id })),
         ),
+        DomainEvent::PaymentReferenceUpdated {
+            previous_reference,
+            reference,
+            reason,
+            ..
+        } => (
+            Some(
+                serde_json::json!({ "reference": { "old": previous_reference, "new": reference } }),
+            ),
+            Some(serde_json::json!({ "reason": reason })),
+        ),
         DomainEvent::JournalEntryReversed { reversal_id, .. } => (
             None,
             Some(serde_json::json!({ "reversal_id": reversal_id })),

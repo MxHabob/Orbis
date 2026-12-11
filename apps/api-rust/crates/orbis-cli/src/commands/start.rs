@@ -18,7 +18,7 @@ pub async fn execute() -> Result<()> {
 }
 
 pub async fn start_web_ui(state: &CliState, recreate: bool) -> Result<()> {
-    if !docker::is_docker_available() && !docker::ensure_docker_ready_interactive()? {
+    if !docker::is_docker_available() && !docker::ensure_docker_ready_interactive().await? {
         return Err(anyhow!(
             "Docker is required to run the Orbis Web UI container."
         ));
@@ -56,7 +56,7 @@ pub async fn start_web_ui(state: &CliState, recreate: bool) -> Result<()> {
 pub async fn start_api_only(state: &CliState) -> Result<()> {
     match state.target {
         DeployTarget::Docker => {
-            if !docker::is_docker_available() && !docker::ensure_docker_ready_interactive()? {
+            if !docker::is_docker_available() && !docker::ensure_docker_ready_interactive().await? {
                 return Err(anyhow!(
                     "Docker is required to start the Orbis API container."
                 ));
@@ -153,7 +153,7 @@ pub async fn start_api_only(state: &CliState) -> Result<()> {
 }
 
 async fn switch_to_docker_and_start(state: &CliState) -> Result<()> {
-    if !docker::is_docker_available() && !docker::ensure_docker_ready_interactive()? {
+    if !docker::is_docker_available() && !docker::ensure_docker_ready_interactive().await? {
         return Err(anyhow!("Docker setup cancelled."));
     }
 
@@ -677,7 +677,7 @@ pub async fn web(action: Option<WebCommand>) -> Result<()> {
             }
         }
         WebCommand::Upgrade { image } => {
-            if !docker::is_docker_available() && !docker::ensure_docker_ready_interactive()? {
+            if !docker::is_docker_available() && !docker::ensure_docker_ready_interactive().await? {
                 return Err(anyhow!("Docker is required to upgrade the Web UI image."));
             }
             if let Some(img) = image {

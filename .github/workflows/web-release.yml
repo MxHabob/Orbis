@@ -144,3 +144,40 @@ jobs:
             --tag "$image:latest" \
             "$image@$amd64_digest" \
             "$image@$arm64_digest"
+
+      - name: Checkout Mulverse release metadata tooling
+        uses: actions/checkout@v4
+        with:
+          path: mulverse-release-tools
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/mulverse-release-metadata.mjs
+            apps/desktop/scripts/prepare-tauri-updater-config.mjs
+          sparse-checkout-cone-mode: false
+      - name: Archive the published Web OCI image reference in R2
+        env:
+          TAURI_UPDATER_ENDPOINT: ${{ vars.TAURI_UPDATER_ENDPOINT }}
+          CLOUDFLARE_R2_ACCOUNT_ID: ${{ vars.CLOUDFLARE_R2_ACCOUNT_ID }}
+          CLOUDFLARE_R2_BUCKET: ${{ vars.CLOUDFLARE_R2_BUCKET }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.CLOUDFLARE_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.CLOUDFLARE_R2_SECRET_ACCESS_KEY }}
+          AWS_EC2_METADATA_DISABLED: "true"
+          RELEASE_APPLICATION: web
+          RELEASE_VERSION: ${{ needs.validate.outputs.version }}
+        run: |
+          set -euo pipefail
+          export RELEASE_IMAGE_DIGEST="$(docker buildx imagetools inspect "ghcr.io/mxhabob/orbis-web:$RELEASE_VERSION" | awk '$1 == "Digest:" && !seen++ { print $2 }')"
+          node mulverse-release-tools/scripts/mulverse-release-metadata.mjs
+
+  sync-mulverse:
+    name: Sync web release to Mulverse
+    needs: [validate, docker-manifest]
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/mulverse.yml
+    with:
+      application: web
+      version: ${{ needs.validate.outputs.version }}
+    secrets:
+      MULVERSE_RELEASE_API_TOKEN: ${{ secrets.MULVERSE_RELEASE_API_TOKEN }}

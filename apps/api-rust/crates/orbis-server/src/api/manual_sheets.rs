@@ -723,7 +723,6 @@ async fn execute_certificates_zip_for_scope(
             &auth.0,
             section.id,
             contexts_request,
-            preprinted_a4,
         )
         .await?
         .contexts;

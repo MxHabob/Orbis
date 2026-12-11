@@ -286,6 +286,31 @@ export function createFinanceApi(transport: ApiTransport) {
       return transport.fetchApi(`/api/v1/payments?${query.toString()}`);
     },
 
+    async listBulkFeeSections(): Promise<import("../types").BulkFeeSection[]> {
+      return transport.fetchApi("/api/v1/student-fees/bulk");
+    },
+
+    async bulkStudentFee(
+      request: import("../types").BulkStudentFeeRequest,
+    ): Promise<import("../types").BulkStudentFeeResult> {
+      return transport.fetchApi("/api/v1/student-fees/bulk", {
+        method: "POST",
+        body: JSON.stringify(request),
+      });
+    },
+
+    async updatePayment(
+      id: string,
+      request:
+        | { operation: "reference"; reference: string; reason: string }
+        | { operation: "reverse"; reason: string },
+    ): Promise<boolean> {
+      return transport.fetchApi<boolean>(
+        `/api/v1/payments/${encodeURIComponent(id)}`,
+        { method: "PATCH", body: JSON.stringify(request) },
+      );
+    },
+
     async deletePayment(id: string): Promise<boolean> {
       await transport.call(
         sdk_deletePayment({ client: transport.client, path: { id } }),
