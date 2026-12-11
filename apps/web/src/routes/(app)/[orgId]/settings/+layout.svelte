@@ -207,7 +207,7 @@ const navGroups = $derived([
       {/snippet}
 
       {#snippet middle()}
-        <div class="h-full w-full overflow-hidden">
+        <div class="h-full w-full min-w-0 overflow-hidden">
           {@render children()}
         </div>
       {/snippet}

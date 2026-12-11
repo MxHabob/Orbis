@@ -3210,8 +3210,8 @@ pub fn default_teacher_manual_grade_sheet_template() -> (
                                 "borderWidth": 0.5,
                                 "headerFontSize": 8.0,
                                 "fontSize": 8.0,
-                                "rowHeight": 26.0,
-                                "padding": 2.5
+                                "rowHeight": 34.0,
+                                "padding": 2.0
                             }
                         },
                         "position": { "x": 7, "y": 40, "width": 196, "height": 228 }

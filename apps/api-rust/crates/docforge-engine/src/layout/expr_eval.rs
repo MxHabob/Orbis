@@ -246,7 +246,48 @@ pub fn evaluate_node_tree(node: &TemplateNode, context: &Value) -> Vec<Evaluated
                     >(val.clone())
                     {
                         if !dynamic_cols.is_empty() {
-                            props.columns = dynamic_cols;
+                            let static_cols = props.columns.clone();
+                            let static_by_field: std::collections::HashMap<
+                                String,
+                                crate::model::nodes::TableColumnDef,
+                            > = static_cols
+                                .iter()
+                                .filter(|col| !col.field.trim().is_empty())
+                                .map(|col| (col.field.clone(), col.clone()))
+                                .collect();
+
+                            let mut merged =
+                                Vec::with_capacity(dynamic_cols.len() + static_cols.len());
+                            let mut seen_dynamic_fields = std::collections::HashSet::new();
+                            for mut dynamic_col in dynamic_cols {
+                                seen_dynamic_fields.insert(dynamic_col.field.clone());
+                                if let Some(static_col) = static_by_field.get(&dynamic_col.field) {
+                                    if !static_col.header.trim().is_empty() {
+                                        dynamic_col.header = static_col.header.clone();
+                                    }
+                                    if !static_col
+                                        .header_ar
+                                        .as_deref()
+                                        .unwrap_or("")
+                                        .trim()
+                                        .is_empty()
+                                    {
+                                        dynamic_col.header_ar = static_col.header_ar.clone();
+                                    }
+                                    dynamic_col.width =
+                                        static_col.width.clone().or(dynamic_col.width);
+                                    dynamic_col.alignment =
+                                        static_col.alignment.clone().or(dynamic_col.alignment);
+                                    dynamic_col.is_visible = static_col.is_visible;
+                                }
+                                merged.push(dynamic_col);
+                            }
+                            for static_col in static_cols {
+                                if !seen_dynamic_fields.contains(&static_col.field) {
+                                    merged.push(static_col);
+                                }
+                            }
+                            props.columns = merged;
                         }
                     }
                 }
@@ -428,5 +469,41 @@ mod tests {
             image.props.src.as_deref(),
             Some("data:image/png;base64,cGhvdG8=")
         );
+    }
+
+    #[test]
+    fn dynamic_table_columns_preserve_custom_static_columns() {
+        let table: TemplateNode = serde_json::from_value(json!({
+            "type": "Table",
+            "id": "grades",
+            "props": {
+                "columnsSource": "tableColumns",
+                "columns": [
+                    { "header": "Student Name", "headerAr": "اسم الطالب", "field": "studentName", "width": "22%", "alignment": "start" },
+                    { "header": "GPA", "headerAr": "المعدل", "field": "gpa", "width": "8%", "alignment": "center" }
+                ],
+                "dataSource": "rows"
+            }
+        }))
+        .unwrap();
+        let context = json!({
+            "tableColumns": [
+                { "header": "Student Name", "headerAr": "اسم الطالب", "field": "studentName", "width": "31%", "alignment": "start" },
+                { "header": "Written", "headerAr": "التحريري", "field": "comp_written", "width": "10%", "alignment": "center" },
+                { "header": "Notes", "headerAr": "الملاحظات", "field": "notes", "width": "8%", "alignment": "start" }
+            ],
+            "rows": []
+        });
+
+        let evaluated = evaluate_node_tree(&table, &context);
+        let EvaluatedNode::Table(table) = &evaluated[0] else {
+            panic!("expected evaluated table node");
+        };
+        assert_eq!(table.props.columns.len(), 4);
+        assert_eq!(table.props.columns[0].field, "studentName");
+        assert_eq!(table.props.columns[0].width.as_deref(), Some("22%"));
+        assert_eq!(table.props.columns[1].field, "comp_written");
+        assert_eq!(table.props.columns[2].field, "notes");
+        assert_eq!(table.props.columns[3].field, "gpa");
     }
 }

@@ -387,8 +387,8 @@ function statusMessage(status: string): string {
   <title>{m.settings_mulverse_title()} | Orbis</title>
 </svelte:head>
 
-<div class="h-full w-full overflow-y-auto bg-background">
-  <div class="mx-auto flex w-full max-w-7xl flex-col gap-7 px-5 py-7 lg:px-8">
+<div class="h-full w-full min-w-0 overflow-x-hidden overflow-y-auto bg-background">
+  <div class="mx-auto flex w-full max-w-7xl min-w-0 flex-col gap-7 px-4 py-7 sm:px-5 lg:px-8">
     <header class="flex flex-col justify-between gap-5 border-b border-border pb-6 sm:flex-row sm:items-center">
       <div class="min-w-0">
         <h1 class="text-2xl font-semibold tracking-tight text-foreground">{m.settings_mulverse_title()}</h1>
@@ -514,7 +514,7 @@ function statusMessage(status: string): string {
     </section>
 
     {#if orbisMobileEnabled && connection.isPending}
-      <div class="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_19rem]" aria-label={m.common_loading()}>
+      <div class="grid min-w-0 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(15rem,19rem)]" aria-label={m.common_loading()}>
         <main id="mulverse-mobile-settings" class="min-w-0 space-y-5">
           <Card class="gap-0 border-border/50 bg-card/60 shadow-xs">
             <div class="space-y-2 border-b border-border p-5 sm:p-6">
@@ -584,7 +584,7 @@ function statusMessage(status: string): string {
         </Button>
       </Card>
     {:else if orbisMobileEnabled}
-      <div class="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_19rem]">
+      <div class="grid min-w-0 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(15rem,19rem)]">
         <main id="mulverse-mobile-settings" class="min-w-0 space-y-5">
           {#if !connection.data?.connected}
             <Card class="border-border/50 bg-card/60 shadow-xs">

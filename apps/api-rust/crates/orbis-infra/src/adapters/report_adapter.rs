@@ -8436,8 +8436,8 @@ impl ManualRosterProvider {
 
             let mut table_columns = vec![
                 serde_json::json!({ "header": "#", "headerAr": "م", "field": "index", "width": "3%", "alignment": "center" }),
-                serde_json::json!({ "header": "Student Name", "headerAr": "اسم الطالب", "field": "studentName", "width": if comps.is_empty() { "67%" } else { "31%" }, "alignment": "start" }),
-                serde_json::json!({ "header": "Student No.", "headerAr": "الرقم الأكاديمي", "field": "studentNumber", "width": "14%", "alignment": "center" }),
+                serde_json::json!({ "header": "Student Name", "headerAr": "اسم الطالب", "field": "studentName", "width": if comps.is_empty() { "67%" } else { "25%" }, "alignment": "start" }),
+                serde_json::json!({ "header": "Student No.", "headerAr": "الرقم الأكاديمي", "field": "studentNumber", "width": "12%", "alignment": "center" }),
             ];
             let mut xlsx_headers = vec![
                 "#".to_string(),
@@ -8479,7 +8479,7 @@ impl ManualRosterProvider {
                 let max_num = comp.max_score.to_f64().unwrap_or(0.0);
                 total_max += max_num;
                 let comp_width =
-                    format!("{:.3}%", 36.0 * width_weight as f64 / width_budget as f64);
+                    format!("{:.3}%", 44.0 * width_weight as f64 / width_budget as f64);
                 let header_text = format!("{label} ({max_num})");
                 table_columns.push(serde_json::json!({
                     "header": format!("{label}\n({max_num})"),
