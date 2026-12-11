@@ -181,3 +181,126 @@ test("registers the verified release against the Mulverse applications API", asy
   await syncMulverseRelease(config);
   assert.equal(records.length, 3);
 });
+
+test("publishes a single Orbis release after every component is available", async (t) => {
+  const { artifactDir } = await withRelease(t);
+  const artifacts = [];
+  let hasMobile = false;
+  let release;
+  let publishCount = 0;
+  const apiBaseUrl = "https://platform.example.com";
+  const apiRoot = "/api/v1/admin/applications/orbis";
+
+  async function fetcher(url, options) {
+    const { origin: host, pathname } = new URL(url);
+    if (host === origin) {
+      assert.equal(options.headers, undefined);
+      if (pathname === `${directory}/latest.json`)
+        return Response.json(manifest);
+      if (pathname === `${directory}/SHA256SUMS.txt`) return new Response(sums);
+      const fileName = pathname.split("/").at(-1);
+      if (files.includes(fileName) || pathname.startsWith("/orbis/cli/"))
+        return new Response(fileName);
+
+      const application = pathname.split("/")[3];
+      if (application === "mobile" && !hasMobile)
+        return new Response(null, { status: 404 });
+      assert.ok(["mobile", "web", "api"].includes(application));
+      const mobile = application === "mobile";
+      const name = mobile ? `Orbis-Android-${version}.apk` : "image.json";
+      return Response.json({
+        application,
+        version,
+        artifact: {
+          fileName: name,
+          platform: mobile ? "android" : "oci",
+          architecture: mobile ? "universal" : "multiarch",
+          downloadUrl: new URL(name, url).href,
+          checksum: "b".repeat(64),
+          size: 100,
+          signature: null,
+        },
+      });
+    }
+
+    assert.equal(host, apiBaseUrl);
+    assert.equal(options.headers.Authorization, "Bearer test");
+    if (pathname === `${apiRoot}/channels`)
+      return Response.json([
+        {
+          id: "stable",
+          stable_key: "stable",
+          application_id: "orbis",
+          status: "active",
+        },
+      ]);
+    if (pathname === `${apiRoot}/releases`) {
+      if (!options.method) return Response.json(release ? [release] : []);
+      assert.equal(release, undefined);
+      const body = JSON.parse(options.body);
+      assert.equal(body.release_notes, manifest.notes);
+      release = {
+        ...body,
+        id: "release",
+        application_id: "orbis",
+        status: "draft",
+      };
+      return Response.json(release, { status: 201 });
+    }
+    if (pathname === "/api/v1/admin/releases/release/artifacts") {
+      if (!options.method) return Response.json(artifacts);
+      const artifact = {
+        ...JSON.parse(options.body),
+        status: "available",
+        id: artifacts.length + 1,
+      };
+      artifacts.push(artifact);
+      return Response.json(artifact, { status: 201 });
+    }
+    if (pathname === "/api/v1/admin/releases/release/publish") {
+      assert.equal(artifacts.length, 8);
+      assert.deepEqual(
+        JSON.parse(options.body).artifact_ids,
+        artifacts.map((artifact) => artifact.id),
+      );
+      publishCount++;
+      release.status = "published";
+      return Response.json(release);
+    }
+    assert.fail(`Unexpected request: ${url}`);
+  }
+
+  const config = {
+    version,
+    endpoint,
+    artifactDir,
+    apiBaseUrl,
+    apiToken: "test",
+    applicationId: "orbis",
+    fetcher,
+    triggerComponent: "desktop",
+  };
+  await syncMulverseRelease(config);
+  assert.equal(release, undefined);
+  await assert.rejects(
+    syncMulverseRelease({ ...config, requireComplete: true }),
+    /waiting.*mobile/,
+  );
+  hasMobile = true;
+  await syncMulverseRelease({ ...config, triggerComponent: "mobile" });
+  await syncMulverseRelease({ ...config, requireComplete: true });
+  assert.equal(publishCount, 1);
+  assert.equal(artifacts.length, 8);
+  assert.deepEqual(
+    artifacts
+      .filter((artifact) => artifact.platform === "oci")
+      .map((artifact) => artifact.component),
+    ["web", "api"],
+  );
+  assert.deepEqual(
+    artifacts
+      .filter((artifact) => artifact.platform === "windows")
+      .map((artifact) => artifact.component),
+    ["desktop", "cli"],
+  );
+});

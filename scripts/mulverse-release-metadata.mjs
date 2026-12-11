@@ -41,12 +41,14 @@ export async function loadReleaseMetadata({
   version,
   endpoint,
   fetcher = fetch,
+  allowMissing = false,
 }) {
   const directory = releaseLocation(application, version, endpoint);
   const response = await fetcher(new URL("mulverse.json", directory), {
     redirect: "error",
     signal: AbortSignal.timeout(30_000),
   });
+  if (allowMissing && response.status === 404) return null;
   if (!response.ok) {
     throw new Error(
       `Release metadata for ${application} v${version} is unavailable in R2 (HTTP ${response.status}).`,

@@ -6,7 +6,54 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { loadReleaseMetadata } from "./mulverse-release-metadata.mjs";
-import { desktopTargets } from "./download-desktop-release-r2.mjs";
+import {
+  desktopTargets,
+  downloadDesktopRelease,
+} from "./download-desktop-release-r2.mjs";
+import { normalizeUpdaterEndpoint } from "../apps/desktop/scripts/prepare-tauri-updater-config.mjs";
+
+const cliTargets = [
+  { platform: "linux", format: "tar.gz" },
+  { platform: "windows", format: "zip" },
+];
+
+async function archivedCliArtifacts(version, endpoint, fetcher) {
+  const directory = new URL(
+    `cli/releases/v${version}/`,
+    normalizeUpdaterEndpoint(endpoint),
+  );
+  return Promise.all(
+    cliTargets.map(async ({ platform, format }) => {
+      const fileName = `Orbis-CLI-${version}-${platform}-x86_64.${format}`;
+      const downloadUrl = new URL(fileName, directory).href;
+      const response = await fetcher(downloadUrl, {
+        redirect: "error",
+        signal: AbortSignal.timeout(300_000),
+      });
+      if (response.status === 404) return null;
+      if (!response.ok)
+        throw new Error(`R2 returned HTTP ${response.status} for ${fileName}.`);
+      const hash = createHash("sha256");
+      let size = 0;
+      for await (const chunk of response.body) {
+        hash.update(chunk);
+        size += chunk.byteLength;
+      }
+      return {
+        fileName,
+        downloadUrl,
+        size,
+        checksum: hash.digest("hex"),
+        signature: null,
+        platform,
+        architecture: "x86_64",
+        component: "cli",
+        format,
+      };
+    }),
+  );
+}
+
 export async function syncMulverseRelease({
   version,
   artifactDir,
@@ -17,13 +64,15 @@ export async function syncMulverseRelease({
   fetcher = fetch,
   application = "desktop",
   endpoint,
+  triggerComponent,
+  requireComplete = false,
 }) {
   apiBaseUrl = apiBaseUrl?.replace(/\/+$/, "");
 
   if (!/^\d+\.\d+\.\d+$/.test(version ?? "")) {
     throw new Error(`Invalid release version: ${version}`);
   }
-  if (application === "desktop" && !artifactDir)
+  if ((application === "desktop" || triggerComponent) && !artifactDir)
     throw new Error("RELEASE_ARTIFACT_DIR is required.");
   for (const [name, value] of Object.entries({
     MULVERSE_API_BASE_URL: apiBaseUrl,
@@ -156,10 +205,85 @@ export async function syncMulverseRelease({
     return { releaseNotes: metadata.notes, artifacts };
   }
 
-  const { releaseNotes, artifacts } =
-    application === "desktop"
-      ? await desktopMetadata()
-      : await loadReleaseMetadata({ application, version, endpoint, fetcher });
+  let metadata;
+  if (triggerComponent) {
+    const components = ["mobile", "web", "api"];
+    const [records, desktop] = await Promise.all([
+      Promise.all(
+        components.map((component) =>
+          loadReleaseMetadata({
+            application: component,
+            version,
+            endpoint,
+            fetcher,
+            allowMissing: true,
+          }),
+        ),
+      ),
+      fetcher(
+        new URL(
+          `releases/v${version}/latest.json`,
+          normalizeUpdaterEndpoint(endpoint),
+        ),
+        {
+          redirect: "error",
+          signal: AbortSignal.timeout(30_000),
+        },
+      ),
+    ]);
+    if (!desktop.ok && desktop.status !== 404)
+      throw new Error(
+        `R2 returned HTTP ${desktop.status} for the desktop manifest.`,
+      );
+    const missing = components.filter((_, index) => !records[index]);
+    if (!desktop.ok) missing.push("desktop");
+    const cli = missing.length
+      ? []
+      : await archivedCliArtifacts(version, endpoint, fetcher);
+    if (cli.some((artifact) => !artifact)) missing.push("cli");
+    if (missing.length) {
+      const message = `Orbis v${version} is waiting for archived artifacts: ${missing.join(", ")}.`;
+      if (requireComplete || missing.includes(triggerComponent))
+        throw new Error(message);
+      console.log(message);
+      return;
+    }
+    await downloadDesktopRelease({
+      version,
+      updaterEndpoint: endpoint,
+      artifactDir,
+      fetcher,
+    });
+    metadata = await desktopMetadata();
+    metadata.artifacts = [
+      ...metadata.artifacts.map((artifact) => ({
+        ...artifact,
+        component: "desktop",
+        format: artifact.fileName.endsWith(".app.tar.gz")
+          ? "app.tar.gz"
+          : artifact.fileName.split(".").at(-1).toLowerCase(),
+      })),
+      ...records.flatMap((record, index) =>
+        record.artifacts.map((artifact) => ({
+          ...artifact,
+          component: components[index],
+          format: components[index] === "mobile" ? "apk" : "oci",
+        })),
+      ),
+      ...cli,
+    ];
+  } else {
+    metadata =
+      application === "desktop"
+        ? await desktopMetadata()
+        : await loadReleaseMetadata({
+            application,
+            version,
+            endpoint,
+            fetcher,
+          });
+  }
+  const { releaseNotes, artifacts } = metadata;
 
   if (typeof releaseNotes !== "string" || !releaseNotes.trim()) {
     throw new Error("Release notes are missing.");
@@ -259,12 +383,24 @@ export async function syncMulverseRelease({
   let registeredArtifacts = await request(
     `/api/v1/admin/releases/${release.id}/artifacts`,
   );
+  function sameTarget(record, artifact) {
+    const compatibleDesktop =
+      artifact.component === "desktop" &&
+      (record.component == null || record.component === "");
+    return (
+      record.platform === artifact.platform &&
+      record.architecture === artifact.architecture &&
+      (compatibleDesktop ||
+        ((record.component ?? "") === (artifact.component ?? "") &&
+          (record.format ?? "") === (artifact.format ?? "")))
+    );
+  }
+
   function matchesArtifact(record, artifact) {
     return (
       record.status === "available" &&
       record.file_name === artifact.fileName &&
-      record.platform === artifact.platform &&
-      record.architecture === artifact.architecture &&
+      sameTarget(record, artifact) &&
       record.storage_path === artifact.downloadUrl &&
       record.checksum_sha256.toLowerCase() === artifact.checksum &&
       Number(record.file_size_bytes) === artifact.size &&
@@ -273,10 +409,8 @@ export async function syncMulverseRelease({
   }
 
   for (const artifact of artifacts) {
-    const existing = registeredArtifacts.find(
-      (candidate) =>
-        candidate.platform === artifact.platform &&
-        candidate.architecture === artifact.architecture,
+    const existing = registeredArtifacts.find((candidate) =>
+      sameTarget(candidate, artifact),
     );
     if (existing) {
       if (!matchesArtifact(existing, artifact)) {
@@ -296,6 +430,8 @@ export async function syncMulverseRelease({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          component: artifact.component,
+          format: artifact.format,
           platform: artifact.platform,
           architecture: artifact.architecture,
           file_name: artifact.fileName,
@@ -307,14 +443,7 @@ export async function syncMulverseRelease({
       },
       { expected: [200, 201], retries: 2 },
     );
-    if (
-      registered.file_name !== artifact.fileName ||
-      registered.platform !== artifact.platform ||
-      registered.architecture !== artifact.architecture ||
-      registered.checksum_sha256?.toLowerCase() !== artifact.checksum ||
-      Number(registered.file_size_bytes) !== artifact.size ||
-      registered.signature !== artifact.signature
-    ) {
+    if (!matchesArtifact(registered, artifact)) {
       throw new Error(
         `Mulverse did not confirm the uploaded ${artifact.fileName} artifact.`,
       );
@@ -328,23 +457,29 @@ export async function syncMulverseRelease({
   registeredArtifacts = await request(
     `/api/v1/admin/releases/${release.id}/artifacts`,
   );
+  const artifactIds = [];
   for (const artifact of artifacts) {
-    const registered = registeredArtifacts.find(
-      (candidate) =>
-        candidate.platform === artifact.platform &&
-        candidate.architecture === artifact.architecture,
+    const registered = registeredArtifacts.find((candidate) =>
+      sameTarget(candidate, artifact),
     );
     if (!registered || !matchesArtifact(registered, artifact)) {
       throw new Error(
         `Mulverse did not persist the expected ${artifact.fileName} artifact.`,
       );
     }
+    artifactIds.push(registered.id);
   }
 
   if (release.status !== "published") {
     const published = await request(
       `/api/v1/admin/releases/${release.id}/publish`,
-      { method: "POST" },
+      triggerComponent
+        ? {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ artifact_ids: artifactIds }),
+          }
+        : { method: "POST" },
       { expected: [200] },
     );
     if (published.status !== "published") {
@@ -371,5 +506,7 @@ if (
     channelKey: process.env.MULVERSE_CHANNEL_STABLE_KEY,
     application: process.env.RELEASE_APPLICATION,
     endpoint: process.env.TAURI_UPDATER_ENDPOINT,
+    triggerComponent: process.env.RELEASE_TRIGGER_COMPONENT,
+    requireComplete: process.env.RELEASE_REQUIRE_COMPLETE === "true",
   });
 }
