@@ -82,11 +82,11 @@
             "type": "Text",
             "id": "sa-ministry",
             "props": {
-              "content": "المملكة العربية السعودية — وزارة التعليم\n{{$org.name_ar}}\n{{$org.address}}  |  {{$org.phone}}",
+              "content": "{{$org.country_name}} — {{$org.ministry_name}}\n{{$org.name_ar}}\n{{$org.address}}  |  {{$org.phone}}",
               "fontSize": 7.5,
               "fontFamily": "Noto Sans Arabic",
               "fontWeight": "bold",
-              "color": "#065f46",
+              "color": "#0f172a",
               "textAlign": "start",
               "direction": "rtl",
               "lineHeight": 1.35

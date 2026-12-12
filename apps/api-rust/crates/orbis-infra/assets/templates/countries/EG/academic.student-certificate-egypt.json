@@ -82,11 +82,11 @@
             "type": "Text",
             "id": "eg-ministry",
             "props": {
-              "content": "جمهورية مصر العربية — وزارة التربية والتعليم\n{{$org.name_ar}}\n{{$org.address}}  |  {{$org.phone}}",
+              "content": "{{$org.country_name}} — {{$org.ministry_name}}\n{{$org.name_ar}}\n{{$org.address}}  |  {{$org.phone}}",
               "fontSize": 7.5,
               "fontFamily": "Noto Sans Arabic",
               "fontWeight": "bold",
-              "color": "#1e3a8a",
+              "color": "#0f172a",
               "textAlign": "start",
               "direction": "rtl",
               "lineHeight": 1.35

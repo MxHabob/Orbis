@@ -233,6 +233,15 @@ pub struct SubjectTermResult {
     /// Whether this subject counts toward GPA calculation.
     #[serde(default = "default_true")]
     pub counts_in_gpa: bool,
+    /// Original score before automatic grace marks (None when no grace was applied).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub original_score: Option<Decimal>,
+    /// Automatic grace/borderline marks added to this subject.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grace_marks_applied: Option<Decimal>,
+    /// Whether this result came from a resit / October supplementary round.
+    #[serde(default)]
+    pub is_resit: bool,
     /// Full explainability trace showing raw & rounded computation steps.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub trace: Option<CalculationTrace>,
@@ -274,6 +283,12 @@ pub struct SubjectAnnualResult {
     pub counts_in_total: bool,
     #[serde(default = "default_true")]
     pub counts_in_gpa: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub original_score: Option<Decimal>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grace_marks_applied: Option<Decimal>,
+    #[serde(default)]
+    pub is_resit: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub trace: Option<CalculationTrace>,
 }
@@ -978,6 +993,68 @@ fn default_grade_bands() -> Vec<PolicyGradeBand> {
     ]
 }
 
+/// Strategy controlling how a term aggregates coursework and exam grades.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum TermAggregationStrategy {
+    /// Aggregate coursework exclusively from child teaching/monthly periods.
+    SubPeriodsAverage,
+    /// Read coursework and final exam components directly on the term period.
+    DirectComponents,
+    /// Prefer child monthly periods when grades exist; fall back to direct term coursework components.
+    #[default]
+    Hybrid,
+}
+
+/// Configurable automatic grace / borderline marks policy (درجات الرأفة والجبر).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(default)]
+pub struct GraceMarksPolicy {
+    pub enabled: bool,
+    /// Minimum subject percentage eligible for borderline grace (e.g. 40%).
+    pub min_eligible_percentage: Decimal,
+    /// Maximum grace marks that may be added to a single subject (e.g. 10).
+    pub max_grace_per_subject: Decimal,
+    /// Maximum total grace marks across all subjects for a single student.
+    pub max_total_grace_per_student: Decimal,
+    /// Maximum number of subjects per student that may receive grace marks.
+    pub max_subjects_eligible: usize,
+}
+
+impl Default for GraceMarksPolicy {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            min_eligible_percentage: Decimal::from(40),
+            max_grace_per_subject: Decimal::from(10),
+            max_total_grace_per_student: Decimal::from(10),
+            max_subjects_eligible: 2,
+        }
+    }
+}
+
+/// Policy for second-round / October resit exams and university course carryover.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(default)]
+pub struct ResitPolicy {
+    /// Optional percentage cap applied to passing resit scores (e.g. 50 or 60; None = uncapped).
+    pub score_cap_percentage: Option<Decimal>,
+    /// Whether students failing within `max_carryover_subjects` promote while carrying failed courses.
+    pub allow_carryover: bool,
+    /// Maximum number of failed subjects that can be carried over to the next level.
+    pub max_carryover_subjects: usize,
+}
+
+impl Default for ResitPolicy {
+    fn default() -> Self {
+        Self {
+            score_cap_percentage: None,
+            allow_carryover: false,
+            max_carryover_subjects: 0,
+        }
+    }
+}
+
 /// Organization-wide or class-level Academic Policy.
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct AcademicPolicy {
@@ -1070,6 +1147,15 @@ pub struct AcademicPolicy {
     /// Per-subject or per-stage/grade-level overrides (passing threshold, counts_in_total, counts_in_gpa).
     #[serde(default)]
     pub subject_overrides: Vec<SubjectPolicyOverride>,
+    /// How term coursework is aggregated (sub-period average, direct components, or hybrid).
+    #[serde(default)]
+    pub term_aggregation_strategy: TermAggregationStrategy,
+    /// Automatic borderline grace marks policy (درجات الرأفة).
+    #[serde(default)]
+    pub grace_marks_policy: GraceMarksPolicy,
+    /// Second-round / October resit & carryover policy.
+    #[serde(default)]
+    pub resit_policy: ResitPolicy,
 }
 
 fn default_true() -> bool {
@@ -1162,6 +1248,9 @@ impl Default for AcademicPolicy {
             gpa_warning_threshold: default_gpa_warning_threshold(),
             term_weights: Vec::new(),
             subject_overrides: Vec::new(),
+            term_aggregation_strategy: TermAggregationStrategy::Hybrid,
+            grace_marks_policy: GraceMarksPolicy::default(),
+            resit_policy: ResitPolicy::default(),
         }
     }
 }

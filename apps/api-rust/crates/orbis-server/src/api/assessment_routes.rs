@@ -2109,6 +2109,10 @@ fn period_card_to_context(
                 serde_json::json!(subj.letter_grade.unwrap_or_else(|| "-".to_string())),
             );
             map.insert("status".into(), serde_json::json!(subj.status.to_string()));
+            map.insert("originalScore".into(), serde_json::Value::Null);
+            map.insert("graceMarks".into(), serde_json::Value::Null);
+            map.insert("isGraceApplied".into(), serde_json::json!(false));
+            map.insert("isResit".into(), serde_json::json!(false));
             serde_json::Value::Object(map)
         })
         .collect();
@@ -2200,6 +2204,10 @@ fn term_card_to_context(
                 serde_json::json!(subj.letter_grade.unwrap_or_else(|| "-".to_string())),
             );
             map.insert("status".into(), serde_json::json!(subj.status.to_string()));
+            map.insert("originalScore".into(), serde_json::Value::Null);
+            map.insert("graceMarks".into(), serde_json::Value::Null);
+            map.insert("isGraceApplied".into(), serde_json::json!(false));
+            map.insert("isResit".into(), serde_json::json!(false));
             serde_json::Value::Object(map)
         })
         .collect();
@@ -2408,6 +2416,19 @@ fn annual_card_to_context(
             map.insert("gradeLetter".into(), serde_json::json!(grade_letter));
             map.insert("appreciation".into(), serde_json::json!(grade_letter));
             map.insert("status".into(), serde_json::json!(subj.status.to_string()));
+            map.insert(
+                "originalScore".into(),
+                serde_json::json!(subj.original_score.map(dec_f64)),
+            );
+            map.insert(
+                "graceMarks".into(),
+                serde_json::json!(subj.grace_marks_applied.map(dec_f64)),
+            );
+            map.insert(
+                "isGraceApplied".into(),
+                serde_json::json!(subj.grace_marks_applied.is_some()),
+            );
+            map.insert("isResit".into(), serde_json::json!(subj.is_resit));
             serde_json::Value::Object(map)
         })
         .collect();

@@ -798,15 +798,20 @@ impl CalendarService {
             .filter_map(|p| p.code.clone())
             .collect();
 
-        // Find term boundaries for placing mid-year break and public exams
+        // Find annual root and term boundaries for placing mid-year break and public exams
+        let annual_parent_id = existing_periods
+            .iter()
+            .find(|p| p.period_type.is_annual() && p.parent_id.is_none())
+            .map(|p| p.id);
+
         let term1_end = existing_periods
             .iter()
-            .find(|p| p.code.as_deref() == Some("T1") && p.parent_id.is_none())
+            .find(|p| p.code.as_deref() == Some("T1") && p.is_term())
             .map(|p| p.end_date.date_naive());
 
         let term2_end = existing_periods
             .iter()
-            .find(|p| p.code.as_deref() == Some("T2") && p.parent_id.is_none())
+            .find(|p| p.code.as_deref() == Some("T2") && p.is_term())
             .map(|p| p.end_date.date_naive());
 
         let now = Utc::now();
@@ -817,6 +822,7 @@ impl CalendarService {
             &calendar_tpl,
             year.org_id,
             year_id,
+            annual_parent_id,
             year_start,
             term1_end,
             term2_end,

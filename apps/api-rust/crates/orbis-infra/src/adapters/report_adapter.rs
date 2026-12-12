@@ -1505,7 +1505,16 @@ impl OrgContextResolver for DbOrgContextResolver {
                         .name_ar
                     })
                 }),
-            ministry_name: organization_metadata_text(&org.metadata, "ministry_name"),
+            ministry_name: organization_metadata_text(&org.metadata, "ministry_name").or_else(
+                || {
+                    let country_code = organization_metadata_text(&org.metadata, "country_code");
+                    orbis_domain::entities::country_profile::CountryProfile::resolve(
+                        country_code.as_deref(),
+                    )
+                    .authority_for(&org.institution_type)
+                    .map(|authority| authority.ministry_name_ar.clone())
+                },
+            ),
             region_name: organization_metadata_text(&org.metadata, "region_name"),
             city: organization_metadata_text(&org.metadata, "city"),
             tax_id: organization_metadata_text(&org.metadata, "tax_id"),
@@ -8376,7 +8385,7 @@ impl ManualRosterProvider {
         let org_id = resolved.org_id;
         let group_by_section = group_by == Some("section");
 
-        let org = self
+        let _org = self
             .org_repo
             .find_by_id(org_id)
             .await?
@@ -8440,7 +8449,6 @@ impl ManualRosterProvider {
             ));
         }
 
-        let org_name_ar = org.name_ar.clone().unwrap_or_else(|| org.name.clone());
         let year_name = year
             .as_ref()
             .map(|y| {
@@ -8717,7 +8725,7 @@ impl ManualRosterProvider {
         let org_id = resolved.org_id;
         let is_monthly = cadence == Some("monthly");
 
-        let org = self
+        let _org = self
             .org_repo
             .find_by_id(org_id)
             .await?
@@ -8747,7 +8755,6 @@ impl ManualRosterProvider {
             return Err(DomainError::Validation("No active sections found".into()));
         }
 
-        let org_name_ar = org.name_ar.clone().unwrap_or_else(|| org.name.clone());
         let year_name = year
             .as_ref()
             .map(|y| {

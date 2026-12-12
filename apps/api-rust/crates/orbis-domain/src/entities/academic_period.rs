@@ -259,11 +259,23 @@ impl AcademicPeriod {
         self
     }
 
+    /// Determines whether this child period represents a resit / supplementary exam
+    /// (e.g., second-round / October resit).
+    pub fn is_resit_exam(&self) -> bool {
+        matches!(
+            self.assessment_role(),
+            Some("resit_exam" | "supplementary_exam" | "october_resit")
+        )
+    }
+
     /// Determines whether this child period represents a term-level exam
     /// (e.g., midterm/term final) rather than a monthly continuous period.
     /// Prefers explicit `metadata.assessment_role` and falls back to `period_kind`
     /// (and legacy code conventions only when no explicit role is recorded).
     pub fn is_term_final_exam(&self) -> bool {
+        if self.is_resit_exam() {
+            return false;
+        }
         if let Some(role) = self.assessment_role() {
             return matches!(role, "term_final_exam" | "midterm_exam");
         }

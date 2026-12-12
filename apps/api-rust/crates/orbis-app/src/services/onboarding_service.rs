@@ -2388,18 +2388,23 @@ impl OnboardingService {
                     .filter_map(|p| p.code.clone())
                     .collect();
                 if let Ok(Some(year_obj)) = self.year_repo.find_by_id(active_year_id).await {
+                    let annual_parent_id = school_periods
+                        .iter()
+                        .find(|p| p.period_type.is_annual() && p.parent_id.is_none())
+                        .map(|p| p.id);
                     let term1_end = school_periods
                         .iter()
-                        .find(|p| p.code.as_deref() == Some("T1") && p.parent_id.is_none())
+                        .find(|p| p.code.as_deref() == Some("T1") && p.is_term())
                         .map(|p| p.end_date.date_naive());
                     let term2_end = school_periods
                         .iter()
-                        .find(|p| p.code.as_deref() == Some("T2") && p.parent_id.is_none())
+                        .find(|p| p.code.as_deref() == Some("T2") && p.is_term())
                         .map(|p| p.end_date.date_naive());
                     let supp = super::calendar_templates::build_supplementary_periods_from_template(
                         cal_tpl,
                         org_id,
                         active_year_id,
+                        annual_parent_id,
                         year_obj.start_date.date_naive(),
                         term1_end,
                         term2_end,

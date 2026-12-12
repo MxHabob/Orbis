@@ -18,6 +18,10 @@ import {
   extractErrorMessage,
   type OrganizationSettingsDto,
 } from "$lib/api";
+import type {
+  EntityProfile,
+  TermAggregationStrategy,
+} from "$lib/api/entity-profile.types";
 import SettingsFormSkeleton from "$lib/shared/skeletons/settings-form-skeleton.svelte";
 import SettingsBottomBar from "$lib/shared/components/settings-bottom-bar.svelte";
 
@@ -52,11 +56,39 @@ interface PolicyForm {
   autoAssessTargetFees: boolean;
   financialClearanceMode: FinancialClearanceMode;
   levelProgressionOrder: string;
+  termAggregationStrategy: TermAggregationStrategy;
+  graceEnabled: boolean;
+  graceMinEligiblePct: string;
+  graceMaxPerSubject: string;
+  graceMaxPerStudent: string;
+  graceMaxSubjects: string;
+  resitScoreCapPct: string;
+  allowCarryover: boolean;
+  maxCarryoverSubjects: string;
 }
+
+const aggregationStrategyOptions: Array<{
+  value: TermAggregationStrategy;
+  label: () => string;
+}> = [
+  { value: "hybrid", label: m.settings_policy_agg_hybrid },
+  { value: "sub_periods_average", label: m.settings_policy_agg_sub_periods },
+  { value: "direct_components", label: m.settings_policy_agg_direct },
+];
+
+const financialClearanceOptions: Array<{
+  value: FinancialClearanceMode;
+  label: () => string;
+}> = [
+  { value: "warn", label: m.settings_promo_clearance_warn },
+  { value: "block", label: m.settings_promo_clearance_block },
+  { value: "ignore", label: m.settings_promo_clearance_ignore },
+];
 
 let isLoading = $state(true);
 let isSaving = $state(false);
 let settings = $state<OrganizationSettingsDto | null>(null);
+let entityProfile = $state<EntityProfile | null>(null);
 let form = $state<PolicyForm | null>(null);
 let initialSnapshot = $state("");
 
@@ -72,11 +104,20 @@ function enumValue<T extends string>(
   throw new Error(`The saved ${label} value is unsupported: ${value}`);
 }
 
-function hydrate(value: OrganizationSettingsDto) {
+function hydrate(
+  value: OrganizationSettingsDto,
+  profile?: EntityProfile | null,
+) {
   const academic = value.academic;
   if (!academic)
     throw new Error("Academic settings were not returned by the API.");
   settings = value;
+  if (profile !== undefined) {
+    entityProfile = profile;
+  }
+  const activeProfile = profile ?? entityProfile;
+  const gp = activeProfile?.policy?.grace_marks_policy;
+  const rp = activeProfile?.policy?.resit_policy;
   const nextForm: PolicyForm = {
     passingThreshold: String(academic.passing_threshold_percentage ?? 50),
     honorsThreshold: String(academic.honors_threshold_percentage ?? 85),
@@ -141,6 +182,17 @@ function hydrate(value: OrganizationSettingsDto) {
     levelProgressionOrder: (
       value.promotion?.level_progression_order ?? []
     ).join(", "),
+    termAggregationStrategy:
+      activeProfile?.policy?.term_aggregation_strategy ?? "hybrid",
+    graceEnabled: gp?.enabled ?? false,
+    graceMinEligiblePct: String(gp?.min_eligible_percentage ?? 40),
+    graceMaxPerSubject: String(gp?.max_grace_per_subject ?? 10),
+    graceMaxPerStudent: String(gp?.max_total_grace_per_student ?? 10),
+    graceMaxSubjects: String(gp?.max_subjects_eligible ?? 2),
+    resitScoreCapPct:
+      rp?.score_cap_percentage == null ? "" : String(rp.score_cap_percentage),
+    allowCarryover: rp?.allow_carryover ?? false,
+    maxCarryoverSubjects: String(rp?.max_carryover_subjects ?? 0),
   };
   form = nextForm;
   initialSnapshot = JSON.stringify(nextForm);
@@ -185,7 +237,11 @@ function tieLabel(value: TiePolicy): string {
 async function loadSettings() {
   isLoading = true;
   try {
-    hydrate(await api.getSettings());
+    const [loadedSettings, loadedProfile] = await Promise.all([
+      api.getSettings(),
+      api.getEntityProfile().catch(() => null),
+    ]);
+    hydrate(loadedSettings, loadedProfile);
   } catch (error: unknown) {
     toast.error(extractErrorMessage(error));
   } finally {
@@ -316,7 +372,53 @@ async function savePolicy() {
           .filter(Boolean),
       },
     });
-    hydrate(updatedSettings);
+    let savedProfile = entityProfile;
+    if (entityProfile) {
+      savedProfile = await api.updateEntityProfile({
+        ...entityProfile,
+        policy: {
+          ...entityProfile.policy,
+          term_aggregation_strategy: form.termAggregationStrategy,
+          grace_marks_policy: {
+            enabled: form.graceEnabled,
+            min_eligible_percentage: numericValue(
+              form.graceMinEligiblePct,
+              "Grace min eligible %",
+              { minimum: 0, maximum: 100 },
+            ),
+            max_grace_per_subject: numericValue(
+              form.graceMaxPerSubject,
+              "Grace max per subject",
+              { minimum: 0 },
+            ),
+            max_total_grace_per_student: numericValue(
+              form.graceMaxPerStudent,
+              "Grace max per student",
+              { minimum: 0 },
+            ),
+            max_subjects_eligible: numericValue(
+              form.graceMaxSubjects,
+              "Grace max eligible subjects",
+              { integer: true, minimum: 0 },
+            ),
+          },
+          resit_policy: {
+            score_cap_percentage: optionalNumericValue(
+              form.resitScoreCapPct,
+              "Resit score cap %",
+              { minimum: 0, maximum: 100 },
+            ),
+            allow_carryover: form.allowCarryover,
+            max_carryover_subjects: numericValue(
+              form.maxCarryoverSubjects,
+              "Max carryover subjects",
+              { integer: true, minimum: 0 },
+            ),
+          },
+        },
+      });
+    }
+    hydrate(updatedSettings, savedProfile);
     toast.success(m.settings_academic_policy_saved());
   } catch (error: unknown) {
     toast.error(extractErrorMessage(error));
@@ -709,16 +811,14 @@ async function savePolicy() {
                     disabled={isSaving}
                   >
                     <SelectTrigger id="policy-financial-clearance" class="h-9 w-full text-xs">
-                      {form.financialClearanceMode === "ignore"
-                        ? m.settings_promo_clearance_ignore()
-                        : form.financialClearanceMode === "block"
-                          ? m.settings_promo_clearance_block()
-                          : m.settings_promo_clearance_warn()}
+                      {financialClearanceOptions
+                        .find((opt) => opt.value === form?.financialClearanceMode)
+                        ?.label() ?? m.settings_promo_clearance_warn()}
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="warn">{m.settings_promo_clearance_warn()}</SelectItem>
-                      <SelectItem value="block">{m.settings_promo_clearance_block()}</SelectItem>
-                      <SelectItem value="ignore">{m.settings_promo_clearance_ignore()}</SelectItem>
+                      {#each financialClearanceOptions as option (option.value)}
+                        <SelectItem value={option.value}>{option.label()}</SelectItem>
+                      {/each}
                     </SelectContent>
                   </Select>
                 </div>
@@ -741,6 +841,148 @@ async function savePolicy() {
               </div>
             </CardContent>
           </Card>
+
+          {#if entityProfile}
+            <Card class="overflow-hidden border-border/70 shadow-xs xl:col-span-2">
+              <CardContent class="grid grid-cols-1 gap-5 p-6 sm:grid-cols-2 lg:grid-cols-4">
+                <div class="space-y-1.5 text-start sm:col-span-2">
+                  <Label for="policy-agg-strategy" class="text-xs font-medium">
+                    {m.settings_policy_aggregation_strategy()}
+                  </Label>
+                  <Select
+                    type="single"
+                    value={form.termAggregationStrategy}
+                    onValueChange={(value) => {
+                      if (form && value) {
+                        form.termAggregationStrategy = value as TermAggregationStrategy;
+                      }
+                    }}
+                    disabled={isSaving}
+                  >
+                    <SelectTrigger id="policy-agg-strategy" class="h-9 w-full text-xs">
+                      {aggregationStrategyOptions
+                        .find((opt) => opt.value === form?.termAggregationStrategy)
+                        ?.label() ?? m.settings_policy_agg_hybrid()}
+                    </SelectTrigger>
+                    <SelectContent>
+                      {#each aggregationStrategyOptions as option (option.value)}
+                        <SelectItem value={option.value}>{option.label()}</SelectItem>
+                      {/each}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div class="flex items-center justify-between gap-3 sm:col-span-2">
+                  <Label for="policy-grace-enabled" class="text-xs font-medium">
+                    {m.settings_policy_grace_enabled()}
+                  </Label>
+                  <Switch
+                    id="policy-grace-enabled"
+                    bind:checked={form.graceEnabled}
+                    disabled={isSaving}
+                  />
+                </div>
+
+                {#if form.graceEnabled}
+                  <div class="flex flex-col gap-1.5">
+                    <Label for="policy-grace-min" class="text-xs font-medium">
+                      {m.settings_policy_grace_min_pct()}
+                    </Label>
+                    <Input
+                      id="policy-grace-min"
+                      type="number"
+                      min="0"
+                      max="100"
+                      class="h-9 text-xs"
+                      bind:value={form.graceMinEligiblePct}
+                      disabled={isSaving}
+                    />
+                  </div>
+                  <div class="flex flex-col gap-1.5">
+                    <Label for="policy-grace-subj" class="text-xs font-medium">
+                      {m.settings_policy_grace_max_subject()}
+                    </Label>
+                    <Input
+                      id="policy-grace-subj"
+                      type="number"
+                      min="0"
+                      class="h-9 text-xs"
+                      bind:value={form.graceMaxPerSubject}
+                      disabled={isSaving}
+                    />
+                  </div>
+                  <div class="flex flex-col gap-1.5">
+                    <Label for="policy-grace-stud" class="text-xs font-medium">
+                      {m.settings_policy_grace_max_student()}
+                    </Label>
+                    <Input
+                      id="policy-grace-stud"
+                      type="number"
+                      min="0"
+                      class="h-9 text-xs"
+                      bind:value={form.graceMaxPerStudent}
+                      disabled={isSaving}
+                    />
+                  </div>
+                  <div class="flex flex-col gap-1.5">
+                    <Label for="policy-grace-count" class="text-xs font-medium">
+                      {m.settings_policy_grace_max_subjects()}
+                    </Label>
+                    <Input
+                      id="policy-grace-count"
+                      type="number"
+                      min="0"
+                      class="h-9 text-xs"
+                      bind:value={form.graceMaxSubjects}
+                      disabled={isSaving}
+                    />
+                  </div>
+                {/if}
+
+                <div class="flex flex-col gap-1.5">
+                  <Label for="policy-resit-cap" class="text-xs font-medium">
+                    {m.settings_policy_resit_cap()}
+                  </Label>
+                  <Input
+                    id="policy-resit-cap"
+                    type="number"
+                    min="0"
+                    max="100"
+                    class="h-9 text-xs"
+                    bind:value={form.resitScoreCapPct}
+                    disabled={isSaving}
+                  />
+                </div>
+
+                <div class="flex items-center justify-between gap-3">
+                  <Label for="policy-carryover" class="text-xs font-medium">
+                    {m.settings_policy_allow_carryover()}
+                  </Label>
+                  <Switch
+                    id="policy-carryover"
+                    bind:checked={form.allowCarryover}
+                    disabled={isSaving}
+                  />
+                </div>
+
+                {#if form.allowCarryover}
+                  <div class="flex flex-col gap-1.5">
+                    <Label for="policy-max-carryover" class="text-xs font-medium">
+                      {m.settings_policy_max_carryover()}
+                    </Label>
+                    <Input
+                      id="policy-max-carryover"
+                      type="number"
+                      min="0"
+                      class="h-9 text-xs"
+                      bind:value={form.maxCarryoverSubjects}
+                      disabled={isSaving}
+                    />
+                  </div>
+                {/if}
+              </CardContent>
+            </Card>
+          {/if}
         </div>
       {:else}
         <div class="rounded-xl border border-destructive/30 bg-card p-6 text-center">
