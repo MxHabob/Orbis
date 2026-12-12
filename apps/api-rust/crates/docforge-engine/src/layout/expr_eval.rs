@@ -21,19 +21,28 @@ fn with_deferred_page_vars(context: &Value) -> Value {
 }
 
 fn resolve_brand_color(color: &mut Option<String>, context: &Value) {
-    if color.as_deref() != Some("org-primary") {
+    let Some(raw) = color.as_deref().map(str::trim) else {
         return;
+    };
+    let is_org_primary =
+        raw == "org-primary" || raw == "{{$org.primary_color}}" || raw == "{{org.primary_color}}";
+    if is_org_primary {
+        let brand = ["$org", "org"]
+            .iter()
+            .filter_map(|key| context.get(key).and_then(|org| org.get("primary_color")))
+            .filter_map(Value::as_str)
+            .find(|value| {
+                value.len() == 7
+                    && value.starts_with('#')
+                    && value.as_bytes()[1..].iter().all(u8::is_ascii_hexdigit)
+            });
+        *color = Some(brand.unwrap_or("#1e3a8a").to_owned());
+    } else if raw.contains("{{") {
+        let evaluated = evaluate_expression(raw, context);
+        if !evaluated.trim().is_empty() {
+            *color = Some(evaluated);
+        }
     }
-    let brand = ["$org", "org"]
-        .iter()
-        .filter_map(|key| context.get(key).and_then(|org| org.get("primary_color")))
-        .filter_map(Value::as_str)
-        .find(|value| {
-            value.len() == 7
-                && value.starts_with('#')
-                && value.as_bytes()[1..].iter().all(u8::is_ascii_hexdigit)
-        });
-    *color = Some(brand.unwrap_or("#475569").to_owned());
 }
 
 #[derive(Debug, Clone)]
@@ -200,6 +209,7 @@ pub fn evaluate_node_tree(node: &TemplateNode, context: &Value) -> Vec<Evaluated
             let mut props = n.props.clone();
             props.position = props.position.or_else(|| n.position.clone());
             props.content = evaluate_expression(&props.content, context);
+            resolve_brand_color(&mut props.color, context);
             vec![EvaluatedNode::Text(EvaluatedText {
                 id: n.id.clone(),
                 name: n.name.clone(),
@@ -238,6 +248,12 @@ pub fn evaluate_node_tree(node: &TemplateNode, context: &Value) -> Vec<Evaluated
         TemplateNode::Table(n) => {
             let mut props = n.props.clone().into_typed();
             let position = props.position.clone().or_else(|| n.position.clone());
+            if let Some(ref mut style) = props.style {
+                resolve_brand_color(&mut style.header_bg_color, context);
+                resolve_brand_color(&mut style.header_text_color, context);
+                resolve_brand_color(&mut style.border_color, context);
+                resolve_brand_color(&mut style.text_color, context);
+            }
 
             // If props.columns_source is provided, resolve dynamic columns from context
             if let Some(ref cols_source) = props.columns_source {

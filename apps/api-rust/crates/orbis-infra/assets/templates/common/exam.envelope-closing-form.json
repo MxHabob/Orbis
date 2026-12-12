@@ -3,7 +3,7 @@
   "name": "Exam Envelope Closing Minutes",
   "nameAr": "محضر إغلاق وتسليم مظروف الإجابات",
   "entityType": "examination",
-  "documentType": "REPORT",
+  "documentType": "EXAM_CONTROL",
   "pageSize": "A4",
   "orientation": "portrait",
   "document": {
@@ -11,7 +11,7 @@
     "meta": {
       "name": "Exam Envelope Closing Minutes",
       "nameAr": "محضر إغلاق وتسليم مظروف الإجابات",
-      "documentType": "REPORT",
+      "documentType": "EXAM_CONTROL",
       "entityType": "examination",
       "locale": "ar",
       "pageSetup": {

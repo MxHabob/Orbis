@@ -2,21 +2,21 @@
   "code": "academic.student-certificate-egypt",
   "countryCode": "EG",
   "name": "Egypt Official Student Certificate",
-  "nameAr": "شهادة بيان درجات الطالب (مصر)",
+  "nameAr": "الشهادة المدرسية الرسمية (مصر) - A5",
   "entityType": "student",
-  "documentType": "CERTIFICATE",
-  "pageSize": "A4",
+  "documentType": "ANNUAL_CERTIFICATE",
+  "pageSize": "A5",
   "orientation": "portrait",
   "document": {
     "version": "2.0",
     "meta": {
       "name": "Egypt Official Student Certificate",
-      "nameAr": "شهادة بيان درجات الطالب (مصر)",
-      "documentType": "CERTIFICATE",
+      "nameAr": "الشهادة المدرسية الرسمية (مصر) - A5",
+      "documentType": "ANNUAL_CERTIFICATE",
       "entityType": "student",
       "locale": "ar",
       "pageSetup": {
-        "size": "A4",
+        "size": "A5",
         "orientation": "portrait",
         "margins": { "top": 8, "bottom": 8, "left": 8, "right": 8 },
         "unit": "mm"
@@ -29,32 +29,44 @@
         "label": "Student Name",
         "labelAr": "اسم الطالب"
       },
-      "student.seatNumber": {
-        "source": "student.seat_number",
-        "type": "string",
-        "label": "Seat No.",
-        "labelAr": "رقم الجلوس"
-      },
       "student.sectionName": {
-        "source": "student.section_name",
+        "source": "student.sectionName",
         "type": "string",
-        "label": "Grade & Class",
+        "label": "Class & Section",
         "labelAr": "الصف والفصل"
       },
-      "period.name": {
-        "source": "period.name",
+      "student.studentNumber": {
+        "source": "student.studentNumber",
         "type": "string",
-        "label": "Term",
-        "labelAr": "الفصل الدراسي"
+        "label": "Academic ID",
+        "labelAr": "الرقم الأكاديمي"
       },
-      "summary.total": {
-        "source": "summary.total",
+      "summary.totalScore": {
+        "source": "summary.totalScore",
         "type": "number",
         "label": "Total",
         "labelAr": "المجموع الكلي"
       },
-      "summary.result": {
-        "source": "summary.result",
+      "summary.percentage": {
+        "source": "summary.percentage",
+        "type": "string",
+        "label": "Percentage",
+        "labelAr": "النسبة"
+      },
+      "summary.appreciation": {
+        "source": "summary.appreciation",
+        "type": "string",
+        "label": "Grade",
+        "labelAr": "التقدير"
+      },
+      "summary.rankText": {
+        "source": "summary.rankText",
+        "type": "string",
+        "label": "Class Rank",
+        "labelAr": "الترتيب"
+      },
+      "summary.resultText": {
+        "source": "summary.resultText",
         "type": "string",
         "label": "Result",
         "labelAr": "النتيجة"
@@ -67,84 +79,88 @@
         "id": "p1",
         "children": [
           {
-            "type": "Shape",
-            "id": "eg-frame",
-            "props": {
-              "shapeType": "rectangle",
-              "fillColor": "#ffffff",
-              "strokeColor": "#1e3a8a",
-              "strokeWidth": 0.7,
-              "borderRadius": 2
-            },
-            "position": { "x": 8, "y": 8, "width": 194, "height": 281 }
-          },
-          {
-            "type": "Shape",
-            "id": "eg-head",
-            "props": {
-              "shapeType": "rectangle",
-              "fillColor": "#eff6ff",
-              "strokeColor": "#1e3a8a",
-              "strokeWidth": 0.5,
-              "borderRadius": 2
-            },
-            "position": { "x": 8, "y": 8, "width": 194, "height": 30 }
-          },
-          {
             "type": "Text",
             "id": "eg-ministry",
             "props": {
-              "content": "جمهورية مصر العربية\nوزارة التربية والتعليم والتعليم الفني\n{{$org.name_ar}}",
-              "fontSize": 9.5,
+              "content": "جمهورية مصر العربية — وزارة التربية والتعليم\n{{$org.name_ar}}\n{{$org.address}}  |  {{$org.phone}}",
+              "fontSize": 7.5,
               "fontFamily": "Noto Sans Arabic",
               "fontWeight": "bold",
               "color": "#1e3a8a",
               "textAlign": "start",
               "direction": "rtl",
-              "lineHeight": 1.45
+              "lineHeight": 1.35
             },
-            "position": { "x": 124, "y": 11, "width": 72, "height": 24 }
+            "position": { "x": 84, "y": 8, "width": 56, "height": 17 }
           },
           {
             "type": "Image",
             "id": "eg-logo",
             "props": { "src": "{{$org.logo_url}}", "fit": "contain" },
-            "position": { "x": 95, "y": 12, "width": 20, "height": 20 }
+            "position": { "x": 66, "y": 8, "width": 16, "height": 16 }
           },
           {
             "type": "Text",
             "id": "eg-title",
             "props": {
-              "content": "بيان درجات الطالب\n{{period.name}} — {{AcademicCalendar.name}}",
-              "fontSize": 9.5,
+              "content": "بيان درجات الطالب\n{{AcademicCalendar.name}}",
+              "fontSize": 8,
+              "fontFamily": "Noto Sans Arabic",
+              "fontWeight": "bold",
+              "color": "{{$org.primary_color}}",
+              "textAlign": "end",
+              "direction": "rtl",
+              "lineHeight": 1.35
+            },
+            "position": { "x": 8, "y": 8, "width": 56, "height": 16 }
+          },
+          {
+            "type": "Shape",
+            "id": "eg-rule",
+            "props": {
+              "shapeType": "rectangle",
+              "fillColor": "{{$org.primary_color}}",
+              "strokeColor": "{{$org.primary_color}}",
+              "strokeWidth": 0,
+              "borderRadius": 0
+            },
+            "position": { "x": 8, "y": 27, "width": 132, "height": 0.6 }
+          },
+          {
+            "type": "Text",
+            "id": "eg-student-right",
+            "props": {
+              "content": "اسم الطالب: {{student.name}}\nالصف والفصل: {{student.sectionName}}",
+              "fontSize": 8,
               "fontFamily": "Noto Sans Arabic",
               "fontWeight": "bold",
               "color": "#0f172a",
+              "textAlign": "start",
+              "direction": "rtl",
+              "lineHeight": 1.45
+            },
+            "position": { "x": 74, "y": 30, "width": 66, "height": 12 }
+          },
+          {
+            "type": "Text",
+            "id": "eg-student-left",
+            "props": {
+              "content": "الرقم الأكاديمي: {{student.studentNumber}}\nالترتيب: {{summary.rankText}}  |  التاريخ: {{$system.date}}",
+              "fontSize": 8,
+              "fontFamily": "Noto Sans Arabic",
+              "fontWeight": "normal",
+              "color": "#334155",
               "textAlign": "end",
               "direction": "rtl",
               "lineHeight": 1.45
             },
-            "position": { "x": 14, "y": 13, "width": 74, "height": 20 }
-          },
-          {
-            "type": "Text",
-            "id": "eg-student",
-            "props": {
-              "content": "اسم الطالب: {{student.name}}   |   رقم الجلوس: {{student.seatNumber}}   |   الصف: {{student.sectionName}}",
-              "fontSize": 9.5,
-              "fontFamily": "Noto Sans Arabic",
-              "fontWeight": "bold",
-              "color": "#0f172a",
-              "textAlign": "center",
-              "direction": "rtl"
-            },
-            "position": { "x": 14, "y": 43, "width": 182, "height": 10 }
+            "position": { "x": 8, "y": 30, "width": 64, "height": 12 }
           },
           {
             "type": "Table",
             "id": "eg-grades-table",
             "props": {
-              "dataSource": "subjects",
+              "dataSource": "grades",
               "columnsSource": "tableColumns",
               "fitToBounds": true,
               "showHeader": true,
@@ -154,21 +170,14 @@
               "direction": "rtl",
               "columns": [
                 {
-                  "header": "#",
-                  "headerAr": "م",
-                  "field": "index",
-                  "width": "6%",
-                  "alignment": "center",
-                  "headerAlignment": "center",
-                  "totalType": "label"
-                },
-                {
                   "header": "Subject",
                   "headerAr": "المادة",
-                  "field": "subject_name",
+                  "field": "subjectName",
                   "width": "28%",
                   "alignment": "start",
-                  "headerAlignment": "center"
+                  "headerAlignment": "center",
+                  "totalType": "label",
+                  "totalLabel": "المجموع الكلي"
                 },
                 {
                   "kind": "dynamic-slot",
@@ -176,14 +185,14 @@
                   "header": "Scores",
                   "headerAr": "الدرجات",
                   "field": "$dynamic",
-                  "width": "38%",
+                  "width": "44%",
                   "alignment": "center",
                   "headerAlignment": "center"
                 },
                 {
                   "header": "Total",
                   "headerAr": "المجموع",
-                  "field": "total",
+                  "field": "totalScore",
                   "width": "14%",
                   "alignment": "center",
                   "headerAlignment": "center",
@@ -193,65 +202,65 @@
                 {
                   "header": "Grade",
                   "headerAr": "التقدير",
-                  "field": "appreciation",
+                  "field": "gradeLetter",
                   "width": "14%",
                   "alignment": "center",
                   "headerAlignment": "center"
                 }
               ],
               "style": {
-                "headerBgColor": "#1e3a8a",
+                "headerBgColor": "{{$org.primary_color}}",
                 "headerTextColor": "#ffffff",
                 "rowBgColor": "#ffffff",
                 "altRowBgColor": "#f8fafc",
                 "borderColor": "#cbd5e1",
-                "borderWidth": 0.5,
-                "headerFontSize": 9,
-                "fontSize": 8.5,
+                "borderWidth": 0.4,
+                "headerFontSize": 8,
+                "fontSize": 7.5,
                 "fontFamily": "Noto Sans Arabic",
-                "headerHeight": 24,
-                "rowHeight": 22,
-                "padding": 3
+                "headerHeight": 18,
+                "rowHeight": 16,
+                "padding": 2
               }
             },
-            "position": { "x": 14, "y": 56, "width": 182, "height": 162 }
+            "position": { "x": 8, "y": 44, "width": 132, "height": 114 }
           },
           {
             "type": "Text",
             "id": "eg-summary",
             "props": {
-              "content": "المجموع الكلي: {{summary.total}}     |     حالة القيد / النتيجة: {{summary.result}}",
-              "fontSize": 10,
+              "content": "المجموع: {{summary.totalScore}} / {{summary.maxPossibleScore}}   |   النسبة: {{summary.percentage}}   |   التقدير: {{summary.appreciation}}   |   الترتيب: {{summary.rankText}}   |   النتيجة: {{summary.resultText}}",
+              "fontSize": 8,
               "fontFamily": "Noto Sans Arabic",
               "fontWeight": "bold",
-              "color": "#1e3a8a",
+              "color": "{{$org.primary_color}}",
               "textAlign": "center",
               "direction": "rtl"
             },
-            "position": { "x": 14, "y": 226, "width": 182, "height": 10 }
+            "position": { "x": 8, "y": 162, "width": 132, "height": 9 }
           },
           {
             "type": "QRCode",
             "id": "eg-qr",
             "props": {
-              "data": "EG-CERT:{{student.seatNumber}}:{{period.name}}",
+              "data": "EG-CERT:{{student.studentNumber}}:{{AcademicCalendar.name}}",
               "errorCorrection": "M"
             },
-            "position": { "x": 16, "y": 250, "width": 24, "height": 24 }
+            "position": { "x": 8, "y": 176, "width": 18, "height": 18 }
           },
           {
             "type": "Text",
             "id": "eg-sign",
             "props": {
-              "content": "رئيس الكنترول: _____________________          مدير المدرسة / الختم: _____________________",
-              "fontSize": 9,
+              "content": "رئيس الكنترول: ___________________          مدير المدرسة / الختم: ___________________",
+              "fontSize": 8,
               "fontFamily": "Noto Sans Arabic",
               "fontWeight": "bold",
               "color": "#334155",
               "textAlign": "center",
               "direction": "rtl"
             },
-            "position": { "x": 46, "y": 260, "width": 146, "height": 10 }
+            "position": { "x": 30, "y": 183, "width": 110, "height": 10 }
           }
         ]
       }

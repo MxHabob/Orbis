@@ -3,7 +3,7 @@
   "name": "Financial Accounting Report",
   "nameAr": "التقرير المحاسبي العام",
   "entityType": "finance",
-  "documentType": "REPORT",
+  "documentType": "ACCOUNTING_REPORT",
   "pageSize": "A4",
   "orientation": "portrait",
   "document": {
@@ -11,7 +11,7 @@
     "meta": {
       "name": "Financial Accounting Report",
       "nameAr": "التقرير المحاسبي العام",
-      "documentType": "REPORT",
+      "documentType": "ACCOUNTING_REPORT",
       "entityType": "finance",
       "locale": "ar",
       "pageSetup": {

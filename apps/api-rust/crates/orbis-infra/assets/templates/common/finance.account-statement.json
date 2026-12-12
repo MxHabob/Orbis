@@ -3,7 +3,7 @@
   "name": "Account Statement",
   "nameAr": "كشف حساب تفصيلي",
   "entityType": "finance",
-  "documentType": "REPORT",
+  "documentType": "STATEMENT",
   "pageSize": "A4",
   "orientation": "portrait",
   "document": {
@@ -11,7 +11,7 @@
     "meta": {
       "name": "Account Statement",
       "nameAr": "كشف حساب تفصيلي",
-      "documentType": "REPORT",
+      "documentType": "STATEMENT",
       "entityType": "finance",
       "locale": "ar",
       "pageSetup": {

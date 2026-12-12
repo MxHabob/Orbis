@@ -230,18 +230,19 @@ const tableLayout = $derived.by(() => {
     rowH: metrics.rowH,
     totalsH: metrics.totalsH,
     numRows: metrics.numRows,
-    headerBgColor: style.headerBgColor || "#0f172a",
-    headerTextColor: style.headerTextColor || "#ffffff",
-    rowBgColor: style.rowBgColor || "#ffffff",
-    alternateRowBgColor:
+    headerBgColor: resolveTemplateColor(style.headerBgColor || "#0f172a"),
+    headerTextColor: resolveTemplateColor(style.headerTextColor || "#ffffff"),
+    rowBgColor: resolveTemplateColor(style.rowBgColor || "#ffffff"),
+    alternateRowBgColor: resolveTemplateColor(
       style.altRowBgColor || style.alternateRowBgColor || "#f8fafc",
-    borderColor: style.borderColor || "#cbd5e1",
+    ),
+    borderColor: resolveTemplateColor(style.borderColor || "#cbd5e1"),
     borderWidth: style.borderWidth ?? 0.75,
     headerFontSize: metrics.headerFontSize,
     headerFontWeight: style.headerFontWeight || "bold",
     fontSize: metrics.fontSize,
     fontWeight: style.fontWeight || "normal",
-    textColor: style.textColor || "#1e293b",
+    textColor: resolveTemplateColor(style.textColor || "#1e293b"),
     fontFamily: resolveSupportedFontFamily(style.fontFamily),
     padding: metrics.padding,
   };
@@ -317,7 +318,7 @@ function getTotalDisplayText(col: any): string {
               font-weight: {nodeProps.fontWeight === 'bold' ? 700 : nodeProps.fontWeight === 'light' ? 300 : nodeProps.fontWeight || 400};
               font-style: {nodeProps.fontStyle || 'normal'};
               text-decoration: {nodeProps.textDecoration || 'none'};
-              color: {nodeProps.color || '#000000'};
+              color: {resolveTemplateColor(nodeProps.color || '#000000')};
               text-align: {nodeProps.textAlign || 'start'};
               direction: {nodeProps.direction === 'auto' ? 'inherit' : nodeProps.direction || 'inherit'};
               line-height: {nodeProps.lineHeight || 1.4};
@@ -346,7 +347,7 @@ function getTotalDisplayText(col: any): string {
               font-weight: {nodeProps.fontWeight === 'bold' ? 700 : nodeProps.fontWeight === 'light' ? 300 : nodeProps.fontWeight || 400};
               font-style: {nodeProps.fontStyle || 'normal'};
               text-decoration: {nodeProps.textDecoration || 'none'};
-              color: {nodeProps.color || '#000000'};
+              color: {resolveTemplateColor(nodeProps.color || '#000000')};
               text-align: {nodeProps.textAlign || 'start'};
               direction: {nodeProps.direction === 'auto' ? 'inherit' : nodeProps.direction || 'inherit'};
               line-height: {nodeProps.lineHeight || 1.4};

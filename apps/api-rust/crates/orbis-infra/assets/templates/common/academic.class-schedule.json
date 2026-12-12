@@ -40,8 +40,8 @@
             "id": "sch-header",
             "props": {
               "shapeType": "rectangle",
-              "fillColor": "#0f172a",
-              "strokeColor": "#0f172a",
+              "fillColor": "{{$org.primary_color}}",
+              "strokeColor": "{{$org.primary_color}}",
               "strokeWidth": 0,
               "borderRadius": 2
             },
@@ -94,7 +94,7 @@
               "showBorder": true,
               "direction": "rtl",
               "style": {
-                "headerBgColor": "#1e293b",
+                "headerBgColor": "{{$org.primary_color}}",
                 "headerTextColor": "#ffffff",
                 "rowBgColor": "#ffffff",
                 "altRowBgColor": "#f8fafc",

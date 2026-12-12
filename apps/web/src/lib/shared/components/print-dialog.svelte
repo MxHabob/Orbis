@@ -430,11 +430,16 @@ const templatesQuery = createQuery(() => ({
           }),
         ),
       );
-      return [
+      const merged = [
         ...new Map(
           sources.flat().map((template) => [template.id, template]),
         ).values(),
       ];
+      if (merged.length > 0 || !documentType) return merged;
+      return api.listTemplates({
+        documentType,
+        status: "published",
+      });
     }
 
     let list = await api.listTemplates({

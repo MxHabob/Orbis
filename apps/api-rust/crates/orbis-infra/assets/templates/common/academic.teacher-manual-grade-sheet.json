@@ -3,7 +3,7 @@
   "name": "Teacher Manual Grade Sheet",
   "nameAr": "سجل الدرجات اليدوي للمعلم",
   "entityType": "section",
-  "documentType": "REPORT",
+  "documentType": "GRADE_SHEET",
   "pageSize": "A4",
   "orientation": "portrait",
   "document": {
@@ -11,7 +11,7 @@
     "meta": {
       "name": "Teacher Manual Grade Sheet",
       "nameAr": "سجل الدرجات اليدوي للمعلم",
-      "documentType": "REPORT",
+      "documentType": "GRADE_SHEET",
       "entityType": "section",
       "locale": "ar",
       "pageSetup": {

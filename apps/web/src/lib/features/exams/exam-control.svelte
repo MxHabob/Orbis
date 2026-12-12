@@ -138,7 +138,7 @@ async function openDocumentPrint() {
       ctrl.periodId !== report.parameters?.period_id?.value
     )
       return;
-    openPrintDialog("academic", [sectionId], undefined, {
+    openPrintDialog("section", [sectionId], undefined, {
       documentType: "GRADE_SHEET",
       sourceKey: "academic.teacher_manual_grade_sheet",
       defaultTemplateCode: "academic.teacher-manual-grade-sheet",

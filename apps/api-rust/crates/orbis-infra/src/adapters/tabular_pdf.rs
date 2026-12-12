@@ -1,4 +1,3 @@
-use base64::{Engine as _, engine::general_purpose::STANDARD};
 use docforge_engine::model::document::TemplateDocument;
 use orbis_domain::{
     entities::report::{ColumnAlign, ColumnDataType, ReportDataset, ReportLocale},
@@ -6,18 +5,10 @@ use orbis_domain::{
 };
 use serde_json::{Map, Value, json};
 
+use crate::repositories::template_assets;
+
 const FONT: &str = "Noto Sans Arabic";
 const MAX_COLUMNS: usize = 9;
-
-fn state_emblem_data_uri() -> &'static str {
-    static EMBLEM: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    EMBLEM.get_or_init(|| {
-        let encoded = STANDARD.encode(include_bytes!(
-            "../../../orbis-app/src/defaults/assest/The Public Slogan.png"
-        ));
-        format!("data:image/png;base64,{encoded}")
-    })
-}
 
 pub(super) fn build(
     dataset: &ReportDataset,
@@ -58,7 +49,7 @@ pub(super) fn build(
     };
     let page_count = row_pages * panels;
     let mut context = Map::new();
-    let emblem_uri = state_emblem_data_uri();
+    let emblem_uri = template_assets::country_emblem_data_uri(dataset.org.country_name.as_deref());
     let org_lines: Vec<String> = [
         dataset.org.country_name.as_deref(),
         dataset.org.ministry_name.as_deref(),
@@ -148,12 +139,14 @@ pub(super) fn build(
                     "center",
                 ));
             }
-            children.push(json!({
-                "type": "Image",
-                "id": format!("state-emblem-{index}"),
-                "props": { "src": "{{org.emblem}}", "fit": "contain" },
-                "position": { "x": (width - 18.0) / 2.0, "y": if rtl { 15.5 } else { 11.0 }, "width": 18.0, "height": 17.0 }
-            }));
+            if emblem_uri.is_some() {
+                children.push(json!({
+                    "type": "Image",
+                    "id": format!("state-emblem-{index}"),
+                    "props": { "src": "{{org.emblem}}", "fit": "contain" },
+                    "position": { "x": (width - 18.0) / 2.0, "y": if rtl { 15.5 } else { 11.0 }, "width": 18.0, "height": 17.0 }
+                }));
+            }
             children.push(text(
                 "title",
                 "{{report.title}}",

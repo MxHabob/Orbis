@@ -324,6 +324,7 @@ pub async fn sync_master_templates_for_org_with_options<C: ConnectionTrait>(
                         db.get_database_backend(),
                         "UPDATE report_templates \
                          SET name = $3, name_ar = $4, page_size = $5, orientation = $6, margins_json = $7, document_json = $8, tags = $9, \
+                             document_type = $10, entity_type = $11, \
                              status = 'published', version = 1, published_version = 1, deleted_at = NULL, updated_at = created_at \
                          WHERE org_id = $1 AND code = $2 AND is_system = TRUE",
                         vec![
@@ -331,6 +332,7 @@ pub async fn sync_master_templates_for_org_with_options<C: ConnectionTrait>(
                             entry.name.into(), entry.name_ar.into(),
                             entry.page_size.into(), entry.orientation.into(),
                             margins.into(), doc_str.into(), tags.into(),
+                            entry.document_type.into(), entry.entity_type.into(),
                         ],
                     ))
                     .await
@@ -346,13 +348,15 @@ pub async fn sync_master_templates_for_org_with_options<C: ConnectionTrait>(
                     db.execute(Statement::from_sql_and_values(
                         db.get_database_backend(),
                         "UPDATE report_templates \
-                         SET name = $3, name_ar = $4, page_size = $5, orientation = $6, margins_json = $7, document_json = $8, tags = $9 \
+                         SET name = $3, name_ar = $4, page_size = $5, orientation = $6, margins_json = $7, document_json = $8, tags = $9, \
+                             document_type = $10, entity_type = $11 \
                          WHERE org_id = $1 AND code = $2 AND is_system = TRUE AND status = 'published' AND version = 1 AND published_version = 1 AND updated_at = created_at AND deleted_at IS NULL",
                         vec![
                             org_id.into(), entry.code.into(),
                             entry.name.into(), entry.name_ar.into(),
                             entry.page_size.into(), entry.orientation.into(),
                             margins.into(), doc_str.into(), tags.into(),
+                            entry.document_type.into(), entry.entity_type.into(),
                         ],
                     ))
                     .await

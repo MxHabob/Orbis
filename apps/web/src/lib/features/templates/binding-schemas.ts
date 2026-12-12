@@ -27,6 +27,22 @@ export function templateBindingSchemas() {
         type: "string",
         label: m.settings_general_phone(),
       },
+      email: {
+        type: "string",
+        label: m.template_schema_org_email(),
+      },
+      address: {
+        type: "string",
+        label: m.template_schema_org_address(),
+      },
+      tax_id: {
+        type: "string",
+        label: m.template_schema_org_tax_id(),
+      },
+      currency: {
+        type: "string",
+        label: m.template_schema_currency(),
+      },
       website: {
         type: "string",
         label: m.settings_general_website(),
@@ -42,6 +58,10 @@ export function templateBindingSchemas() {
       logo_url: {
         type: "string",
         label: m.template_schema_organization_logo(),
+      },
+      primary_color: {
+        type: "string",
+        label: m.template_schema_org_primary_color(),
       },
       emblem_url: {
         type: "string",
@@ -267,16 +287,24 @@ export function templateBindingSchemas() {
       properties: {
         number: { type: "string", label: m.template_schema_receipt_number() },
         date: { type: "string", label: m.template_schema_receipt_date() },
-        payer_name: {
+        payerName: {
           type: "string",
           label: m.template_schema_payer_recipient(),
         },
-        student_name: {
+        payerPhone: {
+          type: "string",
+          label: m.template_schema_payer_phone(),
+        },
+        studentName: {
           type: "string",
           label: m.template_schema_student_name(),
         },
         amount: { type: "number", label: m.template_schema_amount_numeric() },
-        amount_words: {
+        currency: {
+          type: "string",
+          label: m.template_schema_currency(),
+        },
+        amountWords: {
           type: "string",
           label: m.template_schema_amount_words(),
         },
@@ -284,18 +312,76 @@ export function templateBindingSchemas() {
           type: "string",
           label: m.template_schema_description(),
         },
-        payment_method: {
+        paymentMethod: {
           type: "string",
           label: m.template_schema_payment_method(),
         },
-        cashier_name: {
+        accountName: {
+          type: "string",
+          label: m.template_schema_treasury_account(),
+        },
+        referenceNumber: {
+          type: "string",
+          label: m.template_schema_reference_number(),
+        },
+        checkoutUrl: {
+          type: "string",
+          label: m.template_schema_checkout_url(),
+        },
+        cashierName: {
           type: "string",
           label: m.template_schema_cashier_name(),
+        },
+        zatca_qr: {
+          type: "string",
+          label: m.template_schema_zatca_qr(),
+        },
+      },
+    },
+    voucher: {
+      type: "object",
+      label: m.template_schema_voucher_group(),
+      properties: {
+        number: { type: "string", label: m.template_schema_receipt_number() },
+        date: { type: "string", label: m.template_schema_receipt_date() },
+        primaryName: {
+          type: "string",
+          label: m.template_schema_voucher_beneficiary(),
+        },
+        secondaryName: {
+          type: "string",
+          label: m.template_schema_voucher_source(),
+        },
+        amount: { type: "number", label: m.template_schema_amount_numeric() },
+        currency: {
+          type: "string",
+          label: m.template_schema_currency(),
+        },
+        description: {
+          type: "string",
+          label: m.template_schema_description(),
+        },
+        cashierName: {
+          type: "string",
+          label: m.template_schema_cashier_name(),
+        },
+        status: {
+          type: "string",
+          label: m.template_schema_voucher_status(),
         },
       },
     },
     org: organization,
     $org: organization,
+    $system: {
+      type: "object",
+      label: m.template_schema_system_group(),
+      properties: {
+        date: { type: "date", label: m.template_schema_issued_date() },
+        time: { type: "string", label: m.template_schema_current_time() },
+        year: { type: "string", label: m.template_schema_current_year() },
+      },
+    },
   };
 }
 
@@ -356,9 +442,10 @@ export function resolveTemplateBindingSchemas(
       (source) => source.provider_key.replaceAll("_", "-") === template.code,
     ) ??
     (candidates.length === 1 ? candidates[0] : undefined);
-  if (!provider) return templateBindingSchemas();
+  const base = templateBindingSchemas() as Record<string, SchemaNode>;
+  if (!provider) return base;
 
-  const schema: Record<string, SchemaNode> = {};
+  const schema: Record<string, SchemaNode> = { ...base };
   const fieldNode = (field: DocForgeFieldDef): SchemaNode => ({
     type: variableType(field.data_type),
     label: field.label,

@@ -1,0 +1,127 @@
+{
+  "code": "examinations.hall-register",
+  "name": "Exam Hall Attendance Register",
+  "nameAr": "كشف حضور وتوقيع الطلاب في لجان الاختبارات",
+  "entityType": "exam_session",
+  "documentType": "REPORT",
+  "pageSize": "A4",
+  "orientation": "landscape",
+  "document": {
+    "version": "2.0",
+    "meta": {
+      "name": "Exam Hall Attendance Register",
+      "nameAr": "كشف حضور وتوقيع الطلاب في لجان الاختبارات",
+      "documentType": "REPORT",
+      "entityType": "exam_session",
+      "locale": "ar",
+      "pageSetup": {
+        "size": "A4",
+        "orientation": "landscape",
+        "margins": { "top": 8, "bottom": 8, "left": 8, "right": 8 },
+        "unit": "mm"
+      }
+    },
+    "variables": {},
+    "assets": {},
+    "pages": [
+      {
+        "type": "Page",
+        "id": "p1",
+        "children": [
+          {
+            "type": "Text",
+            "id": "hall-register-title",
+            "props": {
+              "content": "{{$org.name_ar}}\nكشف حضور وتوقيع الطلاب في لجان الاختبارات",
+              "fontSize": 14,
+              "fontFamily": "Noto Sans Arabic",
+              "fontWeight": "bold",
+              "color": "#0f172a",
+              "textAlign": "center",
+              "direction": "rtl",
+              "lineHeight": 1.5
+            },
+            "position": { "x": 8, "y": 8, "width": 281, "height": 20 }
+          },
+          {
+            "type": "Table",
+            "id": "hall-attendance-grid",
+            "props": {
+              "dataSource": "rows",
+              "columnsSource": "tableColumns",
+              "columns": [
+                {
+                  "header": "#",
+                  "headerAr": "م",
+                  "field": "seq",
+                  "width": "6%",
+                  "alignment": "center",
+                  "headerAlignment": "center"
+                },
+                {
+                  "header": "Seat No.",
+                  "headerAr": "رقم الجلوس",
+                  "field": "seating_number",
+                  "width": "14%",
+                  "alignment": "center",
+                  "headerAlignment": "center"
+                },
+                {
+                  "header": "Student Name",
+                  "headerAr": "اسم الطالب",
+                  "field": "student_name",
+                  "width": "30%",
+                  "alignment": "start",
+                  "headerAlignment": "center"
+                },
+                {
+                  "header": "Exam Hall",
+                  "headerAr": "القاعة / اللجنة",
+                  "field": "room_name",
+                  "width": "18%",
+                  "alignment": "center",
+                  "headerAlignment": "center"
+                },
+                {
+                  "header": "Exam Session",
+                  "headerAr": "جلسة الاختبار",
+                  "field": "session_name",
+                  "width": "16%",
+                  "alignment": "center",
+                  "headerAlignment": "center"
+                },
+                {
+                  "header": "Signature",
+                  "headerAr": "التوقيع",
+                  "field": "signature",
+                  "width": "16%",
+                  "alignment": "center",
+                  "headerAlignment": "center"
+                }
+              ],
+              "showHeader": true,
+              "showGrid": true,
+              "showBorder": true,
+              "direction": "rtl",
+              "style": {
+                "headerBgColor": "#e2e8f0",
+                "headerTextColor": "#0f172a",
+                "rowBgColor": "#ffffff",
+                "altRowBgColor": "#f8fafc",
+                "fontFamily": "Noto Sans Arabic",
+                "borderColor": "#475569",
+                "borderWidth": 0.5,
+                "headerFontSize": 9,
+                "fontSize": 9,
+                "headerHeight": 24,
+                "rowHeight": 24,
+                "padding": 2
+              }
+            },
+            "position": { "x": 8, "y": 34, "width": 281, "height": 160 }
+          }
+        ]
+      }
+    ]
+  }
+}

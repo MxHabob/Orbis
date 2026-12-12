@@ -7,7 +7,15 @@ export function organizationBrandColor() {
 }
 
 export function resolveTemplateColor(color: string) {
-  return color === "org-primary" ? organizationBrandColor() : color;
+  const c = color?.trim();
+  if (
+    c === "org-primary" ||
+    c === "{{$org.primary_color}}" ||
+    c === "{{org.primary_color}}"
+  ) {
+    return organizationBrandColor();
+  }
+  return color;
 }
 
 export function templateOrganization() {

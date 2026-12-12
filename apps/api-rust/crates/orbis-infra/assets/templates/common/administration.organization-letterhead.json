@@ -3,7 +3,7 @@
   "name": "Official Organization Letterhead",
   "nameAr": "المطبوع الرسمي للمؤسسة",
   "entityType": "organization",
-  "documentType": "REPORT",
+  "documentType": "ORGANIZATIONAL_SIGN",
   "pageSize": "A4",
   "orientation": "portrait",
   "document": {
@@ -11,7 +11,7 @@
     "meta": {
       "name": "Official Organization Letterhead",
       "nameAr": "المطبوع الرسمي للمؤسسة",
-      "documentType": "REPORT",
+      "documentType": "ORGANIZATIONAL_SIGN",
       "entityType": "organization",
       "locale": "ar",
       "pageSetup": {

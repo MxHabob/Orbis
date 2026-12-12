@@ -771,13 +771,19 @@ impl CalendarService {
             .await?;
 
         // Validate template exists
-        let _template =
+        let template_info =
             super::calendar_templates::find_template(template_code).ok_or_else(|| {
                 DomainError::NotFound(format!(
                     "Official calendar template '{}' not found",
                     template_code
                 ))
             })?;
+        let calendar_tpl = template_info.template.ok_or_else(|| {
+            DomainError::NotFound(format!(
+                "Calendar template '{}' has no period definition",
+                template_code
+            ))
+        })?;
 
         // Load the year
         let year =
@@ -807,7 +813,8 @@ impl CalendarService {
         let year_start = year.start_date.date_naive();
 
         // Build supplementary periods using the template
-        let new_periods = super::calendar_templates::ye::build_supplementary_periods(
+        let new_periods = super::calendar_templates::build_supplementary_periods_from_template(
+            &calendar_tpl,
             year.org_id,
             year_id,
             year_start,
@@ -828,8 +835,8 @@ impl CalendarService {
         let mut updated_year = year;
         updated_year.notes = Some(format!(
             "Official calendar: Ministerial Decision No. {} — {}",
-            super::calendar_templates::ye::DECISION_NUMBER,
-            super::calendar_templates::ye::DECISION_AUTHORITY,
+            template_info.decision_number.as_deref().unwrap_or("N/A"),
+            template_info.authority,
         ));
         updated_year.updated_at = now;
         self.year_repo.save(ctx, &updated_year).await?;
@@ -890,7 +897,23 @@ impl CalendarService {
             inst_type == "school" && (country_code == "YE" || country_code.is_empty());
 
         if is_yemen_school {
-            let supp_defs = super::calendar_templates::ye::supplementary_period_defs();
+            let calendar_tpl = profile.calendar_template.clone();
+            let supp_defs = calendar_tpl
+                .as_ref()
+                .map(|t| t.supplementary_periods.clone())
+                .unwrap_or_default();
+            let tpl_hijri_year = calendar_tpl
+                .as_ref()
+                .map(|t| t.hijri_start_year)
+                .unwrap_or(1448);
+            let tpl_hijri_month = calendar_tpl
+                .as_ref()
+                .map(|t| t.hijri_start_month)
+                .unwrap_or(1);
+            let tpl_hijri_day = calendar_tpl
+                .as_ref()
+                .map(|t| t.hijri_start_day)
+                .unwrap_or(9);
 
             // 1. Authoritative Assessment Schemes directly from domain factories
             let monthly = AssessmentScheme::default_school_monthly(org_id);
@@ -980,21 +1003,9 @@ impl CalendarService {
                 let m_num = i + 1;
                 let (m_en, m_ar) = month_names[i];
                 periods_summary.push(PeriodSummaryDto {
-                    code: format!(
-                        "H{}-M{:02}",
-                        super::calendar_templates::ye::HIJRI_START_YEAR,
-                        m_num
-                    ),
-                    name: format!(
-                        "{} {}",
-                        m_en,
-                        super::calendar_templates::ye::HIJRI_START_YEAR
-                    ),
-                    name_ar: format!(
-                        "{} {}",
-                        m_ar,
-                        super::calendar_templates::ye::HIJRI_START_YEAR
-                    ),
+                    code: format!("H{}-M{:02}", tpl_hijri_year, m_num),
+                    name: format!("{} {}", m_en, tpl_hijri_year),
+                    name_ar: format!("{} {}", m_ar, tpl_hijri_year),
                     period_type: "month".to_string(),
                     period_kind: "teaching".to_string(),
                     sort_order: m_num as i32,
@@ -1002,11 +1013,7 @@ impl CalendarService {
                 });
                 if i < 3 {
                     periods_summary.push(PeriodSummaryDto {
-                        code: format!(
-                            "H{}-M{:02}-EXAM",
-                            super::calendar_templates::ye::HIJRI_START_YEAR,
-                            m_num
-                        ),
+                        code: format!("H{}-M{:02}-EXAM", tpl_hijri_year, m_num),
                         name: format!("{} Exam", m_en),
                         name_ar: format!("اختبار {} الشهري", m_ar),
                         period_type: "month".to_string(),
@@ -1055,21 +1062,9 @@ impl CalendarService {
                 let m_num = i + 1;
                 let (m_en, m_ar) = month_names[i];
                 periods_summary.push(PeriodSummaryDto {
-                    code: format!(
-                        "H{}-M{:02}",
-                        super::calendar_templates::ye::HIJRI_START_YEAR,
-                        m_num
-                    ),
-                    name: format!(
-                        "{} {}",
-                        m_en,
-                        super::calendar_templates::ye::HIJRI_START_YEAR
-                    ),
-                    name_ar: format!(
-                        "{} {}",
-                        m_ar,
-                        super::calendar_templates::ye::HIJRI_START_YEAR
-                    ),
+                    code: format!("H{}-M{:02}", tpl_hijri_year, m_num),
+                    name: format!("{} {}", m_en, tpl_hijri_year),
+                    name_ar: format!("{} {}", m_ar, tpl_hijri_year),
                     period_type: "month".to_string(),
                     period_kind: "teaching".to_string(),
                     sort_order: m_num as i32,
@@ -1077,11 +1072,7 @@ impl CalendarService {
                 });
                 if i < 7 {
                     periods_summary.push(PeriodSummaryDto {
-                        code: format!(
-                            "H{}-M{:02}-EXAM",
-                            super::calendar_templates::ye::HIJRI_START_YEAR,
-                            m_num
-                        ),
+                        code: format!("H{}-M{:02}-EXAM", tpl_hijri_year, m_num),
                         name: format!("{} Exam", m_en),
                         name_ar: format!("اختبار {} الشهري", m_ar),
                         period_type: "month".to_string(),
@@ -1214,8 +1205,8 @@ impl CalendarService {
                 start_date: format!("{}-06-27T07:30", academic_start_year),
                 end_date: format!("{}-02-07T13:30", academic_start_year + 1),
                 hijri_start_year: hijri_year,
-                hijri_start_month: super::calendar_templates::ye::HIJRI_START_MONTH,
-                hijri_start_day: super::calendar_templates::ye::HIJRI_START_DAY,
+                hijri_start_month: tpl_hijri_month,
+                hijri_start_day: tpl_hijri_day,
                 hijri_month_lengths: vec![30, 29, 30, 29, 30, 29, 30, 29],
                 selected_study_days: vec![7, 1, 2, 3, 4],
                 periods_summary,

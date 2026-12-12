@@ -3,7 +3,7 @@
   "name": "Official Academic Transcript",
   "nameAr": "السجل الأكاديمي الرسمي",
   "entityType": "student",
-  "documentType": "CERTIFICATE",
+  "documentType": "TRANSCRIPT",
   "pageSize": "A4",
   "orientation": "portrait",
   "document": {
@@ -11,7 +11,7 @@
     "meta": {
       "name": "Official Academic Transcript",
       "nameAr": "السجل الأكاديمي الرسمي",
-      "documentType": "CERTIFICATE",
+      "documentType": "TRANSCRIPT",
       "entityType": "student",
       "locale": "ar",
       "pageSetup": {

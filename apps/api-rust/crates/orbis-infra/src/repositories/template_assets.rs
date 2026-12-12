@@ -1,5 +1,7 @@
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde::Deserialize;
 use serde_json::Value;
+use std::sync::OnceLock;
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -39,6 +41,7 @@ const COMMON_ASSETS: &[&str] = &[
     include_str!("../../assets/templates/common/academic.student-manual-attendance-sheet.json"),
     include_str!("../../assets/templates/common/academic.class-schedule.json"),
     include_str!("../../assets/templates/common/examinations.student-exam-card.json"),
+    include_str!("../../assets/templates/common/examinations.hall-register.json"),
     include_str!("../../assets/templates/common/exam.envelope-opening-form.json"),
     include_str!("../../assets/templates/common/exam.envelope-closing-form.json"),
     include_str!("../../assets/templates/common/students.registration-form.json"),
@@ -108,4 +111,33 @@ pub fn load_asset_templates() -> Vec<LoadedTemplateAsset> {
     }
 
     out
+}
+
+/// Returns the embedded Orbis brand logo as a `data:image/png;base64,...` URI.
+pub fn orbis_logo_data_uri() -> &'static str {
+    static LOGO: OnceLock<String> = OnceLock::new();
+    LOGO.get_or_init(|| {
+        let encoded = STANDARD.encode(include_bytes!("../../assets/branding/orbis-logo.png"));
+        format!("data:image/png;base64,{encoded}")
+    })
+}
+
+/// Resolves a country emblem `data:image/png;base64,...` URI by country code or name.
+/// Returns `None` for countries that do not have a bundled emblem asset so one
+/// country's emblem is never shown on another country's documents.
+pub fn country_emblem_data_uri(country_hint: Option<&str>) -> Option<&'static str> {
+    let hint = country_hint?.trim();
+    if hint.eq_ignore_ascii_case("YE")
+        || hint.to_ascii_lowercase().contains("yemen")
+        || hint.contains("اليمن")
+    {
+        static YE_EMBLEM: OnceLock<String> = OnceLock::new();
+        return Some(YE_EMBLEM.get_or_init(|| {
+            let encoded = STANDARD.encode(include_bytes!(
+                "../../assets/templates/countries/YE/emblem.png"
+            ));
+            format!("data:image/png;base64,{encoded}")
+        }));
+    }
+    None
 }

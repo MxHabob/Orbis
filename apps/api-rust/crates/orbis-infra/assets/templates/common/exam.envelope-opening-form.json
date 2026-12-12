@@ -3,7 +3,7 @@
   "name": "Exam Envelope Opening Minutes",
   "nameAr": "محضر فتح مظروف أسئلة الاختبار",
   "entityType": "examination",
-  "documentType": "REPORT",
+  "documentType": "EXAM_CONTROL",
   "pageSize": "A4",
   "orientation": "portrait",
   "document": {
@@ -11,7 +11,7 @@
     "meta": {
       "name": "Exam Envelope Opening Minutes",
       "nameAr": "محضر فتح مظروف أسئلة الاختبار",
-      "documentType": "REPORT",
+      "documentType": "EXAM_CONTROL",
       "entityType": "examination",
       "locale": "ar",
       "pageSetup": {

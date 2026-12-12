@@ -17,28 +17,34 @@
       "pageSetup": {
         "size": "A4",
         "orientation": "portrait",
-        "margins": { "top": 10, "bottom": 10, "left": 10, "right": 10 },
+        "margins": { "top": 12, "bottom": 12, "left": 12, "right": 12 },
         "unit": "mm"
       }
     },
     "variables": {
-      "entry.number": {
-        "source": "entry.number",
+      "voucher.number": {
+        "source": "voucher.number",
         "type": "string",
         "label": "Entry No.",
         "labelAr": "رقم القيد"
       },
-      "entry.date": {
-        "source": "entry.date",
+      "voucher.date": {
+        "source": "voucher.date",
         "type": "date",
         "label": "Date",
         "labelAr": "التاريخ"
       },
-      "entry.description": {
-        "source": "entry.description",
+      "voucher.description": {
+        "source": "voucher.description",
         "type": "string",
         "label": "Description",
         "labelAr": "البيان"
+      },
+      "voucher.cashierName": {
+        "source": "voucher.cashierName",
+        "type": "string",
+        "label": "Prepared By",
+        "labelAr": "أعدّه"
       }
     },
     "assets": {},
@@ -48,24 +54,58 @@
         "id": "p1",
         "children": [
           {
+            "type": "Image",
+            "id": "jv-logo",
+            "props": { "src": "{{$org.logo_url}}", "fit": "contain" },
+            "position": { "x": 176, "y": 12, "width": 20, "height": 18 }
+          },
+          {
             "type": "Text",
-            "id": "jv-head",
+            "id": "jv-org",
             "props": {
-              "content": "{{$org.name_ar}}  —  سند قيد يومية رقم ({{entry.number}})  |  {{entry.date}}",
-              "fontSize": 11,
+              "content": "{{$org.name_ar}}\n{{$org.address}}  |  {{$org.phone}}",
+              "fontSize": 9.5,
               "fontFamily": "Noto Sans Arabic",
               "fontWeight": "bold",
               "color": "#0f172a",
-              "textAlign": "center",
-              "direction": "rtl"
+              "textAlign": "start",
+              "direction": "rtl",
+              "lineHeight": 1.45
             },
-            "position": { "x": 10, "y": 14, "width": 190, "height": 12 }
+            "position": { "x": 96, "y": 13, "width": 76, "height": 16 }
+          },
+          {
+            "type": "Text",
+            "id": "jv-head",
+            "props": {
+              "content": "سند قيد يومية\nرقم: {{voucher.number}}   |   {{voucher.date}}",
+              "fontSize": 10,
+              "fontFamily": "Noto Sans Arabic",
+              "fontWeight": "bold",
+              "color": "#1e3a8a",
+              "textAlign": "end",
+              "direction": "rtl",
+              "lineHeight": 1.45
+            },
+            "position": { "x": 12, "y": 13, "width": 78, "height": 16 }
+          },
+          {
+            "type": "Shape",
+            "id": "jv-rule",
+            "props": {
+              "shapeType": "rectangle",
+              "fillColor": "#0f172a",
+              "strokeColor": "#0f172a",
+              "strokeWidth": 0,
+              "borderRadius": 0
+            },
+            "position": { "x": 12, "y": 33, "width": 186, "height": 0.5 }
           },
           {
             "type": "Text",
             "id": "jv-desc",
             "props": {
-              "content": "البيان: {{entry.description}}",
+              "content": "البيان: {{voucher.description}}",
               "fontSize": 9.5,
               "fontFamily": "Noto Sans Arabic",
               "fontWeight": "normal",
@@ -73,7 +113,7 @@
               "textAlign": "start",
               "direction": "rtl"
             },
-            "position": { "x": 10, "y": 30, "width": 190, "height": 10 }
+            "position": { "x": 12, "y": 38, "width": 186, "height": 9 }
           },
           {
             "type": "Table",
@@ -131,7 +171,7 @@
                 }
               ],
               "style": {
-                "headerBgColor": "#1e293b",
+                "headerBgColor": "#0f172a",
                 "headerTextColor": "#ffffff",
                 "rowBgColor": "#ffffff",
                 "altRowBgColor": "#f8fafc",
@@ -145,13 +185,13 @@
                 "padding": 3
               }
             },
-            "position": { "x": 10, "y": 44, "width": 190, "height": 200 }
+            "position": { "x": 12, "y": 50, "width": 186, "height": 195 }
           },
           {
             "type": "Text",
             "id": "jv-sign",
             "props": {
-              "content": "إعداد: __________________     مراجعة: __________________     اعتماد: __________________",
+              "content": "إعداد: {{voucher.cashierName}}          مراجعة: __________________          اعتماد: __________________",
               "fontSize": 9,
               "fontFamily": "Noto Sans Arabic",
               "fontWeight": "bold",
@@ -159,7 +199,7 @@
               "textAlign": "center",
               "direction": "rtl"
             },
-            "position": { "x": 10, "y": 265, "width": 190, "height": 10 }
+            "position": { "x": 12, "y": 265, "width": 186, "height": 10 }
           }
         ]
       }

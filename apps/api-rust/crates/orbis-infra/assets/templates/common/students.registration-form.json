@@ -29,22 +29,46 @@
         "labelAr": "اسم الطالب"
       },
       "student.studentNumber": {
-        "source": "student.student_number",
+        "source": "student.studentNumber",
         "type": "string",
         "label": "Academic ID",
         "labelAr": "الرقم الأكاديمي"
       },
       "student.nationalId": {
-        "source": "student.national_id",
+        "source": "student.nationalId",
         "type": "string",
         "label": "National ID",
         "labelAr": "رقم الهوية"
       },
       "student.sectionName": {
-        "source": "student.section_name",
+        "source": "student.sectionName",
         "type": "string",
         "label": "Class",
-        "labelAr": "الصف / المسار"
+        "labelAr": "الصف / الشعبة"
+      },
+      "person.birth_date": {
+        "source": "person.birth_date",
+        "type": "string",
+        "label": "Birth Date",
+        "labelAr": "تاريخ الميلاد"
+      },
+      "person.nationality": {
+        "source": "person.nationality",
+        "type": "string",
+        "label": "Nationality",
+        "labelAr": "الجنسية"
+      },
+      "person.phone": {
+        "source": "person.phone",
+        "type": "string",
+        "label": "Phone",
+        "labelAr": "رقم الهاتف"
+      },
+      "person.address": {
+        "source": "person.address",
+        "type": "string",
+        "label": "Address",
+        "labelAr": "العنوان"
       }
     },
     "assets": {},
@@ -55,10 +79,199 @@
         "children": [
           {
             "type": "Text",
-            "id": "reg-head",
+            "id": "reg-org",
             "props": {
-              "content": "{{$org.name_ar}}\nاستمارة تسجيل وقبول طالب",
-              "fontSize": 12,
+              "content": "{{$org.name_ar}}\n{{$org.address}}  |  {{$org.phone}}",
+              "fontSize": 9.5,
+              "fontFamily": "Noto Sans Arabic",
+              "fontWeight": "bold",
+              "color": "#0f172a",
+              "textAlign": "start",
+              "direction": "rtl",
+              "lineHeight": 1.45
+            },
+            "position": { "x": 120, "y": 12, "width": 78, "height": 18 }
+          },
+          {
+            "type": "Image",
+            "id": "reg-logo",
+            "props": { "src": "{{$org.logo_url}}", "fit": "contain" },
+            "position": { "x": 95, "y": 11, "width": 20, "height": 20 }
+          },
+          {
+            "type": "Text",
+            "id": "reg-title",
+            "props": {
+              "content": "استمارة التسجيل والقبول\nتاريخ الإصدار: {{$system.date}}",
+              "fontSize": 10,
+              "fontFamily": "Noto Sans Arabic",
+              "fontWeight": "bold",
+              "color": "{{$org.primary_color}}",
+              "textAlign": "end",
+              "direction": "rtl",
+              "lineHeight": 1.45
+            },
+            "position": { "x": 12, "y": 12, "width": 78, "height": 18 }
+          },
+          {
+            "type": "Shape",
+            "id": "reg-rule-top",
+            "props": {
+              "shapeType": "rectangle",
+              "fillColor": "{{$org.primary_color}}",
+              "strokeColor": "{{$org.primary_color}}",
+              "strokeWidth": 0,
+              "borderRadius": 0
+            },
+            "position": { "x": 12, "y": 33, "width": 186, "height": 0.7 }
+          },
+          {
+            "type": "Image",
+            "id": "reg-avatar",
+            "props": {
+              "src": "{{student.avatarUrl}}",
+              "fit": "cover",
+              "borderRadius": 4
+            },
+            "position": { "x": 14, "y": 40, "width": 28, "height": 34 }
+          },
+          {
+            "type": "Text",
+            "id": "reg-sec1-title",
+            "props": {
+              "content": "أولاً: البيانات الشخصية للطالب",
+              "fontSize": 11,
+              "fontFamily": "Noto Sans Arabic",
+              "fontWeight": "bold",
+              "color": "{{$org.primary_color}}",
+              "textAlign": "start",
+              "direction": "rtl"
+            },
+            "position": { "x": 48, "y": 39, "width": 150, "height": 8 }
+          },
+          {
+            "type": "Text",
+            "id": "reg-sec1-body",
+            "props": {
+              "content": "الاسم الكامل (عربي): {{student.name}}\nالاسم بالإنجليزية: {{person.full_name}}\nالرقم الأكاديمي: {{student.studentNumber}}          |          رقم الهوية / الجواز: {{student.nationalId}}\nتاريخ الميلاد: {{person.birth_date}}          |          مكان الميلاد: {{person.place_of_birth}}\nالجنسية: {{person.nationality}}          |          الجنس: {{person.gender}}",
+              "fontSize": 9.5,
+              "fontFamily": "Noto Sans Arabic",
+              "fontWeight": "normal",
+              "color": "#1e293b",
+              "textAlign": "start",
+              "direction": "rtl",
+              "lineHeight": 1.85
+            },
+            "position": { "x": 48, "y": 48, "width": 150, "height": 48 }
+          },
+          {
+            "type": "Shape",
+            "id": "reg-rule-2",
+            "props": {
+              "shapeType": "rectangle",
+              "fillColor": "#cbd5e1",
+              "strokeColor": "#cbd5e1",
+              "strokeWidth": 0,
+              "borderRadius": 0
+            },
+            "position": { "x": 12, "y": 100, "width": 186, "height": 0.4 }
+          },
+          {
+            "type": "Text",
+            "id": "reg-sec2-title",
+            "props": {
+              "content": "ثانياً: بيانات القيد والتنسيب الأكاديمي",
+              "fontSize": 11,
+              "fontFamily": "Noto Sans Arabic",
+              "fontWeight": "bold",
+              "color": "{{$org.primary_color}}",
+              "textAlign": "start",
+              "direction": "rtl"
+            },
+            "position": { "x": 12, "y": 105, "width": 186, "height": 8 }
+          },
+          {
+            "type": "Text",
+            "id": "reg-sec2-body",
+            "props": {
+              "content": "المرحلة / المستوى الدراسي: {{student.level}}          |          الصف والشعبة: {{student.sectionName}}\nحالة القيد: {{enrollment.status}}          |          تاريخ التسجيل: {{$system.date}}\nالمدرسة / المؤسسة السابقة (إن وجدت): ____________________________________________________",
+              "fontSize": 9.5,
+              "fontFamily": "Noto Sans Arabic",
+              "fontWeight": "normal",
+              "color": "#1e293b",
+              "textAlign": "start",
+              "direction": "rtl",
+              "lineHeight": 1.85
+            },
+            "position": { "x": 12, "y": 114, "width": 186, "height": 34 }
+          },
+          {
+            "type": "Shape",
+            "id": "reg-rule-3",
+            "props": {
+              "shapeType": "rectangle",
+              "fillColor": "#cbd5e1",
+              "strokeColor": "#cbd5e1",
+              "strokeWidth": 0,
+              "borderRadius": 0
+            },
+            "position": { "x": 12, "y": 152, "width": 186, "height": 0.4 }
+          },
+          {
+            "type": "Text",
+            "id": "reg-sec3-title",
+            "props": {
+              "content": "ثالثاً: بيانات ولي الأمر والتواصل والعنوان",
+              "fontSize": 11,
+              "fontFamily": "Noto Sans Arabic",
+              "fontWeight": "bold",
+              "color": "{{$org.primary_color}}",
+              "textAlign": "start",
+              "direction": "rtl"
+            },
+            "position": { "x": 12, "y": 157, "width": 186, "height": 8 }
+          },
+          {
+            "type": "Text",
+            "id": "reg-sec3-body",
+            "props": {
+              "content": "هاتف الطالب / التواصل: {{person.phone}}          |          البريد الإلكتروني: {{person.email}}\nالعنوان الوطني / السكن: {{person.address}}\nاسم ولي الأمر الكامل: _______________________________________     صلة القرابة: _________________\nرقم هوية ولي الأمر: _____________________________     هاتف ولي الأمر (الأساسي): _____________________\nهاتف الطوارئ البديل: _____________________________     جهة العمل / المهنة: _______________________",
+              "fontSize": 9.5,
+              "fontFamily": "Noto Sans Arabic",
+              "fontWeight": "normal",
+              "color": "#1e293b",
+              "textAlign": "start",
+              "direction": "rtl",
+              "lineHeight": 2.0
+            },
+            "position": { "x": 12, "y": 166, "width": 186, "height": 68 }
+          },
+          {
+            "type": "Text",
+            "id": "reg-p1-footer",
+            "props": {
+              "content": "{{$org.name_ar}}  —  استمارة التسجيل والقبول  |  الصفحة 1 من 2",
+              "fontSize": 8,
+              "fontFamily": "Noto Sans Arabic",
+              "fontWeight": "normal",
+              "color": "#64748b",
+              "textAlign": "center",
+              "direction": "rtl"
+            },
+            "position": { "x": 12, "y": 276, "width": 186, "height": 8 }
+          }
+        ]
+      },
+      {
+        "type": "Page",
+        "id": "p2",
+        "children": [
+          {
+            "type": "Text",
+            "id": "reg-p2-head",
+            "props": {
+              "content": "{{$org.name_ar}} — تابع استمارة التسجيل والقبول\nالطالب: {{student.name}}   |   الرقم الأكاديمي: {{student.studentNumber}}",
+              "fontSize": 9.5,
               "fontFamily": "Noto Sans Arabic",
               "fontWeight": "bold",
               "color": "#0f172a",
@@ -66,36 +279,142 @@
               "direction": "rtl",
               "lineHeight": 1.5
             },
-            "position": { "x": 15, "y": 14, "width": 180, "height": 20 }
+            "position": { "x": 12, "y": 12, "width": 186, "height": 15 }
+          },
+          {
+            "type": "Shape",
+            "id": "reg-p2-rule",
+            "props": {
+              "shapeType": "rectangle",
+              "fillColor": "{{$org.primary_color}}",
+              "strokeColor": "{{$org.primary_color}}",
+              "strokeWidth": 0,
+              "borderRadius": 0
+            },
+            "position": { "x": 12, "y": 29, "width": 186, "height": 0.6 }
           },
           {
             "type": "Text",
-            "id": "reg-body",
+            "id": "reg-sec4-title",
             "props": {
-              "content": "الاسم الكامل: {{student.name}}\nالرقم الأكاديمي: {{student.studentNumber}}     |     رقم الهوية: {{student.nationalId}}\nالصف / المستوى المسجل به: {{student.sectionName}}\nتاريخ التسجيل: {{$system.date}}",
-              "fontSize": 10.5,
+              "content": "رابعاً: قائمة المستندات والوثائق المطلوبة",
+              "fontSize": 11,
+              "fontFamily": "Noto Sans Arabic",
+              "fontWeight": "bold",
+              "color": "{{$org.primary_color}}",
+              "textAlign": "start",
+              "direction": "rtl"
+            },
+            "position": { "x": 12, "y": 35, "width": 186, "height": 8 }
+          },
+          {
+            "type": "Text",
+            "id": "reg-sec4-body",
+            "props": {
+              "content": "[   ] صورة شهادة الميلاد الأصلية للمطابقة\n[   ] صورة بطاقة الهوية الوطنية أو جواز السفر للطالب وولي الأمر\n[   ] أصل الشهادة الدراسية / كشف الدرجات للعام السابق\n[   ] عدد (4) صور شخصية حديثة مقاس 4×6\n[   ] ملف التقرير الصحي / سجل التطعيمات المعتمد",
+              "fontSize": 9.5,
               "fontFamily": "Noto Sans Arabic",
               "fontWeight": "normal",
               "color": "#1e293b",
               "textAlign": "start",
               "direction": "rtl",
-              "lineHeight": 1.9
+              "lineHeight": 1.85
             },
-            "position": { "x": 15, "y": 44, "width": 180, "height": 90 }
+            "position": { "x": 12, "y": 44, "width": 186, "height": 48 }
+          },
+          {
+            "type": "Shape",
+            "id": "reg-p2-rule-2",
+            "props": {
+              "shapeType": "rectangle",
+              "fillColor": "#cbd5e1",
+              "strokeColor": "#cbd5e1",
+              "strokeWidth": 0,
+              "borderRadius": 0
+            },
+            "position": { "x": 12, "y": 95, "width": 186, "height": 0.4 }
           },
           {
             "type": "Text",
-            "id": "reg-sign",
+            "id": "reg-sec5-title",
             "props": {
-              "content": "توقيع ولي الأمر / الطالب: ____________________          اعتماد شؤون الطلاب: ____________________",
+              "content": "خامساً: الشروط والأحكام والإقرار التنظيمي",
+              "fontSize": 11,
+              "fontFamily": "Noto Sans Arabic",
+              "fontWeight": "bold",
+              "color": "{{$org.primary_color}}",
+              "textAlign": "start",
+              "direction": "rtl"
+            },
+            "position": { "x": 12, "y": 100, "width": 186, "height": 8 }
+          },
+          {
+            "type": "Text",
+            "id": "reg-sec5-body",
+            "props": {
+              "content": "1. يقر ولي الأمر والطالب بأن جميع البيانات والمستندات المقدمة في هذه الاستمارة صحيحة ومطابقة للواقع.\n2. يلتزم الطالب باللوائح والأنظمة المدرسية والأكاديمية وقواعد السلوك والانضباط والحضور اليومي.\n3. يلتزم ولي الأمر بسداد الرسوم الدراسية والمستحقات المالية في المواعيد المحددة وفق السياسة المالية للمؤسسة.\n4. يلتزم ولي الأمر بإبلاغ إدارة شؤون الطلاب فور حدوث أي تغيير في أرقام التواصل أو العنوان أو الحالة الصحية للطالب.\n5. تحتفظ المؤسسة التعليمية بحق إلغاء القيد أو تعليقه في حال ثبوت عدم صحة أي وثيقة أو مخالفة جسيمة للأنظمة.",
+              "fontSize": 9.2,
+              "fontFamily": "Noto Sans Arabic",
+              "fontWeight": "normal",
+              "color": "#1e293b",
+              "textAlign": "start",
+              "direction": "rtl",
+              "lineHeight": 1.8
+            },
+            "position": { "x": 12, "y": 110, "width": 186, "height": 68 }
+          },
+          {
+            "type": "Text",
+            "id": "reg-pledge",
+            "props": {
+              "content": "أقر أنا ولي أمر الطالب / {{student.name}} باطلاعي الكامل على الشروط والأحكام المذكورة أعلاه وموافقتي التامة على الالتزام بها.",
+              "fontSize": 9.5,
+              "fontFamily": "Noto Sans Arabic",
+              "fontWeight": "bold",
+              "color": "#0f172a",
+              "textAlign": "start",
+              "direction": "rtl",
+              "lineHeight": 1.6
+            },
+            "position": { "x": 12, "y": 184, "width": 186, "height": 14 }
+          },
+          {
+            "type": "Text",
+            "id": "reg-signs",
+            "props": {
+              "content": "اسم ولي الأمر: _______________________          التوقيع: ___________________          التاريخ: ____/____/202\n\nموظف القبول وشؤون الطلاب: ___________________          اعتماد مدير المؤسسة / الختم الرسمي: ___________________",
               "fontSize": 9.5,
               "fontFamily": "Noto Sans Arabic",
               "fontWeight": "bold",
               "color": "#334155",
+              "textAlign": "start",
+              "direction": "rtl",
+              "lineHeight": 2.0
+            },
+            "position": { "x": 12, "y": 208, "width": 152, "height": 42 }
+          },
+          {
+            "type": "QRCode",
+            "id": "reg-qr",
+            "props": {
+              "data": "REG:{{student.studentNumber}}:{{$system.date}}",
+              "errorCorrection": "M"
+            },
+            "position": { "x": 170, "y": 212, "width": 26, "height": 26 }
+          },
+          {
+            "type": "Text",
+            "id": "reg-p2-footer",
+            "props": {
+              "content": "{{$org.name_ar}}  —  استمارة التسجيل والقبول  |  الصفحة 2 من 2",
+              "fontSize": 8,
+              "fontFamily": "Noto Sans Arabic",
+              "fontWeight": "normal",
+              "color": "#64748b",
               "textAlign": "center",
               "direction": "rtl"
             },
-            "position": { "x": 15, "y": 245, "width": 180, "height": 12 }
+            "position": { "x": 12, "y": 276, "width": 186, "height": 8 }
           }
         ]
       }
