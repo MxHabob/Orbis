@@ -178,17 +178,18 @@ class TimetableConstraintProvider : ConstraintProvider {
                 LessonAssignment::dayOfWeek,
                 ConstraintCollectors.toList { a: LessonAssignment -> a.loadMinutes() },
             )
+            .map { teacherId, _, durations -> teacherId to durations }
             .join(
                 TeacherRule::class.java,
-                Joiners.equal({ teacherId, _, _ -> teacherId }, TeacherRule::teacherId),
+                Joiners.equal({ pair -> pair.first }, TeacherRule::teacherId),
             )
             .join(SolverConfigFact::class.java)
-            .filter { _, _, durations, rule, config ->
+            .filter { pair, rule, config ->
                 val limit = rule.maxDailyHours ?: return@filter false
-                excessLoad(durations, limit, config) > 0
+                excessLoad(pair.second, limit, config) > 0
             }
-            .penalize(HardSoftScore.ONE_HARD) { _, _, durations, rule, config ->
-                excessLoad(durations, rule.maxDailyHours!!, config)
+            .penalize(HardSoftScore.ONE_HARD) { pair, rule, config ->
+                excessLoad(pair.second, rule.maxDailyHours!!, config)
             }
             .asConstraint("Teacher max daily hours")
 
