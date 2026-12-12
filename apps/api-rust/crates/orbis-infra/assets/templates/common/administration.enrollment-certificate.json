@@ -1,0 +1,145 @@
+{
+  "code": "administration.enrollment-certificate",
+  "name": "Enrollment Certificate",
+  "nameAr": "إفادة قيد / تعريف طالب",
+  "entityType": "student",
+  "documentType": "CERTIFICATE",
+  "pageSize": "A4",
+  "orientation": "portrait",
+  "document": {
+    "version": "2.0",
+    "meta": {
+      "name": "Enrollment Certificate",
+      "nameAr": "إفادة قيد / تعريف طالب",
+      "documentType": "CERTIFICATE",
+      "entityType": "student",
+      "locale": "ar",
+      "pageSetup": {
+        "size": "A4",
+        "orientation": "portrait",
+        "margins": { "top": 15, "bottom": 15, "left": 15, "right": 15 },
+        "unit": "mm"
+      }
+    },
+    "variables": {
+      "student.name": {
+        "source": "student.name",
+        "type": "string",
+        "label": "Student Name",
+        "labelAr": "اسم الطالب"
+      },
+      "student.studentNumber": {
+        "source": "student.student_number",
+        "type": "string",
+        "label": "Academic ID",
+        "labelAr": "الرقم الأكاديمي"
+      },
+      "student.sectionName": {
+        "source": "student.section_name",
+        "type": "string",
+        "label": "Class",
+        "labelAr": "الصف / المستوى"
+      },
+      "student.nationalId": {
+        "source": "student.national_id",
+        "type": "string",
+        "label": "National ID",
+        "labelAr": "رقم الهوية"
+      }
+    },
+    "assets": {},
+    "pages": [
+      {
+        "type": "Page",
+        "id": "p1",
+        "children": [
+          {
+            "type": "Text",
+            "id": "enr-org",
+            "props": {
+              "content": "{{$org.name_ar}}\nالتاريخ: {{$system.date}}",
+              "fontSize": 10.5,
+              "fontFamily": "Noto Sans Arabic",
+              "fontWeight": "bold",
+              "color": "#0f172a",
+              "textAlign": "start",
+              "direction": "rtl",
+              "lineHeight": 1.5
+            },
+            "position": { "x": 115, "y": 15, "width": 80, "height": 18 }
+          },
+          {
+            "type": "Image",
+            "id": "enr-logo",
+            "props": { "src": "{{$org.logo_url}}", "fit": "contain" },
+            "position": { "x": 15, "y": 14, "width": 24, "height": 22 }
+          },
+          {
+            "type": "Text",
+            "id": "enr-title",
+            "props": {
+              "content": "إفادة قيد وانتظام دراسي",
+              "fontSize": 16,
+              "fontFamily": "Noto Sans Arabic",
+              "fontWeight": "bold",
+              "color": "#0f172a",
+              "textAlign": "center",
+              "direction": "rtl"
+            },
+            "position": { "x": 20, "y": 52, "width": 170, "height": 12 }
+          },
+          {
+            "type": "Shape",
+            "id": "enr-divider",
+            "props": {
+              "shapeType": "rectangle",
+              "fillColor": "#1e3a8a",
+              "strokeColor": "#1e3a8a",
+              "strokeWidth": 0,
+              "borderRadius": 1
+            },
+            "position": { "x": 75, "y": 65, "width": 60, "height": 1 }
+          },
+          {
+            "type": "Text",
+            "id": "enr-body",
+            "props": {
+              "content": "تشهد إدارة {{$org.name_ar}} بأن الطالب / الطالبة:\n\n{{student.name}}\n\nرقم القيد الأكاديمي: {{student.studentNumber}}   |   رقم الهوية: {{student.nationalId}}\n\nمقيد ومنتظم بالدراسة لدينا في ({{student.sectionName}}) للعام الدراسي {{AcademicCalendar.name}}.\n\nوقد أُعطيت هذه الإفادة بناءً على طلبه لتقديمها لمن يهمه الأمر، دون أدنى مسؤولية مالية على المؤسسة.",
+              "fontSize": 11.5,
+              "fontFamily": "Noto Sans Arabic",
+              "fontWeight": "normal",
+              "color": "#1e293b",
+              "textAlign": "start",
+              "direction": "rtl",
+              "lineHeight": 1.9
+            },
+            "position": { "x": 20, "y": 82, "width": 170, "height": 100 }
+          },
+          {
+            "type": "QRCode",
+            "id": "enr-qr",
+            "props": {
+              "data": "ORBIS-ENROLL:{{student.studentNumber}}",
+              "errorCorrection": "M"
+            },
+            "position": { "x": 20, "y": 230, "width": 24, "height": 24 }
+          },
+          {
+            "type": "Text",
+            "id": "enr-sign",
+            "props": {
+              "content": "شؤون الطلاب / التسجيل: ____________________          اعتماد الإدارة والختم: ____________________",
+              "fontSize": 10,
+              "fontFamily": "Noto Sans Arabic",
+              "fontWeight": "bold",
+              "color": "#334155",
+              "textAlign": "center",
+              "direction": "rtl"
+            },
+            "position": { "x": 50, "y": 240, "width": 140, "height": 12 }
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -137,7 +137,7 @@ export async function cloneActivePageSvg(): Promise<{
     const foY = Number(cfo.getAttribute("y")) || 0;
     const foW = Number(cfo.getAttribute("width")) || 100;
     const fontSize = cs ? parseFloat(cs.fontSize) || 12 : 12;
-    const fontFamily = cs?.fontFamily || "IBM Plex Sans Arabic, sans-serif";
+    const fontFamily = cs?.fontFamily || "Noto Sans Arabic, sans-serif";
     const fontWeight = cs?.fontWeight || "400";
     const color =
       cs?.color && cs.color !== "rgba(0, 0, 0, 0)" ? cs.color : "#0f172a";

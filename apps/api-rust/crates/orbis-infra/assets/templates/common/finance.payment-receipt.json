@@ -1,0 +1,240 @@
+{
+  "code": "finance.payment-receipt",
+  "name": "Payment Receipt Voucher",
+  "nameAr": "سند قبض مالي",
+  "entityType": "finance",
+  "documentType": "RECEIPT",
+  "pageSize": "A5",
+  "orientation": "landscape",
+  "document": {
+    "version": "2.0",
+    "meta": {
+      "name": "Payment Receipt Voucher",
+      "nameAr": "سند قبض مالي",
+      "documentType": "RECEIPT",
+      "entityType": "finance",
+      "locale": "ar",
+      "pageSetup": {
+        "size": "A5",
+        "orientation": "landscape",
+        "margins": { "top": 8, "bottom": 8, "left": 10, "right": 10 },
+        "unit": "mm"
+      }
+    },
+    "variables": {
+      "receipt.number": {
+        "source": "receipt.number",
+        "type": "string",
+        "label": "Receipt No.",
+        "labelAr": "رقم السند"
+      },
+      "receipt.date": {
+        "source": "receipt.date",
+        "type": "date",
+        "label": "Date",
+        "labelAr": "التاريخ"
+      },
+      "receipt.payerName": {
+        "source": "receipt.payerName",
+        "type": "string",
+        "label": "Received From",
+        "labelAr": "استلمنا من"
+      },
+      "receipt.payerPhone": {
+        "source": "receipt.payerPhone",
+        "type": "string",
+        "label": "Payer Phone",
+        "labelAr": "هاتف الدافع"
+      },
+      "receipt.studentName": {
+        "source": "receipt.studentName",
+        "type": "string",
+        "label": "Student Name",
+        "labelAr": "اسم الطالب"
+      },
+      "receipt.amount": {
+        "source": "receipt.amount",
+        "type": "number",
+        "label": "Amount",
+        "labelAr": "المبلغ"
+      },
+      "receipt.currency": {
+        "source": "receipt.currency",
+        "type": "string",
+        "label": "Currency",
+        "labelAr": "العملة"
+      },
+      "receipt.paymentMethod": {
+        "source": "receipt.paymentMethod",
+        "type": "string",
+        "label": "Payment Method",
+        "labelAr": "طريقة الدفع"
+      },
+      "receipt.accountName": {
+        "source": "receipt.accountName",
+        "type": "string",
+        "label": "Treasury / Account",
+        "labelAr": "الصندوق / الحساب"
+      },
+      "receipt.referenceNumber": {
+        "source": "receipt.referenceNumber",
+        "type": "string",
+        "label": "Reference / Gateway Ref",
+        "labelAr": "رقم المرجع"
+      },
+      "receipt.checkoutUrl": {
+        "source": "receipt.checkoutUrl",
+        "type": "string",
+        "label": "Payment Link",
+        "labelAr": "رابط الدفع"
+      },
+      "receipt.cashierName": {
+        "source": "receipt.cashierName",
+        "type": "string",
+        "label": "Cashier",
+        "labelAr": "أمين الصندوق"
+      },
+      "receipt.description": {
+        "source": "receipt.description",
+        "type": "string",
+        "label": "Description",
+        "labelAr": "البيان"
+      }
+    },
+    "assets": {},
+    "pages": [
+      {
+        "type": "Page",
+        "id": "p1",
+        "children": [
+          {
+            "type": "Image",
+            "id": "rcp-logo",
+            "props": { "src": "{{$org.logo_url}}", "fit": "contain" },
+            "position": { "x": 180, "y": 8, "width": 18, "height": 18 }
+          },
+          {
+            "type": "Text",
+            "id": "rcp-org",
+            "props": {
+              "content": "{{$org.name_ar}}\n{{$org.address}}  |  {{$org.phone}}",
+              "fontSize": 9.5,
+              "fontFamily": "Noto Sans Arabic",
+              "fontWeight": "bold",
+              "color": "#0f172a",
+              "textAlign": "start",
+              "direction": "rtl",
+              "lineHeight": 1.45
+            },
+            "position": { "x": 92, "y": 10, "width": 84, "height": 16 }
+          },
+          {
+            "type": "Text",
+            "id": "rcp-title",
+            "props": {
+              "content": "سند قبض مالي\nرقم: {{receipt.number}}   |   {{receipt.date}}",
+              "fontSize": 10,
+              "fontFamily": "Noto Sans Arabic",
+              "fontWeight": "bold",
+              "color": "#065f46",
+              "textAlign": "end",
+              "direction": "rtl",
+              "lineHeight": 1.45
+            },
+            "position": { "x": 10, "y": 10, "width": 78, "height": 16 }
+          },
+          {
+            "type": "Shape",
+            "id": "rcp-rule-top",
+            "props": {
+              "shapeType": "rectangle",
+              "fillColor": "#065f46",
+              "strokeColor": "#065f46",
+              "strokeWidth": 0,
+              "borderRadius": 0
+            },
+            "position": { "x": 10, "y": 29, "width": 190, "height": 0.6 }
+          },
+          {
+            "type": "Text",
+            "id": "rcp-amt",
+            "props": {
+              "content": "{{receipt.amount}} {{receipt.currency}}",
+              "fontSize": 15,
+              "fontFamily": "Noto Sans Arabic",
+              "fontWeight": "bold",
+              "color": "#065f46",
+              "textAlign": "end",
+              "direction": "rtl"
+            },
+            "position": { "x": 10, "y": 35, "width": 65, "height": 10 }
+          },
+          {
+            "type": "Text",
+            "id": "rcp-payer",
+            "props": {
+              "content": "استلمنا من: {{receipt.payerName}}   ({{receipt.payerPhone}})\nالطالب / المستفيد: {{receipt.studentName}}\nطريقة الدفع: {{receipt.paymentMethod}}   |   الصندوق / الحساب: {{receipt.accountName}}\nالمرجع: {{receipt.referenceNumber}}\nوذلك مقابل: {{receipt.description}}",
+              "fontSize": 9.5,
+              "fontFamily": "Noto Sans Arabic",
+              "fontWeight": "normal",
+              "color": "#1e293b",
+              "textAlign": "start",
+              "direction": "rtl",
+              "lineHeight": 1.75
+            },
+            "position": { "x": 78, "y": 35, "width": 122, "height": 58 }
+          },
+          {
+            "type": "QRCode",
+            "id": "rcp-qr",
+            "props": {
+              "data": "{{receipt.checkoutUrl | default:receipt.number}}",
+              "errorCorrection": "M"
+            },
+            "position": { "x": 10, "y": 98, "width": 24, "height": 24 }
+          },
+          {
+            "type": "Shape",
+            "id": "rcp-rule-bot",
+            "props": {
+              "shapeType": "rectangle",
+              "fillColor": "#cbd5e1",
+              "strokeColor": "#cbd5e1",
+              "strokeWidth": 0,
+              "borderRadius": 0
+            },
+            "position": { "x": 10, "y": 126, "width": 190, "height": 0.3 }
+          },
+          {
+            "type": "Text",
+            "id": "rcp-sign",
+            "props": {
+              "content": "أمين الصندوق / المحصّل: {{receipt.cashierName}}          الاعتماد والختم: ____________________",
+              "fontSize": 9,
+              "fontFamily": "Noto Sans Arabic",
+              "fontWeight": "bold",
+              "color": "#334155",
+              "textAlign": "start",
+              "direction": "rtl"
+            },
+            "position": { "x": 40, "y": 112, "width": 160, "height": 10 }
+          },
+          {
+            "type": "Text",
+            "id": "rcp-foot",
+            "props": {
+              "content": "{{$org.email}}   |   الرقم الضريبي: {{$org.tax_id}}",
+              "fontSize": 7.5,
+              "fontFamily": "Noto Sans Arabic",
+              "fontWeight": "normal",
+              "color": "#64748b",
+              "textAlign": "center",
+              "direction": "rtl"
+            },
+            "position": { "x": 10, "y": 130, "width": 190, "height": 7 }
+          }
+        ]
+      }
+    ]
+  }
+}

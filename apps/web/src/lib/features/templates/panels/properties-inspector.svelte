@@ -24,6 +24,16 @@ import { Separator } from "@orbis/ui/separator";
 import { Textarea } from "@orbis/ui/textarea";
 import ColorPicker from "../shared/color-picker.svelte";
 import PropertySelect from "../shared/property-select.svelte";
+import {
+  DEFAULT_FONT_FAMILY as DEFAULT_TEMPLATE_FONT,
+  SUPPORTED_FONT_FAMILIES,
+  createDynamicSlotColumn,
+  distributeColumnWidthsEqual as distributeColumnsEqualCore,
+  getTableStylePreset,
+  resolveSupportedFontFamily,
+  summarizeColumnWidths,
+  type TableStylePresetId,
+} from "@docforge/core";
 import type { EditorStore } from "../stores/editor-store.svelte";
 
 let {
@@ -211,6 +221,74 @@ function updateColumn(index: number, key: string, val: unknown) {
   updateProp("columns", next);
 }
 
+function moveColumn(index: number, delta: -1 | 1) {
+  const target = index + delta;
+  if (target < 0 || target >= columns.length) return;
+  const next = [...columns];
+  const [moved] = next.splice(index, 1);
+  next.splice(target, 0, moved);
+  updateProp("columns", next);
+  if (expandedColumnIdx === index) {
+    expandedColumnIdx = target;
+  } else if (expandedColumnIdx === target) {
+    expandedColumnIdx = index;
+  }
+}
+
+function distributeColumnWidthsEqual() {
+  updateProp("columns", distributeColumnsEqualCore(columns));
+}
+
+const hasDynamicSlot = $derived(
+  columns.some((c: any) => c.kind === "dynamic-slot"),
+);
+
+function addDynamicSlot() {
+  if (hasDynamicSlot) return;
+  const slot = {
+    id: `slot_${Date.now()}`,
+    ...createDynamicSlotColumn(),
+  };
+  const next = [...columns, slot];
+  updateProp("columns", next);
+  expandedColumnIdx = next.length - 1;
+}
+
+function toggleColumnsSource(enabled: boolean) {
+  if (enabled) {
+    const nextCols = hasDynamicSlot
+      ? columns
+      : [
+          ...columns,
+          { id: `slot_${Date.now()}`, ...createDynamicSlotColumn() },
+        ];
+    store.updateSelectedProps({
+      props: {
+        ...nodeProps,
+        columnsSource: "tableColumns",
+        columns: nextCols,
+      },
+    } as any);
+  } else {
+    store.updateSelectedProps({
+      props: {
+        ...nodeProps,
+        columnsSource: undefined,
+        columns: columns.filter((c: any) => c.kind !== "dynamic-slot"),
+      },
+    } as any);
+  }
+}
+
+const columnWidthSummary = $derived(summarizeColumnWidths(columns));
+
+function applyTableStylePreset(preset: TableStylePresetId) {
+  updateProp("style", {
+    ...(nodeProps.style || {}),
+    ...getTableStylePreset(preset),
+  });
+}
+
 function applyYemeniCertificateColumnsPreset() {
   const preset = [
     {
@@ -321,7 +399,7 @@ function applyYemeniCertificateColumnsPreset() {
     borderColor: "#475569",
     borderWidth: 0.75,
     fontSize: 8.5,
-    fontFamily: "Amiri",
+    fontFamily: DEFAULT_TEMPLATE_FONT,
     rowHeight: 20,
     direction: "rtl",
   });
@@ -602,7 +680,7 @@ function applyYemeniCertificateColumnsPreset() {
                   <label class="inspector-check" title={m.template_inspector_dynamic_columns_desc()}>
                     <Checkbox
                       checked={Boolean(nodeProps.columnsSource)}
-                      onCheckedChange={(checked) => updateProp("columnsSource", checked === true ? "tableColumns" : undefined)}
+                      onCheckedChange={(checked) => toggleColumnsSource(checked === true)}
                       aria-label={m.template_inspector_dynamic_columns()}
                     />
                     <span>{m.template_inspector_dynamic_columns()}</span>
@@ -685,19 +763,59 @@ function applyYemeniCertificateColumnsPreset() {
             {:else if tableTab === "columns"}
 
               <div class="space-y-2.5 pt-1">
-                <div class="flex items-center justify-between">
+                {#if Boolean(nodeProps.columnsSource)}
+                  <div class="rounded-md border border-blue-500/30 bg-blue-500/10 p-2.5 flex items-center justify-between gap-2 text-[11px] leading-relaxed text-foreground">
+                    <span>
+                      <strong class="font-semibold">⚡ {m.template_inspector_dynamic_columns()}:</strong>
+                      <span class="text-muted-foreground">
+                        {hasDynamicSlot
+                          ? m.template_inspector_dynamic_slot_move_help()
+                            : m.template_inspector_dynamic_slot_add_help()}
+                      </span>
+                    </span>
+                    {#if !hasDynamicSlot}
+                      <Button
+                        variant="outline"
+                        size="xs"
+                        onclick={addDynamicSlot}
+                        class="h-6 px-2 text-[10px] shrink-0 cursor-pointer"
+                      >
+                        {m.template_inspector_add_dynamic_slot()}
+                      </Button>
+                    {/if}
+                  </div>
+                {/if}
+
+                <div class="flex items-center justify-between gap-2">
                   <span class="text-xs font-medium text-muted-foreground">
                     {m.template_inspector_column_display()} ({columns.length})
                   </span>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onclick={addColumn}
-                    class="h-8 text-xs gap-1.5 cursor-pointer"
-                  >
-                    <Plus class="size-3.5" />
-                    {m.template_inspector_add_column()}
-                  </Button>
+                  <div class="flex items-center gap-1.5">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onclick={distributeColumnWidthsEqual}
+                      title={m.template_inspector_distribute_column_widths_equally()}
+                      class="h-7 px-2 text-[11px] cursor-pointer"
+                    >
+                      {m.template_inspector_distribute_equally()}
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onclick={addColumn}
+                      class="h-7 text-xs gap-1 cursor-pointer"
+                    >
+                      <Plus class="size-3.5" />
+                      {m.template_inspector_add_column()}
+                    </Button>
+                  </div>
+                </div>
+
+                <!-- Visual Width Distribution Summary -->
+                <div class="flex items-center justify-between rounded bg-muted/50 px-2 py-1 text-[10px] text-muted-foreground">
+                  <span>{m.template_inspector_selected_width()} <strong class="font-mono text-foreground">{columnWidthSummary.fixedPct}%</strong></span>
+                  <span>{m.template_inspector_automatic_columns()} <strong class="font-mono text-foreground">{columnWidthSummary.autoCount}</strong></span>
                 </div>
 
                 <div class="inspector-col-list">
@@ -716,75 +834,138 @@ function applyYemeniCertificateColumnsPreset() {
                           aria-expanded={isColOpen}
                           onclick={() => { expandedColumnIdx = isColOpen ? null : idx; }}
                         >
-                          <span class="inspector-col-index">#{idx + 1}</span>
-                          <span class="inspector-col-title">{col.headerAr || col.header || col.field}</span>
+                          <span class="inspector-col-index">{col.kind === "dynamic-slot" ? "⚡" : `#${idx + 1}`}</span>
+                          <span class="inspector-col-title">
+                            {col.kind === "dynamic-slot" ? m.template_inspector_dynamic_columns_region_count({ count: col.previewCount ?? 3 }) : (col.headerAr || col.header || col.field)}
+                          </span>
                           <span class="inspector-col-meta">{col.width || "auto"}</span>
                         </button>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          onclick={() => removeColumn(idx)}
-                          aria-label={m.template_inspector_delete_element()}
-                          class="size-7 shrink-0 text-muted-foreground hover:text-destructive hover:bg-destructive/10 cursor-pointer"
-                        >
-                          <Trash class="size-3.5" />
-                        </Button>
+                        <div class="flex items-center gap-0.5 shrink-0">
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            disabled={idx === 0}
+                            onclick={() => moveColumn(idx, -1)}
+                            aria-label={m.template_inspector_move_up()}
+                            class="size-6 text-muted-foreground hover:text-foreground cursor-pointer disabled:opacity-30"
+                          >
+                            <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 7.5L6 4l3.5 3.5"/></svg>
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            disabled={idx === columns.length - 1}
+                            onclick={() => moveColumn(idx, 1)}
+                            aria-label={m.template_inspector_move_down()}
+                            class="size-6 text-muted-foreground hover:text-foreground cursor-pointer disabled:opacity-30"
+                          >
+                            <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 4.5L6 8l3.5-3.5"/></svg>
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            onclick={() => removeColumn(idx)}
+                            aria-label={m.template_inspector_delete_element()}
+                            class="size-6 text-muted-foreground hover:text-destructive hover:bg-destructive/10 cursor-pointer"
+                          >
+                            <Trash class="size-3.5" />
+                          </Button>
+                        </div>
                       </div>
 
                       {#if isColOpen}
                         <div class="inspector-col-body">
                           <div class="inspector-grid-2">
+                            {#if col.kind === "dynamic-slot"}
+                              <div class="inspector-field">
+                                <span class="property-label">{m.template_inspector_preview_columns()}</span>
+                                <Input
+                                  type="number"
+                                  min="1"
+                                  max="12"
+                                  value={col.previewCount ?? 3}
+                                  onchange={(e) => {
+                                    const n = Math.max(1, Math.min(12, parseInt((e.target as HTMLInputElement).value, 10) || 3));
+                                    updateColumn(idx, "previewCount", n);
+                                  }}
+                                  class="h-8 text-xs font-mono"
+                                />
+                              </div>
+                            {:else}
+                              <div class="inspector-field">
+                                <span class="property-label">{m.template_inspector_arabic_heading()}</span>
+                                <Input
+                                  type="text"
+                                  value={col.headerAr || ""}
+                                  placeholder={m.template_inspector_subject()}
+                                  onchange={(e) => updateColumn(idx, "headerAr", (e.target as HTMLInputElement).value)}
+                                  class="h-8 text-xs"
+                                />
+                              </div>
+                              <div class="inspector-field">
+                                <span class="property-label">{m.template_inspector_english_heading()}</span>
+                                <Input
+                                  type="text"
+                                  value={col.header || ""}
+                                  placeholder="Subject"
+                                  onchange={(e) => updateColumn(idx, "header", (e.target as HTMLInputElement).value)}
+                                  class="h-8 text-xs"
+                                />
+                              </div>
+                              <div class="inspector-field">
+                                <span class="property-label">{m.template_inspector_field()}</span>
+                                <Input
+                                  type="text"
+                                  value={col.field || col.key || ""}
+                                  placeholder="e.g. max_score"
+                                  onchange={(e) => updateColumn(idx, "field", (e.target as HTMLInputElement).value)}
+                                  class="h-8 text-xs font-mono"
+                                />
+                              </div>
+                            {/if}
                             <div class="inspector-field">
-                              <span class="property-label">{m.template_inspector_arabic_heading()}</span>
-                              <Input
-                                type="text"
-                                value={col.headerAr || ""}
-                                placeholder={m.template_inspector_subject()}
-                                onchange={(e) => updateColumn(idx, "headerAr", (e.target as HTMLInputElement).value)}
-                                class="h-8 text-xs"
-                              />
-                            </div>
-                            <div class="inspector-field">
-                              <span class="property-label">{m.template_inspector_english_heading()}</span>
-                              <Input
-                                type="text"
-                                value={col.header || ""}
-                                placeholder="Subject"
-                                onchange={(e) => updateColumn(idx, "header", (e.target as HTMLInputElement).value)}
-                                class="h-8 text-xs"
-                              />
-                            </div>
-                            <div class="inspector-field">
-                              <span class="property-label">{m.template_inspector_field()}</span>
-                              <Input
-                                type="text"
-                                value={col.field || col.key || ""}
-                                placeholder="e.g. max_score"
-                                onchange={(e) => updateColumn(idx, "field", (e.target as HTMLInputElement).value)}
-                                class="h-8 text-xs font-mono"
-                              />
-                            </div>
-                            <div class="inspector-field">
-                              <span class="property-label">{m.template_inspector_width()}</span>
+                              <span class="property-label">{col.kind === "dynamic-slot" ? m.template_inspector_width_budget() : m.template_inspector_width()}</span>
                               <Input
                                 type="text"
                                 value={col.width || "auto"}
-                                placeholder="10% or auto"
+                                placeholder="35% or auto"
                                 onchange={(e) => updateColumn(idx, "width", (e.target as HTMLInputElement).value)}
                                 class="h-8 text-xs font-mono"
                               />
                             </div>
                             <div class="inspector-field">
+                              <span class="property-label">{m.template_inspector_header_alignment()}</span>
+                              <div class="flex rounded-md border border-border overflow-hidden h-8">
+                                {#each [
+                                  { val: "right", label: m.template_inspector_right() },
+                                  { val: "center", label: m.template_inspector_center() },
+                                  { val: "left", label: m.template_inspector_left() },
+                                ] as opt}
+                                  {@const active = (col.headerAlignment || "center") === opt.val}
+                                  <button
+                                    type="button"
+                                    class="flex-1 text-[11px] cursor-pointer transition-colors {active ? 'bg-primary text-primary-foreground font-medium' : 'bg-background hover:bg-muted text-muted-foreground'}"
+                                    onclick={() => updateColumn(idx, "headerAlignment", opt.val)}
+                                  >{opt.label}</button>
+                                {/each}
+                              </div>
+                            </div>
+                            <div class="inspector-field">
                               <span class="property-label">{m.template_inspector_alignment()}</span>
-                              <PropertySelect
-                                value={col.alignment || "center"}
-                                options={[
-                                  { value: "center", label: m.template_inspector_center() },
-                                  { value: "right", label: m.template_inspector_right() },
-                                  { value: "left", label: m.template_inspector_left() },
-                                ]}
-                                onchange={(value) => updateColumn(idx, "alignment", value)}
-                              />
+                              <div class="flex rounded-md border border-border overflow-hidden h-8">
+                                {#each [
+                                  { val: "right", label: m.template_inspector_right() },
+                                  { val: "center", label: m.template_inspector_center() },
+                                  { val: "left", label: m.template_inspector_left() },
+                                ] as opt}
+                                  {@const active = (col.alignment || "center") === opt.val}
+                                  <button
+                                    type="button"
+                                    class="flex-1 text-[11px] cursor-pointer transition-colors {active ? 'bg-primary text-primary-foreground font-medium' : 'bg-background hover:bg-muted text-muted-foreground'}"
+                                    onclick={() => updateColumn(idx, "alignment", opt.val)}
+                                  >{opt.label}</button>
+                                {/each}
+                              </div>
                             </div>
                             <div class="inspector-field">
                               <span class="property-label">{m.template_inspector_total()}</span>
@@ -853,6 +1034,19 @@ function applyYemeniCertificateColumnsPreset() {
             {:else}
 
               <div class="space-y-4 pt-1">
+                <!-- Quick Style Presets -->
+                <div class="space-y-1.5">
+                  <span class="property-label">{m.template_inspector_table_presets()}</span>
+                  <div class="grid grid-cols-4 gap-1.5">
+                    <Button variant="outline" size="xs" onclick={() => applyTableStylePreset("official")} class="h-7 text-[11px] cursor-pointer">{m.template_inspector_preset_official()}</Button>
+                    <Button variant="outline" size="xs" onclick={() => applyTableStylePreset("modern")} class="h-7 text-[11px] cursor-pointer">{m.template_inspector_preset_modern()}</Button>
+                    <Button variant="outline" size="xs" onclick={() => applyTableStylePreset("minimal")} class="h-7 text-[11px] cursor-pointer">{m.template_inspector_preset_minimal()}</Button>
+                    <Button variant="outline" size="xs" onclick={() => applyTableStylePreset("striped")} class="h-7 text-[11px] cursor-pointer">{m.template_inspector_preset_striped()}</Button>
+                  </div>
+                </div>
+
+                <Separator />
+
                 <!-- Colors Group -->
                 <div class="inspector-grid-2">
                   <div class="inspector-field">
@@ -961,15 +1155,23 @@ function applyYemeniCertificateColumnsPreset() {
                   <div class="inspector-field">
                     <span class="property-label">{m.template_inspector_font_family_label()}</span>
                     <PropertySelect
-                      value={nodeProps.style?.fontFamily || "Amiri"}
-                      options={[
-                        { value: "IBM Plex Sans Arabic", label: "IBM Plex Sans Arabic" },
-                        { value: "Amiri", label: m.template_inspector_amiri_arabic() },
-                        { value: "Rubik", label: "Rubik" },
-                        { value: "Tahoma", label: "Tahoma" },
-                        { value: "Arial", label: "Arial" },
-                      ]}
+                      value={resolveSupportedFontFamily(nodeProps.style?.fontFamily)}
+                      options={SUPPORTED_FONT_FAMILIES.map((f) => ({ value: f.value, label: f.label }))}
                       onchange={(value) => updateTableStyle("fontFamily", value)}
+                    />
+                  </div>
+                  <div class="inspector-field">
+                    <span class="property-label">{m.template_inspector_header_height()}</span>
+                    <Input
+                      type="number"
+                      min="12"
+                      step="1"
+                      value={nodeProps.style?.headerHeight ?? 24}
+                      onchange={(e) => {
+                        const v = parseFloat((e.target as HTMLInputElement).value);
+                        updateTableStyle("headerHeight", Number.isFinite(v) && v >= 10 ? v : undefined);
+                      }}
+                      class="h-8 text-xs"
                     />
                   </div>
                   <div class="inspector-field">
@@ -1045,15 +1247,9 @@ function applyYemeniCertificateColumnsPreset() {
               <div>
                 <span class="text-[10px] text-muted-foreground">{m.template_inspector_font_family_label()}</span>
                 <PropertySelect
-                  value={nodeProps.fontFamily || "Amiri"}
+                  value={resolveSupportedFontFamily(nodeProps.fontFamily)}
                   class="h-7"
-                  options={[
-                    { value: "IBM Plex Sans Arabic", label: "IBM Plex Sans Arabic" },
-                    { value: "Amiri", label: m.template_inspector_amiri_arabic() },
-                    { value: "Rubik", label: "Rubik" },
-                    { value: "Tahoma", label: "Tahoma" },
-                    { value: "Arial", label: "Arial" },
-                  ]}
+                  options={SUPPORTED_FONT_FAMILIES.map((f) => ({ value: f.value, label: f.label }))}
                   onchange={(value) => updateProp("fontFamily", value)}
                 />
               </div>

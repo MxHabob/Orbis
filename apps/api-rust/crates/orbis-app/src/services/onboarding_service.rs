@@ -2396,17 +2396,16 @@ impl OnboardingService {
                         .iter()
                         .find(|p| p.code.as_deref() == Some("T2") && p.parent_id.is_none())
                         .map(|p| p.end_date.date_naive());
-                    let supp =
-                        super::calendar_templates::ye::build_supplementary_periods_from_template(
-                            cal_tpl,
-                            org_id,
-                            active_year_id,
-                            year_obj.start_date.date_naive(),
-                            term1_end,
-                            term2_end,
-                            &existing_codes,
-                            now,
-                        );
+                    let supp = super::calendar_templates::build_supplementary_periods_from_template(
+                        cal_tpl,
+                        org_id,
+                        active_year_id,
+                        year_obj.start_date.date_naive(),
+                        term1_end,
+                        term2_end,
+                        &existing_codes,
+                        now,
+                    );
                     for p in supp {
                         self.period_repo.save(ctx, &p).await?;
                         school_periods.push(p);

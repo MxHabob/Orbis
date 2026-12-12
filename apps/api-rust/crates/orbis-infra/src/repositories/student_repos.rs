@@ -19,8 +19,8 @@ use orbis_domain::errors::DomainError;
 use orbis_domain::events::DomainEvent;
 use orbis_domain::queries::filters::{EnrollmentFilter, PaginatedList, StudentFilter};
 use sea_orm::{
-    ActiveModelTrait, ColumnTrait, Condition, DatabaseConnection, EntityTrait, Order,
-    PaginatorTrait, QueryFilter, QueryOrder, QuerySelect, QueryTrait, Set, TransactionTrait,
+    ActiveModelTrait, ColumnTrait, Condition, ConnectionTrait, DatabaseConnection, EntityTrait,
+    Order, PaginatorTrait, QueryFilter, QueryOrder, QuerySelect, QueryTrait, Set, TransactionTrait,
     sea_query::{Expr, Func, SimpleExpr},
 };
 use uuid::Uuid;
@@ -36,6 +36,41 @@ use crate::models::{
 
 pub struct StudentRepoImpl {
     pub db: DatabaseConnection,
+}
+
+async fn save_student_with_event<C: ConnectionTrait>(
+    connection: &C,
+    student: &DomainStudent,
+    ctx: &RequestContext,
+    event: &DomainEvent,
+) -> Result<(), DomainError> {
+    let active = student_to_active_model(student);
+    if StudentEntity::find_by_id(student.id)
+        .one(connection)
+        .await
+        .map_err(|error| DomainError::Internal(error.to_string()))?
+        .is_some()
+    {
+        active
+            .update(connection)
+            .await
+            .map_err(|error| DomainError::Internal(error.to_string()))?;
+    } else {
+        active
+            .insert(connection)
+            .await
+            .map_err(|error| DomainError::Internal(error.to_string()))?;
+    }
+    super::domain_event_persistence::insert_event(
+        connection,
+        ctx,
+        event,
+        student.org_id,
+        "student",
+        Some(student.id),
+        student.org_unit_id,
+    )
+    .await
 }
 
 fn person_name_sort_expr(ar_col: person::Column, en_col: person::Column) -> SimpleExpr {
@@ -526,33 +561,91 @@ impl StudentRepository for StudentRepoImpl {
             .begin()
             .await
             .map_err(|error| DomainError::Internal(error.to_string()))?;
-        let active = student_to_active_model(s);
-        if StudentEntity::find_by_id(s.id)
-            .one(&transaction)
+        save_student_with_event(&transaction, s, ctx, event).await?;
+        transaction
+            .commit()
             .await
-            .map_err(|error| DomainError::Internal(error.to_string()))?
-            .is_some()
+            .map_err(|error| DomainError::Internal(error.to_string()))
+    }
+
+    async fn save_withdrawal_status_change(
+        &self,
+        s: &DomainStudent,
+        ctx: &RequestContext,
+        event: &DomainEvent,
+    ) -> Result<(), DomainError> {
+        let (event_student_id, new_status, reason, timestamp) = match event {
+            DomainEvent::StudentStatusChanged {
+                student_id,
+                new_status,
+                reason,
+                timestamp,
+                ..
+            } => (student_id, new_status, reason, timestamp),
+            _ => {
+                return Err(DomainError::Validation(
+                    "A student status change event is required for withdrawal".into(),
+                ));
+            }
+        };
+        if *event_student_id != s.id
+            || new_status != "withdrawn"
+            || s.status != StudentStatus::Withdrawn
+            || ctx.tenant_id != s.org_id
         {
-            active
+            return Err(DomainError::Validation(
+                "Withdrawal status change does not match the student".into(),
+            ));
+        }
+
+        let transaction = self
+            .db
+            .begin()
+            .await
+            .map_err(|error| DomainError::Internal(error.to_string()))?;
+        save_student_with_event(&transaction, s, ctx, event).await?;
+
+        let enrollments = EnrollmentEntity::find()
+            .filter(enrollment::Column::OrgId.eq(s.org_id))
+            .filter(enrollment::Column::StudentId.eq(s.id))
+            .filter(enrollment::Column::Status.is_in([
+                EnrollmentStatus::Active.to_string(),
+                EnrollmentStatus::PendingApproval.to_string(),
+                EnrollmentStatus::OnHold.to_string(),
+                EnrollmentStatus::Suspended.to_string(),
+            ]))
+            .all(&transaction)
+            .await
+            .map_err(|error| DomainError::Internal(error.to_string()))?;
+        for model in enrollments {
+            let mut enrollment = map_enrollment_model_to_domain(model);
+            enrollment.status = EnrollmentStatus::Withdrawn;
+            enrollment.withdrawn_at = Some(timestamp.clone());
+            enrollment.withdrawal_reason = reason.clone();
+            enrollment.updated_at = timestamp.clone();
+            enrollment_to_active_model(&enrollment)
                 .update(&transaction)
                 .await
                 .map_err(|error| DomainError::Internal(error.to_string()))?;
-        } else {
-            active
-                .insert(&transaction)
-                .await
-                .map_err(|error| DomainError::Internal(error.to_string()))?;
+
+            let enrollment_event = DomainEvent::StudentWithdrawn {
+                enrollment_id: enrollment.id,
+                student_id: enrollment.student_id,
+                org_id: enrollment.org_id,
+                timestamp: timestamp.clone(),
+            };
+            super::domain_event_persistence::insert_event(
+                &transaction,
+                ctx,
+                &enrollment_event,
+                enrollment.org_id,
+                "enrollment",
+                Some(enrollment.id),
+                s.org_unit_id,
+            )
+            .await?;
         }
-        super::domain_event_persistence::insert_event(
-            &transaction,
-            ctx,
-            event,
-            s.org_id,
-            "student",
-            Some(s.id),
-            s.org_unit_id,
-        )
-        .await?;
+
         transaction
             .commit()
             .await
@@ -1553,6 +1646,150 @@ impl StudentGuardianRepository for StudentRepoImpl {
 mod tests {
     use super::*;
     use sea_orm::{ConnectionTrait, Database, Schema};
+
+    #[tokio::test]
+    async fn withdrawing_student_closes_open_enrollments_atomically() {
+        let db = Database::connect("sqlite::memory:").await.unwrap();
+        db.execute_unprepared("PRAGMA foreign_keys = OFF;")
+            .await
+            .unwrap();
+        let schema = Schema::new(db.get_database_backend());
+        for statement in [
+            schema
+                .create_table_from_entity(StudentEntity)
+                .if_not_exists()
+                .to_owned(),
+            schema
+                .create_table_from_entity(EnrollmentEntity)
+                .if_not_exists()
+                .to_owned(),
+            schema
+                .create_table_from_entity(crate::models::audit_event::Entity)
+                .if_not_exists()
+                .to_owned(),
+        ] {
+            db.execute(db.get_database_backend().build(&statement))
+                .await
+                .unwrap();
+        }
+
+        let org_id = Uuid::new_v4();
+        let student_id = Uuid::new_v4();
+        let period_id = Uuid::new_v4();
+        let now = chrono::Utc::now();
+        student::ActiveModel {
+            id: Set(student_id),
+            org_id: Set(org_id),
+            person_id: Set(Uuid::new_v4()),
+            student_number: Set("S-001".into()),
+            status: Set("active".into()),
+            standing: Set("good_standing".into()),
+            admitted_at: Set(now),
+            is_deleted: Set(false),
+            created_at: Set(now),
+            updated_at: Set(now),
+            ..Default::default()
+        }
+        .insert(&db)
+        .await
+        .unwrap();
+
+        let repository = StudentRepoImpl { db };
+        let active = DomainEnrollment::new(
+            org_id,
+            period_id,
+            student_id,
+            None,
+            "S-001".into(),
+            StudyMode::Regular,
+        );
+        let active_id = active.id;
+        EnrollmentRepository::save(&repository, &active)
+            .await
+            .unwrap();
+        let mut pending = DomainEnrollment::new(
+            org_id,
+            period_id,
+            student_id,
+            None,
+            "S-001".into(),
+            StudyMode::Regular,
+        );
+        pending.status = EnrollmentStatus::PendingApproval;
+        let pending_id = pending.id;
+        EnrollmentRepository::save(&repository, &pending)
+            .await
+            .unwrap();
+        let mut completed = DomainEnrollment::new(
+            org_id,
+            period_id,
+            student_id,
+            None,
+            "S-001".into(),
+            StudyMode::Regular,
+        );
+        completed.status = EnrollmentStatus::Completed;
+        let completed_id = completed.id;
+        EnrollmentRepository::save(&repository, &completed)
+            .await
+            .unwrap();
+
+        let ctx = RequestContext {
+            tenant_id: org_id,
+            actor: orbis_domain::iam::actor::Actor::System,
+            request_id: "student-withdrawal".into(),
+            source: orbis_app::context::ActionSource::System,
+            org_unit_path: None,
+        };
+        let event = DomainEvent::StudentStatusChanged {
+            student_id,
+            old_status: "active".into(),
+            new_status: "withdrawn".into(),
+            reason: Some("left school".into()),
+            timestamp: now,
+        };
+        let mut student = StudentRepository::find_by_id(&repository, student_id)
+            .await
+            .unwrap()
+            .unwrap();
+        student.status = StudentStatus::Withdrawn;
+        StudentRepository::save_withdrawal_status_change(&repository, &student, &ctx, &event)
+            .await
+            .unwrap();
+
+        for id in [active_id, pending_id] {
+            let enrollment = EnrollmentRepository::find_by_id(&repository, id)
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(enrollment.status, EnrollmentStatus::Withdrawn);
+            assert_eq!(enrollment.withdrawn_at, Some(now));
+            assert_eq!(enrollment.withdrawal_reason.as_deref(), Some("left school"));
+        }
+        assert_eq!(
+            StudentRepository::find_by_id(&repository, student_id)
+                .await
+                .unwrap()
+                .unwrap()
+                .status,
+            StudentStatus::Withdrawn
+        );
+        assert_eq!(
+            EnrollmentRepository::find_by_id(&repository, completed_id)
+                .await
+                .unwrap()
+                .unwrap()
+                .status,
+            EnrollmentStatus::Completed
+        );
+        assert_eq!(
+            crate::models::audit_event::Entity::find()
+                .count(&repository.db)
+                .await
+                .unwrap(),
+            3
+        );
+    }
 
     #[tokio::test]
     async fn capacity_is_checked_atomically_and_waitlisted_enrollments_are_not_active() {

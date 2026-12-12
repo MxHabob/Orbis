@@ -1,0 +1,223 @@
+{
+  "code": "examinations.student-exam-card",
+  "name": "Student Exam Admission Card",
+  "nameAr": "بطاقة الجلوس ودخول الاختبارات",
+  "entityType": "student",
+  "documentType": "EXAM_CARD",
+  "pageSize": "A5",
+  "orientation": "landscape",
+  "document": {
+    "version": "2.0",
+    "meta": {
+      "name": "Student Exam Admission Card",
+      "nameAr": "بطاقة الجلوس ودخول الاختبارات",
+      "documentType": "EXAM_CARD",
+      "entityType": "student",
+      "locale": "ar",
+      "pageSetup": {
+        "size": "A5",
+        "orientation": "landscape",
+        "margins": { "top": 6, "bottom": 6, "left": 8, "right": 8 },
+        "unit": "mm"
+      }
+    },
+    "variables": {
+      "student.name": {
+        "source": "student.name",
+        "type": "string",
+        "label": "Student Name",
+        "labelAr": "اسم الطالب"
+      },
+      "student.studentNumber": {
+        "source": "student.student_number",
+        "type": "string",
+        "label": "Academic ID",
+        "labelAr": "الرقم الأكاديمي"
+      },
+      "student.seatNumber": {
+        "source": "student.seat_number",
+        "type": "string",
+        "label": "Seat No.",
+        "labelAr": "رقم الجلوس"
+      },
+      "student.sectionName": {
+        "source": "student.section_name",
+        "type": "string",
+        "label": "Class",
+        "labelAr": "الصف والشعبة"
+      },
+      "exam.room": {
+        "source": "exam.room",
+        "type": "string",
+        "label": "Exam Hall",
+        "labelAr": "القاعة / اللجنة"
+      },
+      "student.photo_url": {
+        "source": "student.photo_url",
+        "type": "image",
+        "label": "Student Photo",
+        "labelAr": "صورة الطالب"
+      }
+    },
+    "assets": {},
+    "pages": [
+      {
+        "type": "Page",
+        "id": "p1",
+        "children": [
+          {
+            "type": "Shape",
+            "id": "ex-bg",
+            "props": {
+              "shapeType": "rectangle",
+              "fillColor": "#ffffff",
+              "strokeColor": "#e2e8f0",
+              "strokeWidth": 0.4,
+              "borderRadius": 2
+            },
+            "position": { "x": 0, "y": 0, "width": 210, "height": 148 }
+          },
+          {
+            "type": "Shape",
+            "id": "ex-top-bar",
+            "props": {
+              "shapeType": "rectangle",
+              "fillColor": "{{$org.primary_color}}",
+              "strokeColor": "{{$org.primary_color}}",
+              "strokeWidth": 0,
+              "borderRadius": 0
+            },
+            "position": { "x": 0, "y": 0, "width": 210, "height": 8 }
+          },
+          {
+            "type": "Image",
+            "id": "ex-logo",
+            "props": { "src": "{{$org.logo_url}}", "fit": "contain" },
+            "position": { "x": 180, "y": 14, "width": 18, "height": 18 }
+          },
+          {
+            "type": "Text",
+            "id": "ex-org",
+            "props": {
+              "content": "{{$org.name_ar}}\nبطاقة الجلوس ودخول الاختبارات — {{AcademicCalendar.name}}",
+              "fontSize": 10,
+              "fontFamily": "Noto Sans Arabic",
+              "fontWeight": "bold",
+              "color": "#0f172a",
+              "textAlign": "start",
+              "direction": "rtl",
+              "lineHeight": 1.5
+            },
+            "position": { "x": 58, "y": 15, "width": 118, "height": 16 }
+          },
+          {
+            "type": "Shape",
+            "id": "ex-photo-frame",
+            "props": {
+              "shapeType": "rectangle",
+              "fillColor": "#f8fafc",
+              "strokeColor": "{{$org.primary_color}}",
+              "strokeWidth": 0.7,
+              "borderRadius": 1.5
+            },
+            "position": { "x": 162, "y": 38, "width": 36, "height": 44 }
+          },
+          {
+            "type": "Image",
+            "id": "ex-photo",
+            "props": { "src": "{{student.photo_url}}", "fit": "cover" },
+            "position": { "x": 162.7, "y": 38.7, "width": 34.6, "height": 42.6 }
+          },
+          {
+            "type": "Barcode",
+            "id": "ex-barcode",
+            "props": {
+              "data": "{{student.seatNumber | default:student.studentNumber}}",
+              "format": "CODE128",
+              "showText": false
+            },
+            "position": { "x": 162, "y": 86, "width": 36, "height": 12 }
+          },
+          {
+            "type": "Text",
+            "id": "ex-name",
+            "props": {
+              "content": "{{student.name}}",
+              "fontSize": 14,
+              "fontFamily": "Noto Sans Arabic",
+              "fontWeight": "bold",
+              "color": "{{$org.primary_color}}",
+              "textAlign": "start",
+              "direction": "rtl"
+            },
+            "position": { "x": 12, "y": 38, "width": 142, "height": 11 }
+          },
+          {
+            "type": "Text",
+            "id": "ex-seat",
+            "props": {
+              "content": "رقم الجلوس : {{student.seatNumber}}     |     القاعة / اللجنة : {{exam.room}}",
+              "fontSize": 11.5,
+              "fontFamily": "Noto Sans Arabic",
+              "fontWeight": "bold",
+              "color": "#0f172a",
+              "textAlign": "start",
+              "direction": "rtl"
+            },
+            "position": { "x": 12, "y": 51, "width": 142, "height": 9 }
+          },
+          {
+            "type": "Text",
+            "id": "ex-details",
+            "props": {
+              "content": "الرقم الأكاديمي : {{student.studentNumber}}\nالصف والشعبة : {{student.sectionName}}\nالعنوان : {{$org.address}}   |   الهاتف : {{$org.phone}}",
+              "fontSize": 9.5,
+              "fontFamily": "Noto Sans Arabic",
+              "fontWeight": "normal",
+              "color": "#334155",
+              "textAlign": "start",
+              "direction": "rtl",
+              "lineHeight": 1.75
+            },
+            "position": { "x": 12, "y": 64, "width": 142, "height": 34 }
+          },
+          {
+            "type": "QRCode",
+            "id": "ex-qr",
+            "props": {
+              "data": "EXAM:{{student.studentNumber}}:{{student.seatNumber}}",
+              "errorCorrection": "M"
+            },
+            "position": { "x": 12, "y": 106, "width": 24, "height": 24 }
+          },
+          {
+            "type": "Text",
+            "id": "ex-note",
+            "props": {
+              "content": "يُرجى إبراز هذه البطاقة عند دخول قاعة الاختبار.     |     اعتماد الإدارة والختم: ___________________",
+              "fontSize": 9,
+              "fontFamily": "Noto Sans Arabic",
+              "fontWeight": "bold",
+              "color": "#475569",
+              "textAlign": "start",
+              "direction": "rtl"
+            },
+            "position": { "x": 42, "y": 116, "width": 156, "height": 10 }
+          },
+          {
+            "type": "Shape",
+            "id": "ex-bot-bar",
+            "props": {
+              "shapeType": "rectangle",
+              "fillColor": "{{$org.primary_color}}",
+              "strokeColor": "{{$org.primary_color}}",
+              "strokeWidth": 0,
+              "borderRadius": 0
+            },
+            "position": { "x": 0, "y": 141, "width": 210, "height": 7 }
+          }
+        ]
+      }
+    ]
+  }
+}

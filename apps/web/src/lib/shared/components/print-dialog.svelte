@@ -24,6 +24,7 @@ import {
 } from "$lib/api";
 import { Button } from "@orbis/ui/button";
 import { Badge } from "@orbis/ui/badge";
+import { Label } from "@orbis/ui/label";
 import {
   Dialog,
   DialogContent,
@@ -49,7 +50,6 @@ import {
   Download,
   Grid,
   InfoCircle,
-  Label,
   Refresh,
   Printer,
 } from "@orbis/icons";
@@ -87,6 +87,10 @@ import {
 import SplitActionMenu, {
   type SplitActionItem,
 } from "$lib/shared/components/split-action-menu.svelte";
+import SearchableMultiFilter, {
+  type SearchableMultiFilterGroup,
+} from "$lib/shared/components/searchable-multi-filter.svelte";
+import SearchableSelect from "$lib/shared/components/searchable-select.svelte";
 
 // ── Props ────────────────────────────────────────────────────
 
@@ -120,6 +124,7 @@ export interface UnifiedPrintConfig {
 export interface PrintScopeOption {
   id: string;
   label: string;
+  category?: "teacher" | "subject";
   scope?: UnifiedPrintConfig["scope"];
   entityIds?: string[];
   entityLabels?: string[];
@@ -144,6 +149,12 @@ export interface PrintSectionSelection {
 const ALL_SECTIONS = "all-sections";
 const SELECTED_STUDENTS = "selected-students";
 const SCOPE_OPTION_PREFIX = "scope:";
+type SectionSelectionMode =
+  | "all"
+  | "students"
+  | "teacher"
+  | "subject"
+  | "sections";
 
 let {
   open = $bindable(false),
@@ -181,15 +192,59 @@ let {
 
 let selectedTemplateId = $state<string>("");
 let selectedScopeId = $state<string>("");
-let sectionValues = $state<string[]>(
-  untrack(() => [
+let sectionMode = $state<SectionSelectionMode>(
+  untrack(() =>
     sectionSelection?.selectedStudents
-      ? SELECTED_STUDENTS
+      ? "students"
       : sectionSelection && scopes?.[0]
-        ? SCOPE_OPTION_PREFIX + scopes[0].id
-        : (sectionSelection?.initialSectionId ?? ALL_SECTIONS),
-  ]),
+        ? scopes[0].category === "subject"
+          ? "subject"
+          : "teacher"
+        : sectionSelection?.initialSectionId
+          ? "sections"
+          : "all",
+  ),
 );
+let selectedSectionScopeId = $state<string>(
+  untrack(() => scopes?.[0]?.id ?? ""),
+);
+let selectedSectionIds = $state<string[]>(
+  untrack(() =>
+    sectionSelection?.initialSectionId
+      ? [sectionSelection.initialSectionId]
+      : [],
+  ),
+);
+const teacherScopes = $derived(
+  (scopes ?? []).filter(
+    (scope) => scope.category === "teacher" || !scope.category,
+  ),
+);
+const subjectScopes = $derived(
+  (scopes ?? []).filter((scope) => scope.category === "subject"),
+);
+const selectableSectionScopes = $derived(
+  sectionMode === "teacher" ? teacherScopes : subjectScopes,
+);
+const sectionValues = $derived.by(() => {
+  if (!sectionSelection) return [];
+  switch (sectionMode) {
+    case "all":
+      return [ALL_SECTIONS];
+    case "students":
+      return sectionSelection.selectedStudents ? [SELECTED_STUDENTS] : [];
+    case "teacher":
+      return teacherScopes.some((scope) => scope.id === selectedSectionScopeId)
+        ? [SCOPE_OPTION_PREFIX + selectedSectionScopeId]
+        : [];
+    case "subject":
+      return subjectScopes.some((scope) => scope.id === selectedSectionScopeId)
+        ? [SCOPE_OPTION_PREFIX + selectedSectionScopeId]
+        : [];
+    case "sections":
+      return selectedSectionIds;
+  }
+});
 const activeScopeOption = $derived(
   sectionSelection
     ? scopes?.find((scope) =>
@@ -234,6 +289,33 @@ const sectionSelectionLabel = $derived.by(() => {
   }
   return m.common_print_choose_sections();
 });
+const sectionModeLabel = $derived.by(() => {
+  switch (sectionMode) {
+    case "all":
+      return m.common_print_all_sections();
+    case "students":
+      return (
+        sectionSelection?.selectedStudents?.label ??
+        m.common_print_choose_sections()
+      );
+    case "teacher":
+      return m.common_print_by_teacher();
+    case "subject":
+      return m.common_print_by_subject();
+    case "sections":
+      return m.common_print_choose_sections();
+  }
+});
+const sectionPickerGroups = $derived<SearchableMultiFilterGroup[]>([
+  {
+    id: "sections",
+    label: m.common_print_choose_sections(),
+    options: (sectionSelection?.options ?? []).map(({ id, label }) => ({
+      value: id,
+      label,
+    })),
+  },
+]);
 const effectiveEntityIds = $derived.by(() => {
   if (!sectionSelection) return activeScopeOption?.entityIds ?? entityIds;
   if (sectionScope?.kind === "student_group") return sectionScope.student_ids;
@@ -348,11 +430,16 @@ const templatesQuery = createQuery(() => ({
           }),
         ),
       );
-      return [
+      const merged = [
         ...new Map(
           sources.flat().map((template) => [template.id, template]),
         ).values(),
       ];
+      if (merged.length > 0 || !documentType) return merged;
+      return api.listTemplates({
+        documentType,
+        status: "published",
+      });
     }
 
     let list = await api.listTemplates({
@@ -822,16 +909,45 @@ async function downloadCurrentPdf() {
 }
 
 function handleSectionChange(values: string[]) {
-  const isExclusive = (value: string) =>
-    value === ALL_SECTIONS ||
-    value === SELECTED_STUDENTS ||
-    value.startsWith(SCOPE_OPTION_PREFIX);
-  const exclusive = values.find(
-    (value) => isExclusive(value) && !sectionValues.includes(value),
-  );
-  sectionValues = exclusive
-    ? [exclusive]
-    : values.filter((value) => !isExclusive(value));
+  selectedSectionIds = values;
+  sectionMode = "sections";
+  invalidatePreview();
+}
+
+function handleSectionModeChange(value: string | undefined) {
+  switch (value) {
+    case "all":
+      sectionMode = "all";
+      break;
+    case "students":
+      if (!sectionSelection?.selectedStudents) return;
+      sectionMode = "students";
+      break;
+    case "teacher":
+      if (teacherScopes.length === 0) return;
+      sectionMode = "teacher";
+      break;
+    case "subject":
+      if (subjectScopes.length === 0) return;
+      sectionMode = "subject";
+      break;
+    case "sections":
+      sectionMode = "sections";
+      break;
+    default:
+      return;
+  }
+  invalidatePreview();
+}
+
+function handleSectionScopeChange(nextScopeId: string | null) {
+  if (
+    !nextScopeId ||
+    !selectableSectionScopes.some((scope) => scope.id === nextScopeId)
+  ) {
+    return;
+  }
+  selectedSectionScopeId = nextScopeId;
   invalidatePreview();
 }
 
@@ -1182,26 +1298,73 @@ function applySuggestion(suggestion: MultiUpLayout) {
           {#if sectionSelection}
             <div class="flex flex-col gap-1.5">
               <Label id="print-sections-label" class="text-xs font-semibold text-muted-foreground">
-                {m.common_print_choose_sections()}
+                {m.common_print_scope()}
               </Label>
-              <Select type="multiple" value={sectionValues} onValueChange={handleSectionChange}>
+              <Select
+                type="single"
+                value={sectionMode}
+                onValueChange={handleSectionModeChange}
+              >
                 <SelectTrigger aria-labelledby="print-sections-label" class="h-8 text-xs" disabled={isBatchProcessing || exportingUnifiedExtra}>
-                  <span class="truncate">{sectionSelectionLabel}</span>
+                  <span class="truncate">{sectionModeLabel}</span>
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value={ALL_SECTIONS}>{m.common_print_all_sections()}</SelectItem>
+                  <SelectItem value="all">{m.common_print_all_sections()}</SelectItem>
                   {#if sectionSelection.selectedStudents}
-                    <SelectItem value={SELECTED_STUDENTS}>{sectionSelection.selectedStudents.label}</SelectItem>
+                    <SelectItem value="students">{sectionSelection.selectedStudents.label}</SelectItem>
                   {/if}
-                  {#each scopes ?? [] as option (option.id)}
-                    <SelectItem value={SCOPE_OPTION_PREFIX + option.id}>{option.label}</SelectItem>
-                  {/each}
-                  {#each sectionSelection.options as section (section.id)}
-                    <SelectItem value={section.id}>{section.label}</SelectItem>
-                  {/each}
+                  {#if teacherScopes.length > 0}
+                    <SelectItem value="teacher">{m.common_print_by_teacher()}</SelectItem>
+                  {/if}
+                  {#if subjectScopes.length > 0}
+                    <SelectItem value="subject">{m.common_print_by_subject()}</SelectItem>
+                  {/if}
+                  <SelectItem value="sections">{m.common_print_choose_sections()}</SelectItem>
                 </SelectContent>
               </Select>
             </div>
+            {#if sectionMode === "teacher" || sectionMode === "subject"}
+              <div class="flex flex-col gap-1.5">
+                <Label for="print-section-scope" class="text-xs font-semibold text-muted-foreground">
+                  {sectionModeLabel}
+                </Label>
+                <SearchableSelect
+                  id="print-section-scope"
+                  items={selectableSectionScopes}
+                  value={selectedSectionScopeId || null}
+                  getItemValue={(scope) => scope.id}
+                  getItemLabel={(scope) => scope.label}
+                  placeholder={sectionMode === "teacher"
+                    ? m.common_print_select_teacher()
+                    : m.common_print_select_subject()}
+                  searchPlaceholder={sectionMode === "teacher"
+                    ? m.common_print_search_teacher()
+                    : m.common_print_search_subject()}
+                  size="sm"
+                  disabled={isBatchProcessing || exportingUnifiedExtra}
+                  onchange={handleSectionScopeChange}
+                  class="w-full"
+                />
+              </div>
+            {/if}
+            {#if sectionMode === "sections"}
+              <div class="flex flex-col gap-1.5">
+                <Label id="print-section-list-label" class="text-xs font-semibold text-muted-foreground">
+                  {m.common_print_choose_sections()}
+                </Label>
+                <SearchableMultiFilter
+                  groups={sectionPickerGroups}
+                  bind:selectedValues={selectedSectionIds}
+                  selectedLabel={sectionSelectionLabel}
+                  ariaLabelledby="print-section-list-label"
+                  placeholder={m.common_print_choose_sections()}
+                  searchPlaceholder={m.common_print_search_sections()}
+                  clearLabel={m.common_filter_clear()}
+                  disabled={isBatchProcessing || exportingUnifiedExtra}
+                  onchange={handleSectionChange}
+                />
+              </div>
+            {/if}
           {:else if scopes && scopes.length > 1}
             <div class="flex flex-col gap-1.5">
               <Label class="text-xs font-semibold text-muted-foreground">

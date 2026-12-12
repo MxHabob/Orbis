@@ -1,0 +1,119 @@
+{
+  "code": "finance.accounting-report",
+  "name": "Financial Accounting Report",
+  "nameAr": "التقرير المحاسبي العام",
+  "entityType": "finance",
+  "documentType": "ACCOUNTING_REPORT",
+  "pageSize": "A4",
+  "orientation": "portrait",
+  "document": {
+    "version": "2.0",
+    "meta": {
+      "name": "Financial Accounting Report",
+      "nameAr": "التقرير المحاسبي العام",
+      "documentType": "ACCOUNTING_REPORT",
+      "entityType": "finance",
+      "locale": "ar",
+      "pageSetup": {
+        "size": "A4",
+        "orientation": "portrait",
+        "margins": { "top": 10, "bottom": 10, "left": 10, "right": 10 },
+        "unit": "mm"
+      }
+    },
+    "variables": {
+      "report.title": {
+        "source": "report.title",
+        "type": "string",
+        "label": "Report Title",
+        "labelAr": "عنوان التقرير"
+      },
+      "report.period": {
+        "source": "report.period",
+        "type": "string",
+        "label": "Period",
+        "labelAr": "الفترة"
+      }
+    },
+    "assets": {},
+    "pages": [
+      {
+        "type": "Page",
+        "id": "p1",
+        "children": [
+          {
+            "type": "Text",
+            "id": "fin-head",
+            "props": {
+              "content": "{{$org.name_ar}}  —  {{report.title}}  ({{report.period}})",
+              "fontSize": 11,
+              "fontFamily": "Noto Sans Arabic",
+              "fontWeight": "bold",
+              "color": "#0f172a",
+              "textAlign": "center",
+              "direction": "rtl"
+            },
+            "position": { "x": 10, "y": 14, "width": 190, "height": 12 }
+          },
+          {
+            "type": "Table",
+            "id": "fin-table",
+            "props": {
+              "dataSource": "rows",
+              "columnsSource": "tableColumns",
+              "fitToBounds": true,
+              "showHeader": true,
+              "showTotals": true,
+              "showGrid": true,
+              "showBorder": true,
+              "direction": "rtl",
+              "columns": [
+                {
+                  "header": "Code",
+                  "headerAr": "الرمز",
+                  "field": "code",
+                  "width": "14%",
+                  "alignment": "center",
+                  "headerAlignment": "center"
+                },
+                {
+                  "header": "Account",
+                  "headerAr": "الحساب / البند",
+                  "field": "name",
+                  "width": "38%",
+                  "alignment": "start",
+                  "headerAlignment": "center"
+                },
+                {
+                  "kind": "dynamic-slot",
+                  "previewCount": 3,
+                  "header": "Values",
+                  "headerAr": "القيم",
+                  "field": "$dynamic",
+                  "width": "48%",
+                  "alignment": "center",
+                  "headerAlignment": "center"
+                }
+              ],
+              "style": {
+                "headerBgColor": "#0f172a",
+                "headerTextColor": "#ffffff",
+                "rowBgColor": "#ffffff",
+                "altRowBgColor": "#f8fafc",
+                "borderColor": "#cbd5e1",
+                "borderWidth": 0.5,
+                "headerFontSize": 9,
+                "fontSize": 8.5,
+                "fontFamily": "Noto Sans Arabic",
+                "headerHeight": 24,
+                "rowHeight": 20,
+                "padding": 3
+              }
+            },
+            "position": { "x": 10, "y": 32, "width": 190, "height": 236 }
+          }
+        ]
+      }
+    ]
+  }
+}

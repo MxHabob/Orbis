@@ -1,0 +1,208 @@
+{
+  "code": "finance.journal-voucher",
+  "name": "Journal Entry Voucher",
+  "nameAr": "سند قيد يومية",
+  "entityType": "finance",
+  "documentType": "VOUCHER",
+  "pageSize": "A4",
+  "orientation": "portrait",
+  "document": {
+    "version": "2.0",
+    "meta": {
+      "name": "Journal Entry Voucher",
+      "nameAr": "سند قيد يومية",
+      "documentType": "VOUCHER",
+      "entityType": "finance",
+      "locale": "ar",
+      "pageSetup": {
+        "size": "A4",
+        "orientation": "portrait",
+        "margins": { "top": 12, "bottom": 12, "left": 12, "right": 12 },
+        "unit": "mm"
+      }
+    },
+    "variables": {
+      "voucher.number": {
+        "source": "voucher.number",
+        "type": "string",
+        "label": "Entry No.",
+        "labelAr": "رقم القيد"
+      },
+      "voucher.date": {
+        "source": "voucher.date",
+        "type": "date",
+        "label": "Date",
+        "labelAr": "التاريخ"
+      },
+      "voucher.description": {
+        "source": "voucher.description",
+        "type": "string",
+        "label": "Description",
+        "labelAr": "البيان"
+      },
+      "voucher.cashierName": {
+        "source": "voucher.cashierName",
+        "type": "string",
+        "label": "Prepared By",
+        "labelAr": "أعدّه"
+      }
+    },
+    "assets": {},
+    "pages": [
+      {
+        "type": "Page",
+        "id": "p1",
+        "children": [
+          {
+            "type": "Image",
+            "id": "jv-logo",
+            "props": { "src": "{{$org.logo_url}}", "fit": "contain" },
+            "position": { "x": 176, "y": 12, "width": 20, "height": 18 }
+          },
+          {
+            "type": "Text",
+            "id": "jv-org",
+            "props": {
+              "content": "{{$org.name_ar}}\n{{$org.address}}  |  {{$org.phone}}",
+              "fontSize": 9.5,
+              "fontFamily": "Noto Sans Arabic",
+              "fontWeight": "bold",
+              "color": "#0f172a",
+              "textAlign": "start",
+              "direction": "rtl",
+              "lineHeight": 1.45
+            },
+            "position": { "x": 96, "y": 13, "width": 76, "height": 16 }
+          },
+          {
+            "type": "Text",
+            "id": "jv-head",
+            "props": {
+              "content": "سند قيد يومية\nرقم: {{voucher.number}}   |   {{voucher.date}}",
+              "fontSize": 10,
+              "fontFamily": "Noto Sans Arabic",
+              "fontWeight": "bold",
+              "color": "#1e3a8a",
+              "textAlign": "end",
+              "direction": "rtl",
+              "lineHeight": 1.45
+            },
+            "position": { "x": 12, "y": 13, "width": 78, "height": 16 }
+          },
+          {
+            "type": "Shape",
+            "id": "jv-rule",
+            "props": {
+              "shapeType": "rectangle",
+              "fillColor": "#0f172a",
+              "strokeColor": "#0f172a",
+              "strokeWidth": 0,
+              "borderRadius": 0
+            },
+            "position": { "x": 12, "y": 33, "width": 186, "height": 0.5 }
+          },
+          {
+            "type": "Text",
+            "id": "jv-desc",
+            "props": {
+              "content": "البيان: {{voucher.description}}",
+              "fontSize": 9.5,
+              "fontFamily": "Noto Sans Arabic",
+              "fontWeight": "normal",
+              "color": "#334155",
+              "textAlign": "start",
+              "direction": "rtl"
+            },
+            "position": { "x": 12, "y": 38, "width": 186, "height": 9 }
+          },
+          {
+            "type": "Table",
+            "id": "jv-table",
+            "props": {
+              "dataSource": "lines",
+              "fitToBounds": true,
+              "showHeader": true,
+              "showTotals": true,
+              "showGrid": true,
+              "showBorder": true,
+              "direction": "rtl",
+              "columns": [
+                {
+                  "header": "Account Code",
+                  "headerAr": "رقم الحساب",
+                  "field": "account_code",
+                  "width": "16%",
+                  "alignment": "center",
+                  "headerAlignment": "center"
+                },
+                {
+                  "header": "Account Name",
+                  "headerAr": "اسم الحساب",
+                  "field": "account_name",
+                  "width": "32%",
+                  "alignment": "start",
+                  "headerAlignment": "center"
+                },
+                {
+                  "header": "Debit",
+                  "headerAr": "مدين",
+                  "field": "debit",
+                  "width": "14%",
+                  "alignment": "center",
+                  "headerAlignment": "center",
+                  "totalType": "sum"
+                },
+                {
+                  "header": "Credit",
+                  "headerAr": "دائن",
+                  "field": "credit",
+                  "width": "14%",
+                  "alignment": "center",
+                  "headerAlignment": "center",
+                  "totalType": "sum"
+                },
+                {
+                  "header": "Notes",
+                  "headerAr": "البيان",
+                  "field": "memo",
+                  "width": "24%",
+                  "alignment": "start",
+                  "headerAlignment": "center"
+                }
+              ],
+              "style": {
+                "headerBgColor": "#0f172a",
+                "headerTextColor": "#ffffff",
+                "rowBgColor": "#ffffff",
+                "altRowBgColor": "#f8fafc",
+                "borderColor": "#cbd5e1",
+                "borderWidth": 0.5,
+                "headerFontSize": 9,
+                "fontSize": 8.5,
+                "fontFamily": "Noto Sans Arabic",
+                "headerHeight": 24,
+                "rowHeight": 22,
+                "padding": 3
+              }
+            },
+            "position": { "x": 12, "y": 50, "width": 186, "height": 195 }
+          },
+          {
+            "type": "Text",
+            "id": "jv-sign",
+            "props": {
+              "content": "إعداد: {{voucher.cashierName}}          مراجعة: __________________          اعتماد: __________________",
+              "fontSize": 9,
+              "fontFamily": "Noto Sans Arabic",
+              "fontWeight": "bold",
+              "color": "#334155",
+              "textAlign": "center",
+              "direction": "rtl"
+            },
+            "position": { "x": 12, "y": 265, "width": 186, "height": 10 }
+          }
+        ]
+      }
+    ]
+  }
+}

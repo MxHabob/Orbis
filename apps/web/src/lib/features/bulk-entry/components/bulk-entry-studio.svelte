@@ -113,6 +113,7 @@ const guard = useUnsavedGuard({
   description: m.bulk_entry_replace_draft(),
   discardText: m.bulk_entry_discard_draft(),
   stayText: m.common_action_cancel(),
+  onDiscard: handleReset,
 });
 $effect(() => guard.setDirty(rawRows.length > 0 && !commitResult));
 

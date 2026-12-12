@@ -1,0 +1,274 @@
+{
+  "code": "academic.student-term-report-card",
+  "name": "Student Term Report Card",
+  "nameAr": "الشهادة الفصلية / إشعار الدرجات (A5)",
+  "entityType": "student",
+  "documentType": "TERM_CERTIFICATE",
+  "pageSize": "A5",
+  "orientation": "portrait",
+  "document": {
+    "version": "2.0",
+    "meta": {
+      "name": "Student Term Report Card",
+      "nameAr": "الشهادة الفصلية / إشعار الدرجات (A5)",
+      "documentType": "TERM_CERTIFICATE",
+      "entityType": "student",
+      "locale": "ar",
+      "pageSetup": {
+        "size": "A5",
+        "orientation": "portrait",
+        "margins": { "top": 8, "bottom": 8, "left": 8, "right": 8 },
+        "unit": "mm"
+      }
+    },
+    "variables": {
+      "student.name": {
+        "source": "student.name",
+        "type": "string",
+        "label": "Student Name",
+        "labelAr": "اسم الطالب"
+      },
+      "student.studentNumber": {
+        "source": "student.studentNumber",
+        "type": "string",
+        "label": "Academic ID",
+        "labelAr": "الرقم الأكاديمي"
+      },
+      "student.sectionName": {
+        "source": "student.sectionName",
+        "type": "string",
+        "label": "Class & Section",
+        "labelAr": "الصف والشعبة"
+      },
+      "report.periodName": {
+        "source": "report.periodName",
+        "type": "string",
+        "label": "Academic Period",
+        "labelAr": "الفترة / الفصل"
+      },
+      "summary.totalScore": {
+        "source": "summary.totalScore",
+        "type": "number",
+        "label": "Total",
+        "labelAr": "المجموع الكلي"
+      },
+      "summary.percentage": {
+        "source": "summary.percentage",
+        "type": "string",
+        "label": "Percentage",
+        "labelAr": "النسبة المئوية"
+      },
+      "summary.appreciation": {
+        "source": "summary.appreciation",
+        "type": "string",
+        "label": "Grade",
+        "labelAr": "التقدير العام"
+      },
+      "summary.rankText": {
+        "source": "summary.rankText",
+        "type": "string",
+        "label": "Class Rank",
+        "labelAr": "الترتيب"
+      },
+      "summary.resultText": {
+        "source": "summary.resultText",
+        "type": "string",
+        "label": "Result",
+        "labelAr": "النتيجة"
+      }
+    },
+    "assets": {},
+    "pages": [
+      {
+        "type": "Page",
+        "id": "p1",
+        "children": [
+          {
+            "type": "Text",
+            "id": "cert-org-info",
+            "props": {
+              "content": "{{$org.name_ar}}\n{{$org.address}}  |  {{$org.phone}}",
+              "fontSize": 8,
+              "fontFamily": "Noto Sans Arabic",
+              "fontWeight": "bold",
+              "color": "#0f172a",
+              "textAlign": "start",
+              "direction": "rtl",
+              "lineHeight": 1.35
+            },
+            "position": { "x": 84, "y": 8, "width": 56, "height": 16 }
+          },
+          {
+            "type": "Image",
+            "id": "cert-logo",
+            "props": { "src": "{{$org.logo_url}}", "fit": "contain" },
+            "position": { "x": 66, "y": 8, "width": 16, "height": 16 }
+          },
+          {
+            "type": "Text",
+            "id": "cert-title-badge",
+            "props": {
+              "content": "إشعار الدرجات\n{{report.periodName}} — {{AcademicCalendar.name}}",
+              "fontSize": 8,
+              "fontFamily": "Noto Sans Arabic",
+              "fontWeight": "bold",
+              "color": "{{$org.primary_color}}",
+              "textAlign": "end",
+              "direction": "rtl",
+              "lineHeight": 1.35
+            },
+            "position": { "x": 8, "y": 8, "width": 56, "height": 16 }
+          },
+          {
+            "type": "Shape",
+            "id": "cert-rule-top",
+            "props": {
+              "shapeType": "rectangle",
+              "fillColor": "{{$org.primary_color}}",
+              "strokeColor": "{{$org.primary_color}}",
+              "strokeWidth": 0,
+              "borderRadius": 0
+            },
+            "position": { "x": 8, "y": 26, "width": 132, "height": 0.6 }
+          },
+          {
+            "type": "Text",
+            "id": "cert-student-right",
+            "props": {
+              "content": "اسم الطالب: {{student.name}}\nالصف والشعبة: {{student.sectionName}}",
+              "fontSize": 8,
+              "fontFamily": "Noto Sans Arabic",
+              "fontWeight": "bold",
+              "color": "#0f172a",
+              "textAlign": "start",
+              "direction": "rtl",
+              "lineHeight": 1.45
+            },
+            "position": { "x": 74, "y": 29, "width": 66, "height": 12 }
+          },
+          {
+            "type": "Text",
+            "id": "cert-student-left",
+            "props": {
+              "content": "الرقم الأكاديمي: {{student.studentNumber}}\nالترتيب: {{summary.rankText}}  |  التاريخ: {{$system.date}}",
+              "fontSize": 8,
+              "fontFamily": "Noto Sans Arabic",
+              "fontWeight": "normal",
+              "color": "#334155",
+              "textAlign": "end",
+              "direction": "rtl",
+              "lineHeight": 1.45
+            },
+            "position": { "x": 8, "y": 29, "width": 64, "height": 12 }
+          },
+          {
+            "type": "Table",
+            "id": "cert-grades-table",
+            "props": {
+              "dataSource": "grades",
+              "columnsSource": "tableColumns",
+              "fitToBounds": true,
+              "showHeader": true,
+              "showTotals": true,
+              "showGrid": true,
+              "showBorder": true,
+              "direction": "rtl",
+              "columns": [
+                {
+                  "header": "Subject",
+                  "headerAr": "المادة",
+                  "field": "subjectName",
+                  "width": "28%",
+                  "alignment": "start",
+                  "headerAlignment": "center",
+                  "totalType": "label",
+                  "totalLabel": "المجموع الكلي"
+                },
+                {
+                  "kind": "dynamic-slot",
+                  "previewCount": 3,
+                  "header": "Assessments",
+                  "headerAr": "التقييمات",
+                  "field": "$dynamic",
+                  "width": "44%",
+                  "alignment": "center",
+                  "headerAlignment": "center"
+                },
+                {
+                  "header": "Total",
+                  "headerAr": "المجموع",
+                  "field": "totalScore",
+                  "width": "14%",
+                  "alignment": "center",
+                  "headerAlignment": "center",
+                  "totalType": "sum",
+                  "fontWeight": "bold"
+                },
+                {
+                  "header": "Grade",
+                  "headerAr": "التقدير",
+                  "field": "gradeLetter",
+                  "width": "14%",
+                  "alignment": "center",
+                  "headerAlignment": "center"
+                }
+              ],
+              "style": {
+                "headerBgColor": "{{$org.primary_color}}",
+                "headerTextColor": "#ffffff",
+                "rowBgColor": "#ffffff",
+                "altRowBgColor": "#f8fafc",
+                "borderColor": "#cbd5e1",
+                "borderWidth": 0.4,
+                "headerFontSize": 8,
+                "fontSize": 7.5,
+                "fontFamily": "Noto Sans Arabic",
+                "headerHeight": 18,
+                "rowHeight": 16,
+                "padding": 2
+              }
+            },
+            "position": { "x": 8, "y": 43, "width": 132, "height": 115 }
+          },
+          {
+            "type": "Text",
+            "id": "cert-summary",
+            "props": {
+              "content": "المجموع: {{summary.totalScore}} / {{summary.maxPossibleScore}}   |   النسبة: {{summary.percentage}}   |   التقدير: {{summary.appreciation}}   |   الترتيب: {{summary.rankText}}   |   النتيجة: {{summary.resultText}}",
+              "fontSize": 8,
+              "fontFamily": "Noto Sans Arabic",
+              "fontWeight": "bold",
+              "color": "{{$org.primary_color}}",
+              "textAlign": "center",
+              "direction": "rtl"
+            },
+            "position": { "x": 8, "y": 162, "width": 132, "height": 9 }
+          },
+          {
+            "type": "QRCode",
+            "id": "cert-qr",
+            "props": {
+              "data": "CERT:{{student.studentNumber}}:{{report.periodName}}",
+              "errorCorrection": "M"
+            },
+            "position": { "x": 8, "y": 176, "width": 18, "height": 18 }
+          },
+          {
+            "type": "Text",
+            "id": "cert-sign",
+            "props": {
+              "content": "مربي الصف: ___________________          مدير المدرسة / الختم: ___________________",
+              "fontSize": 8,
+              "fontFamily": "Noto Sans Arabic",
+              "fontWeight": "bold",
+              "color": "#334155",
+              "textAlign": "center",
+              "direction": "rtl"
+            },
+            "position": { "x": 30, "y": 183, "width": 110, "height": 10 }
+          }
+        ]
+      }
+    ]
+  }
+}

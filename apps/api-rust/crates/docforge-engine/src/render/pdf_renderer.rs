@@ -231,6 +231,8 @@ fn resolve_line_alignment(align: TextAlign, is_rtl: bool) -> cosmic_text::Align 
     match (align, is_rtl) {
         (TextAlign::Center, _) => cosmic_text::Align::Center,
         (TextAlign::Justify, _) => cosmic_text::Align::Justified,
+        (TextAlign::Left, _) => cosmic_text::Align::Left,
+        (TextAlign::Right, _) => cosmic_text::Align::Right,
         (TextAlign::Start, true) | (TextAlign::End, false) => cosmic_text::Align::Right,
         (TextAlign::Start, false) | (TextAlign::End, true) => cosmic_text::Align::Left,
     }
@@ -308,31 +310,71 @@ fn render_text_to_surface(
         attrs = attrs.style(cosmic_text::Style::Italic);
     }
 
-    let font_size = text_elem.font_size;
-    let line_height = if text_elem.line_height > 0.0 {
+    let mut effective_font_size = text_elem.font_size;
+    let base_line_height = if text_elem.line_height > 0.0 {
         text_elem.line_height
     } else {
-        font_size * 1.2
+        effective_font_size * 1.2
     };
-
-    let metrics = cosmic_text::Metrics::new(font_size, line_height);
-    let mut buffer = cosmic_text::Buffer::new(font_system, metrics);
-
-    buffer.set_size(font_system, Some(text_elem.width), Some(text_elem.height));
+    let line_height_ratio = if text_elem.font_size > 0.0 {
+        base_line_height / text_elem.font_size
+    } else {
+        1.2
+    };
 
     let content = apply_text_direction(&text_elem.content, text_elem.direction);
 
-    buffer.set_text(font_system, &content, attrs, cosmic_text::Shaping::Advanced);
+    let mut shape_with_size = |fs: f32, lh: f32| -> cosmic_text::Buffer {
+        let metrics = cosmic_text::Metrics::new(fs, lh);
+        let mut buf = cosmic_text::Buffer::new(font_system, metrics);
+        if text_elem.auto_shrink {
+            buf.set_wrap(font_system, cosmic_text::Wrap::Word);
+        }
+        buf.set_size(font_system, Some(text_elem.width), Some(text_elem.height));
+        buf.set_text(font_system, &content, attrs, cosmic_text::Shaping::Advanced);
+        for line in buf.lines.iter_mut() {
+            let is_rtl = unicode_bidi::BidiInfo::new(line.text(), None)
+                .paragraphs
+                .first()
+                .is_some_and(|paragraph| paragraph.level.is_rtl());
+            line.set_align(Some(resolve_line_alignment(text_elem.text_align, is_rtl)));
+        }
+        buf.shape_until_scroll(font_system, false);
+        buf
+    };
 
-    for line in buffer.lines.iter_mut() {
-        let is_rtl = unicode_bidi::BidiInfo::new(line.text(), None)
-            .paragraphs
-            .first()
-            .is_some_and(|paragraph| paragraph.level.is_rtl());
-        line.set_align(Some(resolve_line_alignment(text_elem.text_align, is_rtl)));
+    let mut effective_line_height = base_line_height;
+    let mut buffer = shape_with_size(effective_font_size, effective_line_height);
+
+    if text_elem.auto_shrink && text_elem.width > 0.0 && text_elem.height > 0.0 {
+        let fits_bounds = |buf: &cosmic_text::Buffer, lh: f32| -> bool {
+            let mut count = 0usize;
+            for run in buf.layout_runs() {
+                count += 1;
+                if run.line_w > text_elem.width + 0.5 {
+                    return false;
+                }
+            }
+            (count as f32) * lh <= text_elem.height + 0.5
+        };
+
+        if !fits_bounds(&buffer, effective_line_height) {
+            for scale in [0.90f32, 0.82, 0.74, 0.66] {
+                let candidate_fs = (text_elem.font_size * scale).max(4.5);
+                let candidate_lh = candidate_fs * line_height_ratio;
+                let candidate_buf = shape_with_size(candidate_fs, candidate_lh);
+                effective_font_size = candidate_fs;
+                effective_line_height = candidate_lh;
+                buffer = candidate_buf;
+                if fits_bounds(&buffer, effective_line_height) {
+                    break;
+                }
+            }
+        }
     }
 
-    buffer.shape_until_scroll(font_system, false);
+    let font_size = effective_font_size;
+    let line_height = effective_line_height;
 
     let fill_color = &text_elem.color;
     surface.set_fill(Some(Fill {
@@ -341,6 +383,36 @@ fn render_text_to_surface(
         rule: FillRule::NonZero,
     }));
     surface.set_stroke(None);
+
+    let run_count = buffer.layout_runs().count();
+    let content_height = (run_count as f32) * line_height;
+    let vertical_offset = match text_elem.vertical_align {
+        VerticalAlign::Top => 0.0,
+        VerticalAlign::Middle => ((text_elem.height - content_height) * 0.5).max(0.0),
+        VerticalAlign::Bottom => (text_elem.height - content_height).max(0.0),
+    };
+
+    let did_clip = if text_elem.clip && text_elem.width > 0.0 && text_elem.height > 0.0 {
+        if let Some(rect) = krilla::geom::Rect::from_xywh(
+            text_elem.x,
+            text_elem.y,
+            text_elem.width,
+            text_elem.height,
+        ) {
+            let mut pb = krilla::geom::PathBuilder::new();
+            pb.push_rect(rect);
+            if let Some(path) = pb.finish() {
+                surface.push_clip_path(&path, &FillRule::NonZero);
+                true
+            } else {
+                false
+            }
+        } else {
+            false
+        }
+    } else {
+        false
+    };
 
     for run in buffer.layout_runs() {
         for glyph_range in glyph_run_ranges(run.glyphs) {
@@ -389,7 +461,10 @@ fn render_text_to_surface(
             }
 
             surface.draw_glyphs(
-                Point::from_xy(text_elem.x + glyphs[0].x, text_elem.y + run.line_y),
+                Point::from_xy(
+                    text_elem.x + glyphs[0].x,
+                    text_elem.y + vertical_offset + run.line_y,
+                ),
                 &krilla_glyphs,
                 run_font,
                 run.text,
@@ -397,6 +472,10 @@ fn render_text_to_surface(
                 false,
             );
         }
+    }
+
+    if did_clip {
+        surface.pop();
     }
 
     Ok(())
@@ -616,6 +695,22 @@ mod tests {
             resolve_line_alignment(TextAlign::End, false),
             cosmic_text::Align::Right
         );
+        assert_eq!(
+            resolve_line_alignment(TextAlign::Left, true),
+            cosmic_text::Align::Left
+        );
+        assert_eq!(
+            resolve_line_alignment(TextAlign::Right, true),
+            cosmic_text::Align::Right
+        );
+        assert_eq!(
+            resolve_line_alignment(TextAlign::Left, false),
+            cosmic_text::Align::Left
+        );
+        assert_eq!(
+            resolve_line_alignment(TextAlign::Right, false),
+            cosmic_text::Align::Right
+        );
         assert_eq!(apply_text_direction("auto", TextDirection::Auto), "auto");
     }
 
@@ -755,8 +850,11 @@ mod tests {
                 font_style: FontStyle::Normal,
                 color: Color::new(0, 51, 102),
                 text_align: TextAlign::Center,
+                vertical_align: VerticalAlign::Top,
                 direction: TextDirection::Rtl,
                 line_height: 30.0,
+                clip: false,
+                auto_shrink: false,
             }),
             // Body text (Arabic/RTL)
             PositionedElement::Text(TextElement {
@@ -771,8 +869,11 @@ mod tests {
                 font_style: FontStyle::Normal,
                 color: Color::new(51, 51, 51),
                 text_align: TextAlign::Center,
+                vertical_align: VerticalAlign::Top,
                 direction: TextDirection::Rtl,
                 line_height: 25.0,
+                clip: false,
+                auto_shrink: false,
             }),
             // English subtitles (Latin/LTR)
             PositionedElement::Text(TextElement {
@@ -787,8 +888,11 @@ mod tests {
                 font_style: FontStyle::Italic,
                 color: Color::new(102, 102, 102),
                 text_align: TextAlign::Center,
+                vertical_align: VerticalAlign::Top,
                 direction: TextDirection::Ltr,
                 line_height: 18.0,
+                clip: false,
+                auto_shrink: false,
             }),
             // QR Code (SVG parsed and drawn as paths)
             PositionedElement::QrCodeSvg(SvgElement {
@@ -908,8 +1012,11 @@ mod tests {
                 font_style: FontStyle::Normal,
                 color: Color::BLACK,
                 text_align: TextAlign::Start,
+                vertical_align: VerticalAlign::Top,
                 direction: TextDirection::Auto,
                 line_height: 20.0,
+                clip: false,
+                auto_shrink: false,
             })],
             &fonts,
         )

@@ -2150,6 +2150,7 @@ export interface SubjectAnnualResult {
 export interface StudentTermReportCard {
   student_id: string;
   student_name: string;
+  student_name_ar?: string | null;
   student_number?: string | null;
   section_id: string;
   section_name: string;
@@ -2172,6 +2173,7 @@ export interface StudentTermReportCard {
 export interface StudentAnnualReportCard {
   student_id: string;
   student_name: string;
+  student_name_ar?: string | null;
   student_number?: string | null;
   section_id: string;
   section_name: string;
@@ -2194,6 +2196,7 @@ export interface StudentAnnualReportCard {
 export interface StudentCertificateReportCard {
   student_id: string;
   student_name: string;
+  student_name_ar?: string | null;
   student_number?: string | null;
   section_id: string;
   section_name: string;

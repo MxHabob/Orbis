@@ -2,6 +2,64 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "1.2.30",
+      "releaseDate": "2026-12-12",
+      "title": "Orbis v1.2.30",
+      "subtitle": "Fix dynamic tables and add table animation in the editor",
+      "sections": [
+        {
+          "type": "feature",
+          "title": "Added",
+          "items": [
+            {
+              "title": "Added",
+              "description": "add font and table modules with support for dynamic columns and layout management"
+            },
+            {
+              "title": "Added",
+              "description": "Add onDiscard handler to unsaved guard for bulk entry component"
+            },
+            {
+              "title": "Added",
+              "description": "Add header alignment support for table columns and update grade sheet template"
+            },
+            {
+              "title": "Added",
+              "description": "Add section filtering options for print dialog and enhance i18n support"
+            },
+            {
+              "title": "Added",
+              "description": "Enhance table column handling and improve layout responsiveness"
+            },
+            {
+              "title": "Added",
+              "description": "Add support for Arabic student names and handle withdrawal status changes"
+            }
+          ]
+        },
+        {
+          "type": "fix",
+          "title": "Fixed",
+          "items": [
+            {
+              "title": "Fixed",
+              "description": "reconcile Orbis components under one Mulverse release (release)"
+            }
+          ]
+        },
+        {
+          "type": "improvement",
+          "title": "Other",
+          "items": [
+            {
+              "title": "Other",
+              "description": "Add student transfer and withdrawal forms, and academic certificates for Egypt, Saudi Arabia, and Yemen"
+            }
+          ]
+        }
+      ]
+    },
+    {
       "version": "1.2.29",
       "releaseDate": "2026-12-11",
       "title": "Orbis v1.2.29",

@@ -3551,22 +3551,24 @@ impl AssessmentService {
                 return Err(DomainError::NotFound("Student not found".into()));
             }
         }
-        let (student_name, student_number) = if let Some(sr) = &self.student_repo {
+        let (student_name, student_name_ar, student_number) = if let Some(sr) = &self.student_repo {
             if let Some(detail) = sr.find_detail_by_id(student_id).await? {
                 (
                     detail.person.full_name(),
+                    detail.person.full_name_ar(),
                     Some(detail.student.student_number),
                 )
             } else if let Some(st) = sr.find_by_id(student_id).await? {
                 (
                     format!("Student {}", &st.id.to_string()[..8]),
+                    None,
                     Some(st.student_number),
                 )
             } else {
-                ("Student".to_string(), None)
+                ("Student".to_string(), None, None)
             }
         } else {
-            ("Student".to_string(), None)
+            ("Student".to_string(), None, None)
         };
 
         // 2. Resolve period details and child periods
@@ -3867,6 +3869,7 @@ impl AssessmentService {
         Ok(StudentTermReportCard {
             student_id,
             student_name,
+            student_name_ar,
             student_number,
             section_id: resolved_section_id,
             section_name,
@@ -3986,6 +3989,9 @@ impl AssessmentService {
             .first()
             .map(|card| card.student_name.clone())
             .unwrap_or_else(|| "Student".into());
+        let student_name_ar = term_cards
+            .first()
+            .and_then(|card| card.student_name_ar.clone());
         let student_number = term_cards
             .iter()
             .find_map(|card| card.student_number.clone());
@@ -4117,6 +4123,7 @@ impl AssessmentService {
         Ok(StudentAnnualReportCard {
             student_id,
             student_name,
+            student_name_ar,
             student_number,
             section_id: resolved_section_id,
             section_name,
@@ -4336,16 +4343,17 @@ impl AssessmentService {
         };
         let mut cards = Vec::with_capacity(enrollments.len());
         for en in &enrollments {
-            let (student_name, student_number) = if self.student_repo.is_some() {
+            let (student_name, student_name_ar, student_number) = if self.student_repo.is_some() {
                 match student_details.get(&en.student_id) {
                     Some(detail) if !detail.student.is_deleted => (
                         detail.person.full_name(),
+                        detail.person.full_name_ar(),
                         Some(detail.student.student_number.clone()),
                     ),
                     _ => continue,
                 }
             } else {
-                ("Student".to_string(), Some(en.student_number.clone()))
+                ("Student".to_string(), None, Some(en.student_number.clone()))
             };
 
             let mut subject_results = Vec::with_capacity(cached_subjects.len());
@@ -4531,6 +4539,7 @@ impl AssessmentService {
             cards.push(StudentTermReportCard {
                 student_id: en.student_id,
                 student_name,
+                student_name_ar,
                 student_number,
                 section_id,
                 section_name: section_name.clone(),
@@ -4629,7 +4638,11 @@ impl AssessmentService {
                 .collect();
             for card in &mut cards {
                 if let Some(frozen) = locked_by_learner.get(&card.student_id) {
-                    *card = frozen.clone();
+                    let mut localized = frozen.clone();
+                    if localized.student_name_ar.is_none() {
+                        localized.student_name_ar = card.student_name_ar.clone();
+                    }
+                    *card = localized;
                 }
             }
         }
@@ -4759,16 +4772,17 @@ impl AssessmentService {
         let default_equal_weight = policy.annual_max_score / Decimal::from(term_count);
 
         for en in &enrollments {
-            let (student_name, student_number) = if self.student_repo.is_some() {
+            let (student_name, student_name_ar, student_number) = if self.student_repo.is_some() {
                 match student_details.get(&en.student_id) {
                     Some(detail) if !detail.student.is_deleted => (
                         detail.person.full_name(),
+                        detail.person.full_name_ar(),
                         Some(detail.student.student_number.clone()),
                     ),
                     _ => continue,
                 }
             } else {
-                ("Student".to_string(), Some(en.student_number.clone()))
+                ("Student".to_string(), None, Some(en.student_number.clone()))
             };
 
             // Collect ordered unique subjects appearing across any term for this student
@@ -4888,6 +4902,7 @@ impl AssessmentService {
             cards.push(StudentAnnualReportCard {
                 student_id: en.student_id,
                 student_name,
+                student_name_ar,
                 student_number,
                 section_id,
                 section_name: section_name.clone(),
@@ -4986,7 +5001,11 @@ impl AssessmentService {
                 .collect();
             for card in &mut cards {
                 if let Some(frozen) = locked_by_learner.get(&card.student_id) {
-                    *card = frozen.clone();
+                    let mut localized = frozen.clone();
+                    if localized.student_name_ar.is_none() {
+                        localized.student_name_ar = card.student_name_ar.clone();
+                    }
+                    *card = localized;
                 }
             }
         }
@@ -5148,16 +5167,17 @@ impl AssessmentService {
         let mut cards = Vec::with_capacity(enrollments.len());
 
         for en in &enrollments {
-            let (student_name, student_number) = if self.student_repo.is_some() {
+            let (student_name, student_name_ar, student_number) = if self.student_repo.is_some() {
                 match student_details.get(&en.student_id) {
                     Some(detail) if !detail.student.is_deleted => (
                         detail.person.full_name(),
+                        detail.person.full_name_ar(),
                         Some(detail.student.student_number.clone()),
                     ),
                     _ => continue,
                 }
             } else {
-                ("Student".to_string(), Some(en.student_number.clone()))
+                ("Student".to_string(), None, Some(en.student_number.clone()))
             };
 
             let mut rows = Vec::with_capacity(cached_subjects.len());
@@ -5273,6 +5293,7 @@ impl AssessmentService {
             cards.push(StudentPeriodReportCard {
                 student_id: en.student_id,
                 student_name,
+                student_name_ar,
                 student_number,
                 section_id,
                 section_name: section_name.clone(),
@@ -5358,7 +5379,11 @@ impl AssessmentService {
                 .collect();
             for card in &mut cards {
                 if let Some(frozen) = locked_by_learner.get(&card.student_id) {
-                    *card = frozen.clone();
+                    let mut localized = frozen.clone();
+                    if localized.student_name_ar.is_none() {
+                        localized.student_name_ar = card.student_name_ar.clone();
+                    }
+                    *card = localized;
                 }
             }
         }
@@ -5714,22 +5739,24 @@ impl AssessmentService {
                 return Err(DomainError::NotFound("Student not found".into()));
             }
         }
-        let (student_name, student_number) = if let Some(sr) = &self.student_repo {
+        let (student_name, student_name_ar, student_number) = if let Some(sr) = &self.student_repo {
             if let Some(detail) = sr.find_detail_by_id(student_id).await? {
                 (
                     detail.person.full_name(),
+                    detail.person.full_name_ar(),
                     Some(detail.student.student_number),
                 )
             } else if let Some(st) = sr.find_by_id(student_id).await? {
                 (
                     format!("Student {}", &st.id.to_string()[..8]),
+                    None,
                     Some(st.student_number),
                 )
             } else {
-                ("Student".to_string(), None)
+                ("Student".to_string(), None, None)
             }
         } else {
-            ("Student".to_string(), None)
+            ("Student".to_string(), None, None)
         };
 
         let calendar = self
@@ -5939,6 +5966,7 @@ impl AssessmentService {
         Ok(StudentCertificateReportCard {
             student_id,
             student_name,
+            student_name_ar,
             student_number,
             section_id: resolved_section_id,
             section_name,

@@ -353,10 +353,10 @@ pub fn build() -> CountryProfile {
                 "coverage_note": "This source describes a 50% cumulative / 50% final-exam formula for general secondary. It does not substantiate every current grade band, institution type, or the configured 50% passing threshold. The defaults remain provisional pending the applicable current ministry decisions."
             },
             "certificate_templates": {
-                "school_monthly": "academic.monthly-report-card",
-                "school_midterm": "academic.midterm-report-card",
-                "school_annual": "academic.annual-report-card",
-                "school_official": "academic.official-gov-transcript"
+                "school_monthly": "academic.student-term-report-card",
+                "school_midterm": "academic.student-term-report-card",
+                "school_annual": "academic.student-certificate-yemeni",
+                "school_official": "academic.official-transcript"
             }
         }),
         created_at: now,

@@ -1,0 +1,110 @@
+{
+  "code": "exam.envelope-opening-form",
+  "name": "Exam Envelope Opening Minutes",
+  "nameAr": "محضر فتح مظروف أسئلة الاختبار",
+  "entityType": "examination",
+  "documentType": "EXAM_CONTROL",
+  "pageSize": "A4",
+  "orientation": "portrait",
+  "document": {
+    "version": "2.0",
+    "meta": {
+      "name": "Exam Envelope Opening Minutes",
+      "nameAr": "محضر فتح مظروف أسئلة الاختبار",
+      "documentType": "EXAM_CONTROL",
+      "entityType": "examination",
+      "locale": "ar",
+      "pageSetup": {
+        "size": "A4",
+        "orientation": "portrait",
+        "margins": { "top": 12, "bottom": 12, "left": 12, "right": 12 },
+        "unit": "mm"
+      }
+    },
+    "variables": {
+      "schedule.name": {
+        "source": "schedule.name",
+        "type": "string",
+        "label": "Exam Session",
+        "labelAr": "جلسة الاختبار"
+      },
+      "schedule.date": {
+        "source": "schedule.date",
+        "type": "string",
+        "label": "Date",
+        "labelAr": "التاريخ"
+      },
+      "schedule.subject": {
+        "source": "schedule.subject",
+        "type": "string",
+        "label": "Subject",
+        "labelAr": "المادة"
+      },
+      "schedule.section": {
+        "source": "schedule.section",
+        "type": "string",
+        "label": "Section",
+        "labelAr": "الشعبة / اللجنة"
+      },
+      "schedule.time": {
+        "source": "schedule.time",
+        "type": "string",
+        "label": "Time",
+        "labelAr": "الوقت"
+      }
+    },
+    "assets": {},
+    "pages": [
+      {
+        "type": "Page",
+        "id": "p1",
+        "children": [
+          {
+            "type": "Text",
+            "id": "eo-head",
+            "props": {
+              "content": "{{$org.name_ar}}\nمحضر فتح مظروف أسئلة الاختبار",
+              "fontSize": 12,
+              "fontFamily": "Noto Sans Arabic",
+              "fontWeight": "bold",
+              "color": "#0f172a",
+              "textAlign": "center",
+              "direction": "rtl",
+              "lineHeight": 1.5
+            },
+            "position": { "x": 15, "y": 16, "width": 180, "height": 20 }
+          },
+          {
+            "type": "Text",
+            "id": "eo-body",
+            "props": {
+              "content": "إنه في يوم {{schedule.date}} الساعة {{schedule.time}}، تم فحص وفتح مظروف أسئلة مادة ({{schedule.subject}}) للجنة/الشعبة ({{schedule.section}}) — جلسة ({{schedule.name}})، وتبيّن سلامة الأختام قبل الفتح ومطابقة عدد الأوراق.",
+              "fontSize": 11,
+              "fontFamily": "Noto Sans Arabic",
+              "fontWeight": "normal",
+              "color": "#1e293b",
+              "textAlign": "start",
+              "direction": "rtl",
+              "lineHeight": 1.9
+            },
+            "position": { "x": 15, "y": 48, "width": 180, "height": 60 }
+          },
+          {
+            "type": "Text",
+            "id": "eo-sign",
+            "props": {
+              "content": "المراقب الأول: ____________________     المراقب الثاني: ____________________     رئيس اللجنة: ____________________",
+              "fontSize": 9.5,
+              "fontFamily": "Noto Sans Arabic",
+              "fontWeight": "bold",
+              "color": "#334155",
+              "textAlign": "center",
+              "direction": "rtl"
+            },
+            "position": { "x": 15, "y": 240, "width": 180, "height": 12 }
+          }
+        ]
+      }
+    ]
+  }
+}

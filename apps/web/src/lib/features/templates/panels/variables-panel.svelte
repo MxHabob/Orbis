@@ -40,6 +40,9 @@ let {
 } = $props();
 
 let searchQuery = $state("");
+let activeCategory = $state<
+  "all" | "org" | "student" | "finance" | "report" | "custom"
+>("all");
 let showAddForm = $state(false);
 let newVarName = $state("");
 let newVarSource = $state("");
@@ -144,16 +147,52 @@ const systemVariables = $derived.by(() => {
 });
 
 const variables = $derived.by(() => {
-  const result = { ...systemVariables };
+  const result: Record<string, PanelVariable> = {};
+  for (const [key, variable] of Object.entries(systemVariables)) {
+    // Avoid showing duplicate `org.*` when `$org.*` is already listed
+    if (key.startsWith("org.") && systemVariables[`$${key}`]) continue;
+    result[key] = variable;
+  }
   for (const [key, variable] of Object.entries(store.document.variables)) {
     result[key] = { ...result[key], ...variable };
   }
   return result;
 });
 
+function matchesCategory(key: string, v: PanelVariable): boolean {
+  if (activeCategory === "all") return true;
+  if (activeCategory === "custom") return !v.isSystem;
+  if (activeCategory === "org") {
+    return key.startsWith("$org.") || key.startsWith("org.");
+  }
+  if (activeCategory === "finance") {
+    return key.startsWith("receipt.") || key.startsWith("voucher.");
+  }
+  if (activeCategory === "student") {
+    return (
+      key.startsWith("student.") ||
+      key.startsWith("academic.") ||
+      key.startsWith("summary.") ||
+      key.startsWith("exam.") ||
+      key.startsWith("employee.")
+    );
+  }
+  return (
+    key.startsWith("report.") ||
+    key.startsWith("schedule.") ||
+    key.startsWith("sheet.") ||
+    key.startsWith("period.") ||
+    key.startsWith("section.") ||
+    key.startsWith("$system.") ||
+    key.startsWith("AcademicCalendar.") ||
+    key === "matrix"
+  );
+}
+
 const variableEntries = $derived(
   Object.entries(variables)
     .filter(([key, v]) => {
+      if (!matchesCategory(key, v)) return false;
       if (!searchQuery) return true;
       const q = searchQuery.toLowerCase();
       return (
@@ -163,7 +202,12 @@ const variableEntries = $derived(
         (v.labelAr?.toLowerCase().includes(q) ?? false)
       );
     })
-    .sort((a, b) => a[0].localeCompare(b[0])),
+    .sort((a, b) => {
+      const aCustom = a[1].isSystem ? 1 : 0;
+      const bCustom = b[1].isSystem ? 1 : 0;
+      if (aCustom !== bCustom) return aCustom - bCustom;
+      return a[0].localeCompare(b[0]);
+    }),
 );
 
 const certificateRows = $derived(
@@ -354,8 +398,8 @@ function handleDragStart(e: DragEvent, varName: string) {
     </details>
   {/if}
 
-  <!-- Search -->
-      <div class="px-3 pb-2 shrink-0">
+  <!-- Search & Category Filter -->
+      <div class="px-3 pb-2 pt-2 space-y-2 shrink-0 border-b border-border/60">
         <div class="relative flex items-center">
           <Search
             class="absolute inset-s-2.5 size-3.5 text-muted-foreground pointer-events-none"
@@ -363,8 +407,24 @@ function handleDragStart(e: DragEvent, varName: string) {
           <Input
             placeholder={m.common_header_search()}
             bind:value={searchQuery}
-            class="h-9 text-xs ps-8"
+            class="h-8 text-xs ps-8"
           />
+        </div>
+        <div class="flex flex-wrap gap-1">
+          {#each [
+            { id: "all", label: m.template_vars_cat_all() },
+            { id: "custom", label: m.template_vars_cat_template() },
+            { id: "org", label: m.template_vars_cat_org() },
+            { id: "student", label: m.template_vars_cat_academic() },
+            { id: "finance", label: m.template_vars_cat_finance() },
+            { id: "report", label: m.template_vars_cat_report() },
+          ] as cat}
+            <button
+              type="button"
+              onclick={() => { activeCategory = cat.id as typeof activeCategory; }}
+              class="px-2 py-0.5 rounded text-[10px] font-medium cursor-pointer transition-colors {activeCategory === cat.id ? 'bg-primary text-primary-foreground' : 'bg-muted/60 text-muted-foreground hover:bg-muted hover:text-foreground'}"
+            >{cat.label}</button>
+          {/each}
         </div>
       </div>
 

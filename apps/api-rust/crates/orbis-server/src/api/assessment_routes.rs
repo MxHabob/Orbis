@@ -1982,6 +1982,7 @@ fn localized_name(is_rtl: bool, name: &str, name_ar: Option<&str>) -> String {
 fn build_certificate_context_envelope(
     student_id: Uuid,
     student_name: &str,
+    student_name_ar: Option<&str>,
     student_number: Option<&str>,
     section_name: &str,
     rank_in_class: Option<u32>,
@@ -2014,6 +2015,9 @@ fn build_certificate_context_envelope(
             "name": student_name,
             "full_name": student_name,
             "fullName": student_name,
+            "name_ar": student_name_ar.unwrap_or(student_name),
+            "full_name_ar": student_name_ar.unwrap_or(student_name),
+            "fullNameAr": student_name_ar.unwrap_or(student_name),
             "student_number": student_number.unwrap_or(""),
             "studentNumber": student_number.unwrap_or(""),
             "sectionName": section_name,
@@ -2114,6 +2118,7 @@ fn period_card_to_context(
     build_certificate_context_envelope(
         card.student_id,
         &card.student_name,
+        card.student_name_ar.as_deref(),
         card.student_number.as_deref(),
         &localized_section_name,
         card.rank_in_class,
@@ -2204,6 +2209,7 @@ fn term_card_to_context(
     build_certificate_context_envelope(
         card.student_id,
         &card.student_name,
+        card.student_name_ar.as_deref(),
         card.student_number.as_deref(),
         &localized_section_name,
         card.rank_in_class,
@@ -2411,6 +2417,7 @@ fn annual_card_to_context(
     let mut context = build_certificate_context_envelope(
         card.student_id,
         &card.student_name,
+        card.student_name_ar.as_deref(),
         card.student_number.as_deref(),
         &localized_section_name,
         card.rank_in_class,
@@ -2430,7 +2437,6 @@ fn annual_card_to_context(
         card.cumulative_gpa,
         subjects,
     );
-    context["student"]["name_ar"] = serde_json::json!(card.student_name);
     context["student"]["section_name_ar"] = serde_json::json!(
         card.section_name_ar
             .as_deref()

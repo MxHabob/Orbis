@@ -1,6 +1,36 @@
 @import "@orbis/ui/globals.css";
 @source "../../../../packages/ui/src";
 
+/* DocForge PDF Engine Embedded Fonts (1:1 WYSIWYG parity between canvas & PDF) */
+@font-face {
+  font-family: "Noto Sans Arabic";
+  src: url("/fonts/docforge/NotoSansArabic-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Noto Sans Arabic";
+  src: url("/fonts/docforge/NotoSansArabic-Bold.ttf") format("truetype");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "DejaVu Sans";
+  src: url("/fonts/docforge/DejaVuSans.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "DejaVu Sans";
+  src: url("/fonts/docforge/DejaVuSans-Bold.ttf") format("truetype");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
 html,
 body {
   overflow: hidden;

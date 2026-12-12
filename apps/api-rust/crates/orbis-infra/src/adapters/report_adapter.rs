@@ -866,15 +866,15 @@ impl DocumentRenderer for HtmlRenderer {
         context.insert("country_name", &dataset.org.country_name);
         context.insert("ministry_name", &dataset.org.ministry_name);
         context.insert("region_name", &dataset.org.region_name);
-        static EMBLEM_URI: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-        let emblem_uri = EMBLEM_URI.get_or_init(|| {
-            let emblem_b64 = base64::Engine::encode(
-                &base64::engine::general_purpose::STANDARD,
-                include_bytes!("../../../orbis-app/src/defaults/assest/The Public Slogan.png"),
-            );
-            format!("data:image/png;base64,{emblem_b64}")
-        });
-        context.insert("state_emblem_uri", emblem_uri);
+        let emblem_uri = crate::repositories::template_assets::country_emblem_data_uri(
+            dataset.org.country_name.as_deref(),
+        )
+        .unwrap_or("");
+        context.insert("state_emblem_uri", &emblem_uri);
+        context.insert(
+            "orbis_logo_uri",
+            &crate::repositories::template_assets::orbis_logo_data_uri(),
+        );
         context.insert("total_count", &dataset.total_count);
         context.insert("org_type", &"");
         context.insert("org_type_ar", &"");
@@ -1015,6 +1015,14 @@ fn docforge_org_context(org_context: &OrgReportContext) -> Result<serde_json::Va
             if let Some(value) = org.get(camel_case).cloned() {
                 org.insert(snake_case.to_string(), value);
             }
+        }
+        if let Some(emblem_uri) = crate::repositories::template_assets::country_emblem_data_uri(
+            org_context.country_name.as_deref(),
+        ) {
+            org.insert(
+                "emblem_url".into(),
+                serde_json::Value::String(emblem_uri.to_string()),
+            );
         }
     }
     Ok(value)
@@ -3341,12 +3349,15 @@ impl ReportDataProvider for FinanceReportDataProvider {
                 } else {
                     entry.description
                 };
+                let cashier_name =
+                    resolve_user_display_name(&self.db, entry.created_by, locale.is_rtl()).await;
                 let context = serde_json::json!({
                     "$org": org_data,
                     "voucher": {
                         "number": entry.reference_number, "date": entry.accounting_date,
                         "primaryName": primary, "secondaryName": secondary, "amount": entry.amount,
                         "currency": entry.currency_code, "description": description, "status": entry.status,
+                        "cashierName": cashier_name,
                     }
                 });
                 documents.push(print_context(entry.reference_number, context));
@@ -5772,6 +5783,17 @@ impl ReportDataProvider for PaymentReceiptDataProvider {
             } else {
                 None
             };
+            let treasury_account = AccountRepository::find_by_id(&repo, payment.account_id)
+                .await?
+                .filter(|account| account.org_id == scope.org_id)
+                .map(|account| {
+                    if locale.is_rtl() {
+                        account.name_ar.unwrap_or(account.name)
+                    } else {
+                        account.name
+                    }
+                })
+                .unwrap_or_default();
             let payer = if let Some(name) = payment
                 .payer_name
                 .filter(|name| !name.trim().is_empty())
@@ -5779,31 +5801,78 @@ impl ReportDataProvider for PaymentReceiptDataProvider {
             {
                 name
             } else {
-                AccountRepository::find_by_id(&repo, payment.account_id)
-                    .await?
-                    .filter(|account| account.org_id == scope.org_id)
-                    .map(|account| {
-                        if locale.is_rtl() {
-                            account.name_ar.unwrap_or(account.name)
-                        } else {
-                            account.name
-                        }
-                    })
-                    .unwrap_or_default()
+                treasury_account.clone()
             };
+            let cashier_name =
+                resolve_user_display_name(&self.db, payment.created_by, locale.is_rtl()).await;
+            let checkout_url = resolve_payment_checkout_url(&self.db, payment.id).await;
             let mut org_data = docforge_org_context(org)?;
             org_data["currency"] = payment.currency_code.clone().into();
             let number = payment
                 .receipt_number
                 .unwrap_or_else(|| id.to_string()[..8].to_owned());
+            let method_label = match payment.method {
+                orbis_domain::entities::payment::PaymentMethod::Cash => {
+                    if locale.is_rtl() {
+                        "نقداً"
+                    } else {
+                        "Cash"
+                    }
+                }
+                orbis_domain::entities::payment::PaymentMethod::BankTransfer => {
+                    if locale.is_rtl() {
+                        "تحويل بنكي"
+                    } else {
+                        "Bank Transfer"
+                    }
+                }
+                orbis_domain::entities::payment::PaymentMethod::Check => {
+                    if locale.is_rtl() {
+                        "شيك"
+                    } else {
+                        "Check"
+                    }
+                }
+                orbis_domain::entities::payment::PaymentMethod::CreditCard => {
+                    if locale.is_rtl() {
+                        "بطاقة ائتمان"
+                    } else {
+                        "Credit Card"
+                    }
+                }
+                orbis_domain::entities::payment::PaymentMethod::Mada => {
+                    if locale.is_rtl() {
+                        "مدى"
+                    } else {
+                        "Mada"
+                    }
+                }
+                orbis_domain::entities::payment::PaymentMethod::ApplePay => "Apple Pay",
+                orbis_domain::entities::payment::PaymentMethod::Other => {
+                    if locale.is_rtl() {
+                        "دفع إلكتروني / أخرى"
+                    } else {
+                        "Online / Other"
+                    }
+                }
+            };
             let context = serde_json::json!({
                 "$org": org_data,
                 "receipt": {
-                    "number": number, "date": payment.paid_at, "payerName": payer,
-                    "studentName": student_name.unwrap_or_default(), "amount": payment.amount,
-                    "amountWords": "", "description": payment.notes.or_else(|| payment.reference.clone()).unwrap_or_default(),
-                    "paymentMethod": payment.method.to_string(),
-                    "referenceNumber": payment.reference.unwrap_or_default(), "cashierName": ""
+                    "number": number,
+                    "date": payment.paid_at,
+                    "payerName": payer,
+                    "payerPhone": payment.payer_phone.unwrap_or_default(),
+                    "studentName": student_name.unwrap_or_default(),
+                    "amount": payment.amount,
+                    "currency": payment.currency_code,
+                    "amountWords": "",
+                    "description": payment.notes.or_else(|| payment.reference.clone()).unwrap_or_default(),
+                    "paymentMethod": method_label,
+                    "accountName": treasury_account,
+                    "referenceNumber": payment.reference.unwrap_or_default(),
+                    "checkoutUrl": checkout_url.unwrap_or_default(),
+                    "cashierName": cashier_name
                 }
             });
             documents.push(print_context(number, context));
@@ -8095,6 +8164,30 @@ use orbis_app::ports::repositories::{
 };
 use orbis_domain::queries::filters::{PaginationParams, StudentFilter};
 
+fn grade_sheet_assessment_widths(component_count: usize) -> Vec<f64> {
+    if component_count == 0 {
+        return Vec::new();
+    }
+
+    vec![40.0 / component_count as f64; component_count]
+}
+
+#[cfg(test)]
+mod grade_sheet_layout_tests {
+    use super::grade_sheet_assessment_widths;
+
+    #[test]
+    fn assessment_columns_share_their_width_budget_equally() {
+        for component_count in [1, 3, 5, 8] {
+            let widths = grade_sheet_assessment_widths(component_count);
+            assert_eq!(widths.len(), component_count);
+            assert!(widths.iter().all(|width| (*width - widths[0]).abs() < 1e-9));
+            assert!((widths.iter().sum::<f64>() - 40.0).abs() < 1e-9);
+        }
+        assert!(grade_sheet_assessment_widths(0).is_empty());
+    }
+}
+
 struct ManualRosterProvider {
     key: &'static str,
     org_repo: OrgRepoImpl,
@@ -8435,9 +8528,9 @@ impl ManualRosterProvider {
                 .unwrap_or_default();
 
             let mut table_columns = vec![
-                serde_json::json!({ "header": "#", "headerAr": "م", "field": "index", "width": "3%", "alignment": "center" }),
-                serde_json::json!({ "header": "Student Name", "headerAr": "اسم الطالب", "field": "studentName", "width": if comps.is_empty() { "67%" } else { "31%" }, "alignment": "start" }),
-                serde_json::json!({ "header": "Student No.", "headerAr": "الرقم الأكاديمي", "field": "studentNumber", "width": "14%", "alignment": "center" }),
+                serde_json::json!({ "header": "#", "headerAr": "م", "field": "index", "width": "3%", "alignment": "center", "headerAlignment": "center" }),
+                serde_json::json!({ "header": "Student Name", "headerAr": "اسم الطالب", "field": "studentName", "alignment": "start", "headerAlignment": "center" }),
+                serde_json::json!({ "header": "Student No.", "headerAr": "الرقم الأكاديمي", "field": "studentNumber", "width": "16%", "alignment": "center", "headerAlignment": "center" }),
             ];
             let mut xlsx_headers = vec![
                 "#".to_string(),
@@ -8455,38 +8548,25 @@ impl ManualRosterProvider {
                 .to_string(),
             ];
 
-            // Give longer words more space so the printable header can wrap at word boundaries.
-            let component_labels: Vec<_> = comps
-                .iter()
-                .map(|comp| {
-                    let label = if is_ar {
-                        comp.name_ar.as_deref().unwrap_or(&comp.name)
-                    } else {
-                        &comp.name
-                    };
-                    let width_weight = label
-                        .split_whitespace()
-                        .map(|word| word.chars().count())
-                        .max()
-                        .unwrap_or_default()
-                        .max(5);
-                    (label, width_weight)
-                })
-                .collect();
-            let width_budget: usize = component_labels.iter().map(|(_, weight)| weight).sum();
+            let component_widths = grade_sheet_assessment_widths(comps.len());
             let mut total_max: f64 = 0.0;
-            for (comp, (label, width_weight)) in comps.iter().zip(component_labels) {
+            for (comp, component_width) in comps.iter().zip(component_widths) {
+                let label = if is_ar {
+                    comp.name_ar.as_deref().unwrap_or(&comp.name)
+                } else {
+                    &comp.name
+                };
                 let max_num = comp.max_score.to_f64().unwrap_or(0.0);
                 total_max += max_num;
-                let comp_width =
-                    format!("{:.3}%", 36.0 * width_weight as f64 / width_budget as f64);
+                let comp_width = format!("{component_width:.3}%");
                 let header_text = format!("{label} ({max_num})");
                 table_columns.push(serde_json::json!({
                     "header": format!("{label}\n({max_num})"),
                     "headerAr": format!("{label}\n({max_num})"),
                     "field": format!("comp_{}", comp.code),
                     "width": comp_width,
-                    "alignment": "center"
+                    "alignment": "center",
+                    "headerAlignment": "center"
                 }));
                 xlsx_headers.push(header_text);
             }
@@ -8503,16 +8583,26 @@ impl ManualRosterProvider {
                 "headerAr": total_header.replace(" (", "\n("),
                 "field": "total",
                 "width": "8%",
-                "alignment": "center"
+                "alignment": "center",
+                "headerAlignment": "center"
+            }));
+            table_columns.push(serde_json::json!({
+                "header": "Outcome",
+                "headerAr": "المحصلة",
+                "field": "outcome",
+                "width": "8%",
+                "alignment": "center",
+                "headerAlignment": "center"
             }));
             table_columns.push(serde_json::json!({
                 "header": "Notes",
                 "headerAr": "الملاحظات",
                 "field": "notes",
-                "width": "8%",
-                "alignment": "start"
+                "alignment": "start",
+                "headerAlignment": "center"
             }));
             xlsx_headers.push(total_header);
+            xlsx_headers.push(if is_ar { "المحصلة" } else { "Outcome" }.to_string());
             xlsx_headers.push(if is_ar { "الملاحظات" } else { "Notes" }.to_string());
 
             let doc_rows: Vec<serde_json::Value> = students
@@ -8523,6 +8613,7 @@ impl ManualRosterProvider {
                         "studentName": s.full_name,
                         "studentNumber": s.student_number,
                         "total": "",
+                        "outcome": "",
                         "notes": ""
                     });
                     for component in &comps {
@@ -9277,6 +9368,60 @@ pub fn register_default_providers(
     registry.register_provider(Box::new(SystemAuditTrailDataProvider { db: db.clone() }));
     registry.register_provider(Box::new(SystemAutopilotLogDataProvider { db: db.clone() }));
     registry.register_provider(Box::new(SystemPermissionsDataProvider { db }));
+}
+
+async fn resolve_user_display_name(
+    db: &sea_orm::DatabaseConnection,
+    user_id: Option<Uuid>,
+    rtl: bool,
+) -> String {
+    use sea_orm::{ConnectionTrait, Statement};
+    let Some(uid) = user_id else {
+        return String::new();
+    };
+    let sql = if rtl {
+        "SELECT COALESCE(
+            NULLIF(concat_ws(' ', NULLIF(trim(p.first_name_ar), ''), NULLIF(trim(p.middle_name_ar), ''), NULLIF(trim(p.last_name_ar), '')), ''),
+            NULLIF(concat_ws(' ', NULLIF(trim(p.first_name), ''), NULLIF(trim(p.middle_name), ''), NULLIF(trim(p.last_name), '')), ''),
+            p.display_name, u.email, ''
+        ) AS full_name
+        FROM users u LEFT JOIN persons p ON p.id = u.person_id WHERE u.id = $1 LIMIT 1"
+    } else {
+        "SELECT COALESCE(
+            NULLIF(concat_ws(' ', NULLIF(trim(p.first_name), ''), NULLIF(trim(p.middle_name), ''), NULLIF(trim(p.last_name), '')), ''),
+            NULLIF(concat_ws(' ', NULLIF(trim(p.first_name_ar), ''), NULLIF(trim(p.middle_name_ar), ''), NULLIF(trim(p.last_name_ar), '')), ''),
+            p.display_name, u.email, ''
+        ) AS full_name
+        FROM users u LEFT JOIN persons p ON p.id = u.person_id WHERE u.id = $1 LIMIT 1"
+    };
+    db.query_one(Statement::from_sql_and_values(
+        db.get_database_backend(),
+        sql,
+        vec![uid.into()],
+    ))
+    .await
+    .ok()
+    .flatten()
+    .and_then(|row| row.try_get::<String>("", "full_name").ok())
+    .unwrap_or_default()
+}
+
+async fn resolve_payment_checkout_url(
+    db: &sea_orm::DatabaseConnection,
+    payment_id: Uuid,
+) -> Option<String> {
+    use sea_orm::{ConnectionTrait, Statement};
+    let correlation_id = format!("guardian-checkout-{payment_id}");
+    db.query_one(Statement::from_sql_and_values(
+        db.get_database_backend(),
+        "SELECT action_route FROM notifications WHERE correlation_id = $1 AND action_route IS NOT NULL ORDER BY created_at DESC LIMIT 1",
+        vec![correlation_id.into()],
+    ))
+    .await
+    .ok()
+    .flatten()
+    .and_then(|row| row.try_get::<Option<String>>("", "action_route").ok().flatten())
+    .filter(|u| !u.trim().is_empty())
 }
 
 #[cfg(test)]

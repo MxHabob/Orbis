@@ -9,6 +9,13 @@ import CanvasNode from "./canvas-node.svelte";
  * re-renders and ZERO <foreignObject> size glitches.
  */
 import type { TemplateNode } from "@docforge/core";
+import {
+  computeTableColumnPositions,
+  computeTableRowMetrics,
+  expandDynamicSlotsForCanvas,
+  resolveCellAlignment,
+  resolveSupportedFontFamily,
+} from "@docforge/core";
 import { mmToPx } from "@docforge/core/canvas";
 import type { EditorStore } from "../stores/editor-store.svelte";
 import { resolveTemplateColor } from "../template-brand";
@@ -176,108 +183,68 @@ const textSegments = $derived(
     : [],
 );
 
-// ── Table Layout Derivation (canonical 1:1 px) ───────────────
+// ── Table Layout Derivation (canonical 1:1 px via @docforge/core) ───
 const tableLayout = $derived.by(() => {
   if (node.type !== "Table") return null;
-  const cols = ((nodeProps.columns as any[]) || []).filter(
-    (c: any) => c.isVisible !== false,
-  );
-  if (cols.length === 0) return null;
-
+  const rawCols = (nodeProps.columns as any[]) || [];
+  const hasDynamicColumns = Boolean(nodeProps.columnsSource);
   const style = nodeProps.style || {};
-  const isRtl = (nodeProps.direction || "rtl") === "rtl";
+  const isRtl = (nodeProps.direction || style.direction || "rtl") === "rtl";
+  const effectiveCols = expandDynamicSlotsForCanvas(rawCols, isRtl);
+  const colPositions = computeTableColumnPositions(
+    effectiveCols,
+    w,
+    isRtl,
+    dpi,
+    1,
+  );
+  if (colPositions.length === 0) return null;
+
   const showHeader = nodeProps.showHeader !== false;
   const showTotals =
-    nodeProps.showTotals === true || cols.some((c: any) => c.total);
+    nodeProps.showTotals === true ||
+    colPositions.some((cp) => (cp.col as any).total);
   const showGrid = nodeProps.showGrid !== false;
   const showBorder = nodeProps.showBorder !== false;
 
-  let rawWidths: number[] = [];
-  let remainingW = w;
-  let autoCount = 0;
-
-  for (const col of cols) {
-    if (typeof col.width === "string" && col.width.endsWith("%")) {
-      const pct = parseFloat(col.width) / 100;
-      const cw = pct * w;
-      rawWidths.push(cw);
-      remainingW -= cw;
-    } else if (typeof col.width === "string" && col.width.endsWith("mm")) {
-      const cw = mmToPx(parseFloat(col.width), dpi, 1);
-      rawWidths.push(cw);
-      remainingW -= cw;
-    } else if (typeof col.width === "number") {
-      const cw = mmToPx(col.width, dpi, 1);
-      rawWidths.push(cw);
-      remainingW -= cw;
-    } else {
-      rawWidths.push(-1);
-      autoCount++;
-    }
-  }
-
-  const autoWidth = autoCount > 0 ? Math.max(remainingW / autoCount, 20) : 0;
-  let widths = rawWidths.map((val) => (val === -1 ? autoWidth : val));
-  const sumW = widths.reduce((a, b) => a + b, 0);
-  if (sumW > 0 && Math.abs(sumW - w) > 1) {
-    const scale = w / sumW;
-    widths = widths.map((val) => val * scale);
-  }
-
-  const headerH = showHeader
-    ? mmToPx(style.headerFontSize ? style.headerFontSize * 0.9 : 8, dpi, 1)
-    : 0;
-  const rowH = mmToPx(style.rowHeight ? style.rowHeight * 0.35 : 7, dpi, 1);
-  const totalsH = showTotals ? rowH : 0;
-
-  const availableH = h - headerH - totalsH;
-  const numRows = Math.max(
-    2,
-    Math.min(7, Math.floor(availableH / Math.max(rowH, 2))),
+  const metrics = computeTableRowMetrics(
+    style,
+    h,
+    showHeader,
+    showTotals,
+    dpi,
+    1,
   );
-  const actualRowH =
-    availableH > 0 && numRows > 0 ? availableH / numRows : rowH;
-
-  const colPositions: { x: number; width: number; col: any }[] = [];
-  if (isRtl) {
-    let currentX = w;
-    for (let i = 0; i < cols.length; i++) {
-      currentX -= widths[i]!;
-      colPositions.push({ x: currentX, width: widths[i]!, col: cols[i] });
-    }
-  } else {
-    let currentX = 0;
-    for (let i = 0; i < cols.length; i++) {
-      colPositions.push({ x: currentX, width: widths[i]!, col: cols[i] });
-      currentX += widths[i]!;
-    }
-  }
 
   return {
-    cols,
+    cols: colPositions.map((cp) => cp.col),
     colPositions,
+    isRtl,
+    hasDynamicColumns,
+    columnsSource: nodeProps.columnsSource as string | undefined,
     showHeader,
     showTotals,
     showGrid,
     showBorder,
-    headerH,
-    rowH: actualRowH,
-    totalsH,
-    numRows,
-    headerBgColor: style.headerBgColor || "#0f172a",
-    headerTextColor: style.headerTextColor || "#ffffff",
-    rowBgColor: style.rowBgColor || "#ffffff",
-    alternateRowBgColor:
+    headerH: metrics.headerH,
+    rowH: metrics.rowH,
+    totalsH: metrics.totalsH,
+    numRows: metrics.numRows,
+    headerBgColor: resolveTemplateColor(style.headerBgColor || "#0f172a"),
+    headerTextColor: resolveTemplateColor(style.headerTextColor || "#ffffff"),
+    rowBgColor: resolveTemplateColor(style.rowBgColor || "#ffffff"),
+    alternateRowBgColor: resolveTemplateColor(
       style.altRowBgColor || style.alternateRowBgColor || "#f8fafc",
-    borderColor: style.borderColor || "#cbd5e1",
+    ),
+    borderColor: resolveTemplateColor(style.borderColor || "#cbd5e1"),
     borderWidth: style.borderWidth ?? 0.75,
-    headerFontSize: mmToPx((style.headerFontSize ?? 9) * 0.352778, dpi, 1),
+    headerFontSize: metrics.headerFontSize,
     headerFontWeight: style.headerFontWeight || "bold",
-    fontSize: mmToPx((style.fontSize ?? 8.5) * 0.352778, dpi, 1),
+    fontSize: metrics.fontSize,
     fontWeight: style.fontWeight || "normal",
-    textColor: style.textColor || "#1e293b",
-    fontFamily: style.fontFamily || "Amiri",
-    padding: mmToPx((style.padding ?? 3.5) * 0.352778, dpi, 1),
+    textColor: resolveTemplateColor(style.textColor || "#1e293b"),
+    fontFamily: resolveSupportedFontFamily(style.fontFamily),
+    padding: metrics.padding,
   };
 });
 
@@ -286,13 +253,14 @@ function getCellDisplayText(
   rowIdx: number,
   runtimeRows?: any[],
 ): string {
+  if (col.isDynamicSlotPlaceholder) return "—";
   const field = col.field || col.key || "";
   if (runtimeRows && runtimeRows[rowIdx]) {
     const val = runtimeRows[rowIdx][field];
     return val != null ? String(val) : "";
   }
   const f = field.toLowerCase();
-  if (f === "seq" || f === "#") return String(rowIdx + 1);
+  if (f === "seq" || f === "index" || f === "#") return String(rowIdx + 1);
   if (!field) return "—";
   return `{{${field}}}`;
 }
@@ -346,11 +314,11 @@ function getTotalDisplayText(col: any): string {
               width: {w}px;
               min-height: {h}px;
               font-size: {mmToPx((nodeProps.fontSize ?? 12) * 0.352778, dpi, 1)}px;
-              font-family: {nodeProps.fontFamily || 'IBM Plex Sans Arabic'}, sans-serif;
+              font-family: '{resolveSupportedFontFamily(nodeProps.fontFamily)}', sans-serif;
               font-weight: {nodeProps.fontWeight === 'bold' ? 700 : nodeProps.fontWeight === 'light' ? 300 : nodeProps.fontWeight || 400};
               font-style: {nodeProps.fontStyle || 'normal'};
               text-decoration: {nodeProps.textDecoration || 'none'};
-              color: {nodeProps.color || '#000000'};
+              color: {resolveTemplateColor(nodeProps.color || '#000000')};
               text-align: {nodeProps.textAlign || 'start'};
               direction: {nodeProps.direction === 'auto' ? 'inherit' : nodeProps.direction || 'inherit'};
               line-height: {nodeProps.lineHeight || 1.4};
@@ -375,11 +343,11 @@ function getTotalDisplayText(col: any): string {
               width: {w}px;
               height: {h}px;
               font-size: {mmToPx((nodeProps.fontSize ?? 12) * 0.352778, dpi, 1)}px;
-              font-family: {nodeProps.fontFamily || 'IBM Plex Sans Arabic'}, sans-serif;
+              font-family: '{resolveSupportedFontFamily(nodeProps.fontFamily)}', sans-serif;
               font-weight: {nodeProps.fontWeight === 'bold' ? 700 : nodeProps.fontWeight === 'light' ? 300 : nodeProps.fontWeight || 400};
               font-style: {nodeProps.fontStyle || 'normal'};
               text-decoration: {nodeProps.textDecoration || 'none'};
-              color: {nodeProps.color || '#000000'};
+              color: {resolveTemplateColor(nodeProps.color || '#000000')};
               text-align: {nodeProps.textAlign || 'start'};
               direction: {nodeProps.direction === 'auto' ? 'inherit' : nodeProps.direction || 'inherit'};
               line-height: {nodeProps.lineHeight || 1.4};
@@ -504,21 +472,22 @@ function getTotalDisplayText(col: any): string {
         {#if tbl.showHeader}
           <rect x="0" y="0" width={w} height={tbl.headerH} fill={tbl.headerBgColor} />
           {#each tbl.colPositions as cp, i (cp.col.id || i)}
-            {@const align = cp.col.alignment || cp.col.align || "center"}
-            {@const textX = align === "right" ? cp.x + cp.width - tbl.padding : align === "left" ? cp.x + tbl.padding : cp.x + cp.width / 2}
-            {@const textAnchor = align === "right" ? "end" : align === "left" ? "start" : "middle"}
-            <text
-              x={textX}
-              y={tbl.headerH / 2}
-              text-anchor={textAnchor}
-              dominant-baseline="central"
-              fill={tbl.headerTextColor}
-              font-size={tbl.headerFontSize}
-              font-weight={tbl.headerFontWeight}
-              font-family={tbl.fontFamily}
-            >
-              {cp.col.headerAr || cp.col.header || cp.col.key || cp.col.field}
-            </text>
+            {@const c = cp.col as any}
+            {@const align = resolveCellAlignment(c.headerAlignment || c.alignment || c.align, tbl.isRtl, "center")}
+            {#if c.isDynamicSlotPlaceholder}
+              <rect x={cp.x} y="0" width={cp.width} height={tbl.headerH} fill="rgba(59, 130, 246, 0.08)" />
+            {/if}
+            <foreignObject x={cp.x} y="0" width={cp.width} height={tbl.headerH}>
+              <div
+                xmlns="http://www.w3.org/1999/xhtml"
+                dir={tbl.isRtl ? "rtl" : "ltr"}
+                style="width:100%;height:100%;display:flex;align-items:center;justify-content:{align.justifyContent};padding:0 {tbl.padding}px;overflow:hidden;box-sizing:border-box;"
+              >
+                <span
+                  style="width:100%;text-align:{align.textAlign};color:{tbl.headerTextColor};font-size:{tbl.headerFontSize}px;font-weight:{tbl.headerFontWeight};font-family:'{tbl.fontFamily}',sans-serif;line-height:1.2;white-space:pre-wrap;word-break:break-word;"
+                >{c.headerAr || c.header || c.key || c.field}</span>
+              </div>
+            </foreignObject>
           {/each}
         {/if}
 
@@ -529,21 +498,19 @@ function getTotalDisplayText(col: any): string {
             <rect x="0" y={rowY} width={w} height={tbl.rowH} fill={tbl.alternateRowBgColor} />
           {/if}
           {#each tbl.colPositions as cp, i (cp.col.id || i)}
-            {@const align = cp.col.alignment || cp.col.align || "center"}
-            {@const textX = align === "right" ? cp.x + cp.width - tbl.padding : align === "left" ? cp.x + tbl.padding : cp.x + cp.width / 2}
-            {@const textAnchor = align === "right" ? "end" : align === "left" ? "start" : "middle"}
-            <text
-              x={textX}
-              y={rowY + tbl.rowH / 2}
-              text-anchor={textAnchor}
-              dominant-baseline="central"
-              fill={cp.col.textColor || tbl.textColor}
-              font-size={tbl.fontSize}
-              font-weight={cp.col.fontWeight || tbl.fontWeight}
-              font-family={tbl.fontFamily}
-            >
-              {getCellDisplayText(cp.col, ri, nodeProps.rows)}
-            </text>
+            {@const c = cp.col as any}
+            {@const align = resolveCellAlignment(c.alignment || c.align, tbl.isRtl, tbl.isRtl ? "start" : "center")}
+            <foreignObject x={cp.x} y={rowY} width={cp.width} height={tbl.rowH}>
+              <div
+                xmlns="http://www.w3.org/1999/xhtml"
+                dir={tbl.isRtl ? "rtl" : "ltr"}
+                style="width:100%;height:100%;display:flex;align-items:center;justify-content:{align.justifyContent};padding:0 {tbl.padding}px;overflow:hidden;box-sizing:border-box;"
+              >
+                <span
+                  style="width:100%;text-align:{align.textAlign};color:{c.textColor || tbl.textColor};font-size:{tbl.fontSize}px;font-weight:{c.fontWeight || tbl.fontWeight};font-family:'{tbl.fontFamily}',sans-serif;line-height:1.2;white-space:pre-wrap;word-break:break-word;"
+                >{getCellDisplayText(c, ri, nodeProps.rows)}</span>
+              </div>
+            </foreignObject>
           {/each}
           {#if tbl.showGrid}
             <line x1="0" y1={rowY + tbl.rowH} x2={w} y2={rowY + tbl.rowH} stroke={tbl.borderColor} stroke-width={tbl.borderWidth} />
@@ -555,21 +522,19 @@ function getTotalDisplayText(col: any): string {
           {@const totY = tbl.headerH + tbl.numRows * tbl.rowH}
           <rect x="0" y={totY} width={w} height={tbl.totalsH} fill="#f1f5f9" />
           {#each tbl.colPositions as cp, i (cp.col.id || i)}
-            {@const align = cp.col.alignment || cp.col.align || "center"}
-            {@const textX = align === "right" ? cp.x + cp.width - tbl.padding : align === "left" ? cp.x + tbl.padding : cp.x + cp.width / 2}
-            {@const textAnchor = align === "right" ? "end" : align === "left" ? "start" : "middle"}
-            <text
-              x={textX}
-              y={totY + tbl.totalsH / 2}
-              text-anchor={textAnchor}
-              dominant-baseline="central"
-              fill="#0f172a"
-              font-size={tbl.fontSize}
-              font-weight="bold"
-              font-family={tbl.fontFamily}
-            >
-              {getTotalDisplayText(cp.col)}
-            </text>
+            {@const c = cp.col as any}
+            {@const align = resolveCellAlignment(c.alignment || c.align, tbl.isRtl, tbl.isRtl ? "start" : "center")}
+            <foreignObject x={cp.x} y={totY} width={cp.width} height={tbl.totalsH}>
+              <div
+                xmlns="http://www.w3.org/1999/xhtml"
+                dir={tbl.isRtl ? "rtl" : "ltr"}
+                style="width:100%;height:100%;display:flex;align-items:center;justify-content:{align.justifyContent};padding:0 {tbl.padding}px;overflow:hidden;box-sizing:border-box;"
+              >
+                <span
+                  style="width:100%;text-align:{align.textAlign};color:#0f172a;font-size:{tbl.fontSize}px;font-weight:bold;font-family:'{tbl.fontFamily}',sans-serif;line-height:1.2;white-space:pre-wrap;word-break:break-word;"
+                >{getTotalDisplayText(c)}</span>
+              </div>
+            </foreignObject>
           {/each}
           {#if tbl.showGrid}
             <line x1="0" y1={totY} x2={w} y2={totY} stroke={tbl.borderColor} stroke-width={tbl.borderWidth} />
@@ -586,6 +551,16 @@ function getTotalDisplayText(col: any): string {
         <!-- Outer Border -->
         {#if tbl.showBorder}
           <rect x="0" y="0" width={w} height={h} fill="none" stroke={tbl.borderColor} stroke-width={tbl.borderWidth} />
+        {/if}
+
+        <!-- Dynamic Columns Indicator Badge (editor hint) -->
+        {#if tbl.hasDynamicColumns}
+          <g transform="translate(6, {h - 20})" opacity="0.85">
+            <rect x="0" y="0" width="118" height="16" rx="3" fill="#eff6ff" stroke="#3b82f6" stroke-width="0.75" stroke-dasharray="2 2" />
+            <text x="59" y="8" text-anchor="middle" dominant-baseline="central" fill="#1d4ed8" font-size="8.5" font-weight="600" font-family="'Noto Sans Arabic', sans-serif">
+              ⚡ {tbl.columnsSource}
+            </text>
+          </g>
         {/if}
       {:else}
         <!-- Fallback empty table placeholder -->

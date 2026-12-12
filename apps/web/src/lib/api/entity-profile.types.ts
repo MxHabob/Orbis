@@ -195,6 +195,7 @@ export interface SubjectPeriodScoreRow {
 export interface StudentPeriodReportCard {
   student_id: string;
   student_name: string;
+  student_name_ar?: string | null;
   student_number?: string | null;
   section_id: string;
   section_name: string;

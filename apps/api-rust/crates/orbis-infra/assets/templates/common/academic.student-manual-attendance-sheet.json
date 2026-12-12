@@ -1,0 +1,193 @@
+{
+  "code": "academic.student-manual-attendance-sheet",
+  "name": "Student Manual Attendance Register",
+  "nameAr": "كشف التحضير اليدوي للطلاب",
+  "entityType": "section",
+  "documentType": "REPORT",
+  "pageSize": "A4",
+  "orientation": "portrait",
+  "document": {
+    "version": "2.0",
+    "meta": {
+      "name": "Student Manual Attendance Register",
+      "nameAr": "كشف التحضير اليدوي للطلاب",
+      "documentType": "REPORT",
+      "entityType": "section",
+      "locale": "ar",
+      "pageSetup": {
+        "size": "A4",
+        "orientation": "portrait",
+        "margins": { "top": 6, "bottom": 6, "left": 6, "right": 6 },
+        "unit": "mm"
+      }
+    },
+    "variables": {
+      "sheet.sectionName": {
+        "source": "sheet.sectionName",
+        "type": "string",
+        "label": "Section",
+        "labelAr": "الصف والشعبة"
+      },
+      "sheet.cadenceLabel": {
+        "source": "sheet.cadenceLabel",
+        "type": "string",
+        "label": "Cadence",
+        "labelAr": "نوع الكشف"
+      },
+      "sheet.rangeLabel": {
+        "source": "sheet.rangeLabel",
+        "type": "string",
+        "label": "Range",
+        "labelAr": "النطاق الزمني"
+      },
+      "sheet.advisorName": {
+        "source": "sheet.advisorName",
+        "type": "string",
+        "label": "Homeroom Advisor",
+        "labelAr": "مربي الفصل"
+      }
+    },
+    "assets": {},
+    "pages": [
+      {
+        "type": "Page",
+        "id": "p1",
+        "children": [
+          {
+            "type": "Shape",
+            "id": "att-letterhead",
+            "props": {
+              "shapeType": "rectangle",
+              "fillColor": "#f8fafc",
+              "strokeColor": "#cbd5e1",
+              "strokeWidth": 0.5,
+              "borderRadius": 2
+            },
+            "position": { "x": 7, "y": 7, "width": 196, "height": 30 }
+          },
+          {
+            "type": "Text",
+            "id": "att-org-col",
+            "props": {
+              "content": "{{$org.name_ar}}\nالعام: {{AcademicCalendar.name}}",
+              "fontSize": 8.5,
+              "fontFamily": "Noto Sans Arabic",
+              "fontWeight": "bold",
+              "color": "#0f172a",
+              "textAlign": "start",
+              "direction": "rtl",
+              "lineHeight": 1.45
+            },
+            "position": { "x": 124, "y": 10, "width": 75, "height": 16 }
+          },
+          {
+            "type": "Image",
+            "id": "att-school-logo",
+            "props": { "src": "{{$org.logo_url}}", "fit": "contain" },
+            "position": { "x": 95, "y": 9, "width": 20, "height": 16 }
+          },
+          {
+            "type": "Text",
+            "id": "att-meta-col",
+            "props": {
+              "content": "الصف والشعبة: {{sheet.sectionName}}\nمربي الفصل: {{sheet.advisorName}} | الطلاب: {{sheet.studentCount}}",
+              "fontSize": 8.5,
+              "fontFamily": "Noto Sans Arabic",
+              "fontWeight": "bold",
+              "color": "#0f172a",
+              "textAlign": "end",
+              "direction": "rtl",
+              "lineHeight": 1.45
+            },
+            "position": { "x": 11, "y": 10, "width": 75, "height": 16 }
+          },
+          {
+            "type": "Text",
+            "id": "att-title-col",
+            "props": {
+              "content": "{{sheet.cadenceLabel}}  |  {{sheet.rangeLabel}}",
+              "fontSize": 10,
+              "fontFamily": "Noto Sans Arabic",
+              "fontWeight": "bold",
+              "color": "#0f172a",
+              "textAlign": "center",
+              "direction": "rtl",
+              "lineHeight": 1.35
+            },
+            "position": { "x": 11, "y": 28, "width": 188, "height": 7 }
+          },
+          {
+            "type": "Table",
+            "id": "att-register-grid",
+            "props": {
+              "dataSource": "rows",
+              "columnsSource": "tableColumns",
+              "fitToBounds": false,
+              "columns": [
+                {
+                  "header": "#",
+                  "headerAr": "م",
+                  "field": "index",
+                  "width": "5%",
+                  "alignment": "center",
+                  "headerAlignment": "center"
+                },
+                {
+                  "header": "Student Name",
+                  "headerAr": "اسم الطالب",
+                  "field": "studentName",
+                  "width": "28%",
+                  "alignment": "start",
+                  "headerAlignment": "center"
+                },
+                {
+                  "kind": "dynamic-slot",
+                  "previewCount": 7,
+                  "header": "Days",
+                  "headerAr": "الأيام",
+                  "field": "$dynamic",
+                  "width": "67%",
+                  "alignment": "center",
+                  "headerAlignment": "center"
+                }
+              ],
+              "showHeader": true,
+              "showGrid": true,
+              "showBorder": true,
+              "direction": "rtl",
+              "style": {
+                "headerBgColor": "#e2e8f0",
+                "headerTextColor": "#0f172a",
+                "rowBgColor": "#ffffff",
+                "altRowBgColor": "#f8fafc",
+                "fontFamily": "Noto Sans Arabic",
+                "borderColor": "#475569",
+                "borderWidth": 0.5,
+                "headerFontSize": 8.0,
+                "fontSize": 8.0,
+                "headerHeight": 24.0,
+                "rowHeight": 22.0,
+                "padding": 2.0
+              }
+            },
+            "position": { "x": 7, "y": 40, "width": 196, "height": 230 }
+          },
+          {
+            "type": "Text",
+            "id": "att-footer",
+            "props": {
+              "content": "ح = حاضر   |   غ = غائب   |   ت = متأخر   |   م = مستأذن",
+              "fontSize": 8.5,
+              "fontFamily": "Noto Sans Arabic",
+              "fontWeight": "bold",
+              "color": "#334155",
+              "textAlign": "center",
+              "direction": "rtl"
+            },
+            "position": { "x": 10, "y": 276, "width": 190, "height": 10 }
+          }
+        ]
+      }
+    ]
+  }
+}
