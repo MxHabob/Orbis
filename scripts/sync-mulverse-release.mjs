@@ -307,14 +307,46 @@ export async function syncMulverseRelease({
     }
   }
 
-  const channels = await request(
-    `/api/v1/admin/applications/${encodeURIComponent(applicationId)}/channels`,
-  );
-  const channel = channels.find(
+  async function listChannels() {
+    return request(
+      `/api/v1/admin/applications/${encodeURIComponent(applicationId)}/channels`,
+    );
+  }
+
+  let channels = await listChannels();
+  let channel = channels.find(
     (candidate) => candidate.stable_key === channelKey,
   );
-  if (!channel)
-    throw new Error(`Mulverse channel '${channelKey}' does not exist.`);
+  if (!channel) {
+    const channelLabel = channelKey
+      .split(/[-_]+/)
+      .filter(Boolean)
+      .map((part) => part[0].toUpperCase() + part.slice(1))
+      .join(" ");
+    try {
+      channel = await request(
+        `/api/v1/admin/applications/${encodeURIComponent(applicationId)}/channels`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            stable_key: channelKey,
+            name: channelLabel || channelKey,
+            description: null,
+            display_order: channelKey === "stable" ? 1 : null,
+          }),
+        },
+        { expected: [201] },
+      );
+    } catch (error) {
+      if (error.status !== 409) throw error;
+      channels = await listChannels();
+      channel = channels.find(
+        (candidate) => candidate.stable_key === channelKey,
+      );
+      if (!channel) throw error;
+    }
+  }
   if (channel.application_id !== applicationId || channel.status !== "active")
     throw new Error(`Mulverse channel '${channelKey}' is not active.`);
 
