@@ -10,8 +10,28 @@ const HTTP_TIMEOUT: Duration = Duration::from_secs(30);
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SubmitResponse {
+    #[serde(alias = "jobId")]
     pub job_id: String,
     pub accepted: bool,
+}
+
+fn parse_json_response<T: serde::de::DeserializeOwned>(
+    status: StatusCode,
+    raw: &str,
+    context: &str,
+) -> Result<T, DomainError> {
+    serde_json::from_str::<T>(raw).map_err(|e| {
+        let preview: String = raw.trim().chars().take(240).collect();
+        let detail = if preview.is_empty() {
+            "<empty body>".to_string()
+        } else {
+            preview
+        };
+        DomainError::Internal(format!(
+            "{context} (HTTP {}): {e}; body={detail}",
+            status.as_u16()
+        ))
+    })
 }
 
 pub struct RemoteTimefoldSolver {
@@ -75,9 +95,12 @@ impl RemoteTimefoldSolver {
             .map_err(|e| DomainError::Internal(format!("Solver service request failed: {e}")))?;
 
         if resp.status() == StatusCode::ACCEPTED || resp.status() == StatusCode::OK {
-            let body: SubmitResponse = resp.json().await.map_err(|e| {
-                DomainError::Internal(format!("Failed to parse solver response: {e}"))
+            let status = resp.status();
+            let raw = resp.text().await.map_err(|e| {
+                DomainError::Internal(format!("Failed to read solver response: {e}"))
             })?;
+            let body: SubmitResponse =
+                parse_json_response(status, &raw, "Failed to parse solver response")?;
             if body.accepted {
                 return Ok(());
             }
@@ -115,9 +138,11 @@ impl RemoteTimefoldSolver {
             )));
         }
 
-        resp.json()
-            .await
-            .map_err(|e| DomainError::Internal(format!("Failed to parse solver status: {e}")))
+        let status = resp.status();
+        let raw = resp.text().await.map_err(|e| {
+            DomainError::Internal(format!("Failed to read solver status response: {e}"))
+        })?;
+        parse_json_response(status, &raw, "Failed to parse solver status")
     }
 
     pub async fn cancel(&self, job_id: &str) -> Result<(), DomainError> {
@@ -154,9 +179,12 @@ impl RemoteTimefoldSolver {
             .map_err(|e| DomainError::Internal(format!("Exam solver request failed: {e}")))?;
 
         if resp.status() == StatusCode::ACCEPTED || resp.status() == StatusCode::OK {
-            let body: SubmitResponse = resp.json().await.map_err(|e| {
-                DomainError::Internal(format!("Failed to parse exam solver response: {e}"))
+            let status = resp.status();
+            let raw = resp.text().await.map_err(|e| {
+                DomainError::Internal(format!("Failed to read exam solver response: {e}"))
             })?;
+            let body: SubmitResponse =
+                parse_json_response(status, &raw, "Failed to parse exam solver response")?;
             if body.accepted {
                 return Ok(());
             }
@@ -194,9 +222,11 @@ impl RemoteTimefoldSolver {
             )));
         }
 
-        resp.json()
-            .await
-            .map_err(|e| DomainError::Internal(format!("Failed to parse exam solver status: {e}")))
+        let status = resp.status();
+        let raw = resp.text().await.map_err(|e| {
+            DomainError::Internal(format!("Failed to read exam solver status response: {e}"))
+        })?;
+        parse_json_response(status, &raw, "Failed to parse exam solver status")
     }
 
     pub async fn cancel_exam(&self, job_id: &str) -> Result<(), DomainError> {

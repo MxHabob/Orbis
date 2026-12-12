@@ -49,10 +49,19 @@ class TimetableConstraintProvider : ConstraintProvider {
         factory.forEachIncludingUnassigned(LessonAssignment::class.java)
             .filter { it.timeSlot != null && it.dayOfWeek != null }
 
-    private fun teacherConflict(factory: ConstraintFactory): Constraint =
+    /**
+     * Scheduled lessons that have an assigned teacher. Unassigned lessons
+     * (`teacherId.isBlank()`) are still scheduled for section/room/slot
+     * constraints, without creating phantom teacher conflicts against each other.
+     */
+    private fun scheduledLessonsWithTeacher(factory: ConstraintFactory) =
         scheduledLessons(factory)
+            .filter { it.teacherId.isNotBlank() }
+
+    private fun teacherConflict(factory: ConstraintFactory): Constraint =
+        scheduledLessonsWithTeacher(factory)
             .join(
-                scheduledLessons(factory),
+                scheduledLessonsWithTeacher(factory),
                 Joiners.lessThan(LessonAssignment::id, LessonAssignment::id),
                 Joiners.equal(LessonAssignment::teacherId, LessonAssignment::teacherId),
                 Joiners.equal(LessonAssignment::dayOfWeek, LessonAssignment::dayOfWeek),
@@ -103,7 +112,7 @@ class TimetableConstraintProvider : ConstraintProvider {
             .asConstraint("Time slot unavailable on selected day")
 
     private fun teacherUnavailableSlot(factory: ConstraintFactory): Constraint =
-        scheduledLessons(factory)
+        scheduledLessonsWithTeacher(factory)
             .join(
                 TeacherUnavailability::class.java,
                 Joiners.equal(LessonAssignment::teacherId, TeacherUnavailability::teacherId),
@@ -116,7 +125,7 @@ class TimetableConstraintProvider : ConstraintProvider {
             .asConstraint("Teacher unavailable")
 
     private fun teacherAllowedDays(factory: ConstraintFactory): Constraint =
-        scheduledLessons(factory)
+        scheduledLessonsWithTeacher(factory)
             .join(
                 TeacherRule::class.java,
                 Joiners.equal(LessonAssignment::teacherId, TeacherRule::teacherId),
@@ -129,7 +138,7 @@ class TimetableConstraintProvider : ConstraintProvider {
             .asConstraint("Teacher allowed working days")
 
     private fun teacherSlotWindow(factory: ConstraintFactory): Constraint =
-        scheduledLessons(factory)
+        scheduledLessonsWithTeacher(factory)
             .join(
                 TeacherRule::class.java,
                 Joiners.equal(LessonAssignment::teacherId, TeacherRule::teacherId),
@@ -143,36 +152,43 @@ class TimetableConstraintProvider : ConstraintProvider {
             .asConstraint("Teacher period window")
 
     private fun teacherMaxWeeklyHours(factory: ConstraintFactory): Constraint =
-        scheduledLessons(factory)
-            .groupBy(LessonAssignment::teacherId, ConstraintCollectors.count())
+        scheduledLessonsWithTeacher(factory)
+            .groupBy(
+                LessonAssignment::teacherId,
+                ConstraintCollectors.toList { a: LessonAssignment -> a.loadMinutes() },
+            )
             .join(
                 TeacherRule::class.java,
                 Joiners.equal({ teacherId, _ -> teacherId }, TeacherRule::teacherId),
             )
-            .filter { _, count, rule ->
-                rule.maxWeeklyHours != null && count > rule.maxWeeklyHours!!
+            .join(SolverConfigFact::class.java)
+            .filter { _, durations, rule, config ->
+                val limit = rule.maxWeeklyHours ?: return@filter false
+                excessLoad(durations, limit, config) > 0
             }
-            .penalize(HardSoftScore.ONE_HARD) { _, count, rule ->
-                count - rule.maxWeeklyHours!!
+            .penalize(HardSoftScore.ONE_HARD) { _, durations, rule, config ->
+                excessLoad(durations, rule.maxWeeklyHours!!, config)
             }
             .asConstraint("Teacher max weekly quota")
 
     private fun teacherMaxDailyHours(factory: ConstraintFactory): Constraint =
-        scheduledLessons(factory)
+        scheduledLessonsWithTeacher(factory)
             .groupBy(
                 LessonAssignment::teacherId,
                 LessonAssignment::dayOfWeek,
-                ConstraintCollectors.count(),
+                ConstraintCollectors.toList { a: LessonAssignment -> a.loadMinutes() },
             )
             .join(
                 TeacherRule::class.java,
                 Joiners.equal({ teacherId, _, _ -> teacherId }, TeacherRule::teacherId),
             )
-            .filter { _, _, count, rule ->
-                rule.maxDailyHours != null && count > rule.maxDailyHours!!
+            .join(SolverConfigFact::class.java)
+            .filter { _, _, durations, rule, config ->
+                val limit = rule.maxDailyHours ?: return@filter false
+                excessLoad(durations, limit, config) > 0
             }
-            .penalize(HardSoftScore.ONE_HARD) { _, _, count, rule ->
-                count - rule.maxDailyHours!!
+            .penalize(HardSoftScore.ONE_HARD) { _, _, durations, rule, config ->
+                excessLoad(durations, rule.maxDailyHours!!, config)
             }
             .asConstraint("Teacher max daily hours")
 
@@ -187,22 +203,27 @@ class TimetableConstraintProvider : ConstraintProvider {
     // ── Soft Constraints ────────────────────────────────────────────────
 
     private fun teacherMinWeeklyHours(factory: ConstraintFactory): Constraint =
-        scheduledLessons(factory)
-            .groupBy(LessonAssignment::teacherId, ConstraintCollectors.count())
+        scheduledLessonsWithTeacher(factory)
+            .groupBy(
+                LessonAssignment::teacherId,
+                ConstraintCollectors.toList { a: LessonAssignment -> a.loadMinutes() },
+            )
             .join(
                 TeacherRule::class.java,
                 Joiners.equal({ teacherId, _ -> teacherId }, TeacherRule::teacherId),
             )
-            .filter { _, count, rule ->
-                rule.minWeeklyHours != null && count < rule.minWeeklyHours!!
+            .join(SolverConfigFact::class.java)
+            .filter { _, durations, rule, config ->
+                val limit = rule.minWeeklyHours ?: return@filter false
+                deficitLoad(durations, limit, config) > 0
             }
-            .penalize(HardSoftScore.ofSoft(5)) { _, count, rule ->
-                rule.minWeeklyHours!! - count
+            .penalize(HardSoftScore.ofSoft(5)) { _, durations, rule, config ->
+                deficitLoad(durations, rule.minWeeklyHours!!, config)
             }
             .asConstraint("Teacher min weekly quota")
 
     private fun teacherMaxConsecutiveHours(factory: ConstraintFactory): Constraint =
-        scheduledLessons(factory)
+        scheduledLessonsWithTeacher(factory)
             .groupBy(
                 LessonAssignment::teacherId,
                 LessonAssignment::dayOfWeek,
@@ -222,7 +243,7 @@ class TimetableConstraintProvider : ConstraintProvider {
             .asConstraint("Teacher max consecutive hours")
 
     private fun minimizeTeacherGaps(factory: ConstraintFactory): Constraint =
-        scheduledLessons(factory)
+        scheduledLessonsWithTeacher(factory)
             .groupBy(
                 LessonAssignment::teacherId,
                 LessonAssignment::dayOfWeek,
@@ -270,7 +291,7 @@ class TimetableConstraintProvider : ConstraintProvider {
             .asConstraint("Spread subject across days")
 
     private fun preferLastSlotsForRule(factory: ConstraintFactory): Constraint =
-        scheduledLessons(factory)
+        scheduledLessonsWithTeacher(factory)
             .join(
                 TeacherRule::class.java,
                 Joiners.equal(LessonAssignment::teacherId, TeacherRule::teacherId),
@@ -285,7 +306,7 @@ class TimetableConstraintProvider : ConstraintProvider {
             .asConstraint("Prefer last periods for rule")
 
     private fun preferEarlySlotsForRule(factory: ConstraintFactory): Constraint =
-        scheduledLessons(factory)
+        scheduledLessonsWithTeacher(factory)
             .join(
                 TeacherRule::class.java,
                 Joiners.equal(LessonAssignment::teacherId, TeacherRule::teacherId),
@@ -322,6 +343,27 @@ class TimetableConstraintProvider : ConstraintProvider {
             .asConstraint("Room capacity fit")
 
     // ── Helpers ─────────────────────────────────────────────────────────
+
+    private fun LessonAssignment.loadMinutes(): Int {
+        val slot = timeSlot ?: return 0
+        return (slot.endMinuteOfDay - slot.startMinuteOfDay).coerceAtLeast(0)
+    }
+
+    private fun excessLoad(durations: List<Int>, limit: Int, config: SolverConfigFact): Int {
+        if (!config.quotaUnit.equals("clock_hours", ignoreCase = true)) {
+            return (durations.size - limit).coerceAtLeast(0)
+        }
+        val excessMinutes = durations.sum() - (limit * 60)
+        return if (excessMinutes > 0) (excessMinutes + 59) / 60 else 0
+    }
+
+    private fun deficitLoad(durations: List<Int>, limit: Int, config: SolverConfigFact): Int {
+        if (!config.quotaUnit.equals("clock_hours", ignoreCase = true)) {
+            return (limit - durations.size).coerceAtLeast(0)
+        }
+        val deficitMinutes = (limit * 60) - durations.sum()
+        return if (deficitMinutes > 0) (deficitMinutes + 59) / 60 else 0
+    }
 
     private fun countGaps(slotIndices: List<Int>): Int {
         if (slotIndices.size <= 1) return 0

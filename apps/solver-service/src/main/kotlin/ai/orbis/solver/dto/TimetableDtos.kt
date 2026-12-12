@@ -49,6 +49,7 @@ data class EmploymentTypeRuleDto @JvmOverloads constructor(
 
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
 data class SolverPreferencesDto @JvmOverloads constructor(
+    val quotaUnit: String = "periods",
     val minimizeTeacherGaps: Boolean = true,
     val minimizeSectionGaps: Boolean = true,
     val spreadSubjectAcrossDays: Boolean = true,
@@ -93,7 +94,7 @@ data class LessonAssignmentDto(
     @JsonAlias("class_id")
     val sectionId: String,
     val subjectId: String,
-    val teacherId: String,
+    val teacherId: String? = null,
     val hourIndex: Int,
     val requiresLab: Boolean? = null,
     val isCore: Boolean? = null,
@@ -108,7 +109,7 @@ data class PinnedLessonDto(
     val id: String,
     @JsonAlias("class_id")
     val sectionId: String,
-    val teacherId: String,
+    val teacherId: String? = null,
     val subjectId: String,
     @JsonAlias("class_subject_id")
     val sectionSubjectId: String,

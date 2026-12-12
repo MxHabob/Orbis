@@ -449,6 +449,7 @@ export interface EmploymentTypeRuleDto {
 }
 
 export interface SolverPreferencesDto {
+  quota_unit?: "periods" | "clock_hours";
   minimize_teacher_gaps: boolean;
   minimize_section_gaps: boolean;
   spread_subject_across_days: boolean;
@@ -545,6 +546,7 @@ export interface ExamAssignmentDto {
   subject_id: string;
   section_id: string;
   conflict_group_id?: number | null;
+  unify_group_id?: string | null;
   is_core?: boolean | null;
   student_count?: number | null;
   pinned?: boolean | null;

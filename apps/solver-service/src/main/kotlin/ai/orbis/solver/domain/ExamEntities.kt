@@ -36,6 +36,7 @@ class ExamAssignment {
     var subjectId: String = ""
     var classId: String = ""
     var conflictGroupId: Int? = null
+    var unifyGroupId: String? = null
     var isCore: Boolean = false
     var studentCount: Int? = null
 

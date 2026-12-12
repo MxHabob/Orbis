@@ -65,17 +65,15 @@ object ProblemMapper {
             require(assignment.sectionSubjectId.isNotBlank() &&
                 assignment.sectionId.isNotBlank() &&
                 assignment.subjectId.isNotBlank() &&
-                assignment.teacherId.isNotBlank() &&
                 assignment.hourIndex >= 0
-            ) { "Each lesson assignment must include a section, subject, teacher, and valid hour index" }
+            ) { "Each lesson assignment must include a section, subject, and valid hour index" }
         }
 
         for (pinned in problem.pinnedLessons) {
             require(pinned.sectionSubjectId.isNotBlank() &&
                 pinned.sectionId.isNotBlank() &&
-                pinned.subjectId.isNotBlank() &&
-                pinned.teacherId.isNotBlank()
-            ) { "Each pinned lesson must include a section, subject, and teacher" }
+                pinned.subjectId.isNotBlank()
+            ) { "Each pinned lesson must include a section and subject" }
             val slot = slotsById[pinned.timeSlotId]
                 ?: throw IllegalArgumentException("Pinned lesson references an unknown time slot")
             require(!slot.isBreak &&
@@ -147,6 +145,7 @@ object ProblemMapper {
         val maxTeachingSlot = teachingSlots.maxOfOrNull { it.slotNumber } ?: 1
         val prefs = problem.solverPreferences
         val configFact = SolverConfigFact().apply {
+            quotaUnit = prefs.quotaUnit
             minimizeTeacherGaps = prefs.minimizeTeacherGaps
             minimizeSectionGaps = prefs.minimizeSectionGaps
             spreadSubjectAcrossDays = prefs.spreadSubjectAcrossDays
@@ -164,8 +163,8 @@ object ProblemMapper {
         }
         val teacherConstraintsById = problem.teacherConstraints.associateBy { it.teacherId }
         val allTeacherIds = (
-            problem.assignments.map { it.teacherId } +
-                problem.pinnedLessons.map { it.teacherId } +
+            problem.assignments.mapNotNull { it.teacherId } +
+                problem.pinnedLessons.mapNotNull { it.teacherId } +
                 problem.teacherConstraints.map { it.teacherId }
             ).filter { it.isNotBlank() }.distinct()
 
@@ -222,7 +221,7 @@ object ProblemMapper {
             unavailableSlots = problem.unavailableSlots.mapIndexed { index, dto ->
                 TeacherUnavailability().apply {
                     id = "${dto.teacherId}-${dto.dayOfWeek}-${dto.timeSlotId}-$index"
-                    teacherId = dto.teacherId
+                    teacherId = dto.teacherId.orEmpty()
                     dayOfWeek = dto.dayOfWeek
                     timeSlot = slotById[dto.timeSlotId]
                 }
@@ -241,7 +240,7 @@ object ProblemMapper {
         sectionSubjectId = pinned.sectionSubjectId
         sectionId = pinned.sectionId
         subjectId = pinned.subjectId
-        teacherId = pinned.teacherId
+        teacherId = pinned.teacherId.orEmpty()
         hourIndex = 0
         this.pinned = true
         timeSlot = slots[pinned.timeSlotId]
@@ -254,7 +253,7 @@ object ProblemMapper {
         sectionSubjectId = dto.sectionSubjectId
         sectionId = dto.sectionId
         subjectId = dto.subjectId
-        teacherId = dto.teacherId
+        teacherId = dto.teacherId.orEmpty()
         hourIndex = dto.hourIndex
         requiresLab = dto.requiresLab ?: false
         isCore = dto.isCore ?: false
@@ -267,7 +266,7 @@ object ProblemMapper {
         sectionSubjectId = entity.sectionSubjectId,
         sectionId = entity.sectionId,
         subjectId = entity.subjectId,
-        teacherId = entity.teacherId,
+        teacherId = entity.teacherId.takeIf { it.isNotBlank() },
         hourIndex = entity.hourIndex,
         timeSlotId = entity.timeSlot?.id,
         dayOfWeek = entity.dayOfWeek,
