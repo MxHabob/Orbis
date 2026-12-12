@@ -30,6 +30,7 @@ interface Props {
   sectionSubjectsCount: number;
   pendingLessonCount: number;
   readinessIssues: string[];
+  readinessWarnings?: string[];
   canGenerate: boolean;
   canApplySolution: boolean;
   isSolving: boolean;
@@ -63,6 +64,7 @@ let {
   sectionSubjectsCount,
   pendingLessonCount,
   readinessIssues,
+  readinessWarnings = [],
   canGenerate,
   canApplySolution,
   isSolving,
@@ -102,6 +104,7 @@ let {
       {sectionSubjectsCount}
       {pendingLessonCount}
       {readinessIssues}
+      {readinessWarnings}
       {canGenerate}
       {canApplySolution}
       {isSolving}

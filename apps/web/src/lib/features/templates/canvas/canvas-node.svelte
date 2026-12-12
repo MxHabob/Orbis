@@ -88,17 +88,12 @@ function handleClick(e: MouseEvent) {
 // ── Inline Text Editing ──────────────────────────────────────
 const isEditing = $derived(store.editingNodeId === node.id);
 const nodeProps = $derived("props" in node ? (node as any).props || {} : {});
-let editEl: HTMLDivElement | undefined = $state();
-let editedContent = $state<string | null>(null);
-const editingContent = $derived(editedContent ?? nodeProps.content ?? "");
+let editEl: HTMLTextAreaElement | undefined = $state();
+let editDraft = $state("");
 
-function focusEditable(element: HTMLDivElement) {
+function focusEditable(element: HTMLTextAreaElement) {
   element.focus();
-  const range = document.createRange();
-  range.selectNodeContents(element);
-  const selection = window.getSelection();
-  selection?.removeAllRanges();
-  selection?.addRange(range);
+  element.select();
 }
 
 function handleDoubleClick(e: MouseEvent) {
@@ -123,30 +118,28 @@ function handleDoubleClick(e: MouseEvent) {
   e.stopPropagation();
   if (isEditing) return;
   e.preventDefault();
+  editDraft = nodeProps.content ?? "";
   store.editingNodeId = node.id;
 }
 
-function handleEditInput(e: Event) {
-  editedContent = (e.currentTarget as HTMLDivElement).textContent || "";
-}
-
 function commitEdit() {
-  if (!isEditing || !editEl) return;
-  const newContent = editingContent;
-  if (newContent !== nodeProps.content) {
+  if (!isEditing) return;
+  if (editDraft !== (nodeProps.content ?? "")) {
     store.updateNodeProps(node.id, {
-      props: { ...nodeProps, content: newContent },
+      props: { ...nodeProps, content: editDraft },
     });
   }
-  editedContent = null;
   store.editingNodeId = null;
 }
 
 function handleEditKeydown(e: KeyboardEvent) {
   if (e.key === "Escape") {
     e.preventDefault();
-    editedContent = null;
+    editDraft = nodeProps.content ?? "";
     store.editingNodeId = null;
+  } else if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+    e.preventDefault();
+    commitEdit();
   }
   // Stop propagation to prevent canvas shortcuts
   e.stopPropagation();
@@ -301,18 +294,16 @@ function getTotalDisplayText(col: any): string {
       <foreignObject width={w} height={h} class="overflow-visible">
         {#if isEditing}
           <!-- Inline edit mode -->
-          <!-- svelte-ignore a11y_no_static_element_interactions -->
-          <div
+          <textarea
             xmlns="http://www.w3.org/1999/xhtml"
             bind:this={editEl}
+            bind:value={editDraft}
             use:focusEditable
-            contenteditable="true"
-            oninput={handleEditInput}
             onblur={commitEdit}
             onkeydown={handleEditKeydown}
             style="
               width: {w}px;
-              min-height: {h}px;
+              height: {h}px;
               font-size: {mmToPx((nodeProps.fontSize ?? 12) * 0.352778, dpi, 1)}px;
               font-family: '{resolveSupportedFontFamily(nodeProps.fontFamily)}', sans-serif;
               font-weight: {nodeProps.fontWeight === 'bold' ? 700 : nodeProps.fontWeight === 'light' ? 300 : nodeProps.fontWeight || 400};
@@ -324,17 +315,20 @@ function getTotalDisplayText(col: any): string {
               line-height: {nodeProps.lineHeight || 1.4};
               letter-spacing: {nodeProps.letterSpacing || 0}px;
               text-transform: {nodeProps.textTransform || 'none'};
-              overflow: visible;
-              word-wrap: break-word;
-              padding: 2px;
+              white-space: pre-wrap;
+              overflow-wrap: break-word;
+              resize: none;
+              border: none;
+              padding: 0;
               margin: 0;
               outline: 2px solid #3b82f6;
               outline-offset: 1px;
               border-radius: 2px;
-              background: rgba(255,255,255,0.95);
+              background: rgba(255,255,255,0.96);
               cursor: text;
+              box-sizing: border-box;
             "
-          >{editingContent}</div>
+          ></textarea>
         {:else}
           <!-- Display mode -->
           <div
@@ -361,6 +355,7 @@ function getTotalDisplayText(col: any): string {
               -webkit-line-clamp: {nodeProps.maxLines || 'unset'};
               -webkit-box-orient: vertical;
               word-wrap: break-word;
+              white-space: pre-wrap;
               padding: 0;
               margin: 0;
             "

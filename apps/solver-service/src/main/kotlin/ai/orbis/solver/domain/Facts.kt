@@ -38,6 +38,7 @@ class TeacherRule {
 }
 
 class SolverConfigFact {
+    var quotaUnit: String = "periods"
     var minimizeTeacherGaps: Boolean = true
     var minimizeSectionGaps: Boolean = true
     var spreadSubjectAcrossDays: Boolean = true

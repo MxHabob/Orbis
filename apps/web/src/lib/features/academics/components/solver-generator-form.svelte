@@ -33,6 +33,7 @@ interface Props {
   sectionSubjectsCount: number;
   pendingLessonCount: number;
   readinessIssues: string[];
+  readinessWarnings?: string[];
   canGenerate: boolean;
   canApplySolution: boolean;
   isSolving: boolean;
@@ -66,6 +67,7 @@ let {
   sectionSubjectsCount,
   pendingLessonCount,
   readinessIssues,
+  readinessWarnings = [],
   canGenerate,
   canApplySolution,
   isSolving,
@@ -129,7 +131,7 @@ function handleSubmit(event: SubmitEvent) {
         </div>
       {/if}
 
-      {#if !slotsReady || !assignmentsReady || readinessIssues.length > 0}
+      {#if !slotsReady || !assignmentsReady || readinessIssues.length > 0 || readinessWarnings.length > 0}
         <div class="space-y-2 border-b border-border/40 pb-4 text-xs">
           {#if !slotsReady}
             <div class="flex items-center justify-between gap-2">
@@ -166,6 +168,12 @@ function handleSubmit(event: SubmitEvent) {
             <p class="flex items-center gap-2 text-muted-foreground">
               <InfoCircle size={13} class="shrink-0 text-amber-500" />
               <span>{issue}</span>
+            </p>
+          {/each}
+          {#each readinessWarnings as warning (warning)}
+            <p class="flex items-center gap-2 text-amber-600 dark:text-amber-400">
+              <InfoCircle size={13} class="shrink-0 text-amber-500" />
+              <span>{warning}</span>
             </p>
           {/each}
         </div>

@@ -50,6 +50,7 @@ data class ExamAssignmentDto(
     @JsonAlias("class_id")
     val sectionId: String,
     val conflictGroupId: Int? = null,
+    val unifyGroupId: String? = null,
     val isCore: Boolean? = null,
     val studentCount: Int? = null,
     val pinned: Boolean? = null,

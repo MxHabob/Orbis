@@ -38,6 +38,7 @@ import {
   createExamSolveStatusQuery,
   createSubmitExamSolveMutation,
 } from "$lib/features/exams/queries";
+import { academicContext } from "$lib/stores/academic-context.svelte";
 
 let {
   open = $bindable(false),
@@ -133,14 +134,21 @@ const isBusy = $derived(
     isSolveRunning,
 );
 
+const weekendUtcDays = $derived.by(() => {
+  const start = academicContext.weekStartsOn;
+  if (start === 2) return new Set([0, 6]); // Mon-Fri workweek -> Sun, Sat
+  if (start === 7) return new Set([5]); // Sat-Thu workweek -> Fri
+  return new Set([5, 6]); // Sun-Thu workweek -> Fri, Sat
+});
+
 function buildExamProblem(): ExamProblem {
   const jobId = crypto.randomUUID();
   const slots: ExamTimeSlotDto[] = [];
   const unavailableSlots: ExamUnavailableSlotDto[] = [];
 
   for (const date of sessionDates) {
-    const dayOfWeek = new Date(`${date}T00:00:00Z`).getUTCDay(); // 5 = Fri, 6 = Sat
-    if (excludeWeekends && (dayOfWeek === 5 || dayOfWeek === 6)) {
+    const dayOfWeek = new Date(`${date}T00:00:00Z`).getUTCDay();
+    if (excludeWeekends && weekendUtcDays.has(dayOfWeek)) {
       unavailableSlots.push({ date, period: null, section_id: null });
     }
     slots.push({
@@ -276,16 +284,6 @@ async function handleRunSolver(event: SubmitEvent) {
 async function handleApplySolution() {
   if (proposedAssignments.length === 0) return;
   try {
-    if (scope === "all" && schedules.length > 0) {
-      await Promise.all(
-        schedules.map((sched) =>
-          deleteScheduleMutation.mutateAsync({
-            id: sched.id,
-            sessionId: session.id,
-          }),
-        ),
-      );
-    }
     const items = proposedAssignments.flatMap((a) => {
       if (!a.slot_id) return [];
       const [exam_date, period] = a.slot_id.split(":");
@@ -305,6 +303,24 @@ async function handleApplySolution() {
       exam_session_id: session.id,
       items,
     });
+    if (scope === "all" && schedules.length > 0) {
+      const replacedOfferings = new Set(
+        items.map((item) => item.section_subject_id),
+      );
+      const stale = schedules.filter(
+        (sched) => !replacedOfferings.has(sched.section_subject_id),
+      );
+      if (stale.length > 0) {
+        await Promise.all(
+          stale.map((sched) =>
+            deleteScheduleMutation.mutateAsync({
+              id: sched.id,
+              sessionId: session.id,
+            }),
+          ),
+        );
+      }
+    }
     await onApplied();
     toast.success(m.exams_solver_applied());
     activeJobId = "";

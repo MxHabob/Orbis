@@ -60,6 +60,8 @@ const employmentTypeLabels: Record<string, string> = {
   full_time: m.studio_rules_emp_full_time(),
   part_time: m.studio_rules_emp_part_time(),
   contract: m.studio_rules_emp_contract(),
+  hourly: m.studio_rules_emp_hourly(),
+  volunteer: m.studio_rules_emp_volunteer(),
 };
 
 const filteredTeachers = $derived.by(() => {

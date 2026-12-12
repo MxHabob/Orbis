@@ -62,8 +62,18 @@ pub struct EmploymentTypeRuleDto {
     pub preferred_period: Option<String>,
 }
 
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum QuotaUnit {
+    #[default]
+    Periods,
+    ClockHours,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SolverPreferencesDto {
+    #[serde(default)]
+    pub quota_unit: QuotaUnit,
     #[serde(default = "default_true")]
     pub minimize_teacher_gaps: bool,
     #[serde(default = "default_true")]
@@ -92,9 +102,138 @@ fn default_max_same_subject_per_day() -> i32 {
     1
 }
 
+impl EmploymentTypeRuleDto {
+    /// Canonical default teacher workload rules per employment contract and institution type.
+    pub fn defaults_for_institution(institution_type: &str) -> Vec<Self> {
+        match institution_type.trim().to_ascii_lowercase().as_str() {
+            "university" | "college" => vec![
+                Self {
+                    employment_type: "full_time".into(),
+                    max_daily_hours: Some(4),
+                    max_weekly_hours: Some(12),
+                    max_consecutive_hours: Some(2),
+                    ..Default::default()
+                },
+                Self {
+                    employment_type: "contract".into(),
+                    max_daily_hours: Some(3),
+                    max_weekly_hours: Some(9),
+                    max_consecutive_hours: Some(2),
+                    ..Default::default()
+                },
+                Self {
+                    employment_type: "part_time".into(),
+                    prefer_last_slots: true,
+                    max_daily_hours: Some(3),
+                    max_weekly_hours: Some(6),
+                    max_consecutive_hours: Some(2),
+                    ..Default::default()
+                },
+                Self {
+                    employment_type: "hourly".into(),
+                    prefer_last_slots: true,
+                    max_daily_hours: Some(3),
+                    max_weekly_hours: Some(6),
+                    max_consecutive_hours: Some(2),
+                    ..Default::default()
+                },
+                Self {
+                    employment_type: "volunteer".into(),
+                    prefer_last_slots: true,
+                    max_daily_hours: Some(2),
+                    max_weekly_hours: Some(4),
+                    max_consecutive_hours: Some(2),
+                    ..Default::default()
+                },
+            ],
+            "institute" | "vocational" | "training_center" => vec![
+                Self {
+                    employment_type: "full_time".into(),
+                    max_daily_hours: Some(5),
+                    max_weekly_hours: Some(20),
+                    max_consecutive_hours: Some(3),
+                    ..Default::default()
+                },
+                Self {
+                    employment_type: "contract".into(),
+                    max_daily_hours: Some(4),
+                    max_weekly_hours: Some(15),
+                    max_consecutive_hours: Some(3),
+                    ..Default::default()
+                },
+                Self {
+                    employment_type: "part_time".into(),
+                    prefer_last_slots: true,
+                    max_daily_hours: Some(4),
+                    max_weekly_hours: Some(12),
+                    max_consecutive_hours: Some(2),
+                    ..Default::default()
+                },
+                Self {
+                    employment_type: "hourly".into(),
+                    prefer_last_slots: true,
+                    max_daily_hours: Some(4),
+                    max_weekly_hours: Some(10),
+                    max_consecutive_hours: Some(2),
+                    ..Default::default()
+                },
+                Self {
+                    employment_type: "volunteer".into(),
+                    prefer_last_slots: true,
+                    max_daily_hours: Some(2),
+                    max_weekly_hours: Some(6),
+                    max_consecutive_hours: Some(2),
+                    ..Default::default()
+                },
+            ],
+            _ => vec![
+                Self {
+                    employment_type: "full_time".into(),
+                    max_daily_hours: Some(6),
+                    max_weekly_hours: Some(24),
+                    max_consecutive_hours: Some(4),
+                    ..Default::default()
+                },
+                Self {
+                    employment_type: "contract".into(),
+                    max_daily_hours: Some(5),
+                    max_weekly_hours: Some(18),
+                    max_consecutive_hours: Some(3),
+                    ..Default::default()
+                },
+                Self {
+                    employment_type: "part_time".into(),
+                    prefer_last_slots: true,
+                    max_daily_hours: Some(4),
+                    max_weekly_hours: Some(16),
+                    max_consecutive_hours: Some(3),
+                    ..Default::default()
+                },
+                Self {
+                    employment_type: "hourly".into(),
+                    prefer_last_slots: true,
+                    max_daily_hours: Some(4),
+                    max_weekly_hours: Some(12),
+                    max_consecutive_hours: Some(2),
+                    ..Default::default()
+                },
+                Self {
+                    employment_type: "volunteer".into(),
+                    prefer_last_slots: true,
+                    max_daily_hours: Some(3),
+                    max_weekly_hours: Some(8),
+                    max_consecutive_hours: Some(2),
+                    ..Default::default()
+                },
+            ],
+        }
+    }
+}
+
 impl Default for SolverPreferencesDto {
     fn default() -> Self {
         Self {
+            quota_unit: QuotaUnit::Periods,
             minimize_teacher_gaps: true,
             minimize_section_gaps: true,
             spread_subject_across_days: true,
@@ -234,6 +373,8 @@ pub struct ExamAssignmentDto {
     pub subject_id: String,
     pub section_id: String,
     pub conflict_group_id: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unify_group_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub is_core: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

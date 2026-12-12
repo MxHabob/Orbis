@@ -15,6 +15,7 @@ class ExamConstraintProvider : ConstraintProvider {
     override fun defineConstraints(factory: ConstraintFactory): Array<Constraint> = arrayOf(
         classConflict(factory),
         conflictGroupConflict(factory),
+        unifiedGroupSameSlot(factory),
         maxExamsPerDayPerClass(factory),
         unavailableExamSlot(factory),
         parallelExamCapacity(factory),
@@ -23,11 +24,14 @@ class ExamConstraintProvider : ConstraintProvider {
     )
 
     private fun classConflict(factory: ConstraintFactory): Constraint =
-        factory.forEachUniquePair(
-            ExamAssignment::class.java,
-            Joiners.equal(ExamAssignment::classId),
-            Joiners.equal(ExamAssignment::slot),
-        )
+        factory.forEach(ExamAssignment::class.java)
+            .filter { it.slot != null }
+            .join(
+                factory.forEach(ExamAssignment::class.java).filter { it.slot != null },
+                Joiners.lessThan(ExamAssignment::id, ExamAssignment::id),
+                Joiners.equal(ExamAssignment::classId),
+                Joiners.equal(ExamAssignment::slot),
+            )
             .penalize(HardSoftScore.ONE_HARD)
             .asConstraint("Class exam slot conflict")
 
@@ -41,6 +45,17 @@ class ExamConstraintProvider : ConstraintProvider {
         )
             .penalize(HardSoftScore.ONE_HARD)
             .asConstraint("Conflict group date conflict")
+
+    private fun unifiedGroupSameSlot(factory: ConstraintFactory): Constraint =
+        factory.forEachUniquePair(
+            ExamAssignment::class.java,
+            Joiners.equal(ExamAssignment::unifyGroupId),
+            Joiners.filtering { a, b ->
+                !a.unifyGroupId.isNullOrBlank() && a.slot != null && b.slot != null && a.slot != b.slot
+            },
+        )
+            .penalize(HardSoftScore.ONE_HARD)
+            .asConstraint("Unified exam group must share the same slot")
 
     private fun maxExamsPerDayPerClass(factory: ConstraintFactory): Constraint =
         factory.forEach(ExamAssignment::class.java)

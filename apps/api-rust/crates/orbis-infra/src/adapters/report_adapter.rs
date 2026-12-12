@@ -1494,7 +1494,17 @@ impl OrgContextResolver for DbOrgContextResolver {
             email: None,
             website: organization_metadata_text(&org.metadata, "website"),
             primary_color: org.primary_color.clone(),
-            country_name: organization_metadata_text(&org.metadata, "country_name"),
+            country_name: organization_metadata_text(&org.metadata, "country_name")
+                .or_else(|| organization_metadata_text(&org.metadata, "country_name_ar"))
+                .or_else(|| organization_metadata_text(&org.metadata, "country"))
+                .or_else(|| {
+                    organization_metadata_text(&org.metadata, "country_code").map(|code| {
+                        orbis_domain::entities::country_profile::CountryProfile::resolve(Some(
+                            &code,
+                        ))
+                        .name_ar
+                    })
+                }),
             ministry_name: organization_metadata_text(&org.metadata, "ministry_name"),
             region_name: organization_metadata_text(&org.metadata, "region_name"),
             city: organization_metadata_text(&org.metadata, "city"),
@@ -8226,7 +8236,7 @@ impl ReportDataProvider for ManualRosterProvider {
         &self,
         _ctx: &orbis_app::context::RequestContext,
         scope: &ResolvedScope,
-        _org_context: &OrgReportContext,
+        org_context: &OrgReportContext,
         parameters: &HashMap<String, ParamValue>,
         locale: &ReportLocale,
     ) -> Result<Vec<PrintDocumentData>, DomainError> {
@@ -8245,6 +8255,7 @@ impl ReportDataProvider for ManualRosterProvider {
                     .ok_or_else(|| DomainError::Validation("period_id is required".into()))?;
                 self.teacher_grade_documents(
                     &selected,
+                    org_context,
                     period,
                     TeacherSheetSelection {
                         subject_id: parse_uuid_param(parameters, "subject_id")?,
@@ -8259,6 +8270,7 @@ impl ReportDataProvider for ManualRosterProvider {
             _ => {
                 self.attendance_documents(
                     &selected,
+                    org_context,
                     period_id,
                     value("cadence"),
                     value("month"),
@@ -8352,6 +8364,7 @@ impl ManualRosterProvider {
     async fn teacher_grade_documents(
         &self,
         resolved: &ResolvedScope,
+        org_context: &OrgReportContext,
         period_id: Uuid,
         selection: TeacherSheetSelection,
         group_by: Option<&str>,
@@ -8359,6 +8372,7 @@ impl ManualRosterProvider {
     ) -> Result<Vec<PrintDocumentData>, DomainError> {
         use rust_decimal::prelude::ToPrimitive;
 
+        let org_json = docforge_org_context(org_context)?;
         let org_id = resolved.org_id;
         let group_by_section = group_by == Some("section");
 
@@ -8661,29 +8675,29 @@ impl ManualRosterProvider {
             };
 
             artifacts.push(PrintDocumentData {
-            folder,
-            filename_stem,
-            title: format!("{section_name} - {subject_name}"),
-            subtitle: if is_ar {
-                format!("الفترة: {period_name} | الأستاذ: {teacher_display}")
-            } else {
-                format!("Period: {period_name} | Teacher: {teacher_display}")
-            },
-            headers: xlsx_headers,
-            rows: xlsx_rows,
-            context_data: serde_json::json!({
-                "$org": { "name": org.name, "name_ar": org_name_ar, "logo_url": org.logo, "logo": org.logo },
-                "AcademicCalendar": { "name": year_name },
-                "report": { "periodName": period_name },
-                "sheet": {
-                    "sectionName": section_name,
-                    "subjectName": subject_name,
-                    "teacherName": teacher_display,
+                folder,
+                filename_stem,
+                title: format!("{section_name} - {subject_name}"),
+                subtitle: if is_ar {
+                    format!("الفترة: {period_name} | الأستاذ: {teacher_display}")
+                } else {
+                    format!("Period: {period_name} | Teacher: {teacher_display}")
                 },
-                "tableColumns": table_columns,
-                "rows": doc_rows,
-            }),
-        });
+                headers: xlsx_headers,
+                rows: xlsx_rows,
+                context_data: serde_json::json!({
+                    "$org": org_json.clone(),
+                    "AcademicCalendar": { "name": year_name },
+                    "report": { "periodName": period_name },
+                    "sheet": {
+                        "sectionName": section_name,
+                        "subjectName": subject_name,
+                        "teacherName": teacher_display,
+                    },
+                    "tableColumns": table_columns,
+                    "rows": doc_rows,
+                }),
+            });
         }
 
         Ok(artifacts)
@@ -8692,12 +8706,14 @@ impl ManualRosterProvider {
     async fn attendance_documents(
         &self,
         resolved: &ResolvedScope,
+        org_context: &OrgReportContext,
         period_id: Option<Uuid>,
         cadence: Option<&str>,
         month: Option<&str>,
         week_start: Option<&str>,
         is_ar: bool,
     ) -> Result<Vec<PrintDocumentData>, DomainError> {
+        let org_json = docforge_org_context(org_context)?;
         let org_id = resolved.org_id;
         let is_monthly = cadence == Some("monthly");
 
@@ -8926,29 +8942,29 @@ impl ManualRosterProvider {
                 .collect();
 
             artifacts.push(PrintDocumentData {
-            folder: String::new(),
-            filename_stem: sanitize_path_segment(&section_name, "section"),
-            title: format!("{cadence_label} - {section_name}"),
-            subtitle: format!(
-                "{range_label} | {}: {student_count}",
-                if is_ar { "الطلاب" } else { "Students" }
-            ),
-            headers: xlsx_headers.clone(),
-            rows: xlsx_rows,
-            context_data: serde_json::json!({
-                "$org": { "name": org.name, "name_ar": org_name_ar, "logo_url": org.logo, "logo": org.logo },
-                "AcademicCalendar": { "name": year_name },
-                "sheet": {
-                    "sectionName": section_name,
-                    "cadenceLabel": cadence_label,
-                    "rangeLabel": range_label,
-                    "advisorName": "—",
-                    "studentCount": student_count,
-                },
-                "tableColumns": table_columns,
-                "rows": doc_rows,
-            }),
-        });
+                folder: String::new(),
+                filename_stem: sanitize_path_segment(&section_name, "section"),
+                title: format!("{cadence_label} - {section_name}"),
+                subtitle: format!(
+                    "{range_label} | {}: {student_count}",
+                    if is_ar { "الطلاب" } else { "Students" }
+                ),
+                headers: xlsx_headers.clone(),
+                rows: xlsx_rows,
+                context_data: serde_json::json!({
+                    "$org": org_json.clone(),
+                    "AcademicCalendar": { "name": year_name },
+                    "sheet": {
+                        "sectionName": section_name,
+                        "cadenceLabel": cadence_label,
+                        "rangeLabel": range_label,
+                        "advisorName": "—",
+                        "studentCount": student_count,
+                    },
+                    "tableColumns": table_columns,
+                    "rows": doc_rows,
+                }),
+            });
         }
 
         Ok(artifacts)

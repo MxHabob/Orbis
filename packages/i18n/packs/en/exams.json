@@ -177,7 +177,7 @@
   "exams_confirm_status_completed": "This will mark the session as Completed and cannot be undone.",
   "exams_confirm_status_archived": "This will archive the session permanently.",
   "exams_confirm_waiting_seating_warning": "Warning: {count} candidate(s) still do not have a seating number.",
-  "exams_studio_teacher_quota_exceeded": "Teacher {name} exceeds weekly quota ({assigned}/{max} hrs).",
+  "exams_studio_teacher_quota_exceeded": "Teacher {name} exceeds weekly quota ({assigned}/{max} periods).",
   "exams_studio_rooms_shortage": "Available rooms ({rooms}) are fewer than active sections ({sections}) per slot.",
   "exams_solver_exclude_weekends": "Exclude weekend days (Fri/Sat)",
   "exams_solver_conflict_same_subject": "Prevent same subject across sections on same day",

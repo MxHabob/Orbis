@@ -109,15 +109,93 @@ let isApplying = $state(false);
 let activeJobId = $state("");
 let activeJobApplied = $state(false);
 
-function createDefaultEmploymentRules(): EmploymentTypeRuleDto[] {
+function createDefaultEmploymentRules(
+  institutionType?: string | null,
+): EmploymentTypeRuleDto[] {
+  const kind = (institutionType ?? "").trim().toLowerCase();
+  if (kind === "university" || kind === "college") {
+    return [
+      {
+        employment_type: "full_time",
+        prefer_last_slots: false,
+        max_daily_hours: 4,
+        max_weekly_hours: 12,
+        max_consecutive_hours: 2,
+      },
+      {
+        employment_type: "contract",
+        prefer_last_slots: false,
+        max_daily_hours: 3,
+        max_weekly_hours: 9,
+        max_consecutive_hours: 2,
+      },
+      {
+        employment_type: "part_time",
+        prefer_last_slots: true,
+        max_daily_hours: 3,
+        max_weekly_hours: 6,
+        max_consecutive_hours: 2,
+      },
+      {
+        employment_type: "hourly",
+        prefer_last_slots: true,
+        max_daily_hours: 3,
+        max_weekly_hours: 6,
+        max_consecutive_hours: 2,
+      },
+      {
+        employment_type: "volunteer",
+        prefer_last_slots: true,
+        max_daily_hours: 2,
+        max_weekly_hours: 4,
+        max_consecutive_hours: 2,
+      },
+    ];
+  }
+  if (
+    kind === "institute" ||
+    kind === "vocational" ||
+    kind === "training_center"
+  ) {
+    return [
+      {
+        employment_type: "full_time",
+        prefer_last_slots: false,
+        max_daily_hours: 5,
+        max_weekly_hours: 20,
+        max_consecutive_hours: 3,
+      },
+      {
+        employment_type: "contract",
+        prefer_last_slots: false,
+        max_daily_hours: 4,
+        max_weekly_hours: 15,
+        max_consecutive_hours: 3,
+      },
+      {
+        employment_type: "part_time",
+        prefer_last_slots: true,
+        max_daily_hours: 4,
+        max_weekly_hours: 12,
+        max_consecutive_hours: 2,
+      },
+      {
+        employment_type: "hourly",
+        prefer_last_slots: true,
+        max_daily_hours: 4,
+        max_weekly_hours: 10,
+        max_consecutive_hours: 2,
+      },
+      {
+        employment_type: "volunteer",
+        prefer_last_slots: true,
+        max_daily_hours: 2,
+        max_weekly_hours: 6,
+        max_consecutive_hours: 2,
+      },
+    ];
+  }
   return [
-    {
-      employment_type: "part_time",
-      prefer_last_slots: true,
-      max_daily_hours: 4,
-      max_weekly_hours: 16,
-      max_consecutive_hours: 3,
-    },
     {
       employment_type: "full_time",
       prefer_last_slots: false,
@@ -132,11 +210,38 @@ function createDefaultEmploymentRules(): EmploymentTypeRuleDto[] {
       max_weekly_hours: 18,
       max_consecutive_hours: 3,
     },
+    {
+      employment_type: "part_time",
+      prefer_last_slots: true,
+      max_daily_hours: 4,
+      max_weekly_hours: 16,
+      max_consecutive_hours: 3,
+    },
+    {
+      employment_type: "hourly",
+      prefer_last_slots: true,
+      max_daily_hours: 4,
+      max_weekly_hours: 12,
+      max_consecutive_hours: 2,
+    },
+    {
+      employment_type: "volunteer",
+      prefer_last_slots: true,
+      max_daily_hours: 3,
+      max_weekly_hours: 8,
+      max_consecutive_hours: 2,
+    },
   ];
 }
 
-function createDefaultSolverPreferences(): SolverPreferencesDto {
+function createDefaultSolverPreferences(
+  institutionType?: string | null,
+): SolverPreferencesDto {
+  const kind = (institutionType ?? "").trim().toLowerCase();
+  const quota_unit =
+    kind === "university" || kind === "college" ? "clock_hours" : "periods";
   return {
+    quota_unit,
     minimize_teacher_gaps: true,
     minimize_section_gaps: true,
     spread_subject_across_days: true,
@@ -147,16 +252,27 @@ function createDefaultSolverPreferences(): SolverPreferencesDto {
   };
 }
 
+const institutionType = $derived(
+  academicContext.entityProfile?.institution_type ?? null,
+);
+let syncedInstitutionType = $state<string | null>(null);
 let employmentTypeRules = $state<EmploymentTypeRuleDto[]>(
-  createDefaultEmploymentRules(),
+  createDefaultEmploymentRules(academicContext.entityProfile?.institution_type),
 );
 let teacherConstraints = $state<Record<string, TeacherConstraintDto>>({});
 let solverPreferences = $state<SolverPreferencesDto>(
   createDefaultSolverPreferences(),
 );
 
+$effect(() => {
+  if (institutionType && institutionType !== syncedInstitutionType) {
+    syncedInstitutionType = institutionType;
+    employmentTypeRules = createDefaultEmploymentRules(institutionType);
+  }
+});
+
 function resetSolverRules() {
-  employmentTypeRules = createDefaultEmploymentRules();
+  employmentTypeRules = createDefaultEmploymentRules(institutionType);
   teacherConstraints = {};
   solverPreferences = createDefaultSolverPreferences();
 }
@@ -375,7 +491,6 @@ const invalidPinnedLessons = $derived(
       !item ||
       !slot ||
       slot.is_break ||
-      !(lesson.teacher_id || item.instructor_id) ||
       (lesson.room_id != null && !roomIds.has(lesson.room_id))
     );
   }),
@@ -423,13 +538,6 @@ const readinessIssues = $derived.by(() => {
   }
   if (sectionSubjects.length === 0) {
     issues.push(m.academics_studio_no_curriculum());
-  }
-  if (missingTeachers.length > 0) {
-    issues.push(
-      m.academics_studio_missing_teachers({
-        count: missingTeachers.length,
-      }),
-    );
   }
   if (overAssignedSubjects.length > 0) {
     issues.push(m.academics_studio_over_assigned());
@@ -810,8 +918,8 @@ function buildTimetableProblem(): TimetableProblem {
   const pinnedLessons = lessons.flatMap((lesson) => {
     const item = sectionSubjectById.get(lesson.section_subject_id);
     const slot = timeSlotById.get(lesson.time_slot_id);
-    const teacherId = lesson.teacher_id || item?.instructor_id;
-    if (!item || !slot || slot.is_break || !teacherId) return [];
+    const teacherId = lesson.teacher_id || item?.instructor_id || "";
+    if (!item || !slot || slot.is_break) return [];
     return [
       {
         id: lesson.id,
@@ -1167,6 +1275,9 @@ const pageError = $derived(
     sectionSubjectsCount={sectionSubjects.length}
     {pendingLessonCount}
     {readinessIssues}
+    readinessWarnings={missingTeachers.length > 0
+      ? [m.academics_studio_missing_teachers({ count: missingTeachers.length })]
+      : []}
     {canGenerate}
     {canApplySolution}
     {isSolving}

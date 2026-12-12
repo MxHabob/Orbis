@@ -4,6 +4,7 @@ import ai.orbis.solver.dto.SubmitResponseDto
 import ai.orbis.solver.dto.TimetableProblemDto
 import ai.orbis.solver.dto.ExamProblemDto
 import ai.orbis.solver.service.SolveJobManager
+import ai.orbis.solver.mapper.ExamProblemMapper
 import ai.orbis.solver.mapper.ProblemMapper
 import jakarta.inject.Inject
 import jakarta.ws.rs.*
@@ -54,6 +55,11 @@ class SolveResource {
     @POST
     @Path("/solve/exam")
     fun submitExam(problem: ExamProblemDto): Response {
+        try {
+            ExamProblemMapper.validate(problem)
+        } catch (error: IllegalArgumentException) {
+            throw BadRequestException(error.message ?: "Invalid exam problem")
+        }
         val accepted = jobManager.submitExam(problem)
         return if (accepted) {
             Response.accepted(SubmitResponseDto(problem.jobId, true)).build()
