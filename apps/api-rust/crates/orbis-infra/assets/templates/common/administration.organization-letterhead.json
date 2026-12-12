@@ -1,0 +1,109 @@
+{
+  "code": "administration.organization-letterhead",
+  "name": "Official Organization Letterhead",
+  "nameAr": "المطبوع الرسمي للمؤسسة",
+  "entityType": "organization",
+  "documentType": "REPORT",
+  "pageSize": "A4",
+  "orientation": "portrait",
+  "document": {
+    "version": "2.0",
+    "meta": {
+      "name": "Official Organization Letterhead",
+      "nameAr": "المطبوع الرسمي للمؤسسة",
+      "documentType": "REPORT",
+      "entityType": "organization",
+      "locale": "ar",
+      "pageSetup": {
+        "size": "A4",
+        "orientation": "portrait",
+        "margins": { "top": 12, "bottom": 12, "left": 12, "right": 12 },
+        "unit": "mm"
+      }
+    },
+    "variables": {},
+    "assets": {},
+    "pages": [
+      {
+        "type": "Page",
+        "id": "p1",
+        "children": [
+          {
+            "type": "Text",
+            "id": "lh-ar",
+            "props": {
+              "content": "{{$org.name_ar}}\nالتاريخ: {{$system.date}}",
+              "fontSize": 10.5,
+              "fontFamily": "Noto Sans Arabic",
+              "fontWeight": "bold",
+              "color": "#0f172a",
+              "textAlign": "start",
+              "direction": "rtl",
+              "lineHeight": 1.5
+            },
+            "position": { "x": 120, "y": 12, "width": 78, "height": 18 }
+          },
+          {
+            "type": "Image",
+            "id": "lh-logo",
+            "props": { "src": "{{$org.logo_url}}", "fit": "contain" },
+            "position": { "x": 93, "y": 11, "width": 24, "height": 20 }
+          },
+          {
+            "type": "Text",
+            "id": "lh-en",
+            "props": {
+              "content": "{{$org.name_en}}\nRef: ___________",
+              "fontSize": 9.5,
+              "fontFamily": "DejaVu Sans",
+              "fontWeight": "bold",
+              "color": "#334155",
+              "textAlign": "left",
+              "direction": "ltr",
+              "lineHeight": 1.5
+            },
+            "position": { "x": 12, "y": 12, "width": 75, "height": 18 }
+          },
+          {
+            "type": "Shape",
+            "id": "lh-line",
+            "props": {
+              "shapeType": "rectangle",
+              "fillColor": "#0f172a",
+              "strokeColor": "#0f172a",
+              "strokeWidth": 0,
+              "borderRadius": 0
+            },
+            "position": { "x": 12, "y": 34, "width": 186, "height": 0.6 }
+          },
+          {
+            "type": "Shape",
+            "id": "lh-foot-line",
+            "props": {
+              "shapeType": "rectangle",
+              "fillColor": "#cbd5e1",
+              "strokeColor": "#cbd5e1",
+              "strokeWidth": 0,
+              "borderRadius": 0
+            },
+            "position": { "x": 12, "y": 274, "width": 186, "height": 0.4 }
+          },
+          {
+            "type": "Text",
+            "id": "lh-foot",
+            "props": {
+              "content": "{{$org.address}}   |   {{$org.phone}}   |   {{$org.email}}",
+              "fontSize": 8.5,
+              "fontFamily": "Noto Sans Arabic",
+              "fontWeight": "normal",
+              "color": "#64748b",
+              "textAlign": "center",
+              "direction": "rtl"
+            },
+            "position": { "x": 12, "y": 277, "width": 186, "height": 8 }
+          }
+        ]
+      }
+    ]
+  }
+}

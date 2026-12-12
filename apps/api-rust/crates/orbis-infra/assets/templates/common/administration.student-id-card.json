@@ -1,0 +1,162 @@
+{
+  "code": "administration.student-id-card",
+  "name": "Student ID Card",
+  "nameAr": "البطاقة التعريفية للطالب",
+  "entityType": "student",
+  "documentType": "ID_CARD",
+  "pageSize": "ID_CARD",
+  "orientation": "landscape",
+  "document": {
+    "version": "2.0",
+    "meta": {
+      "name": "Student ID Card",
+      "nameAr": "البطاقة التعريفية للطالب",
+      "documentType": "ID_CARD",
+      "entityType": "student",
+      "locale": "ar",
+      "pageSetup": {
+        "size": "ID_CARD",
+        "orientation": "landscape",
+        "margins": { "top": 2, "bottom": 2, "left": 2, "right": 2 },
+        "unit": "mm"
+      }
+    },
+    "variables": {
+      "student.name": {
+        "source": "student.name",
+        "type": "string",
+        "label": "Student Name",
+        "labelAr": "اسم الطالب"
+      },
+      "student.studentNumber": {
+        "source": "student.student_number",
+        "type": "string",
+        "label": "Student Number",
+        "labelAr": "الرقم الأكاديمي"
+      },
+      "student.sectionName": {
+        "source": "student.section_name",
+        "type": "string",
+        "label": "Class",
+        "labelAr": "الصف والشعبة"
+      },
+      "student.nationalId": {
+        "source": "student.national_id",
+        "type": "string",
+        "label": "National ID",
+        "labelAr": "رقم الهوية"
+      }
+    },
+    "assets": {},
+    "pages": [
+      {
+        "type": "Page",
+        "id": "p1",
+        "children": [
+          {
+            "type": "Shape",
+            "id": "sid-bg",
+            "props": {
+              "shapeType": "rectangle",
+              "fillColor": "#ffffff",
+              "strokeColor": "#cbd5e1",
+              "strokeWidth": 0.4,
+              "borderRadius": 2
+            },
+            "position": { "x": 1, "y": 1, "width": 83.6, "height": 51.98 }
+          },
+          {
+            "type": "Shape",
+            "id": "sid-top",
+            "props": {
+              "shapeType": "rectangle",
+              "fillColor": "#0f172a",
+              "strokeColor": "#0f172a",
+              "strokeWidth": 0,
+              "borderRadius": 2
+            },
+            "position": { "x": 1, "y": 1, "width": 83.6, "height": 13 }
+          },
+          {
+            "type": "Image",
+            "id": "sid-logo",
+            "props": { "src": "{{$org.logo_url}}", "fit": "contain" },
+            "position": { "x": 72, "y": 2.5, "width": 10, "height": 10 }
+          },
+          {
+            "type": "Text",
+            "id": "sid-org",
+            "props": {
+              "content": "{{$org.name_ar}}",
+              "fontSize": 7.5,
+              "fontFamily": "Noto Sans Arabic",
+              "fontWeight": "bold",
+              "color": "#ffffff",
+              "textAlign": "start",
+              "direction": "rtl"
+            },
+            "position": { "x": 4, "y": 4.5, "width": 65, "height": 6 }
+          },
+          {
+            "type": "Image",
+            "id": "sid-photo",
+            "props": { "src": "{{student.photo_url}}", "fit": "cover" },
+            "position": { "x": 63, "y": 17, "width": 18, "height": 22 }
+          },
+          {
+            "type": "Text",
+            "id": "sid-name",
+            "props": {
+              "content": "{{student.name}}",
+              "fontSize": 8.5,
+              "fontFamily": "Noto Sans Arabic",
+              "fontWeight": "bold",
+              "color": "#0f172a",
+              "textAlign": "start",
+              "direction": "rtl"
+            },
+            "position": { "x": 4, "y": 17, "width": 56, "height": 7 }
+          },
+          {
+            "type": "Text",
+            "id": "sid-info",
+            "props": {
+              "content": "الرقم الأكاديمي: {{student.studentNumber}}\nالصف: {{student.sectionName}}\nالهوية: {{student.nationalId}}",
+              "fontSize": 6.5,
+              "fontFamily": "Noto Sans Arabic",
+              "fontWeight": "normal",
+              "color": "#334155",
+              "textAlign": "start",
+              "direction": "rtl",
+              "lineHeight": 1.45
+            },
+            "position": { "x": 4, "y": 25, "width": 56, "height": 16 }
+          },
+          {
+            "type": "QRCode",
+            "id": "sid-qr",
+            "props": {
+              "data": "STD:{{student.studentNumber}}",
+              "errorCorrection": "M"
+            },
+            "position": { "x": 4, "y": 38, "width": 11, "height": 11 }
+          },
+          {
+            "type": "Text",
+            "id": "sid-foot",
+            "props": {
+              "content": "صالحة للعام الدراسي الحالي  |  {{AcademicCalendar.name}}",
+              "fontSize": 5.5,
+              "fontFamily": "Noto Sans Arabic",
+              "fontWeight": "normal",
+              "color": "#64748b",
+              "textAlign": "center",
+              "direction": "rtl"
+            },
+            "position": { "x": 18, "y": 46, "width": 64, "height": 5 }
+          }
+        ]
+      }
+    ]
+  }
+}

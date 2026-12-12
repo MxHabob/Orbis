@@ -1,0 +1,218 @@
+{
+  "code": "academic.official-transcript",
+  "name": "Official Academic Transcript",
+  "nameAr": "السجل الأكاديمي الرسمي",
+  "entityType": "student",
+  "documentType": "CERTIFICATE",
+  "pageSize": "A4",
+  "orientation": "portrait",
+  "document": {
+    "version": "2.0",
+    "meta": {
+      "name": "Official Academic Transcript",
+      "nameAr": "السجل الأكاديمي الرسمي",
+      "documentType": "CERTIFICATE",
+      "entityType": "student",
+      "locale": "ar",
+      "pageSetup": {
+        "size": "A4",
+        "orientation": "portrait",
+        "margins": { "top": 10, "bottom": 10, "left": 10, "right": 10 },
+        "unit": "mm"
+      }
+    },
+    "variables": {
+      "student.name": {
+        "source": "student.name",
+        "type": "string",
+        "label": "Student Name",
+        "labelAr": "اسم الطالب"
+      },
+      "student.studentNumber": {
+        "source": "student.student_number",
+        "type": "string",
+        "label": "Academic ID",
+        "labelAr": "الرقم الأكاديمي"
+      },
+      "student.major": {
+        "source": "student.major",
+        "type": "string",
+        "label": "Major / Track",
+        "labelAr": "التخصص / المسار"
+      },
+      "summary.gpa": {
+        "source": "summary.gpa",
+        "type": "number",
+        "label": "Cumulative GPA",
+        "labelAr": "المعدل التراكمي"
+      }
+    },
+    "assets": {},
+    "pages": [
+      {
+        "type": "Page",
+        "id": "p1",
+        "children": [
+          {
+            "type": "Shape",
+            "id": "tr-header-bar",
+            "props": {
+              "shapeType": "rectangle",
+              "fillColor": "#f8fafc",
+              "strokeColor": "#0f172a",
+              "strokeWidth": 0.6,
+              "borderRadius": 2
+            },
+            "position": { "x": 10, "y": 10, "width": 190, "height": 28 }
+          },
+          {
+            "type": "Text",
+            "id": "tr-org",
+            "props": {
+              "content": "{{$org.name_ar}}\nالسجل الأكاديمي الرسمي",
+              "fontSize": 11,
+              "fontFamily": "Noto Sans Arabic",
+              "fontWeight": "bold",
+              "color": "#0f172a",
+              "textAlign": "start",
+              "direction": "rtl",
+              "lineHeight": 1.45
+            },
+            "position": { "x": 118, "y": 14, "width": 76, "height": 18 }
+          },
+          {
+            "type": "Image",
+            "id": "tr-logo",
+            "props": { "src": "{{$org.logo_url}}", "fit": "contain" },
+            "position": { "x": 94, "y": 13, "width": 20, "height": 20 }
+          },
+          {
+            "type": "Text",
+            "id": "tr-meta",
+            "props": {
+              "content": "الرقم الأكاديمي: {{student.studentNumber}}\nتاريخ الإصدار: {{$system.date}}",
+              "fontSize": 9,
+              "fontFamily": "Noto Sans Arabic",
+              "fontWeight": "normal",
+              "color": "#334155",
+              "textAlign": "end",
+              "direction": "rtl",
+              "lineHeight": 1.5
+            },
+            "position": { "x": 16, "y": 15, "width": 72, "height": 16 }
+          },
+          {
+            "type": "Text",
+            "id": "tr-student",
+            "props": {
+              "content": "اسم الطالب: {{student.name}}     |     التخصص / المسار: {{student.major}}     |     المعدل التراكمي: {{summary.gpa}}",
+              "fontSize": 9.5,
+              "fontFamily": "Noto Sans Arabic",
+              "fontWeight": "bold",
+              "color": "#0f172a",
+              "textAlign": "center",
+              "direction": "rtl"
+            },
+            "position": { "x": 10, "y": 44, "width": 190, "height": 10 }
+          },
+          {
+            "type": "Table",
+            "id": "tr-table",
+            "props": {
+              "dataSource": "courses",
+              "columnsSource": "tableColumns",
+              "fitToBounds": true,
+              "showHeader": true,
+              "showTotals": true,
+              "showGrid": true,
+              "showBorder": true,
+              "direction": "rtl",
+              "columns": [
+                {
+                  "header": "Code",
+                  "headerAr": "الرمز",
+                  "field": "course_code",
+                  "width": "14%",
+                  "alignment": "center",
+                  "headerAlignment": "center"
+                },
+                {
+                  "header": "Course",
+                  "headerAr": "المقرر / المادة",
+                  "field": "course_name",
+                  "width": "38%",
+                  "alignment": "start",
+                  "headerAlignment": "center"
+                },
+                {
+                  "kind": "dynamic-slot",
+                  "previewCount": 2,
+                  "header": "Credits",
+                  "headerAr": "الساعات",
+                  "field": "$dynamic",
+                  "width": "24%",
+                  "alignment": "center",
+                  "headerAlignment": "center"
+                },
+                {
+                  "header": "Score",
+                  "headerAr": "الدرجة",
+                  "field": "score",
+                  "width": "12%",
+                  "alignment": "center",
+                  "headerAlignment": "center"
+                },
+                {
+                  "header": "Grade",
+                  "headerAr": "التقدير",
+                  "field": "grade",
+                  "width": "12%",
+                  "alignment": "center",
+                  "headerAlignment": "center"
+                }
+              ],
+              "style": {
+                "headerBgColor": "#0f172a",
+                "headerTextColor": "#ffffff",
+                "rowBgColor": "#ffffff",
+                "altRowBgColor": "#f8fafc",
+                "borderColor": "#cbd5e1",
+                "borderWidth": 0.5,
+                "headerFontSize": 9,
+                "fontSize": 8.5,
+                "fontFamily": "Noto Sans Arabic",
+                "headerHeight": 24,
+                "rowHeight": 20,
+                "padding": 3.0
+              }
+            },
+            "position": { "x": 10, "y": 58, "width": 190, "height": 190 }
+          },
+          {
+            "type": "QRCode",
+            "id": "tr-qr",
+            "props": {
+              "data": "ORBIS-TRANSCRIPT:{{student.studentNumber}}",
+              "errorCorrection": "M"
+            },
+            "position": { "x": 12, "y": 258, "width": 22, "height": 22 }
+          },
+          {
+            "type": "Text",
+            "id": "tr-footer",
+            "props": {
+              "content": "التسجيل والقبول: _______________________          عميد / مدير المؤسسة: _______________________",
+              "fontSize": 9,
+              "fontFamily": "Noto Sans Arabic",
+              "fontWeight": "bold",
+              "color": "#334155",
+              "textAlign": "center",
+              "direction": "rtl"
+            },
+            "position": { "x": 40, "y": 266, "width": 158, "height": 10 }
+          }
+        ]
+      }
+    ]
+  }
+}

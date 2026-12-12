@@ -1,0 +1,272 @@
+{
+  "code": "academic.student-certificate-saudi",
+  "countryCode": "SA",
+  "name": "Saudi Official Student Certificate",
+  "nameAr": "الشهادة المدرسية المعتمدة (السعودية)",
+  "entityType": "student",
+  "documentType": "CERTIFICATE",
+  "pageSize": "A4",
+  "orientation": "portrait",
+  "document": {
+    "version": "2.0",
+    "meta": {
+      "name": "Saudi Official Student Certificate",
+      "nameAr": "الشهادة المدرسية المعتمدة (السعودية)",
+      "documentType": "CERTIFICATE",
+      "entityType": "student",
+      "locale": "ar",
+      "pageSetup": {
+        "size": "A4",
+        "orientation": "portrait",
+        "margins": { "top": 8, "bottom": 8, "left": 8, "right": 8 },
+        "unit": "mm"
+      }
+    },
+    "variables": {
+      "student.name": {
+        "source": "student.name",
+        "type": "string",
+        "label": "Student Name",
+        "labelAr": "اسم الطالب"
+      },
+      "student.nationalId": {
+        "source": "student.national_id",
+        "type": "string",
+        "label": "National ID",
+        "labelAr": "رقم الهوية / الإقامة"
+      },
+      "student.studentNumber": {
+        "source": "student.student_number",
+        "type": "string",
+        "label": "Academic ID",
+        "labelAr": "الرقم الأكاديمي"
+      },
+      "student.sectionName": {
+        "source": "student.section_name",
+        "type": "string",
+        "label": "Grade & Section",
+        "labelAr": "الصف والشعبة"
+      },
+      "period.name": {
+        "source": "period.name",
+        "type": "string",
+        "label": "Term",
+        "labelAr": "الفصل الدراسي"
+      },
+      "summary.total": {
+        "source": "summary.total",
+        "type": "number",
+        "label": "Total",
+        "labelAr": "المجموع"
+      },
+      "summary.percentage": {
+        "source": "summary.percentage",
+        "type": "number",
+        "label": "Percentage",
+        "labelAr": "النسبة"
+      },
+      "summary.appreciation": {
+        "source": "summary.appreciation",
+        "type": "string",
+        "label": "Grade",
+        "labelAr": "التقدير"
+      }
+    },
+    "assets": {},
+    "pages": [
+      {
+        "type": "Page",
+        "id": "p1",
+        "children": [
+          {
+            "type": "Shape",
+            "id": "sa-frame",
+            "props": {
+              "shapeType": "rectangle",
+              "fillColor": "#ffffff",
+              "strokeColor": "#065f46",
+              "strokeWidth": 0.7,
+              "borderRadius": 2
+            },
+            "position": { "x": 8, "y": 8, "width": 194, "height": 281 }
+          },
+          {
+            "type": "Shape",
+            "id": "sa-head",
+            "props": {
+              "shapeType": "rectangle",
+              "fillColor": "#ecfdf5",
+              "strokeColor": "#065f46",
+              "strokeWidth": 0.5,
+              "borderRadius": 2
+            },
+            "position": { "x": 8, "y": 8, "width": 194, "height": 30 }
+          },
+          {
+            "type": "Text",
+            "id": "sa-ministry",
+            "props": {
+              "content": "المملكة العربية السعودية\nوزارة التعليم\n{{$org.name_ar}}",
+              "fontSize": 9.5,
+              "fontFamily": "Noto Sans Arabic",
+              "fontWeight": "bold",
+              "color": "#065f46",
+              "textAlign": "start",
+              "direction": "rtl",
+              "lineHeight": 1.45
+            },
+            "position": { "x": 124, "y": 11, "width": 72, "height": 24 }
+          },
+          {
+            "type": "Image",
+            "id": "sa-logo",
+            "props": { "src": "{{$org.logo_url}}", "fit": "contain" },
+            "position": { "x": 95, "y": 12, "width": 20, "height": 20 }
+          },
+          {
+            "type": "Text",
+            "id": "sa-title",
+            "props": {
+              "content": "إشعار درجات الطالب\n{{period.name}} — {{AcademicCalendar.name}}",
+              "fontSize": 9.5,
+              "fontFamily": "Noto Sans Arabic",
+              "fontWeight": "bold",
+              "color": "#0f172a",
+              "textAlign": "end",
+              "direction": "rtl",
+              "lineHeight": 1.45
+            },
+            "position": { "x": 14, "y": 13, "width": 74, "height": 20 }
+          },
+          {
+            "type": "Text",
+            "id": "sa-student",
+            "props": {
+              "content": "اسم الطالب: {{student.name}}   |   الهوية: {{student.nationalId}}   |   الصف: {{student.sectionName}}",
+              "fontSize": 9.5,
+              "fontFamily": "Noto Sans Arabic",
+              "fontWeight": "bold",
+              "color": "#0f172a",
+              "textAlign": "center",
+              "direction": "rtl"
+            },
+            "position": { "x": 14, "y": 43, "width": 182, "height": 10 }
+          },
+          {
+            "type": "Table",
+            "id": "sa-grades-table",
+            "props": {
+              "dataSource": "subjects",
+              "columnsSource": "tableColumns",
+              "fitToBounds": true,
+              "showHeader": true,
+              "showTotals": true,
+              "showGrid": true,
+              "showBorder": true,
+              "direction": "rtl",
+              "columns": [
+                {
+                  "header": "#",
+                  "headerAr": "م",
+                  "field": "index",
+                  "width": "6%",
+                  "alignment": "center",
+                  "headerAlignment": "center",
+                  "totalType": "label"
+                },
+                {
+                  "header": "Subject",
+                  "headerAr": "المادة الدراسية",
+                  "field": "subject_name",
+                  "width": "28%",
+                  "alignment": "start",
+                  "headerAlignment": "center"
+                },
+                {
+                  "kind": "dynamic-slot",
+                  "previewCount": 4,
+                  "header": "Assessments",
+                  "headerAr": "التقويم",
+                  "field": "$dynamic",
+                  "width": "38%",
+                  "alignment": "center",
+                  "headerAlignment": "center"
+                },
+                {
+                  "header": "Total",
+                  "headerAr": "المجموع",
+                  "field": "total",
+                  "width": "14%",
+                  "alignment": "center",
+                  "headerAlignment": "center",
+                  "totalType": "sum",
+                  "fontWeight": "bold"
+                },
+                {
+                  "header": "Grade",
+                  "headerAr": "التقدير",
+                  "field": "appreciation",
+                  "width": "14%",
+                  "alignment": "center",
+                  "headerAlignment": "center"
+                }
+              ],
+              "style": {
+                "headerBgColor": "#065f46",
+                "headerTextColor": "#ffffff",
+                "rowBgColor": "#ffffff",
+                "altRowBgColor": "#f8fafc",
+                "borderColor": "#cbd5e1",
+                "borderWidth": 0.5,
+                "headerFontSize": 9,
+                "fontSize": 8.5,
+                "fontFamily": "Noto Sans Arabic",
+                "headerHeight": 24,
+                "rowHeight": 22,
+                "padding": 3
+              }
+            },
+            "position": { "x": 14, "y": 56, "width": 182, "height": 162 }
+          },
+          {
+            "type": "Text",
+            "id": "sa-summary",
+            "props": {
+              "content": "المجموع: {{summary.total}}   |   النسبة المئوية: {{summary.percentage}}%   |   التقدير العام: {{summary.appreciation}}",
+              "fontSize": 10,
+              "fontFamily": "Noto Sans Arabic",
+              "fontWeight": "bold",
+              "color": "#065f46",
+              "textAlign": "center",
+              "direction": "rtl"
+            },
+            "position": { "x": 14, "y": 226, "width": 182, "height": 10 }
+          },
+          {
+            "type": "QRCode",
+            "id": "sa-qr",
+            "props": {
+              "data": "SA-CERT:{{student.nationalId}}:{{period.name}}",
+              "errorCorrection": "M"
+            },
+            "position": { "x": 16, "y": 250, "width": 24, "height": 24 }
+          },
+          {
+            "type": "Text",
+            "id": "sa-sign",
+            "props": {
+              "content": "المرشد الطلابي: _____________________          مدير المدرسة / الختم: _____________________",
+              "fontSize": 9,
+              "fontFamily": "Noto Sans Arabic",
+              "fontWeight": "bold",
+              "color": "#334155",
+              "textAlign": "center",
+              "direction": "rtl"
+            },
+            "position": { "x": 46, "y": 260, "width": 146, "height": 10 }
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -866,8 +866,8 @@ mod tests {
     fn section_certificate_archive_uses_the_same_four_up_layout_as_preview() {
         let design = orbis_infra::repositories::template_catalog::get_master_template_definitions()
             .into_iter()
-            .find(|template| template.0 == "academic.monthly-report-card")
-            .expect("monthly certificate template")
+            .find(|template| template.0 == "academic.student-term-report-card")
+            .expect("term report card template")
             .7;
         let document: TemplateDocument = serde_json::from_value(design).unwrap();
         let config = MultiUpConfig {

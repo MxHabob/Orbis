@@ -1,0 +1,162 @@
+{
+  "code": "finance.account-statement",
+  "name": "Account Statement",
+  "nameAr": "كشف حساب تفصيلي",
+  "entityType": "finance",
+  "documentType": "REPORT",
+  "pageSize": "A4",
+  "orientation": "portrait",
+  "document": {
+    "version": "2.0",
+    "meta": {
+      "name": "Account Statement",
+      "nameAr": "كشف حساب تفصيلي",
+      "documentType": "REPORT",
+      "entityType": "finance",
+      "locale": "ar",
+      "pageSetup": {
+        "size": "A4",
+        "orientation": "portrait",
+        "margins": { "top": 10, "bottom": 10, "left": 10, "right": 10 },
+        "unit": "mm"
+      }
+    },
+    "variables": {
+      "account.name": {
+        "source": "account.name",
+        "type": "string",
+        "label": "Account Name",
+        "labelAr": "اسم الحساب"
+      },
+      "account.number": {
+        "source": "account.number",
+        "type": "string",
+        "label": "Account No.",
+        "labelAr": "رقم الحساب"
+      },
+      "account.balance": {
+        "source": "account.balance",
+        "type": "number",
+        "label": "Closing Balance",
+        "labelAr": "الرصيد الختامي"
+      }
+    },
+    "assets": {},
+    "pages": [
+      {
+        "type": "Page",
+        "id": "p1",
+        "children": [
+          {
+            "type": "Text",
+            "id": "st-head",
+            "props": {
+              "content": "{{$org.name_ar}}  —  كشف حساب: {{account.name}} ({{account.number}})",
+              "fontSize": 11,
+              "fontFamily": "Noto Sans Arabic",
+              "fontWeight": "bold",
+              "color": "#0f172a",
+              "textAlign": "center",
+              "direction": "rtl"
+            },
+            "position": { "x": 10, "y": 14, "width": 190, "height": 12 }
+          },
+          {
+            "type": "Table",
+            "id": "st-table",
+            "props": {
+              "dataSource": "transactions",
+              "fitToBounds": true,
+              "showHeader": true,
+              "showTotals": true,
+              "showGrid": true,
+              "showBorder": true,
+              "direction": "rtl",
+              "columns": [
+                {
+                  "header": "Date",
+                  "headerAr": "التاريخ",
+                  "field": "date",
+                  "width": "16%",
+                  "alignment": "center",
+                  "headerAlignment": "center"
+                },
+                {
+                  "header": "Ref",
+                  "headerAr": "المرجع",
+                  "field": "reference",
+                  "width": "14%",
+                  "alignment": "center",
+                  "headerAlignment": "center"
+                },
+                {
+                  "header": "Description",
+                  "headerAr": "البيان",
+                  "field": "description",
+                  "width": "34%",
+                  "alignment": "start",
+                  "headerAlignment": "center"
+                },
+                {
+                  "header": "Debit",
+                  "headerAr": "مدين",
+                  "field": "debit",
+                  "width": "12%",
+                  "alignment": "center",
+                  "headerAlignment": "center",
+                  "totalType": "sum"
+                },
+                {
+                  "header": "Credit",
+                  "headerAr": "دائن",
+                  "field": "credit",
+                  "width": "12%",
+                  "alignment": "center",
+                  "headerAlignment": "center",
+                  "totalType": "sum"
+                },
+                {
+                  "header": "Balance",
+                  "headerAr": "الرصيد",
+                  "field": "balance",
+                  "width": "12%",
+                  "alignment": "center",
+                  "headerAlignment": "center"
+                }
+              ],
+              "style": {
+                "headerBgColor": "#1e293b",
+                "headerTextColor": "#ffffff",
+                "rowBgColor": "#ffffff",
+                "altRowBgColor": "#f8fafc",
+                "borderColor": "#cbd5e1",
+                "borderWidth": 0.5,
+                "headerFontSize": 9,
+                "fontSize": 8.5,
+                "fontFamily": "Noto Sans Arabic",
+                "headerHeight": 24,
+                "rowHeight": 20,
+                "padding": 3
+              }
+            },
+            "position": { "x": 10, "y": 32, "width": 190, "height": 226 }
+          },
+          {
+            "type": "Text",
+            "id": "st-bal",
+            "props": {
+              "content": "الرصيد الختامي: {{account.balance}}",
+              "fontSize": 10,
+              "fontFamily": "Noto Sans Arabic",
+              "fontWeight": "bold",
+              "color": "#0f172a",
+              "textAlign": "end",
+              "direction": "rtl"
+            },
+            "position": { "x": 10, "y": 266, "width": 190, "height": 10 }
+          }
+        ]
+      }
+    ]
+  }
+}

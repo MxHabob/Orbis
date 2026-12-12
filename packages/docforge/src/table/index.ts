@@ -54,64 +54,65 @@ export interface TableStylePreset {
   style: NonNullable<TableNode["props"]["style"]>;
 }
 
-export const TABLE_STYLE_PRESETS: Record<TableStylePresetId, TableStylePreset> = {
-  official: {
-    id: "official",
-    style: {
-      headerBgColor: "#e5e5e5",
-      headerTextColor: "#111111",
-      rowBgColor: "#ffffff",
-      altRowBgColor: "#ffffff",
-      borderColor: "#222222",
-      borderWidth: 0.5,
-      textColor: "#111111",
-      headerFontWeight: "bold",
-      fontFamily: DEFAULT_FONT_FAMILY,
+export const TABLE_STYLE_PRESETS: Record<TableStylePresetId, TableStylePreset> =
+  {
+    official: {
+      id: "official",
+      style: {
+        headerBgColor: "#e5e5e5",
+        headerTextColor: "#111111",
+        rowBgColor: "#ffffff",
+        altRowBgColor: "#ffffff",
+        borderColor: "#222222",
+        borderWidth: 0.5,
+        textColor: "#111111",
+        headerFontWeight: "bold",
+        fontFamily: DEFAULT_FONT_FAMILY,
+      },
     },
-  },
-  modern: {
-    id: "modern",
-    style: {
-      headerBgColor: "#1e3a8a",
-      headerTextColor: "#ffffff",
-      rowBgColor: "#ffffff",
-      altRowBgColor: "#f8fafc",
-      borderColor: "#cbd5e1",
-      borderWidth: 0.6,
-      textColor: "#0f172a",
-      headerFontWeight: "bold",
-      fontFamily: DEFAULT_FONT_FAMILY,
+    modern: {
+      id: "modern",
+      style: {
+        headerBgColor: "#1e3a8a",
+        headerTextColor: "#ffffff",
+        rowBgColor: "#ffffff",
+        altRowBgColor: "#f8fafc",
+        borderColor: "#cbd5e1",
+        borderWidth: 0.6,
+        textColor: "#0f172a",
+        headerFontWeight: "bold",
+        fontFamily: DEFAULT_FONT_FAMILY,
+      },
     },
-  },
-  minimal: {
-    id: "minimal",
-    style: {
-      headerBgColor: "#f1f5f9",
-      headerTextColor: "#0f172a",
-      rowBgColor: "#ffffff",
-      altRowBgColor: "#ffffff",
-      borderColor: "#e2e8f0",
-      borderWidth: 0.5,
-      textColor: "#334155",
-      headerFontWeight: "bold",
-      fontFamily: DEFAULT_FONT_FAMILY,
+    minimal: {
+      id: "minimal",
+      style: {
+        headerBgColor: "#f1f5f9",
+        headerTextColor: "#0f172a",
+        rowBgColor: "#ffffff",
+        altRowBgColor: "#ffffff",
+        borderColor: "#e2e8f0",
+        borderWidth: 0.5,
+        textColor: "#334155",
+        headerFontWeight: "bold",
+        fontFamily: DEFAULT_FONT_FAMILY,
+      },
     },
-  },
-  striped: {
-    id: "striped",
-    style: {
-      headerBgColor: "#0f172a",
-      headerTextColor: "#ffffff",
-      rowBgColor: "#ffffff",
-      altRowBgColor: "#f1f5f9",
-      borderColor: "#cbd5e1",
-      borderWidth: 0.5,
-      textColor: "#1e293b",
-      headerFontWeight: "bold",
-      fontFamily: DEFAULT_FONT_FAMILY,
+    striped: {
+      id: "striped",
+      style: {
+        headerBgColor: "#0f172a",
+        headerTextColor: "#ffffff",
+        rowBgColor: "#ffffff",
+        altRowBgColor: "#f1f5f9",
+        borderColor: "#cbd5e1",
+        borderWidth: 0.5,
+        textColor: "#1e293b",
+        headerFontWeight: "bold",
+        fontFamily: DEFAULT_FONT_FAMILY,
+      },
     },
-  },
-};
+  };
 
 export function getTableStylePreset(
   presetId: TableStylePresetId,
@@ -195,14 +196,24 @@ export function computeTableColumnPositions<T extends TableColumn>(
       const entry = visibleEntries[i]!;
       const cw = widths[i]!;
       currentX -= cw;
-      positions.push({ x: currentX, width: cw, col: entry.col, origIdx: entry.origIdx });
+      positions.push({
+        x: currentX,
+        width: cw,
+        col: entry.col,
+        origIdx: entry.origIdx,
+      });
     }
   } else {
     let currentX = 0;
     for (let i = 0; i < visibleEntries.length; i++) {
       const entry = visibleEntries[i]!;
       const cw = widths[i]!;
-      positions.push({ x: currentX, width: cw, col: entry.col, origIdx: entry.origIdx });
+      positions.push({
+        x: currentX,
+        width: cw,
+        col: entry.col,
+        origIdx: entry.origIdx,
+      });
       currentX += cw;
     }
   }
@@ -269,7 +280,10 @@ export function computeTableColumnDividers(
  */
 export function applyColumnResizeDelta<T extends TableColumn>(
   allCols: readonly T[],
-  divider: Pick<TableColumnDivider, "leftOrigIdx" | "rightOrigIdx" | "leftPct" | "rightPct">,
+  divider: Pick<
+    TableColumnDivider,
+    "leftOrigIdx" | "rightOrigIdx" | "leftPct" | "rightPct"
+  >,
   deltaPx: number,
   tableWidthPx: number,
   minPctCap = 4,
@@ -317,9 +331,10 @@ export function distributeColumnWidthsEqual<T extends TableColumn>(
 /**
  * Summarizes fixed percentage total and auto-sized column count.
  */
-export function summarizeColumnWidths(
-  allCols: readonly TableColumn[],
-): { fixedPct: number; autoCount: number } {
+export function summarizeColumnWidths(allCols: readonly TableColumn[]): {
+  fixedPct: number;
+  autoCount: number;
+} {
   let fixedPct = 0;
   let autoCount = 0;
   for (const c of allCols) {
@@ -375,7 +390,9 @@ export function resolveCellAlignment(
  * matching the Rust `docforge-engine` layout rules.
  */
 export function computeTableRowMetrics(
-  style: (NonNullable<TableNode["props"]["style"]> & { headerHeight?: number }) | undefined,
+  style:
+    | (NonNullable<TableNode["props"]["style"]> & { headerHeight?: number })
+    | undefined,
   tableHeightPx: number,
   showHeader: boolean,
   showTotals: boolean,
@@ -429,7 +446,11 @@ export function expandDynamicSlotsForCanvas(
 
   columns.forEach((col, origIdx) => {
     if (col.kind !== "dynamic-slot") {
-      result.push({ ...col, isDynamicSlotPlaceholder: false, slotOrigIdx: origIdx });
+      result.push({
+        ...col,
+        isDynamicSlotPlaceholder: false,
+        slotOrigIdx: origIdx,
+      });
       return;
     }
     if (col.isVisible === false) return;
@@ -441,7 +462,10 @@ export function expandDynamicSlotsForCanvas(
       if (Number.isFinite(totalPct) && totalPct > 0) {
         sliceWidth = `${Math.round((totalPct / count) * 100) / 100}%`;
       }
-    } else if (typeof col.width === "string" && col.width.trim().endsWith("mm")) {
+    } else if (
+      typeof col.width === "string" &&
+      col.width.trim().endsWith("mm")
+    ) {
       const totalMm = parseFloat(col.width);
       if (Number.isFinite(totalMm) && totalMm > 0) {
         sliceWidth = `${Math.round((totalMm / count) * 100) / 100}mm`;

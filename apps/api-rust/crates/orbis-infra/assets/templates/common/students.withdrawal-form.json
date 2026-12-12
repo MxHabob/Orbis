@@ -1,0 +1,98 @@
+{
+  "code": "students.withdrawal-form",
+  "name": "Student Withdrawal Form",
+  "nameAr": "استمارة انسحاب / سحب ملف طالب",
+  "entityType": "student",
+  "documentType": "REPORT",
+  "pageSize": "A4",
+  "orientation": "portrait",
+  "document": {
+    "version": "2.0",
+    "meta": {
+      "name": "Student Withdrawal Form",
+      "nameAr": "استمارة انسحاب / سحب ملف طالب",
+      "documentType": "REPORT",
+      "entityType": "student",
+      "locale": "ar",
+      "pageSetup": {
+        "size": "A4",
+        "orientation": "portrait",
+        "margins": { "top": 12, "bottom": 12, "left": 12, "right": 12 },
+        "unit": "mm"
+      }
+    },
+    "variables": {
+      "student.name": {
+        "source": "student.name",
+        "type": "string",
+        "label": "Student Name",
+        "labelAr": "اسم الطالب"
+      },
+      "student.studentNumber": {
+        "source": "student.student_number",
+        "type": "string",
+        "label": "Academic ID",
+        "labelAr": "الرقم الأكاديمي"
+      },
+      "student.sectionName": {
+        "source": "student.section_name",
+        "type": "string",
+        "label": "Class",
+        "labelAr": "الصف / المستوى"
+      }
+    },
+    "assets": {},
+    "pages": [
+      {
+        "type": "Page",
+        "id": "p1",
+        "children": [
+          {
+            "type": "Text",
+            "id": "wdr-head",
+            "props": {
+              "content": "{{$org.name_ar}}\nاستمارة انسحاب وسحب ملف طالب",
+              "fontSize": 12,
+              "fontFamily": "Noto Sans Arabic",
+              "fontWeight": "bold",
+              "color": "#0f172a",
+              "textAlign": "center",
+              "direction": "rtl",
+              "lineHeight": 1.5
+            },
+            "position": { "x": 15, "y": 14, "width": 180, "height": 20 }
+          },
+          {
+            "type": "Text",
+            "id": "wdr-body",
+            "props": {
+              "content": "أقر أنا ولي أمر الطالب / {{student.name}} (الرقم الأكاديمي: {{student.studentNumber}} — {{student.sectionName}}) برغبتي في سحب ملف الطالب وإنهاء قيده بالمؤسسة اعتباراً من تاريخ {{$system.date}}، واستلام كامل وثائقه.",
+              "fontSize": 10.5,
+              "fontFamily": "Noto Sans Arabic",
+              "fontWeight": "normal",
+              "color": "#1e293b",
+              "textAlign": "start",
+              "direction": "rtl",
+              "lineHeight": 1.9
+            },
+            "position": { "x": 15, "y": 48, "width": 180, "height": 80 }
+          },
+          {
+            "type": "Text",
+            "id": "wdr-sign",
+            "props": {
+              "content": "توقيع المستلم: ____________________     الشؤون المالية: ____________________     الإدارة: ____________________",
+              "fontSize": 9.5,
+              "fontFamily": "Noto Sans Arabic",
+              "fontWeight": "bold",
+              "color": "#334155",
+              "textAlign": "center",
+              "direction": "rtl"
+            },
+            "position": { "x": 15, "y": 245, "width": 180, "height": 12 }
+          }
+        ]
+      }
+    ]
+  }
+}

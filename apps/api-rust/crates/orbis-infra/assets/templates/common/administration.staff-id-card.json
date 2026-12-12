@@ -1,0 +1,148 @@
+{
+  "code": "administration.staff-id-card",
+  "name": "Staff ID Card",
+  "nameAr": "البطاقة الوظيفية للموظف",
+  "entityType": "employee",
+  "documentType": "ID_CARD",
+  "pageSize": "ID_CARD",
+  "orientation": "landscape",
+  "document": {
+    "version": "2.0",
+    "meta": {
+      "name": "Staff ID Card",
+      "nameAr": "البطاقة الوظيفية للموظف",
+      "documentType": "ID_CARD",
+      "entityType": "employee",
+      "locale": "ar",
+      "pageSetup": {
+        "size": "ID_CARD",
+        "orientation": "landscape",
+        "margins": { "top": 2, "bottom": 2, "left": 2, "right": 2 },
+        "unit": "mm"
+      }
+    },
+    "variables": {
+      "employee.name": {
+        "source": "employee.name",
+        "type": "string",
+        "label": "Employee Name",
+        "labelAr": "اسم الموظف"
+      },
+      "employee.code": {
+        "source": "employee.code",
+        "type": "string",
+        "label": "Employee No.",
+        "labelAr": "الرقم الوظيفي"
+      },
+      "employee.department": {
+        "source": "employee.department",
+        "type": "string",
+        "label": "Department",
+        "labelAr": "القسم / الإدارة"
+      },
+      "employee.jobTitle": {
+        "source": "employee.job_title",
+        "type": "string",
+        "label": "Job Title",
+        "labelAr": "المسمى الوظيفي"
+      }
+    },
+    "assets": {},
+    "pages": [
+      {
+        "type": "Page",
+        "id": "p1",
+        "children": [
+          {
+            "type": "Shape",
+            "id": "emp-bg",
+            "props": {
+              "shapeType": "rectangle",
+              "fillColor": "#ffffff",
+              "strokeColor": "#cbd5e1",
+              "strokeWidth": 0.4,
+              "borderRadius": 2
+            },
+            "position": { "x": 1, "y": 1, "width": 83.6, "height": 51.98 }
+          },
+          {
+            "type": "Shape",
+            "id": "emp-top",
+            "props": {
+              "shapeType": "rectangle",
+              "fillColor": "#1e3a8a",
+              "strokeColor": "#1e3a8a",
+              "strokeWidth": 0,
+              "borderRadius": 2
+            },
+            "position": { "x": 1, "y": 1, "width": 83.6, "height": 13 }
+          },
+          {
+            "type": "Image",
+            "id": "emp-logo",
+            "props": { "src": "{{$org.logo_url}}", "fit": "contain" },
+            "position": { "x": 72, "y": 2.5, "width": 10, "height": 10 }
+          },
+          {
+            "type": "Text",
+            "id": "emp-org",
+            "props": {
+              "content": "{{$org.name_ar}}",
+              "fontSize": 7.5,
+              "fontFamily": "Noto Sans Arabic",
+              "fontWeight": "bold",
+              "color": "#ffffff",
+              "textAlign": "start",
+              "direction": "rtl"
+            },
+            "position": { "x": 4, "y": 4.5, "width": 65, "height": 6 }
+          },
+          {
+            "type": "Image",
+            "id": "emp-photo",
+            "props": { "src": "{{employee.photo_url}}", "fit": "cover" },
+            "position": { "x": 63, "y": 17, "width": 18, "height": 22 }
+          },
+          {
+            "type": "Text",
+            "id": "emp-name",
+            "props": {
+              "content": "{{employee.name}}",
+              "fontSize": 8.5,
+              "fontFamily": "Noto Sans Arabic",
+              "fontWeight": "bold",
+              "color": "#0f172a",
+              "textAlign": "start",
+              "direction": "rtl"
+            },
+            "position": { "x": 4, "y": 17, "width": 56, "height": 7 }
+          },
+          {
+            "type": "Text",
+            "id": "emp-info",
+            "props": {
+              "content": "المسمى: {{employee.jobTitle}}\nالقسم: {{employee.department}}\nالرقم الوظيفي: {{employee.code}}",
+              "fontSize": 6.5,
+              "fontFamily": "Noto Sans Arabic",
+              "fontWeight": "normal",
+              "color": "#334155",
+              "textAlign": "start",
+              "direction": "rtl",
+              "lineHeight": 1.45
+            },
+            "position": { "x": 4, "y": 25, "width": 56, "height": 16 }
+          },
+          {
+            "type": "QRCode",
+            "id": "emp-qr",
+            "props": {
+              "data": "EMP:{{employee.code}}",
+              "errorCorrection": "M"
+            },
+            "position": { "x": 4, "y": 38, "width": 11, "height": 11 }
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,104 @@
+{
+  "code": "students.registration-form",
+  "name": "Student Registration Form",
+  "nameAr": "استمارة تسجيل وقبول طالب",
+  "entityType": "student",
+  "documentType": "REPORT",
+  "pageSize": "A4",
+  "orientation": "portrait",
+  "document": {
+    "version": "2.0",
+    "meta": {
+      "name": "Student Registration Form",
+      "nameAr": "استمارة تسجيل وقبول طالب",
+      "documentType": "REPORT",
+      "entityType": "student",
+      "locale": "ar",
+      "pageSetup": {
+        "size": "A4",
+        "orientation": "portrait",
+        "margins": { "top": 12, "bottom": 12, "left": 12, "right": 12 },
+        "unit": "mm"
+      }
+    },
+    "variables": {
+      "student.name": {
+        "source": "student.name",
+        "type": "string",
+        "label": "Student Name",
+        "labelAr": "اسم الطالب"
+      },
+      "student.studentNumber": {
+        "source": "student.student_number",
+        "type": "string",
+        "label": "Academic ID",
+        "labelAr": "الرقم الأكاديمي"
+      },
+      "student.nationalId": {
+        "source": "student.national_id",
+        "type": "string",
+        "label": "National ID",
+        "labelAr": "رقم الهوية"
+      },
+      "student.sectionName": {
+        "source": "student.section_name",
+        "type": "string",
+        "label": "Class",
+        "labelAr": "الصف / المسار"
+      }
+    },
+    "assets": {},
+    "pages": [
+      {
+        "type": "Page",
+        "id": "p1",
+        "children": [
+          {
+            "type": "Text",
+            "id": "reg-head",
+            "props": {
+              "content": "{{$org.name_ar}}\nاستمارة تسجيل وقبول طالب",
+              "fontSize": 12,
+              "fontFamily": "Noto Sans Arabic",
+              "fontWeight": "bold",
+              "color": "#0f172a",
+              "textAlign": "center",
+              "direction": "rtl",
+              "lineHeight": 1.5
+            },
+            "position": { "x": 15, "y": 14, "width": 180, "height": 20 }
+          },
+          {
+            "type": "Text",
+            "id": "reg-body",
+            "props": {
+              "content": "الاسم الكامل: {{student.name}}\nالرقم الأكاديمي: {{student.studentNumber}}     |     رقم الهوية: {{student.nationalId}}\nالصف / المستوى المسجل به: {{student.sectionName}}\nتاريخ التسجيل: {{$system.date}}",
+              "fontSize": 10.5,
+              "fontFamily": "Noto Sans Arabic",
+              "fontWeight": "normal",
+              "color": "#1e293b",
+              "textAlign": "start",
+              "direction": "rtl",
+              "lineHeight": 1.9
+            },
+            "position": { "x": 15, "y": 44, "width": 180, "height": 90 }
+          },
+          {
+            "type": "Text",
+            "id": "reg-sign",
+            "props": {
+              "content": "توقيع ولي الأمر / الطالب: ____________________          اعتماد شؤون الطلاب: ____________________",
+              "fontSize": 9.5,
+              "fontFamily": "Noto Sans Arabic",
+              "fontWeight": "bold",
+              "color": "#334155",
+              "textAlign": "center",
+              "direction": "rtl"
+            },
+            "position": { "x": 15, "y": 245, "width": 180, "height": 12 }
+          }
+        ]
+      }
+    ]
+  }
+}

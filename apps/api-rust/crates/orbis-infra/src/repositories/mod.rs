@@ -35,6 +35,7 @@ pub mod session_repo;
 pub mod settings_repo;
 pub mod student_repos;
 pub mod system_repo;
+pub mod template_assets;
 pub mod template_catalog;
 pub mod user_repo;
 pub mod workflow_repos;

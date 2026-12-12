@@ -258,7 +258,10 @@ function toggleColumnsSource(enabled: boolean) {
   if (enabled) {
     const nextCols = hasDynamicSlot
       ? columns
-      : [...columns, { id: `slot_${Date.now()}`, ...createDynamicSlotColumn() }];
+      : [
+          ...columns,
+          { id: `slot_${Date.now()}`, ...createDynamicSlotColumn() },
+        ];
     store.updateSelectedProps({
       props: {
         ...nodeProps,
@@ -766,8 +769,8 @@ function applyYemeniCertificateColumnsPreset() {
                       <strong class="font-semibold">⚡ {m.template_inspector_dynamic_columns()}:</strong>
                       <span class="text-muted-foreground">
                         {hasDynamicSlot
-                          ? "حرّك «منطقة الأعمدة الديناميكية» في القائمة لتحديد موضعها وميزانية عرضها."
-                          : "أضف منطقة ديناميكية لتحديد موضع الأعمدة وعرضها."}
+                          ? m.template_inspector_dynamic_slot_move_help()
+                            : m.template_inspector_dynamic_slot_add_help()}
                       </span>
                     </span>
                     {#if !hasDynamicSlot}
@@ -777,7 +780,7 @@ function applyYemeniCertificateColumnsPreset() {
                         onclick={addDynamicSlot}
                         class="h-6 px-2 text-[10px] shrink-0 cursor-pointer"
                       >
-                        + منطقة ديناميكية
+                        {m.template_inspector_add_dynamic_slot()}
                       </Button>
                     {/if}
                   </div>
@@ -792,10 +795,10 @@ function applyYemeniCertificateColumnsPreset() {
                       variant="ghost"
                       size="sm"
                       onclick={distributeColumnWidthsEqual}
-                      title="توزيع عرض الأعمدة بالتساوي"
+                      title={m.template_inspector_distribute_column_widths_equally()}
                       class="h-7 px-2 text-[11px] cursor-pointer"
                     >
-                      توزيع متساوٍ
+                      {m.template_inspector_distribute_equally()}
                     </Button>
                     <Button
                       variant="outline"
@@ -811,8 +814,8 @@ function applyYemeniCertificateColumnsPreset() {
 
                 <!-- Visual Width Distribution Summary -->
                 <div class="flex items-center justify-between rounded bg-muted/50 px-2 py-1 text-[10px] text-muted-foreground">
-                  <span>العرض المحدد: <strong class="font-mono text-foreground">{columnWidthSummary.fixedPct}%</strong></span>
-                  <span>أعمدة تلقائية: <strong class="font-mono text-foreground">{columnWidthSummary.autoCount}</strong></span>
+                  <span>{m.template_inspector_selected_width()} <strong class="font-mono text-foreground">{columnWidthSummary.fixedPct}%</strong></span>
+                  <span>{m.template_inspector_automatic_columns()} <strong class="font-mono text-foreground">{columnWidthSummary.autoCount}</strong></span>
                 </div>
 
                 <div class="inspector-col-list">
@@ -833,7 +836,7 @@ function applyYemeniCertificateColumnsPreset() {
                         >
                           <span class="inspector-col-index">{col.kind === "dynamic-slot" ? "⚡" : `#${idx + 1}`}</span>
                           <span class="inspector-col-title">
-                            {col.kind === "dynamic-slot" ? `منطقة الأعمدة الديناميكية (×${col.previewCount ?? 3})` : (col.headerAr || col.header || col.field)}
+                            {col.kind === "dynamic-slot" ? m.template_inspector_dynamic_columns_region_count({ count: col.previewCount ?? 3 }) : (col.headerAr || col.header || col.field)}
                           </span>
                           <span class="inspector-col-meta">{col.width || "auto"}</span>
                         </button>
@@ -843,7 +846,7 @@ function applyYemeniCertificateColumnsPreset() {
                             size="icon"
                             disabled={idx === 0}
                             onclick={() => moveColumn(idx, -1)}
-                            aria-label="تحريك لأعلى"
+                            aria-label={m.template_inspector_move_up()}
                             class="size-6 text-muted-foreground hover:text-foreground cursor-pointer disabled:opacity-30"
                           >
                             <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 7.5L6 4l3.5 3.5"/></svg>
@@ -853,7 +856,7 @@ function applyYemeniCertificateColumnsPreset() {
                             size="icon"
                             disabled={idx === columns.length - 1}
                             onclick={() => moveColumn(idx, 1)}
-                            aria-label="تحريك لأسفل"
+                            aria-label={m.template_inspector_move_down()}
                             class="size-6 text-muted-foreground hover:text-foreground cursor-pointer disabled:opacity-30"
                           >
                             <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 4.5L6 8l3.5-3.5"/></svg>
@@ -875,7 +878,7 @@ function applyYemeniCertificateColumnsPreset() {
                           <div class="inspector-grid-2">
                             {#if col.kind === "dynamic-slot"}
                               <div class="inspector-field">
-                                <span class="property-label">أعمدة المعاينة (للتجربة)</span>
+                                <span class="property-label">{m.template_inspector_preview_columns()}</span>
                                 <Input
                                   type="number"
                                   min="1"
@@ -921,7 +924,7 @@ function applyYemeniCertificateColumnsPreset() {
                               </div>
                             {/if}
                             <div class="inspector-field">
-                              <span class="property-label">{col.kind === "dynamic-slot" ? "ميزانية العرض" : m.template_inspector_width()}</span>
+                              <span class="property-label">{col.kind === "dynamic-slot" ? m.template_inspector_width_budget() : m.template_inspector_width()}</span>
                               <Input
                                 type="text"
                                 value={col.width || "auto"}
@@ -931,7 +934,7 @@ function applyYemeniCertificateColumnsPreset() {
                               />
                             </div>
                             <div class="inspector-field">
-                              <span class="property-label">محاذاة العنوان</span>
+                              <span class="property-label">{m.template_inspector_header_alignment()}</span>
                               <div class="flex rounded-md border border-border overflow-hidden h-8">
                                 {#each [
                                   { val: "right", label: m.template_inspector_right() },
@@ -1033,12 +1036,12 @@ function applyYemeniCertificateColumnsPreset() {
               <div class="space-y-4 pt-1">
                 <!-- Quick Style Presets -->
                 <div class="space-y-1.5">
-                  <span class="property-label">أنماط جاهزة للجدول</span>
+                  <span class="property-label">{m.template_inspector_table_presets()}</span>
                   <div class="grid grid-cols-4 gap-1.5">
-                    <Button variant="outline" size="xs" onclick={() => applyTableStylePreset("official")} class="h-7 text-[11px] cursor-pointer">رسمي</Button>
-                    <Button variant="outline" size="xs" onclick={() => applyTableStylePreset("modern")} class="h-7 text-[11px] cursor-pointer">عصري</Button>
-                    <Button variant="outline" size="xs" onclick={() => applyTableStylePreset("minimal")} class="h-7 text-[11px] cursor-pointer">بسيط</Button>
-                    <Button variant="outline" size="xs" onclick={() => applyTableStylePreset("striped")} class="h-7 text-[11px] cursor-pointer">مخطط</Button>
+                    <Button variant="outline" size="xs" onclick={() => applyTableStylePreset("official")} class="h-7 text-[11px] cursor-pointer">{m.template_inspector_preset_official()}</Button>
+                    <Button variant="outline" size="xs" onclick={() => applyTableStylePreset("modern")} class="h-7 text-[11px] cursor-pointer">{m.template_inspector_preset_modern()}</Button>
+                    <Button variant="outline" size="xs" onclick={() => applyTableStylePreset("minimal")} class="h-7 text-[11px] cursor-pointer">{m.template_inspector_preset_minimal()}</Button>
+                    <Button variant="outline" size="xs" onclick={() => applyTableStylePreset("striped")} class="h-7 text-[11px] cursor-pointer">{m.template_inspector_preset_striped()}</Button>
                   </div>
                 </div>
 
@@ -1158,7 +1161,7 @@ function applyYemeniCertificateColumnsPreset() {
                     />
                   </div>
                   <div class="inspector-field">
-                    <span class="property-label">ارتفاع الترويسة</span>
+                    <span class="property-label">{m.template_inspector_header_height()}</span>
                     <Input
                       type="number"
                       min="12"

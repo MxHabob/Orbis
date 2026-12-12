@@ -762,8 +762,6 @@
   "common_print_multi_up_scale_to_fit_desc": "تصغير القالب تلقائياً ليناسب الخانة",
   "common_print_multi_up_sheet_size": "حجم الورق",
   "common_print_multi_up_sheets_needed": "الأوراق المطلوبة",
-  "common_print_multi_up_start_batch": "بدء الطباعة",
-  "common_print_multi_up_start_batch_count": "طباعة {count} مستند",
   "common_print_multi_up_suggested_layouts": "التوزيعات المقترحة",
   "common_print_multi_up_template": "القالب",
   "common_print_scope": "نطاق الطباعة",

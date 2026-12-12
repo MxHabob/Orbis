@@ -762,8 +762,6 @@
   "common_print_multi_up_scale_to_fit_desc": "Automatically scale templates to fit each slot",
   "common_print_multi_up_sheet_size": "Sheet Size",
   "common_print_multi_up_sheets_needed": "Sheets Needed",
-  "common_print_multi_up_start_batch": "Start Printing",
-  "common_print_multi_up_start_batch_count": "Print {count} documents",
   "common_print_multi_up_suggested_layouts": "Suggested Layouts",
   "common_print_multi_up_template": "Template",
   "common_print_scope": "Print scope",

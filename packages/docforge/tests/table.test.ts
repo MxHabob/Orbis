@@ -38,9 +38,21 @@ describe("@docforge/core fonts", () => {
 
 describe("@docforge/core table", () => {
   const sampleCols: TableColumn[] = [
-    { header: "#", headerAr: "م", field: "index", width: "10%", isVisible: true },
+    {
+      header: "#",
+      headerAr: "م",
+      field: "index",
+      width: "10%",
+      isVisible: true,
+    },
     { header: "Name", headerAr: "اسم الطالب", field: "name", isVisible: true },
-    { header: "Total", headerAr: "المجموع", field: "total", width: "20%", isVisible: true },
+    {
+      header: "Total",
+      headerAr: "المجموع",
+      field: "total",
+      width: "20%",
+      isVisible: true,
+    },
   ];
 
   test("resolves mixed percentage and auto column widths to exact table width", () => {
@@ -77,7 +89,10 @@ describe("@docforge/core table", () => {
   });
 
   test("distributes widths equally and summarizes fixed vs auto", () => {
-    expect(summarizeColumnWidths(sampleCols)).toEqual({ fixedPct: 30, autoCount: 1 });
+    expect(summarizeColumnWidths(sampleCols)).toEqual({
+      fixedPct: 30,
+      autoCount: 1,
+    });
     const equal = distributeColumnWidthsEqual(sampleCols);
     expect(equal.map((c) => c.width)).toEqual(["33.3%", "33.3%", "33.3%"]);
   });

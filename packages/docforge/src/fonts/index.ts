@@ -34,10 +34,7 @@ export const SUPPORTED_FONT_FAMILIES: readonly SupportedFontOption[] = [
 export function resolveSupportedFontFamily(fontFamily?: string | null): string {
   if (!fontFamily) return DEFAULT_FONT_FAMILY;
   const normalized = fontFamily.trim();
-  if (
-    normalized === "Noto Sans Arabic" ||
-    normalized === "DejaVu Sans"
-  ) {
+  if (normalized === "Noto Sans Arabic" || normalized === "DejaVu Sans") {
     return normalized;
   }
   if (normalized.toLowerCase() === "dejavusans") {

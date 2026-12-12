@@ -1,0 +1,148 @@
+{
+  "code": "examinations.student-exam-card",
+  "name": "Student Exam Admission Card",
+  "nameAr": "بطاقة دخول الاختبارات",
+  "entityType": "student",
+  "documentType": "EXAM_CARD",
+  "pageSize": "A5",
+  "orientation": "landscape",
+  "document": {
+    "version": "2.0",
+    "meta": {
+      "name": "Student Exam Admission Card",
+      "nameAr": "بطاقة دخول الاختبارات",
+      "documentType": "EXAM_CARD",
+      "entityType": "student",
+      "locale": "ar",
+      "pageSetup": {
+        "size": "A5",
+        "orientation": "landscape",
+        "margins": { "top": 6, "bottom": 6, "left": 6, "right": 6 },
+        "unit": "mm"
+      }
+    },
+    "variables": {
+      "student.name": {
+        "source": "student.name",
+        "type": "string",
+        "label": "Student Name",
+        "labelAr": "اسم الطالب"
+      },
+      "student.studentNumber": {
+        "source": "student.student_number",
+        "type": "string",
+        "label": "Academic ID",
+        "labelAr": "الرقم الأكاديمي"
+      },
+      "student.seatNumber": {
+        "source": "student.seat_number",
+        "type": "string",
+        "label": "Seat No.",
+        "labelAr": "رقم الجلوس"
+      },
+      "student.sectionName": {
+        "source": "student.section_name",
+        "type": "string",
+        "label": "Class",
+        "labelAr": "الصف والشعبة"
+      },
+      "exam.room": {
+        "source": "exam.room",
+        "type": "string",
+        "label": "Exam Hall",
+        "labelAr": "القاعة / اللجنة"
+      }
+    },
+    "assets": {},
+    "pages": [
+      {
+        "type": "Page",
+        "id": "p1",
+        "children": [
+          {
+            "type": "Shape",
+            "id": "ex-frame",
+            "props": {
+              "shapeType": "rectangle",
+              "fillColor": "#ffffff",
+              "strokeColor": "#cbd5e1",
+              "strokeWidth": 0.6,
+              "borderRadius": 2
+            },
+            "position": { "x": 6, "y": 6, "width": 198, "height": 136 }
+          },
+          {
+            "type": "Shape",
+            "id": "ex-head",
+            "props": {
+              "shapeType": "rectangle",
+              "fillColor": "#0f172a",
+              "strokeColor": "#0f172a",
+              "strokeWidth": 0,
+              "borderRadius": 2
+            },
+            "position": { "x": 6, "y": 6, "width": 198, "height": 22 }
+          },
+          {
+            "type": "Text",
+            "id": "ex-title",
+            "props": {
+              "content": "{{$org.name_ar}}  —  بطاقة دخول الاختبارات",
+              "fontSize": 11,
+              "fontFamily": "Noto Sans Arabic",
+              "fontWeight": "bold",
+              "color": "#ffffff",
+              "textAlign": "center",
+              "direction": "rtl"
+            },
+            "position": { "x": 14, "y": 12, "width": 182, "height": 10 }
+          },
+          {
+            "type": "Image",
+            "id": "ex-photo",
+            "props": { "src": "{{student.photo_url}}", "fit": "cover" },
+            "position": { "x": 168, "y": 36, "width": 28, "height": 34 }
+          },
+          {
+            "type": "Text",
+            "id": "ex-details",
+            "props": {
+              "content": "اسم الطالب: {{student.name}}\nالرقم الأكاديمي: {{student.studentNumber}}\nالصف والشعبة: {{student.sectionName}}\nرقم الجلوس: {{student.seatNumber}}     |     القاعة: {{exam.room}}",
+              "fontSize": 10,
+              "fontFamily": "Noto Sans Arabic",
+              "fontWeight": "bold",
+              "color": "#0f172a",
+              "textAlign": "start",
+              "direction": "rtl",
+              "lineHeight": 1.8
+            },
+            "position": { "x": 14, "y": 36, "width": 148, "height": 42 }
+          },
+          {
+            "type": "QRCode",
+            "id": "ex-qr",
+            "props": {
+              "data": "EXAM:{{student.studentNumber}}:{{student.seatNumber}}",
+              "errorCorrection": "M"
+            },
+            "position": { "x": 14, "y": 106, "width": 24, "height": 24 }
+          },
+          {
+            "type": "Text",
+            "id": "ex-note",
+            "props": {
+              "content": "يُرجى إبراز هذه البطاقة عند دخول قاعة الاختبار.   |   اعتماد الإدارة: ________________",
+              "fontSize": 9,
+              "fontFamily": "Noto Sans Arabic",
+              "fontWeight": "normal",
+              "color": "#475569",
+              "textAlign": "center",
+              "direction": "rtl"
+            },
+            "position": { "x": 44, "y": 114, "width": 152, "height": 10 }
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,179 @@
+{
+  "code": "finance.disbursement-voucher",
+  "name": "Payment Disbursement Voucher",
+  "nameAr": "سند صرف مالي",
+  "entityType": "finance",
+  "documentType": "VOUCHER",
+  "pageSize": "A5",
+  "orientation": "landscape",
+  "document": {
+    "version": "2.0",
+    "meta": {
+      "name": "Payment Disbursement Voucher",
+      "nameAr": "سند صرف مالي",
+      "documentType": "VOUCHER",
+      "entityType": "finance",
+      "locale": "ar",
+      "pageSetup": {
+        "size": "A5",
+        "orientation": "landscape",
+        "margins": { "top": 6, "bottom": 6, "left": 6, "right": 6 },
+        "unit": "mm"
+      }
+    },
+    "variables": {
+      "voucher.number": {
+        "source": "voucher.number",
+        "type": "string",
+        "label": "Voucher No.",
+        "labelAr": "رقم السند"
+      },
+      "voucher.date": {
+        "source": "voucher.date",
+        "type": "date",
+        "label": "Date",
+        "labelAr": "التاريخ"
+      },
+      "voucher.amount": {
+        "source": "voucher.amount",
+        "type": "number",
+        "label": "Amount",
+        "labelAr": "المبلغ"
+      },
+      "voucher.currency": {
+        "source": "voucher.currency",
+        "type": "string",
+        "label": "Currency",
+        "labelAr": "العملة"
+      },
+      "payee.name": {
+        "source": "payee.name",
+        "type": "string",
+        "label": "Paid To",
+        "labelAr": "يصرف لأمر"
+      },
+      "voucher.description": {
+        "source": "voucher.description",
+        "type": "string",
+        "label": "Description",
+        "labelAr": "البيان"
+      }
+    },
+    "assets": {},
+    "pages": [
+      {
+        "type": "Page",
+        "id": "p1",
+        "children": [
+          {
+            "type": "Shape",
+            "id": "dis-frame",
+            "props": {
+              "shapeType": "rectangle",
+              "fillColor": "#ffffff",
+              "strokeColor": "#cbd5e1",
+              "strokeWidth": 0.6,
+              "borderRadius": 2
+            },
+            "position": { "x": 6, "y": 6, "width": 198, "height": 136 }
+          },
+          {
+            "type": "Shape",
+            "id": "dis-head",
+            "props": {
+              "shapeType": "rectangle",
+              "fillColor": "#991b1b",
+              "strokeColor": "#991b1b",
+              "strokeWidth": 0,
+              "borderRadius": 2
+            },
+            "position": { "x": 6, "y": 6, "width": 198, "height": 22 }
+          },
+          {
+            "type": "Text",
+            "id": "dis-title",
+            "props": {
+              "content": "{{$org.name_ar}}  —  سند صرف مالي",
+              "fontSize": 11,
+              "fontFamily": "Noto Sans Arabic",
+              "fontWeight": "bold",
+              "color": "#ffffff",
+              "textAlign": "start",
+              "direction": "rtl"
+            },
+            "position": { "x": 80, "y": 12, "width": 118, "height": 10 }
+          },
+          {
+            "type": "Text",
+            "id": "dis-num",
+            "props": {
+              "content": "رقم: {{voucher.number}}  |  {{voucher.date}}",
+              "fontSize": 9.5,
+              "fontFamily": "Noto Sans Arabic",
+              "fontWeight": "bold",
+              "color": "#fee2e2",
+              "textAlign": "end",
+              "direction": "rtl"
+            },
+            "position": { "x": 12, "y": 12, "width": 65, "height": 10 }
+          },
+          {
+            "type": "Shape",
+            "id": "dis-amt-box",
+            "props": {
+              "shapeType": "rectangle",
+              "fillColor": "#fef2f2",
+              "strokeColor": "#fecaca",
+              "strokeWidth": 0.5,
+              "borderRadius": 2
+            },
+            "position": { "x": 14, "y": 34, "width": 60, "height": 16 }
+          },
+          {
+            "type": "Text",
+            "id": "dis-amt",
+            "props": {
+              "content": "المبلغ: {{voucher.amount}} {{voucher.currency}}",
+              "fontSize": 11,
+              "fontFamily": "Noto Sans Arabic",
+              "fontWeight": "bold",
+              "color": "#991b1b",
+              "textAlign": "center",
+              "direction": "rtl"
+            },
+            "position": { "x": 16, "y": 38, "width": 56, "height": 8 }
+          },
+          {
+            "type": "Text",
+            "id": "dis-body",
+            "props": {
+              "content": "يصرف للسيد / السادة: {{payee.name}}\nوذلك مقابل: {{voucher.description}}",
+              "fontSize": 10.5,
+              "fontFamily": "Noto Sans Arabic",
+              "fontWeight": "normal",
+              "color": "#0f172a",
+              "textAlign": "start",
+              "direction": "rtl",
+              "lineHeight": 1.8
+            },
+            "position": { "x": 80, "y": 36, "width": 116, "height": 50 }
+          },
+          {
+            "type": "Text",
+            "id": "dis-sign",
+            "props": {
+              "content": "المستلم: ______________     أمين الصندوق: ______________     المدير المالي: ______________",
+              "fontSize": 8.5,
+              "fontFamily": "Noto Sans Arabic",
+              "fontWeight": "bold",
+              "color": "#334155",
+              "textAlign": "center",
+              "direction": "rtl"
+            },
+            "position": { "x": 12, "y": 118, "width": 184, "height": 10 }
+          }
+        ]
+      }
+    ]
+  }
+}

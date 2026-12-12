@@ -1,0 +1,117 @@
+{
+  "code": "academic.class-schedule",
+  "name": "Weekly Class Schedule",
+  "nameAr": "الجدول الدراسي الأسبوعي",
+  "entityType": "section",
+  "documentType": "REPORT",
+  "pageSize": "A4",
+  "orientation": "landscape",
+  "document": {
+    "version": "2.0",
+    "meta": {
+      "name": "Weekly Class Schedule",
+      "nameAr": "الجدول الدراسي الأسبوعي",
+      "documentType": "REPORT",
+      "entityType": "section",
+      "locale": "ar",
+      "pageSetup": {
+        "size": "A4",
+        "orientation": "landscape",
+        "margins": { "top": 8, "bottom": 8, "left": 8, "right": 8 },
+        "unit": "mm"
+      }
+    },
+    "variables": {
+      "section.name": {
+        "source": "section.name",
+        "type": "string",
+        "label": "Class & Section",
+        "labelAr": "الصف والشعبة"
+      }
+    },
+    "assets": {},
+    "pages": [
+      {
+        "type": "Page",
+        "id": "p1",
+        "children": [
+          {
+            "type": "Shape",
+            "id": "sch-header",
+            "props": {
+              "shapeType": "rectangle",
+              "fillColor": "#0f172a",
+              "strokeColor": "#0f172a",
+              "strokeWidth": 0,
+              "borderRadius": 2
+            },
+            "position": { "x": 8, "y": 8, "width": 281, "height": 22 }
+          },
+          {
+            "type": "Text",
+            "id": "sch-title",
+            "props": {
+              "content": "{{$org.name_ar}}  —  الجدول الدراسي الأسبوعي  ({{section.name}})",
+              "fontSize": 11.5,
+              "fontFamily": "Noto Sans Arabic",
+              "fontWeight": "bold",
+              "color": "#ffffff",
+              "textAlign": "center",
+              "direction": "rtl"
+            },
+            "position": { "x": 14, "y": 14, "width": 269, "height": 10 }
+          },
+          {
+            "type": "Table",
+            "id": "sch-grid",
+            "props": {
+              "dataSource": "matrix",
+              "columnsSource": "tableColumns",
+              "fitToBounds": true,
+              "columns": [
+                {
+                  "header": "Day",
+                  "headerAr": "اليوم",
+                  "field": "dayLabel",
+                  "width": "14%",
+                  "alignment": "center",
+                  "headerAlignment": "center",
+                  "fontWeight": "bold"
+                },
+                {
+                  "kind": "dynamic-slot",
+                  "previewCount": 6,
+                  "header": "Periods",
+                  "headerAr": "الحصص",
+                  "field": "$dynamic",
+                  "width": "86%",
+                  "alignment": "center",
+                  "headerAlignment": "center"
+                }
+              ],
+              "showHeader": true,
+              "showGrid": true,
+              "showBorder": true,
+              "direction": "rtl",
+              "style": {
+                "headerBgColor": "#1e293b",
+                "headerTextColor": "#ffffff",
+                "rowBgColor": "#ffffff",
+                "altRowBgColor": "#f8fafc",
+                "borderColor": "#cbd5e1",
+                "borderWidth": 0.5,
+                "headerFontSize": 9,
+                "fontSize": 8.5,
+                "fontFamily": "Noto Sans Arabic",
+                "headerHeight": 24,
+                "rowHeight": 36,
+                "padding": 3.0
+              }
+            },
+            "position": { "x": 8, "y": 34, "width": 281, "height": 164 }
+          }
+        ]
+      }
+    ]
+  }
+}

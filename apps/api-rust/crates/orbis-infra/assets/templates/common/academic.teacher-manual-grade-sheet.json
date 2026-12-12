@@ -1,0 +1,225 @@
+{
+  "code": "academic.teacher-manual-grade-sheet",
+  "name": "Teacher Manual Grade Sheet",
+  "nameAr": "سجل الدرجات اليدوي للمعلم",
+  "entityType": "section",
+  "documentType": "REPORT",
+  "pageSize": "A4",
+  "orientation": "portrait",
+  "document": {
+    "version": "2.0",
+    "meta": {
+      "name": "Teacher Manual Grade Sheet",
+      "nameAr": "سجل الدرجات اليدوي للمعلم",
+      "documentType": "REPORT",
+      "entityType": "section",
+      "locale": "ar",
+      "pageSetup": {
+        "size": "A4",
+        "orientation": "portrait",
+        "margins": { "top": 6, "bottom": 6, "left": 6, "right": 6 },
+        "unit": "mm"
+      }
+    },
+    "variables": {
+      "sheet.sectionName": {
+        "source": "sheet.sectionName",
+        "type": "string",
+        "label": "Section",
+        "labelAr": "الصف والشعبة"
+      },
+      "sheet.subjectName": {
+        "source": "sheet.subjectName",
+        "type": "string",
+        "label": "Subject",
+        "labelAr": "المادة"
+      },
+      "sheet.teacherName": {
+        "source": "sheet.teacherName",
+        "type": "string",
+        "label": "Teacher",
+        "labelAr": "أستاذ المادة"
+      },
+      "report.periodName": {
+        "source": "report.periodName",
+        "type": "string",
+        "label": "Period",
+        "labelAr": "الفترة"
+      }
+    },
+    "assets": {},
+    "pages": [
+      {
+        "type": "Page",
+        "id": "p1",
+        "children": [
+          {
+            "type": "Shape",
+            "id": "tgs-letterhead",
+            "props": {
+              "shapeType": "rectangle",
+              "fillColor": "#f8fafc",
+              "strokeColor": "#cbd5e1",
+              "strokeWidth": 0.5,
+              "borderRadius": 2
+            },
+            "position": { "x": 7, "y": 7, "width": 196, "height": 30 }
+          },
+          {
+            "type": "Text",
+            "id": "tgs-org-col",
+            "props": {
+              "content": "{{$org.name_ar}}\nأستاذ المادة: {{sheet.teacherName}}",
+              "fontSize": 9,
+              "fontFamily": "Noto Sans Arabic",
+              "fontWeight": "bold",
+              "color": "#0f172a",
+              "textAlign": "start",
+              "direction": "rtl",
+              "lineHeight": 1.45
+            },
+            "position": { "x": 124, "y": 10, "width": 75, "height": 16 }
+          },
+          {
+            "type": "Image",
+            "id": "tgs-school-logo",
+            "props": { "src": "{{$org.logo_url}}", "fit": "contain" },
+            "position": { "x": 95, "y": 9, "width": 20, "height": 16 }
+          },
+          {
+            "type": "Text",
+            "id": "tgs-meta-col",
+            "props": {
+              "content": "الصف والشعبة: {{sheet.sectionName}}\nالمادة: {{sheet.subjectName}}",
+              "fontSize": 9,
+              "fontFamily": "Noto Sans Arabic",
+              "fontWeight": "bold",
+              "color": "#0f172a",
+              "textAlign": "end",
+              "direction": "rtl",
+              "lineHeight": 1.45
+            },
+            "position": { "x": 11, "y": 10, "width": 75, "height": 16 }
+          },
+          {
+            "type": "Text",
+            "id": "tgs-title-col",
+            "props": {
+              "content": "سجل الدرجات  |  العام: {{AcademicCalendar.name}}  |  الفترة: {{report.periodName}}",
+              "fontSize": 10,
+              "fontFamily": "Noto Sans Arabic",
+              "fontWeight": "bold",
+              "color": "#0f172a",
+              "textAlign": "center",
+              "direction": "rtl",
+              "lineHeight": 1.35
+            },
+            "position": { "x": 11, "y": 28, "width": 188, "height": 7 }
+          },
+          {
+            "type": "Table",
+            "id": "tgs-register-grid",
+            "props": {
+              "dataSource": "rows",
+              "columnsSource": "tableColumns",
+              "fitToBounds": false,
+              "columns": [
+                {
+                  "header": "#",
+                  "headerAr": "م",
+                  "field": "index",
+                  "width": "4%",
+                  "alignment": "center",
+                  "headerAlignment": "center"
+                },
+                {
+                  "header": "Student Name",
+                  "headerAr": "اسم الطالب",
+                  "field": "studentName",
+                  "width": "22%",
+                  "alignment": "start",
+                  "headerAlignment": "center"
+                },
+                {
+                  "header": "Student No.",
+                  "headerAr": "الرقم الأكاديمي",
+                  "field": "studentNumber",
+                  "width": "14%",
+                  "alignment": "center",
+                  "headerAlignment": "center"
+                },
+                {
+                  "kind": "dynamic-slot",
+                  "previewCount": 5,
+                  "header": "Assessments",
+                  "headerAr": "التقييمات",
+                  "field": "$dynamic",
+                  "width": "36%",
+                  "alignment": "center",
+                  "headerAlignment": "center"
+                },
+                {
+                  "header": "Total",
+                  "headerAr": "المجموع",
+                  "field": "total",
+                  "width": "8%",
+                  "alignment": "center",
+                  "headerAlignment": "center"
+                },
+                {
+                  "header": "Outcome",
+                  "headerAr": "المحصلة",
+                  "field": "outcome",
+                  "width": "8%",
+                  "alignment": "center",
+                  "headerAlignment": "center"
+                },
+                {
+                  "header": "Notes",
+                  "headerAr": "الملاحظات",
+                  "field": "notes",
+                  "width": "8%",
+                  "alignment": "start",
+                  "headerAlignment": "center"
+                }
+              ],
+              "showHeader": true,
+              "showGrid": true,
+              "showBorder": true,
+              "direction": "rtl",
+              "style": {
+                "headerBgColor": "#e2e8f0",
+                "headerTextColor": "#0f172a",
+                "rowBgColor": "#ffffff",
+                "altRowBgColor": "#f8fafc",
+                "fontFamily": "Noto Sans Arabic",
+                "borderColor": "#475569",
+                "borderWidth": 0.5,
+                "headerFontSize": 8.0,
+                "fontSize": 8.0,
+                "headerHeight": 24.0,
+                "rowHeight": 28.0,
+                "padding": 2.0
+              }
+            },
+            "position": { "x": 7, "y": 40, "width": 196, "height": 230 }
+          },
+          {
+            "type": "Text",
+            "id": "tgs-footer",
+            "props": {
+              "content": "توقيع أستاذ المادة: _______________________          اعتماد الإدارة: _______________________          التاريخ: ____ / ____ / 20____",
+              "fontSize": 8.5,
+              "fontFamily": "Noto Sans Arabic",
+              "fontWeight": "bold",
+              "color": "#334155",
+              "textAlign": "center",
+              "direction": "rtl"
+            },
+            "position": { "x": 10, "y": 276, "width": 190, "height": 10 }
+          }
+        ]
+      }
+    ]
+  }
+}

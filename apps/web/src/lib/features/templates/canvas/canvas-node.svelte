@@ -207,7 +207,14 @@ const tableLayout = $derived.by(() => {
   const showGrid = nodeProps.showGrid !== false;
   const showBorder = nodeProps.showBorder !== false;
 
-  const metrics = computeTableRowMetrics(style, h, showHeader, showTotals, dpi, 1);
+  const metrics = computeTableRowMetrics(
+    style,
+    h,
+    showHeader,
+    showTotals,
+    dpi,
+    1,
+  );
 
   return {
     cols: colPositions.map((cp) => cp.col),
