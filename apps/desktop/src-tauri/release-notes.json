@@ -2,6 +2,28 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "1.2.31",
+      "releaseDate": "2026-12-12",
+      "title": "Orbis v1.2.31",
+      "subtitle": "Discover what's new in this release.",
+      "sections": [
+        {
+          "type": "feature",
+          "title": "Added",
+          "items": [
+            {
+              "title": "Added",
+              "description": "implement dynamic channel creation in syncMulverseRelease function"
+            },
+            {
+              "title": "Added",
+              "description": "enhance report generation with improved organization metadata handling and error parsing"
+            }
+          ]
+        }
+      ]
+    },
+    {
       "version": "1.2.30",
       "releaseDate": "2026-12-12",
       "title": "Orbis v1.2.30",
