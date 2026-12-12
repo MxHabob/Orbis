@@ -14,7 +14,12 @@ import * as m from "$lib/paraglide/messages";
 import { mmToPx, pxToMm } from "@docforge/core/canvas";
 import { findNode, getPageDimensions, getPages } from "@docforge/core";
 import type { SnapLine, BoundingBox, PageSetup } from "@docforge/core";
-import { calcSmartSnap, calcSmartResizeSnap } from "@docforge/core";
+import {
+  applyColumnResizeDelta,
+  calcSmartResizeSnap,
+  calcSmartSnap,
+  computeTableColumnDividers,
+} from "@docforge/core";
 import SnapLinesOverlay from "./snap-lines-overlay.svelte";
 
 let {
@@ -139,6 +144,71 @@ let rubberBandStartX = $state(0);
 let rubberBandStartY = $state(0);
 let rubberBandEndX = $state(0);
 let rubberBandEndY = $state(0);
+
+// ── Table Column Resize State ────────────────────────────────
+let resizingColIdx = $state<number | null>(null);
+let resizingColLabel = $state<string>("");
+
+const selectedTableInfo = $derived.by(() => {
+  if (selectionRects.length !== 1) return null;
+  const rect = selectionRects[0]!;
+  const node = findNode(store.document, rect.id) as any;
+  if (!node || node.type !== "Table" || node.locked) return null;
+  const props = node.props || {};
+  const allCols: any[] = Array.isArray(props.columns) ? props.columns : [];
+  const isRtl = (props.direction || props.style?.direction || "rtl") === "rtl";
+  const dividers = computeTableColumnDividers(
+    allCols,
+    rect.x,
+    rect.w,
+    isRtl,
+    vp.dpi,
+    vp.zoom,
+  );
+  if (dividers.length === 0) return null;
+
+  return { node, rect, allCols, dividers };
+});
+
+function startColResize(
+  e: MouseEvent,
+  divIdx: number,
+  info: NonNullable<typeof selectedTableInfo>,
+) {
+  e.preventDefault();
+  e.stopPropagation();
+  const div = info.dividers[divIdx];
+  if (!div) return;
+
+  const startClientX = e.clientX;
+  const tableWidthPx = info.rect.w;
+
+  resizingColIdx = divIdx;
+  resizingColLabel = `${div.rightPct.toFixed(1)}% | ${div.leftPct.toFixed(1)}%`;
+
+  const onMove = (ev: MouseEvent) => {
+    const result = applyColumnResizeDelta(
+      info.allCols,
+      div,
+      ev.clientX - startClientX,
+      tableWidthPx,
+    );
+    resizingColLabel = `${result.leftPct.toFixed(1)}% | ${result.rightPct.toFixed(1)}%`;
+    store.updateNodeProps(info.node.id, {
+      props: { ...(info.node.props || {}), columns: result.columns },
+    } as any);
+  };
+
+  const onUp = () => {
+    resizingColIdx = null;
+    resizingColLabel = "";
+    window.removeEventListener("mousemove", onMove);
+    window.removeEventListener("mouseup", onUp);
+  };
+
+  window.addEventListener("mousemove", onMove);
+  window.addEventListener("mouseup", onUp);
+}
 
 const rubberBandRect = $derived.by(() => {
   if (!isRubberBanding) return null;
@@ -879,6 +949,56 @@ function getHandles(r: { x: number; y: number; w: number; h: number }) {
       />
     {/each}
   {/each}
+
+  <!-- Direct on-canvas Table Column Resize Handles -->
+  {#if selectedTableInfo}
+    {@const info = selectedTableInfo}
+    {#each info.dividers as div, di (di)}
+      <!-- svelte-ignore a11y_no_static_element_interactions -->
+      <g class="group cursor-col-resize" pointer-events="all">
+        <line
+          x1={div.x}
+          y1={info.rect.y}
+          x2={div.x}
+          y2={info.rect.y + info.rect.h}
+          stroke={resizingColIdx === di ? "#2563eb" : "transparent"}
+          stroke-width={resizingColIdx === di ? 2 : 1}
+          pointer-events="none"
+        />
+        <rect
+          x={div.x - 4}
+          y={info.rect.y}
+          width="8"
+          height={info.rect.h}
+          fill="transparent"
+          style="cursor: col-resize;"
+          onmousedown={(e) => startColResize(e, di, info)}
+        />
+        <rect
+          x={div.x - 2.5}
+          y={info.rect.y + 4}
+          width="5"
+          height="14"
+          rx="2.5"
+          fill={resizingColIdx === di ? "#2563eb" : "#3b82f6"}
+          stroke="white"
+          stroke-width="1"
+          opacity={resizingColIdx === di ? 1 : 0.75}
+          style="cursor: col-resize;"
+          onmousedown={(e) => startColResize(e, di, info)}
+        />
+      </g>
+    {/each}
+    {#if resizingColIdx !== null && info.dividers[resizingColIdx]}
+      {@const activeDiv = info.dividers[resizingColIdx]!}
+      <g transform="translate({activeDiv.x}, {info.rect.y - 22})" pointer-events="none">
+        <rect x="-42" y="0" width="84" height="16" rx="4" fill="#1e293b" />
+        <text x="0" y="8" text-anchor="middle" dominant-baseline="central" fill="white" font-size="9" font-family="monospace">
+          {resizingColLabel}
+        </text>
+      </g>
+    {/if}
+  {/if}
 
   <!-- Rubber band selection rectangle -->
   {#if isRubberBanding && rubberBandRect}

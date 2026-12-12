@@ -156,3 +156,38 @@ export {
 export type { ValidationIssue, ValidationResult } from "./validation";
 // ── Validation ───────────────────────────────────────────────
 export { validateDocument } from "./validation";
+
+// ── Supported Engine Fonts ───────────────────────────────────
+export {
+  DEFAULT_FONT_FAMILY,
+  resolveSupportedFontFamily,
+  SUPPORTED_FONT_FAMILIES,
+} from "./fonts";
+export type { SupportedFontOption } from "./fonts";
+
+// ── Table Layout, Resize & Presets ───────────────────────────
+export {
+  applyColumnResizeDelta,
+  computeTableColumnDividers,
+  computeTableColumnPositions,
+  computeTableRowMetrics,
+  createDynamicSlotColumn,
+  distributeColumnWidthsEqual,
+  expandDynamicSlotsForCanvas,
+  getTableStylePreset,
+  PT_TO_MM,
+  resolveCellAlignment,
+  resolveTableColumnWidths,
+  summarizeColumnWidths,
+  TABLE_STYLE_PRESETS,
+} from "./table";
+export type {
+  ExpandedCanvasColumn,
+  ResolvedCellAlignment,
+  TableColumnDivider,
+  TableColumnEntry,
+  TableColumnPosition,
+  TableRowMetrics,
+  TableStylePreset,
+  TableStylePresetId,
+} from "./table";

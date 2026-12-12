@@ -254,6 +254,12 @@ export interface TableNode extends BaseNode {
 }
 
 export interface TableColumn {
+  /** Optional unique column identifier */
+  id?: string;
+  /** Column kind: static column or dynamic-slot expansion zone */
+  kind?: "static" | "dynamic-slot";
+  /** Number of generic placeholder columns to render on the design canvas for a dynamic-slot */
+  previewCount?: number;
   /** Column header label */
   header: string;
   headerAr?: string;
@@ -267,6 +273,7 @@ export interface TableColumn {
   /** Text alignment */
   align?: "start" | "center" | "end";
   alignment?: "left" | "center" | "right" | "start" | "end";
+  headerAlignment?: "left" | "center" | "right" | "start" | "end";
   /** Formatter to apply to values */
   formatter?: string;
   format?: string;

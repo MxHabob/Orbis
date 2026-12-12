@@ -45,8 +45,11 @@ pub struct TextElement {
     pub font_style: FontStyle,
     pub color: Color,
     pub text_align: TextAlign,
+    pub vertical_align: VerticalAlign,
     pub direction: TextDirection,
     pub line_height: f32,
+    pub clip: bool,
+    pub auto_shrink: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -236,6 +239,8 @@ pub enum TextAlign {
     Start,
     Center,
     End,
+    Left,
+    Right,
     Justify,
 }
 
@@ -247,13 +252,24 @@ impl Default for TextAlign {
 
 impl TextAlign {
     pub fn from_str_opt(s: Option<&str>) -> Self {
-        match s {
+        match s.map(|v| v.trim().to_ascii_lowercase()).as_deref() {
             Some("center") => TextAlign::Center,
-            Some("end") | Some("right") => TextAlign::End,
+            Some("left") => TextAlign::Left,
+            Some("right") => TextAlign::Right,
+            Some("end") => TextAlign::End,
             Some("justify") => TextAlign::Justify,
             _ => TextAlign::Start,
         }
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum VerticalAlign {
+    #[default]
+    Top,
+    Middle,
+    Bottom,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

@@ -301,7 +301,17 @@ impl FontCache {
             return Some(font);
         }
 
-        // Fallback: default family
+        // Fallback: default family with requested weight/style (preserves Bold on legacy fonts)
+        let default_weighted_key = FontKey {
+            family: self.default_family.clone(),
+            weight,
+            style,
+        };
+        if let Some(font) = self.fonts.get(&default_weighted_key) {
+            return Some(font);
+        }
+
+        // Fallback: default family, Normal weight
         let default_key = FontKey {
             family: self.default_family.clone(),
             weight: 400,

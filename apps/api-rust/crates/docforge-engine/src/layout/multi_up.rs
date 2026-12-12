@@ -971,14 +971,17 @@ mod tests {
             width: 100.0,
             height: 50.0,
             content: "Test".to_string(),
-            font_family: "Rubik".to_string(),
+            font_family: "Noto Sans Arabic".to_string(),
             font_size: 12.0,
             font_weight: FontWeight::Normal,
             font_style: FontStyle::Normal,
             color: Color::BLACK,
             text_align: TextAlign::Start,
+            vertical_align: VerticalAlign::Top,
             direction: TextDirection::Ltr,
             line_height: 15.0,
+            clip: false,
+            auto_shrink: false,
         });
 
         let offset = offset_element(&elem, 50.0, 100.0);

@@ -404,6 +404,12 @@ pub struct TableColumnDef {
     /// Unique column identifier.
     #[serde(default)]
     pub id: String,
+    /// Column kind: "static" (default) or "dynamic-slot".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+    /// Design-time placeholder count for dynamic-slot columns.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preview_count: Option<usize>,
     /// Display header text.
     #[serde(default)]
     pub header: String,
@@ -470,6 +476,8 @@ pub struct TableStyle {
     pub text_color: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub font_family: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub header_height: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub row_height: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]

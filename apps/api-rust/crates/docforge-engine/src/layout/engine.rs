@@ -156,14 +156,17 @@ impl<'a> LayoutEngine<'a> {
                         width: content_width,
                         height: wm_size * 1.5,
                         content: text.clone(),
-                        font_family: "Amiri".into(),
+                        font_family: "Noto Sans Arabic".into(),
                         font_size: wm_size,
                         font_weight: FontWeight::Bold,
                         font_style: FontStyle::Normal,
                         color: wm_color,
                         text_align: TextAlign::Center,
+                        vertical_align: VerticalAlign::Top,
                         direction: TextDirection::Rtl,
                         line_height: wm_size * 1.2,
+                        clip: false,
+                        auto_shrink: false,
                     }));
                 }
             }
@@ -201,6 +204,7 @@ impl<'a> LayoutEngine<'a> {
                                     .and_then(Color::from_hex)
                                     .unwrap_or(Color::BLACK),
                                 text_align: TextAlign::from_str_opt(t.props.text_align.as_deref()),
+                                vertical_align: VerticalAlign::Top,
                                 direction: TextDirection::from_str_opt(
                                     t.props.direction.as_deref(),
                                 ),
@@ -208,6 +212,8 @@ impl<'a> LayoutEngine<'a> {
                                     font_size,
                                     t.props.line_height,
                                 ),
+                                clip: false,
+                                auto_shrink: false,
                             }));
                         }
                     }
@@ -334,6 +340,7 @@ impl<'a> LayoutEngine<'a> {
                                     .and_then(Color::from_hex)
                                     .unwrap_or(Color::new(100, 116, 139)),
                                 text_align: TextAlign::from_str_opt(t.props.text_align.as_deref()),
+                                vertical_align: VerticalAlign::Top,
                                 direction: TextDirection::from_str_opt(
                                     t.props.direction.as_deref(),
                                 ),
@@ -341,6 +348,8 @@ impl<'a> LayoutEngine<'a> {
                                     font_size,
                                     t.props.line_height,
                                 ),
+                                clip: false,
+                                auto_shrink: false,
                             }));
                         }
                     }
@@ -357,14 +366,17 @@ impl<'a> LayoutEngine<'a> {
                             width: content_width,
                             height: footer_h,
                             content: text,
-                            font_family: "Amiri".into(),
+                            font_family: "Noto Sans Arabic".into(),
                             font_size: 8.5,
                             font_weight: FontWeight::Normal,
                             font_style: FontStyle::Normal,
                             color: Color::new(100, 116, 139),
                             text_align: TextAlign::Center,
+                            vertical_align: VerticalAlign::Top,
                             direction: TextDirection::Ltr,
                             line_height: 11.0,
+                            clip: false,
+                            auto_shrink: false,
                         }));
                     }
                 }
@@ -596,11 +608,14 @@ fn layout_absolute_node(
                 font_style: FontStyle::Normal,
                 color: col,
                 text_align: align,
+                vertical_align: VerticalAlign::Top,
                 direction: dir,
                 line_height: resolve_text_line_height(
                     n.props.font_size as f32,
                     n.props.line_height,
                 ),
+                clip: false,
+                auto_shrink: false,
             })])
         }
         EvaluatedNode::Image(n) => Ok(vec![PositionedElement::Image(build_image_element(
@@ -1126,12 +1141,15 @@ pub fn layout_table_elements(
         .collect();
     let font_family = style
         .and_then(|s| s.font_family.as_deref())
-        .unwrap_or("Amiri")
+        .unwrap_or("Noto Sans Arabic")
         .to_string();
-    let mut header_font_size = header_font_size;
-    let mut header_h = style.and_then(|s| s.row_height).unwrap_or(24.0) as f32;
-    let mut row_h = style.and_then(|s| s.row_height).unwrap_or(20.0) as f32;
     let mut padding = style.and_then(|s| s.padding).unwrap_or(3.5) as f32;
+    let mut header_font_size = header_font_size;
+    let mut header_h = style
+        .and_then(|s| s.header_height)
+        .unwrap_or_else(|| (header_font_size as f64 * 1.35 + padding as f64 * 2.0).max(22.0))
+        as f32;
+    let mut row_h = style.and_then(|s| s.row_height).unwrap_or(20.0) as f32;
 
     if table.props.show_header {
         let max_header_lines = cols
@@ -1221,7 +1239,7 @@ pub fn layout_table_elements(
                 x: cell_x + padding,
                 y: text_y,
                 width: (col_w - 2.0 * padding).max(1.0),
-                height: header_h,
+                height: (header_h - 2.0 * padding).max(header_font_size),
                 content: text_content.to_string(),
                 font_family: font_family.clone(),
                 font_size: header_font_size,
@@ -1229,12 +1247,15 @@ pub fn layout_table_elements(
                 font_style: FontStyle::Normal,
                 color: header_text_col,
                 text_align: align,
+                vertical_align: VerticalAlign::Middle,
                 direction: if is_rtl {
                     TextDirection::Rtl
                 } else {
                     TextDirection::Ltr
                 },
                 line_height: header_font_size * 1.2,
+                clip: true,
+                auto_shrink: true,
             }));
         }
 
@@ -1348,17 +1369,16 @@ pub fn layout_table_elements(
                 font_weight: FontWeight::Bold,
                 font_style: FontStyle::Normal,
                 color: Color::new(15, 23, 42),
-                text_align: if is_rtl {
-                    TextAlign::End
-                } else {
-                    TextAlign::Start
-                },
+                text_align: TextAlign::Start,
+                vertical_align: VerticalAlign::Middle,
                 direction: if is_rtl {
                     TextDirection::Rtl
                 } else {
                     TextDirection::Ltr
                 },
                 line_height: font_size * 1.2,
+                clip: true,
+                auto_shrink: false,
             }));
             current_y += row_h;
         }
@@ -1406,19 +1426,15 @@ pub fn layout_table_elements(
                     TextAlign::from_str_opt(Some(a.as_str()))
                 } else if raw_val.as_ref().map(|v| v.is_number()).unwrap_or(false) {
                     TextAlign::Center
-                } else if is_rtl {
-                    TextAlign::End
                 } else {
                     TextAlign::Start
                 };
 
-                let text_y = current_y + ((row_h - font_size) * 0.35).max(1.0);
-
                 elements.push(PositionedElement::Text(TextElement {
                     x: cell_x + padding,
-                    y: text_y,
+                    y: current_y + padding,
                     width: (col_w - 2.0 * padding).max(1.0),
-                    height: row_h,
+                    height: (row_h - 2.0 * padding).max(font_size),
                     content: formatted,
                     font_family: font_family.clone(),
                     font_size,
@@ -1426,12 +1442,15 @@ pub fn layout_table_elements(
                     font_style: FontStyle::Normal,
                     color: cell_color,
                     text_align: align,
+                    vertical_align: VerticalAlign::Middle,
                     direction: if is_rtl {
                         TextDirection::Rtl
                     } else {
                         TextDirection::Ltr
                     },
                     line_height: font_size * 1.2,
+                    clip: true,
+                    auto_shrink: false,
                 }));
             }
 
@@ -1485,12 +1504,15 @@ pub fn layout_table_elements(
                         font_style: FontStyle::Normal,
                         color: Color::new(30, 41, 59),
                         text_align: align,
+                        vertical_align: VerticalAlign::Middle,
                         direction: if is_rtl {
                             TextDirection::Rtl
                         } else {
                             TextDirection::Ltr
                         },
                         line_height: font_size * 1.2,
+                        clip: true,
+                        auto_shrink: false,
                     }));
                 }
             }
@@ -1552,12 +1574,15 @@ pub fn layout_table_elements(
                     font_style: FontStyle::Normal,
                     color: Color::new(15, 23, 42),
                     text_align: align,
+                    vertical_align: VerticalAlign::Middle,
                     direction: if is_rtl {
                         TextDirection::Rtl
                     } else {
                         TextDirection::Ltr
                     },
                     line_height: font_size * 1.2,
+                    clip: true,
+                    auto_shrink: false,
                 }));
             }
         }
@@ -1872,11 +1897,14 @@ fn extract_positioned_elements(
                 font_style: FontStyle::Normal,
                 color: col,
                 text_align: align,
+                vertical_align: VerticalAlign::Top,
                 direction: dir,
                 line_height: resolve_text_line_height(
                     n.props.font_size as f32,
                     n.props.line_height,
                 ),
+                clip: false,
+                auto_shrink: false,
             }));
         }
         EvaluatedNode::Separator(n) => {
@@ -2069,7 +2097,7 @@ mod tests {
                         content: "Hello {{name}}".to_string(),
                         position: None,
                         font_size: 12.0,
-                        font_family: "Rubik".to_string(),
+                        font_family: "Noto Sans Arabic".to_string(),
                         font_weight: Some("normal".to_string()),
                         color: Some("#ff0000".to_string()),
                         text_align: Some("start".to_string()),
@@ -2085,7 +2113,7 @@ mod tests {
                         content: "Orbis TMS".to_string(),
                         position: None,
                         font_size: 10.0,
-                        font_family: "Rubik".to_string(),
+                        font_family: "Noto Sans Arabic".to_string(),
                         font_weight: Some("bold".to_string()),
                         color: Some("#00ff00".to_string()),
                         text_align: Some("center".to_string()),
@@ -2382,6 +2410,8 @@ mod tests {
             columns: vec![
                 TableColumnDef {
                     id: "seq".to_string(),
+                    kind: None,
+                    preview_count: None,
                     header: "م".to_string(),
                     header_ar: Some("م".to_string()),
                     field: "seq".to_string(),
@@ -2397,6 +2427,8 @@ mod tests {
                 },
                 TableColumnDef {
                     id: "subject".to_string(),
+                    kind: None,
+                    preview_count: None,
                     header: "المادة".to_string(),
                     header_ar: Some("المادة".to_string()),
                     field: "subject".to_string(),
@@ -2412,6 +2444,8 @@ mod tests {
                 },
                 TableColumnDef {
                     id: "score".to_string(),
+                    kind: None,
+                    preview_count: None,
                     header: "الدرجة".to_string(),
                     header_ar: Some("الدرجة".to_string()),
                     field: "score".to_string(),
@@ -2460,6 +2494,7 @@ mod tests {
                 font_weight: None,
                 text_color: None,
                 font_family: Some(font_family.to_string()),
+                header_height: None,
                 row_height: Some(22.0),
                 padding: Some(4.0),
                 direction: Some("rtl".to_string()),
@@ -2547,7 +2582,7 @@ mod tests {
         });
         assert_eq!(
             subject_cell.map(|text| text.text_align),
-            Some(TextAlign::End)
+            Some(TextAlign::Right)
         );
 
         // Ensure total sum (98 + 94 + 91 + 95 = 378) is computed and present

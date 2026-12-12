@@ -7,6 +7,7 @@
 use crate::expr::evaluator::{evaluate_condition, evaluate_expression, resolve_path};
 use crate::model::nodes::*;
 use serde_json::Value;
+use std::collections::HashMap;
 
 fn with_deferred_page_vars(context: &Value) -> Value {
     let mut cloned = context.clone();
@@ -245,54 +246,7 @@ pub fn evaluate_node_tree(node: &TemplateNode, context: &Value) -> Vec<Evaluated
                         Vec<crate::model::nodes::TableColumnDef>,
                     >(val.clone())
                     {
-                        if !dynamic_cols.is_empty() {
-                            let static_cols = props.columns.clone();
-                            let static_by_field: std::collections::HashMap<
-                                String,
-                                crate::model::nodes::TableColumnDef,
-                            > = static_cols
-                                .iter()
-                                .filter(|col| !col.field.trim().is_empty())
-                                .map(|col| (col.field.clone(), col.clone()))
-                                .collect();
-
-                            let mut merged =
-                                Vec::with_capacity(dynamic_cols.len() + static_cols.len());
-                            let mut seen_dynamic_fields = std::collections::HashSet::new();
-                            for mut dynamic_col in dynamic_cols {
-                                seen_dynamic_fields.insert(dynamic_col.field.clone());
-                                if let Some(static_col) = static_by_field.get(&dynamic_col.field) {
-                                    if !static_col.header.trim().is_empty() {
-                                        dynamic_col.header = static_col.header.clone();
-                                    }
-                                    if !static_col
-                                        .header_ar
-                                        .as_deref()
-                                        .unwrap_or("")
-                                        .trim()
-                                        .is_empty()
-                                    {
-                                        dynamic_col.header_ar = static_col.header_ar.clone();
-                                    }
-                                    dynamic_col.width =
-                                        static_col.width.clone().or(dynamic_col.width);
-                                    dynamic_col.alignment =
-                                        static_col.alignment.clone().or(dynamic_col.alignment);
-                                    dynamic_col.header_alignment = static_col
-                                        .header_alignment
-                                        .clone()
-                                        .or(dynamic_col.header_alignment);
-                                    dynamic_col.is_visible = static_col.is_visible;
-                                }
-                                merged.push(dynamic_col);
-                            }
-                            for static_col in static_cols {
-                                if !seen_dynamic_fields.contains(&static_col.field) {
-                                    merged.push(static_col);
-                                }
-                            }
-                            props.columns = merged;
-                        }
+                        props.columns = resolve_dynamic_table_columns(&props.columns, dynamic_cols);
                     }
                 }
             }
@@ -443,6 +397,146 @@ pub fn evaluate_node_tree(node: &TemplateNode, context: &Value) -> Vec<Evaluated
     }
 }
 
+fn merge_static_override(
+    mut dynamic_col: crate::model::nodes::TableColumnDef,
+    static_col: &crate::model::nodes::TableColumnDef,
+) -> crate::model::nodes::TableColumnDef {
+    if !static_col.header.trim().is_empty() {
+        dynamic_col.header = static_col.header.clone();
+    }
+    if !static_col
+        .header_ar
+        .as_deref()
+        .unwrap_or("")
+        .trim()
+        .is_empty()
+    {
+        dynamic_col.header_ar = static_col.header_ar.clone();
+    }
+    dynamic_col.width = static_col.width.clone().or(dynamic_col.width);
+    dynamic_col.alignment = static_col.alignment.clone().or(dynamic_col.alignment);
+    dynamic_col.header_alignment = static_col
+        .header_alignment
+        .clone()
+        .or(dynamic_col.header_alignment);
+    dynamic_col.is_visible = static_col.is_visible;
+    dynamic_col
+}
+
+fn divide_slot_width(slot_width: Option<&str>, count: usize) -> Option<String> {
+    let count = count.max(1) as f64;
+    let raw = slot_width?.trim();
+    if let Some(pct_str) = raw.strip_suffix('%') {
+        if let Ok(pct) = pct_str.trim().parse::<f64>() {
+            if pct > 0.0 {
+                return Some(format!("{:.3}%", pct / count));
+            }
+        }
+    } else if let Some(mm_str) = raw.strip_suffix("mm") {
+        if let Ok(mm) = mm_str.trim().parse::<f64>() {
+            if mm > 0.0 {
+                return Some(format!("{:.3}mm", mm / count));
+            }
+        }
+    }
+    None
+}
+
+fn resolve_dynamic_table_columns(
+    template_cols: &[crate::model::nodes::TableColumnDef],
+    dynamic_cols: Vec<crate::model::nodes::TableColumnDef>,
+) -> Vec<crate::model::nodes::TableColumnDef> {
+    let has_slot = template_cols
+        .iter()
+        .any(|c| c.kind.as_deref() == Some("dynamic-slot"));
+
+    if dynamic_cols.is_empty() {
+        return template_cols
+            .iter()
+            .filter(|c| c.kind.as_deref() != Some("dynamic-slot"))
+            .cloned()
+            .collect();
+    }
+
+    if !has_slot {
+        let static_by_field: HashMap<String, crate::model::nodes::TableColumnDef> = template_cols
+            .iter()
+            .filter(|col| !col.field.trim().is_empty())
+            .map(|col| (col.field.clone(), col.clone()))
+            .collect();
+
+        let mut merged = Vec::with_capacity(dynamic_cols.len() + template_cols.len());
+        let mut seen_dynamic_fields = std::collections::HashSet::new();
+        for dynamic_col in dynamic_cols {
+            seen_dynamic_fields.insert(dynamic_col.field.clone());
+            if let Some(static_col) = static_by_field.get(&dynamic_col.field) {
+                merged.push(merge_static_override(dynamic_col, static_col));
+            } else {
+                merged.push(dynamic_col);
+            }
+        }
+        for static_col in template_cols {
+            if !seen_dynamic_fields.contains(&static_col.field) {
+                merged.push(static_col.clone());
+            }
+        }
+        return merged;
+    }
+
+    let static_fields: std::collections::HashSet<String> = template_cols
+        .iter()
+        .filter(|c| c.kind.as_deref() != Some("dynamic-slot") && !c.field.trim().is_empty())
+        .map(|c| c.field.clone())
+        .collect();
+
+    let mut dynamic_by_field: HashMap<String, crate::model::nodes::TableColumnDef> = HashMap::new();
+    let mut unanchored_dynamic = Vec::new();
+    for dyn_col in dynamic_cols {
+        if static_fields.contains(&dyn_col.field) {
+            dynamic_by_field.insert(dyn_col.field.clone(), dyn_col);
+        } else {
+            unanchored_dynamic.push(dyn_col);
+        }
+    }
+
+    let mut resolved = Vec::with_capacity(template_cols.len() + unanchored_dynamic.len());
+    let mut slot_expanded = false;
+
+    for col in template_cols {
+        if col.kind.as_deref() == Some("dynamic-slot") {
+            if !col.is_visible || slot_expanded {
+                continue;
+            }
+            slot_expanded = true;
+            let slice_width = divide_slot_width(col.width.as_deref(), unanchored_dynamic.len());
+            for mut dyn_col in unanchored_dynamic.iter().cloned() {
+                if let Some(ref w) = slice_width {
+                    dyn_col.width = Some(w.clone());
+                }
+                if col.alignment.is_some() {
+                    dyn_col.alignment = col.alignment.clone();
+                }
+                if col.header_alignment.is_some() {
+                    dyn_col.header_alignment = col.header_alignment.clone();
+                }
+                if col.font_weight.is_some() {
+                    dyn_col.font_weight = col.font_weight.clone();
+                }
+                if col.text_color.is_some() {
+                    dyn_col.text_color = col.text_color.clone();
+                }
+                resolved.push(dyn_col);
+            }
+        } else if let Some(dyn_match) = dynamic_by_field.remove(&col.field) {
+            resolved.push(merge_static_override(dyn_match, col));
+        } else {
+            resolved.push(col.clone());
+        }
+    }
+
+    resolved
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -509,5 +603,48 @@ mod tests {
         assert_eq!(table.props.columns[1].field, "comp_written");
         assert_eq!(table.props.columns[2].field, "notes");
         assert_eq!(table.props.columns[3].field, "gpa");
+    }
+
+    #[test]
+    fn dynamic_slot_expands_in_place_and_divides_width_budget() {
+        let table: TemplateNode = serde_json::from_value(json!({
+            "type": "Table",
+            "id": "custom-register",
+            "props": {
+                "columnsSource": "tableColumns",
+                "columns": [
+                    { "header": "#", "field": "index", "width": "5%" },
+                    { "header": "Name", "field": "studentName", "width": "25%", "alignment": "start" },
+                    { "kind": "dynamic-slot", "header": "Dynamic", "field": "$dynamic", "width": "40%", "alignment": "center", "headerAlignment": "center" },
+                    { "header": "Notes", "field": "notes", "width": "30%" }
+                ],
+                "dataSource": "rows"
+            }
+        }))
+        .unwrap();
+        let context = json!({
+            "tableColumns": [
+                { "header": "Name", "field": "studentName", "width": "50%" },
+                { "header": "Midterm", "field": "midterm" },
+                { "header": "Lab", "field": "lab" },
+                { "header": "Notes", "field": "notes", "width": "10%" }
+            ],
+            "rows": []
+        });
+
+        let evaluated = evaluate_node_tree(&table, &context);
+        let EvaluatedNode::Table(table) = &evaluated[0] else {
+            panic!("expected evaluated table node");
+        };
+        assert_eq!(table.props.columns.len(), 5);
+        assert_eq!(table.props.columns[0].field, "index");
+        assert_eq!(table.props.columns[1].field, "studentName");
+        assert_eq!(table.props.columns[1].width.as_deref(), Some("25%"));
+        assert_eq!(table.props.columns[2].field, "midterm");
+        assert_eq!(table.props.columns[2].width.as_deref(), Some("20.000%"));
+        assert_eq!(table.props.columns[3].field, "lab");
+        assert_eq!(table.props.columns[3].width.as_deref(), Some("20.000%"));
+        assert_eq!(table.props.columns[4].field, "notes");
+        assert_eq!(table.props.columns[4].width.as_deref(), Some("30%"));
     }
 }

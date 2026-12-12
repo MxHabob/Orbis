@@ -1,6 +1,11 @@
 <script lang="ts">
 import * as m from "$lib/paraglide/messages";
 import { untrack, type Snippet } from "svelte";
+import {
+  DEFAULT_TEMPLATE_FONT,
+  SUPPORTED_FONT_FAMILIES,
+  resolveSupportedFontFamily,
+} from "../shared/fonts";
 /**
  * ContextToolbar — Contextual top toolbar that changes based on selection.
  *
@@ -80,16 +85,7 @@ let {
   shareAction?: Snippet;
 } = $props();
 
-const FONT_FAMILIES = [
-  {
-    id: "ibm-plex-sans-arabic",
-    label: "IBM Plex Sans Arabic",
-    value: "IBM Plex Sans Arabic",
-  },
-  { id: "rubik", label: "Rubik", value: "Rubik" },
-  { id: "tahoma", label: "Tahoma", value: "Tahoma" },
-  { id: "arial", label: "Arial", value: "Arial" },
-];
+const FONT_FAMILIES = [...SUPPORTED_FONT_FAMILIES];
 
 const FONT_SIZES = [
   6, 8, 10, 12, 14, 16, 18, 21, 24, 28, 32, 36, 42, 48, 56, 64, 72, 80, 88, 96,
@@ -236,7 +232,7 @@ function handleAlign(
         <div class="w-[110px]">
           <ComboboxDropdown
             items={FONT_FAMILIES}
-            selectedItem={FONT_FAMILIES.find(f => f.value === (nodeProps.fontFamily || "IBM Plex Sans Arabic")) || { id: "custom", label: nodeProps.fontFamily || "IBM Plex Sans Arabic", value: nodeProps.fontFamily || "IBM Plex Sans Arabic" }}
+            selectedItem={FONT_FAMILIES.find(f => f.value === resolveSupportedFontFamily(nodeProps.fontFamily)) || FONT_FAMILIES[0]}
             onSelect={(item) => updateProp("fontFamily", item.value)}
             class="h-8"
             placeholder={m.shared_ui_font()}
