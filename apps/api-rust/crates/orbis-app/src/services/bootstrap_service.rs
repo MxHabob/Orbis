@@ -165,18 +165,28 @@ impl InstitutionBlueprintConfig {
 
         match institution_type {
             InstitutionType::School => {
-                let calculation_inputs = if profile.country_code == "YE" {
+                let calculation_inputs = match profile.country_code.as_str() {
                     // Official Yemeni Ministry of Education term aggregation: Coursework (20) + Exam (30) = 50 pts (40% / 60%)
-                    vec![
+                    "YE" => vec![
                         ("coursework".to_string(), Decimal::new(4, 1)),
                         ("examination".to_string(), Decimal::new(6, 1)),
-                    ]
-                } else {
-                    vec![
+                    ],
+                    // Saudi Ministry of Education term: Coursework (40%) + Midterm (20%) + Final Exam (40%)
+                    "SA" => vec![
+                        ("coursework".to_string(), Decimal::new(4, 1)),
+                        ("midterm".to_string(), Decimal::new(2, 1)),
+                        ("examination".to_string(), Decimal::new(4, 1)),
+                    ],
+                    // Egyptian Ministry of Education term: Year Work (40%) + Final Exam (60%)
+                    "EG" => vec![
+                        ("coursework".to_string(), Decimal::new(4, 1)),
+                        ("examination".to_string(), Decimal::new(6, 1)),
+                    ],
+                    _ => vec![
                         ("coursework".to_string(), Decimal::new(4, 1)),
                         ("examination".to_string(), Decimal::new(5, 1)),
                         ("participation".to_string(), Decimal::new(1, 1)),
-                    ]
+                    ],
                 };
 
                 Self {

@@ -650,3 +650,158 @@ pub fn apply_operational_defaults(
     // 8. Approval Workflow Policies
     settings.workflow = default_workflow_policies(institution_type);
 }
+
+/// Official Yemeni school term & certificate assessment schemes.
+pub fn school_assessment_schemes(
+    org_id: uuid::Uuid,
+) -> Vec<super::super::assessment_scheme::AssessmentScheme> {
+    use super::super::assessment_scheme::{
+        AssessmentComponent, AssessmentComponentKind, AssessmentLevel, AssessmentScheme,
+        InstitutionScope,
+    };
+    use chrono::Utc;
+    use rust_decimal::Decimal;
+    use uuid::Uuid;
+
+    let now = Utc::now();
+    let term_agg = AssessmentScheme {
+        id: Uuid::new_v4(),
+        org_id,
+        name: "School Term Evaluation (50 pts)".to_string(),
+        name_ar: Some("محصلة الفصل الدراسي المدرسي (50 درجة)".to_string()),
+        description: Some(
+            "Yemeni standard school term: Monthly Coursework Average(20) + Term Exam(30) = 50"
+                .to_string(),
+        ),
+        max_score: Decimal::from(50),
+        formula: None,
+        level: AssessmentLevel::Term,
+        institution_scope: InstitutionScope::School,
+        components: vec![
+            AssessmentComponent {
+                code: "coursework_contribution".to_string(),
+                name: "Monthly Coursework Contribution".to_string(),
+                name_ar: Some("محصلة الأعمال الشهرية".to_string()),
+                max_score: Decimal::from(20),
+                weight: Decimal::ONE,
+                sort_order: 1,
+                is_required: true,
+                component_type: Some(AssessmentComponentKind::Coursework),
+                min_score: None,
+            },
+            AssessmentComponent {
+                code: "term_exam".to_string(),
+                name: "Term Final Examination".to_string(),
+                name_ar: Some("اختبار نهاية الفصل".to_string()),
+                max_score: Decimal::from(30),
+                weight: Decimal::ONE,
+                sort_order: 2,
+                is_required: true,
+                component_type: Some(AssessmentComponentKind::FinalExam),
+                min_score: Some(Decimal::from(10)),
+            },
+        ],
+        is_default: true,
+        is_system: true,
+        source_document: None,
+        source_authority: None,
+        verification_status: None,
+        effective_date: None,
+        policy_version: 0,
+        min_attendance_ratio: None,
+        pass_threshold: None,
+        created_at: now,
+        updated_at: now,
+    };
+
+    let secondary_cert = AssessmentScheme {
+        id: Uuid::new_v4(),
+        org_id,
+        name: "Secondary Certificate (Thanawiya)".to_string(),
+        name_ar: Some("الشهادة الثانوية العامة".to_string()),
+        description: Some(
+            "Yemen secondary certificate: Ministerial Exam(80) + Cumulative Prior-Year Average(20) = 100"
+                .to_string(),
+        ),
+        max_score: Decimal::from(100),
+        formula: None,
+        level: AssessmentLevel::Certificate,
+        institution_scope: InstitutionScope::School,
+        components: vec![
+            AssessmentComponent {
+                code: "ministerial_exam".to_string(),
+                name: "Ministerial Examination".to_string(),
+                name_ar: Some("الاختبار الوزاري".to_string()),
+                max_score: Decimal::from(80),
+                weight: Decimal::ONE,
+                sort_order: 1,
+                is_required: true,
+                component_type: Some(AssessmentComponentKind::FinalExam),
+                min_score: None,
+            },
+            AssessmentComponent {
+                code: "cumulative_prior_years".to_string(),
+                name: "Cumulative Prior-Year Average".to_string(),
+                name_ar: Some("الدرجة التراكمية من السنوات السابقة".to_string()),
+                max_score: Decimal::from(20),
+                weight: Decimal::ONE,
+                sort_order: 2,
+                is_required: true,
+                component_type: Some(AssessmentComponentKind::Coursework),
+                min_score: None,
+            },
+        ],
+        is_default: true,
+        is_system: true,
+        source_document: Some("Yemen MoE Sana'a — Secondary Certificate Examination Regulations".to_string()),
+        source_authority: Some("Ministry of Education and Scientific Research, Sana'a".to_string()),
+        verification_status: Some("verified".to_string()),
+        effective_date: None,
+        policy_version: 1,
+        min_attendance_ratio: Some(Decimal::new(75, 2)),
+        pass_threshold: Some(Decimal::new(50, 2)),
+        created_at: now,
+        updated_at: now,
+    };
+
+    let basic_cert = AssessmentScheme {
+        id: Uuid::new_v4(),
+        org_id,
+        name: "Basic Education Certificate (Grade 9)".to_string(),
+        name_ar: Some("شهادة التعليم الأساسي (الصف التاسع)".to_string()),
+        description: Some(
+            "Yemen basic education certificate examination — centrally administered by MoE Sana'a."
+                .to_string(),
+        ),
+        max_score: Decimal::from(100),
+        formula: None,
+        level: AssessmentLevel::Certificate,
+        institution_scope: InstitutionScope::School,
+        components: vec![AssessmentComponent {
+            code: "certificate_exam".to_string(),
+            name: "Certificate Examination".to_string(),
+            name_ar: Some("اختبار الشهادة الأساسية".to_string()),
+            max_score: Decimal::from(100),
+            weight: Decimal::ONE,
+            sort_order: 1,
+            is_required: true,
+            component_type: Some(AssessmentComponentKind::FinalExam),
+            min_score: None,
+        }],
+        is_default: true,
+        is_system: true,
+        source_document: Some(
+            "Yemen MoE Sana'a — Basic Education Certificate Regulations".to_string(),
+        ),
+        source_authority: Some("Ministry of Education and Scientific Research, Sana'a".to_string()),
+        verification_status: Some("partially_verified".to_string()),
+        effective_date: None,
+        policy_version: 1,
+        min_attendance_ratio: Some(Decimal::new(75, 2)),
+        pass_threshold: Some(Decimal::new(50, 2)),
+        created_at: now,
+        updated_at: now,
+    };
+
+    vec![term_agg, secondary_cert, basic_cert]
+}

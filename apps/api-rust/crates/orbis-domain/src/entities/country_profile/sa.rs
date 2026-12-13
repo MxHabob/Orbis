@@ -3,9 +3,10 @@ use rust_decimal::Decimal;
 use uuid::Uuid;
 
 use super::{
-    CountryGradingPolicy, CountryProfile, EducationLevel, EducationStage, RegulatoryAuthority,
-    standard_arab_grade_bands,
+    CountryCalendarTemplate, CountryGradingPolicy, CountryProfile, EducationLevel, EducationStage,
+    RegulatoryAuthority, SupplementaryPeriodDef, standard_arab_grade_bands,
 };
+use crate::entities::academic_period::{PeriodKind, PeriodType};
 
 fn level(code: &str, name: &str, name_ar: &str, order: u32) -> EducationLevel {
     EducationLevel {
@@ -117,7 +118,63 @@ pub fn build() -> CountryProfile {
             s.extend(super::generic::standard_all_subjects());
             s
         },
-        calendar_template: None,
+        calendar_template: Some(CountryCalendarTemplate {
+            code: "SA-OFFICIAL-SCHOOL".to_string(),
+            name: "Saudi Arabia Official School Calendar Template".to_string(),
+            name_ar: "قالب التقويم الدراسي الرسمي — المملكة العربية السعودية".to_string(),
+            hijri_start_year: super::ye::current_hijri_year(),
+            hijri_start_month: 2,
+            hijri_start_day: 20,
+            gregorian_years: String::new(),
+            decision_number: None,
+            decision_date_hijri: None,
+            decision_date_gregorian: None,
+            authority: "Ministry of Education, Kingdom of Saudi Arabia".to_string(),
+            authority_ar: "وزارة التعليم — المملكة العربية السعودية".to_string(),
+            school_week_days: 5,
+            total_calendar_days: 365,
+            total_holiday_days: 60,
+            preparation_days: 5,
+            supplementary_periods: vec![
+                SupplementaryPeriodDef {
+                    code: "SA-ADMIN-PREP".to_string(),
+                    name: "Administrative & Teaching Staff Return".to_string(),
+                    name_ar: "عودة الهيئتين الإدارية والتعليمية".to_string(),
+                    period_type: PeriodType::Custom,
+                    period_kind: PeriodKind::Preparatory,
+                    start_offset_days: -7,
+                    duration_days: 5,
+                    sort_order: -10,
+                    parent_term_code: None,
+                },
+                SupplementaryPeriodDef {
+                    code: "SA-MIDYEAR-BREAK".to_string(),
+                    name: "Mid-Year Break".to_string(),
+                    name_ar: "إجازة منتصف العام الدراسي".to_string(),
+                    period_type: PeriodType::Custom,
+                    period_kind: PeriodKind::Break,
+                    start_offset_days: 0,
+                    duration_days: 10,
+                    sort_order: 50,
+                    parent_term_code: None,
+                },
+                SupplementaryPeriodDef {
+                    code: "SA-FINAL-EXAMS".to_string(),
+                    name: "End-of-Year Final Examinations".to_string(),
+                    name_ar: "اختبارات نهاية العام الدراسي".to_string(),
+                    period_type: PeriodType::Custom,
+                    period_kind: PeriodKind::Examination,
+                    start_offset_days: 0,
+                    duration_days: 12,
+                    sort_order: 200,
+                    parent_term_code: None,
+                },
+            ],
+            provenance_metadata: serde_json::json!({
+                "source": "moe_sa_calendar",
+                "template_code": "SA-OFFICIAL-SCHOOL"
+            }),
+        }),
         metadata: serde_json::json!({
             "currency_symbol": "ر.س",
             "phone_prefix": "+966",
@@ -135,4 +192,75 @@ pub fn build() -> CountryProfile {
         created_at: now,
         updated_at: now,
     }
+}
+
+/// Saudi school term assessment scheme (40 coursework + 20 midterm + 40 final exam = 100).
+pub fn school_assessment_schemes(
+    org_id: Uuid,
+) -> Vec<super::super::assessment_scheme::AssessmentScheme> {
+    use super::super::assessment_scheme::{
+        AssessmentComponent, AssessmentComponentKind, AssessmentLevel, AssessmentScheme,
+        InstitutionScope,
+    };
+    let now = Utc::now();
+    vec![AssessmentScheme {
+        id: Uuid::new_v4(),
+        org_id,
+        name: "Saudi School Term Assessment (100 pts)".to_string(),
+        name_ar: Some("تقييم الفصل الدراسي — النظام السعودي (100 درجة)".to_string()),
+        description: Some(
+            "Saudi standard school term: Coursework & Tasks(40) + Midterm/Quizzes(20) + Final Exam(40) = 100"
+                .to_string(),
+        ),
+        max_score: Decimal::from(100),
+        formula: None,
+        level: AssessmentLevel::Term,
+        institution_scope: InstitutionScope::School,
+        components: vec![
+            AssessmentComponent {
+                code: "coursework".to_string(),
+                name: "Coursework & Performance Tasks".to_string(),
+                name_ar: Some("أعمال السنة والمهام الأدائية".to_string()),
+                max_score: Decimal::from(40),
+                weight: Decimal::ONE,
+                sort_order: 1,
+                is_required: true,
+                component_type: Some(AssessmentComponentKind::Coursework),
+                min_score: None,
+            },
+            AssessmentComponent {
+                code: "midterm".to_string(),
+                name: "Period / Midterm Quizzes".to_string(),
+                name_ar: Some("الاختبارات الفتـرية والقصيرة".to_string()),
+                max_score: Decimal::from(20),
+                weight: Decimal::ONE,
+                sort_order: 2,
+                is_required: true,
+                component_type: Some(AssessmentComponentKind::Midterm),
+                min_score: None,
+            },
+            AssessmentComponent {
+                code: "final_exam".to_string(),
+                name: "Term Final Examination".to_string(),
+                name_ar: Some("الاختبار النهائي للفصل".to_string()),
+                max_score: Decimal::from(40),
+                weight: Decimal::ONE,
+                sort_order: 3,
+                is_required: true,
+                component_type: Some(AssessmentComponentKind::FinalExam),
+                min_score: Some(Decimal::from(8)),
+            },
+        ],
+        is_default: true,
+        is_system: true,
+        source_document: None,
+        source_authority: None,
+        verification_status: None,
+        effective_date: None,
+        policy_version: 0,
+        min_attendance_ratio: None,
+        pass_threshold: Some(Decimal::from(50)),
+        created_at: now,
+        updated_at: now,
+    }]
 }

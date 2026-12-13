@@ -2629,31 +2629,23 @@ impl OnboardingService {
                         .save(ctx, &term_exam_scheme)
                         .await?;
 
-                    if country_profile.country_code == "YE" {
-                        // 3. Yemeni Term Aggregation (50 pts = 20 coursework + 30 exam)
-                        let term_agg_scheme =
-                            AssessmentScheme::default_yemen_school_term_aggregation(org_id);
-                        self.assessment_scheme_repo
-                            .save(ctx, &term_agg_scheme)
-                            .await?;
+                    // 3. Country-specific term & certificate schemes from CountryProfile
+                    let country_schemes = country_profile.school_assessment_schemes(org_id);
+                    for scheme in &country_schemes {
+                        self.assessment_scheme_repo.save(ctx, scheme).await?;
+                    }
 
-                        // 4. Yemeni Thanawiya Certificate (80% ministerial + 20% cumulative prior years)
-                        let thanawiya_scheme =
-                            AssessmentScheme::yemen_secondary_certificate(org_id);
-                        self.assessment_scheme_repo
-                            .save(ctx, &thanawiya_scheme)
-                            .await?;
-
-                        // 5. Yemeni Basic Certificate (Grade 9)
-                        let basic_scheme = AssessmentScheme::yemen_basic_certificate(org_id);
-                        self.assessment_scheme_repo.save(ctx, &basic_scheme).await?;
-
-                        created_items.push("Official Yemeni Assessment Framework (Monthly 100-pt, Term Exam 30-pt, Term Aggregation 50-pt, Thanawiya Certificate 80/20, Basic Certificate)".to_string());
-                    } else {
+                    if country_schemes.is_empty() {
                         created_items.push(
                             "Standard School Assessment Schemes (Monthly 100-pt & Term Exam 30-pt)"
                                 .to_string(),
                         );
+                    } else {
+                        created_items.push(format!(
+                            "{} School Assessment Framework ({} schemes)",
+                            country_profile.name,
+                            2 + country_schemes.len()
+                        ));
                     }
                 }
                 InstitutionType::University => {

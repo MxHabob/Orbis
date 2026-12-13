@@ -921,14 +921,12 @@ impl CalendarService {
                 .map(|t| t.hijri_start_day)
                 .unwrap_or(9);
 
-            // 1. Authoritative Assessment Schemes directly from domain factories
+            // 1. Authoritative Assessment Schemes from domain defaults & country profile
             let monthly = AssessmentScheme::default_school_monthly(org_id);
             let term_exam = AssessmentScheme::default_periodic_term_exam(org_id);
-            let term_agg = AssessmentScheme::default_yemen_school_term_aggregation(org_id);
-            let thanawiya = AssessmentScheme::yemen_secondary_certificate(org_id);
-            let basic = AssessmentScheme::yemen_basic_certificate(org_id);
+            let country_schemes = profile.school_assessment_schemes(org_id);
 
-            let assessment_schemes = vec![
+            let mut assessment_schemes = vec![
                 AssessmentSchemeSummaryDto {
                     name: monthly.name,
                     name_ar: monthly.name_ar.unwrap_or_default(),
@@ -945,41 +943,18 @@ impl CalendarService {
                     passing_score: 10.0,
                     description_ar: term_exam.description.unwrap_or_default(),
                 },
-                AssessmentSchemeSummaryDto {
-                    name: term_agg.name,
-                    name_ar: term_agg.name_ar.unwrap_or_default(),
-                    scheme_type: "term_aggregation".to_string(),
-                    max_score: term_agg.max_score.to_f64().unwrap_or(50.0),
-                    passing_score: 25.0,
-                    description_ar: term_agg.description.unwrap_or_default(),
-                },
-                AssessmentSchemeSummaryDto {
-                    name: "Annual General Total (100 pts)".to_string(),
-                    name_ar: "المجموع السنوي العام (100 درجة)".to_string(),
-                    scheme_type: "annual_aggregation".to_string(),
-                    max_score: 100.0,
-                    passing_score: 50.0,
-                    description_ar:
-                        "محصلة الفصل الأول (50) + محصلة الفصل الثاني (50) — عتبة النجاح 50%"
-                            .to_string(),
-                },
-                AssessmentSchemeSummaryDto {
-                    name: thanawiya.name,
-                    name_ar: thanawiya.name_ar.unwrap_or_default(),
-                    scheme_type: "secondary_certificate".to_string(),
-                    max_score: thanawiya.max_score.to_f64().unwrap_or(100.0),
-                    passing_score: 50.0,
-                    description_ar: thanawiya.description.unwrap_or_default(),
-                },
-                AssessmentSchemeSummaryDto {
-                    name: basic.name,
-                    name_ar: basic.name_ar.unwrap_or_default(),
-                    scheme_type: "basic_certificate".to_string(),
-                    max_score: basic.max_score.to_f64().unwrap_or(100.0),
-                    passing_score: 50.0,
-                    description_ar: basic.description.unwrap_or_default(),
-                },
             ];
+            for s in country_schemes {
+                let max_score = s.max_score.to_f64().unwrap_or(100.0);
+                assessment_schemes.push(AssessmentSchemeSummaryDto {
+                    name: s.name,
+                    name_ar: s.name_ar.unwrap_or_default(),
+                    scheme_type: format!("{:?}", s.level).to_lowercase(),
+                    max_score,
+                    passing_score: max_score * 0.5,
+                    description_ar: s.description.unwrap_or_default(),
+                });
+            }
 
             // 2. Authoritative Period Hierarchy (2 Terms, 8 Teaching Months, Monthly Exams, Finals, Supplementary Breaks/Exams)
             let month_names = [

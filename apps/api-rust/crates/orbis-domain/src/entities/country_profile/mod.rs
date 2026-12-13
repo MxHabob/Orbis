@@ -420,6 +420,20 @@ impl CountryProfile {
             )
         }
     }
+
+    /// Country-specific school term & certificate assessment schemes beyond the
+    /// universal monthly/periodic defaults.
+    pub fn school_assessment_schemes(
+        &self,
+        org_id: Uuid,
+    ) -> Vec<super::assessment_scheme::AssessmentScheme> {
+        match self.country_code.as_str() {
+            "YE" => ye::school_assessment_schemes(org_id),
+            "SA" => sa::school_assessment_schemes(org_id),
+            "EG" => eg::school_assessment_schemes(org_id),
+            _ => Vec::new(),
+        }
+    }
 }
 
 #[derive(serde::Deserialize)]
