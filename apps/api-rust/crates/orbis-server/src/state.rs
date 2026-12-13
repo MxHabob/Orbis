@@ -452,12 +452,15 @@ impl AppState {
             permission_checker.clone(),
         ));
 
-        let calendar_service = Arc::new(orbis_app::services::CalendarService::new(
-            calendar_repo.clone(),
-            calendar_repo.clone(),
-            calendar_repo.clone(),
-            permission_checker.clone(),
-        ));
+        let calendar_service = Arc::new(
+            orbis_app::services::CalendarService::new(
+                calendar_repo.clone(),
+                calendar_repo.clone(),
+                calendar_repo.clone(),
+                permission_checker.clone(),
+            )
+            .with_grade_repo(assessment_repo.clone()),
+        );
 
         let scheduling_service = Arc::new(
             orbis_app::services::SchedulingService::new(

@@ -240,6 +240,29 @@ impl AcademicPeriod {
             .and_then(|s| Uuid::parse_str(s).ok())
     }
 
+    pub fn set_assessment_scheme_id(&mut self, scheme_id: Option<Uuid>) {
+        let mut map = match self.metadata.take() {
+            Some(serde_json::Value::Object(m)) => m,
+            _ => serde_json::Map::new(),
+        };
+        match scheme_id {
+            Some(id) => {
+                map.insert(
+                    "assessment_scheme_id".to_string(),
+                    serde_json::Value::String(id.to_string()),
+                );
+            }
+            None => {
+                map.remove("assessment_scheme_id");
+            }
+        }
+        self.metadata = if map.is_empty() {
+            None
+        } else {
+            Some(serde_json::Value::Object(map))
+        };
+    }
+
     pub fn with_assessment_binding(mut self, role: &str, scheme_id: Option<Uuid>) -> Self {
         let mut map = match self.metadata.take() {
             Some(serde_json::Value::Object(m)) => m,

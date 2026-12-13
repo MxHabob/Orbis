@@ -1725,6 +1725,7 @@ mod tests {
             track: track.map(str::to_string),
             capacity: Some(40),
             color: None,
+            assessment_scheme_id: None,
             is_active: true,
             is_deleted: false,
             deleted_at: None,

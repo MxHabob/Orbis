@@ -922,6 +922,23 @@ pub trait GradeRepository: Send + Sync {
         org_id: Uuid,
         section_subject_id: Uuid,
     ) -> Result<Vec<Grade>, DomainError>;
+    async fn has_grades_for_section_subject(
+        &self,
+        org_id: Uuid,
+        section_subject_id: Uuid,
+    ) -> Result<bool, DomainError> {
+        Ok(!self
+            .find_by_org_and_section_subject(org_id, section_subject_id)
+            .await?
+            .is_empty())
+    }
+    async fn has_grades_for_period(
+        &self,
+        _org_id: Uuid,
+        _period_id: Uuid,
+    ) -> Result<bool, DomainError> {
+        Ok(false)
+    }
     async fn find_by_org_section_subject_and_students(
         &self,
         org_id: Uuid,

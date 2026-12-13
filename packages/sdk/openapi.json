@@ -11783,6 +11783,11 @@
           "end_date"
         ],
         "properties": {
+          "assessment_scheme_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
           "code": { "type": "string", "nullable": true },
           "end_date": { "type": "string", "format": "date-time" },
           "name": { "type": "string" },
@@ -11840,6 +11845,11 @@
         "type": "object",
         "required": ["name"],
         "properties": {
+          "assessment_scheme_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
           "capacity": {
             "type": "integer",
             "format": "int32",
@@ -11862,6 +11872,11 @@
           "code": { "type": "string" },
           "color": { "type": "string", "nullable": true },
           "credit_hours": { "type": "string", "nullable": true },
+          "default_scheme_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
           "description": { "type": "string", "nullable": true },
           "icon": { "type": "string", "nullable": true },
           "is_core": { "type": "boolean", "nullable": true },
@@ -11970,6 +11985,11 @@
         "type": "object",
         "required": ["name", "start_date", "end_date"],
         "properties": {
+          "assessment_scheme_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
           "end_date": { "type": "string", "format": "date-time" },
           "name": { "type": "string" },
           "name_ar": { "type": "string", "nullable": true },
@@ -16171,6 +16191,11 @@
           "updated_at"
         ],
         "properties": {
+          "assessment_scheme_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
           "capacity": {
             "type": "integer",
             "format": "int32",
@@ -16851,6 +16876,11 @@
           "color": { "type": "string", "nullable": true },
           "created_at": { "type": "string", "format": "date-time" },
           "credit_hours": { "type": "string", "nullable": true },
+          "default_scheme_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
           "description": { "type": "string", "nullable": true },
           "icon": { "type": "string", "nullable": true },
           "id": { "type": "string", "format": "uuid" },
@@ -17470,6 +17500,11 @@
       "UpdatePeriodRequest": {
         "type": "object",
         "properties": {
+          "assessment_scheme_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
           "code": { "type": "string", "nullable": true },
           "end_date": {
             "type": "string",
@@ -17595,6 +17630,11 @@
       "UpdateSectionRequest": {
         "type": "object",
         "properties": {
+          "assessment_scheme_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
           "capacity": {
             "type": "integer",
             "format": "int32",
@@ -17699,6 +17739,11 @@
           "code": { "type": "string", "nullable": true },
           "color": { "type": "string", "nullable": true },
           "credit_hours": { "type": "string", "nullable": true },
+          "default_scheme_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
           "description": { "type": "string", "nullable": true },
           "icon": { "type": "string", "nullable": true },
           "is_active": { "type": "boolean", "nullable": true },

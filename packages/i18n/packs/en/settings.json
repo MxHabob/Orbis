@@ -193,7 +193,7 @@
   "settings_policy_agg_hybrid": "Hybrid (months or direct)",
   "settings_policy_agg_sub_periods": "Sub-periods average",
   "settings_policy_aggregation_strategy": "Term aggregation strategy",
-  "settings_policy_allow_carryover": "Allow carryover promotion (university)",
+  "settings_policy_allow_carryover": "Allow carryover promotion",
   "settings_policy_grace_enabled": "Enable automatic grace marks",
   "settings_policy_grace_max_student": "Max grace / student",
   "settings_policy_grace_max_subject": "Max grace / subject",

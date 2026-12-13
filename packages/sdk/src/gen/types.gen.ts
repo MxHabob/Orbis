@@ -1324,6 +1324,7 @@ export type CreateOrgUnitRequest = {
 };
 
 export type CreatePeriodRequest = {
+  assessment_scheme_id?: string | null;
   code?: string | null;
   end_date: string;
   name: string;
@@ -1358,6 +1359,7 @@ export type CreateSchemeRequest = {
 };
 
 export type CreateSectionRequest = {
+  assessment_scheme_id?: string | null;
   capacity?: number | null;
   code?: string | null;
   color?: string | null;
@@ -1373,6 +1375,7 @@ export type CreateSubjectRequest = {
   code: string;
   color?: string | null;
   credit_hours?: string | null;
+  default_scheme_id?: string | null;
   description?: string | null;
   icon?: string | null;
   is_core?: boolean | null;
@@ -1439,6 +1442,7 @@ export type CreateTimeSlotRequest = {
 };
 
 export type CreateYearRequest = {
+  assessment_scheme_id?: string | null;
   end_date: string;
   name: string;
   name_ar?: string | null;
@@ -3456,6 +3460,7 @@ export type SecretGradeRequest = {
 };
 
 export type SectionDto = {
+  assessment_scheme_id?: string | null;
   capacity?: number | null;
   code: string;
   color?: string | null;
@@ -3769,6 +3774,7 @@ export type SubjectDto = {
   color?: string | null;
   created_at: string;
   credit_hours?: string | null;
+  default_scheme_id?: string | null;
   description?: string | null;
   icon?: string | null;
   id: string;
@@ -4176,6 +4182,7 @@ export type UpdateOrgUnitRequest = {
 };
 
 export type UpdatePeriodRequest = {
+  assessment_scheme_id?: string | null;
   code?: string | null;
   end_date?: string | null;
   enrollment_ends_at?: string | null;
@@ -4239,6 +4246,7 @@ export type UpdateSchemeRequest = {
 };
 
 export type UpdateSectionRequest = {
+  assessment_scheme_id?: string | null;
   capacity?: number | null;
   code?: string | null;
   color?: string | null;
@@ -4298,6 +4306,7 @@ export type UpdateSubjectRequest = {
   code?: string | null;
   color?: string | null;
   credit_hours?: string | null;
+  default_scheme_id?: string | null;
   description?: string | null;
   icon?: string | null;
   is_active?: boolean | null;

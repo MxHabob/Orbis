@@ -36,6 +36,7 @@ pub struct Model {
     pub locked_at: Option<DateTime<Utc>>,
     pub locked_by: Option<Uuid>,
     pub sort_order: Option<i32>,
+    pub assessment_scheme_id: Option<Uuid>,
     pub metadata: Option<serde_json::Value>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,

@@ -788,7 +788,7 @@ pub fn school_assessment_schemes(
             component_type: Some(AssessmentComponentKind::FinalExam),
             min_score: None,
         }],
-        is_default: true,
+        is_default: false,
         is_system: true,
         source_document: Some(
             "Yemen MoE Sana'a — Basic Education Certificate Regulations".to_string(),

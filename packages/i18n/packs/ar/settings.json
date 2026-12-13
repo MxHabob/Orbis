@@ -193,7 +193,7 @@
   "settings_policy_agg_hybrid": "مرن (الأشهر أو المحصلة المباشرة)",
   "settings_policy_agg_sub_periods": "متوسط الأشهر الفرعية",
   "settings_policy_aggregation_strategy": "استراتيجية حساب المحصلة",
-  "settings_policy_allow_carryover": "السماح بالترفيع مع التحميل (جامعات)",
+  "settings_policy_allow_carryover": "السماح بالترفيع مع التحميل ",
   "settings_policy_grace_enabled": "تفعيل درجات الرأفة التلقائية",
   "settings_policy_grace_max_student": "أقصى رأفة للطالب",
   "settings_policy_grace_max_subject": "أقصى رأفة للمادة",

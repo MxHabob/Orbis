@@ -17,6 +17,7 @@ import { suggestLocalTranslation } from "$lib/shared/translation/local-engine";
 import { untrack } from "svelte";
 import { Checkbox } from "@orbis/ui/checkbox";
 import { orgContext } from "$lib/stores";
+import AssessmentSchemeSelect from "$lib/features/academics/components/assessment-scheme-select.svelte";
 
 type SubjectDraft = {
   name: string;
@@ -29,6 +30,7 @@ type SubjectDraft = {
   is_core: boolean;
   is_elective: boolean;
   is_lab_required: boolean;
+  default_scheme_id: string;
 };
 
 let {
@@ -57,6 +59,7 @@ const form = new FormController<SubjectDraft, CreateSubjectInput>({
     is_core: subject?.is_core ?? true,
     is_elective: subject?.is_elective ?? false,
     is_lab_required: subject?.is_lab_required ?? false,
+    default_scheme_id: subject?.default_scheme_id ?? "",
   })),
   schema: createSubjectInputSchema,
 });
@@ -79,6 +82,9 @@ async function handleSubmit(e: SubmitEvent) {
       is_core: draft.is_core,
       is_elective: draft.is_elective,
       is_lab_required: draft.is_lab_required,
+      default_scheme_id: subject
+        ? form.values.default_scheme_id || null
+        : form.values.default_scheme_id || undefined,
     };
     if (subject) {
       await api.updateSubject(subject.id, request);
@@ -210,8 +216,20 @@ async function handleSubmit(e: SubmitEvent) {
         />
       {/snippet}
     </FormField>
-  </div>
 
+    <!-- Subject-level default Assessment Scheme -->
+    <FormField id="subject_scheme" label={m.common_cs_assessment_scheme()}>
+      {#snippet children()}
+      <AssessmentSchemeSelect
+        id="subject_scheme"
+        {orgId}
+        value={form.values.default_scheme_id || null}
+        onchange={(v) => (form.values.default_scheme_id = v ?? "")}
+        disabled={form.isSubmitting}
+      />
+      {/snippet}
+    </FormField>
+  </div>
   <!-- Form Actions -->
   <div class="px-6 py-3 border-t border-border/40 flex gap-2 justify-end shrink-0 bg-background/50">
     <Button 

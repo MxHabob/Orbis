@@ -17,7 +17,7 @@ use uuid::Uuid;
 use crate::context::RequestContext;
 use crate::ports::iam::PermissionCheckerPort;
 use crate::ports::repositories::{
-    AcademicCalendarRepository, AcademicPeriodRepository, PeriodTypeRepository,
+    AcademicCalendarRepository, AcademicPeriodRepository, GradeRepository, PeriodTypeRepository,
 };
 
 #[derive(Debug, Clone, Default)]
@@ -32,6 +32,7 @@ pub struct UpdatePeriodInput {
     pub enrollment_ends_at: Option<DateTime<Utc>>,
     pub grade_entry_starts_at: Option<DateTime<Utc>>,
     pub grade_entry_ends_at: Option<DateTime<Utc>>,
+    pub assessment_scheme_id: Option<Option<Uuid>>,
 }
 
 pub struct CalendarService {
@@ -39,6 +40,7 @@ pub struct CalendarService {
     pub period_repo: Arc<dyn AcademicPeriodRepository>,
     pub template_repo: Arc<dyn PeriodTypeRepository>,
     pub permission_checker: Arc<dyn PermissionCheckerPort>,
+    pub grade_repo: Option<Arc<dyn GradeRepository>>,
 }
 
 impl CalendarService {
@@ -53,7 +55,13 @@ impl CalendarService {
             period_repo,
             template_repo,
             permission_checker,
+            grade_repo: None,
         }
+    }
+
+    pub fn with_grade_repo(mut self, grade_repo: Arc<dyn GradeRepository>) -> Self {
+        self.grade_repo = Some(grade_repo);
+        self
     }
 
     /// Create a new academic year
@@ -176,6 +184,7 @@ impl CalendarService {
         period_kind: Option<String>,
         start_date: DateTime<Utc>,
         end_date: DateTime<Utc>,
+        assessment_scheme_id: Option<Uuid>,
     ) -> Result<AcademicPeriod, DomainError> {
         self.permission_checker
             .check(ctx, Permission::PeriodWrite)
@@ -243,7 +252,7 @@ impl CalendarService {
             }
         };
 
-        let period = AcademicPeriod {
+        let mut period = AcademicPeriod {
             id: period_id,
             org_id,
             year_id,
@@ -274,6 +283,9 @@ impl CalendarService {
             created_at: now,
             updated_at: now,
         };
+        if assessment_scheme_id.is_some() {
+            period.set_assessment_scheme_id(assessment_scheme_id);
+        }
 
         self.period_repo.save(ctx, &period).await?;
 
@@ -699,6 +711,20 @@ impl CalendarService {
         }
         if let Some(e) = input.grade_entry_ends_at {
             period.grade_entry_ends_at = Some(e);
+        }
+        if let Some(scheme_opt) = input.assessment_scheme_id {
+            if scheme_opt != period.assessment_scheme_id()
+                && let Some(grade_repo) = &self.grade_repo
+                && grade_repo
+                    .has_grades_for_period(period.org_id, period.id)
+                    .await?
+            {
+                return Err(DomainError::BusinessRule(
+                    "Cannot change the assessment scheme of a period that already has recorded grades"
+                        .into(),
+                ));
+            }
+            period.set_assessment_scheme_id(scheme_opt);
         }
         period.updated_at = Utc::now();
 

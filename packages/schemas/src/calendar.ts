@@ -9,6 +9,7 @@ export const createPeriodInputSchema = z
     code: optionalText,
     period_type: z.string().trim().min(1),
     parent_id: optionalText,
+    assessment_scheme_id: optionalText,
     start_date: z
       .string()
       .trim()

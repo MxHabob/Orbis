@@ -2518,6 +2518,7 @@ impl OnboardingService {
                     )),
                     icon: None,
                     sort_order: Some((idx + 1) as i32),
+                    default_scheme_id: None,
                     is_active: true,
                     created_at: now,
                     updated_at: now,
@@ -2601,6 +2602,7 @@ impl OnboardingService {
                     color: Some(crate::services::academic_service::default_academic_color(
                         &format!("{}-{}", level, div),
                     )),
+                    assessment_scheme_id: None,
                     is_active: true,
                     is_deleted: false,
                     deleted_at: None,

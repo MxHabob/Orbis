@@ -549,6 +549,20 @@ impl AssessmentSchemeRepository for AssessmentRepoImpl {
         {
             return Err(DomainError::Unauthorized("Organization mismatch".into()));
         }
+        if scheme.is_default {
+            AssessmentSchemeEntity::update_many()
+                .col_expr(
+                    assessment_scheme::Column::IsDefault,
+                    sea_orm::sea_query::Expr::value(false),
+                )
+                .filter(assessment_scheme::Column::OrgId.eq(scheme.org_id))
+                .filter(assessment_scheme::Column::Level.eq(scheme.level.to_string()))
+                .filter(assessment_scheme::Column::Id.ne(scheme.id))
+                .filter(assessment_scheme::Column::IsDefault.eq(true))
+                .exec(&txn)
+                .await
+                .map_err(|e| DomainError::Internal(e.to_string()))?;
+        }
         let event = if existing.is_some() {
             active
                 .update(&txn)
@@ -798,6 +812,34 @@ impl GradeRepository for AssessmentRepoImpl {
             .await
             .map_err(|error| DomainError::Internal(error.to_string()))?;
         Ok(models.into_iter().map(map_grade_model_to_domain).collect())
+    }
+
+    async fn has_grades_for_section_subject(
+        &self,
+        org_id: Uuid,
+        section_subject_id: Uuid,
+    ) -> Result<bool, DomainError> {
+        let count = GradeEntity::find()
+            .filter(grade::Column::OrgId.eq(org_id))
+            .filter(grade::Column::SectionSubjectId.eq(section_subject_id))
+            .count(&self.db)
+            .await
+            .map_err(|error| DomainError::Internal(error.to_string()))?;
+        Ok(count > 0)
+    }
+
+    async fn has_grades_for_period(
+        &self,
+        org_id: Uuid,
+        period_id: Uuid,
+    ) -> Result<bool, DomainError> {
+        let count = GradeEntity::find()
+            .filter(grade::Column::OrgId.eq(org_id))
+            .filter(grade::Column::PeriodId.eq(period_id))
+            .count(&self.db)
+            .await
+            .map_err(|error| DomainError::Internal(error.to_string()))?;
+        Ok(count > 0)
     }
 
     async fn find_by_natural_key(
