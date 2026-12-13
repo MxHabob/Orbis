@@ -442,6 +442,12 @@ function formatResultStatus(status?: string | null): string {
       return m.student_grades_status_conditional_retake();
     case "pending":
       return m.student_grades_status_pending();
+    case "resit_eligible":
+      return m.student_grades_status_conditional_retake();
+    case "absent":
+      return m.student_grades_status_absent();
+    case "deprived":
+      return m.student_grades_status_deprived();
     case "incomplete":
       return m.student_grades_status_incomplete();
     default:

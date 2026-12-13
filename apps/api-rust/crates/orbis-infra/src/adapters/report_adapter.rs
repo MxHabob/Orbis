@@ -2026,9 +2026,11 @@ fn enrich_summary_fields(
         let (res_ar, res_en) = match status.to_lowercase().as_str() {
             "passed" | "pass" | "passed_with_honors" | "promoted" | "ناجح" => ("ناجح", "PASS"),
             "failed" | "fail" | "repeated" | "راسب" => ("راسب", "FAIL"),
-            "incomplete" | "resit_eligible" | "supplementary" | "مكمل" => {
-                ("مكمل", "SUPPLEMENTARY")
+            "incomplete" | "غير مكتمل" => ("غير مكتمل", "INCOMPLETE"),
+            "resit_eligible" | "supplementary" | "دور ثانٍ" | "دور ثان" | "مكمل" => {
+                ("دور ثانٍ", "SECOND ROUND")
             }
+            "exempt" | "معفى" => ("معفى", "EXEMPT"),
             "conditional_pass" => ("نجاح مشروط", "CONDITIONAL PASS"),
             "deprived" => ("محروم", "DEPRIVED"),
             "absent" => ("غائب", "ABSENT"),

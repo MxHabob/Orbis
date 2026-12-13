@@ -1599,12 +1599,29 @@ impl AcademicCalculationEngine {
             *st == AcademicStatus::Incomplete && policy.subject_affects_promotion(*id, code)
         });
 
+        let promotion_subjects_count = subject_statuses
+            .iter()
+            .filter(|(id, code, _)| policy.subject_affects_promotion(*id, code))
+            .count();
+
+        let absent_count = subject_statuses
+            .iter()
+            .filter(|(id, code, st)| {
+                *st == AcademicStatus::Absent && policy.subject_affects_promotion(*id, code)
+            })
+            .count();
+
         let failed_count = subject_statuses
             .iter()
             .filter(|(id, code, st)| {
-                *st == AcademicStatus::Failed && policy.subject_affects_promotion(*id, code)
+                matches!(*st, AcademicStatus::Failed | AcademicStatus::Absent)
+                    && policy.subject_affects_promotion(*id, code)
             })
             .count();
+
+        if promotion_subjects_count > 0 && absent_count == promotion_subjects_count {
+            return (AcademicStatus::Absent, absent_count, policy.resit_enabled);
+        }
 
         if any_incomplete {
             return (AcademicStatus::Incomplete, failed_count, false);
@@ -1620,7 +1637,8 @@ impl AcademicCalculationEngine {
             } else {
                 (AcademicStatus::Failed, 0, false)
             }
-        } else if failed_count <= policy.max_failed_subjects_for_conditional_pass
+        } else if policy.max_failed_subjects_for_conditional_pass > 0
+            && failed_count <= policy.max_failed_subjects_for_conditional_pass
             && overall_percentage >= policy.passing_threshold_percentage
         {
             (

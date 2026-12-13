@@ -9429,7 +9429,7 @@
           },
           "max_failed_subjects_for_conditional_pass": {
             "type": "integer",
-            "default": 2,
+            "default": 0,
             "minimum": 0
           },
           "max_failed_subjects_for_resit": {
@@ -12965,7 +12965,7 @@
               ],
               "honors_threshold_percentage": "85",
               "max_displayed_rank": 10,
-              "max_failed_subjects_for_conditional_pass": 2,
+              "max_failed_subjects_for_conditional_pass": 0,
               "max_failed_subjects_for_resit": 3,
               "min_attendance_rate": "75",
               "minimum_final_exam_percentage": null,

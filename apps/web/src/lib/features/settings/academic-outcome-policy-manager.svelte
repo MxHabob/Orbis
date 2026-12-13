@@ -62,6 +62,9 @@ interface PolicyForm {
   graceMaxPerSubject: string;
   graceMaxPerStudent: string;
   graceMaxSubjects: string;
+  resitEnabled: boolean;
+  maxFailedSubjectsForResit: string;
+  maxFailedSubjectsForConditionalPass: string;
   resitScoreCapPct: string;
   allowCarryover: boolean;
   maxCarryoverSubjects: string;
@@ -189,6 +192,13 @@ function hydrate(
     graceMaxPerSubject: String(gp?.max_grace_per_subject ?? 10),
     graceMaxPerStudent: String(gp?.max_total_grace_per_student ?? 10),
     graceMaxSubjects: String(gp?.max_subjects_eligible ?? 2),
+    resitEnabled: activeProfile?.policy?.resit_enabled ?? true,
+    maxFailedSubjectsForResit: String(
+      activeProfile?.policy?.max_failed_subjects_for_resit ?? 3,
+    ),
+    maxFailedSubjectsForConditionalPass: String(
+      activeProfile?.policy?.max_failed_subjects_for_conditional_pass ?? 0,
+    ),
     resitScoreCapPct:
       rp?.score_cap_percentage == null ? "" : String(rp.score_cap_percentage),
     allowCarryover: rp?.allow_carryover ?? false,
@@ -379,6 +389,17 @@ async function savePolicy() {
         policy: {
           ...entityProfile.policy,
           term_aggregation_strategy: form.termAggregationStrategy,
+          resit_enabled: form.resitEnabled,
+          max_failed_subjects_for_resit: numericValue(
+            form.maxFailedSubjectsForResit,
+            "Max failed subjects for resit",
+            { integer: true, minimum: 0 },
+          ),
+          max_failed_subjects_for_conditional_pass: numericValue(
+            form.maxFailedSubjectsForConditionalPass,
+            "Max failed subjects for conditional pass",
+            { integer: true, minimum: 0 },
+          ),
           grace_marks_policy: {
             enabled: form.graceEnabled,
             min_eligible_percentage: numericValue(
@@ -939,20 +960,47 @@ async function savePolicy() {
                   </div>
                 {/if}
 
-                <div class="flex flex-col gap-1.5">
-                  <Label for="policy-resit-cap" class="text-xs font-medium">
-                    {m.settings_policy_resit_cap()}
+                <div class="flex items-center justify-between gap-3">
+                  <Label for="policy-resit-enabled" class="text-xs font-medium">
+                    {m.settings_policy_resit_enabled()}
                   </Label>
-                  <Input
-                    id="policy-resit-cap"
-                    type="number"
-                    min="0"
-                    max="100"
-                    class="h-9 text-xs"
-                    bind:value={form.resitScoreCapPct}
+                  <Switch
+                    id="policy-resit-enabled"
+                    bind:checked={form.resitEnabled}
                     disabled={isSaving}
                   />
                 </div>
+
+                {#if form.resitEnabled}
+                  <div class="flex flex-col gap-1.5">
+                    <Label for="policy-max-resit" class="text-xs font-medium">
+                      {m.settings_policy_max_resit_subjects()}
+                    </Label>
+                    <Input
+                      id="policy-max-resit"
+                      type="number"
+                      min="0"
+                      class="h-9 text-xs"
+                      bind:value={form.maxFailedSubjectsForResit}
+                      disabled={isSaving}
+                    />
+                  </div>
+
+                  <div class="flex flex-col gap-1.5">
+                    <Label for="policy-resit-cap" class="text-xs font-medium">
+                      {m.settings_policy_resit_cap()}
+                    </Label>
+                    <Input
+                      id="policy-resit-cap"
+                      type="number"
+                      min="0"
+                      max="100"
+                      class="h-9 text-xs"
+                      bind:value={form.resitScoreCapPct}
+                      disabled={isSaving}
+                    />
+                  </div>
+                {/if}
 
                 <div class="flex items-center justify-between gap-3">
                   <Label for="policy-carryover" class="text-xs font-medium">
@@ -976,6 +1024,23 @@ async function savePolicy() {
                       min="0"
                       class="h-9 text-xs"
                       bind:value={form.maxCarryoverSubjects}
+                      disabled={isSaving}
+                    />
+                  </div>
+
+                  <div class="flex flex-col gap-1.5">
+                    <Label
+                      for="policy-max-conditional"
+                      class="text-xs font-medium"
+                    >
+                      {m.settings_policy_max_conditional_subjects()}
+                    </Label>
+                    <Input
+                      id="policy-max-conditional"
+                      type="number"
+                      min="0"
+                      class="h-9 text-xs"
+                      bind:value={form.maxFailedSubjectsForConditionalPass}
                       disabled={isSaving}
                     />
                   </div>

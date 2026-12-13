@@ -571,7 +571,7 @@ impl AcademicPolicyProfileConfig {
             gpa_warning_threshold: Decimal::new(175, 2),
             minimum_final_exam_score: None,
             minimum_final_exam_percentage: None,
-            max_failed_subjects_for_conditional_pass: 2,
+            max_failed_subjects_for_conditional_pass: 0,
             resit_enabled: true,
             max_failed_subjects_for_resit: 3,
             min_attendance_rate: Decimal::from(75),
@@ -974,9 +974,11 @@ impl EntityProfile {
             gpa_warning_threshold: self.policy.gpa_warning_threshold,
             minimum_final_exam_score: self.policy.minimum_final_exam_score,
             minimum_final_exam_percentage: self.policy.minimum_final_exam_percentage,
-            max_failed_subjects_for_conditional_pass: self
-                .policy
-                .max_failed_subjects_for_conditional_pass,
+            max_failed_subjects_for_conditional_pass: if self.policy.resit_policy.allow_carryover {
+                self.policy.max_failed_subjects_for_conditional_pass
+            } else {
+                0
+            },
             rounding_mode: self.policy.rounding_mode,
             decimal_places: self.policy.decimal_places,
             ranking_scope: self.policy.ranking_scope,
