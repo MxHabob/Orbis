@@ -2391,6 +2391,7 @@ dependencies = [
  "chrono-tz",
  "hex",
  "orbis-domain",
+ "orbis-solver",
  "rust_decimal",
  "serde",
  "serde_json",
@@ -2461,6 +2462,7 @@ dependencies = [
  "md-5",
  "orbis-app",
  "orbis-domain",
+ "orbis-solver",
  "rand 0.8.8",
  "reqwest",
  "rust_decimal",
@@ -2509,6 +2511,15 @@ dependencies = [
  "utoipa-swagger-ui",
  "uuid",
  "zip",
+]
+
+[[package]]
+name = "orbis-solver"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "orbis-domain",
+ "tokio",
 ]
 
 [[package]]

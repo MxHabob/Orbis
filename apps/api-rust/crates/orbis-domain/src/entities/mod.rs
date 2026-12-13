@@ -38,6 +38,7 @@ pub mod identity_provisioning;
 pub mod integration;
 pub mod integration_pipeline;
 pub mod journal_entry;
+pub mod lesson_substitution;
 pub mod license;
 pub mod mfa;
 pub mod notification;

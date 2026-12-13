@@ -61,6 +61,7 @@ pub struct CreateSubjectInput {
     pub color: Option<String>,
     pub icon: Option<String>,
     pub sort_order: Option<i32>,
+    pub default_scheme_id: Option<Uuid>,
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -82,6 +83,7 @@ pub struct UpdateSubjectInput {
     pub color: Option<String>,
     pub icon: Option<String>,
     pub sort_order: Option<i32>,
+    pub default_scheme_id: Option<Option<Uuid>>,
     pub is_active: Option<bool>,
 }
 
@@ -96,6 +98,7 @@ pub struct CreateSectionInput {
     pub track: Option<String>,
     pub capacity: Option<i32>,
     pub color: Option<String>,
+    pub assessment_scheme_id: Option<Uuid>,
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -109,6 +112,7 @@ pub struct UpdateSectionInput {
     pub track: Option<String>,
     pub capacity: Option<i32>,
     pub color: Option<String>,
+    pub assessment_scheme_id: Option<Option<Uuid>>,
     pub is_active: Option<bool>,
 }
 
@@ -260,6 +264,7 @@ impl AcademicService {
                 .or_else(|| Some(default_academic_color(normalized_code))),
             icon: input.icon,
             sort_order: input.sort_order,
+            default_scheme_id: input.default_scheme_id,
             subject_type: input.subject_type.unwrap_or_else(|| "subject".to_string()),
             is_active: true,
             created_at: now,
@@ -372,6 +377,9 @@ impl AcademicService {
         if let Some(sort_order) = input.sort_order {
             subject.sort_order = Some(sort_order);
         }
+        if let Some(scheme_opt) = input.default_scheme_id {
+            subject.default_scheme_id = scheme_opt;
+        }
         if let Some(active) = input.is_active {
             subject.is_active = active;
         }
@@ -471,6 +479,7 @@ impl AcademicService {
                 .color
                 .filter(|c| !c.trim().is_empty())
                 .or_else(|| Some(default_academic_color(code.trim()))),
+            assessment_scheme_id: input.assessment_scheme_id,
             is_active: true,
             is_deleted: false,
             deleted_at: None,
@@ -543,6 +552,27 @@ impl AcademicService {
         }
         if let Some(color) = input.color {
             section.color = Some(color);
+        }
+        if let Some(scheme_opt) = input.assessment_scheme_id {
+            if scheme_opt != section.assessment_scheme_id {
+                let offerings = self
+                    .section_subject_repo
+                    .find_by_section(section.id)
+                    .await?;
+                for offering in offerings {
+                    if self
+                        .grade_repo
+                        .has_grades_for_section_subject(section.org_id, offering.id)
+                        .await?
+                    {
+                        return Err(DomainError::BusinessRule(
+                            "Cannot change the assessment scheme of a section that already has recorded grades"
+                                .into(),
+                        ));
+                    }
+                }
+            }
+            section.assessment_scheme_id = scheme_opt;
         }
         if let Some(active) = input.is_active {
             section.is_active = active;
@@ -796,6 +826,19 @@ impl AcademicService {
             .filter(|item| item.org_id == ctx.tenant_id)
             .ok_or_else(|| DomainError::NotFound(format!("SectionSubject {} not found", id)))?;
 
+        if let Some(new_scheme) = input.scheme_id
+            && new_scheme != cs.scheme_id
+            && self
+                .grade_repo
+                .has_grades_for_section_subject(ctx.tenant_id, cs.id)
+                .await?
+        {
+            return Err(DomainError::BusinessRule(
+                "Cannot change the assessment scheme of a subject offering that already has recorded grades"
+                    .into(),
+            ));
+        }
+
         apply_section_subject_update(&mut cs, &input)?;
         cs.updated_at = Some(Utc::now());
         self.section_subject_repo.save(&cs).await?;
@@ -838,6 +881,18 @@ impl AcademicService {
                 .await?
                 .filter(|item| item.org_id == ctx.tenant_id)
                 .ok_or_else(|| DomainError::NotFound(format!("SectionSubject {} not found", id)))?;
+            if let Some(new_scheme) = patch.scheme_id
+                && new_scheme != cs.scheme_id
+                && self
+                    .grade_repo
+                    .has_grades_for_section_subject(ctx.tenant_id, cs.id)
+                    .await?
+            {
+                return Err(DomainError::BusinessRule(
+                    "Cannot change the assessment scheme of a subject offering that already has recorded grades"
+                        .into(),
+                ));
+            }
             apply_section_subject_update(&mut cs, &patch)?;
             cs.updated_at = Some(now);
             self.section_subject_repo.save(&cs).await?;

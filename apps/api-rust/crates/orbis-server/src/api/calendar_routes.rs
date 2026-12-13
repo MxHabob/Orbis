@@ -77,6 +77,8 @@ pub struct CreateYearRequest {
     pub name_ar: Option<String>,
     pub start_date: DateTime<Utc>,
     pub end_date: DateTime<Utc>,
+    #[serde(default)]
+    pub assessment_scheme_id: Option<Uuid>,
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -125,6 +127,8 @@ pub struct CreatePeriodRequest {
     pub period_kind: Option<String>,
     pub start_date: DateTime<Utc>,
     pub end_date: DateTime<Utc>,
+    #[serde(default)]
+    pub assessment_scheme_id: Option<Uuid>,
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -155,6 +159,12 @@ pub struct UpdatePeriodRequest {
     pub enrollment_ends_at: Option<DateTime<Utc>>,
     pub grade_entry_starts_at: Option<DateTime<Utc>>,
     pub grade_entry_ends_at: Option<DateTime<Utc>>,
+    #[serde(
+        default,
+        deserialize_with = "super::serde_helpers::deserialize_nullable_field"
+    )]
+    #[schema(value_type = Option<Uuid>)]
+    pub assessment_scheme_id: Option<Option<Uuid>>,
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -440,6 +450,7 @@ async fn create_period(
             payload.period_kind,
             payload.start_date,
             payload.end_date,
+            payload.assessment_scheme_id,
         )
         .await?;
     Ok(ApiResponse::ok(period_to_dto(p)))
@@ -509,6 +520,7 @@ async fn update_period(
                 enrollment_ends_at: payload.enrollment_ends_at,
                 grade_entry_starts_at: payload.grade_entry_starts_at,
                 grade_entry_ends_at: payload.grade_entry_ends_at,
+                assessment_scheme_id: payload.assessment_scheme_id,
             },
         )
         .await?;

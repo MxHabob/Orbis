@@ -2,8 +2,9 @@ use async_trait::async_trait;
 use chrono::Utc;
 use orbis_app::context::RequestContext;
 use orbis_app::ports::repositories::{
-    RoomRepository, ScheduledLessonRepository, TimeSlotRepository,
+    LessonSubstitutionRepository, RoomRepository, ScheduledLessonRepository, TimeSlotRepository,
 };
+use orbis_domain::entities::lesson_substitution::LessonSubstitution as DomainLessonSubstitution;
 use orbis_domain::entities::room::Room as DomainRoom;
 use orbis_domain::entities::scheduled_lesson::ScheduledLesson as DomainScheduledLesson;
 use orbis_domain::entities::time_slot::TimeSlot as DomainTimeSlot;
@@ -20,6 +21,7 @@ use uuid::Uuid;
 use crate::models::{
     academic_period::{self, Entity as AcademicPeriodEntity},
     employee::{self, Entity as EmployeeEntity},
+    lesson_substitution::{self, Entity as LessonSubstitutionEntity},
     room::{self, Entity as RoomEntity},
     scheduled_lesson::{self, Entity as ScheduledLessonEntity},
     section_subject::{self, Entity as SectionSubjectEntity},
@@ -940,6 +942,97 @@ impl ScheduledLessonRepository for SchedulingRepoImpl {
         txn.commit()
             .await
             .map_err(|error| DomainError::Internal(error.to_string()))
+    }
+}
+
+fn substitution_model_to_domain(m: lesson_substitution::Model) -> DomainLessonSubstitution {
+    DomainLessonSubstitution {
+        id: m.id,
+        org_id: m.org_id,
+        period_id: m.period_id,
+        scheduled_lesson_id: m.scheduled_lesson_id,
+        substitute_date: m.substitute_date,
+        original_teacher_id: m.original_teacher_id,
+        substitute_teacher_id: m.substitute_teacher_id,
+        notes: m.notes,
+        status: m.status,
+        created_by: m.created_by,
+        created_at: m.created_at.with_timezone(&Utc),
+        updated_at: m.updated_at.with_timezone(&Utc),
+    }
+}
+
+#[async_trait]
+impl LessonSubstitutionRepository for SchedulingRepoImpl {
+    async fn save(&self, sub: &DomainLessonSubstitution) -> Result<(), DomainError> {
+        let existing = LessonSubstitutionEntity::find_by_id(sub.id)
+            .one(&self.db)
+            .await
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+
+        let active = lesson_substitution::ActiveModel {
+            id: Set(sub.id),
+            org_id: Set(sub.org_id),
+            period_id: Set(sub.period_id),
+            scheduled_lesson_id: Set(sub.scheduled_lesson_id),
+            substitute_date: Set(sub.substitute_date),
+            original_teacher_id: Set(sub.original_teacher_id),
+            substitute_teacher_id: Set(sub.substitute_teacher_id),
+            notes: Set(sub.notes.clone()),
+            status: Set(sub.status.clone()),
+            created_by: Set(sub.created_by),
+            created_at: Set(sub.created_at.fixed_offset()),
+            updated_at: Set(sub.updated_at.fixed_offset()),
+        };
+
+        if existing.is_some() {
+            active
+                .update(&self.db)
+                .await
+                .map_err(schedule_write_error)?;
+        } else {
+            active
+                .insert(&self.db)
+                .await
+                .map_err(schedule_write_error)?;
+        }
+        Ok(())
+    }
+
+    async fn find_by_id(&self, id: Uuid) -> Result<Option<DomainLessonSubstitution>, DomainError> {
+        let row = LessonSubstitutionEntity::find_by_id(id)
+            .one(&self.db)
+            .await
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        Ok(row.map(substitution_model_to_domain))
+    }
+
+    async fn list_by_period_and_date(
+        &self,
+        org_id: Uuid,
+        period_id: Uuid,
+        substitute_date: Option<chrono::NaiveDate>,
+    ) -> Result<Vec<DomainLessonSubstitution>, DomainError> {
+        let mut query = LessonSubstitutionEntity::find()
+            .filter(lesson_substitution::Column::OrgId.eq(org_id))
+            .filter(lesson_substitution::Column::PeriodId.eq(period_id));
+        if let Some(date) = substitute_date {
+            query = query.filter(lesson_substitution::Column::SubstituteDate.eq(date));
+        }
+        let rows = query
+            .order_by_asc(lesson_substitution::Column::SubstituteDate)
+            .all(&self.db)
+            .await
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        Ok(rows.into_iter().map(substitution_model_to_domain).collect())
+    }
+
+    async fn delete(&self, id: Uuid) -> Result<(), DomainError> {
+        LessonSubstitutionEntity::delete_by_id(id)
+            .exec(&self.db)
+            .await
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        Ok(())
     }
 }
 

@@ -7,20 +7,26 @@ import type {
   EmploymentTypeRuleDto,
   SolverPreferencesDto,
   TeacherConstraintDto,
+  TimetableProblem,
 } from "$lib/api";
 import * as Sheet from "@orbis/ui/sheet";
 import SolverGeneratorForm from "./solver-generator-form.svelte";
-import type { StudioTeacherItem } from "./solver-rules-panel.svelte";
+import type {
+  StudioRegularSlotItem,
+  StudioTeacherItem,
+} from "./solver-rules-panel.svelte";
 
 interface Props {
   open?: boolean;
   teachers: StudioTeacherItem[];
   teacherAssignedHours: ReadonlyMap<string, number>;
   availableDays: number[];
+  regularSlots?: StudioRegularSlotItem[];
   minSlotNumber: number;
   maxSlotNumber: number;
   employmentTypeRules: EmploymentTypeRuleDto[];
   teacherConstraints: Record<string, TeacherConstraintDto>;
+  unavailableSlots?: TimetableProblem["unavailable_slots"];
   solverPreferences: SolverPreferencesDto;
   solverHealthy: boolean;
   solverStatusPending?: boolean;
@@ -51,10 +57,12 @@ let {
   teachers,
   teacherAssignedHours,
   availableDays,
+  regularSlots = [],
   minSlotNumber,
   maxSlotNumber,
   employmentTypeRules = $bindable<EmploymentTypeRuleDto[]>(),
   teacherConstraints = $bindable<Record<string, TeacherConstraintDto>>(),
+  unavailableSlots = $bindable<TimetableProblem["unavailable_slots"]>([]),
   solverPreferences = $bindable<SolverPreferencesDto>(),
   solverHealthy,
   solverStatusPending = false,
@@ -91,10 +99,12 @@ let {
       {teachers}
       {teacherAssignedHours}
       {availableDays}
+      {regularSlots}
       {minSlotNumber}
       {maxSlotNumber}
       bind:employmentTypeRules
       bind:teacherConstraints
+      bind:unavailableSlots
       bind:solverPreferences
       {solverHealthy}
       {solverStatusPending}

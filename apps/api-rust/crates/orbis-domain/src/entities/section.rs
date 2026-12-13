@@ -16,6 +16,8 @@ pub struct Section {
     pub track: Option<String>,
     pub capacity: Option<i32>,
     pub color: Option<String>,
+    #[serde(default)]
+    pub assessment_scheme_id: Option<Uuid>,
     pub is_active: bool,
     pub is_deleted: bool,
     pub deleted_at: Option<DateTime<Utc>>,

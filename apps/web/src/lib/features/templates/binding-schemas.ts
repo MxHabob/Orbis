@@ -179,6 +179,18 @@ export function templateBindingSchemas() {
           type: "string",
           label: m.template_schema_class_rank(),
         },
+        originalScore: {
+          type: "number",
+          label: m.template_schema_original_score(),
+        },
+        graceMarks: {
+          type: "number",
+          label: m.template_schema_grace_marks(),
+        },
+        isResit: {
+          type: "string",
+          label: m.template_schema_resit_round(),
+        },
       },
     },
     summary: {

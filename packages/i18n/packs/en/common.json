@@ -915,6 +915,8 @@
   "common_sidebar_mulverse_connect_title": "Mulverse integrations",
   "common_sidebar_payments": "Payments & Collections",
   "common_sign_out": "Sign out",
+  "common_sign_out_confirm_desc": "Are you sure you want to sign out of your account?",
+  "common_sign_out_confirm_title": "Confirm sign out",
   "common_sort_order": "Sort Order",
   "common_state_saving": "Saving...",
   "common_status": "Status",

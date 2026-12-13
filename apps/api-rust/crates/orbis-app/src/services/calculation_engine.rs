@@ -742,6 +742,32 @@ impl AcademicCalculationEngine {
         recorded_exam_max: Option<Decimal>,
         policy: &AcademicPolicy,
     ) -> Result<SubjectTermResult, DomainError> {
+        Self::calculate_subject_term_result_with_exam_status(
+            subject_id,
+            subject_code,
+            subject_name,
+            subject_name_ar,
+            credit_hours,
+            monthly_results,
+            term_final_exam,
+            recorded_exam_max,
+            None,
+            policy,
+        )
+    }
+
+    pub fn calculate_subject_term_result_with_exam_status(
+        subject_id: uuid::Uuid,
+        subject_code: String,
+        subject_name: String,
+        subject_name_ar: Option<String>,
+        credit_hours: Decimal,
+        monthly_results: Vec<PeriodAssessmentResult>,
+        term_final_exam: Option<Decimal>,
+        recorded_exam_max: Option<Decimal>,
+        exam_entry_status: Option<orbis_domain::entities::grade::GradeEntryStatus>,
+        policy: &AcademicPolicy,
+    ) -> Result<SubjectTermResult, DomainError> {
         let mut monthly_totals_raw = Vec::with_capacity(monthly_results.len());
         let mut monthly_total_max = Decimal::from(100);
         let mut trace_steps = Vec::new();
@@ -887,11 +913,19 @@ impl AcademicCalculationEngine {
             max_value: Some(Decimal::from(100)),
         });
 
-        let passing_threshold = policy.effective_passing_threshold(subject_id, &subject_code);
-        let counts_in_total = policy.subject_counts_in_total(subject_id, &subject_code);
-        let counts_in_gpa = policy.subject_counts_in_gpa(subject_id, &subject_code);
+        use orbis_domain::entities::grade::GradeEntryStatus;
+        let is_exempt_exam = exam_entry_status == Some(GradeEntryStatus::Exempt);
+        let is_excused_exam = exam_entry_status == Some(GradeEntryStatus::Excused);
+        let is_absent_exam = exam_entry_status == Some(GradeEntryStatus::Absent);
+        let is_deprived_exam = exam_entry_status == Some(GradeEntryStatus::Deprived);
 
-        let is_incomplete = term_final_exam.is_none();
+        let passing_threshold = policy.effective_passing_threshold(subject_id, &subject_code);
+        let counts_in_total =
+            policy.subject_counts_in_total(subject_id, &subject_code) && !is_exempt_exam;
+        let counts_in_gpa =
+            policy.subject_counts_in_gpa(subject_id, &subject_code) && !is_exempt_exam;
+
+        let is_incomplete = term_final_exam.is_none() || is_excused_exam;
         let exam_percentage = term_final_exam.map(|score| {
             if term_final_exam_max > Decimal::ZERO {
                 (score / term_final_exam_max) * Decimal::from(100)
@@ -901,17 +935,27 @@ impl AcademicCalculationEngine {
         });
         let relative_exam_gate =
             policy.effective_minimum_final_exam_percentage(subject_id, &subject_code);
-        let failed_min_exam = term_final_exam.is_some_and(|score| {
-            !policy.meets_final_exam_requirement(
-                subject_id,
-                &subject_code,
-                score,
-                term_final_exam_max,
-            )
-        });
+        let failed_min_exam = !is_exempt_exam
+            && !is_excused_exam
+            && !is_absent_exam
+            && !is_deprived_exam
+            && term_final_exam.is_some_and(|score| {
+                !policy.meets_final_exam_requirement(
+                    subject_id,
+                    &subject_code,
+                    score,
+                    term_final_exam_max,
+                )
+            });
 
-        let status = if is_incomplete {
+        let status = if is_deprived_exam {
+            AcademicStatus::Deprived
+        } else if is_absent_exam {
+            AcademicStatus::Absent
+        } else if is_incomplete {
             AcademicStatus::Incomplete
+        } else if is_exempt_exam {
+            AcademicStatus::Passed
         } else if failed_min_exam {
             AcademicStatus::Failed
         } else if percentage >= policy.honors_threshold_percentage {
@@ -979,6 +1023,9 @@ impl AcademicCalculationEngine {
             status,
             counts_in_total,
             counts_in_gpa,
+            original_score: None,
+            grace_marks_applied: None,
+            is_resit: false,
             trace: Some(trace),
         })
     }
@@ -1005,12 +1052,20 @@ impl AcademicCalculationEngine {
         let mut configured_weight_sum = Decimal::ZERO;
         let mut any_term_present = false;
         let mut incomplete_term = false;
+        let mut deprived_term = false;
 
         for (period_id, weight_cfg, term_res) in terms {
             incomplete_term |= match term_res.as_ref() {
                 Some(result) => result.status == AcademicStatus::Incomplete,
                 None => !weight_cfg.is_optional,
             };
+            if term_res
+                .as_ref()
+                .is_some_and(|result| result.status == AcademicStatus::Deprived)
+                && !weight_cfg.is_optional
+            {
+                deprived_term = true;
+            }
             if !weight_cfg.is_optional {
                 configured_weight_sum += weight_cfg.weight;
             } else if term_res.is_some() && weight_cfg.weight > Decimal::ZERO {
@@ -1136,7 +1191,9 @@ impl AcademicCalculationEngine {
         let counts_in_total = policy.subject_counts_in_total(subject_id, &subject_code);
         let counts_in_gpa = policy.subject_counts_in_gpa(subject_id, &subject_code);
 
-        let status = if !any_term_present || incomplete_term {
+        let status = if deprived_term {
+            AcademicStatus::Deprived
+        } else if !any_term_present || incomplete_term {
             AcademicStatus::Incomplete
         } else if percentage >= policy.honors_threshold_percentage {
             AcademicStatus::PassedWithHonors
@@ -1159,6 +1216,9 @@ impl AcademicCalculationEngine {
             notes: Vec::new(),
         };
 
+        let any_resit = contributions
+            .iter()
+            .any(|c| c.result.as_ref().is_some_and(|r| r.is_resit));
         Ok(SubjectAnnualResult {
             subject_id,
             subject_code,
@@ -1175,6 +1235,9 @@ impl AcademicCalculationEngine {
             status,
             counts_in_total,
             counts_in_gpa,
+            original_score: None,
+            grace_marks_applied: None,
+            is_resit: any_resit,
             trace: Some(trace),
         })
     }
@@ -1295,6 +1358,9 @@ impl AcademicCalculationEngine {
             status,
             counts_in_total,
             counts_in_gpa,
+            original_score: None,
+            grace_marks_applied: None,
+            is_resit: false,
             trace: None,
         })
     }
@@ -1411,6 +1477,9 @@ impl AcademicCalculationEngine {
             status,
             counts_in_total,
             counts_in_gpa,
+            original_score: None,
+            grace_marks_applied: None,
+            is_resit: false,
             trace: None,
         })
     }
@@ -1530,12 +1599,29 @@ impl AcademicCalculationEngine {
             *st == AcademicStatus::Incomplete && policy.subject_affects_promotion(*id, code)
         });
 
+        let promotion_subjects_count = subject_statuses
+            .iter()
+            .filter(|(id, code, _)| policy.subject_affects_promotion(*id, code))
+            .count();
+
+        let absent_count = subject_statuses
+            .iter()
+            .filter(|(id, code, st)| {
+                *st == AcademicStatus::Absent && policy.subject_affects_promotion(*id, code)
+            })
+            .count();
+
         let failed_count = subject_statuses
             .iter()
             .filter(|(id, code, st)| {
-                *st == AcademicStatus::Failed && policy.subject_affects_promotion(*id, code)
+                matches!(*st, AcademicStatus::Failed | AcademicStatus::Absent)
+                    && policy.subject_affects_promotion(*id, code)
             })
             .count();
+
+        if promotion_subjects_count > 0 && absent_count == promotion_subjects_count {
+            return (AcademicStatus::Absent, absent_count, policy.resit_enabled);
+        }
 
         if any_incomplete {
             return (AcademicStatus::Incomplete, failed_count, false);
@@ -1551,7 +1637,8 @@ impl AcademicCalculationEngine {
             } else {
                 (AcademicStatus::Failed, 0, false)
             }
-        } else if failed_count <= policy.max_failed_subjects_for_conditional_pass
+        } else if policy.max_failed_subjects_for_conditional_pass > 0
+            && failed_count <= policy.max_failed_subjects_for_conditional_pass
             && overall_percentage >= policy.passing_threshold_percentage
         {
             (
@@ -1566,6 +1653,271 @@ impl AcademicCalculationEngine {
         }
     }
 
+    /// Apply automatic borderline grace marks (درجات الرأفة) to term subject results.
+    ///
+    /// Prioritizes subjects closest to the passing threshold so limited student grace
+    /// budgets rescue as many borderline subjects as possible.
+    pub fn apply_grace_marks_to_term_results(
+        results: &mut [SubjectTermResult],
+        policy: &AcademicPolicy,
+    ) {
+        let gp = &policy.grace_marks_policy;
+        if !gp.enabled || gp.max_grace_per_subject <= Decimal::ZERO || gp.max_subjects_eligible == 0
+        {
+            return;
+        }
+        let mut remaining_student_grace = gp.max_total_grace_per_student;
+        let mut subjects_helped = 0usize;
+
+        let mut candidates: Vec<(usize, Decimal)> = results
+            .iter()
+            .enumerate()
+            .filter_map(|(idx, r)| {
+                if !r.counts_in_total
+                    || matches!(
+                        r.status,
+                        AcademicStatus::Passed
+                            | AcademicStatus::PassedWithHonors
+                            | AcademicStatus::Deprived
+                            | AcademicStatus::Incomplete
+                    )
+                    || r.term_max <= Decimal::ZERO
+                    || r.percentage < gp.min_eligible_percentage
+                {
+                    return None;
+                }
+                // Respect mandatory final-exam minimum gates: grace marks cannot rescue
+                // a subject that failed the minimum final exam threshold.
+                let failed_min_exam = r.term_final_exam.is_some_and(|score| {
+                    let abs_fail = policy
+                        .minimum_final_exam_score
+                        .is_some_and(|min_score| score < min_score);
+                    let pct_fail = policy.minimum_final_exam_percentage.is_some_and(|min_pct| {
+                        r.term_final_exam_max > Decimal::ZERO
+                            && ((score / r.term_final_exam_max) * Decimal::from(100)) < min_pct
+                    });
+                    abs_fail || pct_fail
+                });
+                if failed_min_exam {
+                    return None;
+                }
+                let threshold = policy.effective_passing_threshold(r.subject_id, &r.subject_code);
+                let target_score = (threshold / Decimal::from(100)) * r.term_max;
+                let needed = (target_score - r.term_total).max(Decimal::ZERO);
+                if needed > Decimal::ZERO && needed <= gp.max_grace_per_subject {
+                    Some((idx, needed))
+                } else {
+                    None
+                }
+            })
+            .collect();
+
+        candidates.sort_by(|a, b| a.1.cmp(&b.1));
+
+        for (idx, needed) in candidates {
+            if subjects_helped >= gp.max_subjects_eligible || remaining_student_grace < needed {
+                break;
+            }
+            let r = &mut results[idx];
+            let original = r.term_total;
+            let new_total = (original + needed).min(r.term_max);
+            let applied = new_total - original;
+            if applied <= Decimal::ZERO {
+                continue;
+            }
+            r.original_score = Some(original);
+            r.grace_marks_applied = Some(applied);
+            r.term_total = apply_rounding(new_total, policy.rounding_mode, policy.decimal_places);
+            let raw_pct = (r.term_total / r.term_max) * Decimal::from(100);
+            r.percentage = apply_rounding(raw_pct, policy.rounding_mode, policy.decimal_places);
+            let threshold = policy.effective_passing_threshold(r.subject_id, &r.subject_code);
+            if r.percentage < threshold {
+                r.term_total = original;
+                r.original_score = None;
+                r.grace_marks_applied = None;
+                let orig_pct = (original / r.term_max) * Decimal::from(100);
+                r.percentage =
+                    apply_rounding(orig_pct, policy.rounding_mode, policy.decimal_places);
+                continue;
+            }
+            r.letter_grade = Some(Self::resolve_letter_grade(r.percentage, policy));
+            r.status = AcademicStatus::Passed;
+            if let Some(trace) = r.trace.as_mut() {
+                trace.steps.push(CalculationTraceStep {
+                    label: "Automatic grace marks applied".into(),
+                    label_ar: Some("إضافة درجات رأفة تلقائية".into()),
+                    formula: format!("{original} + {applied} = {}", r.term_total),
+                    raw_value: new_total,
+                    rounded_value: r.term_total,
+                    weight: None,
+                    max_value: Some(r.term_max),
+                });
+            }
+            remaining_student_grace -= applied;
+            subjects_helped += 1;
+        }
+    }
+
+    /// Apply automatic borderline grace marks (درجات الرأفة) to annual subject results.
+    pub fn apply_grace_marks_to_annual_results(
+        results: &mut [SubjectAnnualResult],
+        policy: &AcademicPolicy,
+    ) {
+        let gp = &policy.grace_marks_policy;
+        if !gp.enabled || gp.max_grace_per_subject <= Decimal::ZERO || gp.max_subjects_eligible == 0
+        {
+            return;
+        }
+        let mut remaining_student_grace = gp.max_total_grace_per_student;
+        let mut subjects_helped = 0usize;
+
+        let mut candidates: Vec<(usize, Decimal)> = results
+            .iter()
+            .enumerate()
+            .filter_map(|(idx, r)| {
+                if !r.counts_in_total
+                    || matches!(
+                        r.status,
+                        AcademicStatus::Passed
+                            | AcademicStatus::PassedWithHonors
+                            | AcademicStatus::Deprived
+                            | AcademicStatus::Incomplete
+                            | AcademicStatus::Absent
+                    )
+                    || r.annual_max <= Decimal::ZERO
+                    || r.percentage < gp.min_eligible_percentage
+                {
+                    return None;
+                }
+                let threshold = policy.effective_passing_threshold(r.subject_id, &r.subject_code);
+                let target_score = (threshold / Decimal::from(100)) * r.annual_max;
+                let needed = (target_score - r.annual_total).max(Decimal::ZERO);
+                if needed > Decimal::ZERO && needed <= gp.max_grace_per_subject {
+                    Some((idx, needed))
+                } else {
+                    None
+                }
+            })
+            .collect();
+
+        candidates.sort_by(|a, b| a.1.cmp(&b.1));
+
+        for (idx, needed) in candidates {
+            if subjects_helped >= gp.max_subjects_eligible || remaining_student_grace < needed {
+                break;
+            }
+            let r = &mut results[idx];
+            let original = r.annual_total;
+            let new_total = (original + needed).min(r.annual_max);
+            let applied = new_total - original;
+            if applied <= Decimal::ZERO {
+                continue;
+            }
+            let rounded_total =
+                apply_rounding(new_total, policy.rounding_mode, policy.decimal_places);
+            let raw_pct = (rounded_total / r.annual_max) * Decimal::from(100);
+            let rounded_pct = apply_rounding(raw_pct, policy.rounding_mode, policy.decimal_places);
+            let threshold = policy.effective_passing_threshold(r.subject_id, &r.subject_code);
+            if rounded_pct < threshold {
+                continue;
+            }
+            r.original_score = Some(original);
+            r.grace_marks_applied = Some(applied);
+            r.annual_total = rounded_total;
+            r.percentage = rounded_pct;
+            r.letter_grade = Some(Self::resolve_letter_grade(r.percentage, policy));
+            r.status = AcademicStatus::Passed;
+            if let Some(trace) = r.trace.as_mut() {
+                trace.steps.push(CalculationTraceStep {
+                    label: "Automatic grace marks applied".into(),
+                    label_ar: Some("إضافة درجات رأفة تلقائية".into()),
+                    formula: format!("{original} + {applied} = {}", r.annual_total),
+                    raw_value: new_total,
+                    rounded_value: r.annual_total,
+                    weight: None,
+                    max_value: Some(r.annual_max),
+                });
+            }
+            remaining_student_grace -= applied;
+            subjects_helped += 1;
+        }
+    }
+
+    /// Cap a passing resit / October round score according to `ResitPolicy::score_cap_percentage`.
+    pub fn apply_resit_cap(score: Decimal, max_score: Decimal, policy: &AcademicPolicy) -> Decimal {
+        let Some(cap_pct) = policy.resit_policy.score_cap_percentage else {
+            return score;
+        };
+        if max_score <= Decimal::ZERO {
+            return score;
+        }
+        let cap_score = ((cap_pct / Decimal::from(100)) * max_score).min(max_score);
+        if score > cap_score {
+            apply_rounding(cap_score, policy.rounding_mode, policy.decimal_places)
+        } else {
+            score
+        }
+    }
+
+    /// Apply a resit / October supplementary exam score to a subject term result.
+    /// When `policy.resit_enabled` is true, normalizes the resit score to `res.term_max`,
+    /// applies `ResitPolicy::score_cap_percentage` if the student passes, updates
+    /// `term_total`, `percentage`, `letter_grade`, `status`, and marks `is_resit = true`.
+    pub fn apply_resit_result_to_term(
+        res: &mut SubjectTermResult,
+        resit_score: Decimal,
+        resit_max: Decimal,
+        is_absent_or_deprived: bool,
+        policy: &AcademicPolicy,
+    ) {
+        if !policy.resit_enabled || resit_max <= Decimal::ZERO || res.term_max <= Decimal::ZERO {
+            return;
+        }
+        res.original_score.get_or_insert(res.term_total);
+        res.is_resit = true;
+        res.grace_marks_applied = None;
+
+        if is_absent_or_deprived {
+            res.term_total = Decimal::ZERO;
+            res.percentage = Decimal::ZERO;
+            res.status = AcademicStatus::Failed;
+            res.letter_grade = Some(policy.evaluate_percentage(Decimal::ZERO).letter_grade);
+            return;
+        }
+
+        let scaled = if resit_max == res.term_max {
+            resit_score
+        } else {
+            (resit_score / resit_max) * res.term_max
+        };
+        let threshold = policy.effective_passing_threshold(res.subject_id, &res.subject_code);
+        let raw_pct = (scaled / res.term_max) * Decimal::from(100);
+        let capped = if raw_pct >= threshold {
+            Self::apply_resit_cap(scaled, res.term_max, policy)
+        } else {
+            scaled
+        };
+        let final_total = apply_rounding(
+            capped.min(res.term_max),
+            policy.rounding_mode,
+            policy.decimal_places,
+        );
+        let pct = apply_rounding(
+            (final_total / res.term_max) * Decimal::from(100),
+            policy.rounding_mode,
+            policy.decimal_places,
+        );
+        let eval = policy.evaluate_percentage(pct);
+        res.term_total = final_total;
+        res.percentage = pct;
+        res.status = if pct >= threshold {
+            AcademicStatus::Passed
+        } else {
+            AcademicStatus::Failed
+        };
+        res.letter_grade = Some(eval.letter_grade);
+    }
+
     /// Resolve letter grade using the configurable grade bands from AcademicPolicy.
     /// Falls back to the policy's evaluate_percentage, which already uses grade_bands.
     pub fn resolve_letter_grade(percentage: Decimal, policy: &AcademicPolicy) -> String {
@@ -1575,17 +1927,7 @@ impl AcademicCalculationEngine {
     /// Legacy fallback for contexts without a policy reference.
     /// Prefer `resolve_letter_grade(percentage, policy)` when policy is available.
     pub fn resolve_letter_grade_default(percentage: Decimal) -> String {
-        if percentage >= Decimal::from(90) {
-            "A".into()
-        } else if percentage >= Decimal::from(80) {
-            "B".into()
-        } else if percentage >= Decimal::from(70) {
-            "C".into()
-        } else if percentage >= Decimal::from(60) {
-            "D".into()
-        } else {
-            "F".into()
-        }
+        Self::resolve_letter_grade(percentage, &AcademicPolicy::default())
     }
 }
 
@@ -2251,16 +2593,19 @@ mod tests {
                 GradeBand {
                     code: "P".into(),
                     label: "Pass".into(),
+                    label_ar: None,
                     minimum_score: d("42"),
                 },
                 GradeBand {
                     code: "M".into(),
                     label: "Merit".into(),
+                    label_ar: None,
                     minimum_score: d("70"),
                 },
                 GradeBand {
                     code: "D".into(),
                     label: "Distinction".into(),
+                    label_ar: None,
                     minimum_score: d("88"),
                 },
             ],
@@ -2540,6 +2885,9 @@ mod tests {
             status: AcademicStatus::Passed,
             counts_in_total: true,
             counts_in_gpa: true,
+            original_score: None,
+            grace_marks_applied: None,
+            is_resit: false,
             trace: None,
         };
 
@@ -2789,5 +3137,197 @@ mod tests {
             "1,000-student cohort calculation took too long: {:?}",
             elapsed
         );
+    }
+
+    #[test]
+    fn grace_marks_and_resit_cap_respect_policy_limits_and_deprivation() {
+        let mut policy = AcademicPolicy::default();
+        policy.passing_threshold_percentage = d("50");
+        policy.grace_marks_policy = orbis_domain::entities::academic_policy::GraceMarksPolicy {
+            enabled: true,
+            min_eligible_percentage: d("40"),
+            max_grace_per_subject: d("10"),
+            max_total_grace_per_student: d("10"),
+            max_subjects_eligible: 2,
+        };
+        policy.resit_policy = orbis_domain::entities::academic_policy::ResitPolicy {
+            score_cap_percentage: Some(d("50")),
+            allow_carryover: true,
+            max_carryover_subjects: 2,
+        };
+
+        let make_res =
+            |code: &str, total: &str, pct: &str, status: AcademicStatus| SubjectTermResult {
+                subject_id: Uuid::new_v4(),
+                subject_code: code.into(),
+                subject_name: code.into(),
+                subject_name_ar: None,
+                credit_hours: d("1"),
+                monthly_results: vec![],
+                monthly_average: d("0"),
+                monthly_contribution: d("0"),
+                monthly_contribution_max: d("40"),
+                term_final_exam: Some(d(total)),
+                term_final_exam_max: d("60"),
+                term_total: d(total),
+                term_max: d("100"),
+                percentage: d(pct),
+                letter_grade: Some("F".into()),
+                status,
+                counts_in_total: true,
+                counts_in_gpa: true,
+                original_score: None,
+                grace_marks_applied: None,
+                is_resit: false,
+                trace: None,
+            };
+
+        let mut results = vec![
+            make_res("SUB1", "44", "44", AcademicStatus::Failed), // needs 6 -> rescued
+            make_res("SUB2", "42", "42", AcademicStatus::Failed), // needs 8 -> exceeds remaining budget (4)
+            make_res("SUB3", "48", "48", AcademicStatus::Deprived), // deprived -> never rescued
+        ];
+
+        AcademicCalculationEngine::apply_grace_marks_to_term_results(&mut results, &policy);
+
+        assert_eq!(results[0].status, AcademicStatus::Passed);
+        assert_eq!(results[0].original_score, Some(d("44")));
+        assert_eq!(results[0].grace_marks_applied, Some(d("6")));
+        assert_eq!(results[0].term_total, d("50"));
+
+        assert_eq!(results[1].status, AcademicStatus::Failed);
+        assert_eq!(results[1].grace_marks_applied, None);
+
+        assert_eq!(results[2].status, AcademicStatus::Deprived);
+        assert_eq!(results[2].grace_marks_applied, None);
+
+        // Resit score cap: 85/100 capped to 50/100
+        assert_eq!(
+            AcademicCalculationEngine::apply_resit_cap(d("85"), d("100"), &policy),
+            d("50")
+        );
+    }
+
+    #[test]
+    fn grace_marks_respect_mandatory_exam_gate_and_annual_propagates_deprived() {
+        let mut policy = AcademicPolicy::default();
+        policy.passing_threshold_percentage = d("50");
+        policy.minimum_final_exam_score = Some(d("10"));
+        policy.coursework_max_score = d("20");
+        policy.exam_max_score = d("30");
+        policy.term_max_score = d("50");
+        policy.annual_max_score = d("100");
+        policy.grace_marks_policy = orbis_domain::entities::academic_policy::GraceMarksPolicy {
+            enabled: true,
+            min_eligible_percentage: d("40"),
+            max_grace_per_subject: d("10"),
+            max_total_grace_per_student: d("10"),
+            max_subjects_eligible: 2,
+        };
+
+        // 1. Total is 23/50 (46%), but exam is 8/30 (< 10 mandatory minimum) -> must NOT get grace
+        let mut gated = AcademicCalculationEngine::calculate_subject_term_result_with_exam_max(
+            Uuid::new_v4(),
+            "MATH".into(),
+            "Math".into(),
+            None,
+            d("1"),
+            vec![PeriodAssessmentResult {
+                period_id: Uuid::new_v4(),
+                period_code: "TERM".into(),
+                period_name: "Term 1".into(),
+                period_name_ar: None,
+                breakdown: PeriodComponentScores {
+                    components: vec![ComponentScore {
+                        code: "coursework".into(),
+                        name: "Coursework".into(),
+                        name_ar: None,
+                        score: d("15"),
+                        max_score: d("20"),
+                    }],
+                    total: d("15"),
+                    total_max: d("20"),
+                },
+            }],
+            Some(d("8")),
+            Some(d("30")),
+            &policy,
+        )
+        .unwrap();
+        assert_eq!(gated.term_total, d("23"));
+        assert_eq!(gated.status, AcademicStatus::Failed);
+
+        let mut slice = vec![gated.clone()];
+        AcademicCalculationEngine::apply_grace_marks_to_term_results(&mut slice, &policy);
+        assert_eq!(slice[0].status, AcademicStatus::Failed);
+        assert_eq!(slice[0].grace_marks_applied, None);
+
+        // 2. Direct coursework 18/20 + exam 27/30 = exact 45/50 (90%)
+        let direct = AcademicCalculationEngine::calculate_subject_term_result_with_exam_max(
+            Uuid::new_v4(),
+            "PHYS".into(),
+            "Physics".into(),
+            None,
+            d("1"),
+            vec![PeriodAssessmentResult {
+                period_id: Uuid::new_v4(),
+                period_code: "TERM".into(),
+                period_name: "Term 1".into(),
+                period_name_ar: None,
+                breakdown: PeriodComponentScores {
+                    components: vec![ComponentScore {
+                        code: "coursework".into(),
+                        name: "Coursework".into(),
+                        name_ar: None,
+                        score: d("18"),
+                        max_score: d("20"),
+                    }],
+                    total: d("18"),
+                    total_max: d("20"),
+                },
+            }],
+            Some(d("27")),
+            Some(d("30")),
+            &policy,
+        )
+        .unwrap();
+        assert_eq!(direct.monthly_contribution, d("18"));
+        assert_eq!(direct.term_total, d("45"));
+        assert_eq!(direct.percentage, d("90"));
+        assert_eq!(direct.status, AcademicStatus::PassedWithHonors);
+
+        // 3. Deprived in Term 1 must propagate to Annual status = Deprived
+        gated.status = AcademicStatus::Deprived;
+        let annual = AcademicCalculationEngine::calculate_subject_annual_result(
+            gated.subject_id,
+            "MATH".into(),
+            "Math".into(),
+            None,
+            d("1"),
+            Some(gated),
+            Some(direct.clone()),
+            &policy,
+        )
+        .unwrap();
+        assert_eq!(annual.status, AcademicStatus::Deprived);
+
+        // 4. Resit exam replaces failed term result and caps passing score per ResitPolicy
+        policy.resit_policy.score_cap_percentage = Some(d("65"));
+        let mut resit_subject = direct.clone();
+        resit_subject.term_total = d("20");
+        resit_subject.percentage = d("40");
+        resit_subject.status = AcademicStatus::Failed;
+        AcademicCalculationEngine::apply_resit_result_to_term(
+            &mut resit_subject,
+            d("90"),
+            d("100"),
+            false,
+            &policy,
+        );
+        assert!(resit_subject.is_resit);
+        assert_eq!(resit_subject.original_score, Some(d("20")));
+        assert_eq!(resit_subject.percentage, d("65"));
+        assert_eq!(resit_subject.term_total, d("32.5"));
+        assert_eq!(resit_subject.status, AcademicStatus::Passed);
     }
 }

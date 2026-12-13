@@ -66,6 +66,9 @@ mod m20261212_000004_ministry_certificate_uuid;
 mod m20261212_000005_grade_register_readability;
 mod m20261212_000006_sync_withdrawn_enrollments;
 mod m20261212_000007_grade_register_auto_columns;
+mod m20261213_000001_lesson_substitutions;
+mod m20261213_000002_assessment_scheme_integrity;
+mod m20261213_000003_subject_default_scheme;
 
 pub struct Migrator;
 
@@ -174,6 +177,9 @@ impl MigratorTrait for Migrator {
             Box::new(m20261212_000005_grade_register_readability::Migration),
             Box::new(m20261212_000006_sync_withdrawn_enrollments::Migration),
             Box::new(m20261212_000007_grade_register_auto_columns::Migration),
+            Box::new(m20261213_000001_lesson_substitutions::Migration),
+            Box::new(m20261213_000002_assessment_scheme_integrity::Migration),
+            Box::new(m20261213_000003_subject_default_scheme::Migration),
         ]
     }
 }

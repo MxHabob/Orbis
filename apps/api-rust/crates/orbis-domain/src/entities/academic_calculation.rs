@@ -138,6 +138,8 @@ pub struct RoundingRule {
 pub struct GradeBand {
     pub code: String,
     pub label: String,
+    #[serde(default)]
+    pub label_ar: Option<String>,
     pub minimum_score: Decimal,
 }
 

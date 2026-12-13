@@ -922,6 +922,23 @@ pub trait GradeRepository: Send + Sync {
         org_id: Uuid,
         section_subject_id: Uuid,
     ) -> Result<Vec<Grade>, DomainError>;
+    async fn has_grades_for_section_subject(
+        &self,
+        org_id: Uuid,
+        section_subject_id: Uuid,
+    ) -> Result<bool, DomainError> {
+        Ok(!self
+            .find_by_org_and_section_subject(org_id, section_subject_id)
+            .await?
+            .is_empty())
+    }
+    async fn has_grades_for_period(
+        &self,
+        _org_id: Uuid,
+        _period_id: Uuid,
+    ) -> Result<bool, DomainError> {
+        Ok(false)
+    }
     async fn find_by_org_section_subject_and_students(
         &self,
         org_id: Uuid,
@@ -2095,4 +2112,26 @@ pub trait ResultSnapshotRepository: Send + Sync {
         }
         self.has_locked_snapshot_for_period(org_id, period_id).await
     }
+}
+
+#[async_trait]
+pub trait LessonSubstitutionRepository: Send + Sync {
+    async fn save(
+        &self,
+        sub: &orbis_domain::entities::lesson_substitution::LessonSubstitution,
+    ) -> Result<(), DomainError>;
+
+    async fn find_by_id(
+        &self,
+        id: Uuid,
+    ) -> Result<Option<orbis_domain::entities::lesson_substitution::LessonSubstitution>, DomainError>;
+
+    async fn list_by_period_and_date(
+        &self,
+        org_id: Uuid,
+        period_id: Uuid,
+        substitute_date: Option<chrono::NaiveDate>,
+    ) -> Result<Vec<orbis_domain::entities::lesson_substitution::LessonSubstitution>, DomainError>;
+
+    async fn delete(&self, id: Uuid) -> Result<(), DomainError>;
 }

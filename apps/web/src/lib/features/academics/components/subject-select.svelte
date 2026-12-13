@@ -18,6 +18,7 @@ interface Props {
   placeholder?: string;
   searchPlaceholder?: string;
   disabled?: boolean;
+  size?: "sm" | "default";
   id?: string;
   showAllOption?: boolean;
   allOptionLabel?: string;
@@ -34,6 +35,7 @@ let {
   placeholder = m.common_cs_form_select_subject(),
   searchPlaceholder = m.shared_ui_search_subjects_placeholder(),
   disabled = false,
+  size = "default",
   id = undefined,
   showAllOption = false,
   allOptionLabel = m.shared_ui_all_subjects(),
@@ -77,6 +79,7 @@ function getSubjectSubtitle(subj: any): string | undefined {
   {searchPlaceholder}
   emptyText={m.shared_ui_no_matching_subjects()}
   {disabled}
+  {size}
   {id}
   {showAllOption}
   {allOptionLabel}

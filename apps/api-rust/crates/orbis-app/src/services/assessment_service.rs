@@ -4,9 +4,10 @@ use crate::ports::repositories::{
     AcademicCalendarRepository, AcademicPeriodRepository, AssessmentSchemeRepository,
     AttendanceRepository, BehaviorRecordRepository, EmployeeRepository, EnrollmentRepository,
     ExamScheduleRepository, ExamSessionRepository, GpaRecordRepository, GradeImportRepository,
-    GradeRepository, OrganizationRepository, OverrideRequestRepository, ResultSnapshotRepository,
-    ScheduledLessonRepository, SecretNumberRepository, SectionRepository, SectionSubjectRepository,
-    SettingsRepository, StudentRepository, SubjectRepository,
+    GradeRepository, LessonSubstitutionRepository, OrganizationRepository,
+    OverrideRequestRepository, ResultSnapshotRepository, ScheduledLessonRepository,
+    SecretNumberRepository, SectionRepository, SectionSubjectRepository, SettingsRepository,
+    StudentRepository, SubjectRepository,
 };
 use crate::services::calculation_engine::{
     AcademicCalculationEngine, AstNode, CalcEngine, apply_rounding,
@@ -142,6 +143,86 @@ fn validate_grade_period(
         ]));
     }
     Ok(())
+}
+
+fn scheme_matches_period_level(scheme: &AssessmentScheme, period: &AcademicPeriod) -> bool {
+    use orbis_domain::entities::academic_period::PeriodType;
+    if period.period_type.is_sub_period() {
+        matches!(
+            scheme.level,
+            AssessmentLevel::MonthlyPeriod | AssessmentLevel::Coursework
+        )
+    } else if period.period_type.is_term() {
+        matches!(
+            scheme.level,
+            AssessmentLevel::Term | AssessmentLevel::Final | AssessmentLevel::Certificate
+        )
+    } else if period.period_type == PeriodType::Annual {
+        matches!(
+            scheme.level,
+            AssessmentLevel::Annual | AssessmentLevel::Certificate
+        )
+    } else {
+        true
+    }
+}
+
+/// Resolves the authoritative `AssessmentScheme` for a given `grade_period` and context.
+/// Priority (most specific -> most general, only when compatible with the period's level):
+/// 1. Explicit `offering_scheme_id` (section_subject -> section -> subject default).
+/// 2. Explicit `grade_period.assessment_scheme_id()` binding.
+/// 3. Organization default scheme matching the period's structural level, then any `is_default` scheme.
+pub(crate) fn resolve_scheme_for_period<'a>(
+    grade_period: Option<&AcademicPeriod>,
+    offering_scheme_id: Option<Uuid>,
+    schemes: &'a [AssessmentScheme],
+) -> Option<&'a AssessmentScheme> {
+    use orbis_domain::entities::academic_period::PeriodType;
+
+    if let Some(oid) = offering_scheme_id
+        && let Some(found) = schemes.iter().find(|s| s.id == oid)
+        && grade_period.is_none_or(|p| scheme_matches_period_level(found, p))
+    {
+        return Some(found);
+    }
+
+    if let Some(period) = grade_period
+        && let Some(bound_id) = period.assessment_scheme_id()
+        && let Some(found) = schemes.iter().find(|s| s.id == bound_id)
+    {
+        return Some(found);
+    }
+
+    if let Some(period) = grade_period {
+        if period.period_type.is_sub_period() {
+            if let Some(sub_default) = schemes.iter().find(|s| {
+                s.is_default
+                    && matches!(
+                        s.level,
+                        AssessmentLevel::MonthlyPeriod | AssessmentLevel::Coursework
+                    )
+            }) {
+                return Some(sub_default);
+            }
+        } else if period.period_type.is_term() {
+            if let Some(term_default) = schemes.iter().find(|s| {
+                s.is_default && matches!(s.level, AssessmentLevel::Term | AssessmentLevel::Final)
+            }) {
+                return Some(term_default);
+            }
+        } else if period.period_type == PeriodType::Annual
+            && let Some(annual_default) = schemes
+                .iter()
+                .find(|s| s.is_default && s.level == AssessmentLevel::Annual)
+        {
+            return Some(annual_default);
+        }
+    }
+
+    schemes
+        .iter()
+        .find(|s| s.is_default)
+        .or_else(|| schemes.first())
 }
 
 fn resolve_enrollment_for_offering<'a>(
@@ -392,16 +473,269 @@ fn is_final_exam_grade(grade: &Grade) -> bool {
         .unwrap_or(grade.is_final)
 }
 
+fn is_resit_component_grade(grade: &Grade) -> bool {
+    grade.component_code.as_deref().is_some_and(|code| {
+        matches!(
+            code.trim().to_ascii_lowercase().as_str(),
+            "resit" | "resit_exam" | "october_resit" | "supplementary_exam"
+        )
+    })
+}
+
+fn resolve_resit_grade<'a>(
+    student_grades: &'a [Grade],
+    period_id: Uuid,
+    child_periods: &[orbis_domain::entities::academic_period::AcademicPeriod],
+) -> Option<&'a Grade> {
+    let resit_period_ids: std::collections::HashSet<Uuid> = child_periods
+        .iter()
+        .filter(|cp| cp.is_resit_exam())
+        .map(|cp| cp.id)
+        .collect();
+    student_grades.iter().find(|g| {
+        !g.is_exempt
+            && !g.is_excused
+            && (resit_period_ids.contains(&g.period_id)
+                || (g.period_id == period_id && is_resit_component_grade(g)))
+    })
+}
+
+fn collect_direct_term_coursework(
+    grades: &[&Grade],
+    period_id: Uuid,
+    period_name: &str,
+    period_name_ar: Option<&str>,
+    scheme_max: Option<Decimal>,
+) -> Option<PeriodAssessmentResult> {
+    let direct_components: Vec<ComponentScore> = grades
+        .iter()
+        .copied()
+        .filter(|g| !is_final_exam_grade(g) && !is_resit_component_grade(g))
+        .map(|g| ComponentScore {
+            code: g
+                .component_code
+                .clone()
+                .or_else(|| g.component_id.map(|cid| cid.to_string()))
+                .unwrap_or_else(|| "TOTAL".into()),
+            name: g.notes.clone().unwrap_or_else(|| "Score".into()),
+            name_ar: None,
+            score: if g.is_absent || g.is_deprived {
+                Decimal::ZERO
+            } else {
+                g.score
+            },
+            max_score: g.max_score,
+        })
+        .collect();
+    if direct_components.is_empty() {
+        return None;
+    }
+    let computed_max: Decimal = direct_components.iter().map(|c| c.max_score).sum();
+    let mut breakdown = PeriodComponentScores {
+        components: direct_components,
+        total: Decimal::ZERO,
+        total_max: if computed_max > Decimal::ZERO {
+            computed_max
+        } else {
+            scheme_max.unwrap_or_else(|| Decimal::from(100))
+        },
+    };
+    breakdown.compute_total();
+    Some(PeriodAssessmentResult {
+        period_id,
+        period_code: "TERM".into(),
+        period_name: period_name.to_string(),
+        period_name_ar: period_name_ar.map(str::to_string),
+        breakdown,
+    })
+}
+
+fn resolve_term_subject_inputs(
+    student_grades: &[Grade],
+    period_id: Uuid,
+    period_name: &str,
+    child_periods: &[orbis_domain::entities::academic_period::AcademicPeriod],
+    scheme_max: Option<Decimal>,
+    strategy: orbis_domain::entities::academic_policy::TermAggregationStrategy,
+) -> Result<
+    (
+        Vec<PeriodAssessmentResult>,
+        Option<Decimal>,
+        Option<Decimal>,
+        Option<orbis_domain::entities::grade::GradeEntryStatus>,
+    ),
+    DomainError,
+> {
+    use orbis_domain::entities::academic_policy::TermAggregationStrategy;
+
+    let mut monthly_results = Vec::new();
+    let mut term_final_exam = None;
+    let mut term_final_exam_max = None;
+    let mut exam_entry_status = None;
+
+    if !child_periods.is_empty() {
+        let mut direct_exam_period_grades: Vec<&Grade> = Vec::new();
+        for cp in child_periods {
+            let period_grades: Vec<&Grade> = student_grades
+                .iter()
+                .filter(|g| g.period_id == cp.id)
+                .collect();
+
+            if cp.is_resit_exam() {
+                continue;
+            }
+            if cp.is_term_final_exam() {
+                if let Some(exam_grade) = select_final_exam_grade(&period_grades)? {
+                    if term_final_exam.is_some() {
+                        return Err(DomainError::BusinessRule(
+                            "Multiple final examination periods require an explicit aggregation rule"
+                                .into(),
+                        ));
+                    }
+                    term_final_exam = Some(exam_grade.score);
+                    term_final_exam_max = Some(exam_grade.max_score);
+                    exam_entry_status = Some(exam_grade.entry_status());
+                }
+                direct_exam_period_grades.extend(period_grades);
+            } else if strategy != TermAggregationStrategy::DirectComponents
+                && !period_grades.is_empty()
+            {
+                let components: Vec<ComponentScore> = period_grades
+                    .iter()
+                    .map(|g| ComponentScore {
+                        code: g
+                            .component_code
+                            .clone()
+                            .or_else(|| g.component_id.map(|cid| cid.to_string()))
+                            .unwrap_or_else(|| "TOTAL".into()),
+                        name: g.notes.clone().unwrap_or_else(|| "Score".into()),
+                        name_ar: None,
+                        score: if g.is_absent || g.is_deprived {
+                            Decimal::ZERO
+                        } else {
+                            g.score
+                        },
+                        max_score: g.max_score,
+                    })
+                    .collect();
+                let computed_max: Decimal = components.iter().map(|c| c.max_score).sum();
+                let mut breakdown = PeriodComponentScores {
+                    components,
+                    total: Decimal::ZERO,
+                    total_max: scheme_max.unwrap_or_else(|| {
+                        if computed_max > Decimal::ZERO {
+                            computed_max
+                        } else {
+                            Decimal::from(100)
+                        }
+                    }),
+                };
+                breakdown.compute_total();
+                monthly_results.push(PeriodAssessmentResult {
+                    period_id: cp.id,
+                    period_code: cp.code.clone().unwrap_or_default(),
+                    period_name: cp.name.clone(),
+                    period_name_ar: cp.name_ar.clone(),
+                    breakdown,
+                });
+            }
+        }
+
+        let term_level_grades: Vec<&Grade> = student_grades
+            .iter()
+            .filter(|g| g.period_id == period_id)
+            .collect();
+        if let Some(term_exam_grade) = select_marked_final_exam_grade(&term_level_grades)? {
+            if term_final_exam.is_some() {
+                return Err(DomainError::BusinessRule(
+                    "Conflicting final examination grades exist on both the term period and its examination sub-period"
+                        .into(),
+                ));
+            }
+            term_final_exam = Some(term_exam_grade.score);
+            term_final_exam_max = Some(term_exam_grade.max_score);
+            exam_entry_status = Some(term_exam_grade.entry_status());
+        }
+
+        if strategy != TermAggregationStrategy::SubPeriodsAverage {
+            let mut combined_direct = term_level_grades;
+            combined_direct.extend(direct_exam_period_grades);
+            let has_explicit_coursework_override = monthly_results.is_empty()
+                || combined_direct.iter().any(|g| {
+                    !is_final_exam_grade(g)
+                        && !is_resit_component_grade(g)
+                        && matches!(
+                            g.component_type,
+                            Some(AssessmentComponentKind::Coursework) | None
+                        )
+                });
+            if has_explicit_coursework_override
+                && let Some(direct_par) = collect_direct_term_coursework(
+                    &combined_direct,
+                    period_id,
+                    period_name,
+                    None,
+                    scheme_max,
+                )
+            {
+                // DirectComponents always uses direct term coursework; Hybrid uses an explicit
+                // term-level coursework entry as an override/adjustment over monthly sub-periods.
+                monthly_results = vec![direct_par];
+            }
+        }
+    } else {
+        let term_grades: Vec<&Grade> = student_grades
+            .iter()
+            .filter(|g| g.period_id == period_id)
+            .collect();
+        if let Some(exam_grade) = select_marked_final_exam_grade(&term_grades)? {
+            term_final_exam = Some(exam_grade.score);
+            term_final_exam_max = Some(exam_grade.max_score);
+            exam_entry_status = Some(exam_grade.entry_status());
+        }
+        if let Some(direct_par) =
+            collect_direct_term_coursework(&term_grades, period_id, period_name, None, scheme_max)
+        {
+            monthly_results.push(direct_par);
+        }
+    }
+
+    Ok((
+        monthly_results,
+        term_final_exam,
+        term_final_exam_max,
+        exam_entry_status,
+    ))
+}
+
 fn select_final_exam_grade<'a>(grades: &[&'a Grade]) -> Result<Option<&'a Grade>, DomainError> {
-    let final_grades = grades
+    select_final_exam_grade_inner(grades, true)
+}
+
+fn select_marked_final_exam_grade<'a>(
+    grades: &[&'a Grade],
+) -> Result<Option<&'a Grade>, DomainError> {
+    select_final_exam_grade_inner(grades, false)
+}
+
+fn select_final_exam_grade_inner<'a>(
+    grades: &[&'a Grade],
+    allow_single_unmarked: bool,
+) -> Result<Option<&'a Grade>, DomainError> {
+    let non_resit: Vec<&'a Grade> = grades
+        .iter()
+        .copied()
+        .filter(|grade| !is_resit_component_grade(grade))
+        .collect();
+    let final_grades = non_resit
         .iter()
         .copied()
         .filter(|grade| is_final_exam_grade(grade))
         .collect::<Vec<_>>();
     match final_grades.as_slice() {
         [grade] => Ok(Some(*grade)),
-        [] if grades.is_empty() => Ok(None),
-        [] if grades.len() == 1 => Ok(Some(grades[0])),
+        [] if !allow_single_unmarked || non_resit.is_empty() => Ok(None),
+        [] if non_resit.len() == 1 => Ok(Some(non_resit[0])),
         _ => Err(DomainError::BusinessRule(
             "Multiple examination grades require an explicit aggregation rule".into(),
         )),
@@ -562,6 +896,7 @@ pub struct AssessmentService {
     pub exam_schedule_repo: Option<Arc<dyn ExamScheduleRepository>>,
     pub exam_session_repo: Option<Arc<dyn ExamSessionRepository>>,
     pub secret_number_repo: Option<Arc<dyn SecretNumberRepository>>,
+    pub lesson_substitution_repo: Option<Arc<dyn LessonSubstitutionRepository>>,
     pub permission_checker: Arc<dyn PermissionCheckerPort>,
 }
 
@@ -643,37 +978,35 @@ impl AssessmentService {
         offering: &SectionSubject,
         allow_after_close: bool,
     ) -> Result<(), DomainError> {
-        if !allow_after_close {
-            if let Some(snapshot_repo) = &self.result_snapshot_repo {
-                let is_locked = match self
-                    .section_student_ids(org_id, offering.section_id)
-                    .await?
-                {
-                    Some(learners) => {
-                        let learner_vec: Vec<Uuid> = learners.into_iter().collect();
-                        snapshot_repo
-                            .has_locked_snapshot_for_period_and_learners(
-                                org_id,
-                                grade_period_id,
-                                &learner_vec,
-                            )
-                            .await?
-                    }
-                    None => {
-                        snapshot_repo
-                            .has_locked_snapshot_for_period(org_id, grade_period_id)
-                            .await?
-                    }
-                };
-                if is_locked
-                    && !self
-                        .has_active_grade_override(org_id, grade_period_id, offering.id)
+        if let Some(snapshot_repo) = &self.result_snapshot_repo {
+            let is_locked = match self
+                .section_student_ids(org_id, offering.section_id)
+                .await?
+            {
+                Some(learners) => {
+                    let learner_vec: Vec<Uuid> = learners.into_iter().collect();
+                    snapshot_repo
+                        .has_locked_snapshot_for_period_and_learners(
+                            org_id,
+                            grade_period_id,
+                            &learner_vec,
+                        )
                         .await?
-                {
-                    return Err(DomainError::PeriodOverrideRequired(vec![
-                        PeriodOverrideTarget::grade(grade_period_id, offering.id),
-                    ]));
                 }
+                None => {
+                    snapshot_repo
+                        .has_locked_snapshot_for_period(org_id, grade_period_id)
+                        .await?
+                }
+            };
+            if is_locked
+                && !self
+                    .has_active_grade_override(org_id, grade_period_id, offering.id)
+                    .await?
+            {
+                return Err(DomainError::PeriodOverrideRequired(vec![
+                    PeriodOverrideTarget::grade(grade_period_id, offering.id),
+                ]));
             }
         }
         match validate_grade_period(periods, org_id, grade_period_id, offering) {
@@ -760,8 +1093,17 @@ impl AssessmentService {
             exam_schedule_repo: None,
             exam_session_repo: None,
             secret_number_repo: None,
+            lesson_substitution_repo: None,
             permission_checker,
         }
+    }
+
+    pub fn with_lesson_substitution_repo(
+        mut self,
+        lesson_substitution_repo: Arc<dyn LessonSubstitutionRepository>,
+    ) -> Self {
+        self.lesson_substitution_repo = Some(lesson_substitution_repo);
+        self
     }
 
     pub fn with_override_repo(mut self, override_repo: Arc<dyn OverrideRequestRepository>) -> Self {
@@ -1060,27 +1402,36 @@ impl AssessmentService {
         )
         .await?;
 
-        let scheme = if let Some(id) = section_subject.scheme_id {
-            Some(
-                self.scheme_repo
-                    .find_by_id(id)
-                    .await?
-                    .ok_or_else(|| DomainError::NotFound("Assessment scheme not found".into()))?,
-            )
-        } else if component_code.is_some() || component_id.is_some() {
-            self.scheme_repo
-                .find_by_org(org_id)
+        let org_schemes = self.scheme_repo.find_by_org(org_id).await?;
+        let section_scheme_id = if let Some(section_repo) = &self.section_repo {
+            section_repo
+                .find_by_id(section_subject.section_id)
                 .await?
-                .into_iter()
-                .find(|scheme| scheme.is_default)
+                .and_then(|s| s.assessment_scheme_id)
         } else {
             None
         };
+        let subject_scheme_id = self
+            .subject_repo
+            .find_by_id(section_subject.subject_id)
+            .await?
+            .and_then(|s| s.default_scheme_id);
+        let effective_offering_scheme_id = section_subject
+            .scheme_id
+            .or(section_scheme_id)
+            .or(subject_scheme_id);
+        let grade_period = periods.get(&period_id);
+        let scheme =
+            resolve_scheme_for_period(grade_period, effective_offering_scheme_id, &org_schemes)
+                .cloned();
         let (resolved_component_code, component_max_score, component_type) =
             resolve_grade_component(
                 org_id,
                 scheme.as_ref(),
-                section_subject.scheme_id.is_some(),
+                effective_offering_scheme_id.is_some()
+                    || grade_period
+                        .and_then(|p| p.assessment_scheme_id())
+                        .is_some(),
                 component_code,
                 component_id,
             )?;
@@ -1839,30 +2190,14 @@ impl AssessmentService {
             section_subjects.insert(*section_subject_id, section_subject);
         }
 
-        let mut schemes: HashMap<Uuid, AssessmentScheme> = HashMap::new();
+        let org_schemes = self.scheme_repo.find_by_org(org_id).await?;
+        let schemes: HashMap<Uuid, AssessmentScheme> =
+            org_schemes.iter().map(|s| (s.id, s.clone())).collect();
         for scheme_id in &scheme_ids {
-            let scheme = self
-                .scheme_repo
-                .find_by_id(*scheme_id)
-                .await?
-                .ok_or_else(|| DomainError::NotFound("Assessment scheme not found".into()))?;
-            schemes.insert(*scheme_id, scheme);
+            if !schemes.contains_key(scheme_id) {
+                return Err(DomainError::NotFound("Assessment scheme not found".into()));
+            }
         }
-
-        let default_scheme = if items.iter().any(|item| {
-            section_subjects
-                .get(&item.section_subject_id)
-                .is_some_and(|subject| subject.scheme_id.is_none())
-                && (item.component_code.is_some() || item.component_id.is_some())
-        }) {
-            self.scheme_repo
-                .find_by_org(org_id)
-                .await?
-                .into_iter()
-                .find(|scheme| scheme.is_default)
-        } else {
-            None
-        };
 
         let mut enrollments_by_id: HashMap<Uuid, Enrollment> = HashMap::new();
         let mut enrollments_by_student: HashMap<Uuid, Vec<Enrollment>> = HashMap::new();
@@ -1985,19 +2320,35 @@ impl AssessmentService {
                 continue;
             }
 
+            let section_scheme_id = if let Some(section_repo) = &self.section_repo {
+                section_repo
+                    .find_by_id(section_subject.section_id)
+                    .await?
+                    .and_then(|s| s.assessment_scheme_id)
+            } else {
+                None
+            };
+            let subject_scheme_id = self
+                .subject_repo
+                .find_by_id(section_subject.subject_id)
+                .await?
+                .and_then(|s| s.default_scheme_id);
+            let effective_offering_scheme_id = section_subject
+                .scheme_id
+                .or(section_scheme_id)
+                .or(subject_scheme_id);
+            let grade_period = periods.get(&item.period_id);
             let scheme =
-                match section_subject.scheme_id {
-                    Some(id) => Some(schemes.get(&id).ok_or_else(|| {
-                        DomainError::NotFound("Assessment scheme not found".into())
-                    })?),
-                    None => default_scheme.as_ref(),
-                };
+                resolve_scheme_for_period(grade_period, effective_offering_scheme_id, &org_schemes);
             let resolved_component_id = item.component_id;
             let (resolved_component_code, component_max_score, component_type) =
                 resolve_grade_component(
                     org_id,
                     scheme,
-                    section_subject.scheme_id.is_some(),
+                    effective_offering_scheme_id.is_some()
+                        || grade_period
+                            .and_then(|p| p.assessment_scheme_id())
+                            .is_some(),
                     item.component_code.as_deref(),
                     item.component_id,
                 )?;
@@ -2675,7 +3026,11 @@ impl AssessmentService {
         }
 
         let term_gpa = if term_attempted > Decimal::ZERO {
-            (term_points / term_attempted).round_dp(2)
+            apply_rounding(
+                term_points / term_attempted,
+                policy.rounding_mode,
+                policy.decimal_places,
+            )
         } else {
             return Err(DomainError::BusinessRule(
                 "GPA cannot be calculated because the period has no credit-bearing grades".into(),
@@ -2729,7 +3084,11 @@ impl AssessmentService {
         }
 
         let cumulative_gpa = if cum_attempted > Decimal::ZERO {
-            (cum_points / cum_attempted).round_dp(2)
+            apply_rounding(
+                cum_points / cum_attempted,
+                policy.rounding_mode,
+                policy.decimal_places,
+            )
         } else {
             Decimal::ZERO
         };
@@ -2847,7 +3206,7 @@ impl AssessmentService {
         }
 
         if items.iter().any(|item| item.scheduled_lesson_id.is_some()) {
-            self.validate_lesson_attendance_scope(ctx, org_id, section_id, &items)
+            self.validate_lesson_attendance_scope(ctx, org_id, section_id, date, &items)
                 .await?;
         } else {
             self.ensure_legacy_attendance_allowed(ctx, org_id).await?;
@@ -2891,6 +3250,7 @@ impl AssessmentService {
         ctx: &RequestContext,
         org_id: Uuid,
         section_id: Uuid,
+        attendance_date: NaiveDate,
         items: &[BatchAttendanceItem],
     ) -> Result<(), DomainError> {
         let first = items
@@ -2976,8 +3336,14 @@ impl AssessmentService {
             ));
         }
 
-        self.ensure_teacher_lesson_assignment(ctx, org_id, &lesson, &section_subject)
-            .await?;
+        self.ensure_teacher_lesson_assignment(
+            ctx,
+            org_id,
+            &lesson,
+            &section_subject,
+            attendance_date,
+        )
+        .await?;
 
         Ok(())
     }
@@ -3050,16 +3416,51 @@ impl AssessmentService {
         Ok(())
     }
 
+    async fn teacher_covers_lesson_on_date(
+        &self,
+        org_id: Uuid,
+        employee_id: Uuid,
+        lesson: &orbis_domain::entities::scheduled_lesson::ScheduledLesson,
+        section_subject: &orbis_domain::entities::section_subject::SectionSubject,
+        attendance_date: NaiveDate,
+    ) -> Result<bool, DomainError> {
+        if teacher_is_assigned_to_lesson(employee_id, lesson, section_subject) {
+            return Ok(true);
+        }
+        if let Some(sub_repo) = &self.lesson_substitution_repo {
+            let subs = sub_repo
+                .list_by_period_and_date(org_id, section_subject.period_id, Some(attendance_date))
+                .await?;
+            if subs.iter().any(|sub| {
+                sub.scheduled_lesson_id == lesson.id
+                    && sub.status != "cancelled"
+                    && sub.substitute_teacher_id == employee_id
+            }) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     async fn ensure_teacher_lesson_assignment(
         &self,
         ctx: &RequestContext,
         org_id: Uuid,
         lesson: &orbis_domain::entities::scheduled_lesson::ScheduledLesson,
         section_subject: &orbis_domain::entities::section_subject::SectionSubject,
+        attendance_date: NaiveDate,
     ) -> Result<(), DomainError> {
         if let Some(employee) = self.teacher_employee(ctx, org_id).await? {
             if !employee.is_active()
-                || !teacher_is_assigned_to_lesson(employee.id, lesson, section_subject)
+                || !self
+                    .teacher_covers_lesson_on_date(
+                        org_id,
+                        employee.id,
+                        lesson,
+                        section_subject,
+                        attendance_date,
+                    )
+                    .await?
             {
                 return Err(DomainError::Forbidden(
                     "Teachers may only record attendance for their assigned lesson".into(),
@@ -3117,7 +3518,15 @@ impl AssessmentService {
                 || !section_subject.is_active
                 || attendance.section_id != Some(section_subject.section_id)
                 || lesson.section_subject_id != section_subject_id
-                || !teacher_is_assigned_to_lesson(employee.id, &lesson, &section_subject)
+                || !self
+                    .teacher_covers_lesson_on_date(
+                        org_id,
+                        employee.id,
+                        &lesson,
+                        &section_subject,
+                        attendance.attendance_date,
+                    )
+                    .await?
             {
                 return Err(DomainError::Forbidden(
                     "Teachers may only delete attendance for their assigned lesson".into(),
@@ -3529,6 +3938,7 @@ impl AssessmentService {
                 .await?
                 && snap.is_finalized()
                 && let Ok(card) = serde_json::from_value::<StudentTermReportCard>(snap.payload)
+                && section_id.is_none_or(|sid| card.section_id == sid)
             {
                 return Ok(card);
             }
@@ -3572,7 +3982,7 @@ impl AssessmentService {
         };
 
         // 2. Resolve period details and child periods
-        let (period_name, child_periods) = if let Some(pr) = &self.period_repo {
+        let (period_name, period_state, child_periods) = if let Some(pr) = &self.period_repo {
             let p = pr.find_by_id(period_id).await?.ok_or_else(|| {
                 DomainError::NotFound(format!("Academic period {} not found", period_id))
             })?;
@@ -3581,9 +3991,13 @@ impl AssessmentService {
             }
             let all_year_periods = pr.find_by_year(p.year_id).await?;
             let children = collect_descendant_periods(&all_year_periods, org_id, period_id);
-            (p.name, children)
+            (p.name, p.state, children)
         } else {
-            ("Term Period".to_string(), vec![])
+            (
+                "Term Period".to_string(),
+                AcademicPeriodState::ActiveTeaching,
+                vec![],
+            )
         };
 
         // 3. Resolve class
@@ -3654,6 +4068,17 @@ impl AssessmentService {
         // 5. Calculate subject term results
         let mut subject_results = Vec::with_capacity(section_subjects.len());
 
+        let org_schemes = self.scheme_repo.find_by_org(org_id).await?;
+        let monthly_fallback_max = resolve_scheme_for_period(
+            child_periods
+                .iter()
+                .find(|c| !c.is_term_final_exam() && !c.is_resit_exam()),
+            None,
+            &org_schemes,
+        )
+        .map(|s| s.max_score)
+        .filter(|max| *max > Decimal::ZERO);
+
         for cs in &section_subjects {
             let subject = match subjects_by_id.get(&cs.subject_id) {
                 Some(s) => Some(s.clone()),
@@ -3691,7 +4116,7 @@ impl AssessmentService {
                     })?;
                 (scheme.max_score > Decimal::ZERO).then_some(scheme.max_score)
             } else {
-                None
+                monthly_fallback_max
             };
 
             let all_grades = self
@@ -3699,135 +4124,43 @@ impl AssessmentService {
                 .find_by_org_student_and_subject(org_id, student_id, cs.id)
                 .await?;
 
-            let mut monthly_results = Vec::new();
-            let mut term_final_exam = None;
-            let mut term_final_exam_max = None;
+            let (monthly_results, term_final_exam, term_final_exam_max, exam_entry_status) =
+                resolve_term_subject_inputs(
+                    &all_grades,
+                    period_id,
+                    &period_name,
+                    &child_periods,
+                    scheme_max,
+                    policy.term_aggregation_strategy,
+                )?;
 
-            if !child_periods.is_empty() {
-                for cp in &child_periods {
-                    let is_term_final_exam = cp.is_term_final_exam();
-
-                    let period_grades: Vec<&Grade> =
-                        all_grades.iter().filter(|g| g.period_id == cp.id).collect();
-
-                    if is_term_final_exam {
-                        if let Some(exam_grade) = select_final_exam_grade(&period_grades)? {
-                            if term_final_exam.is_some() {
-                                return Err(DomainError::BusinessRule(
-                                    "Multiple final examination periods require an explicit aggregation rule".into(),
-                                ));
-                            }
-                            term_final_exam = Some(exam_grade.score);
-                            term_final_exam_max = Some(exam_grade.max_score);
-                        }
-                    } else {
-                        // Monthly / continuous period
-                        let components: Vec<ComponentScore> = if period_grades.is_empty() {
-                            vec![]
-                        } else {
-                            period_grades
-                                .iter()
-                                .map(|g| ComponentScore {
-                                    code: g
-                                        .component_code
-                                        .clone()
-                                        .or_else(|| g.component_id.map(|cid| cid.to_string()))
-                                        .unwrap_or_else(|| "TOTAL".into()),
-                                    name: g.notes.clone().unwrap_or_else(|| "Score".into()),
-                                    name_ar: None,
-                                    score: g.score,
-                                    max_score: g.max_score,
-                                })
-                                .collect()
-                        };
-
-                        let computed_max: Decimal = components.iter().map(|c| c.max_score).sum();
-                        let mut breakdown = PeriodComponentScores {
-                            components,
-                            total: Decimal::ZERO,
-                            total_max: scheme_max.unwrap_or_else(|| {
-                                if computed_max > Decimal::ZERO {
-                                    computed_max
-                                } else {
-                                    Decimal::from(100)
-                                }
-                            }),
-                        };
-                        breakdown.compute_total();
-
-                        monthly_results.push(PeriodAssessmentResult {
-                            period_id: cp.id,
-                            period_code: cp.code.clone().unwrap_or_default(),
-                            period_name: cp.name.clone(),
-                            period_name_ar: cp.name_ar.clone(),
-                            breakdown,
-                        });
-                    }
-                }
-            } else {
-                // Flat/direct period: filter strictly to the requested period_id
-                let mut direct_components = Vec::new();
-                let mut final_grades = Vec::new();
-                for g in all_grades.iter().filter(|g| g.period_id == period_id) {
-                    if is_final_exam_grade(g) {
-                        final_grades.push(g);
-                    } else {
-                        direct_components.push(ComponentScore {
-                            code: g
-                                .component_code
-                                .clone()
-                                .or_else(|| g.component_id.map(|cid| cid.to_string()))
-                                .unwrap_or_else(|| "TOTAL".into()),
-                            name: g.notes.clone().unwrap_or_else(|| "Score".into()),
-                            name_ar: None,
-                            score: g.score,
-                            max_score: g.max_score,
-                        });
-                    }
-                }
-                if let Some(exam_grade) = select_final_exam_grade(&final_grades)? {
-                    term_final_exam = Some(exam_grade.score);
-                    term_final_exam_max = Some(exam_grade.max_score);
-                }
-                if !direct_components.is_empty() {
-                    let computed_max: Decimal = direct_components.iter().map(|c| c.max_score).sum();
-                    let mut breakdown = PeriodComponentScores {
-                        components: direct_components,
-                        total: Decimal::ZERO,
-                        total_max: scheme_max.unwrap_or_else(|| {
-                            if computed_max > Decimal::ZERO {
-                                computed_max
-                            } else {
-                                Decimal::from(100)
-                            }
-                        }),
-                    };
-                    breakdown.compute_total();
-                    monthly_results.push(PeriodAssessmentResult {
-                        period_id,
-                        period_code: "TERM".into(),
-                        period_name: period_name.clone(),
-                        period_name_ar: None,
-                        breakdown,
-                    });
-                }
+            let mut res =
+                AcademicCalculationEngine::calculate_subject_term_result_with_exam_status(
+                    cs.subject_id,
+                    subject_code,
+                    subject_name,
+                    subject_name_ar,
+                    credit_units,
+                    monthly_results,
+                    term_final_exam,
+                    term_final_exam_max,
+                    exam_entry_status,
+                    &policy,
+                )?;
+            if let Some(resit_grade) = resolve_resit_grade(&all_grades, period_id, &child_periods) {
+                AcademicCalculationEngine::apply_resit_result_to_term(
+                    &mut res,
+                    resit_grade.score,
+                    resit_grade.max_score,
+                    resit_grade.is_absent || resit_grade.is_deprived,
+                    &policy,
+                );
             }
-
-            let res = AcademicCalculationEngine::calculate_subject_term_result_with_exam_max(
-                cs.subject_id,
-                subject_code,
-                subject_name,
-                subject_name_ar,
-                credit_units,
-                monthly_results,
-                term_final_exam,
-                term_final_exam_max,
-                &policy,
-            )?;
             subject_results.push(res);
         }
 
-        // 6. Aggregate student term report card
+        // 6. Apply grace marks (درجات الرأفة) if enabled, then aggregate student term report card
+        AcademicCalculationEngine::apply_grace_marks_to_term_results(&mut subject_results, &policy);
         let counted_subjects: Vec<&SubjectTermResult> = subject_results
             .iter()
             .filter(|subject| subject.counts_in_total)
@@ -3926,6 +4259,7 @@ impl AssessmentService {
                 .await?
                 && snap.is_finalized()
                 && let Ok(card) = serde_json::from_value::<StudentAnnualReportCard>(snap.payload)
+                && section_id.is_none_or(|sid| card.section_id == sid)
             {
                 return Ok(card);
             }
@@ -4082,6 +4416,11 @@ impl AssessmentService {
                 .then_with(|| left.subject_name.cmp(&right.subject_name))
         });
 
+        AcademicCalculationEngine::apply_grace_marks_to_annual_results(
+            &mut annual_subjects,
+            &policy,
+        );
+
         let counted_subjects: Vec<_> = annual_subjects
             .iter()
             .filter(|subject| subject.counts_in_total)
@@ -4197,7 +4536,7 @@ impl AssessmentService {
         };
 
         // Pre-fetch period, section, subjects, schemes, and grades ONCE for the entire class (eliminates N+1)
-        let (period_name, child_periods) = if let Some(pr) = &self.period_repo {
+        let (period_name, period_state, child_periods) = if let Some(pr) = &self.period_repo {
             let p = pr.find_by_id(period_id).await?.ok_or_else(|| {
                 DomainError::NotFound(format!("Academic period {} not found", period_id))
             })?;
@@ -4206,9 +4545,13 @@ impl AssessmentService {
             }
             let all_year_periods = pr.find_by_year(p.year_id).await?;
             let children = collect_descendant_periods(&all_year_periods, org_id, period_id);
-            (p.name, children)
+            (p.name, p.state, children)
         } else {
-            ("Term Period".to_string(), vec![])
+            (
+                "Term Period".to_string(),
+                AcademicPeriodState::ActiveTeaching,
+                vec![],
+            )
         };
 
         let (section_name, section_name_ar) = if let Some(cr) = &self.section_repo {
@@ -4223,6 +4566,73 @@ impl AssessmentService {
         } else {
             ("Section".to_string(), None)
         };
+
+        let student_ids = enrollments
+            .iter()
+            .map(|enrollment| enrollment.student_id)
+            .collect::<Vec<_>>();
+
+        let locked_term_by_learner: HashMap<Uuid, StudentTermReportCard> =
+            if let Some(snapshot_repo) = &self.result_snapshot_repo {
+                snapshot_repo
+                    .find_latest_for_scope(org_id, Some(period_id), None, "period_report_card")
+                    .await?
+                    .into_iter()
+                    .filter(|s| s.is_finalized())
+                    .filter_map(|s| {
+                        serde_json::from_value::<StudentTermReportCard>(s.payload)
+                            .ok()
+                            .filter(|card| card.section_id == section_id)
+                            .map(|card| (s.learner_id, card))
+                    })
+                    .collect()
+            } else {
+                HashMap::new()
+            };
+
+        let student_details: HashMap<Uuid, StudentDetail> = if let Some(repo) = &self.student_repo {
+            repo.find_details_by_ids(&student_ids)
+                .await?
+                .into_iter()
+                .map(|detail| (detail.student.id, detail))
+                .collect()
+        } else {
+            HashMap::new()
+        };
+
+        // Fast-path: when every enrolled student already has a finalized snapshot,
+        // return frozen cards immediately without querying subjects, schemes, or grades.
+        if !enrollments.is_empty()
+            && enrollments
+                .iter()
+                .all(|en| locked_term_by_learner.contains_key(&en.student_id))
+        {
+            let mut fast_cards: Vec<StudentTermReportCard> = enrollments
+                .iter()
+                .filter_map(|en| {
+                    let mut card = locked_term_by_learner.get(&en.student_id)?.clone();
+                    if card.student_name_ar.is_none()
+                        && let Some(detail) = student_details.get(&en.student_id)
+                    {
+                        card.student_name_ar = detail.person.full_name_ar();
+                    }
+                    Some(card)
+                })
+                .collect();
+            let student_sort = self.resolve_student_sort(org_id).await;
+            fast_cards.sort_by(|a, b| {
+                compare_student_details(
+                    a.student_id,
+                    a.student_number.as_deref(),
+                    student_details.get(&a.student_id),
+                    b.student_id,
+                    b.student_number.as_deref(),
+                    student_details.get(&b.student_id),
+                    &student_sort,
+                )
+            });
+            return Ok(fast_cards);
+        }
 
         let subjects_by_id: HashMap<Uuid, orbis_domain::entities::subject::Subject> = self
             .subject_repo
@@ -4240,24 +4650,23 @@ impl AssessmentService {
             &valid_period_ids,
         );
         sort_section_subjects_by_catalog(&mut section_subjects, &subjects_by_id);
-        let student_ids = enrollments
-            .iter()
-            .map(|enrollment| enrollment.student_id)
-            .collect::<Vec<_>>();
         let grade_period_ids = std::iter::once(period_id)
             .chain(child_periods.iter().map(|period| period.id))
             .collect::<Vec<_>>();
-        let scheme_ids = section_subjects
+        let org_schemes = self.scheme_repo.find_by_org(org_id).await?;
+        let schemes_by_id = org_schemes
             .iter()
-            .filter_map(|offering| offering.scheme_id)
-            .collect::<Vec<_>>();
-        let schemes_by_id = self
-            .scheme_repo
-            .find_by_ids(org_id, &scheme_ids)
-            .await?
-            .into_iter()
-            .map(|scheme| (scheme.id, scheme))
+            .map(|scheme| (scheme.id, scheme.clone()))
             .collect::<HashMap<_, _>>();
+        let monthly_fallback_max = resolve_scheme_for_period(
+            child_periods
+                .iter()
+                .find(|c| !c.is_term_final_exam() && !c.is_resit_exam()),
+            None,
+            &org_schemes,
+        )
+        .map(|s| s.max_score)
+        .filter(|max| *max > Decimal::ZERO);
 
         struct CachedSubjectData {
             subject_id: Uuid,
@@ -4270,6 +4679,7 @@ impl AssessmentService {
         }
 
         let mut cached_subjects = Vec::with_capacity(section_subjects.len());
+
         for cs in &section_subjects {
             let subject = match subjects_by_id.get(&cs.subject_id) {
                 Some(s) => Some(s.clone()),
@@ -4307,7 +4717,8 @@ impl AssessmentService {
                         })
                 })
                 .transpose()?
-                .filter(|max| *max > Decimal::ZERO);
+                .filter(|max| *max > Decimal::ZERO)
+                .or(monthly_fallback_max);
             let all_subj_grades = self
                 .grade_repo
                 .find_by_org_section_subject_and_students(
@@ -4332,15 +4743,6 @@ impl AssessmentService {
             });
         }
 
-        let student_details: HashMap<Uuid, StudentDetail> = if let Some(repo) = &self.student_repo {
-            repo.find_details_by_ids(&student_ids)
-                .await?
-                .into_iter()
-                .map(|detail| (detail.student.id, detail))
-                .collect()
-        } else {
-            HashMap::new()
-        };
         let mut cards = Vec::with_capacity(enrollments.len());
         for en in &enrollments {
             let (student_name, student_name_ar, student_number) = if self.student_repo.is_some() {
@@ -4364,136 +4766,77 @@ impl AssessmentService {
                     .map(Vec::as_slice)
                     .unwrap_or(&[]);
 
-                let mut monthly_results = Vec::new();
-                let mut term_final_exam = None;
-                let mut term_final_exam_max = None;
+                let (monthly_results, term_final_exam, term_final_exam_max, exam_entry_status) =
+                    resolve_term_subject_inputs(
+                        student_grades,
+                        period_id,
+                        &period_name,
+                        &child_periods,
+                        subj.scheme_max,
+                        policy.term_aggregation_strategy,
+                    )?;
 
-                if !child_periods.is_empty() {
-                    for cp in &child_periods {
-                        let is_term_final_exam = cp.is_term_final_exam();
-
-                        let period_grades: Vec<&Grade> = student_grades
-                            .iter()
-                            .filter(|g| g.period_id == cp.id)
-                            .collect();
-
-                        if is_term_final_exam {
-                            if let Some(exam_grade) = select_final_exam_grade(&period_grades)? {
-                                if term_final_exam.is_some() {
-                                    return Err(DomainError::BusinessRule(
-                                        "Multiple final examination periods require an explicit aggregation rule".into(),
-                                    ));
-                                }
-                                term_final_exam = Some(exam_grade.score);
-                                term_final_exam_max = Some(exam_grade.max_score);
-                            }
-                        } else {
-                            let components: Vec<ComponentScore> = period_grades
-                                .iter()
-                                .map(|g| ComponentScore {
-                                    code: g
-                                        .component_code
-                                        .clone()
-                                        .or_else(|| g.component_id.map(|cid| cid.to_string()))
-                                        .unwrap_or_else(|| "TOTAL".into()),
-                                    name: g.notes.clone().unwrap_or_else(|| "Score".into()),
-                                    name_ar: None,
-                                    score: g.score,
-                                    max_score: g.max_score,
-                                })
-                                .collect();
-                            let computed_max: Decimal =
-                                components.iter().map(|c| c.max_score).sum();
-                            let mut breakdown = PeriodComponentScores {
-                                components,
-                                total: Decimal::ZERO,
-                                total_max: subj.scheme_max.unwrap_or_else(|| {
-                                    if computed_max > Decimal::ZERO {
-                                        computed_max
-                                    } else {
-                                        Decimal::from(100)
-                                    }
-                                }),
-                            };
-                            breakdown.compute_total();
-                            monthly_results.push(PeriodAssessmentResult {
-                                period_id: cp.id,
-                                period_code: cp.code.clone().unwrap_or_default(),
-                                period_name: cp.name.clone(),
-                                period_name_ar: cp.name_ar.clone(),
-                                breakdown,
-                            });
-                        }
-                    }
-                } else {
-                    let mut direct_components = Vec::new();
-                    let mut final_grades = Vec::new();
-                    for g in student_grades.iter().filter(|g| g.period_id == period_id) {
-                        if is_final_exam_grade(g) {
-                            final_grades.push(g);
-                        } else {
-                            direct_components.push(ComponentScore {
-                                code: g
-                                    .component_code
-                                    .clone()
-                                    .or_else(|| g.component_id.map(|cid| cid.to_string()))
-                                    .unwrap_or_else(|| "TOTAL".into()),
-                                name: g.notes.clone().unwrap_or_else(|| "Score".into()),
-                                name_ar: None,
-                                score: g.score,
-                                max_score: g.max_score,
-                            });
-                        }
-                    }
-                    if let Some(exam_grade) = select_final_exam_grade(&final_grades)? {
-                        term_final_exam = Some(exam_grade.score);
-                        term_final_exam_max = Some(exam_grade.max_score);
-                    }
-                    if !direct_components.is_empty() {
-                        let computed_max: Decimal =
-                            direct_components.iter().map(|c| c.max_score).sum();
-                        let mut breakdown = PeriodComponentScores {
-                            components: direct_components,
-                            total: Decimal::ZERO,
-                            total_max: subj.scheme_max.unwrap_or_else(|| {
-                                if computed_max > Decimal::ZERO {
-                                    computed_max
-                                } else {
-                                    Decimal::from(100)
-                                }
-                            }),
-                        };
-                        breakdown.compute_total();
-                        monthly_results.push(PeriodAssessmentResult {
-                            period_id,
-                            period_code: "TERM".into(),
-                            period_name: period_name.clone(),
-                            period_name_ar: None,
-                            breakdown,
-                        });
-                    }
+                let mut res =
+                    AcademicCalculationEngine::calculate_subject_term_result_with_exam_status(
+                        subj.subject_id,
+                        subj.subject_code.clone(),
+                        subj.subject_name.clone(),
+                        subj.subject_name_ar.clone(),
+                        subj.credit_units,
+                        monthly_results,
+                        term_final_exam,
+                        term_final_exam_max,
+                        exam_entry_status,
+                        &policy,
+                    )?;
+                if let Some(resit_grade) =
+                    resolve_resit_grade(student_grades, period_id, &child_periods)
+                {
+                    AcademicCalculationEngine::apply_resit_result_to_term(
+                        &mut res,
+                        resit_grade.score,
+                        resit_grade.max_score,
+                        resit_grade.is_absent || resit_grade.is_deprived,
+                        &policy,
+                    );
                 }
-
-                let res = AcademicCalculationEngine::calculate_subject_term_result_with_exam_max(
-                    subj.subject_id,
-                    subj.subject_code.clone(),
-                    subj.subject_name.clone(),
-                    subj.subject_name_ar.clone(),
-                    subj.credit_units,
-                    monthly_results,
-                    term_final_exam,
-                    term_final_exam_max,
-                    &policy,
-                )?;
                 subject_results.push(res);
             }
 
+            AcademicCalculationEngine::apply_grace_marks_to_term_results(
+                &mut subject_results,
+                &policy,
+            );
+
+            let term_is_in_progress = !matches!(
+                period_state,
+                AcademicPeriodState::Closed | AcademicPeriodState::Archived
+            );
+            let class_has_final_exams = subject_results.iter().any(|s| s.term_final_exam.is_some());
             let counted_subjects: Vec<&SubjectTermResult> = subject_results
                 .iter()
-                .filter(|s| s.counts_in_total)
+                .filter(|s| {
+                    s.counts_in_total
+                        && (!term_is_in_progress
+                            || s.term_final_exam.is_some()
+                            || s.monthly_contribution > Decimal::ZERO)
+                })
                 .collect();
             let total_score: Decimal = counted_subjects.iter().map(|s| s.term_total).sum();
-            let max_possible_score: Decimal = counted_subjects.iter().map(|s| s.term_max).sum();
+            let max_possible_score: Decimal = counted_subjects
+                .iter()
+                .map(|s| {
+                    if term_is_in_progress
+                        && !class_has_final_exams
+                        && s.term_final_exam.is_none()
+                        && policy.coursework_max_score > Decimal::ZERO
+                    {
+                        policy.coursework_max_score
+                    } else {
+                        s.term_max
+                    }
+                })
+                .sum();
             let raw_pct = if max_possible_score > Decimal::ZERO {
                 (total_score / max_possible_score) * Decimal::from(100)
             } else {
@@ -4623,27 +4966,13 @@ impl AssessmentService {
             )
         });
 
-        if let Some(snapshot_repo) = &self.result_snapshot_repo {
-            let locked = snapshot_repo
-                .find_latest_for_scope(org_id, Some(period_id), None, "term_report_card")
-                .await?;
-            let locked_by_learner: HashMap<Uuid, StudentTermReportCard> = locked
-                .into_iter()
-                .filter(|s| s.is_finalized())
-                .filter_map(|s| {
-                    serde_json::from_value::<StudentTermReportCard>(s.payload)
-                        .ok()
-                        .map(|card| (s.learner_id, card))
-                })
-                .collect();
-            for card in &mut cards {
-                if let Some(frozen) = locked_by_learner.get(&card.student_id) {
-                    let mut localized = frozen.clone();
-                    if localized.student_name_ar.is_none() {
-                        localized.student_name_ar = card.student_name_ar.clone();
-                    }
-                    *card = localized;
+        for card in &mut cards {
+            if let Some(frozen) = locked_term_by_learner.get(&card.student_id) {
+                let mut localized = frozen.clone();
+                if localized.student_name_ar.is_none() {
+                    localized.student_name_ar = card.student_name_ar.clone();
                 }
+                *card = localized;
             }
         }
 
@@ -4717,24 +5046,6 @@ impl AssessmentService {
             ("Section".to_string(), None)
         };
 
-        // Pre-compute each term's class report cards ONCE per term (O(terms) instead of O(students * terms))
-        let mut term_cards_by_term: Vec<(AcademicPeriod, HashMap<Uuid, StudentTermReportCard>)> =
-            Vec::with_capacity(term_periods.len());
-        for term in term_periods {
-            let term_cards = self
-                .calculate_class_term_report_cards(
-                    ctx,
-                    org_id,
-                    section_id,
-                    term.id,
-                    Some(policy.clone()),
-                )
-                .await?;
-            let by_student: HashMap<Uuid, StudentTermReportCard> =
-                term_cards.into_iter().map(|c| (c.student_id, c)).collect();
-            term_cards_by_term.push((term, by_student));
-        }
-
         let enrollments = if let Some(er) = &self.enrollment_repo {
             let mut seen_students = std::collections::HashSet::new();
             er.find_by_section(section_id)
@@ -4758,6 +5069,25 @@ impl AssessmentService {
             .iter()
             .map(|enrollment| enrollment.student_id)
             .collect::<Vec<_>>();
+
+        let locked_annual_by_learner: HashMap<Uuid, StudentAnnualReportCard> =
+            if let Some(snapshot_repo) = &self.result_snapshot_repo {
+                snapshot_repo
+                    .find_latest_for_scope(org_id, None, Some(calendar_id), "annual_report_card")
+                    .await?
+                    .into_iter()
+                    .filter(|s| s.is_finalized())
+                    .filter_map(|s| {
+                        serde_json::from_value::<StudentAnnualReportCard>(s.payload)
+                            .ok()
+                            .filter(|card| card.section_id == section_id)
+                            .map(|card| (s.learner_id, card))
+                    })
+                    .collect()
+            } else {
+                HashMap::new()
+            };
+
         let student_details: HashMap<Uuid, StudentDetail> = if let Some(repo) = &self.student_repo {
             repo.find_details_by_ids(&student_ids)
                 .await?
@@ -4767,6 +5097,59 @@ impl AssessmentService {
         } else {
             HashMap::new()
         };
+
+        // Fast-path: when every enrolled student already has a finalized annual snapshot,
+        // return frozen cards immediately without recalculating term cards or subjects.
+        if !enrollments.is_empty()
+            && enrollments
+                .iter()
+                .all(|en| locked_annual_by_learner.contains_key(&en.student_id))
+        {
+            let mut fast_cards: Vec<StudentAnnualReportCard> = enrollments
+                .iter()
+                .filter_map(|en| {
+                    let mut card = locked_annual_by_learner.get(&en.student_id)?.clone();
+                    if card.student_name_ar.is_none()
+                        && let Some(detail) = student_details.get(&en.student_id)
+                    {
+                        card.student_name_ar = detail.person.full_name_ar();
+                    }
+                    Some(card)
+                })
+                .collect();
+            let student_sort = self.resolve_student_sort(org_id).await;
+            fast_cards.sort_by(|a, b| {
+                compare_student_details(
+                    a.student_id,
+                    a.student_number.as_deref(),
+                    student_details.get(&a.student_id),
+                    b.student_id,
+                    b.student_number.as_deref(),
+                    student_details.get(&b.student_id),
+                    &student_sort,
+                )
+            });
+            return Ok(fast_cards);
+        }
+
+        // Pre-compute each term's class report cards ONCE per term (O(terms) instead of O(students * terms))
+        let mut term_cards_by_term: Vec<(AcademicPeriod, HashMap<Uuid, StudentTermReportCard>)> =
+            Vec::with_capacity(term_periods.len());
+        for term in term_periods {
+            let term_cards = self
+                .calculate_class_term_report_cards(
+                    ctx,
+                    org_id,
+                    section_id,
+                    term.id,
+                    Some(policy.clone()),
+                )
+                .await?;
+            let by_student: HashMap<Uuid, StudentTermReportCard> =
+                term_cards.into_iter().map(|c| (c.student_id, c)).collect();
+            term_cards_by_term.push((term, by_student));
+        }
+
         let mut cards = Vec::with_capacity(enrollments.len());
         let term_count = term_cards_by_term.len().max(1);
         let default_equal_weight = policy.annual_max_score / Decimal::from(term_count);
@@ -4815,21 +5198,34 @@ impl AssessmentService {
 
                 let mut term_inputs = Vec::with_capacity(term_cards_by_term.len());
                 for (idx, (term_period, by_student)) in term_cards_by_term.iter().enumerate() {
-                    let weight_cfg = policy.term_weights.get(idx).cloned().unwrap_or_else(|| {
-                        orbis_domain::entities::entity_profile::TermWeightConfig {
-                            code: term_period
-                                .code
-                                .clone()
-                                .unwrap_or_else(|| format!("T{}", idx + 1)),
-                            name: term_period.name.clone(),
-                            name_ar: term_period
-                                .name_ar
-                                .clone()
-                                .unwrap_or_else(|| term_period.name.clone()),
-                            weight: default_equal_weight,
-                            is_optional: false,
-                        }
+                    let term_has_grades = by_student.values().any(|tc| {
+                        tc.total_score > Decimal::ZERO
+                            || tc.subjects.iter().any(|s| s.term_final_exam.is_some())
                     });
+                    let term_unstarted = !term_has_grades
+                        && !matches!(
+                            term_period.state,
+                            AcademicPeriodState::Closed | AcademicPeriodState::Archived
+                        );
+                    let mut weight_cfg =
+                        policy.term_weights.get(idx).cloned().unwrap_or_else(|| {
+                            orbis_domain::entities::entity_profile::TermWeightConfig {
+                                code: term_period
+                                    .code
+                                    .clone()
+                                    .unwrap_or_else(|| format!("T{}", idx + 1)),
+                                name: term_period.name.clone(),
+                                name_ar: term_period
+                                    .name_ar
+                                    .clone()
+                                    .unwrap_or_else(|| term_period.name.clone()),
+                                weight: default_equal_weight,
+                                is_optional: false,
+                            }
+                        });
+                    if term_unstarted {
+                        weight_cfg.is_optional = true;
+                    }
                     let subj_term_res = by_student
                         .get(&en.student_id)
                         .and_then(|tc| tc.subjects.iter().find(|s| s.subject_id == subj_id))
@@ -4850,9 +5246,18 @@ impl AssessmentService {
                 annual_subjects.push(annual_subj);
             }
 
+            AcademicCalculationEngine::apply_grace_marks_to_annual_results(
+                &mut annual_subjects,
+                &policy,
+            );
+
             let counted: Vec<_> = annual_subjects
                 .iter()
-                .filter(|s| s.counts_in_total)
+                .filter(|s| {
+                    s.counts_in_total
+                        && (s.annual_total > Decimal::ZERO
+                            || s.status != AcademicStatus::Incomplete)
+                })
                 .collect();
             let total_score: Decimal = counted.iter().map(|s| s.annual_total).sum();
             let max_possible_score: Decimal = counted.iter().map(|s| s.annual_max).sum();
@@ -4986,21 +5391,9 @@ impl AssessmentService {
             )
         });
 
-        if let Some(snapshot_repo) = &self.result_snapshot_repo {
-            let locked = snapshot_repo
-                .find_latest_for_scope(org_id, None, Some(calendar_id), "annual_report_card")
-                .await?;
-            let locked_by_learner: HashMap<Uuid, StudentAnnualReportCard> = locked
-                .into_iter()
-                .filter(|s| s.is_finalized())
-                .filter_map(|s| {
-                    serde_json::from_value::<StudentAnnualReportCard>(s.payload)
-                        .ok()
-                        .map(|card| (s.learner_id, card))
-                })
-                .collect();
+        if !locked_annual_by_learner.is_empty() {
             for card in &mut cards {
-                if let Some(frozen) = locked_by_learner.get(&card.student_id) {
+                if let Some(frozen) = locked_annual_by_learner.get(&card.student_id) {
                     let mut localized = frozen.clone();
                     if localized.student_name_ar.is_none() {
                         localized.student_name_ar = card.student_name_ar.clone();
@@ -5054,17 +5447,21 @@ impl AssessmentService {
             vec![]
         };
 
-        let (period_code, period_name, period_name_ar) = if let Some(pr) = &self.period_repo {
-            let p = pr.find_by_id(period_id).await?.ok_or_else(|| {
-                DomainError::NotFound(format!("Academic period {} not found", period_id))
-            })?;
-            if p.org_id != org_id {
-                return Err(DomainError::Unauthorized("Organization mismatch".into()));
-            }
-            (p.code.unwrap_or_default(), p.name, p.name_ar)
-        } else {
-            (String::new(), "Period".to_string(), None)
-        };
+        let (period_opt, period_code, period_name, period_name_ar) =
+            if let Some(pr) = &self.period_repo {
+                let p = pr.find_by_id(period_id).await?.ok_or_else(|| {
+                    DomainError::NotFound(format!("Academic period {} not found", period_id))
+                })?;
+                if p.org_id != org_id {
+                    return Err(DomainError::Unauthorized("Organization mismatch".into()));
+                }
+                let code = p.code.clone().unwrap_or_default();
+                let name = p.name.clone();
+                let name_ar = p.name_ar.clone();
+                (Some(p), code, name, name_ar)
+            } else {
+                (None, String::new(), "Period".to_string(), None)
+            };
 
         let (section_name, section_name_ar) = if let Some(cr) = &self.section_repo {
             let section = cr
@@ -5078,6 +5475,73 @@ impl AssessmentService {
         } else {
             ("Section".to_string(), None)
         };
+
+        let student_ids = enrollments
+            .iter()
+            .map(|enrollment| enrollment.student_id)
+            .collect::<Vec<_>>();
+
+        let locked_term_by_learner: HashMap<Uuid, StudentPeriodReportCard> =
+            if let Some(snapshot_repo) = &self.result_snapshot_repo {
+                snapshot_repo
+                    .find_latest_for_scope(org_id, Some(period_id), None, "period_report_card")
+                    .await?
+                    .into_iter()
+                    .filter(|s| s.is_finalized())
+                    .filter_map(|s| {
+                        serde_json::from_value::<StudentPeriodReportCard>(s.payload)
+                            .ok()
+                            .filter(|card| card.section_id == section_id)
+                            .map(|card| (s.learner_id, card))
+                    })
+                    .collect()
+            } else {
+                HashMap::new()
+            };
+
+        let student_details: HashMap<Uuid, StudentDetail> = if let Some(repo) = &self.student_repo {
+            repo.find_details_by_ids(&student_ids)
+                .await?
+                .into_iter()
+                .map(|detail| (detail.student.id, detail))
+                .collect()
+        } else {
+            HashMap::new()
+        };
+
+        // Fast-path: when every enrolled student already has a finalized snapshot,
+        // return frozen cards immediately without querying subjects, schemes, or grades.
+        if !enrollments.is_empty()
+            && enrollments
+                .iter()
+                .all(|en| locked_term_by_learner.contains_key(&en.student_id))
+        {
+            let mut fast_cards: Vec<StudentPeriodReportCard> = enrollments
+                .iter()
+                .filter_map(|en| {
+                    let mut card = locked_term_by_learner.get(&en.student_id)?.clone();
+                    if card.student_name_ar.is_none()
+                        && let Some(detail) = student_details.get(&en.student_id)
+                    {
+                        card.student_name_ar = detail.person.full_name_ar();
+                    }
+                    Some(card)
+                })
+                .collect();
+            let student_sort = self.resolve_student_sort(org_id).await;
+            fast_cards.sort_by(|a, b| {
+                compare_student_details(
+                    a.student_id,
+                    a.student_number.as_deref(),
+                    student_details.get(&a.student_id),
+                    b.student_id,
+                    b.student_number.as_deref(),
+                    student_details.get(&b.student_id),
+                    &student_sort,
+                )
+            });
+            return Ok(fast_cards);
+        }
 
         let subjects_by_id: HashMap<Uuid, orbis_domain::entities::subject::Subject> = self
             .subject_repo
@@ -5095,21 +5559,15 @@ impl AssessmentService {
             &valid_period_ids,
         );
         sort_section_subjects_by_catalog(&mut section_subjects, &subjects_by_id);
-        let student_ids = enrollments
+        let org_schemes = self.scheme_repo.find_by_org(org_id).await?;
+        let schemes_by_id = org_schemes
             .iter()
-            .map(|enrollment| enrollment.student_id)
-            .collect::<Vec<_>>();
-        let scheme_ids = section_subjects
-            .iter()
-            .filter_map(|offering| offering.scheme_id)
-            .collect::<Vec<_>>();
-        let schemes_by_id = self
-            .scheme_repo
-            .find_by_ids(org_id, &scheme_ids)
-            .await?
-            .into_iter()
-            .map(|scheme| (scheme.id, scheme))
+            .map(|scheme| (scheme.id, scheme.clone()))
             .collect::<HashMap<_, _>>();
+        let _monthly_fallback_max =
+            resolve_scheme_for_period(period_opt.as_ref(), None, &org_schemes)
+                .map(|s| s.max_score)
+                .filter(|max| *max > Decimal::ZERO);
 
         struct CachedPeriodSubject {
             subject_id: Uuid,
@@ -5121,6 +5579,7 @@ impl AssessmentService {
         }
 
         let mut cached_subjects = Vec::with_capacity(section_subjects.len());
+
         for cs in &section_subjects {
             let subj = subjects_by_id.get(&cs.subject_id);
             let (subject_code, subject_name, subject_name_ar) = match subj {
@@ -5155,15 +5614,6 @@ impl AssessmentService {
             });
         }
 
-        let student_details: HashMap<Uuid, StudentDetail> = if let Some(repo) = &self.student_repo {
-            repo.find_details_by_ids(&student_ids)
-                .await?
-                .into_iter()
-                .map(|detail| (detail.student.id, detail))
-                .collect()
-        } else {
-            HashMap::new()
-        };
         let mut cards = Vec::with_capacity(enrollments.len());
 
         for en in &enrollments {
@@ -5364,21 +5814,9 @@ impl AssessmentService {
             )
         });
 
-        if let Some(snapshot_repo) = &self.result_snapshot_repo {
-            let locked = snapshot_repo
-                .find_latest_for_scope(org_id, Some(period_id), None, "term_report_card")
-                .await?;
-            let locked_by_learner: HashMap<Uuid, StudentPeriodReportCard> = locked
-                .into_iter()
-                .filter(|s| s.is_finalized())
-                .filter_map(|s| {
-                    serde_json::from_value::<StudentPeriodReportCard>(s.payload)
-                        .ok()
-                        .map(|card| (s.learner_id, card))
-                })
-                .collect();
+        if !locked_term_by_learner.is_empty() {
             for card in &mut cards {
-                if let Some(frozen) = locked_by_learner.get(&card.student_id) {
+                if let Some(frozen) = locked_term_by_learner.get(&card.student_id) {
                     let mut localized = frozen.clone();
                     if localized.student_name_ar.is_none() {
                         localized.student_name_ar = card.student_name_ar.clone();
@@ -6466,6 +6904,7 @@ mod assessment_service_tests {
                 color: None,
                 icon: None,
                 sort_order,
+                default_scheme_id: None,
                 is_active: true,
                 created_at: now,
                 updated_at: now,
@@ -6503,5 +6942,122 @@ mod assessment_service_tests {
         super::sort_section_subjects_by_catalog(&mut offerings, &subjects_by_id);
         let ordered_ids: Vec<Uuid> = offerings.into_iter().map(|o| o.subject_id).collect();
         assert_eq!(ordered_ids, vec![s_first, s_second, s_third]);
+    }
+
+    #[test]
+    fn hybrid_term_resolution_keeps_term_exam_and_allows_coursework_override() {
+        use orbis_domain::entities::academic_period::{PeriodKind, PeriodType};
+        use orbis_domain::entities::academic_policy::TermAggregationStrategy;
+
+        let org_id = Uuid::new_v4();
+        let year_id = Uuid::new_v4();
+        let term = grading_period(org_id, year_id, None);
+        let mut month1 = grading_period(org_id, year_id, Some(term.id));
+        month1.period_type = PeriodType::Month;
+        let mut exam_child = grading_period(org_id, year_id, Some(term.id));
+        exam_child.period_type = PeriodType::Month;
+        exam_child.period_kind = PeriodKind::Examination;
+        let children = vec![month1.clone(), exam_child.clone()];
+
+        let now = Utc::now();
+        let make_grade =
+            |period_id: Uuid, code: &str, score: i64, max: i64, is_final: bool| Grade {
+                id: Uuid::new_v4(),
+                org_id,
+                period_id,
+                student_id: Uuid::new_v4(),
+                enrollment_id: None,
+                section_subject_id: Uuid::new_v4(),
+                component_code: Some(code.to_string()),
+                component_type: None,
+                component_id: None,
+                score: Decimal::from(score),
+                max_score: Decimal::from(max),
+                weight: None,
+                letter_grade: None,
+                is_final,
+                is_excused: false,
+                is_exempt: false,
+                is_absent: false,
+                is_deprived: false,
+                change_reason: None,
+                recorded_by: None,
+                updated_by: None,
+                notes: None,
+                created_at: now,
+                updated_at: now,
+            };
+
+        // 1. Monthly grades + final exam entered directly on term period (Hybrid must NOT drop the exam!)
+        let grades_with_term_exam = vec![
+            make_grade(month1.id, "written_test", 80, 100, false),
+            make_grade(term.id, "term_exam", 27, 30, true),
+        ];
+        let (monthly, exam, exam_max, _) = super::resolve_term_subject_inputs(
+            &grades_with_term_exam,
+            term.id,
+            &term.name,
+            &children,
+            Some(Decimal::from(100)),
+            TermAggregationStrategy::Hybrid,
+        )
+        .expect("hybrid with term exam succeeds");
+        assert_eq!(monthly.len(), 1);
+        assert_eq!(monthly[0].period_id, month1.id);
+        assert_eq!(exam, Some(Decimal::from(27)));
+        assert_eq!(exam_max, Some(Decimal::from(30)));
+
+        // 2. Teacher explicitly overrides/adjusts coursework on term period -> overrides monthly average
+        let mut grades_with_override = grades_with_term_exam.clone();
+        grades_with_override.push(make_grade(
+            term.id,
+            "coursework_contribution",
+            19,
+            20,
+            false,
+        ));
+        let (monthly_override, exam2, _, _) = super::resolve_term_subject_inputs(
+            &grades_with_override,
+            term.id,
+            &term.name,
+            &children,
+            Some(Decimal::from(100)),
+            TermAggregationStrategy::Hybrid,
+        )
+        .expect("hybrid with explicit coursework override succeeds");
+        assert_eq!(monthly_override.len(), 1);
+        assert_eq!(monthly_override[0].period_id, term.id);
+        assert_eq!(monthly_override[0].breakdown.total, Decimal::from(19));
+        assert_eq!(exam2, Some(Decimal::from(27)));
+
+        // 3. SubPeriodsAverage also resolves final exam entered on term period
+        let (sub_monthly, sub_exam, _, _) = super::resolve_term_subject_inputs(
+            &grades_with_term_exam,
+            term.id,
+            &term.name,
+            &children,
+            Some(Decimal::from(100)),
+            TermAggregationStrategy::SubPeriodsAverage,
+        )
+        .expect("sub-periods strategy resolves term exam");
+        assert_eq!(sub_monthly[0].period_id, month1.id);
+        assert_eq!(sub_exam, Some(Decimal::from(27)));
+
+        // 4. Conflicting final exams in both term and examination child period -> explicit error
+        let conflicting = vec![
+            make_grade(term.id, "term_exam", 25, 30, true),
+            make_grade(exam_child.id, "term_exam", 28, 30, true),
+        ];
+        assert!(matches!(
+            super::resolve_term_subject_inputs(
+                &conflicting,
+                term.id,
+                &term.name,
+                &children,
+                Some(Decimal::from(100)),
+                TermAggregationStrategy::Hybrid,
+            ),
+            Err(DomainError::BusinessRule(_))
+        ));
     }
 }

@@ -32,7 +32,7 @@ import SectionSelect from "$lib/features/academics/components/section-select.sve
 import SubjectSelect from "$lib/features/academics/components/subject-select.svelte";
 import PeriodSelect from "$lib/features/academics/components/period-select.svelte";
 import TeacherSelect from "$lib/features/academics/components/teacher-select.svelte";
-import { createAssessmentSchemesQuery } from "$lib/features/academics/queries-assessment";
+import AssessmentSchemeSelect from "$lib/features/academics/components/assessment-scheme-select.svelte";
 import { classSubjectFormInputSchema } from "@orbis/schemas";
 import { FormController } from "$lib/shared/forms/form-controller.svelte";
 import { FormField } from "@orbis/ui";
@@ -90,10 +90,6 @@ let periodId = $state(
 let schemeId = $state(untrack(() => String(editData?.scheme_id ?? "")));
 let isActive = $state(untrack(() => editData?.is_active ?? true));
 let isDeleting = $state(false);
-
-// Assessment Schemes Query
-const schemesQuery = createAssessmentSchemesQuery(() => orgId);
-const schemes = $derived((schemesQuery.data as AssessmentSchemeDto[]) ?? []);
 
 const form = new FormController({
   initialValues: {
@@ -293,27 +289,11 @@ async function handleSubmit() {
       <!-- Assessment scheme (optional; falls back to period/org default) -->
       <FormField label={m.common_cs_assessment_scheme()}>
         {#snippet children()}
-        <Select
-          type="single"
-          value={schemeId || "__default__"}
-          onValueChange={(v) => (schemeId = v === "__default__" ? "" : (v ?? ""))}
-        >
-          <SelectTrigger class="h-9 text-sm">
-            {schemeId
-              ? String(
-                  schemes.find((s) => String(s.id) === schemeId)?.name ?? schemeId,
-                )
-              : m.common_cs_assessment_default()}
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="__default__">{m.common_cs_assessment_default()}</SelectItem>
-            {#each schemes as scheme (scheme.id)}
-              <SelectItem value={String(scheme.id)}>
-                {scheme.name || scheme.id}
-              </SelectItem>
-            {/each}
-          </SelectContent>
-        </Select>
+        <AssessmentSchemeSelect
+          {orgId}
+          value={schemeId || null}
+          onchange={(v) => (schemeId = v ?? "")}
+        />
         {/snippet}
       </FormField>
 

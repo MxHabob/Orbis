@@ -1,5 +1,5 @@
 <script lang="ts">
-import { Calendar, Plus, Users } from "@orbis/icons";
+import { Calendar, InfoCircle, Plus, Users } from "@orbis/icons";
 import * as m from "$lib/paraglide/messages";
 import { getWeekdayOptions, l } from "$lib/core/i18n";
 import { getLocale } from "$lib/paraglide/runtime";
@@ -17,6 +17,7 @@ interface Props {
   selectedDay: number;
   weekStartsOn?: number;
   lessons: any[];
+  conflictLessonIds?: Set<string>;
   getSubjectName: (id: string) => string;
   getTeacherName: (id: string) => string;
   getClassName: (id: string) => string;
@@ -34,6 +35,7 @@ let {
   selectedDay = 7,
   weekStartsOn = 7,
   lessons = [],
+  conflictLessonIds = new Set<string>(),
   getSubjectName,
   getTeacherName,
   getClassName,
@@ -209,19 +211,32 @@ function getLessonForClassSlot(sectionId: string, slotId: string) {
                       </span>
                     </div>
                     {#if lessonItem}
+                      {@const hasConflict = conflictLessonIds.has(String(lessonItem.id))}
+                      {@const teacherLabel = getTeacherName(lessonItem.teacher_id)}
                       <button
                         type="button"
-                        class="relative min-h-11 overflow-hidden rounded-md border border-border/60 bg-card p-2 text-start transition-colors hover:border-primary/50 cursor-pointer"
-                        style={`--subject-color: ${getSubjectColor(lessonItem.subject_id)};`}
+                        class="relative min-h-11 overflow-hidden rounded-md border p-2 text-start transition-colors hover:border-primary/50 cursor-pointer {hasConflict
+                          ? 'border-destructive/80 bg-destructive/10'
+                          : ''}"
+                        style={hasConflict
+                          ? `--subject-color: var(--destructive);`
+                          : `--subject-color: ${getSubjectColor(lessonItem.subject_id)}; background-color: color-mix(in oklch, var(--subject-color) 11%, var(--card)); border-color: color-mix(in oklch, var(--subject-color) 28%, var(--border));`}
                         onclick={() => onLessonClick?.(lessonItem)}
                       >
                         <div class="absolute inset-s-0 top-0 bottom-0 w-1" style="background-color: var(--subject-color);"></div>
                         <div class="ps-2">
-                          <div class="truncate text-xs font-semibold text-foreground">
-                            {getSubjectName(lessonItem.subject_id)}
+                          <div class="flex items-center justify-between gap-1">
+                            <span class="truncate text-xs font-semibold text-foreground">
+                              {getSubjectName(lessonItem.subject_id)}
+                            </span>
+                            {#if hasConflict}
+                              <InfoCircle size={12} class="shrink-0 text-destructive" />
+                            {/if}
                           </div>
                           <div class="mt-0.5 flex items-center justify-between gap-2 text-[10px] text-muted-foreground">
-                            <span class="truncate">{getTeacherName(lessonItem.teacher_id)}</span>
+                            <span class="truncate {!teacherLabel ? 'italic text-muted-foreground/70' : ''}">
+                              {teacherLabel || m.academics_studio_unassigned()}
+                            </span>
                             {#if lessonItem.room_id}
                               <span class="shrink-0 font-medium text-primary">{getRoomName(lessonItem.room_id)}</span>
                             {/if}
@@ -259,7 +274,7 @@ function getLessonForClassSlot(sectionId: string, slotId: string) {
               {@const isBreak = Boolean(slot.is_break)}
               <th
                 class="border-b border-e border-border/50 px-2.5 py-2 text-start last:border-e-0 {isBreak
-                  ? 'w-14 min-w-14 bg-amber-500/8 text-center'
+                  ? 'w-20 min-w-20 bg-amber-500/8 text-center'
                   : 'min-w-32'}"
               >
                 <div
@@ -269,7 +284,7 @@ function getLessonForClassSlot(sectionId: string, slotId: string) {
                 >
                   {slot.display_name}
                 </div>
-                <div class="mt-0.5 font-mono text-[10px] text-muted-foreground">
+                <div class="mt-0.5 whitespace-nowrap font-mono text-[10px] text-muted-foreground">
                   {slot.start_time?.slice(0, 5)} - {slot.end_time?.slice(0, 5)}
                 </div>
               </th>
@@ -305,25 +320,38 @@ function getLessonForClassSlot(sectionId: string, slotId: string) {
                       <span class="h-5 w-px rounded-full bg-amber-500/25"></span>
                     </div>
                   {:else if lessonItem}
+                    {@const hasConflict = conflictLessonIds.has(String(lessonItem.id))}
+                    {@const teacherLabel = getTeacherName(lessonItem.teacher_id)}
                     <button
                       type="button"
                       onclick={() => onLessonClick?.(lessonItem)}
-                      style={`--subject-color: ${getSubjectColor(lessonItem.subject_id)};`}
-                      class="relative flex min-h-12 w-full flex-col justify-between overflow-hidden rounded-md border border-border/60 bg-background/80 p-2 text-start transition-colors hover:border-primary/50 hover:bg-background cursor-pointer"
+                      style={hasConflict
+                        ? `--subject-color: var(--destructive);`
+                        : `--subject-color: ${getSubjectColor(lessonItem.subject_id)}; background-color: color-mix(in oklch, var(--subject-color) 11%, var(--card)); border-color: color-mix(in oklch, var(--subject-color) 28%, var(--border));`}
+                      class="relative flex min-h-12 w-full flex-col justify-between overflow-hidden rounded-md border p-2 text-start transition-colors hover:border-primary/50 cursor-pointer {hasConflict
+                        ? 'border-destructive/80 bg-destructive/10'
+                        : ''}"
                     >
                       <div
                         class="absolute inset-s-0 top-0 bottom-0 w-1"
                         style="background-color: var(--subject-color);"
                       ></div>
                       <div class="ps-1.5 flex flex-col gap-1">
-                        <span
-                          class="truncate text-[11px] font-semibold text-foreground"
-                          title={getSubjectName(lessonItem.subject_id)}
-                        >
-                          {getSubjectName(lessonItem.subject_id)}
-                        </span>
+                        <div class="flex items-center justify-between gap-1">
+                          <span
+                            class="truncate text-[11px] font-semibold text-foreground"
+                            title={getSubjectName(lessonItem.subject_id)}
+                          >
+                            {getSubjectName(lessonItem.subject_id)}
+                          </span>
+                          {#if hasConflict}
+                            <InfoCircle size={12} class="shrink-0 text-destructive" />
+                          {/if}
+                        </div>
                         <div class="flex items-center justify-between gap-1.5 text-[10px] text-muted-foreground">
-                          <span class="truncate">{getTeacherName(lessonItem.teacher_id)}</span>
+                          <span class="truncate {!teacherLabel ? 'italic text-muted-foreground/70' : ''}">
+                            {teacherLabel || m.academics_studio_unassigned()}
+                          </span>
                           {#if lessonItem.room_id}
                             <span class="shrink-0 font-medium text-primary">
                               {getRoomName(lessonItem.room_id)}

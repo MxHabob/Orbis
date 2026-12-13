@@ -439,6 +439,7 @@ mod tests {
                 track: Set(None),
                 capacity: Set(None),
                 color: Set(None),
+                assessment_scheme_id: Set(None),
                 is_active: Set(true),
                 is_deleted: Set(is_deleted),
                 deleted_at: Set(None),

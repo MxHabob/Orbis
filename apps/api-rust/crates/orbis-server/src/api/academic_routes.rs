@@ -45,6 +45,7 @@ pub struct SubjectDto {
     pub color: Option<String>,
     pub icon: Option<String>,
     pub sort_order: Option<i32>,
+    pub default_scheme_id: Option<Uuid>,
     pub is_active: bool,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
@@ -91,6 +92,8 @@ pub struct CreateSubjectRequest {
     )]
     pub icon: Option<String>,
     pub sort_order: Option<i32>,
+    #[serde(default)]
+    pub default_scheme_id: Option<Uuid>,
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -140,6 +143,12 @@ pub struct UpdateSubjectRequest {
     )]
     pub icon: Option<String>,
     pub sort_order: Option<i32>,
+    #[serde(
+        default,
+        deserialize_with = "super::serde_helpers::deserialize_nullable_field"
+    )]
+    #[schema(value_type = Option<Uuid>)]
+    pub default_scheme_id: Option<Option<Uuid>>,
     pub is_active: Option<bool>,
 }
 
@@ -161,6 +170,7 @@ pub struct SectionDto {
     pub current_students: Option<i32>,
     pub room_id: Option<Uuid>,
     pub color: Option<String>,
+    pub assessment_scheme_id: Option<Uuid>,
     pub is_active: bool,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
@@ -230,6 +240,8 @@ pub struct CreateSectionRequest {
         deserialize_with = "super::serde_helpers::deserialize_trimmed_opt"
     )]
     pub color: Option<String>,
+    #[serde(default)]
+    pub assessment_scheme_id: Option<Uuid>,
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -271,6 +283,12 @@ pub struct UpdateSectionRequest {
         deserialize_with = "super::serde_helpers::deserialize_trimmed_opt"
     )]
     pub color: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "super::serde_helpers::deserialize_nullable_field"
+    )]
+    #[schema(value_type = Option<Uuid>)]
+    pub assessment_scheme_id: Option<Option<Uuid>>,
     pub is_active: Option<bool>,
 }
 
@@ -396,6 +414,7 @@ fn subject_to_dto(s: orbis_domain::entities::subject::Subject) -> SubjectDto {
         color: s.color,
         icon: s.icon,
         sort_order: s.sort_order,
+        default_scheme_id: s.default_scheme_id,
         is_active: s.is_active,
         created_at: s.created_at,
         updated_at: s.updated_at,
@@ -420,6 +439,7 @@ fn section_to_dto(c: orbis_domain::entities::section::Section) -> SectionDto {
         current_students: None,
         room_id: None,
         color: c.color,
+        assessment_scheme_id: c.assessment_scheme_id,
         is_active: c.is_active,
         created_at: c.created_at,
         updated_at: c.updated_at,
@@ -485,6 +505,7 @@ async fn create_subject(
                 color: p.color,
                 icon: p.icon,
                 sort_order: p.sort_order,
+                default_scheme_id: p.default_scheme_id,
             },
         )
         .await?;
@@ -525,6 +546,7 @@ async fn update_subject(
                 color: p.color,
                 icon: p.icon,
                 sort_order: p.sort_order,
+                default_scheme_id: p.default_scheme_id,
                 is_active: p.is_active,
             },
         )
@@ -596,6 +618,7 @@ async fn create_section(
                 track: p.track,
                 capacity: p.capacity,
                 color: p.color,
+                assessment_scheme_id: p.assessment_scheme_id,
             },
         )
         .await?;
@@ -628,6 +651,7 @@ async fn update_section(
                 track: p.track,
                 capacity: p.capacity,
                 color: p.color,
+                assessment_scheme_id: p.assessment_scheme_id,
                 is_active: p.is_active,
             },
         )

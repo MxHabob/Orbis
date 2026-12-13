@@ -771,50 +771,6 @@ export function createAcademicsApi(transport: ApiTransport) {
       );
     },
 
-    async getSolverSidecarStatus(): Promise<SolverSidecarStatusDto> {
-      if (isDesktopApp && transport.mode === "ipc") {
-        return transport.invokeDesktop<SolverSidecarStatusDto>(
-          "solver_get_sidecar_status",
-        );
-      }
-      throw new Error(
-        "The timetable solver is only available in local desktop mode.",
-      );
-    },
-
-    async getSolverSetupStatus(): Promise<SolverSetupStatusDto> {
-      if (isDesktopApp && transport.mode === "ipc") {
-        return transport.invokeDesktop<SolverSetupStatusDto>(
-          "solver_get_setup_status",
-        );
-      }
-      throw new Error(
-        "The timetable solver is only available in local desktop mode.",
-      );
-    },
-
-    async startSolverSetup(): Promise<SolverSetupStatusDto> {
-      if (isDesktopApp && transport.mode === "ipc") {
-        return transport.invokeDesktop<SolverSetupStatusDto>(
-          "solver_start_setup",
-        );
-      }
-      throw new Error(
-        "The timetable solver is only available in local desktop mode.",
-      );
-    },
-
-    async checkSolverUpdate(): Promise<SolverSetupStatusDto> {
-      if (isDesktopApp && transport.mode === "ipc") {
-        return transport.invokeDesktop<SolverSetupStatusDto>(
-          "solver_check_for_update",
-        );
-      }
-      throw new Error(
-        "The timetable solver is only available in local desktop mode.",
-      );
-    },
-
     async submitTimetable(problem: TimetableProblem): Promise<void> {
       if (isDesktopApp && transport.mode === "ipc") {
         await transport.invokeDesktop<void>("solver_submit_timetable", {
@@ -1766,6 +1722,99 @@ export function createAcademicsApi(transport: ApiTransport) {
     async deleteProctor(id: string): Promise<void> {
       await transport.call(
         sdk_deleteProctor({ client: transport.client, path: { id } }),
+      );
+    },
+
+    async listLessonSubstitutions(
+      periodId: string,
+      substituteDate?: string,
+    ): Promise<
+      Array<{
+        id: string;
+        org_id: string;
+        period_id: string;
+        scheduled_lesson_id: string;
+        substitute_date: string;
+        original_teacher_id: string;
+        substitute_teacher_id: string;
+        notes?: string | null;
+        status: string;
+      }>
+    > {
+      const qs = new URLSearchParams({ period_id: periodId });
+      if (substituteDate) qs.set("substitute_date", substituteDate);
+      return (
+        (await transport.requestJson(
+          "GET",
+          `/api/v1/lesson-substitutions?${qs.toString()}`,
+        )) ?? []
+      );
+    },
+
+    async listSubstituteCandidates(
+      periodId: string,
+      scheduledLessonId: string,
+      substituteDate: string,
+    ): Promise<
+      Array<{
+        teacher_id: string;
+        full_name: string;
+        full_name_ar?: string | null;
+        is_designated_substitute: boolean;
+        is_assistant: boolean;
+        weekly_load: number;
+        has_conflict: boolean;
+      }>
+    > {
+      const qs = new URLSearchParams({
+        period_id: periodId,
+        scheduled_lesson_id: scheduledLessonId,
+        substitute_date: substituteDate,
+      });
+      return (
+        (await transport.requestJson(
+          "GET",
+          `/api/v1/lesson-substitutions/candidates?${qs.toString()}`,
+        )) ?? []
+      );
+    },
+
+    async assignLessonSubstitution(body: {
+      period_id: string;
+      scheduled_lesson_id: string;
+      substitute_date: string;
+      substitute_teacher_id: string;
+      notes?: string;
+    }) {
+      return transport.requestJson(
+        "POST",
+        "/api/v1/lesson-substitutions",
+        body,
+      );
+    },
+
+    async deleteLessonSubstitution(id: string): Promise<void> {
+      await transport.call(
+        transport.client.delete({ url: `/api/v1/lesson-substitutions/${id}` }),
+      );
+    },
+
+    async autoAssignSubstitutions(
+      periodId: string,
+      substituteDate: string,
+    ): Promise<
+      Array<{
+        id: string;
+        scheduled_lesson_id: string;
+        substitute_teacher_id: string;
+      }>
+    > {
+      return (
+        (await transport.requestJson(
+          "POST",
+          "/api/v1/lesson-substitutions/auto-assign",
+          { period_id: periodId, substitute_date: substituteDate },
+        )) ?? []
       );
     },
   };

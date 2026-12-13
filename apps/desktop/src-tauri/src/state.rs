@@ -57,7 +57,6 @@ pub struct AppState {
     database_target: Arc<str>,
     pub server_state: orbis_server::state::AppState,
     pub server_router: axum::Router,
-    pub solver_sidecar: Arc<crate::features::solver_sidecar::SolverSidecarManager>,
     pub camera_stream_manager: Arc<crate::features::camera_stream::CameraStreamManager>,
     pub app_data_dir: std::path::PathBuf,
     background_tasks: Arc<Mutex<Vec<tokio::task::AbortHandle>>>,
@@ -74,7 +73,6 @@ impl AppState {
                 handle.abort();
             }
         }
-        self.solver_sidecar.stop().await;
         self.camera_stream_manager.stop().await;
         if let Err(err) = self.db.clone().close().await {
             tracing::warn!("Desktop database close failed during shutdown: {err}");
@@ -178,9 +176,6 @@ impl AppState {
         );
         let server_router = orbis_server::app_router(server_state.clone());
 
-        let solver_sidecar = Arc::new(crate::features::solver_sidecar::SolverSidecarManager::new(
-            app_data_dir,
-        )?);
         let camera_stream_manager = Arc::new(
             crate::features::camera_stream::CameraStreamManager::new(app_data_dir),
         );
@@ -261,7 +256,6 @@ impl AppState {
             database_target: Arc::from(db_url),
             server_state,
             server_router,
-            solver_sidecar,
             camera_stream_manager,
             app_data_dir: app_data_dir.to_path_buf(),
             background_tasks,

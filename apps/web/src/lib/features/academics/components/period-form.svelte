@@ -26,6 +26,7 @@ import {
   createacademicCalendarsQuery,
   createPeriodsQuery,
 } from "$lib/features/academics/queries";
+import AssessmentSchemeSelect from "$lib/features/academics/components/assessment-scheme-select.svelte";
 import { BilingualNameFields } from "@orbis/ui/bilingual-name-fields";
 import { suggestLocalTranslation } from "$lib/shared/translation/local-engine";
 
@@ -49,6 +50,7 @@ let {
     end_date?: string | null;
     grade_entry_starts_at?: string | null;
     grade_entry_ends_at?: string | null;
+    assessment_scheme_id?: string | null;
   } | null;
   onSuccess: () => void;
   onCancel: () => void;
@@ -86,6 +88,7 @@ const form = untrack(
         grade_entry_ends_at: period?.grade_entry_ends_at
           ? String(period.grade_entry_ends_at).slice(0, 10)
           : "",
+        assessment_scheme_id: period?.assessment_scheme_id || "",
       },
       schema: createPeriodInputSchema,
     }),
@@ -127,6 +130,7 @@ async function handleSubmit(e: SubmitEvent) {
           grade_entry_ends_at: form.values.grade_entry_ends_at
             ? new Date(form.values.grade_entry_ends_at).toISOString()
             : undefined,
+          assessment_scheme_id: form.values.assessment_scheme_id || null,
         });
       }
       toast.success(m.common_action_save());
@@ -137,6 +141,7 @@ async function handleSubmit(e: SubmitEvent) {
           name_ar: payload.name_ar || payload.name || undefined,
           start_date: new Date(payload.start_date).toISOString(),
           end_date: new Date(payload.end_date).toISOString(),
+          assessment_scheme_id: form.values.assessment_scheme_id || undefined,
         };
         await api.createacademicCalendar(yearReq);
         toast.success(m.common_action_save());
@@ -155,6 +160,7 @@ async function handleSubmit(e: SubmitEvent) {
           period_type: payload.period_type,
           start_date: new Date(payload.start_date).toISOString(),
           end_date: new Date(payload.end_date).toISOString(),
+          assessment_scheme_id: form.values.assessment_scheme_id || undefined,
         };
         await api.createAcademicPeriod(periodReq);
         toast.success(m.common_period_form_success());
@@ -259,6 +265,22 @@ async function handleSubmit(e: SubmitEvent) {
         </FormField>
       {/if}
     </div>
+
+    {#if form.values.period_type !== "year" && form.values.period_type !== "annual"}
+      <div class="mt-4">
+        <FormField id="per_scheme" label={m.common_cs_assessment_scheme()}>
+          {#snippet children()}
+          <AssessmentSchemeSelect
+            id="per_scheme"
+            {orgId}
+            value={form.values.assessment_scheme_id || null}
+            onchange={(v) => (form.values.assessment_scheme_id = v ?? "")}
+            disabled={form.isSubmitting}
+          />
+          {/snippet}
+        </FormField>
+      </div>
+    {/if}
 
         </AccordionContent>
       </AccordionItem>

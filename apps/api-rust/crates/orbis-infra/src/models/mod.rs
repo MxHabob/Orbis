@@ -86,6 +86,7 @@ pub mod notification_preference;
 pub mod report;
 
 // === Scheduling & Rooms ===
+pub mod lesson_substitution;
 pub mod room;
 pub mod scheduled_lesson;
 pub mod time_slot;

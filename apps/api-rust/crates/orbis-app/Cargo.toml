@@ -5,6 +5,7 @@ edition = "2024"
 
 [dependencies]
 orbis-domain.workspace = true
+orbis-solver.workspace = true
 async-trait.workspace = true
 serde.workspace = true
 serde_json.workspace = true

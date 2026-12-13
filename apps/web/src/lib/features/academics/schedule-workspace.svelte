@@ -19,15 +19,21 @@ import { createQuery, useQueryClient } from "@tanstack/svelte-query";
 import { TimetableGrid } from "@orbis/ui";
 import { Skeleton } from "@orbis/ui/skeleton";
 import { Badge } from "@orbis/ui/badge";
+import { Button } from "@orbis/ui/button";
 import {
   BookOpen,
   Calendar,
   ClockRotateRight,
   Pin,
+  Printer,
+  Sparkles,
   User,
+  UserPlus,
   Users,
 } from "@orbis/icons";
 import * as m from "$lib/paraglide/messages";
+import SettingsBottomBar from "$lib/shared/components/settings-bottom-bar.svelte";
+import LessonSubstitutionsSheet from "./components/lesson-substitutions-sheet.svelte";
 
 import {
   ScheduleToolbar,
@@ -40,7 +46,8 @@ import ErrorState from "$lib/shared/components/error-state.svelte";
 import EmptyState from "$lib/shared/components/empty-state.svelte";
 import { l, getWeekdayOptions } from "$lib/core/i18n";
 import { createAllEmployeesQuery } from "$lib/features/employees/queries";
-import { academicContext } from "$lib/stores";
+import { academicContext, effectiveContext } from "$lib/stores";
+import { Permissions } from "$lib/core/iam/permissions";
 import { openPrintDialog } from "$lib/stores/print.svelte";
 
 let { orgId }: { orgId: string } = $props();
@@ -64,6 +71,7 @@ let selectedMatrixDay = $state(0);
 let isLessonSheetOpen = $state(false);
 let isTimeSlotsSheetOpen = $state(false);
 let isSolverDrawerOpen = $state(false);
+let isSubstitutionsSheetOpen = $state(false);
 
 // Active Lesson for editing / creating
 let targetLesson = $state<any | null>(null);
@@ -116,7 +124,15 @@ const orgUnitsQuery = createQuery<OrgUnitDto[]>(() => ({
   staleTime: 5 * 60 * 1000,
 }));
 
-const periods = $derived(periodsQuery.data ?? []);
+const allPeriods = $derived(periodsQuery.data ?? []);
+const periods = $derived.by(() => {
+  const yearId = academicContext.currentYear?.id;
+  if (!yearId) return allPeriods;
+  const scoped = allPeriods.filter(
+    (p: any) => String(p?.year_id ?? "") === String(yearId),
+  );
+  return scoped.length > 0 ? scoped : allPeriods;
+});
 const classes = $derived(classesQuery.data ?? []);
 const subjects = $derived(subjectsQuery.data ?? []);
 const rooms = $derived(roomsQuery.data ?? []);
@@ -145,9 +161,18 @@ $effect(() => {
 });
 
 const effectiveActivePeriodId = $derived(
-  activePeriodId ||
+  (activePeriodId &&
+  periods.some((p: any) => String(p.id) === String(activePeriodId))
+    ? activePeriodId
+    : "") ||
     String(
-      periods.find((p: any) => p.status === "active" || p.is_active)?.id ||
+      periods.find(
+        (p: any) =>
+          (p.status === "active" || p.is_active) &&
+          p.parent_id &&
+          p.period_kind === "teaching",
+      )?.id ||
+        periods.find((p: any) => p.status === "active" || p.is_active)?.id ||
         periods[0]?.id ||
         "",
     ),
@@ -159,6 +184,25 @@ const timeSlotsQuery = createQuery(() => ({
   enabled: !!orgId && !!effectiveActivePeriodId,
   staleTime: 5 * 60 * 1000,
 }));
+
+const todayIso = new Date().toISOString().slice(0, 10);
+const canReadSubstitutions = $derived(
+  effectiveContext.hasPermission(Permissions.ScheduleSubstitutionRead) ||
+    effectiveContext.hasPermission(Permissions.ScheduleRead),
+);
+const substitutionsQuery = createQuery(() => ({
+  queryKey: ["lesson-substitutions", orgId, effectiveActivePeriodId, todayIso],
+  queryFn: () => api.listLessonSubstitutions(effectiveActivePeriodId, todayIso),
+  enabled: !!orgId && !!effectiveActivePeriodId && canReadSubstitutions,
+  staleTime: 60 * 1000,
+}));
+const todaySubstitutionsByLessonId = $derived(
+  new Map(
+    (substitutionsQuery.data ?? [])
+      .filter((s) => s.status !== "cancelled")
+      .map((s) => [String(s.scheduled_lesson_id), s]),
+  ),
+);
 
 const periodScheduleQuery = createQuery(() => ({
   queryKey: ["period-schedule", orgId, effectiveActivePeriodId],
@@ -237,6 +281,7 @@ const scheduledLessons = $derived.by(() =>
     );
     const timeSlot = timeSlotsById.get(String(lesson.time_slot_id));
     if (!sectionSubject || !timeSlot) return [];
+    const todaySub = todaySubstitutionsByLessonId.get(String(lesson.id));
 
     return [
       {
@@ -246,7 +291,13 @@ const scheduledLessons = $derived.by(() =>
         subject_id: sectionSubject.subject_id,
         day_of_week: timeSlot.day_of_week,
         teacher_id:
+          todaySub?.substitute_teacher_id ??
+          lesson.teacher_id ??
+          sectionSubject.instructor_id ??
+          undefined,
+        original_teacher_id:
           lesson.teacher_id ?? sectionSubject.instructor_id ?? undefined,
+        is_substituted: Boolean(todaySub),
         time_slot_start: timeSlot.start_time,
         time_slot_end: timeSlot.end_time,
       },
@@ -254,42 +305,72 @@ const scheduledLessons = $derived.by(() =>
   }),
 );
 
-// Conflict Detection
+// Conflict Detection (supports overlapping time slots on the same day)
+function parseHhmm(value?: string | null): number | null {
+  if (!value) return null;
+  const parts = String(value).trim().split(":");
+  if (parts.length < 2) return null;
+  const h = Number(parts[0]);
+  const m = Number(parts[1]);
+  if (!Number.isFinite(h) || !Number.isFinite(m)) return null;
+  return h * 60 + m;
+}
+
 const conflictLessonIds = $derived.by(() => {
   const ids = new Set<string>();
-  const teacherOccupancy = new Map<string, string>();
-  const roomOccupancy = new Map<string, string>();
-  const classOccupancy = new Map<string, string>();
+  const byDay = new Map<
+    number,
+    Array<{
+      id: string;
+      slotId: string;
+      startMin: number | null;
+      endMin: number | null;
+      teacherId: string;
+      roomId: string;
+      sectionId: string;
+    }>
+  >();
 
   for (const lesson of scheduledLessons) {
-    const key = `${lesson.day_of_week}_${lesson.time_slot_id}`;
-    if (lesson.teacher_id) {
-      const tKey = `${key}_${lesson.teacher_id}`;
-      if (teacherOccupancy.has(tKey)) {
-        ids.add(lesson.id);
-        ids.add(teacherOccupancy.get(tKey)!);
-      } else {
-        teacherOccupancy.set(tKey, lesson.id);
-      }
+    const day = Number(lesson.day_of_week);
+    let list = byDay.get(day);
+    if (!list) {
+      list = [];
+      byDay.set(day, list);
     }
+    list.push({
+      id: String(lesson.id),
+      slotId: String(lesson.time_slot_id),
+      startMin: parseHhmm(lesson.time_slot_start),
+      endMin: parseHhmm(lesson.time_slot_end),
+      teacherId: lesson.teacher_id ? String(lesson.teacher_id) : "",
+      roomId: lesson.room_id ? String(lesson.room_id) : "",
+      sectionId: lesson.section_id ? String(lesson.section_id) : "",
+    });
+  }
 
-    if (lesson.room_id) {
-      const rKey = `${key}_${lesson.room_id}`;
-      if (roomOccupancy.has(rKey)) {
-        ids.add(lesson.id);
-        ids.add(roomOccupancy.get(rKey)!);
-      } else {
-        roomOccupancy.set(rKey, lesson.id);
-      }
-    }
+  for (const entries of byDay.values()) {
+    for (let i = 0; i < entries.length; i++) {
+      const a = entries[i];
+      for (let j = i + 1; j < entries.length; j++) {
+        const b = entries[j];
+        const overlaps =
+          a.slotId === b.slotId ||
+          (a.startMin !== null &&
+            a.endMin !== null &&
+            b.startMin !== null &&
+            b.endMin !== null &&
+            a.startMin < b.endMin &&
+            b.startMin < a.endMin);
+        if (!overlaps) continue;
 
-    if (lesson.section_id) {
-      const cKey = `${key}_${lesson.section_id}`;
-      if (classOccupancy.has(cKey)) {
-        ids.add(lesson.id);
-        ids.add(classOccupancy.get(cKey)!);
-      } else {
-        classOccupancy.set(cKey, lesson.id);
+        const sameTeacher = a.teacherId !== "" && a.teacherId === b.teacherId;
+        const sameRoom = a.roomId !== "" && a.roomId === b.roomId;
+        const sameSection = a.sectionId !== "" && a.sectionId === b.sectionId;
+        if (sameTeacher || sameRoom || sameSection) {
+          ids.add(a.id);
+          ids.add(b.id);
+        }
       }
     }
   }
@@ -543,6 +624,7 @@ function handleDirectPrint() {
   if (!effectiveActivePeriodId) return;
   openPrintDialog("schedule", [], undefined, {
     documentType: "SCHEDULE",
+    defaultTemplateCode: "academic.class-schedule",
     sourceKey: "academic.class_schedule",
     parameters: {
       period_id: effectiveActivePeriodId,
@@ -580,13 +662,6 @@ function handleDirectPrint() {
       activePeriodId = val;
       refetchSchedule();
     }}
-    onAutoScheduleClick={() =>
-      goto(
-        `${resolve("/(app)/[orgId]/academics/schedule/generator", { orgId })}?periodId=${effectiveActivePeriodId}`,
-      )}
-    onTimeSlotsClick={() => (isTimeSlotsSheetOpen = true)}
-    onExportClick={handleDirectPrint}
-    onNewLessonClick={() => openNewLessonSheet()}
   />
 
   <!-- Main Body: Full-Width Workspace Canvas -->
@@ -686,6 +761,7 @@ function handleDirectPrint() {
             {weekStartsOn}
             onWeekStartChange={handleWeekStartChange}
             lessons={scheduledLessons}
+            {conflictLessonIds}
             {getSubjectName}
             {getTeacherName}
             {getClassName}
@@ -760,6 +836,58 @@ function handleDirectPrint() {
   </div>
 </div>
 
+<SettingsBottomBar
+  visible={Boolean(effectiveActivePeriodId)}
+  statusVariant="primary"
+  message={m.academics_schedule_lessons_summary({ count: scheduledLessons.length })}
+>
+  {#snippet actions()}
+    <div class="flex flex-wrap items-center gap-1.5">
+      {#if canReadSubstitutions}
+        <Button
+          variant="outline"
+          size="sm"
+          class="h-8 gap-1.5 px-3 text-xs whitespace-nowrap"
+          onclick={() => (isSubstitutionsSheetOpen = true)}
+        >
+          <UserPlus size={13} />
+          <span>{m.academics_leaves_substitutions_title()}</span>
+        </Button>
+      {/if}
+      <Button
+        variant="outline"
+        size="sm"
+        class="h-8 gap-1.5 px-3 text-xs whitespace-nowrap"
+        onclick={() => (isTimeSlotsSheetOpen = true)}
+      >
+        <ClockRotateRight size={13} />
+        <span>{m.academics_schedule_time_slots_title()}</span>
+      </Button>
+      <Button
+        variant="outline"
+        size="sm"
+        class="h-8 gap-1.5 px-3 text-xs whitespace-nowrap"
+        onclick={handleDirectPrint}
+      >
+        <Printer size={13} />
+        <span>{m.academics_schedule_export_title()}</span>
+      </Button>
+      <Button
+        variant="lime"
+        size="sm"
+        class="h-8 gap-1.5 px-3.5 text-xs font-semibold whitespace-nowrap"
+        onclick={() =>
+          goto(
+            `${resolve("/(app)/[orgId]/academics/schedule/generator", { orgId })}?periodId=${effectiveActivePeriodId}`,
+          )}
+      >
+        <Sparkles size={13} />
+        <span>{m.academics_schedule_year_planner()}</span>
+      </Button>
+    </div>
+  {/snippet}
+</SettingsBottomBar>
+
 <!-- Lesson Create / Edit Side Sheet -->
 <LessonSheet
   bind:open={isLessonSheetOpen}
@@ -792,4 +920,16 @@ function handleDirectPrint() {
   bind:previewDraft
   bind:activeJob={activeSolveJob}
   onApply={refetchSchedule}
+/>
+
+<!-- Daily Lesson Substitutions Sheet (integrates with HR Employee status) -->
+<LessonSubstitutionsSheet
+  bind:open={isSubstitutionsSheetOpen}
+  periodId={effectiveActivePeriodId}
+  lessons={scheduledLessons}
+  {timeSlots}
+  {classes}
+  {subjects}
+  {teachers}
+  onChanged={() => void substitutionsQuery.refetch()}
 />

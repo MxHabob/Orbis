@@ -16,7 +16,6 @@ let {
   connected = false,
   error = null,
   onsubmit,
-  onsolverdownload,
   ondisconnect,
 }: {
   open: boolean;
@@ -27,7 +26,6 @@ let {
   connected?: boolean;
   error?: string | null;
   onsubmit: (values: Record<string, unknown>) => void;
-  onsolverdownload: (values: Record<string, unknown>) => void;
   ondisconnect?: () => void;
 } = $props();
 
@@ -73,7 +71,6 @@ async function handleDisconnectClick() {
           {initialValues}
           {submitting}
           {onsubmit}
-          {onsolverdownload}
         />
       {/key}
     </div>

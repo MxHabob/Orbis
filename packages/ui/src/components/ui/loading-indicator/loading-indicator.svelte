@@ -57,30 +57,28 @@ function silhouette(radius: (angle: number) => number) {
   return `M ${((lastX + firstX) / 2).toFixed(2)} ${((lastY + firstY) / 2).toFixed(2)} ${segments.join(" ")} Z`;
 }
 
-function oval(angle: number, width: number, height: number) {
-  return 1 / Math.hypot(Math.cos(angle) / width, Math.sin(angle) / height);
+function burst(radius: number, depth: number, points: number) {
+  return silhouette((angle) => radius + depth * Math.cos(angle * points));
 }
 
-// Material 3 Expressive's indeterminate shape sequence, drawn in the web viewBox.
-const softBurst = silhouette((angle) => 32 + 4.5 * Math.cos(angle * 10));
-const cookie9 = silhouette((angle) => 34 + 3 * Math.sin(angle * 9));
-const pentagon = silhouette((angle) => {
-  const sector = Math.PI * 2 / 5;
-  const offset = (angle + Math.PI / 2) % sector - sector / 2;
-  return 29 / Math.cos(offset * 0.94);
+const softBurst = burst(32, 4.5, 10);
+const roundedSquare = silhouette((angle) => {
+  const cosine = Math.cos(angle);
+  const sine = Math.sin(angle);
+  return 32 / (cosine ** 4 + sine ** 4) ** 0.25;
 });
-const pill = silhouette((angle) => {
-  const x = Math.abs(Math.cos(angle));
-  const y = Math.abs(Math.sin(angle));
-  return 18 * x < 20 * y
-    ? 18 / y
-    : 20 * x + Math.sqrt(Math.max(0, 18 ** 2 - (20 * y) ** 2));
-});
-const sunny = silhouette((angle) => 34 + 3.5 * Math.cos(angle * 8));
-const cookie4 = silhouette((angle) => 31 - 6 * Math.cos(angle * 4));
-const ovalPath = silhouette((angle) => oval(angle - Math.PI / 4, 38, 25));
-const shapes = [softBurst, cookie9, pentagon, pill, sunny, cookie4, ovalPath];
-const shapeStyles = shapes.map((shape, index) => `--shape-${index}: path("${shape}")`).join("; ");
+const oval = silhouette(
+  (angle) => 1 / Math.hypot(Math.cos(angle) / 38, Math.sin(angle) / 27),
+);
+const shapes = [
+  softBurst,
+  burst(32, 5, 8),
+  burst(32, 4, 6),
+  roundedSquare,
+  burst(32, 5, 4),
+  burst(32, -4, 8),
+  oval,
+];
 </script>
 
 <span
@@ -97,7 +95,16 @@ const shapeStyles = shapes.map((shape, index) => `--shape-${index}: path("${shap
 >
   <svg class="loading-indicator__shape" viewBox="0 0 100 100" aria-hidden="true">
     <g class="loading-indicator__turn">
-      <path d={softBurst} style={shapeStyles} />
+      <path d={softBurst}>
+        <animate
+          class="loading-indicator__morph"
+          attributeName="d"
+          values={shapes.join(";")}
+          dur="4550ms"
+          repeatCount="indefinite"
+          calcMode="discrete"
+        />
+      </path>
     </g>
   </svg>
 </span>
@@ -129,10 +136,6 @@ const shapeStyles = shapes.map((shape, index) => `--shape-${index}: path("${shap
     animation: loading-indicator-turn 2600ms linear(0, 0.2 12%, 0.7 27%, 1.07 51%, 1 75%, 1) infinite;
   }
 
-  .loading-indicator__shape path {
-    animation: loading-indicator-morph 4550ms linear(0, 0.2 12%, 0.7 27%, 1 44%, 1) infinite;
-  }
-
   @keyframes loading-indicator-rotate {
     to {
       rotate: 360deg;
@@ -147,21 +150,14 @@ const shapeStyles = shapes.map((shape, index) => `--shape-${index}: path("${shap
     100% { rotate: 450deg; }
   }
 
-  @keyframes loading-indicator-morph {
-    0%, 100% { d: var(--shape-0); }
-    14.285714% { d: var(--shape-1); }
-    28.571429% { d: var(--shape-2); }
-    42.857143% { d: var(--shape-3); }
-    57.142857% { d: var(--shape-4); }
-    71.428571% { d: var(--shape-5); }
-    85.714286% { d: var(--shape-6); }
-  }
-
   @media (prefers-reduced-motion: reduce) {
     .loading-indicator__shape,
-    .loading-indicator__turn,
-    .loading-indicator__shape path {
+    .loading-indicator__turn {
       animation: none;
+    }
+
+    .loading-indicator__morph {
+      display: none;
     }
   }
 </style>

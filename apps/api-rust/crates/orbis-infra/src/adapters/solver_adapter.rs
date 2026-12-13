@@ -1,249 +1,83 @@
 use orbis_domain::errors::DomainError;
-use reqwest::StatusCode;
-use serde::{Deserialize, Serialize};
-use std::time::Duration;
-use tracing::{debug, warn};
+use orbis_solver::EmbeddedOrbisSolver;
+use std::sync::OnceLock;
 
 pub use orbis_domain::entities::solver::*;
 
-const HTTP_TIMEOUT: Duration = Duration::from_secs(30);
+static SHARED_EMBEDDED_SOLVER: OnceLock<EmbeddedOrbisSolver> = OnceLock::new();
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct SubmitResponse {
-    #[serde(alias = "jobId")]
-    pub job_id: String,
-    pub accepted: bool,
+pub fn shared_embedded_solver() -> &'static EmbeddedOrbisSolver {
+    SHARED_EMBEDDED_SOLVER.get_or_init(EmbeddedOrbisSolver::new)
 }
 
-fn parse_json_response<T: serde::de::DeserializeOwned>(
-    status: StatusCode,
-    raw: &str,
-    context: &str,
-) -> Result<T, DomainError> {
-    serde_json::from_str::<T>(raw).map_err(|e| {
-        let preview: String = raw.trim().chars().take(240).collect();
-        let detail = if preview.is_empty() {
-            "<empty body>".to_string()
-        } else {
-            preview
-        };
-        DomainError::Internal(format!(
-            "{context} (HTTP {}): {e}; body={detail}",
-            status.as_u16()
-        ))
-    })
+pub enum SolverBackend {
+    Embedded(&'static EmbeddedOrbisSolver),
 }
 
-pub struct RemoteTimefoldSolver {
-    base_url: String,
-    client: reqwest::Client,
-}
-
-impl RemoteTimefoldSolver {
-    pub fn new(base_url: String) -> Self {
-        let client = reqwest::Client::builder()
-            .timeout(HTTP_TIMEOUT)
-            .build()
-            .unwrap_or_default();
-
-        Self {
-            base_url: base_url.trim_end_matches('/').to_string(),
-            client,
-        }
-    }
-
-    pub async fn check_health(&self) -> Result<(), DomainError> {
-        let url = format!("{}/health", self.base_url);
-        let response = self
-            .client
-            .get(url)
-            .timeout(std::time::Duration::from_secs(5))
-            .send()
-            .await
-            .map_err(|error| {
-                DomainError::Validation(format!("Solver connection check failed: {error}"))
-            })?;
-        if !response.status().is_success() {
-            return Err(DomainError::Validation(format!(
-                "Solver health check returned HTTP {}",
-                response.status().as_u16()
-            )));
-        }
-        let health: serde_json::Value = response.json().await.map_err(|error| {
-            DomainError::Validation(format!("Solver health response was invalid: {error}"))
-        })?;
-        if health.get("status").and_then(serde_json::Value::as_str) != Some("healthy")
-            || health.get("service").and_then(serde_json::Value::as_str) != Some("orbis-solver")
-        {
-            return Err(DomainError::Validation(
-                "The endpoint did not identify itself as a healthy Orbis Solver service".into(),
-            ));
-        }
-        Ok(())
-    }
-
+impl SolverBackend {
     pub async fn submit(&self, problem: &TimetableProblem) -> Result<(), DomainError> {
-        let url = format!("{}/solve", self.base_url);
-        debug!(job_id = %problem.job_id, "submitting timetable problem to Timefold solver service");
-
-        let resp = self
-            .client
-            .post(&url)
-            .json(problem)
-            .send()
-            .await
-            .map_err(|e| DomainError::Internal(format!("Solver service request failed: {e}")))?;
-
-        if resp.status() == StatusCode::ACCEPTED || resp.status() == StatusCode::OK {
-            let status = resp.status();
-            let raw = resp.text().await.map_err(|e| {
-                DomainError::Internal(format!("Failed to read solver response: {e}"))
-            })?;
-            let body: SubmitResponse =
-                parse_json_response(status, &raw, "Failed to parse solver response")?;
-            if body.accepted {
-                return Ok(());
+        match self {
+            Self::Embedded(solver) => {
+                solver.submit(problem.clone());
+                Ok(())
             }
-            return Err(DomainError::Internal(
-                "Timefold solver rejected problem submission".into(),
-            ));
         }
-
-        let status = resp.status();
-        let body = resp.text().await.unwrap_or_default();
-        warn!(%status, %body, "solver submit failed");
-        Err(DomainError::Internal(format!(
-            "Solver error {status}: {body}"
-        )))
     }
 
     pub async fn status(&self, job_id: &str) -> Result<SolveJobStatus, DomainError> {
-        let url = format!("{}/solve/{job_id}", self.base_url);
-
-        let resp = self.client.get(&url).send().await.map_err(|e| {
-            DomainError::Internal(format!("Solver service status request failed: {e}"))
-        })?;
-
-        if resp.status() == StatusCode::NOT_FOUND {
-            return Err(DomainError::NotFound(format!(
-                "Solve job {job_id} not found"
-            )));
+        match self {
+            Self::Embedded(solver) => solver
+                .status(job_id)
+                .ok_or_else(|| DomainError::NotFound(format!("Solve job {job_id} not found"))),
         }
-
-        if !resp.status().is_success() {
-            let status = resp.status();
-            let body = resp.text().await.unwrap_or_default();
-            return Err(DomainError::Internal(format!(
-                "Solver service error {status}: {body}"
-            )));
-        }
-
-        let status = resp.status();
-        let raw = resp.text().await.map_err(|e| {
-            DomainError::Internal(format!("Failed to read solver status response: {e}"))
-        })?;
-        parse_json_response(status, &raw, "Failed to parse solver status")
     }
 
     pub async fn cancel(&self, job_id: &str) -> Result<(), DomainError> {
-        let url = format!("{}/solve/{job_id}", self.base_url);
-
-        let resp = self
-            .client
-            .delete(&url)
-            .send()
-            .await
-            .map_err(|e| DomainError::Internal(format!("Solver cancel request failed: {e}")))?;
-
-        if resp.status().is_success() || resp.status() == StatusCode::NOT_FOUND {
-            Ok(())
-        } else {
-            let status = resp.status();
-            let body = resp.text().await.unwrap_or_default();
-            Err(DomainError::Internal(format!(
-                "Solver cancel error {status}: {body}"
-            )))
+        match self {
+            Self::Embedded(solver) => {
+                solver.cancel(job_id);
+                Ok(())
+            }
         }
     }
 
     pub async fn submit_exam(&self, problem: &ExamProblem) -> Result<(), DomainError> {
-        let url = format!("{}/solve/exam", self.base_url);
-        debug!(job_id = %problem.job_id, "submitting exam problem to Timefold solver service");
-
-        let resp = self
-            .client
-            .post(&url)
-            .json(problem)
-            .send()
-            .await
-            .map_err(|e| DomainError::Internal(format!("Exam solver request failed: {e}")))?;
-
-        if resp.status() == StatusCode::ACCEPTED || resp.status() == StatusCode::OK {
-            let status = resp.status();
-            let raw = resp.text().await.map_err(|e| {
-                DomainError::Internal(format!("Failed to read exam solver response: {e}"))
-            })?;
-            let body: SubmitResponse =
-                parse_json_response(status, &raw, "Failed to parse exam solver response")?;
-            if body.accepted {
-                return Ok(());
+        match self {
+            Self::Embedded(solver) => {
+                solver.submit_exam(problem.clone());
+                Ok(())
             }
-            return Err(DomainError::Internal(
-                "Exam solver rejected problem submission".into(),
-            ));
         }
-
-        let status = resp.status();
-        let body = resp.text().await.unwrap_or_default();
-        warn!(%status, %body, "exam solver submit failed");
-        Err(DomainError::Internal(format!(
-            "Exam solver error {status}: {body}"
-        )))
     }
 
     pub async fn status_exam(&self, job_id: &str) -> Result<ExamSolveJobStatus, DomainError> {
-        let url = format!("{}/solve/exam/{job_id}", self.base_url);
-
-        let resp = self.client.get(&url).send().await.map_err(|e| {
-            DomainError::Internal(format!("Exam solver status request failed: {e}"))
-        })?;
-
-        if resp.status() == StatusCode::NOT_FOUND {
-            return Err(DomainError::NotFound(format!(
-                "Exam solve job {job_id} not found"
-            )));
+        match self {
+            Self::Embedded(solver) => solver
+                .status_exam(job_id)
+                .ok_or_else(|| DomainError::NotFound(format!("Exam solve job {job_id} not found"))),
         }
-
-        if !resp.status().is_success() {
-            let status = resp.status();
-            let body = resp.text().await.unwrap_or_default();
-            return Err(DomainError::Internal(format!(
-                "Exam solver error {status}: {body}"
-            )));
-        }
-
-        let status = resp.status();
-        let raw = resp.text().await.map_err(|e| {
-            DomainError::Internal(format!("Failed to read exam solver status response: {e}"))
-        })?;
-        parse_json_response(status, &raw, "Failed to parse exam solver status")
     }
 
     pub async fn cancel_exam(&self, job_id: &str) -> Result<(), DomainError> {
-        let url = format!("{}/solve/exam/{job_id}", self.base_url);
+        match self {
+            Self::Embedded(solver) => {
+                solver.cancel_exam(job_id);
+                Ok(())
+            }
+        }
+    }
 
-        let resp = self.client.delete(&url).send().await.map_err(|e| {
-            DomainError::Internal(format!("Exam solver cancel request failed: {e}"))
-        })?;
-
-        if resp.status().is_success() || resp.status() == StatusCode::NOT_FOUND {
-            Ok(())
-        } else {
-            let status = resp.status();
-            let body = resp.text().await.unwrap_or_default();
-            Err(DomainError::Internal(format!(
-                "Exam solver cancel error {status}: {body}"
-            )))
+    pub async fn check_health(&self) -> Result<(), DomainError> {
+        match self {
+            Self::Embedded(solver) => {
+                if solver.check_health() {
+                    Ok(())
+                } else {
+                    Err(DomainError::Internal(
+                        "Embedded solver health check failed".into(),
+                    ))
+                }
+            }
         }
     }
 }
@@ -283,6 +117,10 @@ mod tests {
                 requires_lab: None,
                 is_core: None,
                 student_count: None,
+                home_room_id: None,
+                lecture_group_id: None,
+                allowed_days: None,
+                consecutive_group_id: None,
                 time_slot_id: None,
                 day_of_week: None,
                 room_id: None,
@@ -352,7 +190,7 @@ mod tests {
                 }]
             }
         }))
-        .expect("ExamSolveJobStatus must deserialize section_id from solver-service");
+        .expect("ExamSolveJobStatus must deserialize section_id");
 
         let solution = status.best_solution.expect("best_solution present");
         assert_eq!(solution.assignments[0].section_id, "sec-1");

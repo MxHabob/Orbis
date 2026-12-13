@@ -37,6 +37,9 @@ import { Badge } from "@orbis/ui/badge";
 import { Card } from "@orbis/ui/card";
 import { Skeleton } from "@orbis/ui/skeleton";
 import { LoadingIndicator } from "@orbis/ui";
+import SplitActionMenu, {
+  type SplitActionItem,
+} from "$lib/shared/components/split-action-menu.svelte";
 import {
   Select,
   SelectContent,
@@ -109,6 +112,15 @@ const canApproveResults = $derived(
   effectiveContext.hasPermission(Permissions.GradeApprove),
 );
 
+const lifecycleActions = $derived<SplitActionItem[]>([
+  {
+    id: "manage-results-lifecycle",
+    label: m.academics_results_manage_lifecycle(),
+    icon: DocumentCheck,
+    onSelect: () => (isLifecycleSheetOpen = true),
+  },
+]);
+
 const activeResultType = $derived(
   viewMode === "annual" ? "annual_report_card" : "term_report_card",
 );
@@ -180,6 +192,10 @@ const periodsQuery = createPeriodsQuery(() => orgId);
 const sectionsQuery = createSectionsQuery(() => orgId);
 const sections = $derived(sectionsQuery.data ?? []);
 const isLoading = $derived(periodsQuery.isLoading || sectionsQuery.isLoading);
+const printDisabled = $derived(
+  sections.length === 0 ||
+    !(viewMode === "period" ? selectedPeriodId : selectedYearId),
+);
 
 const selectedPeriodObj = $derived(
   viewMode === "period"
@@ -263,6 +279,10 @@ const activeResults = $derived(
       ? periodResults
       : termResults
     : annualResults,
+);
+const canManageLifecycle = $derived(
+  canApproveResults &&
+    Boolean((selectedSectionId && activeResults.length > 0) || snapshotSummary),
 );
 const isLoadingResults = $derived(resultsQuery.isLoading);
 const resultError = $derived(
@@ -422,6 +442,12 @@ function formatResultStatus(status?: string | null): string {
       return m.student_grades_status_conditional_retake();
     case "pending":
       return m.student_grades_status_pending();
+    case "resit_eligible":
+      return m.student_grades_status_conditional_retake();
+    case "absent":
+      return m.student_grades_status_absent();
+    case "deprived":
+      return m.student_grades_status_deprived();
     case "incomplete":
       return m.student_grades_status_incomplete();
     default:
@@ -498,6 +524,14 @@ const studentNameById = $derived(
 
 const targetStudentLabels = $derived(
   targetStudentIds.map((id) => studentNameById.get(id) ?? id),
+);
+
+const printActionLabel = $derived(
+  selectedStudentIds.size > 0
+    ? m.academics_results_print_selected({
+        count: formatNumber(selectedStudentIds.size),
+      })
+    : m.academics_results_print_certificates(),
 );
 
 function openClassPdfReport() {
@@ -595,9 +629,9 @@ function openDocumentPrint() {
 
 <div class="@container flex h-full min-h-0 w-full flex-col gap-4 overflow-hidden p-4 lg:p-6 font-sans text-start select-none">
   <!-- Filters & Lifecycle Actions Bar -->
-  <div class="flex shrink-0 flex-wrap items-center justify-between gap-2">
-    <div class="flex flex-wrap items-center gap-2">
-      <div class="inline-flex rounded-md border border-border bg-muted/30 p-0.5">
+  <div class="grid shrink-0 grid-cols-1 gap-2 xl:grid-cols-[minmax(0,1fr)_auto] xl:items-center">
+    <div class="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-[auto_minmax(0,14rem)_minmax(0,14rem)] lg:items-center">
+      <div class="col-span-full inline-flex w-fit rounded-md border border-border bg-muted/30 p-0.5 sm:col-span-2 lg:col-span-1">
         <button
           type="button"
           onclick={() => (viewModePref.value = "period")}
@@ -623,7 +657,7 @@ function openDocumentPrint() {
       </div>
 
       {#if viewMode === "period"}
-        <div class="w-52 sm:w-56 shrink-0">
+        <div class="w-full min-w-0">
           <PeriodSelect
             bind:value={periodPref.value}
             placeholder={m.student_grades_select_period()}
@@ -631,7 +665,7 @@ function openDocumentPrint() {
           />
         </div>
       {:else}
-        <div class="w-52 sm:w-56 shrink-0">
+        <div class="w-full min-w-0">
           <Select
             type="single"
             value={selectedYearId}
@@ -654,7 +688,7 @@ function openDocumentPrint() {
         </div>
       {/if}
 
-      <div class="w-52 sm:w-56 shrink-0">
+      <div class="w-full min-w-0">
         <SectionSelect
           bind:value={sectionPref.value}
           disabled={viewMode === "period" ? !selectedPeriodId : !selectedYearId}
@@ -664,7 +698,7 @@ function openDocumentPrint() {
       </div>
     </div>
 
-    <div class="flex flex-wrap items-center gap-2">
+    <div class="flex min-w-0 flex-wrap items-center justify-end gap-2">
       {#if snapshotSummary}
         <Badge
           variant={snapshotSummary.state === "published"
@@ -689,50 +723,27 @@ function openDocumentPrint() {
         </Badge>
       {/if}
 
-      {#if canApproveResults && ((selectedSectionId && activeResults.length > 0) || snapshotSummary)}
+      {#if canManageLifecycle}
+        <SplitActionMenu
+          label={printActionLabel}
+          menuLabel={m.operations_ui_actions()}
+          icon={Printer}
+          actions={lifecycleActions}
+          onprimary={openDocumentPrint}
+          disabled={printDisabled}
+        />
+      {:else}
         <Button
-          variant={isRevisionOpen ? "default" : "outline"}
+          variant="default"
           size="sm"
-          class="h-8 text-xs font-medium"
-          onclick={() => (isLifecycleSheetOpen = true)}
+          class="h-8 gap-1.5 text-xs font-semibold"
+          disabled={printDisabled}
+          onclick={openDocumentPrint}
         >
-          {m.academics_results_manage_lifecycle()}
+          <Printer size={13} />
+          <span>{printActionLabel}</span>
         </Button>
       {/if}
-
-      <Button
-        variant="default"
-        size="sm"
-        class="h-8 gap-1.5 text-xs font-semibold"
-        disabled={sections.length === 0 || !(viewMode === "period" ? selectedPeriodId : selectedYearId)}
-        onclick={openDocumentPrint}
-      >
-        <Printer size={13} />
-        <span>
-          {selectedStudentIds.size > 0
-            ? m.academics_results_print_selected({ count: formatNumber(selectedStudentIds.size) })
-            : m.academics_results_print_certificates()}
-        </span>
-      </Button>
-
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        class="text-muted-foreground"
-        title={m.common_control_refresh()}
-        onclick={() => {
-          if (selectedSectionId) void loadResults();
-          else void sectionsQuery.refetch();
-          void loadSnapshots();
-        }}
-      >
-        {#if isLoadingResults || isLoading}
-          <LoadingIndicator size={14} />
-        {:else}
-          <Refresh size={14} />
-        {/if}
-      </Button>
-      <!-- Refresh button end -->
     </div>
   </div>
 
@@ -859,6 +870,12 @@ function openDocumentPrint() {
               source={gridSource}
               {columns}
               clientQuery
+              showRefresh
+              onrefresh={() => {
+                if (selectedSectionId) void loadResults();
+                else void sectionsQuery.refetch();
+                void loadSnapshots();
+              }}
               selectedRowIds={selectedStudentIds}
               onaction={handleGridAction}
               rtl={isRtl}

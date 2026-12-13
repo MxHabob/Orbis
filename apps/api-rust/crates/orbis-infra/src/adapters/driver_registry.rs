@@ -345,14 +345,6 @@ const APP_STORE_MANIFESTS: &[ManifestRow] = &[
         driver: DriverKind::NativeProtocol,
         caps: &[IntegrationCapability::OcrExtract],
     },
-    ManifestRow {
-        id: "solver-service",
-        name: "Solver Service",
-        name_ar: "محرك الجدولة",
-        category: "automation",
-        driver: DriverKind::NativeProtocol,
-        caps: &[IntegrationCapability::SolverSchedule],
-    },
     // Hardware & Mobile (Edge / Client Devices)
     ManifestRow {
         id: "fingerprint",

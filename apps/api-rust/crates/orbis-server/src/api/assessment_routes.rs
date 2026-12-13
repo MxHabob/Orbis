@@ -2109,15 +2109,21 @@ fn period_card_to_context(
                 serde_json::json!(subj.letter_grade.unwrap_or_else(|| "-".to_string())),
             );
             map.insert("status".into(), serde_json::json!(subj.status.to_string()));
+            map.insert("originalScore".into(), serde_json::Value::Null);
+            map.insert("graceMarks".into(), serde_json::Value::Null);
+            map.insert("isGraceApplied".into(), serde_json::json!(false));
+            map.insert("isResit".into(), serde_json::json!(false));
             serde_json::Value::Object(map)
         })
         .collect();
 
     let localized_section_name =
         localized_name(is_rtl, &card.section_name, card.section_name_ar.as_deref());
+    let localized_student_name =
+        localized_name(is_rtl, &card.student_name, card.student_name_ar.as_deref());
     build_certificate_context_envelope(
         card.student_id,
-        &card.student_name,
+        &localized_student_name,
         card.student_name_ar.as_deref(),
         card.student_number.as_deref(),
         &localized_section_name,
@@ -2200,15 +2206,21 @@ fn term_card_to_context(
                 serde_json::json!(subj.letter_grade.unwrap_or_else(|| "-".to_string())),
             );
             map.insert("status".into(), serde_json::json!(subj.status.to_string()));
+            map.insert("originalScore".into(), serde_json::Value::Null);
+            map.insert("graceMarks".into(), serde_json::Value::Null);
+            map.insert("isGraceApplied".into(), serde_json::json!(false));
+            map.insert("isResit".into(), serde_json::json!(false));
             serde_json::Value::Object(map)
         })
         .collect();
 
     let localized_section_name =
         localized_name(is_rtl, &card.section_name, card.section_name_ar.as_deref());
+    let localized_student_name =
+        localized_name(is_rtl, &card.student_name, card.student_name_ar.as_deref());
     build_certificate_context_envelope(
         card.student_id,
-        &card.student_name,
+        &localized_student_name,
         card.student_name_ar.as_deref(),
         card.student_number.as_deref(),
         &localized_section_name,
@@ -2408,15 +2420,30 @@ fn annual_card_to_context(
             map.insert("gradeLetter".into(), serde_json::json!(grade_letter));
             map.insert("appreciation".into(), serde_json::json!(grade_letter));
             map.insert("status".into(), serde_json::json!(subj.status.to_string()));
+            map.insert(
+                "originalScore".into(),
+                serde_json::json!(subj.original_score.map(dec_f64)),
+            );
+            map.insert(
+                "graceMarks".into(),
+                serde_json::json!(subj.grace_marks_applied.map(dec_f64)),
+            );
+            map.insert(
+                "isGraceApplied".into(),
+                serde_json::json!(subj.grace_marks_applied.is_some()),
+            );
+            map.insert("isResit".into(), serde_json::json!(subj.is_resit));
             serde_json::Value::Object(map)
         })
         .collect();
 
     let localized_section_name =
         localized_name(is_rtl, &card.section_name, card.section_name_ar.as_deref());
+    let localized_student_name =
+        localized_name(is_rtl, &card.student_name, card.student_name_ar.as_deref());
     let mut context = build_certificate_context_envelope(
         card.student_id,
-        &card.student_name,
+        &localized_student_name,
         card.student_name_ar.as_deref(),
         card.student_number.as_deref(),
         &localized_section_name,
@@ -2466,7 +2493,10 @@ pub(crate) async fn resolve_class_certificate_contexts(
     section_id: Uuid,
     req: ClassCertificateContextsRequest,
 ) -> Result<ClassCertificateContextsResponse, ApiError> {
-    let is_rtl = req.locale.as_deref().unwrap_or("ar") == "ar";
+    let is_rtl = orbis_domain::entities::report::ReportLocale::from_str(
+        req.locale.as_deref().unwrap_or("ar"),
+    )
+    .is_rtl();
     let student_filter: Option<std::collections::HashSet<Uuid>> = req
         .student_ids
         .filter(|ids| !ids.is_empty())
@@ -2695,7 +2725,7 @@ pub(crate) async fn resolve_class_certificate_contexts(
         .collect();
 
     Ok(ClassCertificateContextsResponse {
-        document_type: "MIDTERM_CERTIFICATE".to_string(),
+        document_type: "TERM_CERTIFICATE".to_string(),
         contexts,
     })
 }

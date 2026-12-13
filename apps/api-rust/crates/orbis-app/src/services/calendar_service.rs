@@ -17,7 +17,7 @@ use uuid::Uuid;
 use crate::context::RequestContext;
 use crate::ports::iam::PermissionCheckerPort;
 use crate::ports::repositories::{
-    AcademicCalendarRepository, AcademicPeriodRepository, PeriodTypeRepository,
+    AcademicCalendarRepository, AcademicPeriodRepository, GradeRepository, PeriodTypeRepository,
 };
 
 #[derive(Debug, Clone, Default)]
@@ -32,6 +32,7 @@ pub struct UpdatePeriodInput {
     pub enrollment_ends_at: Option<DateTime<Utc>>,
     pub grade_entry_starts_at: Option<DateTime<Utc>>,
     pub grade_entry_ends_at: Option<DateTime<Utc>>,
+    pub assessment_scheme_id: Option<Option<Uuid>>,
 }
 
 pub struct CalendarService {
@@ -39,6 +40,7 @@ pub struct CalendarService {
     pub period_repo: Arc<dyn AcademicPeriodRepository>,
     pub template_repo: Arc<dyn PeriodTypeRepository>,
     pub permission_checker: Arc<dyn PermissionCheckerPort>,
+    pub grade_repo: Option<Arc<dyn GradeRepository>>,
 }
 
 impl CalendarService {
@@ -53,7 +55,13 @@ impl CalendarService {
             period_repo,
             template_repo,
             permission_checker,
+            grade_repo: None,
         }
+    }
+
+    pub fn with_grade_repo(mut self, grade_repo: Arc<dyn GradeRepository>) -> Self {
+        self.grade_repo = Some(grade_repo);
+        self
     }
 
     /// Create a new academic year
@@ -176,6 +184,7 @@ impl CalendarService {
         period_kind: Option<String>,
         start_date: DateTime<Utc>,
         end_date: DateTime<Utc>,
+        assessment_scheme_id: Option<Uuid>,
     ) -> Result<AcademicPeriod, DomainError> {
         self.permission_checker
             .check(ctx, Permission::PeriodWrite)
@@ -243,7 +252,7 @@ impl CalendarService {
             }
         };
 
-        let period = AcademicPeriod {
+        let mut period = AcademicPeriod {
             id: period_id,
             org_id,
             year_id,
@@ -274,6 +283,9 @@ impl CalendarService {
             created_at: now,
             updated_at: now,
         };
+        if assessment_scheme_id.is_some() {
+            period.set_assessment_scheme_id(assessment_scheme_id);
+        }
 
         self.period_repo.save(ctx, &period).await?;
 
@@ -700,6 +712,20 @@ impl CalendarService {
         if let Some(e) = input.grade_entry_ends_at {
             period.grade_entry_ends_at = Some(e);
         }
+        if let Some(scheme_opt) = input.assessment_scheme_id {
+            if scheme_opt != period.assessment_scheme_id()
+                && let Some(grade_repo) = &self.grade_repo
+                && grade_repo
+                    .has_grades_for_period(period.org_id, period.id)
+                    .await?
+            {
+                return Err(DomainError::BusinessRule(
+                    "Cannot change the assessment scheme of a period that already has recorded grades"
+                        .into(),
+                ));
+            }
+            period.set_assessment_scheme_id(scheme_opt);
+        }
         period.updated_at = Utc::now();
 
         self.period_repo.save(ctx, &period).await?;
@@ -798,15 +824,20 @@ impl CalendarService {
             .filter_map(|p| p.code.clone())
             .collect();
 
-        // Find term boundaries for placing mid-year break and public exams
+        // Find annual root and term boundaries for placing mid-year break and public exams
+        let annual_parent_id = existing_periods
+            .iter()
+            .find(|p| p.period_type.is_annual() && p.parent_id.is_none())
+            .map(|p| p.id);
+
         let term1_end = existing_periods
             .iter()
-            .find(|p| p.code.as_deref() == Some("T1") && p.parent_id.is_none())
+            .find(|p| p.code.as_deref() == Some("T1") && p.is_term())
             .map(|p| p.end_date.date_naive());
 
         let term2_end = existing_periods
             .iter()
-            .find(|p| p.code.as_deref() == Some("T2") && p.parent_id.is_none())
+            .find(|p| p.code.as_deref() == Some("T2") && p.is_term())
             .map(|p| p.end_date.date_naive());
 
         let now = Utc::now();
@@ -817,6 +848,7 @@ impl CalendarService {
             &calendar_tpl,
             year.org_id,
             year_id,
+            annual_parent_id,
             year_start,
             term1_end,
             term2_end,
@@ -915,14 +947,12 @@ impl CalendarService {
                 .map(|t| t.hijri_start_day)
                 .unwrap_or(9);
 
-            // 1. Authoritative Assessment Schemes directly from domain factories
+            // 1. Authoritative Assessment Schemes from domain defaults & country profile
             let monthly = AssessmentScheme::default_school_monthly(org_id);
             let term_exam = AssessmentScheme::default_periodic_term_exam(org_id);
-            let term_agg = AssessmentScheme::default_yemen_school_term_aggregation(org_id);
-            let thanawiya = AssessmentScheme::yemen_secondary_certificate(org_id);
-            let basic = AssessmentScheme::yemen_basic_certificate(org_id);
+            let country_schemes = profile.school_assessment_schemes(org_id);
 
-            let assessment_schemes = vec![
+            let mut assessment_schemes = vec![
                 AssessmentSchemeSummaryDto {
                     name: monthly.name,
                     name_ar: monthly.name_ar.unwrap_or_default(),
@@ -939,41 +969,18 @@ impl CalendarService {
                     passing_score: 10.0,
                     description_ar: term_exam.description.unwrap_or_default(),
                 },
-                AssessmentSchemeSummaryDto {
-                    name: term_agg.name,
-                    name_ar: term_agg.name_ar.unwrap_or_default(),
-                    scheme_type: "term_aggregation".to_string(),
-                    max_score: term_agg.max_score.to_f64().unwrap_or(50.0),
-                    passing_score: 25.0,
-                    description_ar: term_agg.description.unwrap_or_default(),
-                },
-                AssessmentSchemeSummaryDto {
-                    name: "Annual General Total (100 pts)".to_string(),
-                    name_ar: "المجموع السنوي العام (100 درجة)".to_string(),
-                    scheme_type: "annual_aggregation".to_string(),
-                    max_score: 100.0,
-                    passing_score: 50.0,
-                    description_ar:
-                        "محصلة الفصل الأول (50) + محصلة الفصل الثاني (50) — عتبة النجاح 50%"
-                            .to_string(),
-                },
-                AssessmentSchemeSummaryDto {
-                    name: thanawiya.name,
-                    name_ar: thanawiya.name_ar.unwrap_or_default(),
-                    scheme_type: "secondary_certificate".to_string(),
-                    max_score: thanawiya.max_score.to_f64().unwrap_or(100.0),
-                    passing_score: 50.0,
-                    description_ar: thanawiya.description.unwrap_or_default(),
-                },
-                AssessmentSchemeSummaryDto {
-                    name: basic.name,
-                    name_ar: basic.name_ar.unwrap_or_default(),
-                    scheme_type: "basic_certificate".to_string(),
-                    max_score: basic.max_score.to_f64().unwrap_or(100.0),
-                    passing_score: 50.0,
-                    description_ar: basic.description.unwrap_or_default(),
-                },
             ];
+            for s in country_schemes {
+                let max_score = s.max_score.to_f64().unwrap_or(100.0);
+                assessment_schemes.push(AssessmentSchemeSummaryDto {
+                    name: s.name,
+                    name_ar: s.name_ar.unwrap_or_default(),
+                    scheme_type: format!("{:?}", s.level).to_lowercase(),
+                    max_score,
+                    passing_score: max_score * 0.5,
+                    description_ar: s.description.unwrap_or_default(),
+                });
+            }
 
             // 2. Authoritative Period Hierarchy (2 Terms, 8 Teaching Months, Monthly Exams, Finals, Supplementary Breaks/Exams)
             let month_names = [

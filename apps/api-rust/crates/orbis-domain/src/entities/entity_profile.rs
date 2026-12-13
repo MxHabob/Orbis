@@ -7,7 +7,8 @@ use uuid::Uuid;
 
 use super::academic_calculation::CalculationPlan;
 use super::academic_policy::{
-    AcademicPolicy, PolicyGradeBand, RankingScope, RoundingMode, TiePolicy,
+    AcademicPolicy, GraceMarksPolicy, PolicyGradeBand, RankingScope, ResitPolicy, RoundingMode,
+    TermAggregationStrategy, TiePolicy,
 };
 use super::assessment_scheme::{AssessmentComponent, AssessmentComponentKind};
 use super::organization::InstitutionType;
@@ -424,6 +425,15 @@ pub struct AcademicPolicyProfileConfig {
     pub grade_bands: Vec<PolicyGradeBand>,
     /// Per-subject or per-stage/grade-level policy overrides.
     pub subject_overrides: Vec<SubjectPolicyOverride>,
+    /// How term coursework is aggregated (sub-period average, direct components, or hybrid).
+    #[serde(default)]
+    pub term_aggregation_strategy: TermAggregationStrategy,
+    /// Automatic borderline grace marks policy (درجات الرأفة).
+    #[serde(default)]
+    pub grace_marks_policy: GraceMarksPolicy,
+    /// Second-round / October resit & carryover policy.
+    #[serde(default)]
+    pub resit_policy: ResitPolicy,
 }
 
 fn default_true() -> bool {
@@ -561,7 +571,7 @@ impl AcademicPolicyProfileConfig {
             gpa_warning_threshold: Decimal::new(175, 2),
             minimum_final_exam_score: None,
             minimum_final_exam_percentage: None,
-            max_failed_subjects_for_conditional_pass: 2,
+            max_failed_subjects_for_conditional_pass: 0,
             resit_enabled: true,
             max_failed_subjects_for_resit: 3,
             min_attendance_rate: Decimal::from(75),
@@ -576,6 +586,9 @@ impl AcademicPolicyProfileConfig {
             percentile_ranking_enabled: false,
             grade_bands: standard_grade_bands(),
             subject_overrides: Vec::new(),
+            term_aggregation_strategy: TermAggregationStrategy::Hybrid,
+            grace_marks_policy: GraceMarksPolicy::default(),
+            resit_policy: ResitPolicy::default(),
         }
     }
 
@@ -603,6 +616,13 @@ impl AcademicPolicyProfileConfig {
             percentile_ranking_enabled: true,
             grade_bands: university_grade_bands(),
             subject_overrides: Vec::new(),
+            term_aggregation_strategy: TermAggregationStrategy::DirectComponents,
+            grace_marks_policy: GraceMarksPolicy::default(),
+            resit_policy: ResitPolicy {
+                score_cap_percentage: Some(Decimal::from(60)),
+                allow_carryover: true,
+                max_carryover_subjects: 2,
+            },
         }
     }
 
@@ -630,6 +650,9 @@ impl AcademicPolicyProfileConfig {
             percentile_ranking_enabled: false,
             grade_bands: standard_grade_bands(),
             subject_overrides: Vec::new(),
+            term_aggregation_strategy: TermAggregationStrategy::Hybrid,
+            grace_marks_policy: GraceMarksPolicy::default(),
+            resit_policy: ResitPolicy::default(),
         }
     }
 }
@@ -951,9 +974,11 @@ impl EntityProfile {
             gpa_warning_threshold: self.policy.gpa_warning_threshold,
             minimum_final_exam_score: self.policy.minimum_final_exam_score,
             minimum_final_exam_percentage: self.policy.minimum_final_exam_percentage,
-            max_failed_subjects_for_conditional_pass: self
-                .policy
-                .max_failed_subjects_for_conditional_pass,
+            max_failed_subjects_for_conditional_pass: if self.policy.resit_policy.allow_carryover {
+                self.policy.max_failed_subjects_for_conditional_pass
+            } else {
+                0
+            },
             rounding_mode: self.policy.rounding_mode,
             decimal_places: self.policy.decimal_places,
             ranking_scope: self.policy.ranking_scope,
@@ -980,6 +1005,9 @@ impl EntityProfile {
             gpa_scale: self.grading.gpa_scale,
             term_weights: self.calendar.term_weights.clone(),
             subject_overrides: self.policy.subject_overrides.clone(),
+            term_aggregation_strategy: self.policy.term_aggregation_strategy,
+            grace_marks_policy: self.policy.grace_marks_policy.clone(),
+            resit_policy: self.policy.resit_policy.clone(),
         }
     }
 }

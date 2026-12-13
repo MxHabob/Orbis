@@ -2388,18 +2388,23 @@ impl OnboardingService {
                     .filter_map(|p| p.code.clone())
                     .collect();
                 if let Ok(Some(year_obj)) = self.year_repo.find_by_id(active_year_id).await {
+                    let annual_parent_id = school_periods
+                        .iter()
+                        .find(|p| p.period_type.is_annual() && p.parent_id.is_none())
+                        .map(|p| p.id);
                     let term1_end = school_periods
                         .iter()
-                        .find(|p| p.code.as_deref() == Some("T1") && p.parent_id.is_none())
+                        .find(|p| p.code.as_deref() == Some("T1") && p.is_term())
                         .map(|p| p.end_date.date_naive());
                     let term2_end = school_periods
                         .iter()
-                        .find(|p| p.code.as_deref() == Some("T2") && p.parent_id.is_none())
+                        .find(|p| p.code.as_deref() == Some("T2") && p.is_term())
                         .map(|p| p.end_date.date_naive());
                     let supp = super::calendar_templates::build_supplementary_periods_from_template(
                         cal_tpl,
                         org_id,
                         active_year_id,
+                        annual_parent_id,
                         year_obj.start_date.date_naive(),
                         term1_end,
                         term2_end,
@@ -2513,6 +2518,7 @@ impl OnboardingService {
                     )),
                     icon: None,
                     sort_order: Some((idx + 1) as i32),
+                    default_scheme_id: None,
                     is_active: true,
                     created_at: now,
                     updated_at: now,
@@ -2596,6 +2602,7 @@ impl OnboardingService {
                     color: Some(crate::services::academic_service::default_academic_color(
                         &format!("{}-{}", level, div),
                     )),
+                    assessment_scheme_id: None,
                     is_active: true,
                     is_deleted: false,
                     deleted_at: None,
@@ -2624,31 +2631,23 @@ impl OnboardingService {
                         .save(ctx, &term_exam_scheme)
                         .await?;
 
-                    if country_profile.country_code == "YE" {
-                        // 3. Yemeni Term Aggregation (50 pts = 20 coursework + 30 exam)
-                        let term_agg_scheme =
-                            AssessmentScheme::default_yemen_school_term_aggregation(org_id);
-                        self.assessment_scheme_repo
-                            .save(ctx, &term_agg_scheme)
-                            .await?;
+                    // 3. Country-specific term & certificate schemes from CountryProfile
+                    let country_schemes = country_profile.school_assessment_schemes(org_id);
+                    for scheme in &country_schemes {
+                        self.assessment_scheme_repo.save(ctx, scheme).await?;
+                    }
 
-                        // 4. Yemeni Thanawiya Certificate (80% ministerial + 20% cumulative prior years)
-                        let thanawiya_scheme =
-                            AssessmentScheme::yemen_secondary_certificate(org_id);
-                        self.assessment_scheme_repo
-                            .save(ctx, &thanawiya_scheme)
-                            .await?;
-
-                        // 5. Yemeni Basic Certificate (Grade 9)
-                        let basic_scheme = AssessmentScheme::yemen_basic_certificate(org_id);
-                        self.assessment_scheme_repo.save(ctx, &basic_scheme).await?;
-
-                        created_items.push("Official Yemeni Assessment Framework (Monthly 100-pt, Term Exam 30-pt, Term Aggregation 50-pt, Thanawiya Certificate 80/20, Basic Certificate)".to_string());
-                    } else {
+                    if country_schemes.is_empty() {
                         created_items.push(
                             "Standard School Assessment Schemes (Monthly 100-pt & Term Exam 30-pt)"
                                 .to_string(),
                         );
+                    } else {
+                        created_items.push(format!(
+                            "{} School Assessment Framework ({} schemes)",
+                            country_profile.name,
+                            2 + country_schemes.len()
+                        ));
                     }
                 }
                 InstitutionType::University => {

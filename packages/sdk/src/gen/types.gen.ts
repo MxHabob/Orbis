@@ -104,6 +104,7 @@ export type AcademicPolicyProfileConfig = {
    */
   gpa_honors_threshold?: string;
   gpa_warning_threshold?: string;
+  grace_marks_policy?: unknown;
   /**
    * Configurable grade bands (Arabic & English labels + GPA points).
    */
@@ -135,6 +136,7 @@ export type AcademicPolicyProfileConfig = {
    * Whether resit / second-round / compensatory exams are supported.
    */
   resit_enabled?: boolean;
+  resit_policy?: unknown;
   rounding_mode?: RoundingMode;
   /**
    * Whether tied ranks show "مكرر" (e.g. "الأول مكرر") on reports/certificates.
@@ -144,6 +146,7 @@ export type AcademicPolicyProfileConfig = {
    * Per-subject or per-stage/grade-level policy overrides.
    */
   subject_overrides?: Array<SubjectPolicyOverride>;
+  term_aggregation_strategy?: unknown;
   tie_policy?: TiePolicy;
 };
 
@@ -727,11 +730,14 @@ export type BatchMarkAttendanceResponseDto = {
 
 export type BatchPrintRequest = {
   batchConfig: unknown;
-  contexts?: Array<unknown> | null;
-  documentJson?: string | null;
+  entityIds?: Array<string> | null;
+  entityType?: string | null;
   locale?: string | null;
   parameters?: unknown;
+  previewLimit?: number | null;
   reportCode?: string | null;
+  scope?: ExtractionScope | null;
+  sourceKey?: string | null;
   templateId?: string | null;
   title?: string | null;
 };
@@ -1318,6 +1324,7 @@ export type CreateOrgUnitRequest = {
 };
 
 export type CreatePeriodRequest = {
+  assessment_scheme_id?: string | null;
   code?: string | null;
   end_date: string;
   name: string;
@@ -1352,6 +1359,7 @@ export type CreateSchemeRequest = {
 };
 
 export type CreateSectionRequest = {
+  assessment_scheme_id?: string | null;
   capacity?: number | null;
   code?: string | null;
   color?: string | null;
@@ -1367,6 +1375,7 @@ export type CreateSubjectRequest = {
   code: string;
   color?: string | null;
   credit_hours?: string | null;
+  default_scheme_id?: string | null;
   description?: string | null;
   icon?: string | null;
   is_core?: boolean | null;
@@ -1433,6 +1442,7 @@ export type CreateTimeSlotRequest = {
 };
 
 export type CreateYearRequest = {
+  assessment_scheme_id?: string | null;
   end_date: string;
   name: string;
   name_ar?: string | null;
@@ -1911,6 +1921,39 @@ export type ExternalIdentityAuthRequest = {
   stay_signed_in?: boolean | null;
 };
 
+/**
+ * Canonical extraction scope across all reporting and export pipelines.
+ */
+export type ExtractionScope =
+  | {
+      kind: "student";
+      student_id: string;
+    }
+  | {
+      kind: "student_group";
+      student_ids: Array<string>;
+    }
+  | {
+      kind: "section";
+      section_id: string;
+    }
+  | {
+      kind: "section_group";
+      section_ids: Array<string>;
+    }
+  | {
+      grade_id?: string | null;
+      kind: "grade";
+      level?: string | null;
+    }
+  | {
+      kind: "organization";
+    }
+  | {
+      kind: "org_unit";
+      org_unit_path: string;
+    };
+
 export type FeeTemplateDto = {
   applicable_levels?: Array<string> | null;
   applicable_study_modes?: Array<string> | null;
@@ -2045,6 +2088,7 @@ export type GoogleAuthRequest = {
 export type GradeBand = {
   code: string;
   label: string;
+  label_ar?: string | null;
   minimum_score: string;
 };
 
@@ -2660,7 +2704,6 @@ export type PaginatedOverrideRequestsDto = {
 export type PaymentDto = {
   account_id: string;
   amount: string;
-  status?: string;
   created_at: string;
   created_by?: string | null;
   currency_code: string;
@@ -2674,6 +2717,7 @@ export type PaymentDto = {
   payer_name?: string | null;
   receipt_number?: string | null;
   reference?: string | null;
+  status: string;
   student_id?: string | null;
   updated_at: string;
 };
@@ -3417,6 +3461,7 @@ export type SecretGradeRequest = {
 };
 
 export type SectionDto = {
+  assessment_scheme_id?: string | null;
   capacity?: number | null;
   code: string;
   color?: string | null;
@@ -3468,17 +3513,17 @@ export type SectionSummaryItemDto = {
 
 export type SectionsSummaryDto = {
   average_section_size: number;
-  branch_capacity?: number;
-  effective_capacity?: number;
+  branch_capacity: number;
+  effective_capacity: number;
   items: Array<SectionSummaryItemDto>;
-  occupancy_rate?: number;
+  occupancy_rate: number;
   period_id?: string | null;
-  rooms_capacity?: number;
-  total_capacity?: number;
+  rooms_capacity: number;
+  total_capacity: number;
   total_enrolled_students: number;
-  total_rooms?: number;
+  total_rooms: number;
   total_sections: number;
-  total_subjects?: number;
+  total_subjects: number;
 };
 
 export type SecuritySettings = {
@@ -3598,6 +3643,7 @@ export type StudentDto = {
   first_name: string;
   first_name_ar?: string | null;
   full_name: string;
+  full_name_ar?: string | null;
   gender: string;
   graduated_at?: string | null;
   id: string;
@@ -3730,6 +3776,7 @@ export type SubjectDto = {
   color?: string | null;
   created_at: string;
   credit_hours?: string | null;
+  default_scheme_id?: string | null;
   description?: string | null;
   icon?: string | null;
   id: string;
@@ -4137,6 +4184,7 @@ export type UpdateOrgUnitRequest = {
 };
 
 export type UpdatePeriodRequest = {
+  assessment_scheme_id?: string | null;
   code?: string | null;
   end_date?: string | null;
   enrollment_ends_at?: string | null;
@@ -4200,6 +4248,7 @@ export type UpdateSchemeRequest = {
 };
 
 export type UpdateSectionRequest = {
+  assessment_scheme_id?: string | null;
   capacity?: number | null;
   code?: string | null;
   color?: string | null;
@@ -4259,6 +4308,7 @@ export type UpdateSubjectRequest = {
   code?: string | null;
   color?: string | null;
   credit_hours?: string | null;
+  default_scheme_id?: string | null;
   description?: string | null;
   icon?: string | null;
   is_active?: boolean | null;
@@ -6424,7 +6474,9 @@ export type AssessEnrollmentFeesData = {
      */
     id: string;
   };
-  query?: never;
+  query?: {
+    current?: boolean;
+  };
   url: "/api/v1/enrollments/{id}/assess-fees";
 };
 
@@ -8820,6 +8872,25 @@ export type DeletePaymentResponses = {
 export type DeletePaymentResponse =
   DeletePaymentResponses[keyof DeletePaymentResponses];
 
+export type UpdatePaymentData = {
+  body: unknown;
+  path: {
+    /**
+     * Payment ID
+     */
+    id: string;
+  };
+  query?: never;
+  url: "/api/v1/payments/{id}";
+};
+
+export type UpdatePaymentResponses = {
+  200: boolean;
+};
+
+export type UpdatePaymentResponse =
+  UpdatePaymentResponses[keyof UpdatePaymentResponses];
+
 export type GetPersonData = {
   body?: never;
   path: {
@@ -9820,6 +9891,32 @@ export type GenerateFeeResponses = {
 export type GenerateFeeResponse =
   GenerateFeeResponses[keyof GenerateFeeResponses];
 
+export type BulkFeeSectionsData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: "/api/v1/student-fees/bulk";
+};
+
+export type BulkFeeSectionsResponses = {
+  200: Array<unknown>;
+};
+
+export type BulkFeeSectionsResponse =
+  BulkFeeSectionsResponses[keyof BulkFeeSectionsResponses];
+
+export type BulkFeeData = {
+  body: unknown;
+  path?: never;
+  query?: never;
+  url: "/api/v1/student-fees/bulk";
+};
+
+export type BulkFeeResponses = {
+  200: unknown;
+  202: unknown;
+};
+
 export type SummarizeStudentFeesData = {
   body?: never;
   path?: never;
@@ -9940,6 +10037,7 @@ export type ListStudentsData = {
   query?: {
     period_id?: string | null;
     section_id?: string | null;
+    study_mode?: unknown | null;
     status?: string | null;
     enrollment_status?: string | null;
     standing?: string | null;

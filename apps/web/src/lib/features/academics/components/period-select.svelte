@@ -9,11 +9,13 @@ import { l } from "$lib/core/i18n";
 import { createPeriodsQuery } from "$lib/features/academics/queries";
 import * as m from "$lib/paraglide/messages";
 import SearchableSelect from "$lib/shared/components/searchable-select.svelte";
-import { authStore } from "$lib/stores";
+import { academicContext, authStore } from "$lib/stores";
 
 interface Props {
   value?: string | null;
   orgId?: string;
+  yearId?: string | null;
+  scopeToActiveYear?: boolean;
   items?: any[];
   placeholder?: string;
   searchPlaceholder?: string;
@@ -33,6 +35,8 @@ interface Props {
 let {
   value = $bindable<string | null>(null),
   orgId,
+  yearId = undefined,
+  scopeToActiveYear = true,
   items = undefined,
   placeholder = m.common_metrics_period(),
   searchPlaceholder = m.shared_ui_search_periods_placeholder(),
@@ -58,16 +62,24 @@ const periodsQuery = createPeriodsQuery(() => resolvedOrgId);
 
 const periods = $derived.by(() => {
   const all = items ?? periodsQuery.data ?? [];
-  if (!periodType) return all;
-  if (periodType === "academic_calendar" || periodType === "year") {
-    return all.filter(
+  const isYearSelector =
+    periodType === "academic_calendar" || periodType === "year";
+  const effectiveYearId = yearId ?? academicContext.currentYear?.id;
+  const yearScoped =
+    !items && scopeToActiveYear && !isYearSelector && effectiveYearId
+      ? all.filter((p) => String(p?.year_id ?? "") === String(effectiveYearId))
+      : all;
+
+  if (!periodType) return yearScoped;
+  if (isYearSelector) {
+    return yearScoped.filter(
       (p) =>
         p.period_type === "academic_calendar" ||
         p.period_type === "year" ||
         p.period_type === "annual",
     );
   }
-  return all.filter((p) => p.period_type === periodType);
+  return yearScoped.filter((p) => p.period_type === periodType);
 });
 
 function getPeriodLabel(p: any): string {

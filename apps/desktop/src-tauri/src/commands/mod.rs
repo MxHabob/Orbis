@@ -113,12 +113,7 @@ fn build_handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'stati
         api_distribution_cmds::api_distribution_verify_manifest,
         camera_stream_cmds::camera_stream_start,
         camera_stream_cmds::camera_stream_stop,
-        // ── Solver Sidecar ──────────────────────────────────────
-        solver_cmds::solver_get_sidecar_status,
-        solver_cmds::solver_get_setup_status,
-        solver_cmds::solver_start_setup,
-        solver_cmds::solver_check_for_update,
-        solver_cmds::solver_stop_sidecar,
+        // ── Built-in Orbis Solver ────────────────────────────────
         solver_cmds::solver_submit_timetable,
         solver_cmds::solver_get_timetable_status,
         solver_cmds::solver_submit_exam,
