@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -91,13 +91,6 @@ if (
   const updaterEndpoint = normalizeUpdaterEndpoint(
     process.env.TAURI_UPDATER_ENDPOINT,
   );
-  const componentPublicKey = normalizeUpdaterPublicKey(
-    process.env.ORBIS_COMPONENT_PUBLIC_KEY,
-  );
-  const solverManifestUrl = normalizeHttpsUrl(
-    process.env.ORBIS_SOLVER_MANIFEST_URL,
-    "ORBIS_SOLVER_MANIFEST_URL",
-  );
   const desktopRoot = path.resolve(
     path.dirname(fileURLToPath(import.meta.url)),
     "..",
@@ -131,13 +124,5 @@ if (
     { mode: 0o600 },
   );
 
-  if (process.env.GITHUB_ENV) {
-    appendFileSync(
-      process.env.GITHUB_ENV,
-      `ORBIS_SOLVER_PUBLIC_KEY_B64=${componentPublicKey}\nORBIS_SOLVER_MANIFEST_URL=${solverManifestUrl}\n`,
-    );
-  }
-  console.log(
-    "Validated and prepared signed desktop and solver runtime configuration.",
-  );
+  console.log("Validated and prepared signed desktop runtime configuration.");
 }

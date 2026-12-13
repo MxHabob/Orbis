@@ -88,6 +88,10 @@ const gridWeekdays = $derived(
   })),
 );
 
+const timeSlotById = $derived(
+  new Map(timeSlots.map((slot) => [slot.id, slot])),
+);
+
 const sectionLessons = $derived(
   lessons
     .filter((lesson) => {
@@ -96,7 +100,7 @@ const sectionLessons = $derived(
     })
     .map((lesson) => {
       const link = sectionSubjectById.get(lesson.section_subject_id);
-      const slot = timeSlots.find((item) => item.id === lesson.time_slot_id);
+      const slot = timeSlotById.get(lesson.time_slot_id);
       return {
         ...lesson,
         section_id: link?.section_id ?? "",
@@ -117,9 +121,9 @@ const sectionDraftLessons = $derived(
           );
         })
         .map((assignment) => {
-          const slot = timeSlots.find(
-            (item) => item.id === assignment.time_slot_id,
-          );
+          const slot = assignment.time_slot_id
+            ? timeSlotById.get(assignment.time_slot_id)
+            : undefined;
           return {
             ...assignment,
             isDraft: true,
@@ -156,24 +160,19 @@ const sectionDraftLessons = $derived(
 
   <CardContent class="flex flex-col gap-3 p-4">
     {#if hasDraftSolution}
-      <div class="flex flex-wrap items-center justify-between gap-3 rounded-md border border-primary/30 bg-primary/5 px-4 py-2.5">
-        <div class="space-y-0.5 text-xs">
-          <div class="flex flex-wrap items-center gap-2">
-            <Badge variant="default" class="text-[10px]">{m.studio_draft_badge()}</Badge>
-            <span class="font-medium text-foreground">{m.studio_draft_preview_banner()}</span>
-            {#if solveScore}
-              <span class="font-mono text-[11px] text-muted-foreground">({solveScore})</span>
-            {/if}
-          </div>
+      <div class="flex flex-wrap items-center justify-between gap-3 rounded-md border border-primary/25 bg-primary/5 px-3.5 py-2">
+        <div class="flex flex-wrap items-center gap-2 text-xs">
+          <Badge variant="default" class="text-[10px]">{m.studio_draft_badge()}</Badge>
+          <span class="font-medium text-foreground">{m.studio_draft_preview_banner()}</span>
           {#if unplacedCount > 0}
-            <p class="text-[11px] text-destructive">
-              {m.academics_studio_unplaced_lessons({ count: unplacedCount })}
-            </p>
+            <span class="text-[11px] font-medium text-destructive">
+              · {m.academics_studio_unplaced_lessons({ count: unplacedCount })}
+            </span>
           {/if}
           {#if !hasFeasibleSolution}
-            <p class="text-[11px] text-destructive">
-              {m.academics_studio_infeasible_solution()}
-            </p>
+            <span class="text-[11px] font-medium text-destructive">
+              · {m.academics_studio_infeasible_solution()}
+            </span>
           {/if}
         </div>
         <div class="flex items-center gap-2">
@@ -209,6 +208,7 @@ const sectionDraftLessons = $derived(
         draftLessons={sectionDraftLessons}
         previewDraft={hasDraftSolution}
         viewMode="class"
+        compact={true}
         locale={getLocale()}
         {getSubjectName}
         {getTeacherName}

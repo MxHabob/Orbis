@@ -1,10 +1,11 @@
 <script lang="ts">
 import * as m from "$lib/paraglide/messages";
-import { l } from "$lib/core/i18n";
+import { l, getWeekdayOptions } from "$lib/core/i18n";
 import type {
   EmploymentTypeRuleDto,
   SolverPreferencesDto,
   TeacherConstraintDto,
+  TimetableProblem,
 } from "$lib/api";
 import { Button } from "@orbis/ui/button";
 import { Input } from "@orbis/ui/input";
@@ -19,24 +20,36 @@ export interface StudioTeacherItem {
   employment_type?: string | null;
 }
 
+export interface StudioRegularSlotItem {
+  id: string;
+  day_of_week: number;
+  slot_index: number;
+  name?: string | null;
+  name_ar?: string | null;
+}
+
 let {
   teachers = [],
   teacherAssignedHours = new Map<string, number>(),
   availableDays = [7, 1, 2, 3, 4],
+  regularSlots = [],
   minSlotNumber = 1,
   maxSlotNumber = 7,
   employmentTypeRules = $bindable<EmploymentTypeRuleDto[]>(),
   teacherConstraints = $bindable<Record<string, TeacherConstraintDto>>(),
+  unavailableSlots = $bindable<TimetableProblem["unavailable_slots"]>([]),
   solverPreferences = $bindable<SolverPreferencesDto>(),
   onReset,
 }: {
   teachers: StudioTeacherItem[];
   teacherAssignedHours: ReadonlyMap<string, number>;
   availableDays: number[];
+  regularSlots?: StudioRegularSlotItem[];
   minSlotNumber: number;
   maxSlotNumber: number;
   employmentTypeRules: EmploymentTypeRuleDto[];
   teacherConstraints: Record<string, TeacherConstraintDto>;
+  unavailableSlots?: TimetableProblem["unavailable_slots"];
   solverPreferences: SolverPreferencesDto;
   onReset: () => void;
 } = $props();
@@ -46,15 +59,9 @@ let activeRuleTab = $state<"preferences" | "employment" | "teachers">(
 );
 let teacherSearch = $state("");
 
-const dayLabels: Record<number, string> = {
-  1: m.studio_rules_day_mon(),
-  2: m.studio_rules_day_tue(),
-  3: m.studio_rules_day_wed(),
-  4: m.studio_rules_day_thu(),
-  5: m.studio_rules_day_fri(),
-  6: m.studio_rules_day_sat(),
-  7: m.studio_rules_day_sun(),
-};
+const dayLabels: Record<number, string> = Object.fromEntries(
+  getWeekdayOptions().map((weekday) => [weekday.value, weekday.label]),
+);
 
 const employmentTypeLabels: Record<string, string> = {
   full_time: m.studio_rules_emp_full_time(),
@@ -63,6 +70,24 @@ const employmentTypeLabels: Record<string, string> = {
   hourly: m.studio_rules_emp_hourly(),
   volunteer: m.studio_rules_emp_volunteer(),
 };
+
+const activeEmploymentTypes = $derived.by(() => {
+  const present = new Set(
+    teachers
+      .map((t) => t.employment_type)
+      .filter((et): et is string => Boolean(et && et.trim())),
+  );
+  if (present.size === 0) {
+    return new Set(["full_time", "part_time"]);
+  }
+  return present;
+});
+
+const visibleEmploymentTypeRules = $derived(
+  employmentTypeRules.filter((rule) =>
+    activeEmploymentTypes.has(rule.employment_type),
+  ),
+);
 
 const filteredTeachers = $derived.by(() => {
   const q = teacherSearch.trim().toLowerCase();
@@ -108,6 +133,41 @@ function toggleTeacherDay(teacher: StudioTeacherItem, day: number) {
   patchTeacherRule(teacher, {
     allowed_days: next.length === availableDays.length ? null : next,
   });
+}
+
+function isSlotUnavailable(
+  teacherId: string,
+  day: number,
+  slotId: string,
+): boolean {
+  return unavailableSlots.some(
+    (entry) =>
+      entry.teacher_id === teacherId &&
+      entry.day_of_week === day &&
+      entry.time_slot_id === slotId,
+  );
+}
+
+function toggleTeacherUnavailableSlot(
+  teacherId: string,
+  day: number,
+  slotId: string,
+) {
+  if (isSlotUnavailable(teacherId, day, slotId)) {
+    unavailableSlots = unavailableSlots.filter(
+      (entry) =>
+        !(
+          entry.teacher_id === teacherId &&
+          entry.day_of_week === day &&
+          entry.time_slot_id === slotId
+        ),
+    );
+  } else {
+    unavailableSlots = [
+      ...unavailableSlots,
+      { teacher_id: teacherId, day_of_week: day, time_slot_id: slotId },
+    ];
+  }
 }
 
 function updateEmpRule(empType: string, patch: Partial<EmploymentTypeRuleDto>) {
@@ -162,7 +222,7 @@ function parseNullableInt(raw: string): number | null {
 
     <!-- Employment Type Rules -->
     <TabsContent value="employment" class="m-0 divide-y divide-border/50">
-      {#each employmentTypeRules as rule (rule.employment_type)}
+      {#each visibleEmploymentTypeRules as rule (rule.employment_type)}
         <div class="flex flex-col gap-3 px-5 py-4">
           <div class="flex items-center justify-between gap-4">
             <span class="text-xs font-semibold text-foreground">
@@ -430,6 +490,63 @@ function parseNullableInt(raw: string): number | null {
                 />
               </div>
             </div>
+
+            <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span class="text-[11px] text-muted-foreground">{m.studio_rules_preferred_period()}</span>
+              <div class="flex items-center gap-1 rounded-md border border-border/60 bg-muted/30 p-0.5">
+                {#each [
+                  { value: null, label: m.studio_rules_period_any() },
+                  { value: "early" as const, label: m.studio_rules_period_early() },
+                  { value: "late" as const, label: m.studio_rules_period_late() },
+                ] as opt (opt.value ?? "any")}
+                  {@const selected = (rule.preferred_period ?? null) === opt.value}
+                  <button
+                    type="button"
+                    class="rounded-sm px-2 py-0.5 text-[11px] transition-colors cursor-pointer {selected
+                      ? 'bg-card font-semibold text-primary shadow-2xs'
+                      : 'text-muted-foreground hover:text-foreground'}"
+                    onclick={() => patchTeacherRule(teacher, { preferred_period: opt.value })}
+                  >
+                    {opt.label}
+                  </button>
+                {/each}
+              </div>
+            </div>
+
+            {#if regularSlots.length > 0}
+              {@const blockedCount = unavailableSlots.filter((s) => s.teacher_id === teacher.id).length}
+              <details class="rounded-md border border-border/50 bg-muted/20 px-2.5 py-1.5 text-[11px]">
+                <summary class="cursor-pointer select-none font-medium text-muted-foreground hover:text-foreground">
+                  {m.academics_studio_unavailability_label()} ({blockedCount})
+                </summary>
+                <div class="mt-2 space-y-1.5">
+                  {#each availableDays as day (day)}
+                    {@const daySlots = regularSlots
+                      .filter((s) => s.day_of_week === day)
+                      .sort((a, b) => a.slot_index - b.slot_index)}
+                    {#if daySlots.length > 0}
+                      <div class="flex flex-wrap items-center gap-1">
+                        <span class="w-16 shrink-0 text-[10px] font-medium text-muted-foreground">
+                          {dayLabels[day] ?? day}:
+                        </span>
+                        {#each daySlots as slot (slot.id)}
+                          {@const blocked = isSlotUnavailable(teacher.id, day, slot.id)}
+                          <button
+                            type="button"
+                            onclick={() => toggleTeacherUnavailableSlot(teacher.id, day, slot.id)}
+                            class="rounded border px-1.5 py-0.5 text-[10px] font-mono transition-colors {blocked
+                              ? 'border-destructive/60 bg-destructive/15 text-destructive line-through'
+                              : 'border-border/60 bg-background text-foreground hover:bg-muted'}"
+                          >
+                            {slot.slot_index}
+                          </button>
+                        {/each}
+                      </div>
+                    {/if}
+                  {/each}
+                </div>
+              </details>
+            {/if}
           </div>
         {/each}
       </div>
@@ -437,6 +554,32 @@ function parseNullableInt(raw: string): number | null {
 
     <!-- Quality & Pedagogical Preferences -->
     <TabsContent value="preferences" class="m-0 divide-y divide-border/50">
+      <div class="flex items-center justify-between gap-4 px-5 py-3 text-xs">
+        <span class="text-foreground">{m.studio_rules_quota_unit()}</span>
+        <div class="flex items-center gap-1 rounded-md border border-border/60 bg-muted/30 p-0.5">
+          {#each [
+            { value: "periods" as const, label: m.studio_rules_quota_periods() },
+            { value: "clock_hours" as const, label: m.studio_rules_quota_clock_hours() },
+          ] as opt (opt.value)}
+            {@const selected = (solverPreferences.quota_unit ?? "periods") === opt.value}
+            <button
+              type="button"
+              class="rounded-sm px-2.5 py-1 text-[11px] transition-colors cursor-pointer {selected
+                ? 'bg-card font-semibold text-primary shadow-2xs'
+                : 'text-muted-foreground hover:text-foreground'}"
+              onclick={() => {
+                solverPreferences = {
+                  ...solverPreferences,
+                  quota_unit: opt.value,
+                };
+              }}
+            >
+              {opt.label}
+            </button>
+          {/each}
+        </div>
+      </div>
+
       <label class="flex items-center justify-between gap-4 px-5 py-3 cursor-pointer text-xs">
         <span class="text-foreground">{m.studio_rules_min_teacher_gaps()}</span>
         <Switch bind:checked={solverPreferences.minimize_teacher_gaps} />

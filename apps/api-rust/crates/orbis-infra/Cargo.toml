@@ -9,6 +9,7 @@ sea-orm-migration = { version = "1.1.0", features = ["sqlx-postgres", "sqlx-sqli
 orbis-domain.workspace = true
 orbis-app.workspace = true
 docforge-engine.workspace = true
+orbis-solver.workspace = true
 async-trait.workspace = true
 uuid.workspace = true
 tokio.workspace = true

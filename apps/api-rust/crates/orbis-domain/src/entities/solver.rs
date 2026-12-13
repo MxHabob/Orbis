@@ -309,6 +309,14 @@ pub struct LessonAssignmentDto {
     pub is_core: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub student_count: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub home_room_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lecture_group_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub allowed_days: Option<Vec<i32>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub consecutive_group_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub time_slot_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]

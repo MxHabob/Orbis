@@ -35,7 +35,6 @@ let {
   initialValues = {},
   submitting = false,
   onsubmit,
-  onsolverdownload,
 }: {
   appId: string;
   formId: string;
@@ -43,7 +42,6 @@ let {
   initialValues?: Record<string, unknown>;
   submitting?: boolean;
   onsubmit?: (values: Record<string, unknown>) => void;
-  onsolverdownload?: (values: Record<string, unknown>) => void;
 } = $props();
 
 const isTauri =
@@ -54,30 +52,21 @@ let values = $state<Record<string, any>>(
     Object.fromEntries(
       settings.map((setting) => [
         setting.id,
-        appId === "solver-service" && setting.id === "mode" && !isTauri
-          ? "remote"
-          : setting.id === "use_authentication"
-            ? Boolean(
-                initialValues.use_authentication ??
-                  initialValues.username ??
-                  initialValues.password,
-              )
-            : (initialValues[setting.id] ??
-              setting.value ??
-              (setting.type === "switch" ? false : "")),
+        setting.id === "use_authentication"
+          ? Boolean(
+              initialValues.use_authentication ??
+                initialValues.username ??
+                initialValues.password,
+            )
+          : (initialValues[setting.id] ??
+            setting.value ??
+            (setting.type === "switch" ? false : "")),
       ]),
     ),
   ),
 );
 const effectiveSettings = $derived(
   settings.map((setting) => {
-    if (appId === "solver-service" && setting.id === "mode" && !isTauri) {
-      return {
-        ...setting,
-        value: "remote",
-        options: setting.options?.filter((option) => option.value === "remote"),
-      };
-    }
     if (setting.id !== "model" || setting.type !== "select") return setting;
     const options = getModelOptions(appId, setting.options ?? []);
     return {
@@ -136,15 +125,6 @@ function handleSubmit(e: SubmitEvent) {
     return;
   }
   const submitted = getSubmittedValues(result.data);
-  if (
-    appId === "solver-service" &&
-    values.mode === "embedded" &&
-    values.auto_download !== false &&
-    isTauri
-  ) {
-    onsolverdownload?.(submitted);
-    return;
-  }
   onsubmit?.(submitted);
 }
 
@@ -267,22 +247,5 @@ async function browseDirectory(settingId: string) {
       {/snippet}
     </FormField>
   {/each}
-  {#if submitting && appId === "solver-service"}
-    <div
-      class="flex items-start gap-3 rounded-lg border border-primary/20 bg-primary/5 p-3 text-xs text-muted-foreground"
-      role="status"
-      aria-live="polite"
-    >
-      <span
-        class="mt-0.5 size-4 shrink-0 animate-spin rounded-full border-2 border-current border-e-transparent"
-        aria-hidden="true"
-      ></span>
-      <p>
-        {values.mode === "embedded"
-          ? m.ai_ui_solver_embedded_startup()
-          : m.ai_ui_solver_remote_check()}
-      </p>
-    </div>
-  {/if}
   </fieldset>
 </form>

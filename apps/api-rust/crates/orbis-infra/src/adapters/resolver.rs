@@ -25,7 +25,7 @@ use crate::adapters::{
     llm_adapter::{LlmAdapter, LlmAdapterConfig, LlmProviderProtocol},
     notification::NotificationAdapter,
     payment_driver::PaymentDriver,
-    solver_adapter::RemoteTimefoldSolver,
+    solver_adapter::{SolverBackend, shared_embedded_solver},
     storage::StorageResolver,
 };
 
@@ -264,35 +264,9 @@ impl IntegrationResolver {
 
     async fn resolve_solver_adapter(
         &self,
-        ctx: &RequestContext,
-    ) -> Result<RemoteTimefoldSolver, DomainError> {
-        let configs = self
-            .integration_repo
-            .find_configs_by_org(ctx.tenant_id)
-            .await?;
-        let active_solver = configs.into_iter().find(|c| {
-            (c.category == "automation" || c.category == "scheduling")
-                && (c.provider_name == "solver_service" || c.provider_name == "solver-service")
-                && c.is_enabled
-        });
-
-        match active_solver {
-            Some(config) => {
-                let endpoint = config
-                    .settings
-                    .as_ref()
-                    .and_then(|s| s.get("endpoint_url"))
-                    .and_then(|v| v.as_str())
-                    .filter(|s| !s.trim().is_empty())
-                    .unwrap_or("http://localhost:8081")
-                    .to_string();
-
-                Ok(RemoteTimefoldSolver::new(endpoint))
-            }
-            None => Err(DomainError::Validation(
-                "No active Timetable & Schedule Solver integration found. Please enable and configure Solver Service in App Store.".into(),
-            )),
-        }
+        _ctx: &RequestContext,
+    ) -> Result<SolverBackend, DomainError> {
+        Ok(SolverBackend::Embedded(shared_embedded_solver()))
     }
 
     async fn resolve_llm_adapter(

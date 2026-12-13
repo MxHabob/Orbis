@@ -1,0 +1,9 @@
+[package]
+name = "orbis-solver"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+orbis-domain.workspace = true
+tokio.workspace = true
+chrono.workspace = true

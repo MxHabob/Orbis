@@ -403,6 +403,60 @@ let previewPage = $state(1);
 const ministryTemplateCode = "academic.student-certificate-yemeni-preprinted";
 const orgId = $derived(page.params.orgId);
 const isRtl = $derived(getLocale() === "ar");
+const ENTITY_TYPE_ALIASES: Record<string, string[]> = {
+  schedule: ["schedule", "section"],
+  attendance: ["attendance", "section"],
+  sections: ["sections", "section"],
+  students: ["students", "student"],
+  teachers: ["teachers", "employee"],
+  teacher: ["teacher", "employee"],
+  exam: ["exam", "examination", "exam_session"],
+  exams: ["exams", "examination", "exam_session"],
+};
+
+function expandEntityTypes(rawType: string, extraSourceKey?: string): string[] {
+  const base = ENTITY_TYPE_ALIASES[rawType] ?? [rawType];
+  const extras: string[] = [];
+  if (extraSourceKey) {
+    extras.push(extraSourceKey);
+    if (extraSourceKey.startsWith("finance")) extras.push("finance");
+    if (extraSourceKey.startsWith("academic."))
+      extras.push("section", "student");
+  }
+  if (rawType.startsWith("finance")) extras.push("finance");
+  return [...new Set([...base, ...extras].filter(Boolean))];
+}
+
+function rankTemplatesForDialog(
+  items: any[],
+  docType?: string,
+  preferredCode?: string,
+  extraSourceKey?: string,
+) {
+  const normalizedSource = extraSourceKey?.replaceAll("_", "-");
+  return [...items].sort((a, b) => {
+    const aCode =
+      (preferredCode && a.code === preferredCode) ||
+      (normalizedSource && a.code === normalizedSource)
+        ? 1
+        : 0;
+    const bCode =
+      (preferredCode && b.code === preferredCode) ||
+      (normalizedSource && b.code === normalizedSource)
+        ? 1
+        : 0;
+    if (aCode !== bCode) return bCode - aCode;
+    if (docType) {
+      const aDoc = a.document_type === docType ? 1 : 0;
+      const bDoc = b.document_type === docType ? 1 : 0;
+      if (aDoc !== bDoc) return bDoc - aDoc;
+    }
+    const aDef = a.is_default ? 1 : 0;
+    const bDef = b.is_default ? 1 : 0;
+    return bDef - aDef;
+  });
+}
+
 const templatesQuery = createQuery(() => ({
   queryKey: queryKeys.report.templates(orgId, {
     entityType,
@@ -411,56 +465,49 @@ const templatesQuery = createQuery(() => ({
     status: "published",
   }),
   queryFn: async () => {
-    if (
-      sourceKey ||
-      ((entityType.startsWith("finance") || defaultTemplateCode) &&
-        documentType)
-    ) {
-      const keys = [
-        ...new Set(
-          [entityType, sourceKey].filter((key): key is string => Boolean(key)),
-        ),
-      ];
-      const sources = await Promise.all(
-        keys.map((key) =>
+    const candidateEntityTypes = expandEntityTypes(entityType, sourceKey);
+
+    const fetchForEntityTypes = async (withDocType: boolean) => {
+      const results = await Promise.all(
+        candidateEntityTypes.map((key) =>
           api.listTemplates({
             entityType: key,
-            documentType,
+            ...(withDocType && documentType ? { documentType } : {}),
             status: "published",
           }),
         ),
       );
-      const merged = [
+      return [
         ...new Map(
-          sources.flat().map((template) => [template.id, template]),
+          results.flat().map((template) => [template.id, template]),
         ).values(),
       ];
-      if (merged.length > 0 || !documentType) return merged;
-      return api.listTemplates({
+    };
+
+    let list = documentType
+      ? await fetchForEntityTypes(true)
+      : await fetchForEntityTypes(false);
+
+    if (list.length === 0 && documentType) {
+      list = await fetchForEntityTypes(false);
+    }
+    if (list.length === 0 && documentType) {
+      list = await api.listTemplates({
         documentType,
         status: "published",
       });
     }
-
-    let list = await api.listTemplates({
-      entityType,
-      status: "published",
-    });
     if (!list || list.length === 0) {
       list = await api.listTemplates({ status: "published" });
     }
-    const items = Array.isArray(list) ? [...list] : [];
-    if (documentType) {
-      items.sort((a, b) => {
-        const aMatch = a.document_type === documentType ? 1 : 0;
-        const bMatch = b.document_type === documentType ? 1 : 0;
-        if (aMatch !== bMatch) return bMatch - aMatch;
-        const aDef = a.is_default ? 1 : 0;
-        const bDef = b.is_default ? 1 : 0;
-        return bDef - aDef;
-      });
-    }
-    return items;
+
+    const items = Array.isArray(list) ? list : [];
+    return rankTemplatesForDialog(
+      items,
+      documentType,
+      defaultTemplateCode,
+      sourceKey,
+    );
   },
   enabled: Boolean(
     open && entityType && orgId && !preparedPdf && !printCurrentPage,

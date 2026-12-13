@@ -369,6 +369,7 @@ impl AppState {
                 Some(settings_repo.clone()),
             )
             .with_org_repo(org_repo.clone())
+            .with_lesson_substitution_repo(scheduling_repo.clone())
             .with_attendance_scope_repos(employee_repo.clone(), scheduling_repo.clone())
             .with_override_repo(override_repo.clone())
             .with_result_snapshot_repo(result_snapshot_repo.clone())
@@ -478,7 +479,8 @@ impl AppState {
                 policy_repo.clone(),
                 student_repo.clone(),
                 academic_repo.clone(),
-            ),
+            )
+            .with_substitution_repos(scheduling_repo.clone(), employee_repo.clone()),
         );
 
         let document_service = Arc::new(orbis_app::services::DocumentService::new(

@@ -171,8 +171,6 @@ jobs:
         env:
           TAURI_UPDATER_PUBLIC_KEY: ${{ vars.TAURI_UPDATER_PUBLIC_KEY }}
           TAURI_UPDATER_ENDPOINT: ${{ vars.TAURI_UPDATER_ENDPOINT }}
-          ORBIS_COMPONENT_PUBLIC_KEY: ${{ vars.ORBIS_COMPONENT_PUBLIC_KEY }}
-          ORBIS_SOLVER_MANIFEST_URL: ${{ vars.ORBIS_SOLVER_MANIFEST_URL }}
           TAURI_UPDATER_CONFIG_PATH: ${{ github.workspace }}/apps/desktop/src-tauri/target/tauri-updater-release.conf.json
         run: node ../../release-tools/apps/desktop/scripts/prepare-tauri-updater-config.mjs
 

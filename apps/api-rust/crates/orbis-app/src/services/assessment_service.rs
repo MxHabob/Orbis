@@ -4,9 +4,10 @@ use crate::ports::repositories::{
     AcademicCalendarRepository, AcademicPeriodRepository, AssessmentSchemeRepository,
     AttendanceRepository, BehaviorRecordRepository, EmployeeRepository, EnrollmentRepository,
     ExamScheduleRepository, ExamSessionRepository, GpaRecordRepository, GradeImportRepository,
-    GradeRepository, OrganizationRepository, OverrideRequestRepository, ResultSnapshotRepository,
-    ScheduledLessonRepository, SecretNumberRepository, SectionRepository, SectionSubjectRepository,
-    SettingsRepository, StudentRepository, SubjectRepository,
+    GradeRepository, LessonSubstitutionRepository, OrganizationRepository,
+    OverrideRequestRepository, ResultSnapshotRepository, ScheduledLessonRepository,
+    SecretNumberRepository, SectionRepository, SectionSubjectRepository, SettingsRepository,
+    StudentRepository, SubjectRepository,
 };
 use crate::services::calculation_engine::{
     AcademicCalculationEngine, AstNode, CalcEngine, apply_rounding,
@@ -776,6 +777,7 @@ pub struct AssessmentService {
     pub exam_schedule_repo: Option<Arc<dyn ExamScheduleRepository>>,
     pub exam_session_repo: Option<Arc<dyn ExamSessionRepository>>,
     pub secret_number_repo: Option<Arc<dyn SecretNumberRepository>>,
+    pub lesson_substitution_repo: Option<Arc<dyn LessonSubstitutionRepository>>,
     pub permission_checker: Arc<dyn PermissionCheckerPort>,
 }
 
@@ -972,8 +974,17 @@ impl AssessmentService {
             exam_schedule_repo: None,
             exam_session_repo: None,
             secret_number_repo: None,
+            lesson_substitution_repo: None,
             permission_checker,
         }
+    }
+
+    pub fn with_lesson_substitution_repo(
+        mut self,
+        lesson_substitution_repo: Arc<dyn LessonSubstitutionRepository>,
+    ) -> Self {
+        self.lesson_substitution_repo = Some(lesson_substitution_repo);
+        self
     }
 
     pub fn with_override_repo(mut self, override_repo: Arc<dyn OverrideRequestRepository>) -> Self {
@@ -3059,7 +3070,7 @@ impl AssessmentService {
         }
 
         if items.iter().any(|item| item.scheduled_lesson_id.is_some()) {
-            self.validate_lesson_attendance_scope(ctx, org_id, section_id, &items)
+            self.validate_lesson_attendance_scope(ctx, org_id, section_id, date, &items)
                 .await?;
         } else {
             self.ensure_legacy_attendance_allowed(ctx, org_id).await?;
@@ -3103,6 +3114,7 @@ impl AssessmentService {
         ctx: &RequestContext,
         org_id: Uuid,
         section_id: Uuid,
+        attendance_date: NaiveDate,
         items: &[BatchAttendanceItem],
     ) -> Result<(), DomainError> {
         let first = items
@@ -3188,8 +3200,14 @@ impl AssessmentService {
             ));
         }
 
-        self.ensure_teacher_lesson_assignment(ctx, org_id, &lesson, &section_subject)
-            .await?;
+        self.ensure_teacher_lesson_assignment(
+            ctx,
+            org_id,
+            &lesson,
+            &section_subject,
+            attendance_date,
+        )
+        .await?;
 
         Ok(())
     }
@@ -3262,16 +3280,51 @@ impl AssessmentService {
         Ok(())
     }
 
+    async fn teacher_covers_lesson_on_date(
+        &self,
+        org_id: Uuid,
+        employee_id: Uuid,
+        lesson: &orbis_domain::entities::scheduled_lesson::ScheduledLesson,
+        section_subject: &orbis_domain::entities::section_subject::SectionSubject,
+        attendance_date: NaiveDate,
+    ) -> Result<bool, DomainError> {
+        if teacher_is_assigned_to_lesson(employee_id, lesson, section_subject) {
+            return Ok(true);
+        }
+        if let Some(sub_repo) = &self.lesson_substitution_repo {
+            let subs = sub_repo
+                .list_by_period_and_date(org_id, section_subject.period_id, Some(attendance_date))
+                .await?;
+            if subs.iter().any(|sub| {
+                sub.scheduled_lesson_id == lesson.id
+                    && sub.status != "cancelled"
+                    && sub.substitute_teacher_id == employee_id
+            }) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     async fn ensure_teacher_lesson_assignment(
         &self,
         ctx: &RequestContext,
         org_id: Uuid,
         lesson: &orbis_domain::entities::scheduled_lesson::ScheduledLesson,
         section_subject: &orbis_domain::entities::section_subject::SectionSubject,
+        attendance_date: NaiveDate,
     ) -> Result<(), DomainError> {
         if let Some(employee) = self.teacher_employee(ctx, org_id).await? {
             if !employee.is_active()
-                || !teacher_is_assigned_to_lesson(employee.id, lesson, section_subject)
+                || !self
+                    .teacher_covers_lesson_on_date(
+                        org_id,
+                        employee.id,
+                        lesson,
+                        section_subject,
+                        attendance_date,
+                    )
+                    .await?
             {
                 return Err(DomainError::Forbidden(
                     "Teachers may only record attendance for their assigned lesson".into(),
@@ -3329,7 +3382,15 @@ impl AssessmentService {
                 || !section_subject.is_active
                 || attendance.section_id != Some(section_subject.section_id)
                 || lesson.section_subject_id != section_subject_id
-                || !teacher_is_assigned_to_lesson(employee.id, &lesson, &section_subject)
+                || !self
+                    .teacher_covers_lesson_on_date(
+                        org_id,
+                        employee.id,
+                        &lesson,
+                        &section_subject,
+                        attendance.attendance_date,
+                    )
+                    .await?
             {
                 return Err(DomainError::Forbidden(
                     "Teachers may only delete attendance for their assigned lesson".into(),
@@ -4553,17 +4614,18 @@ impl AssessmentService {
                         policy.term_aggregation_strategy,
                     )?;
 
-                let mut res = AcademicCalculationEngine::calculate_subject_term_result_with_exam_max(
-                    subj.subject_id,
-                    subj.subject_code.clone(),
-                    subj.subject_name.clone(),
-                    subj.subject_name_ar.clone(),
-                    subj.credit_units,
-                    monthly_results,
-                    term_final_exam,
-                    term_final_exam_max,
-                    &policy,
-                )?;
+                let mut res =
+                    AcademicCalculationEngine::calculate_subject_term_result_with_exam_max(
+                        subj.subject_id,
+                        subj.subject_code.clone(),
+                        subj.subject_name.clone(),
+                        subj.subject_name_ar.clone(),
+                        subj.credit_units,
+                        monthly_results,
+                        term_final_exam,
+                        term_final_exam_max,
+                        &policy,
+                    )?;
                 if let Some(resit_grade) =
                     resolve_resit_grade(student_grades, period_id, &child_periods)
                 {

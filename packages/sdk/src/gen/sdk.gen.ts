@@ -55,6 +55,10 @@ import type {
   BatchUpdateSectionSubjectsResponses,
   BulkAssignGroupData,
   BulkAssignGroupResponses,
+  BulkFeeData,
+  BulkFeeResponses,
+  BulkFeeSectionsData,
+  BulkFeeSectionsResponses,
   BulkRecordGradesData,
   BulkRecordGradesResponses,
   BulkRegisterEmployeesData,
@@ -676,6 +680,8 @@ import type {
   UpdateLessonResponses,
   UpdateOrgUnitData,
   UpdateOrgUnitResponses,
+  UpdatePaymentData,
+  UpdatePaymentResponses,
   UpdatePeriodData,
   UpdatePeriodResponses,
   UpdatePersonData,
@@ -3572,6 +3578,22 @@ export const deletePayment = <ThrowOnError extends boolean = false>(
     ThrowOnError
   >({ url: "/api/v1/payments/{id}", ...options });
 
+export const updatePayment = <ThrowOnError extends boolean = false>(
+  options: Options<UpdatePaymentData, ThrowOnError>,
+): RequestResult<UpdatePaymentResponses, unknown, ThrowOnError> =>
+  (options.client ?? client).patch<
+    UpdatePaymentResponses,
+    unknown,
+    ThrowOnError
+  >({
+    url: "/api/v1/payments/{id}",
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...options.headers,
+    },
+  });
+
 export const getPerson = <ThrowOnError extends boolean = false>(
   options: Options<GetPersonData, ThrowOnError>,
 ): RequestResult<GetPersonResponses, unknown, ThrowOnError> =>
@@ -4202,6 +4224,27 @@ export const generateFee = <ThrowOnError extends boolean = false>(
 ): RequestResult<GenerateFeeResponses, unknown, ThrowOnError> =>
   (options.client ?? client).post<GenerateFeeResponses, unknown, ThrowOnError>({
     url: "/api/v1/student-fees",
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...options.headers,
+    },
+  });
+
+export const bulkFeeSections = <ThrowOnError extends boolean = false>(
+  options?: Options<BulkFeeSectionsData, ThrowOnError>,
+): RequestResult<BulkFeeSectionsResponses, unknown, ThrowOnError> =>
+  (options?.client ?? client).get<
+    BulkFeeSectionsResponses,
+    unknown,
+    ThrowOnError
+  >({ url: "/api/v1/student-fees/bulk", ...options });
+
+export const bulkFee = <ThrowOnError extends boolean = false>(
+  options: Options<BulkFeeData, ThrowOnError>,
+): RequestResult<BulkFeeResponses, unknown, ThrowOnError> =>
+  (options.client ?? client).post<BulkFeeResponses, unknown, ThrowOnError>({
+    url: "/api/v1/student-fees/bulk",
     ...options,
     headers: {
       "Content-Type": "application/json",

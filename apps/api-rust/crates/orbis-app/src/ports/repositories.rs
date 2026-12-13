@@ -2096,3 +2096,25 @@ pub trait ResultSnapshotRepository: Send + Sync {
         self.has_locked_snapshot_for_period(org_id, period_id).await
     }
 }
+
+#[async_trait]
+pub trait LessonSubstitutionRepository: Send + Sync {
+    async fn save(
+        &self,
+        sub: &orbis_domain::entities::lesson_substitution::LessonSubstitution,
+    ) -> Result<(), DomainError>;
+
+    async fn find_by_id(
+        &self,
+        id: Uuid,
+    ) -> Result<Option<orbis_domain::entities::lesson_substitution::LessonSubstitution>, DomainError>;
+
+    async fn list_by_period_and_date(
+        &self,
+        org_id: Uuid,
+        period_id: Uuid,
+        substitute_date: Option<chrono::NaiveDate>,
+    ) -> Result<Vec<orbis_domain::entities::lesson_substitution::LessonSubstitution>, DomainError>;
+
+    async fn delete(&self, id: Uuid) -> Result<(), DomainError>;
+}

@@ -47,11 +47,7 @@ const progressionJobsQuery = createprogressionJobsQuery(() => orgId);
 let operationOpen = $state(false);
 let licenseOpen = $state(false);
 let selectedImportResult = $state<BulkCommitResult | null>(null);
-let solverSetup = $state<SolverSetupStatusDto | null>(null);
-let unlistenSolver: UnlistenFn | undefined;
-let solverReadyTimer: ReturnType<typeof setTimeout> | undefined;
 let isUpdateActionRunning = $state(false);
-let isSolverActionRunning = $state(false);
 let isLicenseAlertDismissed = $state(false);
 let currentAppVersion = $state<string | null>(null);
 let showChangelogBadge = $state(false);
@@ -226,22 +222,13 @@ const showUpdate = $derived.by(() => {
     !!updateInfo?.has_update;
   return isVisible && dismissedUpdateVersion !== latestVersion;
 });
-const showSolverSetup = $derived(
-  !!solverSetup &&
-    (["preparing", "failed", "ready"].includes(solverSetup.state) ||
-      !!solverSetup.update_available),
-);
 const hasOperations = $derived(
-  visibleOperations.length > 0 ||
-    !!visiblePromotionJob ||
-    showUpdate ||
-    showSolverSetup,
+  visibleOperations.length > 0 || !!visiblePromotionJob || showUpdate,
 );
 const hasAttention = $derived(
   attentionCount > 0 ||
     promotionNeedsAttention ||
-    (showUpdate && !!updateManager.error) ||
-    (showSolverSetup && solverSetup?.state === "failed"),
+    (showUpdate && !!updateManager.error),
 );
 const operationLabel = $derived(
   hasAttention
@@ -259,17 +246,7 @@ const operationLabel = $derived(
                 : m.shared_ui_update_available({
                     version: updateInfo?.latest_version ?? "",
                   })
-          : showSolverSetup
-            ? solverSetup?.state === "preparing"
-              ? m.ai_ui_solver_download_in_progress()
-              : solverSetup?.state === "failed"
-                ? m.ai_ui_solver_download_failed()
-                : solverSetup?.update_available
-                  ? m.ai_ui_solver_update_available({
-                      version: solverSetup.latest_version ?? "",
-                    })
-                  : m.ai_ui_solver_download_ready()
-            : m.ui_shell_status_no_operations())),
+          : m.ui_shell_status_no_operations())),
 );
 
 function getOperationStatusLabel(status: string) {
@@ -277,13 +254,6 @@ function getOperationStatusLabel(status: string) {
   if (status === "failed") return m.ui_shell_status_failed();
   if (status === "interrupted") return m.ui_shell_status_interrupted();
   return m.ui_shell_status_running();
-}
-
-function scheduleSolverReadyDismissal() {
-  if (solverReadyTimer) clearTimeout(solverReadyTimer);
-  solverReadyTimer = setTimeout(() => {
-    if (solverSetup?.state === "ready") solverSetup = null;
-  }, 8000);
 }
 
 async function checkChangelogNotification() {
@@ -352,65 +322,9 @@ onMount(() => {
   let disposed = false;
   const stopJobSync = operationStore.startRealtimeSync();
 
-  if (!isDesktopApp) {
-    return () => {
-      disposed = true;
-      stopJobSync();
-    };
-  }
-
-  let previousSolverState: SolverSetupStatusDto["state"] | null = null;
-  const applySolverStatus = (
-    status: SolverSetupStatusDto,
-    fromEvent: boolean,
-  ) => {
-    const transitionedToReady =
-      fromEvent &&
-      status.state === "ready" &&
-      previousSolverState === "preparing";
-    previousSolverState = status.state;
-    if (
-      status.state === "ready" &&
-      !status.update_available &&
-      !transitionedToReady
-    ) {
-      solverSetup = null;
-      return;
-    }
-    solverSetup = status;
-    if (status.state === "ready") scheduleSolverReadyDismissal();
-  };
-
-  const listenerPromise = listen<SolverSetupStatusDto>(
-    "solver-setup-status-changed",
-    ({ payload }) => {
-      applySolverStatus(payload, true);
-    },
-  );
-
-  void listenerPromise.then(async (unlisten) => {
-    if (disposed) {
-      unlisten();
-      return;
-    }
-    unlistenSolver = unlisten;
-    try {
-      const initial = await api.getSolverSetupStatus();
-      if (!disposed) applySolverStatus(initial, false);
-      void api.checkSolverUpdate().then((updated) => {
-        if (!disposed) applySolverStatus(updated, false);
-      });
-    } catch (error) {
-      console.error("Failed to load solver setup status", error);
-      solverSetup = { state: "failed", error: getErrorMessage(error) };
-    }
-  });
-
   return () => {
     disposed = true;
     stopJobSync();
-    unlistenSolver?.();
-    if (solverReadyTimer) clearTimeout(solverReadyTimer);
   };
 });
 
@@ -455,18 +369,6 @@ async function retryUpdate() {
     console.error("Failed to retry update", error);
   } finally {
     isUpdateActionRunning = false;
-  }
-}
-
-async function retrySolverSetup() {
-  isSolverActionRunning = true;
-  try {
-    solverSetup = await api.startSolverSetup();
-  } catch (error) {
-    console.error("Failed to restart solver setup", error);
-    solverSetup = { state: "failed", error: getErrorMessage(error) };
-  } finally {
-    isSolverActionRunning = false;
   }
 }
 </script>
@@ -621,10 +523,9 @@ async function retrySolverSetup() {
               activeOperation ||
               visiblePromotionJob?.status === "executing" ||
               updateManager.isDownloading ||
-              updateManager.isApplying ||
-              solverSetup?.state === "preparing"}
+              updateManager.isApplying}
               <ArrowPath size={13} class="shrink-0 animate-spin" />
-            {:else if showUpdate || showSolverSetup}
+            {:else if showUpdate}
               <ArrowPath size={13} class="shrink-0" />
             {:else}
               <CheckCircle size={13} class="shrink-0" />
@@ -638,8 +539,7 @@ async function retrySolverSetup() {
               <span class="shrink-0 rounded-sm bg-background/70 px-1 tabular-nums">
                 {visibleOperations.length +
                   Number(!!visiblePromotionJob) +
-                  Number(showUpdate) +
-                  Number(showSolverSetup)}
+                  Number(showUpdate)}
               </span>
             {/if}
           </button>
@@ -934,103 +834,6 @@ async function retrySolverSetup() {
                     </Button>
                   {/if}
                 </div>
-              </section>
-            {/if}
-            {#if showSolverSetup}
-              <section
-                class="flex min-w-0 items-start gap-2.5 px-3 py-2.5"
-                role="status"
-                aria-live="polite"
-              >
-                <div class="mt-0.5 shrink-0">
-                  {#if solverSetup?.state === "preparing"}
-                    <ArrowPath size={15} class="animate-spin text-primary" />
-                  {:else if solverSetup?.state === "failed"}
-                    <XMark size={15} class="text-destructive" />
-                  {:else}
-                    <CheckCircle size={15} class="text-primary" />
-                  {/if}
-                </div>
-                <div class="min-w-0 flex-1">
-                  <p class="truncate text-xs font-medium">
-                    {solverSetup?.state === "preparing"
-                      ? m.ai_ui_solver_download_in_progress()
-                      : solverSetup?.state === "failed"
-                        ? m.ai_ui_solver_download_failed()
-                        : solverSetup?.update_available
-                          ? m.ai_ui_solver_update_available({
-                              version: solverSetup.latest_version ?? "",
-                            })
-                          : m.ai_ui_solver_download_ready()}
-                  </p>
-                  {#if solverSetup?.state === "preparing" && solverSetup.latest_version}
-                    <p class="mt-0.5 text-[11px] font-mono text-muted-foreground">
-                      {m.ai_ui_solver_downloading_version({
-                        version: solverSetup.latest_version,
-                      })}
-                    </p>
-                  {:else if solverSetup?.version}
-                    <p class="mt-0.5 text-[11px] font-mono text-muted-foreground">
-                      {m.ai_ui_solver_installed_version({
-                        version: solverSetup.version,
-                      })}
-                    </p>
-                  {/if}
-                  {#if solverSetup?.state === "preparing"}
-                    {#if solverSetup.progress_percent != null}
-                      <div class="mt-1.5 flex items-center gap-2">
-                        <Progress
-                          value={solverSetup.progress_percent}
-                          class="h-1 flex-1"
-                          aria-label={m.ai_ui_solver_download_in_progress()}
-                        />
-                        <span class="shrink-0 font-mono text-[10px] text-muted-foreground">
-                          {solverSetup.progress_percent}%
-                        </span>
-                      </div>
-                    {:else}
-                      <Progress
-                        value={0}
-                        class="download-progress-indeterminate mt-1.5 h-1 w-full"
-                        aria-label={m.ai_ui_solver_download_in_progress()}
-                      />
-                    {/if}
-                  {:else if solverSetup?.state === "failed" && solverSetup.error}
-                    <p class="mt-1 break-words text-xs text-destructive">
-                      {solverSetup.error}
-                    </p>
-                  {/if}
-                </div>
-                {#if solverSetup?.state === "failed"}
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    class="h-6 shrink-0 px-2.5 text-xs font-bold"
-                    disabled={isSolverActionRunning}
-                    onclick={() => void retrySolverSetup()}
-                  >
-                    {m.common_retry()}
-                  </Button>
-                {:else if solverSetup?.update_available && solverSetup.state !== "preparing"}
-                  <Button
-                    variant="default"
-                    size="sm"
-                    class="h-6 shrink-0 px-2.5 text-xs font-semibold"
-                    disabled={isSolverActionRunning}
-                    onclick={() => void retrySolverSetup()}
-                  >
-                    {m.ai_ui_solver_update_action()}
-                  </Button>
-                {:else if solverSetup?.state === "ready"}
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    class="h-6 shrink-0 px-2.5 text-xs"
-                    onclick={() => (solverSetup = null)}
-                  >
-                    {m.common_action_close()}
-                  </Button>
-                {/if}
               </section>
             {/if}
             {#if visiblePromotionJob}

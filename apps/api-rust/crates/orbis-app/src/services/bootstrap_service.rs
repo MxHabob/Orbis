@@ -457,6 +457,7 @@ fn all_admin_permission_pairs() -> Vec<(&'static str, &'static str)> {
         ("section", &["read", "write", "delete"][..]),
         ("subject", &["read", "write", "delete"][..]),
         ("schedule", &["read", "write", "delete"][..]),
+        ("schedule_substitution", &["read", "write"][..]),
         ("assessment", &["read", "write", "delete"][..]),
         (
             "grade",
@@ -1771,6 +1772,8 @@ impl BootstrapService {
                     "subject:write",
                     "schedule:read",
                     "schedule:write",
+                    "schedule_substitution:read",
+                    "schedule_substitution:write",
                     "assessment:read",
                     "assessment:write",
                     "grade:read",

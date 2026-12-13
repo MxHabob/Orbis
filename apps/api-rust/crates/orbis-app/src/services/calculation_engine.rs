@@ -1826,8 +1826,11 @@ impl AcademicCalculationEngine {
         } else {
             scaled
         };
-        let final_total =
-            apply_rounding(capped.min(res.term_max), policy.rounding_mode, policy.decimal_places);
+        let final_total = apply_rounding(
+            capped.min(res.term_max),
+            policy.rounding_mode,
+            policy.decimal_places,
+        );
         let pct = apply_rounding(
             (final_total / res.term_max) * Decimal::from(100),
             policy.rounding_mode,

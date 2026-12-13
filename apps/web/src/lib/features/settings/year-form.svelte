@@ -41,7 +41,9 @@ let {
 } = $props();
 
 const isEdit = $derived(!!year);
-const defaultsQuery = createOnboardingDefaultsQuery(() => (isEdit ? "" : orgId));
+const defaultsQuery = createOnboardingDefaultsQuery(() =>
+  isEdit ? "" : orgId,
+);
 const backendDefaults = $derived(defaultsQuery.data ?? null);
 
 let suggestedHijriStartYear = $state<number | undefined>(undefined);
@@ -104,7 +106,9 @@ function buildSuggestedNextYear(defaults: CalendarDefaultsDto | null): {
 } {
   const sortedYears = [...existingYears]
     .filter((y) => y.start_date && y.end_date)
-    .sort((a, b) => new Date(b.end_date).getTime() - new Date(a.end_date).getTime());
+    .sort(
+      (a, b) => new Date(b.end_date).getTime() - new Date(a.end_date).getTime(),
+    );
   const latestYear = sortedYears[0];
 
   if (!latestYear && defaults) {
@@ -120,15 +124,20 @@ function buildSuggestedNextYear(defaults: CalendarDefaultsDto | null): {
   const now = new Date();
   const fallbackStartYear =
     now.getMonth() >= 5 ? now.getFullYear() : now.getFullYear() - 1;
-  let baseStart = defaults?.start_date.slice(0, 10) || `${fallbackStartYear}-09-01`;
-  let baseEnd = defaults?.end_date.slice(0, 10) || `${fallbackStartYear + 1}-06-30`;
+  let baseStart =
+    defaults?.start_date.slice(0, 10) || `${fallbackStartYear}-09-01`;
+  let baseEnd =
+    defaults?.end_date.slice(0, 10) || `${fallbackStartYear + 1}-06-30`;
 
   if (latestYear) {
     const latestEndMs = new Date(latestYear.end_date).getTime();
     let candidateStart = baseStart;
     let candidateEnd = baseEnd;
     let guard = 0;
-    while (new Date(`${candidateStart}T00:00:00Z`).getTime() <= latestEndMs && guard < 20) {
+    while (
+      new Date(`${candidateStart}T00:00:00Z`).getTime() <= latestEndMs &&
+      guard < 20
+    ) {
       guard += 1;
       candidateStart = addYearsIsoDate(baseStart, guard);
       candidateEnd = addYearsIsoDate(baseEnd, guard);
@@ -168,8 +177,14 @@ function buildSuggestedNextYear(defaults: CalendarDefaultsDto | null): {
   }
 
   return {
-    name: m.year_sheet_academic_year_name({ startYear, endYear }, { locale: "en" }),
-    nameAr: m.year_sheet_academic_year_name({ startYear, endYear }, { locale: "ar" }),
+    name: m.year_sheet_academic_year_name(
+      { startYear, endYear },
+      { locale: "en" },
+    ),
+    nameAr: m.year_sheet_academic_year_name(
+      { startYear, endYear },
+      { locale: "ar" },
+    ),
     startDate: baseStart,
     endDate: baseEnd,
     hijriStartYear,
@@ -239,7 +254,9 @@ async function handleSubmit(e: SubmitEvent) {
         end_date: new Date(payload.end_date).toISOString(),
       });
       if (isFirstYear) {
-        await api.activateacademicCalendar(String(created.id)).catch(() => null);
+        await api
+          .activateacademicCalendar(String(created.id))
+          .catch(() => null);
       }
       await api
         .onboardingProvisionDefaults(

@@ -531,12 +531,6 @@ pub async fn system_install_update(
     app: AppHandle,
     pending: State<'_, PendingUpdateState>,
 ) -> Result<(), String> {
-    let _update_guard = app
-        .try_state::<BackendState>()
-        .and_then(|backend| backend.try_get())
-        .map(|state| state.solver_sidecar.begin_application_update())
-        .transpose()?;
-
     // Take an automatic safety backup of the local SQLite database before applying an update.
     if let (Some(app_state), Some(conn_state)) = (
         app.try_state::<BackendState>()

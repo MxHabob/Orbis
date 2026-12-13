@@ -37,6 +37,8 @@ pub enum Permission {
     ScheduleRead,
     ScheduleWrite,
     ScheduleDelete,
+    ScheduleSubstitutionRead,
+    ScheduleSubstitutionWrite,
 
     // --- Assessments & Grades ---
     AssessmentRead,
@@ -190,6 +192,8 @@ impl Permission {
             Permission::ScheduleRead => "schedule:read",
             Permission::ScheduleWrite => "schedule:write",
             Permission::ScheduleDelete => "schedule:delete",
+            Permission::ScheduleSubstitutionRead => "schedule_substitution:read",
+            Permission::ScheduleSubstitutionWrite => "schedule_substitution:write",
             Permission::AssessmentRead => "assessment:read",
             Permission::AssessmentWrite => "assessment:write",
             Permission::AssessmentDelete => "assessment:delete",
@@ -320,6 +324,8 @@ impl Permission {
             Permission::ScheduleRead,
             Permission::ScheduleWrite,
             Permission::ScheduleDelete,
+            Permission::ScheduleSubstitutionRead,
+            Permission::ScheduleSubstitutionWrite,
             Permission::AssessmentRead,
             Permission::AssessmentWrite,
             Permission::AssessmentDelete,
