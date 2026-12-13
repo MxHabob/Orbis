@@ -3,7 +3,9 @@ package ai.orbis.solver.dto
 import com.fasterxml.jackson.annotation.JsonAlias
 import com.fasterxml.jackson.databind.PropertyNamingStrategies
 import com.fasterxml.jackson.databind.annotation.JsonNaming
+import io.quarkus.runtime.annotations.RegisterForReflection
 
+@RegisterForReflection
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
 data class TimetableProblemDto(
     val jobId: String,
@@ -20,6 +22,7 @@ data class TimetableProblemDto(
     val solverPreferences: SolverPreferencesDto = SolverPreferencesDto(),
 )
 
+@RegisterForReflection
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
 data class TeacherConstraintDto @JvmOverloads constructor(
     val teacherId: String,
@@ -34,6 +37,7 @@ data class TeacherConstraintDto @JvmOverloads constructor(
     val preferredPeriod: String? = null,
 )
 
+@RegisterForReflection
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
 data class EmploymentTypeRuleDto @JvmOverloads constructor(
     val employmentType: String,
@@ -47,6 +51,7 @@ data class EmploymentTypeRuleDto @JvmOverloads constructor(
     val preferredPeriod: String? = null,
 )
 
+@RegisterForReflection
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
 data class SolverPreferencesDto @JvmOverloads constructor(
     val quotaUnit: String = "periods",
@@ -61,6 +66,7 @@ data class SolverPreferencesDto @JvmOverloads constructor(
     val defaultMaxConsecutiveHours: Int? = null,
 )
 
+@RegisterForReflection
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
 data class TeacherUnavailableDto(
     val teacherId: String,
@@ -68,6 +74,7 @@ data class TeacherUnavailableDto(
     val timeSlotId: String,
 )
 
+@RegisterForReflection
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
 data class TimeSlotDto(
     val id: String,
@@ -78,6 +85,7 @@ data class TimeSlotDto(
     val applicableDays: List<Int>? = null,
 )
 
+@RegisterForReflection
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
 data class RoomDto(
     val id: String,
@@ -86,6 +94,7 @@ data class RoomDto(
     val roomType: String,
 )
 
+@RegisterForReflection
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
 data class LessonAssignmentDto(
     val id: String,
@@ -104,6 +113,7 @@ data class LessonAssignmentDto(
     val roomId: String? = null,
 )
 
+@RegisterForReflection
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
 data class PinnedLessonDto(
     val id: String,
@@ -118,6 +128,7 @@ data class PinnedLessonDto(
     val roomId: String? = null,
 )
 
+@RegisterForReflection
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
 data class SolveJobStatusDto(
     val jobId: String,
@@ -127,6 +138,7 @@ data class SolveJobStatusDto(
     val error: String? = null,
 )
 
+@RegisterForReflection
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
 data class TimetableSolutionDto(
     val jobId: String,
@@ -134,10 +146,12 @@ data class TimetableSolutionDto(
     val score: String? = null,
 )
 
+@RegisterForReflection
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
 data class SubmitResponseDto(
     val jobId: String,
     val accepted: Boolean,
 )
 
+@RegisterForReflection
 enum class JobStatus { pending, running, completed, failed, cancelled }

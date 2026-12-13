@@ -3,7 +3,9 @@ package ai.orbis.solver.dto
 import com.fasterxml.jackson.annotation.JsonAlias
 import com.fasterxml.jackson.databind.PropertyNamingStrategies
 import com.fasterxml.jackson.databind.annotation.JsonNaming
+import io.quarkus.runtime.annotations.RegisterForReflection
 
+@RegisterForReflection
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
 data class ExamRoomDto(
     val id: String,
@@ -11,6 +13,7 @@ data class ExamRoomDto(
     val capacity: Int? = null,
 )
 
+@RegisterForReflection
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
 data class ExamProblemDto(
     val jobId: String,
@@ -25,6 +28,7 @@ data class ExamProblemDto(
     val preferCoreInMorning: Boolean = false,
 )
 
+@RegisterForReflection
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
 data class ExamUnavailableSlotDto(
     val date: String,
@@ -33,6 +37,7 @@ data class ExamUnavailableSlotDto(
     val sectionId: String? = null,
 )
 
+@RegisterForReflection
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
 data class ExamTimeSlotDto(
     val id: String,
@@ -42,6 +47,7 @@ data class ExamTimeSlotDto(
     val endTime: String? = null,
 )
 
+@RegisterForReflection
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
 data class ExamAssignmentDto(
     val id: String,
@@ -57,6 +63,7 @@ data class ExamAssignmentDto(
     val slotId: String? = null,
 )
 
+@RegisterForReflection
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
 data class ExamSolutionDto(
     val jobId: String,
@@ -64,6 +71,7 @@ data class ExamSolutionDto(
     val score: String? = null,
 )
 
+@RegisterForReflection
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
 data class ExamSolveJobStatusDto(
     val jobId: String,
