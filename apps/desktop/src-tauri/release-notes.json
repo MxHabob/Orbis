@@ -2,9 +2,9 @@
   "schemaVersion": 1,
   "releases": [
     {
-      "version": "1.2.32",
+      "version": "1.2.33",
       "releaseDate": "2026-12-13",
-      "title": "Orbis v1.2.32",
+      "title": "Orbis v1.2.33",
       "subtitle": "Discover what's new in this release.",
       "sections": [
         {
@@ -13,7 +13,33 @@
           "items": [
             {
               "title": "Fixed",
-              "description": "avoid QuadConstraintStream arity limit in teacherMaxDailyHours (solver)"
+              "description": "rebuild grading evaluation and timetable scheduling engines (academics,solver)"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "version": "1.2.32",
+      "releaseDate": "2026-12-13",
+      "title": "Orbis v1.2.32",
+      "subtitle": "Orbis v1.2.32 resolves a timetable solver constraint issue in `teacherMaxDailyHours` and delivers academic evaluation, policy configuration, and UI polish.",
+      "sections": [
+        {
+          "type": "fix",
+          "title": "Fixed",
+          "items": [
+            {
+              "title": "Fixed",
+              "description": "Avoid `QuadConstraintStream` arity limit in `teacherMaxDailyHours` (solver)."
+            },
+            {
+              "title": "Fixed",
+              "description": "Handle `Absent` subject statuses accurately in overall student result evaluation, expose second-round (`resit_enabled`, `max_failed_subjects_for_resit`) and conditional-pass policy controls in settings, and standardize Second Round (`دور ثانٍ`) terminology across reports and results review."
+            },
+            {
+              "title": "Fixed",
+              "description": "Add a sign-out confirmation dialog and menu separator in the account sidebar menu, plus the `Orbis ERP` brand mark on the dashboard."
             }
           ]
         }
@@ -21,7 +47,7 @@
     },
     {
       "version": "1.2.31",
-      "releaseDate": "2026-12-12",
+      "releaseDate": "2026-12-13",
       "title": "Orbis v1.2.31",
       "subtitle": "Orbis v1.2.31 improves timetable and exam scheduling reliability (unassigned teacher handling, clock-hour vs. period quotas, unified exam slots, and dynamic weekend rules), fixes inline text editing and organization/country variables in templates, upgrades student certificates to A5 and registration forms to multi-page, and enables automatic channel creation during Mulverse release sync.",
       "sections": [
@@ -43,7 +69,7 @@
     },
     {
       "version": "1.2.30",
-      "releaseDate": "2026-12-12",
+      "releaseDate": "2026-12-13",
       "title": "Orbis v1.2.30",
       "subtitle": "Fix dynamic tables and add table animation in the editor",
       "sections": [
@@ -101,7 +127,7 @@
     },
     {
       "version": "1.2.29",
-      "releaseDate": "2026-12-11",
+      "releaseDate": "2026-12-13",
       "title": "Orbis v1.2.29",
       "subtitle": "Print certificates, attendance registers, and grade sheets for the sections you choose. Grade-entry tables now show the active cell and row clearly during keyboard navigation. On mobile, scanning a school QR code and changing languages are simpler, and guardians can open school payment requests from their notifications.",
       "sections": [
@@ -195,7 +221,7 @@
     },
     {
       "version": "1.2.28",
-      "releaseDate": "2026-12-11",
+      "releaseDate": "2026-12-13",
       "title": "Orbis v1.2.28",
       "subtitle": "This release updates the mobile institution hub and sign-in flow, unifies more print actions in the shared dialog, and improves grade sheets, certificates, and student ID cards.",
       "sections": [
