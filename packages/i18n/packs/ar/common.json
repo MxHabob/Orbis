@@ -915,6 +915,8 @@
   "common_sidebar_mulverse_connect_title": "تكاملات Mulverse",
   "common_sidebar_payments": "المقبوضات والتحصيل",
   "common_sign_out": "تسجيل الخروج",
+  "common_sign_out_confirm_desc": "هل أنت متأكد من أنك تريد تسجيل الخروج من حسابك؟",
+  "common_sign_out_confirm_title": "تأكيد تسجيل الخروج",
   "common_sort_order": "ترتيب العرض",
   "common_state_saving": "جارٍ الحفظ...",
   "common_status": "الحالة",
