@@ -1,5 +1,6 @@
 <script lang="ts">
 import type { Snippet } from "svelte";
+import { Refresh } from "@orbis/icons";
 import {
   FilterBuilder,
   FilterDialogFrame,
@@ -16,6 +17,7 @@ interface Props {
   showSearch: boolean;
   showFilterButton: boolean;
   showAddRow: boolean;
+  showRefresh: boolean;
   readonly: boolean;
   fixedRows: boolean;
   loading: boolean;
@@ -33,6 +35,7 @@ interface Props {
   onClearFilter: () => void;
   onApplyFilter: () => void;
   onAddRow: () => void;
+  onRefresh: () => void;
   onDismissPaste: () => void;
 }
 
@@ -43,6 +46,7 @@ let {
   showSearch,
   showFilterButton,
   showAddRow,
+  showRefresh,
   readonly,
   fixedRows,
   loading,
@@ -60,6 +64,7 @@ let {
   onClearFilter,
   onApplyFilter,
   onAddRow,
+  onRefresh,
   onDismissPaste,
 }: Props = $props();
 
@@ -67,7 +72,9 @@ const hasQueryControls = $derived(
   showSearch || showFilterButton || Boolean(toolbarFilters),
 );
 const hasActionControls = $derived(
-  Boolean(toolbarActions) || (!readonly && !fixedRows && showAddRow),
+  Boolean(toolbarActions) ||
+    showRefresh ||
+    (!readonly && !fixedRows && showAddRow),
 );
 </script>
 
@@ -140,6 +147,18 @@ const hasActionControls = $derived(
       class="orbis-toolbar-actions"
       class:has-query-controls={hasQueryControls}
     >
+      {#if showRefresh}
+        <button
+          type="button"
+          class="orbis-toolbar-button"
+          aria-label={rtl ? "تحديث" : "Refresh"}
+          title={rtl ? "تحديث" : "Refresh"}
+          disabled={loading}
+          onclick={onRefresh}
+        >
+          <Refresh size={14} aria-hidden="true" />
+        </button>
+      {/if}
       {#if toolbarActions}
         {@render toolbarActions()}
       {/if}

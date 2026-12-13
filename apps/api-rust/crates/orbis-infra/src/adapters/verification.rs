@@ -9,8 +9,7 @@ use tokio::net::TcpStream;
 use super::{
     authen::AuthenAdapter, camera::verify_connection as verify_camera_connection,
     identity::IdentityGatewayAdapter, mulverse_client::MulverseClient,
-    notification::NotificationAdapter, resolver::IntegrationResolver,
-    solver_adapter::RemoteTimefoldSolver, storage::StorageResolver,
+    notification::NotificationAdapter, resolver::IntegrationResolver, storage::StorageResolver,
 };
 
 const CONNECTION_CHECK_TIMEOUT: Duration = Duration::from_secs(10);
@@ -317,42 +316,6 @@ pub async fn verify_integration_connection(
         integration_resolver
             .check_llm_connection(ctx, provider_name, settings, secrets)
             .await
-    } else if category.eq_ignore_ascii_case("automation")
-        && (provider_name.eq_ignore_ascii_case("solver_service")
-            || provider_name.eq_ignore_ascii_case("solver-service"))
-    {
-        let mode = settings
-            .get("mode")
-            .and_then(Value::as_str)
-            .unwrap_or("remote");
-        if !matches!(mode, "embedded" | "remote") {
-            return Err(DomainError::Validation(format!(
-                "Unsupported solver deployment mode '{}'",
-                mode
-            )));
-        }
-        let endpoint = settings
-            .get("endpoint_url")
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .filter(|endpoint| !endpoint.is_empty());
-
-        match (mode, endpoint) {
-            ("embedded", None) => {
-                // Embedded Desktop Sidecar runs auto on-demand; if a local sidecar
-                // is already running we can verify it, otherwise configuration is valid.
-                Ok(())
-            }
-            ("embedded", Some(url)) | ("remote", Some(url)) => {
-                RemoteTimefoldSolver::new(url.to_string())
-                    .check_health()
-                    .await
-            }
-            ("remote", None) => Err(DomainError::Validation(
-                "Solver service endpoint is required to verify the connection".into(),
-            )),
-            _ => unreachable!(),
-        }
     } else if category.eq_ignore_ascii_case("payment-gateway")
         && provider_name.eq_ignore_ascii_case("moyasar")
     {

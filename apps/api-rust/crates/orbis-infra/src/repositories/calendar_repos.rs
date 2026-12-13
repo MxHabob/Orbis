@@ -291,7 +291,7 @@ fn map_period_model_to_domain(m: academic_period::Model) -> DomainPeriod {
             }
         });
 
-    DomainPeriod {
+    let mut period = DomainPeriod {
         id: m.id,
         org_id: m.org_id,
         year_id: m.calendar_id,
@@ -321,7 +321,11 @@ fn map_period_model_to_domain(m: academic_period::Model) -> DomainPeriod {
         metadata: m.metadata,
         created_at: m.created_at,
         updated_at: m.updated_at,
+    };
+    if let Some(scheme_id) = m.assessment_scheme_id {
+        period.set_assessment_scheme_id(Some(scheme_id));
     }
+    period
 }
 
 #[async_trait]
@@ -477,6 +481,7 @@ impl AcademicPeriodRepository for CalendarRepoImpl {
             locked_at: Set(period.locked_at),
             locked_by: Set(period.locked_by),
             sort_order: Set(period.sort_order),
+            assessment_scheme_id: Set(period.assessment_scheme_id()),
             metadata: Set(Some(metadata)),
             created_at: Set(period.created_at),
             updated_at: Set(period.updated_at),

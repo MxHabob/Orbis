@@ -3,9 +3,10 @@ use rust_decimal::Decimal;
 use uuid::Uuid;
 
 use super::{
-    CountryGradingPolicy, CountryProfile, EducationLevel, EducationStage, RegulatoryAuthority,
-    standard_arab_grade_bands,
+    CountryCalendarTemplate, CountryGradingPolicy, CountryProfile, EducationLevel, EducationStage,
+    RegulatoryAuthority, SupplementaryPeriodDef, standard_arab_grade_bands,
 };
+use crate::entities::academic_period::{PeriodKind, PeriodType};
 
 fn level(code: &str, name: &str, name_ar: &str, order: u32) -> EducationLevel {
     EducationLevel {
@@ -112,7 +113,63 @@ pub fn build() -> CountryProfile {
             s.extend(super::generic::standard_all_subjects());
             s
         },
-        calendar_template: None,
+        calendar_template: Some(CountryCalendarTemplate {
+            code: "EG-OFFICIAL-SCHOOL".to_string(),
+            name: "Egypt Official School Calendar Template".to_string(),
+            name_ar: "قالب التقويم المدرسي الرسمي — جمهورية مصر العربية".to_string(),
+            hijri_start_year: super::ye::current_hijri_year(),
+            hijri_start_month: 3,
+            hijri_start_day: 1,
+            gregorian_years: String::new(),
+            decision_number: None,
+            decision_date_hijri: None,
+            decision_date_gregorian: None,
+            authority: "Ministry of Education and Technical Education, Egypt".to_string(),
+            authority_ar: "وزارة التربية والتعليم والتعليم الفني".to_string(),
+            school_week_days: 5,
+            total_calendar_days: 365,
+            total_holiday_days: 70,
+            preparation_days: 5,
+            supplementary_periods: vec![
+                SupplementaryPeriodDef {
+                    code: "EG-REG-OPEN".to_string(),
+                    name: "Student Registration & Admissions".to_string(),
+                    name_ar: "فتح باب القيد والتنسيق المدرسي".to_string(),
+                    period_type: PeriodType::Custom,
+                    period_kind: PeriodKind::Registration,
+                    start_offset_days: -21,
+                    duration_days: 14,
+                    sort_order: -20,
+                    parent_term_code: None,
+                },
+                SupplementaryPeriodDef {
+                    code: "EG-MIDYEAR-BREAK".to_string(),
+                    name: "Mid-Year Vacation".to_string(),
+                    name_ar: "إجازة نصف العام الدراسي".to_string(),
+                    period_type: PeriodType::Custom,
+                    period_kind: PeriodKind::Break,
+                    start_offset_days: 0,
+                    duration_days: 14,
+                    sort_order: 50,
+                    parent_term_code: None,
+                },
+                SupplementaryPeriodDef {
+                    code: "EG-FINAL-EXAMS".to_string(),
+                    name: "End-of-Year Examinations".to_string(),
+                    name_ar: "امتحانات نهاية العام الدراسي".to_string(),
+                    period_type: PeriodType::Custom,
+                    period_kind: PeriodKind::Examination,
+                    start_offset_days: 0,
+                    duration_days: 14,
+                    sort_order: 200,
+                    parent_term_code: None,
+                },
+            ],
+            provenance_metadata: serde_json::json!({
+                "source": "moe_eg_calendar",
+                "template_code": "EG-OFFICIAL-SCHOOL"
+            }),
+        }),
         metadata: serde_json::json!({
             "currency_symbol": "ج.م",
             "phone_prefix": "+20",
@@ -129,4 +186,64 @@ pub fn build() -> CountryProfile {
         created_at: now,
         updated_at: now,
     }
+}
+
+/// Egyptian school term assessment scheme (40 year work + 60 final exam = 100).
+pub fn school_assessment_schemes(
+    org_id: Uuid,
+) -> Vec<super::super::assessment_scheme::AssessmentScheme> {
+    use super::super::assessment_scheme::{
+        AssessmentComponent, AssessmentComponentKind, AssessmentLevel, AssessmentScheme,
+        InstitutionScope,
+    };
+    let now = Utc::now();
+    vec![AssessmentScheme {
+        id: Uuid::new_v4(),
+        org_id,
+        name: "Egyptian School Term Assessment (100 pts)".to_string(),
+        name_ar: Some("تقييم الفصل الدراسي — النظام المصري (100 درجة)".to_string()),
+        description: Some(
+            "Egyptian standard school term: Year Work & Evaluations(40) + Final Exam(60) = 100"
+                .to_string(),
+        ),
+        max_score: Decimal::from(100),
+        formula: None,
+        level: AssessmentLevel::Term,
+        institution_scope: InstitutionScope::School,
+        components: vec![
+            AssessmentComponent {
+                code: "coursework".to_string(),
+                name: "Year Work & Weekly Evaluations".to_string(),
+                name_ar: Some("أعمال السنة والتقييمات الأسبوعية".to_string()),
+                max_score: Decimal::from(40),
+                weight: Decimal::ONE,
+                sort_order: 1,
+                is_required: true,
+                component_type: Some(AssessmentComponentKind::Coursework),
+                min_score: None,
+            },
+            AssessmentComponent {
+                code: "final_exam".to_string(),
+                name: "Term Final Examination".to_string(),
+                name_ar: Some("امتحان نهاية الفصل".to_string()),
+                max_score: Decimal::from(60),
+                weight: Decimal::ONE,
+                sort_order: 2,
+                is_required: true,
+                component_type: Some(AssessmentComponentKind::FinalExam),
+                min_score: None,
+            },
+        ],
+        is_default: true,
+        is_system: true,
+        source_document: None,
+        source_authority: None,
+        verification_status: None,
+        effective_date: None,
+        policy_version: 0,
+        min_attendance_ratio: None,
+        pass_threshold: Some(Decimal::from(50)),
+        created_at: now,
+        updated_at: now,
+    }]
 }

@@ -16,6 +16,8 @@ export interface AssessmentColumnConfig {
   max_score: number;
   /** Sort order within the scheme */
   sort_order: number;
+  /** Semantic component kind (e.g. "final_exam", "coursework", "midterm") */
+  component_type?: string | null;
 }
 
 export interface GradeCell {
@@ -402,6 +404,12 @@ export function extractSchemeComponents(
               : null,
         max_score: Number(comp.max_score ?? comp.maxScore) || 0,
         sort_order: Number(comp.sort_order ?? comp.sortOrder) || i + 1,
+        component_type:
+          typeof comp.componentType === "string"
+            ? comp.componentType
+            : typeof comp.component_type === "string"
+              ? comp.component_type
+              : null,
       } satisfies AssessmentColumnConfig;
     })
     .sort((a, b) => a.sort_order - b.sort_order);

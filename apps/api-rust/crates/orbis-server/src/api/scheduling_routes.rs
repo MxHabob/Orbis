@@ -3,7 +3,7 @@
 use axum::{
     Json, Router,
     extract::{Path, Query, State},
-    routing::{get, patch, post},
+    routing::{delete, get, patch, post},
 };
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
@@ -755,6 +755,168 @@ async fn delete_lesson(
     ))
 }
 
+// ── Lesson Substitutions (reuses HR Employee status) ─────────────────────────
+
+#[derive(Serialize, ToSchema)]
+pub struct LessonSubstitutionDto {
+    pub id: Uuid,
+    pub org_id: Uuid,
+    pub period_id: Uuid,
+    pub scheduled_lesson_id: Uuid,
+    pub substitute_date: chrono::NaiveDate,
+    pub original_teacher_id: Uuid,
+    pub substitute_teacher_id: Uuid,
+    pub notes: Option<String>,
+    pub status: String,
+    pub created_at: chrono::DateTime<chrono::Utc>,
+    pub updated_at: chrono::DateTime<chrono::Utc>,
+}
+
+impl From<orbis_domain::entities::lesson_substitution::LessonSubstitution>
+    for LessonSubstitutionDto
+{
+    fn from(s: orbis_domain::entities::lesson_substitution::LessonSubstitution) -> Self {
+        Self {
+            id: s.id,
+            org_id: s.org_id,
+            period_id: s.period_id,
+            scheduled_lesson_id: s.scheduled_lesson_id,
+            substitute_date: s.substitute_date,
+            original_teacher_id: s.original_teacher_id,
+            substitute_teacher_id: s.substitute_teacher_id,
+            notes: s.notes,
+            status: s.status,
+            created_at: s.created_at,
+            updated_at: s.updated_at,
+        }
+    }
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct SubstituteCandidateDto {
+    pub teacher_id: Uuid,
+    pub full_name: String,
+    pub full_name_ar: Option<String>,
+    pub is_designated_substitute: bool,
+    pub is_assistant: bool,
+    pub weekly_load: usize,
+    pub has_conflict: bool,
+}
+
+#[derive(Deserialize)]
+pub struct ListSubstitutionsQuery {
+    pub period_id: Uuid,
+    pub substitute_date: Option<chrono::NaiveDate>,
+}
+
+#[derive(Deserialize)]
+pub struct SubstituteCandidatesQuery {
+    pub period_id: Uuid,
+    pub scheduled_lesson_id: Uuid,
+    pub substitute_date: chrono::NaiveDate,
+}
+
+#[derive(Deserialize, ToSchema)]
+pub struct AssignSubstitutionRequest {
+    pub period_id: Uuid,
+    pub scheduled_lesson_id: Uuid,
+    pub substitute_date: chrono::NaiveDate,
+    pub substitute_teacher_id: Uuid,
+    pub notes: Option<String>,
+}
+
+#[derive(Deserialize, ToSchema)]
+pub struct AutoAssignSubstitutionsRequest {
+    pub period_id: Uuid,
+    pub substitute_date: chrono::NaiveDate,
+}
+
+async fn list_lesson_substitutions(
+    ctx: AuthContext,
+    State(state): State<AppState>,
+    Query(q): Query<ListSubstitutionsQuery>,
+) -> Result<Json<ApiResponse<Vec<LessonSubstitutionDto>>>, ApiError> {
+    let subs = state
+        .scheduling_service
+        .list_lesson_substitutions(&ctx, q.period_id, q.substitute_date)
+        .await?;
+    Ok(ApiResponse::ok(
+        subs.into_iter().map(LessonSubstitutionDto::from).collect(),
+    ))
+}
+
+async fn assign_lesson_substitution(
+    ctx: AuthContext,
+    State(state): State<AppState>,
+    Json(req): Json<AssignSubstitutionRequest>,
+) -> Result<Json<ApiResponse<LessonSubstitutionDto>>, ApiError> {
+    let sub = state
+        .scheduling_service
+        .assign_lesson_substitution(
+            &ctx,
+            req.period_id,
+            req.scheduled_lesson_id,
+            req.substitute_date,
+            req.substitute_teacher_id,
+            req.notes,
+        )
+        .await?;
+    Ok(ApiResponse::ok(LessonSubstitutionDto::from(sub)))
+}
+
+async fn delete_lesson_substitution(
+    ctx: AuthContext,
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+) -> Result<Json<ApiResponse<String>>, ApiError> {
+    state
+        .scheduling_service
+        .delete_lesson_substitution(&ctx, id)
+        .await?;
+    Ok(ApiResponse::ok(
+        "Lesson substitution deleted successfully".to_string(),
+    ))
+}
+
+async fn auto_assign_lesson_substitutions(
+    ctx: AuthContext,
+    State(state): State<AppState>,
+    Json(req): Json<AutoAssignSubstitutionsRequest>,
+) -> Result<Json<ApiResponse<Vec<LessonSubstitutionDto>>>, ApiError> {
+    let subs = state
+        .scheduling_service
+        .auto_assign_substitutions(&ctx, req.period_id, req.substitute_date)
+        .await?;
+    Ok(ApiResponse::ok(
+        subs.into_iter().map(LessonSubstitutionDto::from).collect(),
+    ))
+}
+
+async fn list_substitute_candidates(
+    ctx: AuthContext,
+    State(state): State<AppState>,
+    Query(q): Query<SubstituteCandidatesQuery>,
+) -> Result<Json<ApiResponse<Vec<SubstituteCandidateDto>>>, ApiError> {
+    let candidates = state
+        .scheduling_service
+        .find_available_substitutes(&ctx, q.period_id, q.scheduled_lesson_id, q.substitute_date)
+        .await?;
+    Ok(ApiResponse::ok(
+        candidates
+            .into_iter()
+            .map(|c| SubstituteCandidateDto {
+                teacher_id: c.teacher_id,
+                full_name: c.full_name,
+                full_name_ar: c.full_name_ar,
+                is_designated_substitute: c.is_designated_substitute,
+                is_assistant: c.is_assistant,
+                weekly_load: c.weekly_load,
+                has_conflict: c.has_conflict,
+            })
+            .collect(),
+    ))
+}
+
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/v1/rooms", post(create_room).get(list_rooms))
@@ -784,5 +946,21 @@ pub fn routes() -> Router<AppState> {
         .route(
             "/api/v1/scheduled-lessons/:id",
             patch(update_lesson).delete(delete_lesson),
+        )
+        .route(
+            "/api/v1/lesson-substitutions",
+            post(assign_lesson_substitution).get(list_lesson_substitutions),
+        )
+        .route(
+            "/api/v1/lesson-substitutions/:id",
+            delete(delete_lesson_substitution),
+        )
+        .route(
+            "/api/v1/lesson-substitutions/candidates",
+            get(list_substitute_candidates),
+        )
+        .route(
+            "/api/v1/lesson-substitutions/auto-assign",
+            post(auto_assign_lesson_substitutions),
         )
 }

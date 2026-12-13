@@ -5,6 +5,7 @@
 -->
 <script lang="ts">
 import { l } from "$lib/core/i18n";
+import AssessmentSchemeSelect from "$lib/features/academics/components/assessment-scheme-select.svelte";
 import * as m from "$lib/paraglide/messages";
 import { Button } from "@orbis/ui/button";
 import {
@@ -305,22 +306,13 @@ function handleSubmit() {
             </Select>
           </div>
           {#if schemeAction === "set"}
-            <Select
-              type="single"
-              value={schemeId}
-              onValueChange={(val) => (schemeId = val ?? "")}
-            >
-              <SelectTrigger class="h-8 w-full bg-background text-xs">
-                <span class="truncate">{getSchemeName(schemeId)}</span>
-              </SelectTrigger>
-              <SelectContent class="[--orbis-overlay-max-height:15rem] text-start">
-                {#each schemes as scheme (scheme.id)}
-                  <SelectItem value={scheme.id} class="text-xs">
-                    {l(scheme.name_ar, scheme.name)}
-                  </SelectItem>
-                {/each}
-              </SelectContent>
-            </Select>
+            <AssessmentSchemeSelect
+              items={schemes}
+              size="sm"
+              showDefaultOption={false}
+              value={schemeId || null}
+              onchange={(v) => (schemeId = v ?? "")}
+            />
           {/if}
         </div>
       {/if}

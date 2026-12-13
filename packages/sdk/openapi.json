@@ -2863,6 +2863,12 @@
             "description": "Enrollment ID",
             "required": true,
             "schema": { "type": "string", "format": "uuid" }
+          },
+          {
+            "name": "current",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "boolean" }
           }
         ],
         "responses": {
@@ -6320,6 +6326,34 @@
           }
         },
         "security": [{ "bearer": [] }]
+      },
+      "patch": {
+        "tags": ["Finance"],
+        "operationId": "update_payment",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Payment ID",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/UpdatePaymentRequest" }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": { "text/plain": { "schema": { "type": "boolean" } } }
+          }
+        },
+        "security": [{ "bearer": [] }]
       }
     },
     "/api/v1/persons/{id}": {
@@ -7737,6 +7771,57 @@
         "security": [{ "bearer": [] }]
       }
     },
+    "/api/v1/student-fees/bulk": {
+      "get": {
+        "tags": ["Finance"],
+        "operationId": "bulk_fee_sections",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": { "$ref": "#/components/schemas/BulkFeeSection" }
+                }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      },
+      "post": {
+        "tags": ["Finance"],
+        "operationId": "bulk_fee",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/BulkFeeRequest" }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/BulkFeeResponse" }
+              }
+            }
+          },
+          "202": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/BulkFeeResponse" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      }
+    },
     "/api/v1/student-fees/summary": {
       "get": {
         "tags": ["Finance"],
@@ -8017,6 +8102,19 @@
             "in": "query",
             "required": false,
             "schema": { "type": "string", "format": "uuid", "nullable": true }
+          },
+          {
+            "name": "study_mode",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/orbis_domain.entities.enrollment.StudyMode"
+                }
+              ],
+              "nullable": true
+            }
           },
           {
             "name": "status",
@@ -9261,6 +9359,16 @@
             "default": "3.5"
           },
           "gpa_warning_threshold": { "type": "string", "default": "1.75" },
+          "grace_marks_policy": {
+            "allOf": [{ "$ref": "#/components/schemas/GraceMarksPolicy" }],
+            "default": {
+              "enabled": false,
+              "max_grace_per_subject": "10",
+              "max_subjects_eligible": 2,
+              "max_total_grace_per_student": "10",
+              "min_eligible_percentage": "40"
+            }
+          },
           "grade_bands": {
             "type": "array",
             "items": { "$ref": "#/components/schemas/PolicyGradeBand" },
@@ -9321,7 +9429,7 @@
           },
           "max_failed_subjects_for_conditional_pass": {
             "type": "integer",
-            "default": 2,
+            "default": 0,
             "minimum": 0
           },
           "max_failed_subjects_for_resit": {
@@ -9358,6 +9466,14 @@
             "description": "Whether resit / second-round / compensatory exams are supported.",
             "default": true
           },
+          "resit_policy": {
+            "allOf": [{ "$ref": "#/components/schemas/ResitPolicy" }],
+            "default": {
+              "allow_carryover": false,
+              "max_carryover_subjects": 0,
+              "score_cap_percentage": null
+            }
+          },
           "rounding_mode": {
             "allOf": [{ "$ref": "#/components/schemas/RoundingMode" }],
             "default": "round_half_up"
@@ -9372,6 +9488,12 @@
             "items": { "$ref": "#/components/schemas/SubjectPolicyOverride" },
             "description": "Per-subject or per-stage/grade-level policy overrides.",
             "default": []
+          },
+          "term_aggregation_strategy": {
+            "allOf": [
+              { "$ref": "#/components/schemas/TermAggregationStrategy" }
+            ],
+            "default": "hybrid"
           },
           "tie_policy": {
             "allOf": [{ "$ref": "#/components/schemas/TiePolicy" }],
@@ -10559,11 +10681,21 @@
         "required": ["batchConfig"],
         "properties": {
           "batchConfig": {},
-          "contexts": { "type": "array", "items": {}, "nullable": true },
-          "documentJson": { "type": "string", "nullable": true },
+          "entityIds": {
+            "type": "array",
+            "items": { "type": "string", "format": "uuid" },
+            "nullable": true
+          },
+          "entityType": { "type": "string", "nullable": true },
           "locale": { "type": "string", "nullable": true },
           "parameters": { "nullable": true },
+          "previewLimit": { "type": "integer", "nullable": true, "minimum": 0 },
           "reportCode": { "type": "string", "nullable": true },
+          "scope": {
+            "allOf": [{ "$ref": "#/components/schemas/ExtractionScope" }],
+            "nullable": true
+          },
+          "sourceKey": { "type": "string", "nullable": true },
           "templateId": {
             "type": "string",
             "format": "uuid",
@@ -11651,6 +11783,11 @@
           "end_date"
         ],
         "properties": {
+          "assessment_scheme_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
           "code": { "type": "string", "nullable": true },
           "end_date": { "type": "string", "format": "date-time" },
           "name": { "type": "string" },
@@ -11708,6 +11845,11 @@
         "type": "object",
         "required": ["name"],
         "properties": {
+          "assessment_scheme_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
           "capacity": {
             "type": "integer",
             "format": "int32",
@@ -11730,6 +11872,11 @@
           "code": { "type": "string" },
           "color": { "type": "string", "nullable": true },
           "credit_hours": { "type": "string", "nullable": true },
+          "default_scheme_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
           "description": { "type": "string", "nullable": true },
           "icon": { "type": "string", "nullable": true },
           "is_core": { "type": "boolean", "nullable": true },
@@ -11838,6 +11985,11 @@
         "type": "object",
         "required": ["name", "start_date", "end_date"],
         "properties": {
+          "assessment_scheme_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
           "end_date": { "type": "string", "format": "date-time" },
           "name": { "type": "string" },
           "name_ar": { "type": "string", "nullable": true },
@@ -12760,6 +12912,13 @@
               "gpa_good_standing_threshold": "2",
               "gpa_honors_threshold": "3.5",
               "gpa_warning_threshold": "1.75",
+              "grace_marks_policy": {
+                "enabled": false,
+                "max_grace_per_subject": "10",
+                "max_subjects_eligible": 2,
+                "max_total_grace_per_student": "10",
+                "min_eligible_percentage": "40"
+              },
               "grade_bands": [
                 {
                   "code": "A",
@@ -12806,7 +12965,7 @@
               ],
               "honors_threshold_percentage": "85",
               "max_displayed_rank": 10,
-              "max_failed_subjects_for_conditional_pass": 2,
+              "max_failed_subjects_for_conditional_pass": 0,
               "max_failed_subjects_for_resit": 3,
               "min_attendance_rate": "75",
               "minimum_final_exam_percentage": null,
@@ -12816,9 +12975,15 @@
               "ranking_enabled": true,
               "ranking_scope": "class",
               "resit_enabled": true,
+              "resit_policy": {
+                "allow_carryover": false,
+                "max_carryover_subjects": 0,
+                "score_cap_percentage": null
+              },
               "rounding_mode": "round_half_up",
               "show_tied_rank_label": true,
               "subject_overrides": [],
+              "term_aggregation_strategy": "hybrid",
               "tie_policy": "standard_competition"
             }
           },
@@ -12942,6 +13107,84 @@
           "redirect_uri": { "type": "string", "nullable": true },
           "stay_signed_in": { "type": "boolean", "nullable": true }
         }
+      },
+      "ExtractionScope": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "Single student.",
+            "required": ["student_id", "kind"],
+            "properties": {
+              "kind": { "type": "string", "enum": ["student"] },
+              "student_id": { "type": "string", "format": "uuid" }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Explicit group of students.",
+            "required": ["student_ids", "kind"],
+            "properties": {
+              "kind": { "type": "string", "enum": ["student_group"] },
+              "student_ids": {
+                "type": "array",
+                "items": { "type": "string", "format": "uuid" }
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Single classroom section.",
+            "required": ["section_id", "kind"],
+            "properties": {
+              "kind": { "type": "string", "enum": ["section"] },
+              "section_id": { "type": "string", "format": "uuid" }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Explicit group of classroom sections.",
+            "required": ["section_ids", "kind"],
+            "properties": {
+              "kind": { "type": "string", "enum": ["section_group"] },
+              "section_ids": {
+                "type": "array",
+                "items": { "type": "string", "format": "uuid" }
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Entire grade / academic level (all its sections).",
+            "required": ["kind"],
+            "properties": {
+              "grade_id": {
+                "type": "string",
+                "format": "uuid",
+                "nullable": true
+              },
+              "kind": { "type": "string", "enum": ["grade"] },
+              "level": { "type": "string", "nullable": true }
+            }
+          },
+          {
+            "type": "object",
+            "required": ["kind"],
+            "properties": {
+              "kind": { "type": "string", "enum": ["organization"] }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Specific organizational unit (branch / campus / department).",
+            "required": ["org_unit_path", "kind"],
+            "properties": {
+              "kind": { "type": "string", "enum": ["org_unit"] },
+              "org_unit_path": { "type": "string" }
+            }
+          }
+        ],
+        "description": "Canonical extraction scope across all reporting and export pipelines.",
+        "discriminator": { "propertyName": "kind" }
       },
       "FeeTemplateDto": {
         "type": "object",
@@ -13253,6 +13496,7 @@
         "properties": {
           "code": { "type": "string" },
           "label": { "type": "string" },
+          "label_ar": { "type": "string", "nullable": true },
           "minimum_score": { "type": "string" }
         }
       },
@@ -14517,6 +14761,7 @@
           "amount",
           "currency_code",
           "method",
+          "status",
           "paid_at",
           "created_at",
           "updated_at"
@@ -14549,6 +14794,7 @@
           "payer_name": { "type": "string", "nullable": true },
           "receipt_number": { "type": "string", "nullable": true },
           "reference": { "type": "string", "nullable": true },
+          "status": { "type": "string" },
           "student_id": {
             "type": "string",
             "format": "uuid",
@@ -15946,6 +16192,11 @@
           "updated_at"
         ],
         "properties": {
+          "assessment_scheme_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
           "capacity": {
             "type": "integer",
             "format": "int32",
@@ -16063,17 +16314,31 @@
           "total_sections",
           "total_enrolled_students",
           "average_section_size",
+          "total_capacity",
+          "branch_capacity",
+          "effective_capacity",
+          "occupancy_rate",
+          "total_subjects",
+          "total_rooms",
+          "rooms_capacity",
           "items"
         ],
         "properties": {
           "average_section_size": { "type": "integer", "format": "int64" },
+          "branch_capacity": { "type": "integer", "format": "int64" },
+          "effective_capacity": { "type": "integer", "format": "int64" },
           "items": {
             "type": "array",
             "items": { "$ref": "#/components/schemas/SectionSummaryItemDto" }
           },
+          "occupancy_rate": { "type": "number", "format": "double" },
           "period_id": { "type": "string", "format": "uuid", "nullable": true },
+          "rooms_capacity": { "type": "integer", "format": "int64" },
+          "total_capacity": { "type": "integer", "format": "int64" },
           "total_enrolled_students": { "type": "integer", "format": "int64" },
-          "total_sections": { "type": "integer", "format": "int64" }
+          "total_rooms": { "type": "integer", "format": "int64" },
+          "total_sections": { "type": "integer", "format": "int64" },
+          "total_subjects": { "type": "integer", "format": "int64" }
         }
       },
       "SecuritySettings": {
@@ -16354,6 +16619,7 @@
           "first_name": { "type": "string" },
           "first_name_ar": { "type": "string", "nullable": true },
           "full_name": { "type": "string" },
+          "full_name_ar": { "type": "string", "nullable": true },
           "gender": { "type": "string" },
           "graduated_at": {
             "type": "string",
@@ -16612,6 +16878,11 @@
           "color": { "type": "string", "nullable": true },
           "created_at": { "type": "string", "format": "date-time" },
           "credit_hours": { "type": "string", "nullable": true },
+          "default_scheme_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
           "description": { "type": "string", "nullable": true },
           "icon": { "type": "string", "nullable": true },
           "id": { "type": "string", "format": "uuid" },
@@ -17231,6 +17502,11 @@
       "UpdatePeriodRequest": {
         "type": "object",
         "properties": {
+          "assessment_scheme_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
           "code": { "type": "string", "nullable": true },
           "end_date": {
             "type": "string",
@@ -17356,6 +17632,11 @@
       "UpdateSectionRequest": {
         "type": "object",
         "properties": {
+          "assessment_scheme_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
           "capacity": {
             "type": "integer",
             "format": "int32",
@@ -17460,6 +17741,11 @@
           "code": { "type": "string", "nullable": true },
           "color": { "type": "string", "nullable": true },
           "credit_hours": { "type": "string", "nullable": true },
+          "default_scheme_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
           "description": { "type": "string", "nullable": true },
           "icon": { "type": "string", "nullable": true },
           "is_active": { "type": "boolean", "nullable": true },

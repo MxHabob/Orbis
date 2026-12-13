@@ -108,6 +108,8 @@ export const Permissions = {
   ScheduleRead: "schedule:read",
   ScheduleWrite: "schedule:write",
   ScheduleDelete: "schedule:delete",
+  ScheduleSubstitutionRead: "schedule_substitution:read",
+  ScheduleSubstitutionWrite: "schedule_substitution:write",
 
   // --- Assessments & Grades ---
   AssessmentRead: "assessment:read",
@@ -347,6 +349,21 @@ export const IAM_DOMAINS: IamDomainDef[] = [
           { key: "read", labelKey: "iam_action_schedule_read_label" },
           { key: "write", labelKey: "iam_action_schedule_write_label" },
           { key: "delete", labelKey: "iam_action_schedule_delete_label" },
+        ],
+      },
+      {
+        key: "schedule_substitution",
+        labelKey: "iam_resource_schedule_substitution_label",
+        descriptionKey: "iam_resource_schedule_substitution_description",
+        actions: [
+          {
+            key: "read",
+            labelKey: "iam_action_schedule_substitution_read_label",
+          },
+          {
+            key: "write",
+            labelKey: "iam_action_schedule_substitution_write_label",
+          },
         ],
       },
     ],
@@ -748,6 +765,7 @@ export const SYSTEM_ROLE_DEFINITIONS: SystemRoleDef[] = [
       section: ["read", "write", "delete"],
       subject: ["read", "write", "delete"],
       schedule: ["read", "write", "delete"],
+      schedule_substitution: ["read", "write"],
       student: ["read", "create", "update", "delete", "write"],
       guardian: ["read", "write", "delete"],
       enrollment: ["read", "write", "promote", "transfer"],
@@ -821,6 +839,7 @@ export const SYSTEM_ROLE_DEFINITIONS: SystemRoleDef[] = [
       section: ["read", "write"],
       subject: ["read"],
       schedule: ["read", "write"],
+      schedule_substitution: ["read", "write"],
       student: ["read", "update"],
       guardian: ["read"],
       enrollment: ["read", "promote", "transfer"],

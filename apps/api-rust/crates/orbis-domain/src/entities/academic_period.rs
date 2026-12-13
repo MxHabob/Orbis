@@ -240,6 +240,29 @@ impl AcademicPeriod {
             .and_then(|s| Uuid::parse_str(s).ok())
     }
 
+    pub fn set_assessment_scheme_id(&mut self, scheme_id: Option<Uuid>) {
+        let mut map = match self.metadata.take() {
+            Some(serde_json::Value::Object(m)) => m,
+            _ => serde_json::Map::new(),
+        };
+        match scheme_id {
+            Some(id) => {
+                map.insert(
+                    "assessment_scheme_id".to_string(),
+                    serde_json::Value::String(id.to_string()),
+                );
+            }
+            None => {
+                map.remove("assessment_scheme_id");
+            }
+        }
+        self.metadata = if map.is_empty() {
+            None
+        } else {
+            Some(serde_json::Value::Object(map))
+        };
+    }
+
     pub fn with_assessment_binding(mut self, role: &str, scheme_id: Option<Uuid>) -> Self {
         let mut map = match self.metadata.take() {
             Some(serde_json::Value::Object(m)) => m,
@@ -259,11 +282,23 @@ impl AcademicPeriod {
         self
     }
 
+    /// Determines whether this child period represents a resit / supplementary exam
+    /// (e.g., second-round / October resit).
+    pub fn is_resit_exam(&self) -> bool {
+        matches!(
+            self.assessment_role(),
+            Some("resit_exam" | "supplementary_exam" | "october_resit")
+        )
+    }
+
     /// Determines whether this child period represents a term-level exam
     /// (e.g., midterm/term final) rather than a monthly continuous period.
     /// Prefers explicit `metadata.assessment_role` and falls back to `period_kind`
     /// (and legacy code conventions only when no explicit role is recorded).
     pub fn is_term_final_exam(&self) -> bool {
+        if self.is_resit_exam() {
+            return false;
+        }
         if let Some(role) = self.assessment_role() {
             return matches!(role, "term_final_exam" | "midterm_exam");
         }

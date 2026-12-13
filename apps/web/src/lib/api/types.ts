@@ -2733,10 +2733,6 @@ export interface OrbisApiClient {
         },
     SectionSubjectId?: string,
   ): Promise<ScheduledLessonDto[]>;
-  getSolverSidecarStatus(): Promise<SolverSidecarStatusDto>;
-  getSolverSetupStatus(): Promise<SolverSetupStatusDto>;
-  startSolverSetup(): Promise<SolverSetupStatusDto>;
-  checkSolverUpdate(): Promise<SolverSetupStatusDto>;
   submitTimetable(problem: TimetableProblem): Promise<void>;
   getTimetableSolveStatus(jobId: string): Promise<TimetableSolveStatusDto>;
   submitExam(problem: ExamProblem): Promise<void>;
@@ -2892,6 +2888,55 @@ export interface OrbisApiClient {
   assignProctor(req: AssignProctorRequest): Promise<ProctorDto>;
   listProctors(scheduleId: string): Promise<ProctorDto[]>;
   deleteProctor(id: string): Promise<void>;
+  listLessonSubstitutions(
+    periodId: string,
+    substituteDate?: string,
+  ): Promise<
+    Array<{
+      id: string;
+      org_id: string;
+      period_id: string;
+      scheduled_lesson_id: string;
+      substitute_date: string;
+      original_teacher_id: string;
+      substitute_teacher_id: string;
+      notes?: string | null;
+      status: string;
+    }>
+  >;
+  listSubstituteCandidates(
+    periodId: string,
+    scheduledLessonId: string,
+    substituteDate: string,
+  ): Promise<
+    Array<{
+      teacher_id: string;
+      full_name: string;
+      full_name_ar?: string | null;
+      is_designated_substitute: boolean;
+      is_assistant: boolean;
+      weekly_load: number;
+      has_conflict: boolean;
+    }>
+  >;
+  assignLessonSubstitution(body: {
+    period_id: string;
+    scheduled_lesson_id: string;
+    substitute_date: string;
+    substitute_teacher_id: string;
+    notes?: string;
+  }): Promise<unknown>;
+  deleteLessonSubstitution(id: string): Promise<void>;
+  autoAssignSubstitutions(
+    periodId: string,
+    substituteDate: string,
+  ): Promise<
+    Array<{
+      id: string;
+      scheduled_lesson_id: string;
+      substitute_teacher_id: string;
+    }>
+  >;
 
   // ── Finance ─────────────────────────────────────────────────
   createAccount(req: CreateAccountRequest): Promise<AccountDto>;

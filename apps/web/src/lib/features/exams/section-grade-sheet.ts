@@ -191,6 +191,7 @@ export function makeGradeItem(
     is_absent: value === gradeStatus.absent(),
     is_excused: value === gradeStatus.excused(),
     is_exempt: value === gradeStatus.exempt(),
+    is_final: component.component_type === "final_exam",
     notes: saved?.notes ?? null,
   };
 }
@@ -198,6 +199,104 @@ export function makeGradeItem(
 export async function loadGradeSheetReferences() {
   const { api } = await import("$lib/api");
   return Promise.all([api.listSubjects(), api.listAssessmentSchemes()]);
+}
+
+function schemeMatchesPeriodLevel(
+  scheme: { level?: string },
+  period: AcademicPeriodDto | undefined,
+): boolean {
+  if (!period || !scheme.level) return true;
+  const isSubPeriod =
+    period.period_type === "month" ||
+    period.period_type === "quarter" ||
+    period.period_type === "week" ||
+    period.period_type === "module";
+  if (isSubPeriod) {
+    return scheme.level === "monthly_period" || scheme.level === "coursework";
+  }
+  if (
+    period.period_type === "semester" ||
+    period.period_type === "term" ||
+    period.period_type === "trimester"
+  ) {
+    return (
+      scheme.level === "term" ||
+      scheme.level === "final" ||
+      scheme.level === "certificate"
+    );
+  }
+  if (period.period_type === "year" || period.period_type === "annual") {
+    return scheme.level === "annual" || scheme.level === "certificate";
+  }
+  return true;
+}
+
+function resolveSchemeForPeriod<
+  S extends {
+    id: string;
+    level?: string;
+    is_default?: boolean;
+  },
+>(
+  period: AcademicPeriodDto | undefined,
+  offeringSchemeId: string | null | undefined,
+  sectionSchemeId: string | null | undefined,
+  subjectSchemeId: string | null | undefined,
+  schemes: S[],
+  schemeById: Map<string, S>,
+  defaultScheme: S | undefined,
+): S | undefined {
+  for (const candidateId of [
+    offeringSchemeId,
+    sectionSchemeId,
+    subjectSchemeId,
+  ]) {
+    if (!candidateId) continue;
+    const candidate = schemeById.get(candidateId);
+    if (candidate && schemeMatchesPeriodLevel(candidate, period)) {
+      return candidate;
+    }
+  }
+
+  if (period?.assessment_scheme_id) {
+    const bound = schemeById.get(period.assessment_scheme_id);
+    if (bound) return bound;
+  }
+
+  if (period) {
+    const isSubPeriod =
+      period.period_type === "month" ||
+      period.period_type === "quarter" ||
+      period.period_type === "week" ||
+      period.period_type === "module";
+    if (isSubPeriod) {
+      const subDefault = schemes.find(
+        (s) =>
+          s.is_default &&
+          (s.level === "monthly_period" || s.level === "coursework"),
+      );
+      if (subDefault) return subDefault;
+    } else if (
+      period.period_type === "semester" ||
+      period.period_type === "term" ||
+      period.period_type === "trimester"
+    ) {
+      const termDefault = schemes.find(
+        (s) => s.is_default && (s.level === "term" || s.level === "final"),
+      );
+      if (termDefault) return termDefault;
+    } else if (
+      period.period_type === "year" ||
+      period.period_type === "annual"
+    ) {
+      const annualDefault = schemes.find(
+        (s) => s.is_default && s.level === "annual",
+      );
+      if (annualDefault) return annualDefault;
+    }
+  }
+
+  return defaultScheme ?? schemes[0];
 }
 
 export async function loadClassGradeSheet(
@@ -217,11 +316,13 @@ export async function loadClassGradeSheet(
     rosterPeriodId = ancestor.id;
     offerings = inherited;
   }
-  const [students, enrollments, [subjects, schemes]] = await Promise.all([
-    loadStudents(sectionId, rosterPeriodId),
-    api.listEnrollments({ sectionId, periodId: rosterPeriodId }),
-    references ?? loadGradeSheetReferences(),
-  ]);
+  const [students, enrollments, section, [subjects, schemes]] =
+    await Promise.all([
+      loadStudents(sectionId, rosterPeriodId),
+      api.listEnrollments({ sectionId, periodId: rosterPeriodId }),
+      api.getSection(sectionId).catch(() => null),
+      references ?? loadGradeSheetReferences(),
+    ]);
   const enrollmentByStudent = new Map<string, string>();
   for (const item of enrollments) {
     if (item.status !== "active" && item.status !== "pending_approval") {
@@ -234,6 +335,7 @@ export async function loadClassGradeSheet(
   const subjectById = new Map(subjects.map((subject) => [subject.id, subject]));
   const schemeById = new Map(schemes.map((scheme) => [scheme.id, scheme]));
   const defaultScheme = schemes.find((scheme) => scheme.is_default);
+  const currentPeriod = chain[0];
   const rows: SheetRow[] = students.map(
     ({ student, person, enrollment }, index) => ({
       __rowIndex: index + 1,
@@ -259,11 +361,19 @@ export async function loadClassGradeSheet(
   const groups = await Promise.all(
     offerings.map(async (offering): Promise<SheetSubject> => {
       const subject = subjectById.get(offering.subject_id);
-      const scheme = offering.scheme_id
-        ? schemeById.get(offering.scheme_id)
-        : defaultScheme;
+      const scheme = resolveSchemeForPeriod(
+        currentPeriod,
+        offering.scheme_id,
+        section?.assessment_scheme_id,
+        subject?.default_scheme_id,
+        schemes,
+        schemeById,
+        defaultScheme,
+      );
       const grades = (
-        await api.listGrades({ SectionSubjectId: offering.id })
+        await api.listGrades({
+          SectionSubjectId: offering.id,
+        })
       ).filter((grade) => grade.period_id === periodId);
       const configs = scheme
         ? extractSchemeComponents(scheme as Record<string, unknown>)

@@ -40,7 +40,6 @@ import printer from "./printer/config";
 import mulverseCloud from "./mulverse-cloud/config";
 import cloudStorage from "./cloud-storage/config";
 import ocrService from "./ocr-service/config";
-import solverService from "./solver-service/config";
 
 // ── Payment Gateways ────────────────────────────────────────────
 import moyasar from "./moyasar/config";
@@ -108,7 +107,6 @@ const appDefinitions: OrbisApp[] = [
   cloudStorage,
   // AI & Automation Services
   ocrService,
-  solverService,
 ];
 
 export const apps: OrbisApp[] = appDefinitions.map(addConnectionSummary);

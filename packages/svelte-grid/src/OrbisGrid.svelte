@@ -109,6 +109,7 @@ interface Props {
   showSearch?: boolean;
   showFilterButton?: boolean;
   showAddRow?: boolean;
+  showRefresh?: boolean;
   toolbarFilters?: Snippet;
   filterTranslations?: FilterTranslations;
   uniformColumns?: boolean;
@@ -118,6 +119,7 @@ interface Props {
   toolbar?: boolean;
   toolbarActions?: Snippet;
   onquerychange?: (query: DataQuery) => void;
+  onrefresh?: () => void;
   onfilterchange?: (filter: GridFilter | null) => void;
   oncelledit?: (event: CellEditEvent) => void;
   onbeforeedit?: (event: CellEditEvent) => boolean | void;
@@ -157,6 +159,7 @@ let {
   showSearch = true,
   showFilterButton = true,
   showAddRow = false,
+  showRefresh = false,
   toolbarFilters,
   filterTranslations,
   uniformColumns = false,
@@ -166,6 +169,7 @@ let {
   toolbar = true,
   toolbarActions,
   onquerychange,
+  onrefresh,
   onfilterchange,
   oncelledit,
   onbeforeedit,
@@ -2053,6 +2057,7 @@ export function scrollToColumnProp(prop: string) {
       {showSearch}
       {showFilterButton}
       {showAddRow}
+      {showRefresh}
       {readonly}
       {fixedRows}
       {loading}
@@ -2070,6 +2075,7 @@ export function scrollToColumnProp(prop: string) {
       onClearFilter={clearGridFilter}
       onApplyFilter={applyGridFilter}
       onAddRow={addRowFromToolbar}
+      onRefresh={() => onrefresh?.()}
       onDismissPaste={() => (pasteBanner = null)}
     />
   {/if}

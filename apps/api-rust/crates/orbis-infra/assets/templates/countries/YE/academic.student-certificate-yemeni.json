@@ -88,7 +88,7 @@
             "type": "Text",
             "id": "ye-ministry",
             "props": {
-              "content": "الجمهورية اليمنية — وزارة التربية والتعليم\n{{$org.name_ar}}\n{{$org.address}}  |  {{$org.phone}}",
+              "content": "{{$org.country_name}} — {{$org.ministry_name}}\n{{$org.name_ar}}\n{{$org.address}}  |  {{$org.phone}}",
               "fontSize": 7.5,
               "fontFamily": "Noto Sans Arabic",
               "fontWeight": "bold",

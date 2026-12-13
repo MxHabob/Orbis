@@ -374,8 +374,7 @@ export function createExamSessionStudioState(
     waitingCandidates.map((item, idx) => {
       const st = studentMap.get(item.student_id);
       const sec = item.section_id ? sectionMap.get(item.section_id) : undefined;
-      const fullNameAr = (st as { full_name_ar?: string | null } | undefined)
-        ?.full_name_ar;
+      const fullNameAr = st?.full_name_ar || st?.name_ar;
       return {
         id: item.student_id,
         row_num: idx + 1,
@@ -394,8 +393,7 @@ export function createExamSessionStudioState(
     seating.map((item, idx) => {
       const st = studentMap.get(item.student_id);
       const room = item.room_id ? roomMap.get(item.room_id) : undefined;
-      const fullNameAr = (st as { full_name_ar?: string | null } | undefined)
-        ?.full_name_ar;
+      const fullNameAr = st?.full_name_ar || st?.name_ar;
       return {
         id: item.id,
         row_num: idx + 1,

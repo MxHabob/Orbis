@@ -99,11 +99,8 @@ impl InstitutionBlueprintConfig {
                 .iter()
                 .map(|b| GradeBand {
                     code: b.code.clone(),
-                    label: if !b.label_ar.is_empty() {
-                        format!("{} - {}", b.label_ar, b.label)
-                    } else {
-                        b.label.clone()
-                    },
+                    label: b.label.clone(),
+                    label_ar: (!b.label_ar.is_empty()).then(|| b.label_ar.clone()),
                     minimum_score: b.minimum_score,
                 })
                 .collect()
@@ -111,27 +108,32 @@ impl InstitutionBlueprintConfig {
             vec![
                 GradeBand {
                     code: "A".to_string(),
-                    label: "ممتاز - Excellent".to_string(),
+                    label: "Excellent".to_string(),
+                    label_ar: Some("ممتاز".to_string()),
                     minimum_score: Decimal::from(90),
                 },
                 GradeBand {
                     code: "B".to_string(),
-                    label: "جيد جداً - Very good".to_string(),
+                    label: "Very good".to_string(),
+                    label_ar: Some("جيد جداً".to_string()),
                     minimum_score: Decimal::from(80),
                 },
                 GradeBand {
                     code: "C".to_string(),
-                    label: "جيد - Good".to_string(),
+                    label: "Good".to_string(),
+                    label_ar: Some("جيد".to_string()),
                     minimum_score: Decimal::from(65),
                 },
                 GradeBand {
                     code: "D".to_string(),
-                    label: "مقبول - Pass".to_string(),
+                    label: "Pass".to_string(),
+                    label_ar: Some("مقبول".to_string()),
                     minimum_score: passing_score,
                 },
                 GradeBand {
                     code: "F".to_string(),
-                    label: "راسب - Not passed".to_string(),
+                    label: "Not passed".to_string(),
+                    label_ar: Some("راسب".to_string()),
                     minimum_score: Decimal::ZERO,
                 },
             ]
@@ -165,18 +167,28 @@ impl InstitutionBlueprintConfig {
 
         match institution_type {
             InstitutionType::School => {
-                let calculation_inputs = if profile.country_code == "YE" {
+                let calculation_inputs = match profile.country_code.as_str() {
                     // Official Yemeni Ministry of Education term aggregation: Coursework (20) + Exam (30) = 50 pts (40% / 60%)
-                    vec![
+                    "YE" => vec![
                         ("coursework".to_string(), Decimal::new(4, 1)),
                         ("examination".to_string(), Decimal::new(6, 1)),
-                    ]
-                } else {
-                    vec![
+                    ],
+                    // Saudi Ministry of Education term: Coursework (40%) + Midterm (20%) + Final Exam (40%)
+                    "SA" => vec![
+                        ("coursework".to_string(), Decimal::new(4, 1)),
+                        ("midterm".to_string(), Decimal::new(2, 1)),
+                        ("examination".to_string(), Decimal::new(4, 1)),
+                    ],
+                    // Egyptian Ministry of Education term: Year Work (40%) + Final Exam (60%)
+                    "EG" => vec![
+                        ("coursework".to_string(), Decimal::new(4, 1)),
+                        ("examination".to_string(), Decimal::new(6, 1)),
+                    ],
+                    _ => vec![
                         ("coursework".to_string(), Decimal::new(4, 1)),
                         ("examination".to_string(), Decimal::new(5, 1)),
                         ("participation".to_string(), Decimal::new(1, 1)),
-                    ]
+                    ],
                 };
 
                 Self {
@@ -457,6 +469,7 @@ fn all_admin_permission_pairs() -> Vec<(&'static str, &'static str)> {
         ("section", &["read", "write", "delete"][..]),
         ("subject", &["read", "write", "delete"][..]),
         ("schedule", &["read", "write", "delete"][..]),
+        ("schedule_substitution", &["read", "write"][..]),
         ("assessment", &["read", "write", "delete"][..]),
         (
             "grade",
@@ -1771,6 +1784,8 @@ impl BootstrapService {
                     "subject:write",
                     "schedule:read",
                     "schedule:write",
+                    "schedule_substitution:read",
+                    "schedule_substitution:write",
                     "assessment:read",
                     "assessment:write",
                     "grade:read",

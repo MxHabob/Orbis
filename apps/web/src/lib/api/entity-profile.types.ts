@@ -66,6 +66,25 @@ export interface GradingProfileConfig {
   round_intermediate_results: boolean;
 }
 
+export type TermAggregationStrategy =
+  | "sub_periods_average"
+  | "direct_components"
+  | "hybrid";
+
+export interface GraceMarksPolicy {
+  enabled: boolean;
+  min_eligible_percentage: string | number;
+  max_grace_per_subject: string | number;
+  max_total_grace_per_student: string | number;
+  max_subjects_eligible: number;
+}
+
+export interface ResitPolicy {
+  score_cap_percentage?: string | number | null;
+  allow_carryover: boolean;
+  max_carryover_subjects: number;
+}
+
 export interface AcademicPolicyProfileConfig {
   passing_threshold_percentage: string | number;
   honors_threshold_percentage: string | number;
@@ -85,6 +104,9 @@ export interface AcademicPolicyProfileConfig {
   percentile_ranking_enabled: boolean;
   grade_bands: PolicyGradeBand[];
   subject_overrides: SubjectPolicyOverride[];
+  term_aggregation_strategy?: TermAggregationStrategy;
+  grace_marks_policy?: GraceMarksPolicy;
+  resit_policy?: ResitPolicy;
 }
 
 export interface TerminologyConfig {

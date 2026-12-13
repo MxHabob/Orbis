@@ -185,6 +185,7 @@ impl SubjectRepository for AcademicRepoImpl {
             color: Set(subject.color.clone()),
             icon: Set(subject.icon.clone()),
             sort_order: Set(subject.sort_order),
+            default_scheme_id: Set(subject.default_scheme_id),
             is_active: Set(subject.is_active),
             created_at: Set(subject.created_at),
             updated_at: Set(subject.updated_at),
@@ -546,6 +547,7 @@ impl SectionRepository for AcademicRepoImpl {
             track: Set(section.track.clone()),
             capacity: Set(section.capacity),
             color: Set(section.color.clone()),
+            assessment_scheme_id: Set(section.assessment_scheme_id),
             is_active: Set(section.is_active),
             is_deleted: Set(section.is_deleted),
             deleted_at: Set(section.deleted_at),
@@ -821,6 +823,7 @@ fn map_subject_model_to_domain(m: subject::Model) -> Subject {
         color: m.color,
         icon: m.icon,
         sort_order: m.sort_order,
+        default_scheme_id: m.default_scheme_id,
         is_active: m.is_active,
         created_at: m.created_at,
         updated_at: m.updated_at,
@@ -840,6 +843,7 @@ fn map_section_model_to_domain(m: section::Model) -> Section {
         track: m.track,
         capacity: m.capacity,
         color: m.color,
+        assessment_scheme_id: m.assessment_scheme_id,
         is_active: m.is_active,
         is_deleted: m.is_deleted,
         deleted_at: m.deleted_at,
@@ -976,7 +980,7 @@ mod tests {
         let db = Database::connect("sqlite::memory:").await.unwrap();
         let backend = db.get_database_backend();
         for sql in [
-            "CREATE TABLE subjects (id BLOB PRIMARY KEY, org_id BLOB NOT NULL, unit_id BLOB, code TEXT NOT NULL, name TEXT NOT NULL, name_ar TEXT, description TEXT, subject_type TEXT NOT NULL, is_core INTEGER NOT NULL, is_elective INTEGER NOT NULL, credit_units REAL, workload_units REAL, theory_hours REAL, practical_hours REAL, is_lab_required INTEGER NOT NULL, max_students_per_section INTEGER, color TEXT, icon TEXT, sort_order INTEGER, is_active INTEGER NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)",
+            "CREATE TABLE subjects (id BLOB PRIMARY KEY, org_id BLOB NOT NULL, unit_id BLOB, code TEXT NOT NULL, name TEXT NOT NULL, name_ar TEXT, description TEXT, subject_type TEXT NOT NULL, is_core INTEGER NOT NULL, is_elective INTEGER NOT NULL, credit_units REAL, workload_units REAL, theory_hours REAL, practical_hours REAL, is_lab_required INTEGER NOT NULL, max_students_per_section INTEGER, color TEXT, icon TEXT, sort_order INTEGER, default_scheme_id BLOB, is_active INTEGER NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)",
             "CREATE TABLE section_subjects (id BLOB PRIMARY KEY, org_id BLOB NOT NULL, section_id BLOB NOT NULL, subject_id BLOB NOT NULL, period_id BLOB NOT NULL, instructor_id BLOB, assistant_instructor_id BLOB, substitute_instructor_id BLOB, scheme_id BLOB, weekly_hours INTEGER, theory_hours INTEGER, practical_hours INTEGER, assessment_config TEXT, grade_groups TEXT, capacity INTEGER, status TEXT NOT NULL, is_active INTEGER NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)",
             "CREATE TABLE scheduled_lessons (id BLOB PRIMARY KEY, section_subject_id BLOB NOT NULL)",
             "CREATE TABLE grades (id BLOB PRIMARY KEY, section_subject_id BLOB NOT NULL)",
@@ -1012,6 +1016,7 @@ mod tests {
             color: None,
             icon: None,
             sort_order,
+            default_scheme_id: None,
             is_active: true,
             created_at: now,
             updated_at: now,

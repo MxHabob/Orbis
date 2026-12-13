@@ -4,9 +4,11 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
   DropdownMenuPortal,
 } from "@orbis/ui/dropdown-menu";
+import { Settings, SignOut } from "@orbis/icons";
 import {
   Tooltip,
   TooltipContent,
@@ -18,6 +20,7 @@ import {
 import { goto } from "$app/navigation";
 import { localizeHref } from "$lib/paraglide/runtime";
 import { authStore } from "$lib/stores";
+import { confirmStore } from "$lib/stores/confirm.svelte";
 import { l } from "$lib/core/i18n/locale";
 import { resolveEntityDocumentUrl } from "$lib/features/documents/queries";
 
@@ -68,6 +71,15 @@ function handleNavigate(path: string) {
 }
 
 async function handleLogout() {
+  const confirmed = await confirmStore.prompt({
+    title: m.common_sign_out_confirm_title(),
+    description: m.common_sign_out_confirm_desc(),
+    confirmText: m.common_sign_out(),
+    cancelText: m.common_action_cancel(),
+    variant: "destructive",
+    requireHold: false,
+  });
+  if (!confirmed) return;
   await authStore.logout();
   goto(localizeHref("/login"));
 }
@@ -126,12 +138,21 @@ async function handleLogout() {
       </div>
 
       <!-- Items -->
-      <div class="py-1">
-        <DropdownMenuItem class="cursor-pointer px-3 py-1.5 text-xs text-foreground hover:bg-accent rounded" onclick={() => handleNavigate(`/${orgId}/account`)}>
-          {m.common_account_settings_title()}
+      <div class="py-1 flex flex-col gap-0.5">
+        <DropdownMenuItem
+          class="cursor-pointer px-3 py-2 text-xs text-foreground hover:bg-accent rounded flex items-center gap-2"
+          onclick={() => handleNavigate(`/${orgId}/account`)}
+        >
+          <Settings size={14} class="text-muted-foreground shrink-0" />
+          <span>{m.common_account_settings_title()}</span>
         </DropdownMenuItem>
-        <DropdownMenuItem class="cursor-pointer px-3 py-1.5 text-xs text-foreground hover:bg-accent rounded text-destructive" onclick={handleLogout}>
-          {m.common_sign_out()}
+        <DropdownMenuSeparator class="my-1 bg-border/60" />
+        <DropdownMenuItem
+          class="cursor-pointer px-3 py-2 text-xs text-destructive focus:text-destructive hover:bg-destructive/10 focus:bg-destructive/10 rounded flex items-center gap-2"
+          onclick={handleLogout}
+        >
+          <SignOut size={14} class="shrink-0" />
+          <span>{m.common_sign_out()}</span>
         </DropdownMenuItem>
       </div>
     </DropdownMenuContent>

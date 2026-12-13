@@ -260,6 +260,7 @@ let employmentTypeRules = $state<EmploymentTypeRuleDto[]>(
   createDefaultEmploymentRules(academicContext.entityProfile?.institution_type),
 );
 let teacherConstraints = $state<Record<string, TeacherConstraintDto>>({});
+let unavailableSlots = $state<TimetableProblem["unavailable_slots"]>([]);
 let solverPreferences = $state<SolverPreferencesDto>(
   createDefaultSolverPreferences(),
 );
@@ -274,6 +275,7 @@ $effect(() => {
 function resetSolverRules() {
   employmentTypeRules = createDefaultEmploymentRules(institutionType);
   teacherConstraints = {};
+  unavailableSlots = [];
   solverPreferences = createDefaultSolverPreferences();
 }
 
@@ -289,59 +291,8 @@ const teachersQuery = createAllEmployeesQuery(
 
 const roomsQuery = createRoomsQuery(() => orgId);
 
-const sidecarQuery = createQuery(() => ({
-  queryKey: ["solver-sidecar-status", orgId],
-  queryFn: () => api.getSolverSidecarStatus(),
-  enabled: !!orgId && isDesktopApp,
-  refetchInterval: 10_000,
-}));
-
-const solverSetupQuery = createQuery(() => ({
-  queryKey: ["solver-setup-status", orgId],
-  queryFn: () => api.getSolverSetupStatus(),
-  enabled: !!orgId && isDesktopApp,
-  staleTime: 30_000,
-}));
-
-const integrationsQuery = createQuery(() => ({
-  queryKey: ["integrations", orgId],
-  queryFn: () => api.listIntegrations(),
-  enabled: !!orgId,
-  staleTime: 30_000,
-}));
-
-const solverIntegration = $derived(
-  (integrationsQuery.data ?? []).find(
-    (item) =>
-      item.provider_name === "solver_service" ||
-      item.provider_name === "solver-service",
-  ),
-);
-const hasRemoteSolverEndpoint = $derived.by(() => {
-  const settings = solverIntegration?.settings as
-    | Record<string, unknown>
-    | null
-    | undefined;
-  return Boolean(
-    solverIntegration?.is_enabled &&
-      typeof settings?.endpoint === "string" &&
-      settings.endpoint.trim().length > 0,
-  );
-});
-const isEmbeddedSolverInstalled = $derived(
-  Boolean(sidecarQuery.data?.version) ||
-    solverSetupQuery.data?.state === "ready",
-);
-const solverHealthy = $derived.by(() => {
-  if (solverIntegration && !solverIntegration.is_enabled) return false;
-  if (hasRemoteSolverEndpoint) return true;
-  if (!isDesktopApp) return false;
-  return sidecarQuery.data?.is_healthy === true || isEmbeddedSolverInstalled;
-});
-const solverStatusPending = $derived(
-  integrationsQuery.isPending ||
-    (isDesktopApp && sidecarQuery.isPending && solverSetupQuery.isPending),
-);
+const solverHealthy = true;
+const solverStatusPending = false;
 
 const years = $derived(yearsQuery.data ?? []);
 const periods = $derived(periodsQuery.data ?? []);
@@ -353,6 +304,10 @@ const rooms = $derived(roomsQuery.data ?? []);
 const effectiveYearId = $derived(
   (years.some((year) => year.id === activeYearId) ? activeYearId : "") ||
     periods.find((period) => period.id === activePeriodId)?.year_id ||
+    (academicContext.currentYear?.id &&
+    years.some((year) => year.id === academicContext.currentYear?.id)
+      ? academicContext.currentYear.id
+      : "") ||
     years.find((year) => year.is_active)?.id ||
     years[0]?.id ||
     "",
@@ -363,7 +318,13 @@ const periodsForYear = $derived(
 const effectiveActivePeriodId = $derived(
   periodsForYear.some((period) => period.id === activePeriodId)
     ? activePeriodId
-    : (periodsForYear.find((period) => period.status === "active")?.id ??
+    : (periodsForYear.find(
+        (period) =>
+          period.status === "active" &&
+          period.period_kind === "teaching" &&
+          period.parent_id,
+      )?.id ??
+        periodsForYear.find((period) => period.status === "active")?.id ??
         periodsForYear[0]?.id ??
         ""),
 );
@@ -400,11 +361,20 @@ const sectionSubjectsQuery = createQuery(() => ({
 const timeSlots = $derived(timeSlotsQuery.data ?? []);
 const regularSlots = $derived(timeSlots.filter((slot) => !slot.is_break));
 const availableSolverDays = $derived.by(() => {
+  const order = new Map(
+    getWeekdayOptions(academicContext.weekStartsOn).map((weekday, index) => [
+      weekday.value,
+      index,
+    ]),
+  );
   const days = new Set<number>();
   for (const slot of regularSlots) {
     days.add(slot.day_of_week);
   }
-  return days.size > 0 ? [...days] : [7, 1, 2, 3, 4];
+  const list = days.size > 0 ? [...days] : [7, 1, 2, 3, 4];
+  return list.sort(
+    (left, right) => (order.get(left) ?? 99) - (order.get(right) ?? 99),
+  );
 });
 const minSolverSlotNumber = $derived(
   regularSlots.length > 0
@@ -432,10 +402,11 @@ const allSectionSubjects = $derived(sectionSubjectsQuery.data ?? []);
 const sectionSubjects = $derived(
   allSectionSubjects.filter((item) => item.is_active),
 );
+const sectionIdsWithCurriculum = $derived(
+  new Set(sectionSubjects.map((item) => item.section_id)),
+);
 const classesWithCurriculum = $derived(
-  classes.filter((section) =>
-    sectionSubjects.some((item) => item.section_id === section.id),
-  ),
+  classes.filter((section) => sectionIdsWithCurriculum.has(section.id)),
 );
 const subjectById = $derived(
   new Map(subjects.map((subject) => [subject.id, subject])),
@@ -447,6 +418,16 @@ const roomIds = $derived(new Set(rooms.map((room) => room.id)));
 const timeSlotById = $derived(
   new Map(timeSlots.map((slot) => [slot.id, slot])),
 );
+const scheduledCountBySectionSubject = $derived.by(() => {
+  const counts = new Map<string, number>();
+  for (const lesson of lessons) {
+    counts.set(
+      lesson.section_subject_id,
+      (counts.get(lesson.section_subject_id) ?? 0) + 1,
+    );
+  }
+  return counts;
+});
 const totalWeeklyQuota = $derived(
   sectionSubjects.reduce(
     (total, item) => total + Math.max(0, Number(item.weekly_hours) || 0),
@@ -455,17 +436,13 @@ const totalWeeklyQuota = $derived(
 );
 const pendingLessonCount = $derived(
   sectionSubjects.reduce((total, item) => {
-    const scheduled = lessons.filter(
-      (lesson) => lesson.section_subject_id === item.id,
-    ).length;
+    const scheduled = scheduledCountBySectionSubject.get(item.id) ?? 0;
     return total + Math.max(0, (Number(item.weekly_hours) || 0) - scheduled);
   }, 0),
 );
 const overAssignedSubjects = $derived(
   sectionSubjects.filter((item) => {
-    const scheduled = lessons.filter(
-      (lesson) => lesson.section_subject_id === item.id,
-    ).length;
+    const scheduled = scheduledCountBySectionSubject.get(item.id) ?? 0;
     return scheduled > (Number(item.weekly_hours) || 0);
   }),
 );
@@ -474,9 +451,8 @@ const teachersById = $derived(
 );
 const missingTeachers = $derived(
   sectionSubjects.filter((item) => {
-    const pending =
-      (Number(item.weekly_hours) || 0) -
-      lessons.filter((lesson) => lesson.section_subject_id === item.id).length;
+    const scheduled = scheduledCountBySectionSubject.get(item.id) ?? 0;
+    const pending = (Number(item.weekly_hours) || 0) - scheduled;
     return (
       pending > 0 &&
       (!item.instructor_id || !teachersById.has(item.instructor_id))
@@ -627,8 +603,7 @@ const isSolveRunning = $derived(
   solveStatus?.status === "pending" || solveStatus?.status === "running",
 );
 const canGenerate = $derived(
-  (isDesktopApp || hasRemoteSolverEndpoint) &&
-    solverHealthy &&
+  solverHealthy &&
     hasSetupData &&
     !isLoading &&
     !yearsQuery.error &&
@@ -889,6 +864,7 @@ function openCreateAssignmentSheet() {
 function buildTimetableProblem(): TimetableProblem {
   const jobId = crypto.randomUUID();
   const classMap = new Map(classes.map((c) => [c.id, c]));
+  const activeTeacherIds = new Set(teachers.map((t) => String(t.id)));
   const hourAssignments: TimetableProblem["assignments"] = [];
   for (const item of sectionSubjects) {
     const subject = subjectById.get(item.subject_id);
@@ -901,12 +877,22 @@ function buildTimetableProblem(): TimetableProblem {
       (Number(item.weekly_hours) || 0) - scheduled,
     );
     for (let hourIndex = 0; hourIndex < outstanding; hourIndex += 1) {
+      const primaryId = item.instructor_id ?? "";
+      const primaryInactiveOrExcluded =
+        Boolean(primaryId) &&
+        (!activeTeacherIds.has(primaryId) ||
+          teacherConstraints[primaryId]?.allowed_days?.length === 0);
+      const subId = item.substitute_instructor_id ?? "";
+      const effectiveTeacherId =
+        primaryInactiveOrExcluded && subId && activeTeacherIds.has(subId)
+          ? subId
+          : primaryId;
       hourAssignments.push({
         id: `${item.id}-${hourIndex}`,
         section_subject_id: item.id,
         section_id: item.section_id,
         subject_id: item.subject_id,
-        teacher_id: item.instructor_id ?? "",
+        teacher_id: effectiveTeacherId,
         hour_index: hourIndex,
         requires_lab: Boolean(subject?.is_lab_required),
         is_core: Boolean(subject?.is_core),
@@ -955,7 +941,13 @@ function buildTimetableProblem(): TimetableProblem {
     })),
     assignments: hourAssignments,
     pinned_lessons: pinnedLessons,
-    unavailable_slots: [],
+    unavailable_slots: unavailableSlots.filter((entry) =>
+      regularSlots.some(
+        (slot) =>
+          slot.id === entry.time_slot_id &&
+          slot.day_of_week === entry.day_of_week,
+      ),
+    ),
     teacher_constraints: teachers.map((teacher) => {
       const override = teacherConstraints[teacher.id];
       return {
@@ -1262,10 +1254,12 @@ const pageError = $derived(
     {teachers}
     {teacherAssignedHours}
     availableDays={availableSolverDays}
+    {regularSlots}
     minSlotNumber={minSolverSlotNumber}
     maxSlotNumber={maxSolverSlotNumber}
     bind:employmentTypeRules
     bind:teacherConstraints
+    bind:unavailableSlots
     bind:solverPreferences
     solverHealthy={solverHealthy}
     solverStatusPending={solverStatusPending}
@@ -1285,11 +1279,7 @@ const pageError = $derived(
     hasActivePeriod={Boolean(effectiveActivePeriodId)}
     errorMessage={generatorErrorMessage}
     onResetRules={resetSolverRules}
-    onRecheckSolver={() => {
-      void sidecarQuery.refetch();
-      void solverSetupQuery.refetch();
-      void integrationsQuery.refetch();
-    }}
+    onRecheckSolver={() => {}}
     onOpenIntegrations={openIntegrations}
     onOpenSlots={() => (isTimeSlotSheetOpen = true)}
     onOpenCurriculum={() => (activeTab = "curriculum")}

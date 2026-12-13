@@ -369,6 +369,7 @@ impl AppState {
                 Some(settings_repo.clone()),
             )
             .with_org_repo(org_repo.clone())
+            .with_lesson_substitution_repo(scheduling_repo.clone())
             .with_attendance_scope_repos(employee_repo.clone(), scheduling_repo.clone())
             .with_override_repo(override_repo.clone())
             .with_result_snapshot_repo(result_snapshot_repo.clone())
@@ -451,12 +452,15 @@ impl AppState {
             permission_checker.clone(),
         ));
 
-        let calendar_service = Arc::new(orbis_app::services::CalendarService::new(
-            calendar_repo.clone(),
-            calendar_repo.clone(),
-            calendar_repo.clone(),
-            permission_checker.clone(),
-        ));
+        let calendar_service = Arc::new(
+            orbis_app::services::CalendarService::new(
+                calendar_repo.clone(),
+                calendar_repo.clone(),
+                calendar_repo.clone(),
+                permission_checker.clone(),
+            )
+            .with_grade_repo(assessment_repo.clone()),
+        );
 
         let scheduling_service = Arc::new(
             orbis_app::services::SchedulingService::new(
@@ -478,7 +482,8 @@ impl AppState {
                 policy_repo.clone(),
                 student_repo.clone(),
                 academic_repo.clone(),
-            ),
+            )
+            .with_substitution_repos(scheduling_repo.clone(), employee_repo.clone()),
         );
 
         let document_service = Arc::new(orbis_app::services::DocumentService::new(

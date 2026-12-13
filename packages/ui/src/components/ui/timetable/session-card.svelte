@@ -232,13 +232,19 @@ function handleDragStart(e: DragEvent) {
         </span>
       {/if}
 
-      {#if viewMode !== "teacher" && teacherName}
-        <span
-          class="inline-flex max-w-[130px] items-center gap-1 truncate"
-          title={teacherName}
-        >
-          <span class="truncate">{teacherName}</span>
-        </span>
+      {#if viewMode !== "teacher"}
+        {#if teacherName}
+          <span
+            class="inline-flex max-w-[140px] items-center gap-1 truncate"
+            title={teacherName}
+          >
+            <span class="truncate">{teacherName}</span>
+          </span>
+        {:else}
+          <span class="truncate italic text-muted-foreground/70">
+            {isArabic ? "بدون معلم" : "No teacher"}
+          </span>
+        {/if}
       {/if}
 
       {#if viewMode !== "room" && roomName}

@@ -7,6 +7,7 @@ import {
   type SectionDto,
 } from "$lib/api";
 import { createOrgUnitsQuery } from "$lib/features/settings/queries";
+import AssessmentSchemeSelect from "$lib/features/academics/components/assessment-scheme-select.svelte";
 import { Button } from "@orbis/ui/button";
 import { Input } from "@orbis/ui/input";
 import { FormField } from "@orbis/ui";
@@ -34,6 +35,7 @@ interface ClassFormValues {
   track: string;
   capacity: number;
   color: string;
+  assessment_scheme_id: string;
 }
 
 let {
@@ -64,6 +66,7 @@ const form = new FormController<ClassFormValues, ClassFormInput>({
     track: section?.track ?? section?.division ?? "",
     capacity: section?.capacity ?? 30,
     color: section?.color ?? "",
+    assessment_scheme_id: section?.assessment_scheme_id ?? "",
   })),
   schema: classFormInputSchema,
 });
@@ -89,6 +92,9 @@ async function handleSubmit(e: SubmitEvent) {
       color: values.color || undefined,
       level: values.grade_level || "1",
       track: values.track || undefined,
+      assessment_scheme_id: section
+        ? form.values.assessment_scheme_id || null
+        : form.values.assessment_scheme_id || undefined,
     } as const;
     if (section) {
       await api.updateSection(section.id, request as UpdateSectionRequest);
@@ -232,6 +238,19 @@ async function handleSubmit(e: SubmitEvent) {
 				onblur={() => form.markTouched("capacity")}
 				min="1"
 				step="1"
+			/>
+			{/snippet}
+		</FormField>
+
+		<!-- Section-level Assessment Scheme (e.g. Grade 9 / specialized class) -->
+		<FormField id="section_scheme" label={m.common_cs_assessment_scheme()}>
+			{#snippet children()}
+			<AssessmentSchemeSelect
+				id="section_scheme"
+				{orgId}
+				value={form.values.assessment_scheme_id || null}
+				onchange={(v) => (form.values.assessment_scheme_id = v ?? "")}
+				disabled={form.isSubmitting}
 			/>
 			{/snippet}
 		</FormField>

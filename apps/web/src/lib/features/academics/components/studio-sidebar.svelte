@@ -84,22 +84,22 @@ let {
   <div class="flex flex-col gap-3 p-3 text-xs">
     <div class="flex flex-col gap-1">
       {#each [
-        { id: "overview" as const, step: "١", label: m.academics_studio_overview_tab(), icon: Calendar, badge: hasDraftSolution ? m.studio_draft_badge() : null },
-        { id: "curriculum" as const, step: "٢", label: m.academics_studio_quotas(), icon: BookOpen, badge: unassignedCount > 0 ? unassignedCount : null },
-        { id: "schedule" as const, step: "٣", label: m.academics_studio_schedule_tab(), icon: Eye, badge: hasDraftSolution ? m.studio_draft_badge() : null },
+        { id: "overview" as const, label: m.academics_studio_overview_tab(), icon: Calendar, badge: hasDraftSolution ? m.studio_draft_badge() : null },
+        { id: "curriculum" as const, label: m.academics_studio_quotas(), icon: BookOpen, badge: unassignedCount > 0 ? unassignedCount : null },
+        { id: "schedule" as const, label: m.academics_studio_schedule_tab(), icon: Eye, badge: hasDraftSolution ? m.studio_draft_badge() : null },
       ] as item (item.id)}
         {@const active = activeTab === item.id}
         <Button
           type="button"
           variant="ghost"
-          class="w-full justify-start gap-2 rounded-lg border px-3 py-2 text-start text-xs hover:bg-transparent {active
+          class="w-full !justify-start gap-2.5 rounded-lg border px-3 py-2 text-start text-xs hover:bg-transparent {active
             ? 'border-primary/20 bg-primary/5 font-medium text-primary hover:bg-primary/5 hover:text-primary'
             : 'border-transparent text-foreground'}"
           aria-current={active ? "page" : undefined}
           onclick={() => (activeTab = item.id)}
         >
           <item.icon size={14} class="shrink-0" />
-          <span class="truncate">{item.step}. {item.label}</span>
+          <span class="min-w-0 flex-1 truncate text-start">{item.label}</span>
           {#if item.badge != null}
             <span class="ms-auto shrink-0 rounded-md border border-border/40 bg-muted/80 px-1.5 py-0.5 font-mono text-[10px] font-bold text-muted-foreground tabular-nums">
               {item.badge}
@@ -182,7 +182,7 @@ let {
             <Button
               type="button"
               variant="ghost"
-              class="h-8 w-full justify-start gap-2 rounded-lg border px-2.5 text-start text-xs hover:bg-transparent {active
+              class="h-8 w-full !justify-start gap-2 rounded-lg border px-2.5 text-start text-xs hover:bg-transparent {active
                 ? 'font-medium text-foreground'
                 : 'border-transparent text-muted-foreground/60 hover:text-muted-foreground/60'}"
               style={active
