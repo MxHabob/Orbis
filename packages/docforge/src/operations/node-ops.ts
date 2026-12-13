@@ -22,7 +22,7 @@ const NODE_DEFAULTS: Record<string, () => TemplateNode> = {
     props: {
       content: "",
       fontSize: 14,
-      fontFamily: "Rubik",
+      fontFamily: "Noto Sans Arabic",
       fontWeight: "normal",
       color: "#000000",
       textAlign: "start",

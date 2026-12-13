@@ -742,6 +742,32 @@ impl AcademicCalculationEngine {
         recorded_exam_max: Option<Decimal>,
         policy: &AcademicPolicy,
     ) -> Result<SubjectTermResult, DomainError> {
+        Self::calculate_subject_term_result_with_exam_status(
+            subject_id,
+            subject_code,
+            subject_name,
+            subject_name_ar,
+            credit_hours,
+            monthly_results,
+            term_final_exam,
+            recorded_exam_max,
+            None,
+            policy,
+        )
+    }
+
+    pub fn calculate_subject_term_result_with_exam_status(
+        subject_id: uuid::Uuid,
+        subject_code: String,
+        subject_name: String,
+        subject_name_ar: Option<String>,
+        credit_hours: Decimal,
+        monthly_results: Vec<PeriodAssessmentResult>,
+        term_final_exam: Option<Decimal>,
+        recorded_exam_max: Option<Decimal>,
+        exam_entry_status: Option<orbis_domain::entities::grade::GradeEntryStatus>,
+        policy: &AcademicPolicy,
+    ) -> Result<SubjectTermResult, DomainError> {
         let mut monthly_totals_raw = Vec::with_capacity(monthly_results.len());
         let mut monthly_total_max = Decimal::from(100);
         let mut trace_steps = Vec::new();
@@ -887,11 +913,19 @@ impl AcademicCalculationEngine {
             max_value: Some(Decimal::from(100)),
         });
 
-        let passing_threshold = policy.effective_passing_threshold(subject_id, &subject_code);
-        let counts_in_total = policy.subject_counts_in_total(subject_id, &subject_code);
-        let counts_in_gpa = policy.subject_counts_in_gpa(subject_id, &subject_code);
+        use orbis_domain::entities::grade::GradeEntryStatus;
+        let is_exempt_exam = exam_entry_status == Some(GradeEntryStatus::Exempt);
+        let is_excused_exam = exam_entry_status == Some(GradeEntryStatus::Excused);
+        let is_absent_exam = exam_entry_status == Some(GradeEntryStatus::Absent);
+        let is_deprived_exam = exam_entry_status == Some(GradeEntryStatus::Deprived);
 
-        let is_incomplete = term_final_exam.is_none();
+        let passing_threshold = policy.effective_passing_threshold(subject_id, &subject_code);
+        let counts_in_total =
+            policy.subject_counts_in_total(subject_id, &subject_code) && !is_exempt_exam;
+        let counts_in_gpa =
+            policy.subject_counts_in_gpa(subject_id, &subject_code) && !is_exempt_exam;
+
+        let is_incomplete = term_final_exam.is_none() || is_excused_exam;
         let exam_percentage = term_final_exam.map(|score| {
             if term_final_exam_max > Decimal::ZERO {
                 (score / term_final_exam_max) * Decimal::from(100)
@@ -901,17 +935,27 @@ impl AcademicCalculationEngine {
         });
         let relative_exam_gate =
             policy.effective_minimum_final_exam_percentage(subject_id, &subject_code);
-        let failed_min_exam = term_final_exam.is_some_and(|score| {
-            !policy.meets_final_exam_requirement(
-                subject_id,
-                &subject_code,
-                score,
-                term_final_exam_max,
-            )
-        });
+        let failed_min_exam = !is_exempt_exam
+            && !is_excused_exam
+            && !is_absent_exam
+            && !is_deprived_exam
+            && term_final_exam.is_some_and(|score| {
+                !policy.meets_final_exam_requirement(
+                    subject_id,
+                    &subject_code,
+                    score,
+                    term_final_exam_max,
+                )
+            });
 
-        let status = if is_incomplete {
+        let status = if is_deprived_exam {
+            AcademicStatus::Deprived
+        } else if is_absent_exam {
+            AcademicStatus::Absent
+        } else if is_incomplete {
             AcademicStatus::Incomplete
+        } else if is_exempt_exam {
+            AcademicStatus::Passed
         } else if failed_min_exam {
             AcademicStatus::Failed
         } else if percentage >= policy.honors_threshold_percentage {
@@ -1717,8 +1761,10 @@ impl AcademicCalculationEngine {
                     || matches!(
                         r.status,
                         AcademicStatus::Passed
+                            | AcademicStatus::PassedWithHonors
                             | AcademicStatus::Deprived
                             | AcademicStatus::Incomplete
+                            | AcademicStatus::Absent
                     )
                     || r.annual_max <= Decimal::ZERO
                     || r.percentage < gp.min_eligible_percentage
@@ -1749,11 +1795,18 @@ impl AcademicCalculationEngine {
             if applied <= Decimal::ZERO {
                 continue;
             }
+            let rounded_total =
+                apply_rounding(new_total, policy.rounding_mode, policy.decimal_places);
+            let raw_pct = (rounded_total / r.annual_max) * Decimal::from(100);
+            let rounded_pct = apply_rounding(raw_pct, policy.rounding_mode, policy.decimal_places);
+            let threshold = policy.effective_passing_threshold(r.subject_id, &r.subject_code);
+            if rounded_pct < threshold {
+                continue;
+            }
             r.original_score = Some(original);
             r.grace_marks_applied = Some(applied);
-            r.annual_total = apply_rounding(new_total, policy.rounding_mode, policy.decimal_places);
-            let raw_pct = (r.annual_total / r.annual_max) * Decimal::from(100);
-            r.percentage = apply_rounding(raw_pct, policy.rounding_mode, policy.decimal_places);
+            r.annual_total = rounded_total;
+            r.percentage = rounded_pct;
             r.letter_grade = Some(Self::resolve_letter_grade(r.percentage, policy));
             r.status = AcademicStatus::Passed;
             if let Some(trace) = r.trace.as_mut() {
@@ -1856,17 +1909,7 @@ impl AcademicCalculationEngine {
     /// Legacy fallback for contexts without a policy reference.
     /// Prefer `resolve_letter_grade(percentage, policy)` when policy is available.
     pub fn resolve_letter_grade_default(percentage: Decimal) -> String {
-        if percentage >= Decimal::from(90) {
-            "A".into()
-        } else if percentage >= Decimal::from(80) {
-            "B".into()
-        } else if percentage >= Decimal::from(70) {
-            "C".into()
-        } else if percentage >= Decimal::from(60) {
-            "D".into()
-        } else {
-            "F".into()
-        }
+        Self::resolve_letter_grade(percentage, &AcademicPolicy::default())
     }
 }
 
@@ -2532,16 +2575,19 @@ mod tests {
                 GradeBand {
                     code: "P".into(),
                     label: "Pass".into(),
+                    label_ar: None,
                     minimum_score: d("42"),
                 },
                 GradeBand {
                     code: "M".into(),
                     label: "Merit".into(),
+                    label_ar: None,
                     minimum_score: d("70"),
                 },
                 GradeBand {
                     code: "D".into(),
                     label: "Distinction".into(),
+                    label_ar: None,
                     minimum_score: d("88"),
                 },
             ],

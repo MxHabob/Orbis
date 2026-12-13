@@ -13496,6 +13496,7 @@
         "properties": {
           "code": { "type": "string" },
           "label": { "type": "string" },
+          "label_ar": { "type": "string", "nullable": true },
           "minimum_score": { "type": "string" }
         }
       },
@@ -16618,6 +16619,7 @@
           "first_name": { "type": "string" },
           "first_name_ar": { "type": "string", "nullable": true },
           "full_name": { "type": "string" },
+          "full_name_ar": { "type": "string", "nullable": true },
           "gender": { "type": "string" },
           "graduated_at": {
             "type": "string",

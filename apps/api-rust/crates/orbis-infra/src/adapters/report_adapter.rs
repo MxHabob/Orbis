@@ -1494,8 +1494,8 @@ impl OrgContextResolver for DbOrgContextResolver {
             email: None,
             website: organization_metadata_text(&org.metadata, "website"),
             primary_color: org.primary_color.clone(),
-            country_name: organization_metadata_text(&org.metadata, "country_name")
-                .or_else(|| organization_metadata_text(&org.metadata, "country_name_ar"))
+            country_name: organization_metadata_text(&org.metadata, "country_name_ar")
+                .or_else(|| organization_metadata_text(&org.metadata, "country_name"))
                 .or_else(|| organization_metadata_text(&org.metadata, "country"))
                 .or_else(|| {
                     organization_metadata_text(&org.metadata, "country_code").map(|code| {
@@ -1505,16 +1505,16 @@ impl OrgContextResolver for DbOrgContextResolver {
                         .name_ar
                     })
                 }),
-            ministry_name: organization_metadata_text(&org.metadata, "ministry_name").or_else(
-                || {
+            ministry_name: organization_metadata_text(&org.metadata, "ministry_name_ar")
+                .or_else(|| organization_metadata_text(&org.metadata, "ministry_name"))
+                .or_else(|| {
                     let country_code = organization_metadata_text(&org.metadata, "country_code");
                     orbis_domain::entities::country_profile::CountryProfile::resolve(
                         country_code.as_deref(),
                     )
                     .authority_for(&org.institution_type)
                     .map(|authority| authority.ministry_name_ar.clone())
-                },
-            ),
+                }),
             region_name: organization_metadata_text(&org.metadata, "region_name"),
             city: organization_metadata_text(&org.metadata, "city"),
             tax_id: organization_metadata_text(&org.metadata, "tax_id"),
@@ -2782,10 +2782,16 @@ async fn student_document_contexts(
                 .national_id
                 .as_ref()
                 .or(person.passport_number.as_ref());
+            let localized_full_name = if arabic {
+                full_name_ar.as_deref().unwrap_or(&full_name)
+            } else {
+                full_name.as_str()
+            };
             let mut student_data = serde_json::to_value(&student)
                 .map_err(|error| DomainError::Internal(error.to_string()))?;
             let aliases = serde_json::json!({
-                "name": full_name, "nameAr": full_name_ar.as_ref().unwrap_or(&full_name),
+                "name": localized_full_name, "nameAr": full_name_ar.as_ref().unwrap_or(&full_name),
+                "full_name": localized_full_name, "full_name_ar": full_name_ar.as_ref().unwrap_or(&full_name),
                 "studentNumber": student.student_number, "nationalId": national_id, "national_id": national_id,
                 "avatarUrl": person.avatar_url, "avatar_url": person.avatar_url,
                 "sectionId": section.as_ref().map(|section| section.id), "sectionName": section_name,
@@ -2801,7 +2807,7 @@ async fn student_document_contexts(
                 .map_err(|error| DomainError::Internal(error.to_string()))?;
             if let Some(data) = person_data.as_object_mut() {
                 data.remove("normalized_name");
-                data.insert("full_name".into(), serde_json::json!(full_name));
+                data.insert("full_name".into(), serde_json::json!(localized_full_name));
                 data.insert("full_name_ar".into(), serde_json::json!(full_name_ar));
             }
             contexts.push(serde_json::json!({
@@ -4863,15 +4869,25 @@ impl ReportDataProvider for TermResultDataProvider {
         } else {
             "COALESCE(c.name, '') as class_name"
         };
+        let subject_name_expr = if locale.is_rtl() {
+            "COALESCE(NULLIF(TRIM(s.name_ar), ''), s.name, '') as subject_name"
+        } else {
+            "COALESCE(s.name, '') as subject_name"
+        };
+        let period_name_expr = if locale.is_rtl() {
+            "COALESCE(NULLIF(TRIM(ap.name_ar), ''), ap.name, '') as period_name"
+        } else {
+            "COALESCE(ap.name, '') as period_name"
+        };
 
         let mut sql = format!(
             r#"SELECT
             g.id, g.score, COALESCE(g.max_score, 100) as max_score,
             COALESCE(NULLIF(concat_ws(' ', NULLIF(trim(p.first_name_ar), ''), NULLIF(trim(p.middle_name_ar), ''), NULLIF(trim(p.last_name_ar), '')), ''), NULLIF(concat_ws(' ', NULLIF(trim(p.first_name), ''), NULLIF(trim(p.middle_name), ''), NULLIF(trim(p.last_name), '')), ''), p.display_name, st.student_number, '') as student_name,
-            COALESCE(s.name, '') as subject_name,
+            {subject_name_expr},
             COALESCE(s.code, '') as subject_code,
             {class_name_expr},
-            COALESCE(ap.name, '') as period_name
+            {period_name_expr}
         FROM grades g
         LEFT JOIN students st ON g.student_id = st.id
         LEFT JOIN persons p ON st.person_id = p.id
@@ -6081,15 +6097,25 @@ impl ReportDataProvider for AnnualResultDataProvider {
         } else {
             "COALESCE(c.name, '') as class_name"
         };
+        let subject_name_expr = if locale.is_rtl() {
+            "COALESCE(NULLIF(TRIM(s.name_ar), ''), s.name, '') as subject_name"
+        } else {
+            "COALESCE(s.name, '') as subject_name"
+        };
+        let year_name_expr = if locale.is_rtl() {
+            "COALESCE(NULLIF(TRIM(ay.name_ar), ''), ay.name, '') as year_name"
+        } else {
+            "COALESCE(ay.name, '') as year_name"
+        };
 
         let mut sql = format!(
             r#"SELECT
             g.id, g.score, COALESCE(g.max_score, 100) as max_score,
             COALESCE(NULLIF(concat_ws(' ', NULLIF(trim(p.first_name_ar), ''), NULLIF(trim(p.middle_name_ar), ''), NULLIF(trim(p.last_name_ar), '')), ''), NULLIF(concat_ws(' ', NULLIF(trim(p.first_name), ''), NULLIF(trim(p.middle_name), ''), NULLIF(trim(p.last_name), '')), ''), p.display_name, st.student_number, '') as student_name,
-            COALESCE(s.name, '') as subject_name,
+            {subject_name_expr},
             COALESCE(s.code, '') as subject_code,
             {class_name_expr},
-            COALESCE(ay.name, '') as year_name
+            {year_name_expr}
         FROM grades g
         LEFT JOIN students st ON g.student_id = st.id
         LEFT JOIN persons p ON st.person_id = p.id
@@ -6295,6 +6321,22 @@ impl ReportDataProvider for AcademicCertificateDataProvider {
             "COALESCE(c.name, '') as class_name"
         };
 
+        let subject_name_expr = if locale.is_rtl() {
+            "COALESCE(NULLIF(TRIM(s.name_ar), ''), s.name, '') as subject_name"
+        } else {
+            "COALESCE(s.name, '') as subject_name"
+        };
+        let year_name_expr = if locale.is_rtl() {
+            "COALESCE(NULLIF(TRIM(ay.name_ar), ''), ay.name, '') as year_name"
+        } else {
+            "COALESCE(ay.name, '') as year_name"
+        };
+        let period_name_expr = if locale.is_rtl() {
+            "COALESCE(NULLIF(TRIM(ap.name_ar), ''), ap.name, '') as period_name"
+        } else {
+            "COALESCE(ap.name, '') as period_name"
+        };
+
         let mut sql = format!(
             r#"SELECT
             g.id, g.student_id, s.id as subject_id, g.score, COALESCE(g.max_score, 100) as max_score,
@@ -6306,11 +6348,12 @@ impl ReportDataProvider for AcademicCertificateDataProvider {
             COALESCE(parent_ap.sort_order, 1) as parent_sort_order,
             COALESCE(NULLIF(concat_ws(' ', NULLIF(trim(p.first_name_ar), ''), NULLIF(trim(p.middle_name_ar), ''), NULLIF(trim(p.last_name_ar), '')), ''), NULLIF(concat_ws(' ', NULLIF(trim(p.first_name), ''), NULLIF(trim(p.middle_name), ''), NULLIF(trim(p.last_name), '')), ''), p.display_name, st.student_number, '') as student_name,
             COALESCE(sn_agg.seating_number, '') as seat_number,
-            COALESCE(s.name, '') as subject_name,
+            {subject_name_expr},
+            COALESCE(NULLIF(TRIM(s.name_ar), ''), s.name, '') as subject_name_ar,
             COALESCE(s.code, '') as subject_code,
             {class_name_expr},
-            COALESCE(ay.name, '') as year_name,
-            COALESCE(ap.name, '') as period_name
+            {year_name_expr},
+            {period_name_expr}
         FROM grades g
         LEFT JOIN students st ON g.student_id = st.id
         LEFT JOIN persons p ON st.person_id = p.id
@@ -6382,6 +6425,7 @@ impl ReportDataProvider for AcademicCertificateDataProvider {
             student_name: String,
             class_name: String,
             subject_name: String,
+            subject_name_ar: String,
             subject_code: String,
             max_score: f64,
             t1_cw: f64,
@@ -6460,6 +6504,9 @@ impl ReportDataProvider for AcademicCertificateDataProvider {
                         subject_name: row
                             .try_get::<String>("", "subject_name")
                             .unwrap_or_default(),
+                        subject_name_ar: row
+                            .try_get::<String>("", "subject_name_ar")
+                            .unwrap_or_default(),
                         subject_code: row
                             .try_get::<String>("", "subject_code")
                             .unwrap_or_default(),
@@ -6502,26 +6549,44 @@ impl ReportDataProvider for AcademicCertificateDataProvider {
                 0.0
             };
 
-            let appreciation = if pct >= 90.0 {
-                "ممتاز / Excellent"
+            let appreciation = if locale.is_rtl() {
+                if pct >= 90.0 {
+                    "ممتاز"
+                } else if pct >= 80.0 {
+                    "جيد جداً"
+                } else if pct >= 65.0 {
+                    "جيد"
+                } else if pct >= 50.0 {
+                    "مقبول"
+                } else {
+                    "ضعيف"
+                }
+            } else if pct >= 90.0 {
+                "Excellent"
             } else if pct >= 80.0 {
-                "جيد جداً / Very Good"
+                "Very Good"
             } else if pct >= 65.0 {
-                "جيد / Good"
+                "Good"
             } else if pct >= 50.0 {
-                "مقبول / Pass"
+                "Pass"
             } else {
-                "ضعيف / Fail"
+                "Fail"
             };
 
-            let status = if score >= min { "ناجح" } else { "راسب" };
+            let status = if locale.is_rtl() {
+                if score >= min { "ناجح" } else { "راسب" }
+            } else if score >= min {
+                "Pass"
+            } else {
+                "Fail"
+            };
 
             data_rows.push(serde_json::json!({
                 "seq": seq,
                 "student_name": entry.student_name,
                 "class_name": entry.class_name,
                 "subject_name": entry.subject_name,
-                "subject_name_ar": entry.subject_name,
+                "subject_name_ar": entry.subject_name_ar,
                 "subject_code": entry.subject_code,
                 "max_score": max,
                 "min_score": min,
@@ -9515,7 +9580,7 @@ mod student_print_tests {
         assert_eq!(records.len(), 101);
         assert_eq!(records[0]["student"]["studentNumber"], "S-100");
         assert_eq!(records[0]["student"]["nameAr"], "أحمد محمد");
-        assert_eq!(records[100]["student"]["name"], "Student 0 Surname");
+        assert_eq!(records[100]["student"]["name"], "أحمد محمد");
 
         let (_, _, _, _, _, _, _, template) =
             crate::repositories::template_catalog::get_master_template_definitions()

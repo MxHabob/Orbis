@@ -2088,6 +2088,7 @@ export type GoogleAuthRequest = {
 export type GradeBand = {
   code: string;
   label: string;
+  label_ar?: string | null;
   minimum_score: string;
 };
 
@@ -3642,6 +3643,7 @@ export type StudentDto = {
   first_name: string;
   first_name_ar?: string | null;
   full_name: string;
+  full_name_ar?: string | null;
   gender: string;
   graduated_at?: string | null;
   id: string;

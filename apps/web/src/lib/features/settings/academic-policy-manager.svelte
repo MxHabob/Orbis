@@ -44,6 +44,7 @@ interface InputEditor {
 interface GradeBandEditor {
   code: string;
   label: string;
+  label_ar: string;
   minimum: string;
 }
 
@@ -172,6 +173,7 @@ function hydrateFromSettings(settings: CalculationEngineSettings) {
       outcomePolicy?.grade_bands.map((band) => ({
         code: band.code,
         label: band.label,
+        label_ar: (band as { label_ar?: string | null }).label_ar ?? "",
         minimum: String(band.minimum_score),
       })) ?? [],
     rankingEnabled: settings.ranking_enabled,
@@ -251,6 +253,7 @@ function buildOutcomePolicy(): CalculationOutcomePolicy | null {
     grade_bands: form.gradeBands.map((band) => ({
       code: band.code.trim(),
       label: band.label.trim(),
+      label_ar: band.label_ar.trim() || null,
       minimum_score: band.minimum,
     })),
   };
@@ -569,6 +572,7 @@ function replaceCustomPlan() {
                           form.gradeBands.push({
                             code: `band_${form.gradeBands.length + 1}`,
                             label: "",
+                            label_ar: "",
                             minimum: "",
                           })}
                         disabled={isSaving}
@@ -579,16 +583,17 @@ function replaceCustomPlan() {
 
                     {#if form.gradeBands.length > 0}
                       <div class="hidden grid-cols-12 gap-3 px-1 text-[11px] font-medium text-muted-foreground sm:grid">
-                        <span class="col-span-3">{m.settings_calc_band_code()}</span>
-                        <span class="col-span-5">{m.settings_calc_band_label()}</span>
-                        <span class="col-span-3">{m.settings_calc_band_min()}</span>
+                        <span class="col-span-2">{m.settings_calc_band_code()}</span>
+                        <span class="col-span-3">{m.settings_calc_band_label()} (AR)</span>
+                        <span class="col-span-4">{m.settings_calc_band_label()} (EN)</span>
+                        <span class="col-span-2">{m.settings_calc_band_min()}</span>
                         <span class="col-span-1 text-center"></span>
                       </div>
 
                       <div class="flex flex-col gap-2.5">
                         {#each form.gradeBands as band, index (index)}
                           <div class="grid grid-cols-1 items-center gap-2.5 rounded-lg border border-border/50 bg-card/40 p-3 sm:grid-cols-12 sm:border-0 sm:bg-transparent sm:p-0">
-                            <div class="sm:col-span-3">
+                            <div class="sm:col-span-2">
                               <Input
                                 class="h-8 text-xs"
                                 placeholder={m.settings_calc_band_code()}
@@ -596,7 +601,15 @@ function replaceCustomPlan() {
                                 disabled={isSaving}
                               />
                             </div>
-                            <div class="sm:col-span-5">
+                            <div class="sm:col-span-3">
+                              <Input
+                                class="h-8 text-xs"
+                                placeholder={m.settings_calc_band_label()}
+                                bind:value={band.label_ar}
+                                disabled={isSaving}
+                              />
+                            </div>
+                            <div class="sm:col-span-4">
                               <Input
                                 class="h-8 text-xs"
                                 placeholder={m.settings_calc_band_label()}
@@ -604,7 +617,7 @@ function replaceCustomPlan() {
                                 disabled={isSaving}
                               />
                             </div>
-                            <div class="sm:col-span-3">
+                            <div class="sm:col-span-2">
                               <Input
                                 type="number"
                                 step="any"

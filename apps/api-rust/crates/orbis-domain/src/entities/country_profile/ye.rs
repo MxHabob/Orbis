@@ -759,7 +759,7 @@ pub fn school_assessment_schemes(
         effective_date: None,
         policy_version: 1,
         min_attendance_ratio: Some(Decimal::new(75, 2)),
-        pass_threshold: Some(Decimal::new(50, 2)),
+        pass_threshold: Some(Decimal::from(50)),
         created_at: now,
         updated_at: now,
     };
@@ -798,7 +798,7 @@ pub fn school_assessment_schemes(
         effective_date: None,
         policy_version: 1,
         min_attendance_ratio: Some(Decimal::new(75, 2)),
-        pass_threshold: Some(Decimal::new(50, 2)),
+        pass_threshold: Some(Decimal::from(50)),
         created_at: now,
         updated_at: now,
     };

@@ -2119,9 +2119,11 @@ fn period_card_to_context(
 
     let localized_section_name =
         localized_name(is_rtl, &card.section_name, card.section_name_ar.as_deref());
+    let localized_student_name =
+        localized_name(is_rtl, &card.student_name, card.student_name_ar.as_deref());
     build_certificate_context_envelope(
         card.student_id,
-        &card.student_name,
+        &localized_student_name,
         card.student_name_ar.as_deref(),
         card.student_number.as_deref(),
         &localized_section_name,
@@ -2214,9 +2216,11 @@ fn term_card_to_context(
 
     let localized_section_name =
         localized_name(is_rtl, &card.section_name, card.section_name_ar.as_deref());
+    let localized_student_name =
+        localized_name(is_rtl, &card.student_name, card.student_name_ar.as_deref());
     build_certificate_context_envelope(
         card.student_id,
-        &card.student_name,
+        &localized_student_name,
         card.student_name_ar.as_deref(),
         card.student_number.as_deref(),
         &localized_section_name,
@@ -2435,9 +2439,11 @@ fn annual_card_to_context(
 
     let localized_section_name =
         localized_name(is_rtl, &card.section_name, card.section_name_ar.as_deref());
+    let localized_student_name =
+        localized_name(is_rtl, &card.student_name, card.student_name_ar.as_deref());
     let mut context = build_certificate_context_envelope(
         card.student_id,
-        &card.student_name,
+        &localized_student_name,
         card.student_name_ar.as_deref(),
         card.student_number.as_deref(),
         &localized_section_name,
@@ -2487,7 +2493,10 @@ pub(crate) async fn resolve_class_certificate_contexts(
     section_id: Uuid,
     req: ClassCertificateContextsRequest,
 ) -> Result<ClassCertificateContextsResponse, ApiError> {
-    let is_rtl = req.locale.as_deref().unwrap_or("ar") == "ar";
+    let is_rtl = orbis_domain::entities::report::ReportLocale::from_str(
+        req.locale.as_deref().unwrap_or("ar"),
+    )
+    .is_rtl();
     let student_filter: Option<std::collections::HashSet<Uuid>> = req
         .student_ids
         .filter(|ids| !ids.is_empty())
@@ -2716,7 +2725,7 @@ pub(crate) async fn resolve_class_certificate_contexts(
         .collect();
 
     Ok(ClassCertificateContextsResponse {
-        document_type: "MIDTERM_CERTIFICATE".to_string(),
+        document_type: "TERM_CERTIFICATE".to_string(),
         contexts,
     })
 }

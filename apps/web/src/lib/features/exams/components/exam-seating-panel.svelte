@@ -349,14 +349,14 @@ async function submitGenerate(event: SubmitEvent) {
                 {assignStudentId
                   ? (() => {
                       const st = studentMap.get(assignStudentId);
-                      const fullNameAr = (st as { full_name_ar?: string | null } | undefined)?.full_name_ar;
+                      const fullNameAr = st?.full_name_ar || st?.name_ar;
                       return st ? (isArabic ? fullNameAr || st.full_name : st.full_name) : assignStudentId;
                     })()
                   : m.exams_col_student()}
               </SelectTrigger>
               <SelectContent>
                 {#each students as st (st.id)}
-                  {@const fullNameAr = (st as { full_name_ar?: string | null }).full_name_ar}
+                  {@const fullNameAr = st.full_name_ar || st.name_ar}
                   <SelectItem value={st.id}>
                     {isArabic ? fullNameAr || st.full_name : st.full_name}
                   </SelectItem>
