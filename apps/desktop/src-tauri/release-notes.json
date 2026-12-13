@@ -2,10 +2,28 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "1.2.32",
+      "releaseDate": "2026-12-13",
+      "title": "Orbis v1.2.32",
+      "subtitle": "Discover what's new in this release.",
+      "sections": [
+        {
+          "type": "fix",
+          "title": "Fixed",
+          "items": [
+            {
+              "title": "Fixed",
+              "description": "avoid QuadConstraintStream arity limit in teacherMaxDailyHours (solver)"
+            }
+          ]
+        }
+      ]
+    },
+    {
       "version": "1.2.31",
       "releaseDate": "2026-12-12",
       "title": "Orbis v1.2.31",
-      "subtitle": "Discover what's new in this release.",
+      "subtitle": "Orbis v1.2.31 improves timetable and exam scheduling reliability (unassigned teacher handling, clock-hour vs. period quotas, unified exam slots, and dynamic weekend rules), fixes inline text editing and organization/country variables in templates, upgrades student certificates to A5 and registration forms to multi-page, and enables automatic channel creation during Mulverse release sync.",
       "sections": [
         {
           "type": "feature",
