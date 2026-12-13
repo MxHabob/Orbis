@@ -359,7 +359,19 @@ const sectionSubjectsQuery = createQuery(() => ({
 }));
 
 const timeSlots = $derived(timeSlotsQuery.data ?? []);
-const regularSlots = $derived(timeSlots.filter((slot) => !slot.is_break));
+const regularSlots = $derived.by(() => {
+  const seen = new Set<string>();
+  const unique: typeof timeSlots = [];
+  for (const slot of timeSlots) {
+    if (slot.is_break) continue;
+    const key = `${slot.day_of_week}:${slot.slot_index}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      unique.push(slot);
+    }
+  }
+  return unique;
+});
 const availableSolverDays = $derived.by(() => {
   const order = new Map(
     getWeekdayOptions(academicContext.weekStartsOn).map((weekday, index) => [
@@ -387,12 +399,23 @@ const maxSolverSlotNumber = $derived(
     : 7,
 );
 const teacherAssignedHours = $derived.by(() => {
+  const activeTeacherIds = new Set(teachers.map((t) => String(t.id)));
   const map = new Map<string, number>();
   for (const item of sectionSubjects) {
-    if (!item.instructor_id) continue;
+    const primaryId = item.instructor_id ?? "";
+    const primaryInactiveOrExcluded =
+      Boolean(primaryId) &&
+      (!activeTeacherIds.has(primaryId) ||
+        teacherConstraints[primaryId]?.allowed_days?.length === 0);
+    const subId = item.substitute_instructor_id ?? "";
+    const effectiveTeacherId =
+      primaryInactiveOrExcluded && subId && activeTeacherIds.has(subId)
+        ? subId
+        : primaryId;
+    if (!effectiveTeacherId) continue;
     map.set(
-      item.instructor_id,
-      (map.get(item.instructor_id) ?? 0) + (Number(item.weekly_hours) || 0),
+      effectiveTeacherId,
+      (map.get(effectiveTeacherId) ?? 0) + (Number(item.weekly_hours) || 0),
     );
   }
   return map;
@@ -482,7 +505,7 @@ const capacityIssues = $derived.by(() => {
   }
   return [...quotaByClass.entries()]
     .filter(([, weeklyQuota]) => weeklyQuota > regularSlots.length)
-    .map(([sectionId]) => sectionId);
+    .map(([sectionId, weeklyQuota]) => ({ sectionId, weeklyQuota }));
 });
 
 const isPeriodReadOnly = $derived(
@@ -525,11 +548,21 @@ const readinessIssues = $derived.by(() => {
       }),
     );
   }
-  for (const sectionId of capacityIssues) {
+  for (const { sectionId, weeklyQuota } of capacityIssues) {
     issues.push(
-      m.academics_studio_capacity_exceeded({
-        name: getClassName(sectionId),
-      }),
+      `${m.academics_studio_capacity_exceeded({ name: getClassName(sectionId) })} (${weeklyQuota}/${regularSlots.length})`,
+    );
+  }
+  if (isPeriodReadOnly) {
+    issues.push(m.academics_studio_locked_period());
+  }
+  return issues;
+});
+const readinessWarnings = $derived.by(() => {
+  const warnings: string[] = [];
+  if (missingTeachers.length > 0) {
+    warnings.push(
+      m.academics_studio_missing_teachers({ count: missingTeachers.length }),
     );
   }
   for (const teacher of teachers) {
@@ -542,7 +575,7 @@ const readinessIssues = $derived.by(() => {
       : undefined;
     const maxWeekly = override?.max_weekly_hours ?? empRule?.max_weekly_hours;
     if (maxWeekly != null && maxWeekly > 0 && assigned > maxWeekly) {
-      issues.push(
+      warnings.push(
         m.exams_studio_teacher_quota_exceeded({
           name: getTeacherDisplayName(teacher),
           assigned,
@@ -552,17 +585,14 @@ const readinessIssues = $derived.by(() => {
     }
   }
   if (rooms.length > 0 && classesWithCurriculum.length > rooms.length) {
-    issues.push(
+    warnings.push(
       m.exams_studio_rooms_shortage({
         rooms: rooms.length,
         sections: classesWithCurriculum.length,
       }),
     );
   }
-  if (isPeriodReadOnly) {
-    issues.push(m.academics_studio_locked_period());
-  }
-  return issues;
+  return warnings;
 });
 const solveStatusQuery = createQuery(() => ({
   queryKey: ["timetable-solve-status", orgId, activeJobId],
@@ -1269,9 +1299,7 @@ const pageError = $derived(
     sectionSubjectsCount={sectionSubjects.length}
     {pendingLessonCount}
     {readinessIssues}
-    readinessWarnings={missingTeachers.length > 0
-      ? [m.academics_studio_missing_teachers({ count: missingTeachers.length })]
-      : []}
+    {readinessWarnings}
     {canGenerate}
     {canApplySolution}
     {isSolving}

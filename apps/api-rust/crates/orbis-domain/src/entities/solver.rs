@@ -339,11 +339,34 @@ pub struct PinnedLessonDto {
     pub room_id: Option<String>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct TimetableDiagnosticItem {
+    pub code: String,
+    pub severity: String, // "error" | "warning" | "info"
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub entity_id: Option<String>,
+    pub message: String,
+    pub message_ar: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct TimetableDiagnostics {
+    pub is_feasible: bool,
+    pub hard_conflicts: i64,
+    pub soft_penalty: i64,
+    pub section_gaps: i64,
+    pub teacher_gaps: i64,
+    #[serde(default)]
+    pub items: Vec<TimetableDiagnosticItem>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TimetableSolution {
     pub job_id: String,
     pub assignments: Vec<LessonAssignmentDto>,
     pub score: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub diagnostics: Option<TimetableDiagnostics>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

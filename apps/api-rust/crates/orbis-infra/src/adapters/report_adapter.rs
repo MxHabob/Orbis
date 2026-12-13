@@ -1833,18 +1833,25 @@ fn fill_missing_row_grade_labels(
         let Some(pct_dec) = rust_decimal::Decimal::from_f64(pct) else {
             continue;
         };
-        let Some(band) = academic
-            .grade_bands
-            .iter()
-            .filter(|b| pct_dec >= b.minimum_score)
-            .max_by_key(|b| b.minimum_score)
-        else {
-            continue;
-        };
-        let label = if band.label_ar.trim().is_empty() {
-            &band.label
+        let row_failed = map
+            .get("status")
+            .and_then(|v| v.as_str())
+            .is_some_and(|s| {
+                matches!(
+                    s.trim().to_ascii_lowercase().as_str(),
+                    "failed" | "fail" | "deprived" | "absent" | "repeated" | "راسب" | "محروم"
+                )
+            });
+        let policy = academic.to_academic_policy(Uuid::nil());
+        let eval = policy.evaluate_percentage_with_threshold(
+            pct_dec,
+            policy.passing_threshold_percentage,
+            row_failed,
+        );
+        let label = if eval.letter_grade_ar.trim().is_empty() {
+            eval.letter_grade
         } else {
-            &band.label_ar
+            eval.letter_grade_ar
         };
         for key in ["gradeLetter", "appreciation"] {
             if map
@@ -1939,32 +1946,23 @@ fn enrich_summary_fields(
             .entry("percentage")
             .or_insert_with(|| serde_json::json!(format!("{rounded_pct:.1}%")));
 
-        let matched_band = rust_decimal::Decimal::from_f64(pct).and_then(|pct_dec| {
-            academic
+        let policy = academic.to_academic_policy(Uuid::nil());
+        let (app_ar, app_en) = if let Some(pct_dec) = rust_decimal::Decimal::from_f64(pct) {
+            let eval = policy.evaluate_percentage(pct_dec);
+            let ar = if eval.letter_grade_ar.trim().is_empty() {
+                eval.letter_grade.clone()
+            } else {
+                eval.letter_grade_ar.clone()
+            };
+            let en = policy
                 .grade_bands
                 .iter()
-                .filter(|b| pct_dec >= b.minimum_score)
-                .max_by_key(|b| b.minimum_score)
-        });
-        let (app_ar, app_en) = if let Some(band) = matched_band {
-            (
-                if band.label_ar.trim().is_empty() {
-                    band.label.clone()
-                } else {
-                    band.label_ar.clone()
-                },
-                band.label.clone(),
-            )
-        } else if pct >= 90.0 {
-            ("ممتاز".into(), "Excellent".into())
-        } else if pct >= 80.0 {
-            ("جيد جداً".into(), "Very Good".into())
-        } else if pct >= 70.0 {
-            ("جيد".into(), "Good".into())
-        } else if pct >= 50.0 {
-            ("مقبول".into(), "Pass".into())
+                .find(|b| b.code == eval.letter_grade)
+                .map(|b| b.label.clone())
+                .unwrap_or_else(|| if eval.is_passed { "Pass".into() } else { "Fail".into() });
+            (ar, en)
         } else {
-            ("ضعيف".into(), "Weak".into())
+            ("راسب".into(), "Fail".into())
         };
         summary
             .entry("appreciation")
@@ -4812,26 +4810,38 @@ pub struct TermResultDataProvider {
     pub db: DatabaseConnection,
 }
 
-async fn resolve_passing_ratio(db: &sea_orm::DatabaseConnection, org_id: Uuid) -> f64 {
+async fn resolve_academic_settings(
+    db: &sea_orm::DatabaseConnection,
+    org_id: Uuid,
+) -> orbis_domain::entities::settings::AcademicSettings {
     use crate::models::organization;
     use sea_orm::EntityTrait;
 
     if let Ok(Some(org)) = organization::Entity::find_by_id(org_id).one(db).await {
-        if let Some(val) = org
-            .settings
-            .as_ref()
-            .and_then(|s| s.get("academic"))
-            .and_then(|a| a.get("passing_threshold_percentage"))
-        {
-            let pct = val
-                .as_f64()
-                .or_else(|| val.as_str().and_then(|s| s.parse::<f64>().ok()));
-            if let Some(pct) = pct.filter(|p| *p > 0.0 && *p <= 100.0) {
-                return pct / 100.0;
+        if let Some(academic_val) = org.settings.as_ref().and_then(|s| s.get("academic")) {
+            if let Ok(parsed) = serde_json::from_value::<
+                orbis_domain::entities::settings::AcademicSettings,
+            >(academic_val.clone())
+            {
+                return parsed;
             }
         }
     }
-    0.5
+    orbis_domain::entities::settings::AcademicSettings::default()
+}
+
+async fn resolve_passing_ratio(db: &sea_orm::DatabaseConnection, org_id: Uuid) -> f64 {
+    use rust_decimal::prelude::ToPrimitive;
+    let academic = resolve_academic_settings(db, org_id).await;
+    let pct = academic
+        .passing_threshold_percentage
+        .to_f64()
+        .unwrap_or(50.0);
+    if pct > 0.0 && pct <= 100.0 {
+        pct / 100.0
+    } else {
+        0.5
+    }
 }
 
 #[async_trait]
@@ -4858,7 +4868,13 @@ impl ReportDataProvider for TermResultDataProvider {
     ) -> Result<ReportDataset, DomainError> {
         use sea_orm::{ConnectionTrait, Statement};
 
-        let pass_ratio = resolve_passing_ratio(&self.db, org_id).await;
+        let academic_settings = resolve_academic_settings(&self.db, org_id).await;
+        let policy = academic_settings.to_academic_policy(org_id);
+        let pass_ratio = {
+            use rust_decimal::prelude::ToPrimitive;
+            let pct = policy.passing_threshold_percentage.to_f64().unwrap_or(50.0);
+            if pct > 0.0 && pct <= 100.0 { pct / 100.0 } else { 0.5 }
+        };
 
         let student_filter = parse_uuid_param(parameters, "student_id")?;
         let period_filter = parse_uuid_param(parameters, "period_id")?;
@@ -6087,7 +6103,13 @@ impl ReportDataProvider for AnnualResultDataProvider {
     ) -> Result<ReportDataset, DomainError> {
         use sea_orm::{ConnectionTrait, Statement};
 
-        let pass_ratio = resolve_passing_ratio(&self.db, org_id).await;
+        let academic_settings = resolve_academic_settings(&self.db, org_id).await;
+        let policy = academic_settings.to_academic_policy(org_id);
+        let pass_ratio = {
+            use rust_decimal::prelude::ToPrimitive;
+            let pct = policy.passing_threshold_percentage.to_f64().unwrap_or(50.0);
+            if pct > 0.0 && pct <= 100.0 { pct / 100.0 } else { 0.5 }
+        };
 
         let student_filter = parse_uuid_param(parameters, "student_id")?;
         let class_filter = parse_uuid_param(parameters, "class_id")?;
@@ -6309,7 +6331,13 @@ impl ReportDataProvider for AcademicCertificateDataProvider {
     ) -> Result<ReportDataset, DomainError> {
         use sea_orm::{ConnectionTrait, Statement};
 
-        let pass_ratio = resolve_passing_ratio(&self.db, org_id).await;
+        let academic_settings = resolve_academic_settings(&self.db, org_id).await;
+        let policy = academic_settings.to_academic_policy(org_id);
+        let pass_ratio = {
+            use rust_decimal::prelude::ToPrimitive;
+            let pct = policy.passing_threshold_percentage.to_f64().unwrap_or(50.0);
+            if pct > 0.0 && pct <= 100.0 { pct / 100.0 } else { 0.5 }
+        };
         let student_filter = parse_uuid_param(parameters, "student_id")?;
         let class_filter = parse_uuid_param(parameters, "class_id")?;
         let year_filter = parse_uuid_param(parameters, "year_id")?;
@@ -6530,6 +6558,7 @@ impl ReportDataProvider for AcademicCertificateDataProvider {
             }
         }
 
+        let mut any_subject_failed = false;
         for key in agg_order {
             let Some(entry) = agg_map.remove(&key) else {
                 continue;
@@ -6551,33 +6580,38 @@ impl ReportDataProvider for AcademicCertificateDataProvider {
                 0.0
             };
 
-            let appreciation = if locale.is_rtl() {
-                if pct >= 90.0 {
-                    "ممتاز"
-                } else if pct >= 80.0 {
-                    "جيد جداً"
-                } else if pct >= 65.0 {
-                    "جيد"
-                } else if pct >= 50.0 {
-                    "مقبول"
+            let eval = rust_decimal::Decimal::try_from(pct)
+                .ok()
+                .map(|pct_dec| policy.evaluate_percentage(pct_dec));
+            let passed = eval.as_ref().map(|e| e.is_passed).unwrap_or(score >= min);
+            if !passed {
+                any_subject_failed = true;
+            }
+
+            let appreciation = if let Some(ref e) = eval {
+                if locale.is_rtl() {
+                    if e.letter_grade_ar.trim().is_empty() {
+                        e.letter_grade.clone()
+                    } else {
+                        e.letter_grade_ar.clone()
+                    }
                 } else {
-                    "ضعيف"
+                    policy
+                        .grade_bands
+                        .iter()
+                        .find(|b| b.code == e.letter_grade)
+                        .map(|b| b.label.clone())
+                        .unwrap_or_else(|| if e.is_passed { "Pass".into() } else { "Fail".into() })
                 }
-            } else if pct >= 90.0 {
-                "Excellent"
-            } else if pct >= 80.0 {
-                "Very Good"
-            } else if pct >= 65.0 {
-                "Good"
-            } else if pct >= 50.0 {
-                "Pass"
+            } else if locale.is_rtl() {
+                "راسب".into()
             } else {
-                "Fail"
+                "Fail".into()
             };
 
             let status = if locale.is_rtl() {
-                if score >= min { "ناجح" } else { "راسب" }
-            } else if score >= min {
+                if passed { "ناجح" } else { "راسب" }
+            } else if passed {
                 "Pass"
             } else {
                 "Fail"
@@ -6611,25 +6645,31 @@ impl ReportDataProvider for AcademicCertificateDataProvider {
         } else {
             0.0
         };
+        let overall_eval = rust_decimal::Decimal::try_from(overall_pct)
+            .ok()
+            .map(|pct_dec| policy.evaluate_percentage(pct_dec));
+        let overall_passed = !any_subject_failed
+            && overall_eval
+                .as_ref()
+                .map(|e| e.is_passed)
+                .unwrap_or(total_score >= min_total);
         let final_status = if total_count == 0 {
             ""
-        } else if total_score >= min_total {
+        } else if overall_passed {
             "ناجح / منتقل للصف التالي"
         } else {
             "راسب / دور ثان"
         };
         let overall_appreciation = if total_count == 0 {
-            ""
-        } else if overall_pct >= 90.0 {
-            "ممتاز"
-        } else if overall_pct >= 80.0 {
-            "جيد جداً"
-        } else if overall_pct >= 65.0 {
-            "جيد"
-        } else if overall_pct >= 50.0 {
-            "مقبول"
+            String::new()
+        } else if let Some(ref e) = overall_eval {
+            if e.letter_grade_ar.trim().is_empty() {
+                e.letter_grade.clone()
+            } else {
+                e.letter_grade_ar.clone()
+            }
         } else {
-            "ضعيف"
+            "راسب".into()
         };
 
         Ok(ReportDataset {

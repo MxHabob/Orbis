@@ -5564,10 +5564,8 @@ impl AssessmentService {
             .iter()
             .map(|scheme| (scheme.id, scheme.clone()))
             .collect::<HashMap<_, _>>();
-        let _monthly_fallback_max =
-            resolve_scheme_for_period(period_opt.as_ref(), None, &org_schemes)
-                .map(|s| s.max_score)
-                .filter(|max| *max > Decimal::ZERO);
+        let default_period_scheme =
+            resolve_scheme_for_period(period_opt.as_ref(), None, &org_schemes).cloned();
 
         struct CachedPeriodSubject {
             subject_id: Uuid,
@@ -5586,16 +5584,14 @@ impl AssessmentService {
                 Some(s) => (s.code.clone(), s.name.clone(), s.name_ar.clone()),
                 None => ("SUBJ".into(), "Subject".into(), None),
             };
-            let scheme = cs
-                .scheme_id
-                .map(|id| {
-                    schemes_by_id.get(&id).cloned().ok_or_else(|| {
-                        DomainError::BusinessRule(
-                            "Section subject references an unavailable assessment scheme".into(),
-                        )
-                    })
-                })
-                .transpose()?;
+            let scheme = match cs.scheme_id {
+                Some(id) => Some(schemes_by_id.get(&id).cloned().ok_or_else(|| {
+                    DomainError::BusinessRule(
+                        "Section subject references an unavailable assessment scheme".into(),
+                    )
+                })?),
+                None => default_period_scheme.clone(),
+            };
             let all_grades = self
                 .grade_repo
                 .find_by_org_section_subject_and_students(org_id, cs.id, &student_ids, &[period_id])
@@ -5684,8 +5680,12 @@ impl AssessmentService {
                     Decimal::ZERO
                 };
                 let pct = apply_rounding(raw_pct, policy.rounding_mode, policy.decimal_places);
-                let pass_threshold =
-                    policy.effective_passing_threshold(subj.subject_id, &subj.subject_code);
+                let eval = policy.evaluate_subject_percentage(
+                    subj.subject_id,
+                    &subj.subject_code,
+                    pct,
+                    any_deprived,
+                );
                 let counts_in_total =
                     policy.subject_counts_in_total(subj.subject_id, &subj.subject_code);
                 let status = if any_deprived {
@@ -5696,9 +5696,9 @@ impl AssessmentService {
                     })
                 {
                     AcademicStatus::Incomplete
-                } else if pct >= policy.honors_threshold_percentage {
+                } else if eval.is_honors {
                     AcademicStatus::PassedWithHonors
-                } else if pct >= pass_threshold {
+                } else if eval.is_passed {
                     AcademicStatus::Passed
                 } else {
                     AcademicStatus::Failed
@@ -5712,7 +5712,7 @@ impl AssessmentService {
                     breakdown,
                     percentage: pct,
                     letter_grade: (status != AcademicStatus::Incomplete)
-                        .then(|| AcademicCalculationEngine::resolve_letter_grade(pct, &policy)),
+                        .then_some(eval.letter_grade),
                     status,
                     counts_in_total,
                 });
