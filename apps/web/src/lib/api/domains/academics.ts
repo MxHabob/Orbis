@@ -95,18 +95,31 @@ import {
   getSession2 as sdk_getSession2,
   updateSession as sdk_updateSession,
   deleteSession as sdk_deleteSession,
+  lockSeating as sdk_lockSeating,
+  lockSecrets as sdk_lockSecrets,
+  getReconciliation as sdk_getReconciliation,
+  approveSessionGrades as sdk_approveSessionGrades,
   scheduleExam as sdk_scheduleExam,
   scheduleExamsBulk as sdk_scheduleExamsBulk,
   listSchedules as sdk_listSchedules,
   deleteSchedule as sdk_deleteSchedule,
-  assignSeating as sdk_assignSeating,
+  previewSeating as sdk_previewSeating,
   listSeating as sdk_listSeating,
   generateSeating as sdk_generateSeating,
   deleteSeating as sdk_deleteSeating,
-  assignSecret as sdk_assignSecret,
+  previewSecrets as sdk_previewSecrets,
   listSecrets as sdk_listSecrets,
   generateSecrets as sdk_generateSecrets,
-  deleteSecret as sdk_deleteSecret,
+  markSecretsDelivered as sdk_markSecretsDelivered,
+  listCommittees as sdk_listCommittees,
+  createCommittee as sdk_createCommittee,
+  deleteCommittee as sdk_deleteCommittee,
+  previewCommitteeDistribution as sdk_previewCommitteeDistribution,
+  distributeCommittees as sdk_distributeCommittees,
+  listAttendance2 as sdk_listExamAttendance,
+  recordAttendance as sdk_recordExamAttendance,
+  listCustody as sdk_listExamCustody,
+  recordCustody as sdk_recordExamCustody,
   assignProctor as sdk_assignProctor,
   listProctors as sdk_listProctors,
   deleteProctor as sdk_deleteProctor,
@@ -194,16 +207,26 @@ import type {
   ExamSessionDto,
   ExamScheduleDto,
   SeatingDto,
+  SeatingPreviewDto,
   SecretDto,
+  SecretPreviewDto,
   ProctorDto,
+  CommitteeDto,
+  CommitteeDistributionPreviewDto,
+  ExamAttendanceDto,
+  ExamCustodyLogDto,
+  ReconciliationSummaryDto,
   CreateExamSessionRequest,
   UpdateExamSessionRequest,
   GenerateSeatingRequest,
   GenerateSecretsRequest,
   ScheduleExamRequest,
   ScheduleExamsBulkRequest,
-  AssignSeatingRequest,
-  AssignSecretRequest,
+  CreateCommitteeRequest,
+  DistributeCommitteesRequest,
+  RecordExamAttendanceRequest,
+  RecordCustodyLogRequest,
+  ApproveGradesRequest,
   AssignProctorRequest,
   PaginatedList,
   OverrideRequestListParams,
@@ -1564,7 +1587,7 @@ export function createAcademicsApi(transport: ApiTransport) {
       return json.data;
     },
 
-    // ── Exam ────────────────────────────────────────────────────
+    // ── Exam & Control ──────────────────────────────────────────
     async createExamSession(
       req: CreateExamSessionRequest,
     ): Promise<ExamSessionDto> {
@@ -1573,12 +1596,12 @@ export function createAcademicsApi(transport: ApiTransport) {
       );
     },
 
-    async listExamSessions(periodId: string): Promise<ExamSessionDto[]> {
+    async listExamSessions(periodId?: string): Promise<ExamSessionDto[]> {
       return (
         transport.call(
           sdk_listSessions2({
             client: transport.client,
-            query: { period_id: periodId } as any,
+            query: (periodId ? { period_id: periodId } : {}) as any,
           }),
         ) ?? []
       );
@@ -1609,6 +1632,53 @@ export function createAcademicsApi(transport: ApiTransport) {
       );
     },
 
+    async lockExamSeating(
+      id: string,
+      locked: boolean,
+    ): Promise<ExamSessionDto> {
+      return transport.call(
+        sdk_lockSeating({
+          client: transport.client,
+          path: { id },
+          body: { locked },
+        }),
+      );
+    },
+
+    async lockExamSecrets(
+      id: string,
+      locked: boolean,
+    ): Promise<ExamSessionDto> {
+      return transport.call(
+        sdk_lockSecrets({
+          client: transport.client,
+          path: { id },
+          body: { locked },
+        }),
+      );
+    },
+
+    async getControlReconciliation(
+      id: string,
+    ): Promise<ReconciliationSummaryDto> {
+      return transport.call(
+        sdk_getReconciliation({ client: transport.client, path: { id } }),
+      );
+    },
+
+    async approveControlGrades(
+      id: string,
+      req: ApproveGradesRequest,
+    ): Promise<void> {
+      await transport.call(
+        sdk_approveSessionGrades({
+          client: transport.client,
+          path: { id },
+          body: req,
+        }),
+      );
+    },
+
     async scheduleExam(req: ScheduleExamRequest): Promise<ExamScheduleDto> {
       return transport.call(
         sdk_scheduleExam({ client: transport.client, body: req }),
@@ -1628,7 +1698,7 @@ export function createAcademicsApi(transport: ApiTransport) {
         transport.call(
           sdk_listSchedules({
             client: transport.client,
-            query: { session_id: sessionId },
+            query: { session_id: sessionId } as any,
           }),
         ) ?? []
       );
@@ -1640,9 +1710,11 @@ export function createAcademicsApi(transport: ApiTransport) {
       );
     },
 
-    async assignSeating(req: AssignSeatingRequest): Promise<SeatingDto> {
+    async previewSeating(
+      req: GenerateSeatingRequest,
+    ): Promise<SeatingPreviewDto> {
       return transport.call(
-        sdk_assignSeating({ client: transport.client, body: req }),
+        sdk_previewSeating({ client: transport.client, body: req }),
       );
     },
 
@@ -1651,7 +1723,7 @@ export function createAcademicsApi(transport: ApiTransport) {
         transport.call(
           sdk_listSeating({
             client: transport.client,
-            query: { session_id: sessionId },
+            query: { session_id: sessionId } as any,
           }),
         ) ?? []
       );
@@ -1671,18 +1743,26 @@ export function createAcademicsApi(transport: ApiTransport) {
       );
     },
 
-    async assignSecret(req: AssignSecretRequest): Promise<SecretDto> {
+    async previewSecrets(
+      req: GenerateSecretsRequest,
+    ): Promise<SecretPreviewDto> {
       return transport.call(
-        sdk_assignSecret({ client: transport.client, body: req }),
+        sdk_previewSecrets({ client: transport.client, body: req }),
       );
     },
 
-    async listSecrets(scheduleId: string): Promise<SecretDto[]> {
+    async listSecrets(
+      sessionId: string,
+      scheduleId?: string,
+    ): Promise<SecretDto[]> {
       return (
         transport.call(
           sdk_listSecrets({
             client: transport.client,
-            query: { schedule_id: scheduleId },
+            query: {
+              session_id: sessionId,
+              ...(scheduleId ? { schedule_id: scheduleId } : {}),
+            } as any,
           }),
         ) ?? []
       );
@@ -1696,9 +1776,94 @@ export function createAcademicsApi(transport: ApiTransport) {
       );
     },
 
-    async deleteSecret(id: string): Promise<void> {
+    async markSecretsDelivered(secretIds: string[]): Promise<number> {
+      return transport.call(
+        sdk_markSecretsDelivered({
+          client: transport.client,
+          body: { secret_ids: secretIds },
+        }),
+      );
+    },
+
+    async listCommittees(sessionId: string): Promise<CommitteeDto[]> {
+      return (
+        transport.call(
+          sdk_listCommittees({
+            client: transport.client,
+            query: { session_id: sessionId } as any,
+          }),
+        ) ?? []
+      );
+    },
+
+    async createCommittee(req: CreateCommitteeRequest): Promise<CommitteeDto> {
+      return transport.call(
+        sdk_createCommittee({ client: transport.client, body: req }),
+      );
+    },
+
+    async deleteCommittee(id: string): Promise<void> {
       await transport.call(
-        sdk_deleteSecret({ client: transport.client, path: { id } }),
+        sdk_deleteCommittee({ client: transport.client, path: { id } }),
+      );
+    },
+
+    async previewCommitteeDistribution(
+      req: DistributeCommitteesRequest,
+    ): Promise<CommitteeDistributionPreviewDto> {
+      return transport.call(
+        sdk_previewCommitteeDistribution({
+          client: transport.client,
+          body: req,
+        }),
+      );
+    },
+
+    async distributeCommittees(
+      req: DistributeCommitteesRequest,
+    ): Promise<CommitteeDistributionPreviewDto> {
+      return transport.call(
+        sdk_distributeCommittees({ client: transport.client, body: req }),
+      );
+    },
+
+    async listExamAttendance(scheduleId: string): Promise<ExamAttendanceDto[]> {
+      return (
+        transport.call(
+          sdk_listExamAttendance({
+            client: transport.client,
+            query: { schedule_id: scheduleId } as any,
+          }),
+        ) ?? []
+      );
+    },
+
+    async recordExamAttendance(
+      req: RecordExamAttendanceRequest,
+    ): Promise<ExamAttendanceDto[]> {
+      return (
+        transport.call(
+          sdk_recordExamAttendance({ client: transport.client, body: req }),
+        ) ?? []
+      );
+    },
+
+    async listExamCustody(sessionId: string): Promise<ExamCustodyLogDto[]> {
+      return (
+        transport.call(
+          sdk_listExamCustody({
+            client: transport.client,
+            query: { session_id: sessionId } as any,
+          }),
+        ) ?? []
+      );
+    },
+
+    async recordExamCustody(
+      req: RecordCustodyLogRequest,
+    ): Promise<ExamCustodyLogDto> {
+      return transport.call(
+        sdk_recordExamCustody({ client: transport.client, body: req }),
       );
     },
 
@@ -1713,7 +1878,7 @@ export function createAcademicsApi(transport: ApiTransport) {
         transport.call(
           sdk_listProctors({
             client: transport.client,
-            query: { schedule_id: scheduleId },
+            query: { schedule_id: scheduleId } as any,
           }),
         ) ?? []
       );

@@ -25,6 +25,8 @@ use orbis_domain::{
         document_requirement::DocumentRequirement,
         employee::{Employee, EmployeeDetail},
         enrollment::{Enrollment, EnrollmentStatus},
+        exam_committee::{ExamCommittee, ExamCommitteeAssignment},
+        exam_control_ops::ExamCustodyLog,
         exam_proctor::ExamProctor,
         exam_schedule::ExamSchedule,
         exam_session::ExamSession,
@@ -1036,6 +1038,20 @@ pub trait AttendanceRepository: Send + Sync {
         ctx: &RequestContext,
     ) -> Result<(), DomainError>;
     async fn delete(&self, id: Uuid, ctx: &RequestContext) -> Result<(), DomainError>;
+    async fn find_by_exam_schedule(
+        &self,
+        _org_id: Uuid,
+        _schedule_id: Uuid,
+    ) -> Result<Vec<Attendance>, DomainError> {
+        Ok(Vec::new())
+    }
+    async fn find_by_exam_session(
+        &self,
+        _org_id: Uuid,
+        _session_id: Uuid,
+    ) -> Result<Vec<Attendance>, DomainError> {
+        Ok(Vec::new())
+    }
 }
 
 #[async_trait]
@@ -1053,6 +1069,20 @@ pub trait BehaviorRecordRepository: Send + Sync {
     async fn find_by_org(&self, org_id: Uuid) -> Result<Vec<BehaviorRecord>, DomainError>;
     async fn save(&self, record: &BehaviorRecord, ctx: &RequestContext) -> Result<(), DomainError>;
     async fn delete(&self, id: Uuid, ctx: &RequestContext) -> Result<(), DomainError>;
+    async fn find_by_exam_schedule(
+        &self,
+        _org_id: Uuid,
+        _schedule_id: Uuid,
+    ) -> Result<Vec<Attendance>, DomainError> {
+        Ok(Vec::new())
+    }
+    async fn find_by_exam_session(
+        &self,
+        _org_id: Uuid,
+        _session_id: Uuid,
+    ) -> Result<Vec<Attendance>, DomainError> {
+        Ok(Vec::new())
+    }
 }
 
 // =========================================================================
@@ -1099,6 +1129,7 @@ pub trait ScheduledLessonRepository: Send + Sync {
 #[async_trait]
 pub trait ExamSessionRepository: Send + Sync {
     async fn find_by_id(&self, id: Uuid) -> Result<Option<ExamSession>, DomainError>;
+    async fn find_by_org(&self, org_id: Uuid) -> Result<Vec<ExamSession>, DomainError>;
     async fn find_by_period(
         &self,
         org_id: Uuid,
@@ -1145,15 +1176,26 @@ pub trait SeatingNumberRepository: Send + Sync {
         ctx: &RequestContext,
         seating: &SeatingNumber,
     ) -> Result<(), DomainError>;
+    async fn delete_by_session(
+        &self,
+        ctx: &RequestContext,
+        session_id: Uuid,
+    ) -> Result<u64, DomainError>;
 }
 
 #[async_trait]
 pub trait SecretNumberRepository: Send + Sync {
     async fn find_by_id(&self, id: Uuid) -> Result<Option<SecretNumber>, DomainError>;
+    async fn find_by_session(&self, session_id: Uuid) -> Result<Vec<SecretNumber>, DomainError>;
     async fn find_by_schedule(&self, schedule_id: Uuid) -> Result<Vec<SecretNumber>, DomainError>;
     async fn find_by_schedule_and_student(
         &self,
         schedule_id: Uuid,
+        student_id: Uuid,
+    ) -> Result<Option<SecretNumber>, DomainError>;
+    async fn find_by_session_and_student(
+        &self,
+        session_id: Uuid,
         student_id: Uuid,
     ) -> Result<Option<SecretNumber>, DomainError>;
     async fn find_by_schedule_and_secret_number(
@@ -1161,9 +1203,19 @@ pub trait SecretNumberRepository: Send + Sync {
         schedule_id: Uuid,
         secret_number: &str,
     ) -> Result<Option<SecretNumber>, DomainError>;
+    async fn find_by_session_and_secret_number(
+        &self,
+        session_id: Uuid,
+        secret_number: &str,
+    ) -> Result<Option<SecretNumber>, DomainError>;
     async fn find_by_schedule_and_secret_numbers(
         &self,
         schedule_id: Uuid,
+        secret_numbers: &[String],
+    ) -> Result<Vec<SecretNumber>, DomainError>;
+    async fn find_by_session_and_secret_numbers(
+        &self,
+        session_id: Uuid,
         secret_numbers: &[String],
     ) -> Result<Vec<SecretNumber>, DomainError>;
     async fn save(&self, ctx: &RequestContext, secret: &SecretNumber) -> Result<(), DomainError>;
@@ -1172,7 +1224,72 @@ pub trait SecretNumberRepository: Send + Sync {
         ctx: &RequestContext,
         secrets: &[SecretNumber],
     ) -> Result<(), DomainError>;
+    async fn mark_delivered_bulk(
+        &self,
+        ctx: &RequestContext,
+        ids: &[Uuid],
+        delivered_by: Uuid,
+    ) -> Result<u64, DomainError>;
     async fn delete(&self, ctx: &RequestContext, secret: &SecretNumber) -> Result<(), DomainError>;
+    async fn delete_by_schedule(
+        &self,
+        ctx: &RequestContext,
+        schedule_id: Uuid,
+    ) -> Result<u64, DomainError>;
+    async fn delete_by_session(
+        &self,
+        ctx: &RequestContext,
+        session_id: Uuid,
+    ) -> Result<u64, DomainError>;
+}
+
+#[async_trait]
+pub trait ExamCommitteeRepository: Send + Sync {
+    async fn find_by_id(&self, id: Uuid) -> Result<Option<ExamCommittee>, DomainError>;
+    async fn find_by_session(&self, session_id: Uuid) -> Result<Vec<ExamCommittee>, DomainError>;
+    async fn save(
+        &self,
+        ctx: &RequestContext,
+        committee: &ExamCommittee,
+    ) -> Result<(), DomainError>;
+    async fn delete(
+        &self,
+        ctx: &RequestContext,
+        committee: &ExamCommittee,
+    ) -> Result<(), DomainError>;
+}
+
+#[async_trait]
+pub trait ExamCommitteeAssignmentRepository: Send + Sync {
+    async fn find_by_session(
+        &self,
+        session_id: Uuid,
+    ) -> Result<Vec<ExamCommitteeAssignment>, DomainError>;
+    async fn find_by_committee(
+        &self,
+        committee_id: Uuid,
+    ) -> Result<Vec<ExamCommitteeAssignment>, DomainError>;
+    async fn replace_session_assignments(
+        &self,
+        ctx: &RequestContext,
+        session_id: Uuid,
+        schedule_id: Option<Uuid>,
+        assignments: &[ExamCommitteeAssignment],
+    ) -> Result<(), DomainError>;
+    async fn save(
+        &self,
+        ctx: &RequestContext,
+        assignment: &ExamCommitteeAssignment,
+    ) -> Result<(), DomainError>;
+    async fn delete_by_id(&self, ctx: &RequestContext, id: Uuid) -> Result<(), DomainError>;
+}
+
+#[async_trait]
+pub trait ExamCustodyLogRepository: Send + Sync {
+    async fn find_by_session(&self, session_id: Uuid) -> Result<Vec<ExamCustodyLog>, DomainError>;
+    async fn find_by_schedule(&self, schedule_id: Uuid)
+    -> Result<Vec<ExamCustodyLog>, DomainError>;
+    async fn save(&self, ctx: &RequestContext, log: &ExamCustodyLog) -> Result<(), DomainError>;
 }
 
 #[async_trait]

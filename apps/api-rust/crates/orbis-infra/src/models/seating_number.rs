@@ -10,6 +10,12 @@ pub struct Model {
     pub student_id: Uuid,
     pub seating_number: String,
     pub room_id: Option<Uuid>,
+    pub org_id: Option<Uuid>,
+    pub committee_id: Option<Uuid>,
+    pub grade_level_id: Option<Uuid>,
+    pub section_id: Option<Uuid>,
+    pub sort_order: i32,
+    pub is_locked: bool,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }

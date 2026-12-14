@@ -69,6 +69,10 @@ mod m20261212_000007_grade_register_auto_columns;
 mod m20261213_000001_lesson_substitutions;
 mod m20261213_000002_assessment_scheme_integrity;
 mod m20261213_000003_subject_default_scheme;
+mod m20261214_000001_exam_control_erp;
+mod m20261214_000002_control_system_rebuild;
+mod m20261214_000003_secret_numbers_session_scope;
+mod m20261214_000004_portrait_exam_registers;
 
 pub struct Migrator;
 
@@ -180,6 +184,10 @@ impl MigratorTrait for Migrator {
             Box::new(m20261213_000001_lesson_substitutions::Migration),
             Box::new(m20261213_000002_assessment_scheme_integrity::Migration),
             Box::new(m20261213_000003_subject_default_scheme::Migration),
+            Box::new(m20261214_000001_exam_control_erp::Migration),
+            Box::new(m20261214_000002_control_system_rebuild::Migration),
+            Box::new(m20261214_000003_secret_numbers_session_scope::Migration),
+            Box::new(m20261214_000004_portrait_exam_registers::Migration),
         ]
     }
 }
@@ -465,5 +473,32 @@ mod sqlite_tests {
             .await
             .expect("decode journal_entry_lines after real affinity migration");
         assert_eq!(lines.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn control_system_rebuild_migrates_fresh_and_existing_sqlite_dbs() {
+        use sea_orm::Database;
+        let fresh = Database::connect("sqlite::memory:").await.unwrap();
+        Migrator::up(&fresh, None)
+            .await
+            .expect("fresh sqlite database must migrate cleanly");
+
+        // Running again or when institution_scope already exists must also succeed
+        let manager = SchemaManager::new(&fresh);
+        m20261214_000002_control_system_rebuild::Migration
+            .up(&manager)
+            .await
+            .expect("idempotent re-run must not fail on duplicate columns");
+
+        // Simulate a legacy DB that had an older exam_committees table without `code`
+        let legacy = Database::connect("sqlite::memory:").await.unwrap();
+        Migrator::up(&legacy, Some(71)).await.unwrap();
+        legacy
+            .execute_unprepared("CREATE TABLE IF NOT EXISTS exam_committees (id BLOB PRIMARY KEY NOT NULL, org_id BLOB NOT NULL, exam_session_id BLOB NOT NULL, name TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)")
+            .await
+            .unwrap();
+        Migrator::up(&legacy, None).await.expect(
+            "legacy sqlite database with partial exam_control_erp schema must migrate cleanly",
+        );
     }
 }

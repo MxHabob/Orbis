@@ -153,15 +153,15 @@ function updateForcedGrid(field: "columns" | "rows", value: number) {
 }
 </script>
 
-<div class="flex flex-col gap-4 text-start">
+<div class="flex w-full min-w-0 flex-col gap-4 text-start">
   <!-- Sheet Size -->
   <div class="flex flex-col gap-1.5">
     <Label class="text-xs font-semibold text-muted-foreground">
       {m.common_print_multi_up_sheet_size()}
     </Label>
     <Select type="single" value={config.sheetSize} onValueChange={onSheetSizeChange} {disabled}>
-      <SelectTrigger class="h-8 text-xs" {disabled}>
-        {sheetSizeLabel(config.sheetSize)}
+      <SelectTrigger class="h-8 w-full min-w-0 text-xs" {disabled}>
+        <span class="min-w-0 flex-1 truncate text-start">{sheetSizeLabel(config.sheetSize)}</span>
       </SelectTrigger>
       <SelectContent>
         {#each SHEET_SIZES as size (size)}
@@ -192,8 +192,10 @@ function updateForcedGrid(field: "columns" | "rows", value: number) {
       {m.common_print_multi_up_orientation()}
     </Label>
     <Select type="single" value={config.sheetOrientation} onValueChange={onOrientationChange} {disabled}>
-      <SelectTrigger class="h-8 text-xs" {disabled}>
-        {config.sheetOrientation === "portrait" ? m.common_print_multi_up_portrait() : m.common_print_multi_up_landscape()}
+      <SelectTrigger class="h-8 w-full min-w-0 text-xs" {disabled}>
+        <span class="min-w-0 flex-1 truncate text-start">
+          {config.sheetOrientation === "portrait" ? m.common_print_multi_up_portrait() : m.common_print_multi_up_landscape()}
+        </span>
       </SelectTrigger>
       <SelectContent>
         <SelectItem value="portrait">{m.common_print_multi_up_portrait()}</SelectItem>
@@ -209,8 +211,10 @@ function updateForcedGrid(field: "columns" | "rows", value: number) {
       {m.common_print_multi_up_layout_mode()}
     </Label>
     <Select type="single" value={layoutPreset} onValueChange={onLayoutPresetChange} {disabled}>
-      <SelectTrigger class="h-8 text-xs" {disabled}>
-        {layoutOptions.find((option) => option.value === layoutPreset)?.label}
+      <SelectTrigger class="h-8 w-full min-w-0 text-xs" {disabled}>
+        <span class="min-w-0 flex-1 truncate text-start">
+          {layoutOptions.find((option) => option.value === layoutPreset)?.label}
+        </span>
       </SelectTrigger>
       <SelectContent>
         {#each layoutOptions as option (option.value)}
@@ -248,8 +252,8 @@ function updateForcedGrid(field: "columns" | "rows", value: number) {
       </div>
     {/if}
 
-    <div class="flex items-center justify-between gap-2 pt-1">
-      <div class="flex flex-col gap-0.5">
+    <div class="flex items-center justify-between gap-2 pt-1 min-w-0">
+      <div class="flex flex-col gap-0.5 min-w-0">
         <Label class="text-[11px] font-medium text-muted-foreground">
           {m.common_print_multi_up_scale_to_fit()}
         </Label>
@@ -301,8 +305,8 @@ function updateForcedGrid(field: "columns" | "rows", value: number) {
   </div>
 
   <!-- Cut Lines -->
-  <div class="flex items-center justify-between gap-2">
-    <div class="flex flex-col gap-0.5">
+  <div class="flex items-center justify-between gap-2 min-w-0">
+    <div class="flex flex-col gap-0.5 min-w-0">
       <Label class="text-xs font-semibold text-muted-foreground">
         {m.common_print_multi_up_cut_lines()}
       </Label>
@@ -332,8 +336,10 @@ function updateForcedGrid(field: "columns" | "rows", value: number) {
           <div class="flex flex-col gap-1.5">
             <Label class="text-[10px] text-muted-foreground">{m.common_print_multi_up_fill_order()}</Label>
             <Select type="single" value={config.fillOrder} onValueChange={onFillOrderChange} {disabled}>
-              <SelectTrigger class="h-7 text-xs" {disabled}>
-                {config.fillOrder === "rtl-ttb" ? m.common_print_multi_up_fill_rtl() : m.common_print_multi_up_fill_ltr()}
+              <SelectTrigger class="h-7 w-full min-w-0 text-xs" {disabled}>
+                <span class="min-w-0 flex-1 truncate text-start">
+                  {config.fillOrder === "rtl-ttb" ? m.common_print_multi_up_fill_rtl() : m.common_print_multi_up_fill_ltr()}
+                </span>
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="rtl-ttb">{m.common_print_multi_up_fill_rtl()}</SelectItem>

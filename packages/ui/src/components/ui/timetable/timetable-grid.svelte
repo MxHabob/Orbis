@@ -16,7 +16,8 @@ interface Props {
   lessons?: any[];
   draftLessons?: any[];
   previewDraft?: boolean;
-  viewMode?: "class" | "teacher" | "room" | "subject" | "matrix";
+  mode?: "timetable" | "exam";
+  viewMode?: "class" | "teacher" | "room" | "subject" | "matrix" | "exam";
   locale?: string;
   compact?: boolean;
   conflicts?: any[];
@@ -41,6 +42,7 @@ let {
   lessons = [],
   draftLessons = [],
   previewDraft = false,
+  mode = "timetable",
   viewMode = "class",
   locale = "ar",
   compact = false,
@@ -61,27 +63,26 @@ let {
 }: Props = $props();
 
 const isArabic = $derived(locale === "ar");
-let gridElement = $state<HTMLDivElement>();
 let isNarrow = $state(false);
 let activeAgendaDay = $state<number | null>(null);
 let dragOverCellKey = $state<string | null>(null);
 
-$effect(() => {
-  if (!gridElement) return;
-
+function observeGridSize(node: HTMLDivElement) {
   const updateLayout = () => {
     const rootFontSize =
       Number.parseFloat(getComputedStyle(document.documentElement).fontSize) ||
       16;
-    isNarrow = gridElement!.clientWidth < 700 * (rootFontSize / 16);
+    isNarrow = node.clientWidth < 700 * (rootFontSize / 16);
   };
-
   updateLayout();
   const observer = new ResizeObserver(updateLayout);
-  observer.observe(gridElement);
-
-  return () => observer.disconnect();
-});
+  observer.observe(node);
+  return {
+    destroy() {
+      observer.disconnect();
+    },
+  };
+}
 
 $effect(() => {
   if (weekdays.length === 0) {
@@ -248,7 +249,7 @@ function handleDrop(e: DragEvent, day: number, slotId: string) {
 </script>
 
 <div
-  bind:this={gridElement}
+  use:observeGridSize
   class="relative flex min-h-0 w-full flex-1 flex-col overflow-hidden rounded-md border border-border bg-card {className}"
 >
   {#if isNarrow}
@@ -313,7 +314,9 @@ function handleDrop(e: DragEvent, day: number, slotId: string) {
                     : slot.name_ar ||
                       slot.name ||
                       slot.display_name ||
-                      (isArabic ? `الحصة ${slotIndex}` : `Period ${slotIndex}`)}
+                      (mode === "exam"
+                        ? (isArabic ? `الفترة ${slotIndex}` : `Session ${slotIndex}`)
+                        : (isArabic ? `الحصة ${slotIndex}` : `Period ${slotIndex}`))}
                 </div>
                 {#if slot.start_time && slot.end_time}
                   <div
@@ -371,11 +374,11 @@ function handleDrop(e: DragEvent, day: number, slotId: string) {
     </div>
   {:else}
     <!-- Desktop Unified CSS Grid -->
-    <div class="min-h-0 min-w-0 flex-1 overflow-auto scrollbar-hide">
+    <div class="min-h-0 min-w-0 flex-1 overflow-auto">
       <div
         role="grid"
-        class="grid min-h-full min-w-full"
-        style:grid-template-columns="{compact ? '4.75rem' : '5.75rem'} repeat({Math.max(1, weekdays.length)}, minmax({compact ? '96px' : '112px'}, 1fr))"
+        class="grid min-h-full w-max min-w-full"
+        style:grid-template-columns="{compact ? '4.75rem' : '5.75rem'} repeat({Math.max(1, weekdays.length)}, minmax({mode === 'exam' ? (compact ? '124px' : '140px') : (compact ? '96px' : '112px')}, 1fr))"
         style:grid-template-rows={gridRowsTemplate}
       >
         <!-- Top-Start Corner Cell (Sticky top + start) -->
@@ -396,7 +399,7 @@ function handleDrop(e: DragEvent, day: number, slotId: string) {
 
         <!-- Period & Break Rows -->
         {#each scheduleRows as row (row.slotIndex)}
-          <TimeGutter slot={row.rowSlot} {locale} {compact} />
+          <TimeGutter slot={row.rowSlot} {locale} {mode} {compact} />
 
           {#if row.isBreakRow}
             <BreakRow

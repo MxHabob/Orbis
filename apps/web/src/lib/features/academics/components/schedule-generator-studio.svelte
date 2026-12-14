@@ -255,28 +255,78 @@ function createDefaultSolverPreferences(
 const institutionType = $derived(
   academicContext.entityProfile?.institution_type ?? null,
 );
-let syncedInstitutionType = $state<string | null>(null);
 let employmentTypeRules = $state<EmploymentTypeRuleDto[]>(
   createDefaultEmploymentRules(academicContext.entityProfile?.institution_type),
 );
 let teacherConstraints = $state<Record<string, TeacherConstraintDto>>({});
 let unavailableSlots = $state<TimetableProblem["unavailable_slots"]>([]);
 let solverPreferences = $state<SolverPreferencesDto>(
-  createDefaultSolverPreferences(),
+  createDefaultSolverPreferences(
+    academicContext.entityProfile?.institution_type,
+  ),
 );
+let rulesHydratedFromServer = $state(false);
+let isSavingRules = $state(false);
 
-$effect(() => {
-  if (institutionType && institutionType !== syncedInstitutionType) {
-    syncedInstitutionType = institutionType;
-    employmentTypeRules = createDefaultEmploymentRules(institutionType);
+const orgSettingsQuery = createQuery(() => ({
+  queryKey: ["org", "settings", orgId],
+  enabled: Boolean(orgId),
+  queryFn: async () => {
+    const settings = await api.getSettings();
+    const resolvedType =
+      settings.entity_profile?.institution_type ?? institutionType;
+    if (!rulesHydratedFromServer) {
+      const saved = settings.timetable_rules;
+      employmentTypeRules =
+        saved?.employment_type_rules && saved.employment_type_rules.length > 0
+          ? saved.employment_type_rules
+          : createDefaultEmploymentRules(resolvedType);
+      solverPreferences =
+        saved?.solver_preferences ??
+        createDefaultSolverPreferences(resolvedType);
+      teacherConstraints = saved?.teacher_constraints ?? {};
+      unavailableSlots = saved?.unavailable_slots ?? [];
+      rulesHydratedFromServer = true;
+    }
+    return settings;
+  },
+}));
+
+async function saveTimetableRules(silent = false) {
+  if (!orgId) return;
+  isSavingRules = true;
+  try {
+    const currentSettings = orgSettingsQuery.data ?? (await api.getSettings());
+    const updated = await api.updateSettings({
+      ...currentSettings,
+      timetable_rules: {
+        employment_type_rules: employmentTypeRules,
+        solver_preferences: solverPreferences,
+        teacher_constraints: teacherConstraints,
+        unavailable_slots: unavailableSlots,
+      },
+    });
+    queryClient.setQueryData(["org", "settings", orgId], updated);
+    if (!silent) {
+      toast.success(m.studio_rules_saved());
+    }
+  } catch (error) {
+    if (!silent) {
+      toast.error(extractErrorMessage(error));
+    }
+  } finally {
+    isSavingRules = false;
   }
-});
+}
 
 function resetSolverRules() {
-  employmentTypeRules = createDefaultEmploymentRules(institutionType);
+  const resolvedType =
+    orgSettingsQuery.data?.entity_profile?.institution_type ?? institutionType;
+  employmentTypeRules = createDefaultEmploymentRules(resolvedType);
   teacherConstraints = {};
   unavailableSlots = [];
-  solverPreferences = createDefaultSolverPreferences();
+  solverPreferences = createDefaultSolverPreferences(resolvedType);
+  void saveTimetableRules(true);
 }
 
 const yearsQuery = createacademicCalendarsQuery(() => orgId);
@@ -1006,6 +1056,7 @@ async function handleGenerate() {
   activeJobApplied = false;
 
   try {
+    await saveTimetableRules(true);
     const problem = buildTimetableProblem();
     await api.submitTimetable(problem);
     activeJobId = problem.job_id;
@@ -1304,9 +1355,11 @@ const pageError = $derived(
     {canApplySolution}
     {isSolving}
     {isApplying}
+    {isSavingRules}
     hasActivePeriod={Boolean(effectiveActivePeriodId)}
     errorMessage={generatorErrorMessage}
     onResetRules={resetSolverRules}
+    onSaveRules={() => void saveTimetableRules(false)}
     onRecheckSolver={() => {}}
     onOpenIntegrations={openIntegrations}
     onOpenSlots={() => (isTimeSlotSheetOpen = true)}

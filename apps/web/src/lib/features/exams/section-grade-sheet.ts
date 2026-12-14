@@ -231,7 +231,7 @@ function schemeMatchesPeriodLevel(
   return true;
 }
 
-function resolveSchemeForPeriod<
+export function resolveSchemeForPeriod<
   S extends {
     id: string;
     level?: string;

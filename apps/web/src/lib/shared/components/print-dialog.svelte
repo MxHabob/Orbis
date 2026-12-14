@@ -1,5 +1,5 @@
 <script lang="ts">
-import { onDestroy, untrack } from "svelte";
+import { onDestroy, onMount, untrack } from "svelte";
 import { realtimeSync } from "$lib/api/realtime-sync";
 import {
   createMutation,
@@ -488,6 +488,21 @@ const templatesQuery = createQuery(() => ({
       ? await fetchForEntityTypes(true)
       : await fetchForEntityTypes(false);
 
+    if ((entityType === "exam" || entityType === "exams") && !documentType) {
+      const cardTemplates = await api.listTemplates({
+        documentType: "EXAM_CARD",
+        status: "published",
+      });
+      list = [
+        ...new Map(
+          [...list, ...cardTemplates].map((template) => [
+            template.id,
+            template,
+          ]),
+        ).values(),
+      ];
+    }
+
     if (list.length === 0 && documentType) {
       list = await fetchForEntityTypes(false);
     }
@@ -571,7 +586,7 @@ async function runUnifiedExtraAction(action: UnifiedPrintExtraAction) {
       (action.format === "xlsx" && scope.kind !== "section" ? "zip" : "auto");
     if (selectedTemplate) ensureTemplateConfig(selectedTemplate);
     const archiveLayout: NonNullable<UnifiedPrintConfig["parameters"]> =
-      unifiedReport.preferBatchPrint &&
+      unifiedReport?.preferBatchPrint &&
       bundle === "zip" &&
       action.format === "pdf"
         ? {
@@ -887,13 +902,22 @@ async function generatePdf(mode: "preview" | "output"): Promise<boolean> {
             format: "pdf",
             delivery: "sync",
             bundle: "merged_pdf",
-            templateId: selectedTemplateKey || undefined,
+            templateId:
+              selectedTemplate &&
+              (!documentType || selectedTemplate.document_type === documentType)
+                ? selectedTemplateKey || undefined
+                : undefined,
             locale: getLocale() === "ar" ? "ar" : "en",
           })
         : await fetchBatchPdf({
-            templateId: selectedTemplateKey || undefined,
-            reportCode: effectiveReportCode,
-            scope: sectionScope,
+            templateId:
+              selectedTemplate &&
+              (!documentType || selectedTemplate.document_type === documentType)
+                ? selectedTemplateKey || undefined
+                : undefined,
+            reportCode: effectiveReportCode || unifiedReport?.reportCode,
+            scope:
+              effectiveUnifiedScope ?? unifiedReport?.scope ?? sectionScope,
             previewLimit:
               useSample && useSectionSample ? sampleSize : undefined,
             sourceKey,
@@ -1012,7 +1036,9 @@ function handleTemplateChange(templateId: string | undefined) {
   invalidatePreview();
   const template = templates.find((item) => item.id === templateId);
   if (template) ensureTemplateConfig(template);
-  if (template?.code === ministryTemplateCode) activeTab = "preview";
+  if (template?.code === ministryTemplateCode) {
+    activeTab = "preview";
+  }
 }
 
 function handlePreviewRequest() {
@@ -1032,31 +1058,38 @@ function handlePreviewRequest() {
 
 async function reloadTemplates(force = false) {
   const requestId = dialogOpenRequest;
-  const data =
-    force || !templatesQuery.data
-      ? (await templatesQuery.refetch()).data
-      : templatesQuery.data;
-  if (!open || requestId !== dialogOpenRequest || !data?.length) return;
+  let data: typeof templatesQuery.data;
+  try {
+    data =
+      force || !templatesQuery.data
+        ? (await templatesQuery.refetch()).data
+        : templatesQuery.data;
+  } catch {
+    data = templatesQuery.data;
+  }
+  if (!open || requestId !== dialogOpenRequest) return;
 
-  const savedTemplateId = getSavedPrintTemplateId(printScopeKey);
-  const initialTemplate =
-    (savedTemplateId
-      ? data.find((template) => template.id === savedTemplateId)
-      : undefined) ??
-    (defaultTemplateCode
-      ? data.find((template) => template.code === defaultTemplateCode)
-      : undefined) ??
-    data.find(
-      (template) =>
-        template.document_type === documentType && template.is_default,
-    ) ??
-    data.find((template) => template.document_type === documentType) ??
-    data.find((template) => template.is_default) ??
-    data[0];
-  if (!initialTemplate) return;
-
-  selectedTemplateId = initialTemplate.id;
-  ensureTemplateConfig(initialTemplate);
+  if (data?.length) {
+    const savedTemplateId = getSavedPrintTemplateId(printScopeKey);
+    const initialTemplate =
+      (defaultTemplateCode
+        ? data.find((template) => template.code === defaultTemplateCode)
+        : undefined) ??
+      (savedTemplateId
+        ? data.find((template) => template.id === savedTemplateId)
+        : undefined) ??
+      data.find(
+        (template) =>
+          template.document_type === documentType && template.is_default,
+      ) ??
+      data.find((template) => template.document_type === documentType) ??
+      data.find((template) => template.is_default) ??
+      data[0];
+    if (initialTemplate) {
+      selectedTemplateId = initialTemplate.id;
+      ensureTemplateConfig(initialTemplate);
+    }
+  }
   previewError = null;
 }
 
@@ -1086,41 +1119,48 @@ function handleTabChange(value: string) {
 }
 
 let wasOpen = false;
-$effect(() => {
-  if (open && !wasOpen) {
-    wasOpen = true;
-    dialogOpenRequest += 1;
-    configuredTemplateId = "";
-    previewError = null;
-    batchProgress = 0;
-    isBatchProcessing = false;
-    previewPage = 1;
-    activeTab = fullPageReport
-      ? "preview"
-      : getSavedPrintActiveTab(printScopeKey);
-    if (preparedPdf) {
-      pdfBytes = preparedPdf.bytes;
-      pdfUrl = URL.createObjectURL(
-        new Blob([new Uint8Array(pdfBytes)], { type: "application/pdf" }),
-      );
-    } else if (!printCurrentPage) {
-      untrack(() => {
-        ensureTemplateConfig(reportDefaultTemplate);
-        void reloadTemplates();
-      });
-    }
-  } else if (!open && wasOpen) {
-    wasOpen = false;
-    dialogOpenRequest += 1;
-    configuredTemplateId = "";
-    printAfterPreviewLoad = false;
-    clearPdfPreview();
-    isBatchProcessing = false;
+
+function initializeDialog() {
+  if (wasOpen) return;
+  wasOpen = true;
+  dialogOpenRequest += 1;
+  configuredTemplateId = "";
+  previewError = null;
+  batchProgress = 0;
+  isBatchProcessing = false;
+  previewPage = 1;
+  activeTab = fullPageReport
+    ? "preview"
+    : getSavedPrintActiveTab(printScopeKey);
+  if (preparedPdf) {
+    pdfBytes = preparedPdf.bytes;
+    pdfUrl = URL.createObjectURL(
+      new Blob([new Uint8Array(pdfBytes)], { type: "application/pdf" }),
+    );
+  } else if (!printCurrentPage) {
+    ensureTemplateConfig(reportDefaultTemplate);
+    void reloadTemplates();
   }
+}
+
+function cleanupDialog() {
+  if (!wasOpen) return;
+  wasOpen = false;
+  dialogOpenRequest += 1;
+  configuredTemplateId = "";
+  printAfterPreviewLoad = false;
+  clearPdfPreview();
+  isBatchProcessing = false;
+}
+
+onMount(() => {
+  if (open) initializeDialog();
 });
 
 function handleDialogOpenChange(nextOpen: boolean) {
   open = nextOpen;
+  if (nextOpen) initializeDialog();
+  else cleanupDialog();
 }
 
 // ── Print Action ─────────────────────────────────────────────
@@ -1341,7 +1381,7 @@ function applySuggestion(suggestion: MultiUpLayout) {
       <div class="absolute inset-0 flex flex-col md:flex-row gap-3 md:gap-4 overflow-hidden py-2 md:py-3">
 
         <!-- Left Panel: Config -->
-        <div class="w-full max-h-[36%] min-h-0 md:max-h-none md:w-60 flex flex-col gap-3 shrink-0 overflow-y-auto scrollbar-hide">
+        <div class="w-full max-h-[36%] min-h-0 min-w-0 md:max-h-none md:w-64 flex flex-col gap-3 shrink-0 overflow-y-auto overflow-x-hidden px-0.5 scrollbar-hide">
           {#if sectionSelection}
             <div class="flex flex-col gap-1.5">
               <Label id="print-sections-label" class="text-xs font-semibold text-muted-foreground">
@@ -1352,8 +1392,8 @@ function applySuggestion(suggestion: MultiUpLayout) {
                 value={sectionMode}
                 onValueChange={handleSectionModeChange}
               >
-                <SelectTrigger aria-labelledby="print-sections-label" class="h-8 text-xs" disabled={isBatchProcessing || exportingUnifiedExtra}>
-                  <span class="truncate">{sectionModeLabel}</span>
+                <SelectTrigger aria-labelledby="print-sections-label" class="h-8 w-full min-w-0 text-xs" disabled={isBatchProcessing || exportingUnifiedExtra}>
+                  <span class="min-w-0 flex-1 truncate text-start">{sectionModeLabel}</span>
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="all">{m.common_print_all_sections()}</SelectItem>
@@ -1418,8 +1458,8 @@ function applySuggestion(suggestion: MultiUpLayout) {
                 {m.common_print_scope()}
               </Label>
               <Select type="single" value={activeScopeOption?.id ?? ""} onValueChange={handleScopeChange}>
-                <SelectTrigger class="h-8 text-xs" disabled={isBatchProcessing}>
-                  <span class="truncate">{activeScopeOption?.label ?? ""}</span>
+                <SelectTrigger class="h-8 w-full min-w-0 text-xs" disabled={isBatchProcessing}>
+                  <span class="min-w-0 flex-1 truncate text-start">{activeScopeOption?.label ?? ""}</span>
                 </SelectTrigger>
                 <SelectContent>
                   {#each scopes as sc (sc.id)}
@@ -1451,10 +1491,10 @@ function applySuggestion(suggestion: MultiUpLayout) {
               {/if}
             {:else}
               <Select type="single" value={selectedTemplateKey} onValueChange={handleTemplateChange}>
-                <SelectTrigger class="h-8 text-xs" disabled={isBatchProcessing || loadingTemplates}>
-                  {(() => {
-                    return selectedTemplate ? (isRtl && selectedTemplate.name_ar ? selectedTemplate.name_ar : selectedTemplate.name) : m.common_print_multi_up_template_placeholder();
-                  })()}
+                <SelectTrigger class="h-8 w-full min-w-0 text-xs" disabled={isBatchProcessing || loadingTemplates}>
+                  <span class="min-w-0 flex-1 truncate text-start">
+                    {selectedTemplate ? (isRtl && selectedTemplate.name_ar ? selectedTemplate.name_ar : selectedTemplate.name) : m.common_print_multi_up_template_placeholder()}
+                  </span>
                 </SelectTrigger>
                 <SelectContent>
                   {#each templates as t (t.id)}
@@ -1551,6 +1591,15 @@ function applySuggestion(suggestion: MultiUpLayout) {
                     {previewError || templateLoadError ||
                       m.common_print_multi_up_preview_empty()}
                   </p>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onclick={handlePreviewRequest}
+                    disabled={loadingTemplates || generatingPdf || isBatchProcessing || sectionScopeMissing || (!selectedTemplateKey && !fullPageReport && !effectiveReportCode)}
+                  >
+                    <Refresh class="me-1.5 h-3.5 w-3.5" />
+                    {m.common_action_preview()}
+                  </Button>
                 </div>
               {/if}
             </TabsContent>

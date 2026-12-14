@@ -43,9 +43,11 @@ interface Props {
   canApplySolution: boolean;
   isSolving: boolean;
   isApplying: boolean;
+  isSavingRules?: boolean;
   hasActivePeriod: boolean;
   errorMessage?: string | null;
   onResetRules: () => void;
+  onSaveRules?: () => void | Promise<void>;
   onRecheckSolver: () => void;
   onOpenIntegrations: () => void;
   onOpenSlots: () => void;
@@ -79,9 +81,11 @@ let {
   canApplySolution,
   isSolving,
   isApplying,
+  isSavingRules = false,
   hasActivePeriod,
   errorMessage = null,
   onResetRules,
+  onSaveRules,
   onRecheckSolver,
   onOpenIntegrations,
   onOpenSlots,
@@ -219,6 +223,17 @@ function handleSubmit(event: SubmitEvent) {
       {m.common_action_close()}
     </Button>
     <div class="flex items-center gap-2">
+      {#if onSaveRules}
+        <Button
+          type="button"
+          variant="outline"
+          class="h-9 text-sm"
+          disabled={isSavingRules || isSolving}
+          onclick={() => void onSaveRules()}
+        >
+          {isSavingRules ? m.studio_rules_saving() : m.studio_rules_save()}
+        </Button>
+      {/if}
       {#if canApplySolution}
         <Button
           type="button"

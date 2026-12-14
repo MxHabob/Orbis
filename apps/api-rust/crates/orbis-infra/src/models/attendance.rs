@@ -11,6 +11,9 @@ pub struct Model {
     pub section_id: Option<Uuid>,
     pub section_subject_id: Option<Uuid>,
     pub scheduled_lesson_id: Option<Uuid>,
+    pub exam_session_id: Option<Uuid>,
+    pub exam_schedule_id: Option<Uuid>,
+    pub committee_id: Option<Uuid>,
     pub attendance_date: NaiveDate,
     /// present, absent, late, excused, sick
     pub status: String,

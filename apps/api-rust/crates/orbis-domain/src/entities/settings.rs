@@ -74,6 +74,8 @@ pub struct OrganizationSettings {
     pub security: SecuritySettings,
     #[serde(default)]
     pub workflow: WorkflowApprovalSettings,
+    #[serde(default)]
+    pub timetable_rules: super::solver::TimetableRulesSettings,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, utoipa::ToSchema)]

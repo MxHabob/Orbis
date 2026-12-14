@@ -1421,7 +1421,12 @@ impl AcademicPolicy {
                             || band.code.eq_ignore_ascii_case("F"))
                 })
                 .max_by_key(|band| band.minimum_score)
-                .or_else(|| bands.iter().min_by_key(|band| band.minimum_score).filter(|b| b.minimum_score < passing_threshold))
+                .or_else(|| {
+                    bands
+                        .iter()
+                        .min_by_key(|band| band.minimum_score)
+                        .filter(|b| b.minimum_score < passing_threshold)
+                })
         };
 
         let (letter, letter_ar, points) = match matched {
@@ -1441,7 +1446,11 @@ impl AcademicPolicy {
 
     /// Evaluates a percentage mark using the organization's default passing threshold.
     pub fn evaluate_percentage(&self, percentage: Decimal) -> GradeEvaluationDetail {
-        self.evaluate_percentage_with_threshold(percentage, self.passing_threshold_percentage, false)
+        self.evaluate_percentage_with_threshold(
+            percentage,
+            self.passing_threshold_percentage,
+            false,
+        )
     }
 
     /// Evaluates a subject's percentage mark using its effective passing threshold
@@ -1686,11 +1695,8 @@ mod tests {
         assert_ne!(eval_60.letter_grade, "F");
 
         // Force fail (e.g. failed minimum final exam gate) -> MUST be F / راسب even at 75%
-        let eval_gate_fail = policy.evaluate_percentage_with_threshold(
-            Decimal::from(75),
-            Decimal::from(50),
-            true,
-        );
+        let eval_gate_fail =
+            policy.evaluate_percentage_with_threshold(Decimal::from(75), Decimal::from(50), true);
         assert!(!eval_gate_fail.is_passed);
         assert_eq!(eval_gate_fail.letter_grade, "F");
         assert_eq!(eval_gate_fail.letter_grade_ar, "راسب");

@@ -7,7 +7,7 @@ use orbis_app::ports::repositories::{
 };
 use orbis_domain::entities::exam_proctor::ExamProctor as DomainExamProctor;
 use orbis_domain::entities::exam_schedule::ExamSchedule as DomainExamSchedule;
-use orbis_domain::entities::exam_session::ExamSession as DomainExamSession;
+use orbis_domain::entities::exam_session::{ControlPolicy, ExamSession as DomainExamSession};
 use orbis_domain::entities::seating_number::SeatingNumber as DomainSeatingNumber;
 use orbis_domain::entities::secret_number::SecretNumber as DomainSecretNumber;
 use orbis_domain::errors::DomainError;
@@ -107,6 +107,88 @@ async fn validate_rooms_in_tenant<C: ConnectionTrait>(
     Ok(())
 }
 
+fn session_from_model(m: exam_session::Model) -> DomainExamSession {
+    let control_policy = ControlPolicy::from_json_value(Some(&m.control_policy));
+    DomainExamSession {
+        id: m.id,
+        org_id: m.org_id,
+        period_id: m.period_id,
+        name: m.name,
+        name_ar: m.name_ar,
+        session_type: m.session_type,
+        start_date: m.start_date,
+        end_date: m.end_date,
+        status: m.status,
+        institution_scope: m.institution_scope,
+        control_policy,
+        seating_locked: m.seating_locked,
+        secrets_locked: m.secrets_locked,
+        grades_approved_at: m.grades_approved_at,
+        grades_approved_by: m.grades_approved_by,
+        results_published_at: m.results_published_at,
+        created_at: m.created_at,
+        updated_at: m.updated_at,
+    }
+}
+
+fn schedule_from_model(m: exam_schedule::Model) -> DomainExamSchedule {
+    DomainExamSchedule {
+        id: m.id,
+        exam_session_id: m.exam_session_id,
+        section_subject_id: m.section_subject_id,
+        org_id: m.org_id,
+        subject_id: m.subject_id,
+        grade_level_id: m.grade_level_id,
+        section_id: m.section_id,
+        exam_date: m.exam_date,
+        start_time: m.start_time,
+        end_time: m.end_time,
+        max_score: m.max_score,
+        passing_score: m.passing_score,
+        exam_type: m.exam_type,
+        component_code: m.component_code,
+        notes: m.notes,
+        created_at: m.created_at,
+        updated_at: m.updated_at,
+    }
+}
+
+fn seating_from_model(m: seating_number::Model) -> DomainSeatingNumber {
+    DomainSeatingNumber {
+        id: m.id,
+        exam_session_id: m.exam_session_id,
+        student_id: m.student_id,
+        seating_number: m.seating_number,
+        room_id: m.room_id,
+        org_id: m.org_id,
+        committee_id: m.committee_id,
+        grade_level_id: m.grade_level_id,
+        section_id: m.section_id,
+        sort_order: m.sort_order,
+        is_locked: m.is_locked,
+        created_at: m.created_at,
+        updated_at: m.updated_at,
+    }
+}
+
+fn secret_from_model(m: secret_number::Model) -> DomainSecretNumber {
+    DomainSecretNumber {
+        id: m.id,
+        org_id: m.org_id,
+        exam_session_id: m.exam_session_id,
+        exam_schedule_id: m.exam_schedule_id,
+        student_id: m.student_id,
+        secret_number: m.secret_number,
+        format: m.format,
+        is_delivered: m.is_delivered,
+        delivered_at: m.delivered_at,
+        delivered_by: m.delivered_by,
+        is_locked: m.is_locked,
+        created_at: m.created_at,
+        updated_at: m.updated_at,
+    }
+}
+
 #[async_trait]
 impl ExamSessionRepository for ExamRepoImpl {
     async fn find_by_id(&self, id: Uuid) -> Result<Option<DomainExamSession>, DomainError> {
@@ -114,19 +196,16 @@ impl ExamSessionRepository for ExamRepoImpl {
             .one(&self.db)
             .await
             .map_err(|e| DomainError::Internal(e.to_string()))?;
-        Ok(model.map(|m| DomainExamSession {
-            id: m.id,
-            org_id: m.org_id,
-            period_id: m.period_id,
-            name: m.name,
-            name_ar: m.name_ar,
-            session_type: m.session_type,
-            start_date: m.start_date,
-            end_date: m.end_date,
-            status: m.status,
-            created_at: m.created_at,
-            updated_at: m.updated_at,
-        }))
+        Ok(model.map(session_from_model))
+    }
+
+    async fn find_by_org(&self, org_id: Uuid) -> Result<Vec<DomainExamSession>, DomainError> {
+        let models = ExamSessionEntity::find()
+            .filter(exam_session::Column::OrgId.eq(org_id))
+            .all(&self.db)
+            .await
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        Ok(models.into_iter().map(session_from_model).collect())
     }
 
     async fn find_by_period(
@@ -140,22 +219,7 @@ impl ExamSessionRepository for ExamRepoImpl {
             .all(&self.db)
             .await
             .map_err(|e| DomainError::Internal(e.to_string()))?;
-        Ok(models
-            .into_iter()
-            .map(|m| DomainExamSession {
-                id: m.id,
-                org_id: m.org_id,
-                period_id: m.period_id,
-                name: m.name,
-                name_ar: m.name_ar,
-                session_type: m.session_type,
-                start_date: m.start_date,
-                end_date: m.end_date,
-                status: m.status,
-                created_at: m.created_at,
-                updated_at: m.updated_at,
-            })
-            .collect())
+        Ok(models.into_iter().map(session_from_model).collect())
     }
 
     async fn save(
@@ -181,6 +245,13 @@ impl ExamSessionRepository for ExamRepoImpl {
             start_date: Set(session.start_date),
             end_date: Set(session.end_date),
             status: Set(session.status.clone()),
+            institution_scope: Set(session.institution_scope.clone()),
+            control_policy: Set(session.control_policy.to_json_value()),
+            seating_locked: Set(session.seating_locked),
+            secrets_locked: Set(session.secrets_locked),
+            grades_approved_at: Set(session.grades_approved_at),
+            grades_approved_by: Set(session.grades_approved_by),
+            results_published_at: Set(session.results_published_at),
             created_at: Set(session.created_at),
             updated_at: Set(session.updated_at),
         };
@@ -280,16 +351,7 @@ impl ExamScheduleRepository for ExamRepoImpl {
             .one(&self.db)
             .await
             .map_err(|e| DomainError::Internal(e.to_string()))?;
-        Ok(model.map(|m| DomainExamSchedule {
-            id: m.id,
-            exam_session_id: m.exam_session_id,
-            section_subject_id: m.section_subject_id,
-            exam_date: m.exam_date,
-            start_time: m.start_time,
-            end_time: m.end_time,
-            created_at: m.created_at,
-            updated_at: m.updated_at,
-        }))
+        Ok(model.map(schedule_from_model))
     }
 
     async fn find_by_session(
@@ -301,19 +363,7 @@ impl ExamScheduleRepository for ExamRepoImpl {
             .all(&self.db)
             .await
             .map_err(|e| DomainError::Internal(e.to_string()))?;
-        Ok(models
-            .into_iter()
-            .map(|m| DomainExamSchedule {
-                id: m.id,
-                exam_session_id: m.exam_session_id,
-                section_subject_id: m.section_subject_id,
-                exam_date: m.exam_date,
-                start_time: m.start_time,
-                end_time: m.end_time,
-                created_at: m.created_at,
-                updated_at: m.updated_at,
-            })
-            .collect())
+        Ok(models.into_iter().map(schedule_from_model).collect())
     }
 
     async fn save(
@@ -348,23 +398,43 @@ impl ExamScheduleRepository for ExamRepoImpl {
             .map_err(|error| DomainError::Internal(error.to_string()))?;
         let session = require_session_in_tenant(&txn, ctx, session_id).await?;
         for schedule in schedules {
-            if ExamScheduleEntity::find_by_id(schedule.id)
+            if let Some(existing) = ExamScheduleEntity::find_by_id(schedule.id)
                 .one(&txn)
                 .await
                 .map_err(|e| DomainError::Internal(e.to_string()))?
-                .is_some()
             {
-                return Err(DomainError::ConcurrencyConflict(
-                    "Exam schedule already exists".into(),
-                ));
+                let mut active: exam_schedule::ActiveModel = existing.into();
+                active.exam_date = Set(schedule.exam_date);
+                active.start_time = Set(schedule.start_time);
+                active.end_time = Set(schedule.end_time);
+                active.max_score = Set(schedule.max_score);
+                active.passing_score = Set(schedule.passing_score);
+                active.exam_type = Set(schedule.exam_type.clone());
+                active.component_code = Set(schedule.component_code.clone());
+                active.notes = Set(schedule.notes.clone());
+                active.updated_at = Set(schedule.updated_at);
+                active
+                    .update(&txn)
+                    .await
+                    .map_err(|e| DomainError::Internal(e.to_string()))?;
+                continue;
             }
             exam_schedule::ActiveModel {
                 id: Set(schedule.id),
                 exam_session_id: Set(schedule.exam_session_id),
                 section_subject_id: Set(schedule.section_subject_id),
+                org_id: Set(schedule.org_id.or(Some(session.org_id))),
+                subject_id: Set(schedule.subject_id),
+                grade_level_id: Set(schedule.grade_level_id),
+                section_id: Set(schedule.section_id),
                 exam_date: Set(schedule.exam_date),
                 start_time: Set(schedule.start_time),
                 end_time: Set(schedule.end_time),
+                max_score: Set(schedule.max_score),
+                passing_score: Set(schedule.passing_score),
+                exam_type: Set(schedule.exam_type.clone()),
+                component_code: Set(schedule.component_code.clone()),
+                notes: Set(schedule.notes.clone()),
                 created_at: Set(schedule.created_at),
                 updated_at: Set(schedule.updated_at),
             }
@@ -438,15 +508,7 @@ impl SeatingNumberRepository for ExamRepoImpl {
             .one(&self.db)
             .await
             .map_err(|e| DomainError::Internal(e.to_string()))?;
-        Ok(model.map(|m| DomainSeatingNumber {
-            id: m.id,
-            exam_session_id: m.exam_session_id,
-            student_id: m.student_id,
-            seating_number: m.seating_number,
-            room_id: m.room_id,
-            created_at: m.created_at,
-            updated_at: m.updated_at,
-        }))
+        Ok(model.map(seating_from_model))
     }
 
     async fn find_by_session(
@@ -458,18 +520,7 @@ impl SeatingNumberRepository for ExamRepoImpl {
             .all(&self.db)
             .await
             .map_err(|e| DomainError::Internal(e.to_string()))?;
-        Ok(models
-            .into_iter()
-            .map(|m| DomainSeatingNumber {
-                id: m.id,
-                exam_session_id: m.exam_session_id,
-                student_id: m.student_id,
-                seating_number: m.seating_number,
-                room_id: m.room_id,
-                created_at: m.created_at,
-                updated_at: m.updated_at,
-            })
-            .collect())
+        Ok(models.into_iter().map(seating_from_model).collect())
     }
 
     async fn find_by_session_and_student(
@@ -483,15 +534,7 @@ impl SeatingNumberRepository for ExamRepoImpl {
             .one(&self.db)
             .await
             .map_err(|e| DomainError::Internal(e.to_string()))?;
-        Ok(model.map(|m| DomainSeatingNumber {
-            id: m.id,
-            exam_session_id: m.exam_session_id,
-            student_id: m.student_id,
-            seating_number: m.seating_number,
-            room_id: m.room_id,
-            created_at: m.created_at,
-            updated_at: m.updated_at,
-        }))
+        Ok(model.map(seating_from_model))
     }
 
     async fn save(
@@ -648,6 +691,28 @@ impl SeatingNumberRepository for ExamRepoImpl {
             .await
             .map_err(|error| DomainError::Internal(error.to_string()))
     }
+
+    async fn delete_by_session(
+        &self,
+        ctx: &RequestContext,
+        session_id: Uuid,
+    ) -> Result<u64, DomainError> {
+        let txn = self
+            .db
+            .begin()
+            .await
+            .map_err(|error| DomainError::Internal(error.to_string()))?;
+        require_session_in_tenant(&txn, ctx, session_id).await?;
+        let deleted = SeatingNumberEntity::delete_many()
+            .filter(seating_number::Column::ExamSessionId.eq(session_id))
+            .exec(&txn)
+            .await
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        txn.commit()
+            .await
+            .map_err(|error| DomainError::Internal(error.to_string()))?;
+        Ok(deleted.rows_affected)
+    }
 }
 
 #[async_trait]
@@ -657,14 +722,19 @@ impl SecretNumberRepository for ExamRepoImpl {
             .one(&self.db)
             .await
             .map_err(|e| DomainError::Internal(e.to_string()))?;
-        Ok(model.map(|m| DomainSecretNumber {
-            id: m.id,
-            exam_schedule_id: m.exam_schedule_id,
-            student_id: m.student_id,
-            secret_number: m.secret_number,
-            created_at: m.created_at,
-            updated_at: m.updated_at,
-        }))
+        Ok(model.map(secret_from_model))
+    }
+
+    async fn find_by_session(
+        &self,
+        session_id: Uuid,
+    ) -> Result<Vec<DomainSecretNumber>, DomainError> {
+        let models = SecretNumberEntity::find()
+            .filter(secret_number::Column::ExamSessionId.eq(session_id))
+            .all(&self.db)
+            .await
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        Ok(models.into_iter().map(secret_from_model).collect())
     }
 
     async fn find_by_schedule(
@@ -676,17 +746,7 @@ impl SecretNumberRepository for ExamRepoImpl {
             .all(&self.db)
             .await
             .map_err(|e| DomainError::Internal(e.to_string()))?;
-        Ok(models
-            .into_iter()
-            .map(|m| DomainSecretNumber {
-                id: m.id,
-                exam_schedule_id: m.exam_schedule_id,
-                student_id: m.student_id,
-                secret_number: m.secret_number,
-                created_at: m.created_at,
-                updated_at: m.updated_at,
-            })
-            .collect())
+        Ok(models.into_iter().map(secret_from_model).collect())
     }
 
     async fn find_by_schedule_and_student(
@@ -700,14 +760,22 @@ impl SecretNumberRepository for ExamRepoImpl {
             .one(&self.db)
             .await
             .map_err(|e| DomainError::Internal(e.to_string()))?;
-        Ok(model.map(|m| DomainSecretNumber {
-            id: m.id,
-            exam_schedule_id: m.exam_schedule_id,
-            student_id: m.student_id,
-            secret_number: m.secret_number,
-            created_at: m.created_at,
-            updated_at: m.updated_at,
-        }))
+        Ok(model.map(secret_from_model))
+    }
+
+    async fn find_by_session_and_student(
+        &self,
+        session_id: Uuid,
+        student_id: Uuid,
+    ) -> Result<Option<DomainSecretNumber>, DomainError> {
+        let model = SecretNumberEntity::find()
+            .filter(secret_number::Column::ExamSessionId.eq(session_id))
+            .filter(secret_number::Column::ExamScheduleId.is_null())
+            .filter(secret_number::Column::StudentId.eq(student_id))
+            .one(&self.db)
+            .await
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        Ok(model.map(secret_from_model))
     }
 
     async fn find_by_schedule_and_secret_number(
@@ -727,14 +795,28 @@ impl SecretNumberRepository for ExamRepoImpl {
                 "Secret number is ambiguous in this exam schedule; resolve duplicate assignments before marking".into(),
             ));
         }
-        Ok(models.pop().map(|model| DomainSecretNumber {
-            id: model.id,
-            exam_schedule_id: model.exam_schedule_id,
-            student_id: model.student_id,
-            secret_number: model.secret_number,
-            created_at: model.created_at,
-            updated_at: model.updated_at,
-        }))
+        Ok(models.pop().map(secret_from_model))
+    }
+
+    async fn find_by_session_and_secret_number(
+        &self,
+        session_id: Uuid,
+        number: &str,
+    ) -> Result<Option<DomainSecretNumber>, DomainError> {
+        let mut models = SecretNumberEntity::find()
+            .filter(secret_number::Column::ExamSessionId.eq(session_id))
+            .filter(secret_number::Column::ExamScheduleId.is_null())
+            .filter(secret_number::Column::SecretNumber.eq(number.trim()))
+            .limit(2)
+            .all(&self.db)
+            .await
+            .map_err(|error| DomainError::Internal(error.to_string()))?;
+        if models.len() > 1 {
+            return Err(DomainError::Conflict(
+                "Secret number is ambiguous in this exam session".into(),
+            ));
+        }
+        Ok(models.pop().map(secret_from_model))
     }
 
     async fn find_by_schedule_and_secret_numbers(
@@ -755,17 +837,29 @@ impl SecretNumberRepository for ExamRepoImpl {
             .all(&self.db)
             .await
             .map_err(|error| DomainError::Internal(error.to_string()))?;
-        Ok(models
-            .into_iter()
-            .map(|model| DomainSecretNumber {
-                id: model.id,
-                exam_schedule_id: model.exam_schedule_id,
-                student_id: model.student_id,
-                secret_number: model.secret_number,
-                created_at: model.created_at,
-                updated_at: model.updated_at,
-            })
-            .collect())
+        Ok(models.into_iter().map(secret_from_model).collect())
+    }
+
+    async fn find_by_session_and_secret_numbers(
+        &self,
+        session_id: Uuid,
+        numbers: &[String],
+    ) -> Result<Vec<DomainSecretNumber>, DomainError> {
+        if numbers.is_empty() {
+            return Ok(Vec::new());
+        }
+        let normalized: Vec<String> = numbers
+            .iter()
+            .map(|number| number.trim().to_owned())
+            .collect();
+        let models = SecretNumberEntity::find()
+            .filter(secret_number::Column::ExamSessionId.eq(session_id))
+            .filter(secret_number::Column::ExamScheduleId.is_null())
+            .filter(secret_number::Column::SecretNumber.is_in(normalized))
+            .all(&self.db)
+            .await
+            .map_err(|error| DomainError::Internal(error.to_string()))?;
+        Ok(models.into_iter().map(secret_from_model).collect())
     }
 
     async fn save(
@@ -783,7 +877,16 @@ impl SecretNumberRepository for ExamRepoImpl {
             .begin()
             .await
             .map_err(|error| DomainError::Internal(error.to_string()))?;
-        let (_, session) = require_schedule_in_tenant(&txn, ctx, secret.exam_schedule_id).await?;
+        let session = if let Some(schedule_id) = secret.exam_schedule_id {
+            let (_, session) = require_schedule_in_tenant(&txn, ctx, schedule_id).await?;
+            session
+        } else if let Some(session_id) = secret.exam_session_id {
+            require_session_in_tenant(&txn, ctx, session_id).await?
+        } else {
+            return Err(DomainError::Validation(
+                "Secret number requires exam_schedule_id or exam_session_id".into(),
+            ));
+        };
         validate_students_in_tenant(&txn, ctx, &[secret.student_id]).await?;
         if SecretNumberEntity::find_by_id(secret.id)
             .one(&txn)
@@ -804,7 +907,7 @@ impl SecretNumberRepository for ExamRepoImpl {
             ctx,
             &DomainEvent::SecretNumberAssigned {
                 secret_id: secret.id,
-                schedule_id: secret.exam_schedule_id,
+                schedule_id: secret.exam_schedule_id.unwrap_or(session.id),
                 timestamp: secret.created_at,
             },
             session.org_id,
@@ -837,6 +940,7 @@ impl SecretNumberRepository for ExamRepoImpl {
             || numbers.len() != secrets.len()
             || secrets.iter().any(|secret| {
                 secret.exam_schedule_id != first.exam_schedule_id
+                    || secret.exam_session_id != first.exam_session_id
                     || secret.secret_number.trim().is_empty()
             })
         {
@@ -849,7 +953,16 @@ impl SecretNumberRepository for ExamRepoImpl {
             .begin()
             .await
             .map_err(|e| DomainError::Internal(e.to_string()))?;
-        let (_, session) = require_schedule_in_tenant(&txn, ctx, first.exam_schedule_id).await?;
+        let session = if let Some(schedule_id) = first.exam_schedule_id {
+            let (_, session) = require_schedule_in_tenant(&txn, ctx, schedule_id).await?;
+            session
+        } else if let Some(session_id) = first.exam_session_id {
+            require_session_in_tenant(&txn, ctx, session_id).await?
+        } else {
+            return Err(DomainError::Validation(
+                "Secret numbers require exam_schedule_id or exam_session_id".into(),
+            ));
+        };
         let student_ids: Vec<Uuid> = students.into_iter().collect();
         validate_students_in_tenant(&txn, ctx, &student_ids).await?;
         for batch in secrets.chunks(100) {
@@ -858,23 +971,63 @@ impl SecretNumberRepository for ExamRepoImpl {
                 .await
                 .map_err(|error| DomainError::Internal(error.to_string()))?;
         }
+        let target_id = first.exam_schedule_id.unwrap_or(session.id);
         super::domain_event_persistence::insert_event(
             &txn,
             ctx,
             &DomainEvent::SecretNumbersGenerated {
-                schedule_id: first.exam_schedule_id,
+                schedule_id: target_id,
                 count: secrets.len(),
                 timestamp: Utc::now(),
             },
             session.org_id,
-            "exam_schedule",
-            Some(first.exam_schedule_id),
+            if first.exam_schedule_id.is_some() {
+                "exam_schedule"
+            } else {
+                "exam_session"
+            },
+            Some(target_id),
             None,
         )
         .await?;
         txn.commit()
             .await
             .map_err(|e| DomainError::Internal(e.to_string()))
+    }
+
+    async fn mark_delivered_bulk(
+        &self,
+        ctx: &RequestContext,
+        ids: &[Uuid],
+        delivered_by: Uuid,
+    ) -> Result<u64, DomainError> {
+        if ids.is_empty() {
+            return Ok(0);
+        }
+        let now = Utc::now();
+        let res = SecretNumberEntity::update_many()
+            .col_expr(
+                secret_number::Column::IsDelivered,
+                sea_orm::sea_query::Expr::value(true),
+            )
+            .col_expr(
+                secret_number::Column::DeliveredAt,
+                sea_orm::sea_query::Expr::value(Some(now)),
+            )
+            .col_expr(
+                secret_number::Column::DeliveredBy,
+                sea_orm::sea_query::Expr::value(Some(delivered_by)),
+            )
+            .col_expr(
+                secret_number::Column::UpdatedAt,
+                sea_orm::sea_query::Expr::value(now),
+            )
+            .filter(secret_number::Column::Id.is_in(ids.iter().copied()))
+            .filter(secret_number::Column::OrgId.eq(ctx.tenant_id))
+            .exec(&self.db)
+            .await
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        Ok(res.rows_affected)
     }
 
     async fn delete(
@@ -887,10 +1040,16 @@ impl SecretNumberRepository for ExamRepoImpl {
             .begin()
             .await
             .map_err(|error| DomainError::Internal(error.to_string()))?;
-        let (_, session) = require_schedule_in_tenant(&txn, ctx, secret.exam_schedule_id).await?;
+        let session = if let Some(schedule_id) = secret.exam_schedule_id {
+            let (_, session) = require_schedule_in_tenant(&txn, ctx, schedule_id).await?;
+            session
+        } else if let Some(session_id) = secret.exam_session_id {
+            require_session_in_tenant(&txn, ctx, session_id).await?
+        } else {
+            return Err(DomainError::NotFound("Secret number not found".into()));
+        };
         let deleted = SecretNumberEntity::delete_many()
             .filter(secret_number::Column::Id.eq(secret.id))
-            .filter(secret_number::Column::ExamScheduleId.eq(secret.exam_schedule_id))
             .exec(&txn)
             .await
             .map_err(|e| DomainError::Internal(e.to_string()))?;
@@ -913,6 +1072,50 @@ impl SecretNumberRepository for ExamRepoImpl {
         txn.commit()
             .await
             .map_err(|error| DomainError::Internal(error.to_string()))
+    }
+
+    async fn delete_by_schedule(
+        &self,
+        ctx: &RequestContext,
+        schedule_id: Uuid,
+    ) -> Result<u64, DomainError> {
+        let txn = self
+            .db
+            .begin()
+            .await
+            .map_err(|error| DomainError::Internal(error.to_string()))?;
+        require_schedule_in_tenant(&txn, ctx, schedule_id).await?;
+        let deleted = SecretNumberEntity::delete_many()
+            .filter(secret_number::Column::ExamScheduleId.eq(schedule_id))
+            .exec(&txn)
+            .await
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        txn.commit()
+            .await
+            .map_err(|error| DomainError::Internal(error.to_string()))?;
+        Ok(deleted.rows_affected)
+    }
+
+    async fn delete_by_session(
+        &self,
+        ctx: &RequestContext,
+        session_id: Uuid,
+    ) -> Result<u64, DomainError> {
+        let txn = self
+            .db
+            .begin()
+            .await
+            .map_err(|error| DomainError::Internal(error.to_string()))?;
+        require_session_in_tenant(&txn, ctx, session_id).await?;
+        let deleted = SecretNumberEntity::delete_many()
+            .filter(secret_number::Column::ExamSessionId.eq(session_id))
+            .exec(&txn)
+            .await
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        txn.commit()
+            .await
+            .map_err(|error| DomainError::Internal(error.to_string()))?;
+        Ok(deleted.rows_affected)
     }
 }
 
@@ -1120,6 +1323,12 @@ fn seating_model(seating: &DomainSeatingNumber) -> seating_number::ActiveModel {
         student_id: Set(seating.student_id),
         seating_number: Set(seating.seating_number.trim().to_owned()),
         room_id: Set(seating.room_id),
+        org_id: Set(seating.org_id),
+        committee_id: Set(seating.committee_id),
+        grade_level_id: Set(seating.grade_level_id),
+        section_id: Set(seating.section_id),
+        sort_order: Set(seating.sort_order),
+        is_locked: Set(seating.is_locked),
         created_at: Set(seating.created_at),
         updated_at: Set(seating.updated_at),
     }
@@ -1128,9 +1337,16 @@ fn seating_model(seating: &DomainSeatingNumber) -> seating_number::ActiveModel {
 fn secret_model(secret: &DomainSecretNumber) -> secret_number::ActiveModel {
     secret_number::ActiveModel {
         id: Set(secret.id),
+        org_id: Set(secret.org_id),
+        exam_session_id: Set(secret.exam_session_id),
         exam_schedule_id: Set(secret.exam_schedule_id),
         student_id: Set(secret.student_id),
         secret_number: Set(secret.secret_number.trim().to_owned()),
+        format: Set(secret.format.clone()),
+        is_delivered: Set(secret.is_delivered),
+        delivered_at: Set(secret.delivered_at),
+        delivered_by: Set(secret.delivered_by),
+        is_locked: Set(secret.is_locked),
         created_at: Set(secret.created_at),
         updated_at: Set(secret.updated_at),
     }
@@ -1209,6 +1425,13 @@ mod tests {
             start_date: date,
             end_date: date,
             status: "draft".into(),
+            institution_scope: "school".into(),
+            control_policy: ControlPolicy::default(),
+            seating_locked: false,
+            secrets_locked: false,
+            grades_approved_at: None,
+            grades_approved_by: None,
+            results_published_at: None,
             created_at: now,
             updated_at: now,
         };
@@ -1218,10 +1441,19 @@ mod tests {
         let schedule = DomainExamSchedule {
             id: Uuid::new_v4(),
             exam_session_id: session.id,
-            section_subject_id: Uuid::new_v4(),
+            section_subject_id: Some(Uuid::new_v4()),
+            org_id: Some(org_id),
+            subject_id: None,
+            grade_level_id: None,
+            section_id: None,
             exam_date: date,
             start_time: chrono::NaiveTime::from_hms_opt(9, 0, 0).unwrap(),
             end_time: chrono::NaiveTime::from_hms_opt(10, 0, 0).unwrap(),
+            max_score: None,
+            passing_score: None,
+            exam_type: "written".into(),
+            component_code: None,
+            notes: None,
             created_at: now,
             updated_at: now,
         };
@@ -1265,9 +1497,16 @@ mod tests {
             .unwrap();
         let secret = DomainSecretNumber {
             id: Uuid::new_v4(),
-            exam_schedule_id: schedule.id,
+            org_id: Some(org_id),
+            exam_session_id: Some(session.id),
+            exam_schedule_id: Some(schedule.id),
             student_id,
             secret_number: " 123456 ".into(),
+            format: "numeric".into(),
+            is_delivered: false,
+            delivered_at: None,
+            delivered_by: None,
+            is_locked: false,
             created_at: now,
             updated_at: now,
         };
@@ -1279,6 +1518,12 @@ mod tests {
             exam_session_id: session.id,
             student_id,
             room_id: None,
+            org_id: Some(org_id),
+            committee_id: None,
+            grade_level_id: None,
+            section_id: None,
+            sort_order: 1,
+            is_locked: false,
             seating_number: " A-1 ".into(),
             created_at: now,
             updated_at: now,
@@ -1376,7 +1621,7 @@ mod tests {
 
         let mut concurrent_schedule = schedule.clone();
         concurrent_schedule.id = Uuid::new_v4();
-        concurrent_schedule.section_subject_id = Uuid::new_v4();
+        concurrent_schedule.section_subject_id = Some(Uuid::new_v4());
         concurrent_schedule.start_time = chrono::NaiveTime::from_hms_opt(9, 30, 0).unwrap();
         concurrent_schedule.end_time = chrono::NaiveTime::from_hms_opt(10, 30, 0).unwrap();
         repo.db
@@ -1472,9 +1717,16 @@ mod tests {
             .unwrap();
         let generated = DomainSecretNumber {
             id: Uuid::new_v4(),
-            exam_schedule_id: schedule.id,
+            org_id: Some(org_id),
+            exam_session_id: Some(session.id),
+            exam_schedule_id: Some(schedule.id),
             student_id: new_student_id,
             secret_number: "789012".into(),
+            format: "numeric".into(),
+            is_delivered: false,
+            delivered_at: None,
+            delivered_by: None,
+            is_locked: false,
             created_at: now,
             updated_at: now,
         };
@@ -1488,6 +1740,12 @@ mod tests {
             exam_session_id: session.id,
             student_id: new_student_id,
             room_id: None,
+            org_id: Some(org_id),
+            committee_id: None,
+            grade_level_id: None,
+            section_id: None,
+            sort_order: 2,
+            is_locked: false,
             seating_number: "A-2".into(),
             created_at: now,
             updated_at: now,
@@ -1568,6 +1826,13 @@ mod tests {
             start_date: now.date_naive(),
             end_date: now.date_naive(),
             status: "draft".into(),
+            institution_scope: "school".into(),
+            control_policy: ControlPolicy::default(),
+            seating_locked: false,
+            secrets_locked: false,
+            grades_approved_at: None,
+            grades_approved_by: None,
+            results_published_at: None,
             created_at: now,
             updated_at: now,
         };
@@ -1590,6 +1855,12 @@ mod tests {
                 exam_session_id: session.id,
                 student_id,
                 room_id: None,
+                org_id: Some(org_id),
+                committee_id: None,
+                grade_level_id: None,
+                section_id: None,
+                sort_order: number,
+                is_locked: false,
                 seating_number: number.to_string(),
                 created_at: now,
                 updated_at: now,

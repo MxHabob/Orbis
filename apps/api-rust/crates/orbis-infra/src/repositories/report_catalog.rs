@@ -82,13 +82,13 @@ fn default_parameters_json(provider_key: &str) -> &'static str {
 fn default_permissions_json(provider_key: &str) -> &'static str {
     match provider_key {
         "exam.secret_mapping" => return r#"["secret_number:reveal"]"#,
-        "exam.secret_marking_roster" => return r#"["exam:read"]"#,
+        "exam.secret_marking_roster" => return r#"["exam_session:read"]"#,
         _ => {}
     }
     if provider_key.starts_with("finance.") {
         r#"["finance:read"]"#
     } else if provider_key.starts_with("exam.") {
-        r#"["exam:read"]"#
+        r#"["exam_session:read"]"#
     } else if provider_key.starts_with("students.") {
         r#"["students:read"]"#
     } else if provider_key.starts_with("documents.") {
@@ -339,6 +339,126 @@ pub fn get_master_report_catalog() -> Vec<ReportDefEntry> {
             description: "Absence flags on grades for subjects scheduled in this exam session; not an exam attendance register",
             description_ar: "علامات الغياب في درجات مواد مجدولة بالدورة؛ ليس سجل حضور فعلي لجلسات الاختبار",
             provider_key: "exam.unattended_log",
+        },
+        ReportDefEntry {
+            code: "rep.exam.committee-distribution",
+            name: "Committee Distribution Master Roster",
+            name_ar: "كشف توزيع الطلاب على اللجان",
+            domain: "exam",
+            category: "halls",
+            description: "Complete student-to-committee distribution with capacities and subgroups",
+            description_ar: "الكشف العام لتوزيع الطلاب على اللجان المستقلة والمشتركة",
+            provider_key: "control.committee_distribution",
+        },
+        ReportDefEntry {
+            code: "rep.exam.committee-door-roster",
+            name: "Committee Door Call Sheet",
+            name_ar: "كشف المناداة المعلق على باب اللجنة",
+            domain: "exam",
+            category: "halls",
+            description: "Door roster posted on committee entrances with student names, grades, and seating numbers",
+            description_ar: "كشف المناداة المعلق على أبواب اللجان متضمناً اسم اللجنة وبيانات الطلاب",
+            provider_key: "control.committee_door_roster",
+        },
+        ReportDefEntry {
+            code: "rep.exam.committee-door-sign",
+            name: "Committee Door Sign",
+            name_ar: "بطاقة باب اللجنة",
+            domain: "exam",
+            category: "halls",
+            description: "Large printable door placard showing committee number, title, and location",
+            description_ar: "لوحة باب اللجنة بخط كبير توضح رقم اللجنة وموقعها",
+            provider_key: "control.committee_door_sign",
+        },
+        ReportDefEntry {
+            code: "rep.exam.secret-handover",
+            name: "Secret Number Handover Report",
+            name_ar: "كشف تسليم الأرقام السرية للطلاب",
+            domain: "exam",
+            category: "control",
+            description: "Handover tracking log for issuing secret numbers to students",
+            description_ar: "تقرير متابعة وتوقيع تسليم الأرقام السرية للطلاب",
+            provider_key: "control.secret_handover",
+        },
+        ReportDefEntry {
+            code: "rep.exam.secret-grade-sheet",
+            name: "Control Secret Grade Entry Sheet",
+            name_ar: "كشف رصد الدرجات السري للكنترول",
+            domain: "exam",
+            category: "control",
+            description: "Blind secret-number grade entry sheet with paper count and pass/fail summary",
+            description_ar: "نموذج رصد الدرجات السري الخاص بالكنترول مع ملخص عدد الأوراق والناجحين والراسبين",
+            provider_key: "control.secret_grade_sheet",
+        },
+        ReportDefEntry {
+            code: "rep.exam.control-grade-sheet",
+            name: "Detailed Control Grade Sheet",
+            name_ar: "كشف درجات الكنترول التفصيلي",
+            domain: "exam",
+            category: "control",
+            description: "Full control sheet linking student name, seating number, committee, secret number, and score",
+            description_ar: "كشف الكنترول التفصيلي الجامع لبيانات الطالب ورقم الجلوس واللجنة والرقم السري والدرجة",
+            provider_key: "control.detailed_grade_sheet",
+        },
+        ReportDefEntry {
+            code: "rep.exam.schedule-sheet",
+            name: "Exam Schedule Sheet",
+            name_ar: "جدول الاختبارات",
+            domain: "exam",
+            category: "seating",
+            description: "Official printable exam timetable with dates, times, subjects, and signatures",
+            description_ar: "جدول الاختبارات الرسمي القابل للطباعة والتعليق",
+            provider_key: "control.exam_schedule",
+        },
+        ReportDefEntry {
+            code: "rep.exam.reconciliation-audit",
+            name: "Control Reconciliation & Approval Report",
+            name_ar: "تقرير المراجعة والتدقيق واعتماد الدرجات",
+            domain: "exam",
+            category: "control",
+            description: "Audit and 4-eyes approval summary comparing attendance, paper custody, and graded counts",
+            description_ar: "تقرير المطابقة والتدقيق واعتماد الدرجات النهائية للكنترول",
+            provider_key: "control.reconciliation_audit",
+        },
+        ReportDefEntry {
+            code: "rep.exam.seating-numbers",
+            name: "Exam Seating Numbers Roster",
+            name_ar: "كشف أرقام الجلوس للطلاب",
+            domain: "exam",
+            category: "seating",
+            description: "Complete list of students with assigned seating numbers ordered by grade, section, and student sort policy",
+            description_ar: "كشف شامل بأرقام جلوس الطلاب مرتباً حسب الصف والشعبة وسياسة الترتيب المعتمدة",
+            provider_key: "exam.seating_plan",
+        },
+        ReportDefEntry {
+            code: "rep.exam.student-exam-card",
+            name: "Student Exam Seating Cards",
+            name_ar: "بطاقات أرقام الجلوس للطلاب",
+            domain: "exam",
+            category: "seating",
+            description: "Printable student exam cards showing seating number, committee, and schedule",
+            description_ar: "بطاقات دخول الاختبار للطلاب شاملة رقم الجلوس واللجنة وجدول الاختبارات",
+            provider_key: "exam.seating_plan",
+        },
+        ReportDefEntry {
+            code: "rep.exam.envelope-opening-form",
+            name: "Exam Paper Envelope Opening Form",
+            name_ar: "محضر فتح مظروف أوراق الأسئلة",
+            domain: "exam",
+            category: "halls",
+            description: "Official form documenting the opening of exam question paper envelopes",
+            description_ar: "محضر رسمي لتوثيق فتح مظاريف أوراق أسئلة الاختبار داخل اللجان",
+            provider_key: "exam.envelope_opening_form",
+        },
+        ReportDefEntry {
+            code: "rep.exam.envelope-closing-form",
+            name: "Exam Answer Envelope Closing Form",
+            name_ar: "محضر إغلاق وتسليم مظروف الإجابات",
+            domain: "exam",
+            category: "halls",
+            description: "Official form documenting the sealing and handover of student answer sheets to control",
+            description_ar: "محضر رسمي لتوثيق إغلاق وتسليم مظاريف أوراق الإجابة للكنترول",
+            provider_key: "exam.envelope_closing_form",
         },
         ReportDefEntry {
             code: "rep.finance.trial-balance",
@@ -729,6 +849,19 @@ pub fn default_template_code_for_report(code: &str) -> Option<&'static str> {
             Some("academic.class-schedule")
         }
         "rep.exam.hall-attendance" => Some("examinations.hall-register"),
+        "rep.exam.committee-distribution" | "rep.exam.committee-door-roster" => {
+            Some("examinations.committee-door-roster")
+        }
+        "rep.exam.committee-door-sign" => Some("examinations.committee-door-sign"),
+        "rep.exam.secret-handover" => Some("examinations.secret-handover"),
+        "rep.exam.secret-grade-sheet" => Some("examinations.secret-grade-sheet"),
+        "rep.exam.control-grade-sheet" => Some("examinations.control-grade-sheet"),
+        "rep.exam.schedule-sheet" => Some("examinations.exam-schedule"),
+        "rep.exam.reconciliation-audit" => Some("examinations.control-reconciliation-audit"),
+        "rep.exam.seating-numbers" => Some("examinations.hall-register"),
+        "rep.exam.student-exam-card" => Some("examinations.student-exam-card"),
+        "rep.exam.envelope-opening-form" => Some("exam.envelope-opening-form"),
+        "rep.exam.envelope-closing-form" => Some("exam.envelope-closing-form"),
         "rep.finance.student-statement" => Some("finance.account-statement"),
         "rep.finance.trial-balance"
         | "rep.finance.income-statement"
@@ -770,7 +903,7 @@ mod tests {
     #[test]
     fn master_catalog_has_unique_codes_and_valid_template_bindings() {
         let catalog = get_master_report_catalog();
-        assert_eq!(catalog.len(), 36);
+        assert_eq!(catalog.len(), 48);
 
         let templates = crate::repositories::template_catalog::get_master_template_definitions();
         use crate::adapters::report_adapter::{

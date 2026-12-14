@@ -14,6 +14,13 @@ pub struct Model {
     pub start_date: NaiveDate,
     pub end_date: NaiveDate,
     pub status: String,
+    pub institution_scope: String,
+    pub control_policy: serde_json::Value,
+    pub seating_locked: bool,
+    pub secrets_locked: bool,
+    pub grades_approved_at: Option<DateTime<Utc>>,
+    pub grades_approved_by: Option<Uuid>,
+    pub results_published_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }

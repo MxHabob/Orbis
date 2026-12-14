@@ -1,5 +1,8 @@
 <script lang="ts">
+import { untrack } from "svelte";
+import { createQuery, useQueryClient } from "@tanstack/svelte-query";
 import * as m from "$lib/paraglide/messages";
+import { getLocale } from "$lib/paraglide/runtime";
 import { LoadingIndicator, FormField, toast } from "@orbis/ui";
 import { Button } from "@orbis/ui/button";
 import { Input } from "@orbis/ui/input";
@@ -19,6 +22,7 @@ import {
 } from "@orbis/ui/sheet";
 import { Check, Sparkles } from "@orbis/icons";
 import {
+  api,
   extractErrorMessage,
   type EnrollmentDto,
   type ExamAssignmentDto,
@@ -27,6 +31,7 @@ import {
   type ExamScheduleDto,
   type ExamSessionDto,
   type ExamSolveStatusDto,
+  type ExamSolverPreferencesDto,
   type ExamTimeSlotDto,
   type ExamUnavailableSlotDto,
   type SectionSubjectDto,
@@ -51,6 +56,7 @@ let {
   examHalls,
   totalHallCapacity,
   onApplied,
+  onDraftReady,
 }: {
   open: boolean;
   orgId: string;
@@ -62,20 +68,207 @@ let {
   examHalls: Array<{ id: string; name: string; capacity: number }>;
   totalHallCapacity: number;
   onApplied: () => void | Promise<void>;
+  onDraftReady?: (payload: {
+    items: Array<{
+      section_subject_id: string;
+      exam_date: string;
+      start_time: string;
+      end_time: string;
+    }>;
+    replaceAll: boolean;
+  }) => void;
 } = $props();
 
-let scope = $state<"unscheduled" | "all">("unscheduled");
-let maxExamsPerDay = $state("2");
-let minDaysBetween = $state("1");
-let preferCoreInMorning = $state(true);
-let excludeWeekends = $state(true);
-let conflictSameSubject = $state(false);
-let morningStart = $state("08:00");
-let morningEnd = $state("10:00");
-let afternoonEnabled = $state(false);
-let afternoonStart = $state("10:30");
-let afternoonEnd = $state("12:30");
+const isAr = $derived(getLocale() === "ar");
+const queryClient = useQueryClient();
+const institutionType = $derived(
+  academicContext.entityProfile?.institution_type ??
+    session.institution_scope ??
+    "school",
+);
+
+function createDefaultExamSolverPrefs(
+  instType?: string | null,
+): ExamSolverPreferencesDto {
+  const kind = (instType ?? "").trim().toLowerCase();
+  const hallCapacityOk = !(
+    totalHallCapacity > 0 && enrollments.length > totalHallCapacity
+  );
+  if (
+    kind === "university" ||
+    kind === "college" ||
+    kind === "higher_education"
+  ) {
+    return {
+      scope: "unscheduled",
+      max_exams_per_day: 1,
+      min_days_between_exams: 1,
+      morning_start: "08:00",
+      morning_end: "10:00",
+      afternoon_enabled: true,
+      afternoon_start: "10:30",
+      afternoon_end: "12:30",
+      exclude_weekends: true,
+      unify_same_subject: false,
+      enforce_capacity: hallCapacityOk,
+      conflict_same_subject: true,
+      prefer_core_in_morning: false,
+    };
+  }
+  if (
+    kind === "institute" ||
+    kind === "vocational" ||
+    kind === "training_center"
+  ) {
+    return {
+      scope: "unscheduled",
+      max_exams_per_day: 1,
+      min_days_between_exams: 0,
+      morning_start: "08:00",
+      morning_end: "10:00",
+      afternoon_enabled: true,
+      afternoon_start: "14:00",
+      afternoon_end: "16:00",
+      exclude_weekends: true,
+      unify_same_subject: false,
+      enforce_capacity: hallCapacityOk,
+      conflict_same_subject: false,
+      prefer_core_in_morning: false,
+    };
+  }
+  return {
+    scope: "unscheduled",
+    max_exams_per_day: 1,
+    min_days_between_exams: 0,
+    morning_start: "08:00",
+    morning_end: "10:00",
+    afternoon_enabled: false,
+    afternoon_start: "10:30",
+    afternoon_end: "12:30",
+    exclude_weekends: true,
+    unify_same_subject: true,
+    enforce_capacity: hallCapacityOk,
+    conflict_same_subject: false,
+    prefer_core_in_morning: true,
+  };
+}
+
+const initialDefaults = untrack(() =>
+  createDefaultExamSolverPrefs(
+    academicContext.entityProfile?.institution_type ??
+      session.institution_scope,
+  ),
+);
+let scope = $state<"unscheduled" | "all">(initialDefaults.scope);
+let maxExamsPerDay = $state(String(initialDefaults.max_exams_per_day));
+let minDaysBetween = $state(String(initialDefaults.min_days_between_exams));
+let preferCoreInMorning = $state(initialDefaults.prefer_core_in_morning);
+let excludeWeekends = $state(initialDefaults.exclude_weekends);
+let unifySameSubject = $state(initialDefaults.unify_same_subject);
+let conflictSameSubject = $state(initialDefaults.conflict_same_subject);
+let enforceCapacity = $state(initialDefaults.enforce_capacity);
+let isPollingDraft = $state(false);
+let morningStart = $state(initialDefaults.morning_start);
+let morningEnd = $state(initialDefaults.morning_end);
+let afternoonEnabled = $state(initialDefaults.afternoon_enabled);
+let afternoonStart = $state(initialDefaults.afternoon_start);
+let afternoonEnd = $state(initialDefaults.afternoon_end);
 let activeJobId = $state("");
+let prefsHydrated = $state(false);
+let isSavingPrefs = $state(false);
+
+function applyPrefsToForm(prefs: ExamSolverPreferencesDto) {
+  scope = prefs.scope === "all" ? "all" : "unscheduled";
+  maxExamsPerDay = String(prefs.max_exams_per_day || 1);
+  minDaysBetween = String(prefs.min_days_between_exams ?? 0);
+  morningStart = prefs.morning_start || "08:00";
+  morningEnd = prefs.morning_end || "10:00";
+  afternoonEnabled = Boolean(prefs.afternoon_enabled);
+  afternoonStart = prefs.afternoon_start || "10:30";
+  afternoonEnd = prefs.afternoon_end || "12:30";
+  excludeWeekends = Boolean(prefs.exclude_weekends);
+  unifySameSubject = Boolean(prefs.unify_same_subject);
+  enforceCapacity = Boolean(prefs.enforce_capacity);
+  conflictSameSubject = Boolean(prefs.conflict_same_subject);
+  preferCoreInMorning = Boolean(prefs.prefer_core_in_morning);
+}
+
+function collectPrefsFromForm(): ExamSolverPreferencesDto {
+  const parsedMax = Number.parseInt(maxExamsPerDay, 10);
+  const parsedMin = Number.parseInt(minDaysBetween, 10);
+  return {
+    scope,
+    max_exams_per_day:
+      Number.isFinite(parsedMax) && parsedMax > 0 ? parsedMax : 1,
+    min_days_between_exams:
+      Number.isFinite(parsedMin) && parsedMin >= 0 ? parsedMin : 0,
+    morning_start: morningStart || "08:00",
+    morning_end: morningEnd || "10:00",
+    afternoon_enabled: afternoonEnabled,
+    afternoon_start: afternoonStart || "10:30",
+    afternoon_end: afternoonEnd || "12:30",
+    exclude_weekends: excludeWeekends,
+    unify_same_subject: unifySameSubject,
+    enforce_capacity: enforceCapacity,
+    conflict_same_subject: conflictSameSubject,
+    prefer_core_in_morning: preferCoreInMorning,
+  };
+}
+
+const orgSettingsQuery = createQuery(() => ({
+  queryKey: ["org", "settings", orgId],
+  enabled: Boolean(orgId),
+  queryFn: async () => {
+    const settings = await api.getSettings();
+    const resolvedType =
+      settings.entity_profile?.institution_type ?? institutionType;
+    if (!prefsHydrated) {
+      const saved = settings.timetable_rules?.exam_solver_preferences;
+      applyPrefsToForm(saved ?? createDefaultExamSolverPrefs(resolvedType));
+      prefsHydrated = true;
+    }
+    return settings;
+  },
+}));
+
+async function saveExamSolverPrefs(silent = false) {
+  if (!orgId) return;
+  isSavingPrefs = true;
+  try {
+    const currentSettings = orgSettingsQuery.data ?? (await api.getSettings());
+    const updated = await api.updateSettings({
+      ...currentSettings,
+      timetable_rules: {
+        employment_type_rules:
+          currentSettings.timetable_rules?.employment_type_rules ?? [],
+        solver_preferences:
+          currentSettings.timetable_rules?.solver_preferences ?? null,
+        teacher_constraints:
+          currentSettings.timetable_rules?.teacher_constraints ?? {},
+        unavailable_slots:
+          currentSettings.timetable_rules?.unavailable_slots ?? [],
+        exam_solver_preferences: collectPrefsFromForm(),
+      },
+    });
+    queryClient.setQueryData(["org", "settings", orgId], updated);
+    if (!silent) {
+      toast.success(m.studio_rules_saved());
+    }
+  } catch (err) {
+    if (!silent) {
+      toast.error(extractErrorMessage(err));
+    }
+  } finally {
+    isSavingPrefs = false;
+  }
+}
+
+function resetExamSolverPrefs() {
+  const resolvedType =
+    orgSettingsQuery.data?.entity_profile?.institution_type ?? institutionType;
+  applyPrefsToForm(createDefaultExamSolverPrefs(resolvedType));
+  void saveExamSolverPrefs(true);
+}
 
 const submitMutation = createSubmitExamSolveMutation();
 const bulkScheduleMutation = createBulkScheduleExamsMutation();
@@ -131,14 +324,37 @@ const isBusy = $derived(
   submitMutation.isPending ||
     bulkScheduleMutation.isPending ||
     deleteScheduleMutation.isPending ||
+    isPollingDraft ||
     isSolveRunning,
 );
 
+// EntityProfile working_days uses 1=Sun .. 7=Sat; JS getUTCDay() uses 0=Sun .. 6=Sat.
 const weekendUtcDays = $derived.by(() => {
-  const start = academicContext.weekStartsOn;
-  if (start === 2) return new Set([0, 6]); // Mon-Fri workweek -> Sun, Sat
-  if (start === 7) return new Set([5]); // Sat-Thu workweek -> Fri
-  return new Set([5, 6]); // Sun-Thu workweek -> Fri, Sat
+  const workingSet = new Set(academicContext.workingDays);
+  const weekends = new Set<number>();
+  for (let utc = 0; utc < 7; utc += 1) {
+    if (!workingSet.has(utc + 1)) {
+      weekends.add(utc);
+    }
+  }
+  return weekends;
+});
+
+const weekendLabel = $derived.by(() => {
+  const dayLabels = [
+    m.studio_rules_day_sun,
+    m.studio_rules_day_mon,
+    m.studio_rules_day_tue,
+    m.studio_rules_day_wed,
+    m.studio_rules_day_thu,
+    m.studio_rules_day_fri,
+    m.studio_rules_day_sat,
+  ];
+  const list = [...weekendUtcDays].sort((a, b) => a - b);
+  const formatted = list.map((u) => dayLabels[u]()).join("/");
+  return m.exams_solver_exclude_weekends_dynamic({
+    days: formatted || m.exams_solver_no_days(),
+  });
 });
 
 function buildExamProblem(): ExamProblem {
@@ -149,7 +365,7 @@ function buildExamProblem(): ExamProblem {
   for (const date of sessionDates) {
     const dayOfWeek = new Date(`${date}T00:00:00Z`).getUTCDay();
     if (excludeWeekends && weekendUtcDays.has(dayOfWeek)) {
-      unavailableSlots.push({ date, period: null, section_id: null });
+      continue;
     }
     slots.push({
       id: `${date}:morning`,
@@ -191,17 +407,19 @@ function buildExamProblem(): ExamProblem {
     }
   }
 
-  const rooms: ExamRoomDto[] = examHalls.map((h) => ({
-    id: h.id,
-    name: h.name,
-    capacity: h.capacity,
-  }));
+  const rooms: ExamRoomDto[] = enforceCapacity
+    ? examHalls.map((h) => ({
+        id: h.id,
+        name: h.name,
+        capacity: h.capacity,
+      }))
+    : [];
 
   const pinnedAssignments: ExamAssignmentDto[] =
     scope === "all"
       ? []
       : schedules.flatMap((sched) => {
-          const ss = ssMap.get(sched.section_subject_id);
+          const ss = ssMap.get(sched.section_subject_id ?? "");
           if (!ss) return [];
           const period =
             afternoonEnabled && sched.start_time >= afternoonStart
@@ -219,6 +437,7 @@ function buildExamProblem(): ExamProblem {
               conflict_group_id: conflictSameSubject
                 ? (subjectConflictGroup.get(ss.subject_id) ?? null)
                 : null,
+              unify_group_id: unifySameSubject ? ss.subject_id : null,
               is_core: Boolean(subject?.is_core),
               student_count: studentCountBySection.get(ss.section_id) ?? null,
               pinned: true,
@@ -237,6 +456,7 @@ function buildExamProblem(): ExamProblem {
       conflict_group_id: conflictSameSubject
         ? (subjectConflictGroup.get(ss.subject_id) ?? null)
         : null,
+      unify_group_id: unifySameSubject ? ss.subject_id : null,
       is_core: Boolean(subject?.is_core),
       student_count: studentCountBySection.get(ss.section_id) ?? null,
       pinned: false,
@@ -272,13 +492,60 @@ async function handleRunSolver(event: SubmitEvent) {
   }
   activeJobId = "";
   try {
+    await saveExamSolverPrefs(true);
     const problem = buildExamProblem();
     await submitMutation.mutateAsync(problem);
     activeJobId = problem.job_id;
     toast.success(m.exams_solver_started());
+
+    if (onDraftReady) {
+      isPollingDraft = true;
+      try {
+        for (let attempt = 0; attempt < 90; attempt += 1) {
+          if (!open) break;
+          await new Promise((r) => setTimeout(r, 800));
+          const status = await api.getExamSolveStatus(problem.job_id);
+          if (status.status === "completed") {
+            const proposed = (status.best_solution?.assignments ?? []).filter(
+              (a) => !a.pinned && !!a.slot_id,
+            );
+            const items = buildProposedItemsFrom(proposed);
+            if (items.length > 0) {
+              onDraftReady({ items, replaceAll: scope === "all" });
+              activeJobId = "";
+              open = false;
+            }
+            break;
+          }
+          if (status.status === "failed" || status.status === "cancelled") {
+            if (status.error) toast.error(status.error);
+            break;
+          }
+        }
+      } finally {
+        isPollingDraft = false;
+      }
+    }
   } catch (err) {
     toast.error(extractErrorMessage(err));
   }
+}
+
+function buildProposedItemsFrom(assignments: typeof proposedAssignments) {
+  return assignments.flatMap((a) => {
+    if (!a.slot_id) return [];
+    const [exam_date, period] = a.slot_id.split(":");
+    if (!exam_date) return [];
+    const isAfternoon = period === "afternoon";
+    return [
+      {
+        section_subject_id: a.exam_subject_id,
+        exam_date,
+        start_time: isAfternoon ? afternoonStart : morningStart,
+        end_time: isAfternoon ? afternoonEnd : morningEnd,
+      },
+    ];
+  });
 }
 
 async function handleApplySolution() {
@@ -308,17 +575,15 @@ async function handleApplySolution() {
         items.map((item) => item.section_subject_id),
       );
       const stale = schedules.filter(
-        (sched) => !replacedOfferings.has(sched.section_subject_id),
+        (sched) => !replacedOfferings.has(sched.section_subject_id ?? ""),
       );
       if (stale.length > 0) {
-        await Promise.all(
-          stale.map((sched) =>
-            deleteScheduleMutation.mutateAsync({
-              id: sched.id,
-              sessionId: session.id,
-            }),
-          ),
-        );
+        for (const sched of stale) {
+          await deleteScheduleMutation.mutateAsync({
+            id: sched.id,
+            sessionId: session.id,
+          });
+        }
       }
     }
     await onApplied();
@@ -463,9 +728,30 @@ async function handleApplySolution() {
         {/if}
 
         <label class="flex cursor-pointer items-center justify-between gap-4 border-t border-border/60 pt-3 text-xs">
-          <span class="text-foreground">{m.exams_solver_exclude_weekends()}</span>
+          <span class="text-foreground">{weekendLabel}</span>
           <Switch bind:checked={excludeWeekends} />
         </label>
+
+        <label class="flex cursor-pointer items-center justify-between gap-4 border-t border-border/60 pt-3 text-xs">
+          <span class="text-foreground">{m.exams_solver_unify_shared()}</span>
+          <Switch bind:checked={unifySameSubject} />
+        </label>
+
+        <label class="flex cursor-pointer items-center justify-between gap-4 border-t border-border/60 pt-3 text-xs">
+          <span class="text-foreground">
+            {m.exams_solver_enforce_capacity({ capacity: totalHallCapacity })}
+          </span>
+          <Switch bind:checked={enforceCapacity} />
+        </label>
+
+        {#if unifySameSubject && enforceCapacity && totalHallCapacity > 0 && enrollments.length > totalHallCapacity}
+          <div class="rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-[11px] font-medium text-warning">
+            {m.exams_solver_capacity_warning({
+              capacity: totalHallCapacity,
+              candidates: enrollments.length,
+            })}
+          </div>
+        {/if}
 
         <label class="flex cursor-pointer items-center justify-between gap-4 border-t border-border/60 pt-3 text-xs">
           <span class="text-foreground">{m.exams_solver_conflict_same_subject()}</span>
@@ -496,46 +782,69 @@ async function handleApplySolution() {
         {/if}
       </div>
 
-      <SheetFooter class="shrink-0 flex-row items-center justify-end gap-2 border-t border-border px-5 py-3.5">
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          onclick={() => (open = false)}
-        >
-          {m.common_action_cancel()}
-        </Button>
-
-        {#if solveStatus?.status === "completed" && proposedAssignments.length > 0}
+      <SheetFooter class="shrink-0 flex-row items-center justify-between gap-2 border-t border-border px-5 py-3.5">
+        <div class="flex items-center gap-1.5">
           <Button
             type="button"
-            variant="lime"
+            variant="ghost"
             size="sm"
-            disabled={bulkScheduleMutation.isPending || deleteScheduleMutation.isPending}
-            onclick={handleApplySolution}
+            onclick={() => (open = false)}
           >
-            {#if bulkScheduleMutation.isPending || deleteScheduleMutation.isPending}
-              <LoadingIndicator size={12} />
-            {:else}
-              <Check size={13} />
-            {/if}
-            {m.exams_solver_apply_btn({ count: proposedAssignments.length })}
+            {m.common_action_cancel()}
           </Button>
-        {:else}
           <Button
-            type="submit"
-            variant="lime"
+            type="button"
+            variant="ghost"
             size="sm"
-            disabled={isBusy || targetOfferings.length === 0 || sessionDates.length === 0}
+            disabled={isBusy || isSavingPrefs}
+            onclick={resetExamSolverPrefs}
           >
-            {#if isBusy}
-              <LoadingIndicator size={12} />
-            {:else}
-              <Sparkles size={13} />
-            {/if}
-            {m.exams_solver_run_btn()}
+            {m.studio_rules_reset()}
           </Button>
-        {/if}
+        </div>
+
+        <div class="flex items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={isBusy || isSavingPrefs}
+            onclick={() => void saveExamSolverPrefs(false)}
+          >
+            {isSavingPrefs ? m.studio_rules_saving() : m.studio_rules_save()}
+          </Button>
+
+          {#if solveStatus?.status === "completed" && proposedAssignments.length > 0}
+            <Button
+              type="button"
+              variant="lime"
+              size="sm"
+              disabled={bulkScheduleMutation.isPending || deleteScheduleMutation.isPending}
+              onclick={handleApplySolution}
+            >
+              {#if bulkScheduleMutation.isPending || deleteScheduleMutation.isPending}
+                <LoadingIndicator size={12} />
+              {:else}
+                <Check size={13} />
+              {/if}
+              {m.exams_solver_apply_btn({ count: proposedAssignments.length })}
+            </Button>
+          {:else}
+            <Button
+              type="submit"
+              variant="lime"
+              size="sm"
+              disabled={isBusy || targetOfferings.length === 0 || sessionDates.length === 0}
+            >
+              {#if isBusy}
+                <LoadingIndicator size={12} />
+              {:else}
+                <Sparkles size={13} />
+              {/if}
+              {m.exams_solver_run_btn()}
+            </Button>
+          {/if}
+        </div>
       </SheetFooter>
     </form>
   </SheetContent>

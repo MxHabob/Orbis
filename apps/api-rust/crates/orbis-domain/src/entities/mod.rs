@@ -23,6 +23,8 @@ pub mod employee;
 pub mod enrollment;
 pub mod entitlement;
 pub mod entity_profile;
+pub mod exam_committee;
+pub mod exam_control_ops;
 pub mod exam_proctor;
 pub mod exam_schedule;
 pub mod exam_session;

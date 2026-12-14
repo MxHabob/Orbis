@@ -52,7 +52,9 @@ const subjectById = $derived(
 );
 const schedule = $derived(schedules.find((item) => item.id === scheduleId));
 const offering = $derived(
-  schedule ? sectionSubjectById.get(schedule.section_subject_id) : undefined,
+  schedule
+    ? sectionSubjectById.get(schedule.section_subject_id ?? "")
+    : undefined,
 );
 const schemeId = $derived(offering?.scheme_id ?? null);
 let schemesPromise: ReturnType<typeof api.listAssessmentSchemes> | null = null;
@@ -93,7 +95,7 @@ $effect(() => {
 });
 
 function scheduleLabel(item: ExamScheduleDto): string {
-  const assignment = sectionSubjectById.get(item.section_subject_id);
+  const assignment = sectionSubjectById.get(item.section_subject_id ?? "");
   const subject = assignment
     ? subjectById.get(assignment.subject_id)
     : undefined;

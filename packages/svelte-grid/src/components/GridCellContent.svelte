@@ -239,7 +239,6 @@ const rawValue = $derived(getCellValue(row, col));
         : "Select row"
       : columnHeader(col)}
     onclick={(event) => {
-      event.preventDefault();
       if (colId === "__selected") {
         onToggleRowSelection(row, rowIndex, event);
       } else {

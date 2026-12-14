@@ -174,16 +174,28 @@ import type {
   ExamSessionDto,
   ExamScheduleDto,
   SeatingDto,
+  SeatingPreviewDto,
   SecretDto,
+  SecretPreviewDto,
   ProctorDto,
+  CommitteeDto,
+  CommitteeDistributionPreviewDto,
+  ExamAttendanceDto,
+  ExamCustodyLogDto,
+  ReconciliationSummaryDto,
+  ControlPolicyDto,
+  ControlPolicyInput,
   GenerateSeatingRequest,
   GenerateSecretsRequest,
   CreateExamSessionRequest,
   UpdateExamSessionRequest,
   ScheduleExamRequest,
   ScheduleExamsBulkRequest,
-  AssignSeatingRequest,
-  AssignSecretRequest,
+  CreateCommitteeRequest,
+  DistributeCommitteesRequest,
+  RecordExamAttendanceRequest,
+  RecordCustodyLogRequest,
+  ApproveGradesRequest,
   AssignProctorRequest,
   AccountDto,
   CreateAccountRequest,
@@ -1254,10 +1266,39 @@ export interface WorkflowApprovalSettingsDto {
   policies: Record<string, WorkflowApprovalPolicyRuleDto>;
 }
 
+export interface ExamSolverPreferencesDto {
+  scope: "unscheduled" | "all";
+  max_exams_per_day: number;
+  min_days_between_exams: number;
+  morning_start: string;
+  morning_end: string;
+  afternoon_enabled: boolean;
+  afternoon_start: string;
+  afternoon_end: string;
+  exclude_weekends: boolean;
+  unify_same_subject: boolean;
+  enforce_capacity: boolean;
+  conflict_same_subject: boolean;
+  prefer_core_in_morning: boolean;
+}
+
+export interface TimetableRulesSettingsDto {
+  employment_type_rules: EmploymentTypeRuleDto[];
+  solver_preferences?: SolverPreferencesDto | null;
+  exam_solver_preferences?: ExamSolverPreferencesDto | null;
+  teacher_constraints: Record<string, TeacherConstraintDto>;
+  unavailable_slots: Array<{
+    teacher_id: string;
+    day_of_week: number;
+    time_slot_id: string;
+  }>;
+}
+
 export type OrganizationSettingsDto = SdkOrganizationSettingsDto & {
   promotion?: PromotionSettingsDto;
   security?: SecuritySettings;
   workflow?: WorkflowApprovalSettingsDto;
+  timetable_rules?: TimetableRulesSettingsDto;
 };
 
 export interface StudentProgressionItemDto {
@@ -2864,27 +2905,46 @@ export interface OrbisApiClient {
     notes?: string;
   }): Promise<BulkApproveResponse>;
 
-  // ── Exam ────────────────────────────────────────────────────
+  // ── Exam & Control ──────────────────────────────────────────
   createExamSession(req: CreateExamSessionRequest): Promise<ExamSessionDto>;
-  listExamSessions(periodId: string): Promise<ExamSessionDto[]>;
+  listExamSessions(periodId?: string): Promise<ExamSessionDto[]>;
   getExamSession(id: string): Promise<ExamSessionDto>;
   updateExamSession(
     id: string,
     req: UpdateExamSessionRequest,
   ): Promise<ExamSessionDto>;
   deleteExamSession(id: string): Promise<void>;
+  lockExamSeating(id: string, locked: boolean): Promise<ExamSessionDto>;
+  lockExamSecrets(id: string, locked: boolean): Promise<ExamSessionDto>;
+  getControlReconciliation(id: string): Promise<ReconciliationSummaryDto>;
+  approveControlGrades(id: string, req: ApproveGradesRequest): Promise<void>;
   scheduleExam(req: ScheduleExamRequest): Promise<ExamScheduleDto>;
   scheduleExamsBulk(req: ScheduleExamsBulkRequest): Promise<ExamScheduleDto[]>;
   listExamSchedules(sessionId: string): Promise<ExamScheduleDto[]>;
   deleteExamSchedule(id: string): Promise<void>;
-  assignSeating(req: AssignSeatingRequest): Promise<SeatingDto>;
+  previewSeating(req: GenerateSeatingRequest): Promise<SeatingPreviewDto>;
   listSeating(sessionId: string): Promise<SeatingDto[]>;
   generateSeating(req: GenerateSeatingRequest): Promise<SeatingDto[]>;
   deleteSeating(id: string): Promise<void>;
-  assignSecret(req: AssignSecretRequest): Promise<SecretDto>;
-  listSecrets(scheduleId: string): Promise<SecretDto[]>;
+  previewSecrets(req: GenerateSecretsRequest): Promise<SecretPreviewDto>;
+  listSecrets(sessionId: string, scheduleId?: string): Promise<SecretDto[]>;
   generateSecrets(req: GenerateSecretsRequest): Promise<SecretDto[]>;
-  deleteSecret(id: string): Promise<void>;
+  markSecretsDelivered(secretIds: string[]): Promise<number>;
+  listCommittees(sessionId: string): Promise<CommitteeDto[]>;
+  createCommittee(req: CreateCommitteeRequest): Promise<CommitteeDto>;
+  deleteCommittee(id: string): Promise<void>;
+  previewCommitteeDistribution(
+    req: DistributeCommitteesRequest,
+  ): Promise<CommitteeDistributionPreviewDto>;
+  distributeCommittees(
+    req: DistributeCommitteesRequest,
+  ): Promise<CommitteeDistributionPreviewDto>;
+  listExamAttendance(scheduleId: string): Promise<ExamAttendanceDto[]>;
+  recordExamAttendance(
+    req: RecordExamAttendanceRequest,
+  ): Promise<ExamAttendanceDto[]>;
+  listExamCustody(sessionId: string): Promise<ExamCustodyLogDto[]>;
+  recordExamCustody(req: RecordCustodyLogRequest): Promise<ExamCustodyLogDto>;
   assignProctor(req: AssignProctorRequest): Promise<ProctorDto>;
   listProctors(scheduleId: string): Promise<ProctorDto[]>;
   deleteProctor(id: string): Promise<void>;

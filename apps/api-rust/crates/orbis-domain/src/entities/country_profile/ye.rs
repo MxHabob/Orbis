@@ -649,6 +649,24 @@ pub fn apply_operational_defaults(
 
     // 8. Approval Workflow Policies
     settings.workflow = default_workflow_policies(institution_type);
+
+    // 9. Timetable Scheduler Rules (institution-type defaults)
+    if settings.timetable_rules.employment_type_rules.is_empty() {
+        settings.timetable_rules.employment_type_rules =
+            super::super::solver::EmploymentTypeRuleDto::defaults_for_institution(institution_type);
+    }
+    if settings.timetable_rules.solver_preferences.is_none() {
+        settings.timetable_rules.solver_preferences = Some(
+            super::super::solver::SolverPreferencesDto::defaults_for_institution(institution_type),
+        );
+    }
+    if settings.timetable_rules.exam_solver_preferences.is_none() {
+        settings.timetable_rules.exam_solver_preferences = Some(
+            super::super::solver::ExamSolverPreferencesDto::defaults_for_institution(
+                institution_type,
+            ),
+        );
+    }
 }
 
 /// Official Yemeni school term & certificate assessment schemes.

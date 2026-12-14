@@ -1176,7 +1176,7 @@ impl AssessmentService {
             .ok_or_else(|| {
                 DomainError::Conflict("Exam session changed or is outside this organization".into())
             })?;
-        if schedule.section_subject_id != job.section_subject_id
+        if schedule.section_subject_id != Some(job.section_subject_id)
             || session.period_id != job.period_id
         {
             return Err(DomainError::Conflict(
@@ -1189,7 +1189,7 @@ impl AssessmentService {
             .map(|row| row.student_number.clone())
             .collect::<Vec<_>>();
         let current_assignments = secret_repo
-            .find_by_schedule_and_secret_numbers(schedule_id, &secret_numbers)
+            .find_by_session_and_secret_numbers(schedule.exam_session_id, &secret_numbers)
             .await?;
         let mut current_students = HashMap::with_capacity(current_assignments.len());
         for assignment in current_assignments {
@@ -1580,6 +1580,9 @@ impl AssessmentService {
                 .or_else(|| ctx.user_id()),
             updated_by: existing.as_ref().and_then(|_| ctx.user_id()),
             notes,
+            exam_session_id: existing.as_ref().and_then(|g| g.exam_session_id),
+            exam_schedule_id: existing.as_ref().and_then(|g| g.exam_schedule_id),
+            secret_number_id: existing.as_ref().and_then(|g| g.secret_number_id),
             created_at: existing
                 .as_ref()
                 .map(|grade| grade.created_at)
@@ -2447,6 +2450,9 @@ impl AssessmentService {
                     .or_else(|| ctx.user_id()),
                 updated_by: ctx.user_id(),
                 notes: item.notes,
+                exam_session_id: existing.as_ref().and_then(|g| g.exam_session_id),
+                exam_schedule_id: existing.as_ref().and_then(|g| g.exam_schedule_id),
+                secret_number_id: existing.as_ref().and_then(|g| g.secret_number_id),
                 created_at,
                 updated_at: now,
             };
@@ -3174,6 +3180,9 @@ impl AssessmentService {
             section_id,
             section_subject_id,
             scheduled_lesson_id: None,
+            exam_session_id: None,
+            exam_schedule_id: None,
+            committee_id: None,
             attendance_date: date,
             status,
             notes,
@@ -3231,6 +3240,9 @@ impl AssessmentService {
                 section_id: Some(section_id),
                 section_subject_id: item.section_subject_id,
                 scheduled_lesson_id: item.scheduled_lesson_id,
+                exam_session_id: None,
+                exam_schedule_id: None,
+                committee_id: None,
                 attendance_date: date,
                 status: item.status,
                 notes: item.notes,
@@ -3982,7 +3994,7 @@ impl AssessmentService {
         };
 
         // 2. Resolve period details and child periods
-        let (period_name, period_state, child_periods) = if let Some(pr) = &self.period_repo {
+        let (period_name, _period_state, child_periods) = if let Some(pr) = &self.period_repo {
             let p = pr.find_by_id(period_id).await?.ok_or_else(|| {
                 DomainError::NotFound(format!("Academic period {} not found", period_id))
             })?;
@@ -6612,6 +6624,9 @@ mod assessment_service_tests {
             recorded_by: None,
             updated_by: None,
             notes: None,
+            exam_session_id: None,
+            exam_schedule_id: None,
+            secret_number_id: None,
             created_at: now,
             updated_at: now,
         };
@@ -6984,6 +6999,9 @@ mod assessment_service_tests {
                 recorded_by: None,
                 updated_by: None,
                 notes: None,
+                exam_session_id: None,
+                exam_schedule_id: None,
+                secret_number_id: None,
                 created_at: now,
                 updated_at: now,
             };

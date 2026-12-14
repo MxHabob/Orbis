@@ -1210,12 +1210,7 @@ impl AcademicCalculationEngine {
         };
 
         let letter_grade = policy
-            .evaluate_subject_percentage(
-                subject_id,
-                &subject_code,
-                percentage,
-                deprived_term,
-            )
+            .evaluate_subject_percentage(subject_id, &subject_code, percentage, deprived_term)
             .letter_grade;
         let term_1_result = contributions.first().and_then(|c| c.result.clone());
         let term_2_result = contributions.get(1).and_then(|c| c.result.clone());
@@ -1928,7 +1923,8 @@ impl AcademicCalculationEngine {
             policy.rounding_mode,
             policy.decimal_places,
         );
-        let eval = policy.evaluate_subject_percentage(res.subject_id, &res.subject_code, pct, false);
+        let eval =
+            policy.evaluate_subject_percentage(res.subject_id, &res.subject_code, pct, false);
         res.term_total = final_total;
         res.percentage = pct;
         res.status = if eval.is_passed {

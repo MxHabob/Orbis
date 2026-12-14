@@ -9,6 +9,12 @@ pub struct Attendance {
     pub section_id: Option<Uuid>,
     pub section_subject_id: Option<Uuid>,
     pub scheduled_lesson_id: Option<Uuid>,
+    #[serde(default)]
+    pub exam_session_id: Option<Uuid>,
+    #[serde(default)]
+    pub exam_schedule_id: Option<Uuid>,
+    #[serde(default)]
+    pub committee_id: Option<Uuid>,
     pub attendance_date: NaiveDate,
     pub status: String, // Present, Absent, Late, Excused
     pub notes: Option<String>,

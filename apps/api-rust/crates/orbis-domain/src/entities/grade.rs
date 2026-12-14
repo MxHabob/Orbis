@@ -34,6 +34,12 @@ pub struct Grade {
     pub recorded_by: Option<Uuid>,
     pub updated_by: Option<Uuid>,
     pub notes: Option<String>,
+    #[serde(default)]
+    pub exam_session_id: Option<Uuid>,
+    #[serde(default)]
+    pub exam_schedule_id: Option<Uuid>,
+    #[serde(default)]
+    pub secret_number_id: Option<Uuid>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }

@@ -1020,7 +1020,7 @@ pub async fn list_secret_grades(
     State(state): State<AppState>,
 ) -> Result<Json<ApiResponse<Vec<SecretGradeEntryDto>>>, ApiError> {
     let (period_id, section_subject_id, candidates) = state
-        .scheduling_service
+        .control_service
         .list_anonymous_secret_candidates(&ctx.0, schedule_id)
         .await?;
     let grades = state
@@ -1104,10 +1104,12 @@ pub async fn record_secret_grade(
     State(state): State<AppState>,
     Json(request): Json<SecretGradeRequest>,
 ) -> Result<Json<ApiResponse<SecretGradeReceiptDto>>, ApiError> {
-    let (period_id, student_id, section_subject_id) = state
-        .scheduling_service
+    let (student_id, _secret_id, section_subject_id_opt, period_id) = state
+        .control_service
         .resolve_secret_grade_target(&ctx.0, schedule_id, &request.secret_number)
         .await?;
+    let section_subject_id = section_subject_id_opt
+        .ok_or_else(|| ApiError::bad_request("Exam schedule is not linked to a section subject"))?;
     let grade = state
         .assessment_service
         .record_grade(
@@ -1170,7 +1172,7 @@ pub async fn batch_record_secret_grades(
         .map(|entry| entry.secret_number.clone())
         .collect::<Vec<_>>();
     let targets = state
-        .scheduling_service
+        .control_service
         .resolve_secret_grade_targets(&ctx.0, schedule_id, &secret_numbers)
         .await?;
     for (entry, (period_id, student_id, section_subject_id)) in request.entries.iter().zip(targets)
@@ -1380,7 +1382,7 @@ pub async fn preview_secret_grade_import_file(
         .map(|row| row.student_number.clone())
         .collect::<Vec<_>>();
     let (period_id, section_subject_id, resolved_students) = state
-        .scheduling_service
+        .control_service
         .preview_secret_grade_targets(&ctx.0, schedule_id, &secret_numbers)
         .await?;
     let digest = format!("{:x}", Sha256::digest(&bytes));

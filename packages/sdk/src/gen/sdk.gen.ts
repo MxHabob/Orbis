@@ -18,6 +18,8 @@ import type {
   ApproveOverrideResponses,
   ApproveSecretGradeImportData,
   ApproveSecretGradeImportResponses,
+  ApproveSessionGradesData,
+  ApproveSessionGradesResponses,
   ArchiveDocumentData,
   ArchiveDocumentErrors,
   ArchiveDocumentResponses,
@@ -33,10 +35,6 @@ import type {
   AssignGuardianResponses,
   AssignProctorData,
   AssignProctorResponses,
-  AssignSeatingData,
-  AssignSeatingResponses,
-  AssignSecretData,
-  AssignSecretResponses,
   AssignSectionSubjectData,
   AssignSectionSubjectResponses,
   AuthorizeIdentityProviderData,
@@ -101,6 +99,8 @@ import type {
   CopyPeriodSectionSubjectsResponses,
   CreateAccountData,
   CreateAccountResponses,
+  CreateCommitteeData,
+  CreateCommitteeResponses,
   CreateCurrencyData,
   CreateCurrencyResponses,
   CreateCustomReportData,
@@ -149,6 +149,8 @@ import type {
   DeleteAttendanceResponses,
   DeleteBehaviorData,
   DeleteBehaviorResponses,
+  DeleteCommitteeData,
+  DeleteCommitteeResponses,
   DeleteDiscountTemplateData,
   DeleteDiscountTemplateResponses,
   DeleteDocumentData,
@@ -187,8 +189,6 @@ import type {
   DeleteSchemeResponses,
   DeleteSeatingData,
   DeleteSeatingResponses,
-  DeleteSecretData,
-  DeleteSecretResponses,
   DeleteSectionData,
   DeleteSectionResponses,
   DeleteSectionSubjectData,
@@ -220,6 +220,8 @@ import type {
   DismissTaskData,
   DismissTaskErrors,
   DismissTaskResponses,
+  DistributeCommitteesData,
+  DistributeCommitteesResponses,
   DownloadFileData,
   DownloadFileErrors,
   DownloadFileResponses,
@@ -323,6 +325,8 @@ import type {
   GetPreferencesResponses,
   GetProviderSchemaData,
   GetProviderSchemaResponses,
+  GetReconciliationData,
+  GetReconciliationResponses,
   GetReportDefinitionData,
   GetReportDefinitionResponses,
   GetReportJobStatusData,
@@ -386,14 +390,20 @@ import type {
   ListAllBehaviorResponses,
   ListArchivedDocumentsData,
   ListArchivedDocumentsResponses,
+  ListAttendance2Data,
+  ListAttendance2Responses,
   ListAttendanceData,
   ListAttendanceResponses,
   ListAuditEventsData,
   ListAuditEventsResponses,
+  ListCommitteesData,
+  ListCommitteesResponses,
   ListCurrenciesData,
   ListCurrenciesResponses,
   ListCurriculumFoldersData,
   ListCurriculumFoldersResponses,
+  ListCustodyData,
+  ListCustodyResponses,
   ListDeploymentsData,
   ListDeploymentsResponses,
   ListDevicesData,
@@ -504,6 +514,10 @@ import type {
   ListYearsResponses,
   LockPeriodData,
   LockPeriodResponses,
+  LockSeatingData,
+  LockSeatingResponses,
+  LockSecretsData,
+  LockSecretsResponses,
   LoginData,
   LoginErrors,
   LoginIdentityProviderData,
@@ -519,6 +533,8 @@ import type {
   MarkReadData,
   MarkReadErrors,
   MarkReadResponses,
+  MarkSecretsDeliveredData,
+  MarkSecretsDeliveredResponses,
   MfaChallengeData,
   MfaChallengeResponses,
   MfaEnrollData,
@@ -536,12 +552,18 @@ import type {
   PostPayrollAccrualResponses,
   PreviewAcademicResultData,
   PreviewAcademicResultResponses,
+  PreviewCommitteeDistributionData,
+  PreviewCommitteeDistributionResponses,
   PreviewGradeImportData,
   PreviewGradeImportResponses,
   PreviewPayrollData,
   PreviewPayrollResponses,
+  PreviewSeatingData,
+  PreviewSeatingResponses,
   PreviewSecretGradeImportFileData,
   PreviewSecretGradeImportFileResponses,
+  PreviewSecretsData,
+  PreviewSecretsResponses,
   PreviewTemplateData,
   PreviewTemplateResponses,
   ProcessPaymentData,
@@ -561,8 +583,12 @@ import type {
   PurgeDocumentData,
   PurgeDocumentErrors,
   PurgeDocumentResponses,
+  RecordAttendanceData,
+  RecordAttendanceResponses,
   RecordBehaviorData,
   RecordBehaviorResponses,
+  RecordCustodyData,
+  RecordCustodyResponses,
   RecordGradeData,
   RecordGradeResponses,
   RecordSecretGradeData,
@@ -2010,13 +2036,133 @@ export const transferClass = <ThrowOnError extends boolean = false>(
     },
   });
 
-export const listProctors = <ThrowOnError extends boolean = false>(
-  options: Options<ListProctorsData, ThrowOnError>,
-): RequestResult<ListProctorsResponses, unknown, ThrowOnError> =>
-  (options.client ?? client).get<ListProctorsResponses, unknown, ThrowOnError>({
-    url: "/api/v1/exam-proctors",
+export const listAttendance2 = <ThrowOnError extends boolean = false>(
+  options?: Options<ListAttendance2Data, ThrowOnError>,
+): RequestResult<ListAttendance2Responses, unknown, ThrowOnError> =>
+  (options?.client ?? client).get<
+    ListAttendance2Responses,
+    unknown,
+    ThrowOnError
+  >({ url: "/api/v1/exam-attendance", ...options });
+
+export const recordAttendance = <ThrowOnError extends boolean = false>(
+  options: Options<RecordAttendanceData, ThrowOnError>,
+): RequestResult<RecordAttendanceResponses, unknown, ThrowOnError> =>
+  (options.client ?? client).post<
+    RecordAttendanceResponses,
+    unknown,
+    ThrowOnError
+  >({
+    url: "/api/v1/exam-attendance",
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...options.headers,
+    },
+  });
+
+export const listCommittees = <ThrowOnError extends boolean = false>(
+  options?: Options<ListCommitteesData, ThrowOnError>,
+): RequestResult<ListCommitteesResponses, unknown, ThrowOnError> =>
+  (options?.client ?? client).get<
+    ListCommitteesResponses,
+    unknown,
+    ThrowOnError
+  >({ url: "/api/v1/exam-committees", ...options });
+
+export const createCommittee = <ThrowOnError extends boolean = false>(
+  options: Options<CreateCommitteeData, ThrowOnError>,
+): RequestResult<CreateCommitteeResponses, unknown, ThrowOnError> =>
+  (options.client ?? client).post<
+    CreateCommitteeResponses,
+    unknown,
+    ThrowOnError
+  >({
+    url: "/api/v1/exam-committees",
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...options.headers,
+    },
+  });
+
+export const distributeCommittees = <ThrowOnError extends boolean = false>(
+  options: Options<DistributeCommitteesData, ThrowOnError>,
+): RequestResult<DistributeCommitteesResponses, unknown, ThrowOnError> =>
+  (options.client ?? client).post<
+    DistributeCommitteesResponses,
+    unknown,
+    ThrowOnError
+  >({
+    url: "/api/v1/exam-committees/actions/distribute",
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...options.headers,
+    },
+  });
+
+export const previewCommitteeDistribution = <
+  ThrowOnError extends boolean = false,
+>(
+  options: Options<PreviewCommitteeDistributionData, ThrowOnError>,
+): RequestResult<
+  PreviewCommitteeDistributionResponses,
+  unknown,
+  ThrowOnError
+> =>
+  (options.client ?? client).post<
+    PreviewCommitteeDistributionResponses,
+    unknown,
+    ThrowOnError
+  >({
+    url: "/api/v1/exam-committees/actions/preview-distribution",
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...options.headers,
+    },
+  });
+
+export const deleteCommittee = <ThrowOnError extends boolean = false>(
+  options: Options<DeleteCommitteeData, ThrowOnError>,
+): RequestResult<DeleteCommitteeResponses, unknown, ThrowOnError> =>
+  (options.client ?? client).delete<
+    DeleteCommitteeResponses,
+    unknown,
+    ThrowOnError
+  >({ url: "/api/v1/exam-committees/{id}", ...options });
+
+export const listCustody = <ThrowOnError extends boolean = false>(
+  options?: Options<ListCustodyData, ThrowOnError>,
+): RequestResult<ListCustodyResponses, unknown, ThrowOnError> =>
+  (options?.client ?? client).get<ListCustodyResponses, unknown, ThrowOnError>({
+    url: "/api/v1/exam-custody",
     ...options,
   });
+
+export const recordCustody = <ThrowOnError extends boolean = false>(
+  options: Options<RecordCustodyData, ThrowOnError>,
+): RequestResult<RecordCustodyResponses, unknown, ThrowOnError> =>
+  (options.client ?? client).post<
+    RecordCustodyResponses,
+    unknown,
+    ThrowOnError
+  >({
+    url: "/api/v1/exam-custody",
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...options.headers,
+    },
+  });
+
+export const listProctors = <ThrowOnError extends boolean = false>(
+  options?: Options<ListProctorsData, ThrowOnError>,
+): RequestResult<ListProctorsResponses, unknown, ThrowOnError> =>
+  (options?.client ?? client).get<ListProctorsResponses, unknown, ThrowOnError>(
+    { url: "/api/v1/exam-proctors", ...options },
+  );
 
 export const assignProctor = <ThrowOnError extends boolean = false>(
   options: Options<AssignProctorData, ThrowOnError>,
@@ -2044,11 +2190,13 @@ export const deleteProctor = <ThrowOnError extends boolean = false>(
   >({ url: "/api/v1/exam-proctors/{id}", ...options });
 
 export const listSchedules = <ThrowOnError extends boolean = false>(
-  options: Options<ListSchedulesData, ThrowOnError>,
+  options?: Options<ListSchedulesData, ThrowOnError>,
 ): RequestResult<ListSchedulesResponses, unknown, ThrowOnError> =>
-  (options.client ?? client).get<ListSchedulesResponses, unknown, ThrowOnError>(
-    { url: "/api/v1/exam-schedules", ...options },
-  );
+  (options?.client ?? client).get<
+    ListSchedulesResponses,
+    unknown,
+    ThrowOnError
+  >({ url: "/api/v1/exam-schedules", ...options });
 
 export const scheduleExam = <ThrowOnError extends boolean = false>(
   options: Options<ScheduleExamData, ThrowOnError>,
@@ -2090,27 +2238,11 @@ export const deleteSchedule = <ThrowOnError extends boolean = false>(
   >({ url: "/api/v1/exam-schedules/{id}", ...options });
 
 export const listSeating = <ThrowOnError extends boolean = false>(
-  options: Options<ListSeatingData, ThrowOnError>,
+  options?: Options<ListSeatingData, ThrowOnError>,
 ): RequestResult<ListSeatingResponses, unknown, ThrowOnError> =>
-  (options.client ?? client).get<ListSeatingResponses, unknown, ThrowOnError>({
+  (options?.client ?? client).get<ListSeatingResponses, unknown, ThrowOnError>({
     url: "/api/v1/exam-seating",
     ...options,
-  });
-
-export const assignSeating = <ThrowOnError extends boolean = false>(
-  options: Options<AssignSeatingData, ThrowOnError>,
-): RequestResult<AssignSeatingResponses, unknown, ThrowOnError> =>
-  (options.client ?? client).post<
-    AssignSeatingResponses,
-    unknown,
-    ThrowOnError
-  >({
-    url: "/api/v1/exam-seating",
-    ...options,
-    headers: {
-      "Content-Type": "application/json",
-      ...options.headers,
-    },
   });
 
 export const generateSeating = <ThrowOnError extends boolean = false>(
@@ -2129,6 +2261,22 @@ export const generateSeating = <ThrowOnError extends boolean = false>(
     },
   });
 
+export const previewSeating = <ThrowOnError extends boolean = false>(
+  options: Options<PreviewSeatingData, ThrowOnError>,
+): RequestResult<PreviewSeatingResponses, unknown, ThrowOnError> =>
+  (options.client ?? client).post<
+    PreviewSeatingResponses,
+    unknown,
+    ThrowOnError
+  >({
+    url: "/api/v1/exam-seating/actions/preview",
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...options.headers,
+    },
+  });
+
 export const deleteSeating = <ThrowOnError extends boolean = false>(
   options: Options<DeleteSeatingData, ThrowOnError>,
 ): RequestResult<DeleteSeatingResponses, unknown, ThrowOnError> =>
@@ -2139,26 +2287,12 @@ export const deleteSeating = <ThrowOnError extends boolean = false>(
   >({ url: "/api/v1/exam-seating/{id}", ...options });
 
 export const listSecrets = <ThrowOnError extends boolean = false>(
-  options: Options<ListSecretsData, ThrowOnError>,
+  options?: Options<ListSecretsData, ThrowOnError>,
 ): RequestResult<ListSecretsResponses, unknown, ThrowOnError> =>
-  (options.client ?? client).get<ListSecretsResponses, unknown, ThrowOnError>({
+  (options?.client ?? client).get<ListSecretsResponses, unknown, ThrowOnError>({
     url: "/api/v1/exam-secrets",
     ...options,
   });
-
-export const assignSecret = <ThrowOnError extends boolean = false>(
-  options: Options<AssignSecretData, ThrowOnError>,
-): RequestResult<AssignSecretResponses, unknown, ThrowOnError> =>
-  (options.client ?? client).post<AssignSecretResponses, unknown, ThrowOnError>(
-    {
-      url: "/api/v1/exam-secrets",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-    },
-  );
 
 export const generateSecrets = <ThrowOnError extends boolean = false>(
   options: Options<GenerateSecretsData, ThrowOnError>,
@@ -2176,14 +2310,37 @@ export const generateSecrets = <ThrowOnError extends boolean = false>(
     },
   });
 
-export const deleteSecret = <ThrowOnError extends boolean = false>(
-  options: Options<DeleteSecretData, ThrowOnError>,
-): RequestResult<DeleteSecretResponses, unknown, ThrowOnError> =>
-  (options.client ?? client).delete<
-    DeleteSecretResponses,
+export const markSecretsDelivered = <ThrowOnError extends boolean = false>(
+  options: Options<MarkSecretsDeliveredData, ThrowOnError>,
+): RequestResult<MarkSecretsDeliveredResponses, unknown, ThrowOnError> =>
+  (options.client ?? client).post<
+    MarkSecretsDeliveredResponses,
     unknown,
     ThrowOnError
-  >({ url: "/api/v1/exam-secrets/{id}", ...options });
+  >({
+    url: "/api/v1/exam-secrets/actions/mark-delivered",
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...options.headers,
+    },
+  });
+
+export const previewSecrets = <ThrowOnError extends boolean = false>(
+  options: Options<PreviewSecretsData, ThrowOnError>,
+): RequestResult<PreviewSecretsResponses, unknown, ThrowOnError> =>
+  (options.client ?? client).post<
+    PreviewSecretsResponses,
+    unknown,
+    ThrowOnError
+  >({
+    url: "/api/v1/exam-secrets/actions/preview",
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...options.headers,
+    },
+  });
 
 export const listSessions2 = <ThrowOnError extends boolean = false>(
   options?: Options<ListSessions2Data, ThrowOnError>,
@@ -2242,6 +2399,55 @@ export const updateSession = <ThrowOnError extends boolean = false>(
       ...options.headers,
     },
   });
+
+export const approveSessionGrades = <ThrowOnError extends boolean = false>(
+  options: Options<ApproveSessionGradesData, ThrowOnError>,
+): RequestResult<ApproveSessionGradesResponses, unknown, ThrowOnError> =>
+  (options.client ?? client).post<
+    ApproveSessionGradesResponses,
+    unknown,
+    ThrowOnError
+  >({
+    url: "/api/v1/exam-sessions/{id}/actions/approve-grades",
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...options.headers,
+    },
+  });
+
+export const lockSeating = <ThrowOnError extends boolean = false>(
+  options: Options<LockSeatingData, ThrowOnError>,
+): RequestResult<LockSeatingResponses, unknown, ThrowOnError> =>
+  (options.client ?? client).post<LockSeatingResponses, unknown, ThrowOnError>({
+    url: "/api/v1/exam-sessions/{id}/actions/lock-seating",
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...options.headers,
+    },
+  });
+
+export const lockSecrets = <ThrowOnError extends boolean = false>(
+  options: Options<LockSecretsData, ThrowOnError>,
+): RequestResult<LockSecretsResponses, unknown, ThrowOnError> =>
+  (options.client ?? client).post<LockSecretsResponses, unknown, ThrowOnError>({
+    url: "/api/v1/exam-sessions/{id}/actions/lock-secrets",
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...options.headers,
+    },
+  });
+
+export const getReconciliation = <ThrowOnError extends boolean = false>(
+  options: Options<GetReconciliationData, ThrowOnError>,
+): RequestResult<GetReconciliationResponses, unknown, ThrowOnError> =>
+  (options.client ?? client).get<
+    GetReconciliationResponses,
+    unknown,
+    ThrowOnError
+  >({ url: "/api/v1/exam-sessions/{id}/reconciliation", ...options });
 
 export const recordSecretGrade = <ThrowOnError extends boolean = false>(
   options: Options<RecordSecretGradeData, ThrowOnError>,

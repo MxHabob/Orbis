@@ -1,5 +1,6 @@
+use crate::entities::person::Person;
 use crate::entities::settings::{StudentSortDirection, StudentSortField, StudentSortSettings};
-use crate::entities::student::StudentDetail;
+use crate::entities::student::{Student, StudentDetail};
 use uuid::Uuid;
 
 /// Normalizes Arabic (and bilingual) text for fast, hamza/diacritic-insensitive search and sorting.
@@ -121,6 +122,33 @@ fn normalized_localized_part(ar: Option<&str>, en: &str) -> String {
     normalize_arabic(preferred)
 }
 
+/// Canonical student comparator for `(Student, Option<&Person>)` respecting
+/// organization `StudentSortSettings` and Arabic-normalized alphabetical ordering.
+#[allow(clippy::too_many_arguments)]
+pub fn compare_student_and_person(
+    a_student: &Student,
+    a_person: Option<&Person>,
+    a_section_name: Option<&str>,
+    b_student: &Student,
+    b_person: Option<&Person>,
+    b_section_name: Option<&str>,
+    settings: &StudentSortSettings,
+) -> std::cmp::Ordering {
+    compare_student_refs(
+        a_student.id,
+        Some(a_student),
+        a_person,
+        None,
+        a_section_name,
+        b_student.id,
+        Some(b_student),
+        b_person,
+        None,
+        b_section_name,
+        settings,
+    )
+}
+
 /// Canonical student comparator respecting organization `StudentSortSettings`
 /// and Arabic-normalized alphabetical ordering (`فؤاد` == `فواد`, `أحمد` == `احمد`).
 #[allow(clippy::too_many_arguments)]
@@ -135,12 +163,41 @@ pub fn compare_student_details(
     b_section_name: Option<&str>,
     settings: &StudentSortSettings,
 ) -> std::cmp::Ordering {
-    let num_a = a_detail
-        .map(|d| d.student.student_number.as_str())
+    compare_student_refs(
+        a_id,
+        a_detail.map(|d| &d.student),
+        a_detail.map(|d| &d.person),
+        a_fallback_number,
+        a_section_name,
+        b_id,
+        b_detail.map(|d| &d.student),
+        b_detail.map(|d| &d.person),
+        b_fallback_number,
+        b_section_name,
+        settings,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn compare_student_refs(
+    a_id: Uuid,
+    a_student: Option<&Student>,
+    a_person: Option<&Person>,
+    a_fallback_number: Option<&str>,
+    a_section_name: Option<&str>,
+    b_id: Uuid,
+    b_student: Option<&Student>,
+    b_person: Option<&Person>,
+    b_fallback_number: Option<&str>,
+    b_section_name: Option<&str>,
+    settings: &StudentSortSettings,
+) -> std::cmp::Ordering {
+    let num_a = a_student
+        .map(|s| s.student_number.as_str())
         .or(a_fallback_number)
         .unwrap_or("");
-    let num_b = b_detail
-        .map(|d| d.student.student_number.as_str())
+    let num_b = b_student
+        .map(|s| s.student_number.as_str())
         .or(b_fallback_number)
         .unwrap_or("");
 
@@ -148,52 +205,48 @@ pub fn compare_student_details(
     for criterion in &criteria {
         let cmp = match criterion.field {
             StudentSortField::StudentNumber => compare_natural_student_number(num_a, num_b),
-            StudentSortField::Name => match (a_detail, b_detail) {
-                (Some(da), Some(db)) => normalized_localized_part(
-                    da.person.first_name_ar.as_deref(),
-                    &da.person.first_name,
-                )
-                .cmp(&normalized_localized_part(
-                    db.person.first_name_ar.as_deref(),
-                    &db.person.first_name,
-                ))
-                .then_with(|| {
-                    normalized_localized_part(
-                        da.person.middle_name_ar.as_deref(),
-                        da.person.middle_name.as_deref().unwrap_or(""),
-                    )
-                    .cmp(&normalized_localized_part(
-                        db.person.middle_name_ar.as_deref(),
-                        db.person.middle_name.as_deref().unwrap_or(""),
-                    ))
-                })
-                .then_with(|| {
-                    normalized_localized_part(
-                        da.person.last_name_ar.as_deref(),
-                        &da.person.last_name,
-                    )
-                    .cmp(&normalized_localized_part(
-                        db.person.last_name_ar.as_deref(),
-                        &db.person.last_name,
-                    ))
-                }),
+            StudentSortField::Name => match (a_person, b_person) {
+                (Some(pa), Some(pb)) => {
+                    normalized_localized_part(pa.first_name_ar.as_deref(), &pa.first_name)
+                        .cmp(&normalized_localized_part(
+                            pb.first_name_ar.as_deref(),
+                            &pb.first_name,
+                        ))
+                        .then_with(|| {
+                            normalized_localized_part(
+                                pa.middle_name_ar.as_deref(),
+                                pa.middle_name.as_deref().unwrap_or(""),
+                            )
+                            .cmp(&normalized_localized_part(
+                                pb.middle_name_ar.as_deref(),
+                                pb.middle_name.as_deref().unwrap_or(""),
+                            ))
+                        })
+                        .then_with(|| {
+                            normalized_localized_part(pa.last_name_ar.as_deref(), &pa.last_name)
+                                .cmp(&normalized_localized_part(
+                                    pb.last_name_ar.as_deref(),
+                                    &pb.last_name,
+                                ))
+                        })
+                }
                 _ => std::cmp::Ordering::Equal,
             },
-            StudentSortField::CreatedAt => a_detail
-                .map(|d| d.student.created_at)
-                .cmp(&b_detail.map(|d| d.student.created_at)),
-            StudentSortField::AdmittedAt => a_detail
-                .map(|d| d.student.admitted_at)
-                .cmp(&b_detail.map(|d| d.student.admitted_at)),
-            StudentSortField::Status => a_detail
-                .map(|d| d.student.status.to_string())
-                .cmp(&b_detail.map(|d| d.student.status.to_string())),
-            StudentSortField::BirthDate => a_detail
-                .map(|d| d.person.birth_date)
-                .cmp(&b_detail.map(|d| d.person.birth_date)),
-            StudentSortField::Gender => a_detail
-                .and_then(|d| d.person.gender.as_deref())
-                .cmp(&b_detail.and_then(|d| d.person.gender.as_deref())),
+            StudentSortField::CreatedAt => a_student
+                .map(|s| s.created_at)
+                .cmp(&b_student.map(|s| s.created_at)),
+            StudentSortField::AdmittedAt => a_student
+                .map(|s| s.admitted_at)
+                .cmp(&b_student.map(|s| s.admitted_at)),
+            StudentSortField::Status => a_student
+                .map(|s| s.status.to_string())
+                .cmp(&b_student.map(|s| s.status.to_string())),
+            StudentSortField::BirthDate => a_person
+                .and_then(|p| p.birth_date)
+                .cmp(&b_person.and_then(|p| p.birth_date)),
+            StudentSortField::Gender => a_person
+                .and_then(|p| p.gender.as_deref())
+                .cmp(&b_person.and_then(|p| p.gender.as_deref())),
             StudentSortField::Section => normalize_arabic(a_section_name.unwrap_or(""))
                 .cmp(&normalize_arabic(b_section_name.unwrap_or(""))),
         };

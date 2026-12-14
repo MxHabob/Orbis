@@ -193,7 +193,7 @@ export async function loadSessionDetails(
     loadPeriodStudents(studentAssignments),
     mapBatches(schedules, 6, (schedule) => api.listProctors(schedule.id)),
     canRevealSecrets
-      ? mapBatches(schedules, 6, (schedule) => api.listSecrets(schedule.id))
+      ? api.listSecrets(sessionId).then((items) => [items])
       : Promise.resolve([]),
   ]);
   const activeStudentIds = new Set(

@@ -21,10 +21,19 @@ import SplitActionMenu, {
   type SplitActionItem,
 } from "$lib/shared/components/split-action-menu.svelte";
 import EmptyState from "$lib/shared/components/empty-state.svelte";
-import type { ExamScheduleDto } from "$lib/api";
+import ExamScheduleSelect from "$lib/features/exams/components/exam-schedule-select.svelte";
+import type {
+  ExamScheduleDto,
+  SectionDto,
+  SectionSubjectDto,
+  SubjectDto,
+} from "$lib/api";
 
 let {
   schedules,
+  sectionSubjects = [],
+  subjects = [],
+  sections = [],
   selectedScheduleId = $bindable(""),
   proctorRows,
   canManageProctors,
@@ -33,6 +42,9 @@ let {
   onDeleteSelected,
 }: {
   schedules: ExamScheduleDto[];
+  sectionSubjects?: SectionSubjectDto[];
+  subjects?: SubjectDto[];
+  sections?: SectionDto[];
   selectedScheduleId: string;
   proctorRows: GridRow[];
   canManageProctors: boolean;
@@ -46,6 +58,16 @@ let selectedIdSet = $state<Set<string>>(new Set());
 
 const columns: OrbisColumnDef[] = $derived([
   ...(canManageProctors ? [selectionColumn()] : []),
+  ...(!selectedScheduleId
+    ? [
+        {
+          prop: "schedule_name",
+          name: m.common_exams_detail_schedule(),
+          size: 210,
+          readonly: true,
+        },
+      ]
+    : []),
   {
     prop: "proctor_name",
     name: m.academics_exams_proctor(),
@@ -97,22 +119,16 @@ function handleGridAction(event: GridActionEvent) {
         {proctorRows.length}
       </Badge>
       {#if schedules.length > 0}
-        <div class="w-60">
-          <Select type="single" bind:value={selectedScheduleId}>
-            <SelectTrigger class="h-8 w-full bg-card text-xs">
-              <span class="truncate">
-                {(() => {
-                  const sched = schedules.find((s) => s.id === selectedScheduleId);
-                  return sched ? scheduleLabel(sched) : m.exams_secret_select_schedule();
-                })()}
-              </span>
-            </SelectTrigger>
-            <SelectContent>
-              {#each schedules as sched (sched.id)}
-                <SelectItem value={sched.id}>{scheduleLabel(sched)}</SelectItem>
-              {/each}
-            </SelectContent>
-          </Select>
+        <div class="w-72">
+          <ExamScheduleSelect
+            {schedules}
+            {sectionSubjects}
+            {subjects}
+            {sections}
+            bind:value={selectedScheduleId}
+            includeAllOption
+            placeholder={m.exams_secret_select_schedule()}
+          />
         </div>
       {/if}
     </div>

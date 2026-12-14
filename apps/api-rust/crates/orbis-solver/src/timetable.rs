@@ -1030,11 +1030,14 @@ fn greedy_place_unassigned(
         }
 
         placements[idx] = best_p.or_else(|| {
-            a.valid_day_slots.first().copied().map(|(day_idx, slot_idx)| Placement {
-                day_idx,
-                slot_idx,
-                room_idx: a.candidate_rooms.first().copied(),
-            })
+            a.valid_day_slots
+                .first()
+                .copied()
+                .map(|(day_idx, slot_idx)| Placement {
+                    day_idx,
+                    slot_idx,
+                    room_idx: a.candidate_rooms.first().copied(),
+                })
         });
     }
 }
@@ -1222,7 +1225,8 @@ fn build_diagnostics(
     let mut section_total_needed = vec![0usize; prob.num_sections];
     let mut section_day_slots = vec![Vec::<usize>::new(); prob.num_sections * num_days];
     let mut teacher_entries = vec![Vec::<(i32, usize, Option<usize>)>::new(); prob.num_teachers];
-    let mut room_day_slots = vec![Vec::<(usize, Option<usize>)>::new(); prob.rooms.len() * num_days];
+    let mut room_day_slots =
+        vec![Vec::<(usize, Option<usize>)>::new(); prob.rooms.len() * num_days];
 
     for (i, a) in prob.assignments.iter().enumerate() {
         section_total_needed[a.section_idx] += 1;
@@ -1799,15 +1803,29 @@ mod tests {
         let cancelled = Arc::new(AtomicBool::new(false));
         let sol = solve_timetable(&problem, &cancelled, Duration::from_secs(3));
         let diag = sol.diagnostics.expect("diagnostics should be present");
-        assert!(diag.is_feasible, "expected feasible solution, got {:?}", sol.score);
-        assert_eq!(diag.section_gaps, 0, "expected 0 section gaps, got {}", diag.section_gaps);
+        assert!(
+            diag.is_feasible,
+            "expected feasible solution, got {:?}",
+            sol.score
+        );
+        assert_eq!(
+            diag.section_gaps, 0,
+            "expected 0 section gaps, got {}",
+            diag.section_gaps
+        );
     }
 
     #[test]
     fn infeasible_teacher_quota_produces_clear_diagnostic() {
         let mut assignments = Vec::new();
         for h in 0..5 {
-            assignments.push(make_assignment(&format!("a-{h}"), "sec-1", "math", "t-1", h));
+            assignments.push(make_assignment(
+                &format!("a-{h}"),
+                "sec-1",
+                "math",
+                "t-1",
+                h,
+            ));
         }
 
         let problem = TimetableProblem {
@@ -1842,7 +1860,9 @@ mod tests {
         let diag = sol.diagnostics.expect("diagnostics should be present");
         assert!(!diag.is_feasible);
         assert!(
-            diag.items.iter().any(|item| item.code == "teacher_weekly_quota_exceeded"),
+            diag.items
+                .iter()
+                .any(|item| item.code == "teacher_weekly_quota_exceeded"),
             "expected teacher_weekly_quota_exceeded diagnostic, got {:?}",
             diag.items
         );

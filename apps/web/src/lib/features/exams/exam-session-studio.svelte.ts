@@ -36,7 +36,6 @@ import {
 import { createAllEmployeesQuery } from "$lib/features/employees/queries";
 import { createStudentsQuery } from "$lib/features/students/queries";
 import {
-  createAssignSeatingMutation,
   createDeleteProctorMutation,
   createDeleteSeatingMutation,
   createExamProctorsQuery,
@@ -47,10 +46,9 @@ import {
   createUpdateExamHallMutation,
   createUpdateSessionMutation,
 } from "$lib/features/exams/queries";
-import {
-  orderCandidatesForSeating,
-  type SeatingDistributionMode,
-  type SeatingFillMode,
+import type {
+  SeatingDistributionMode,
+  SeatingFillMode,
 } from "$lib/features/exams/seating-distribution";
 
 export function createExamSessionStudioState(
@@ -129,27 +127,41 @@ export function createExamSessionStudioState(
   const sectionSubjectsQuery = createQuery(() => ({
     queryKey: [...queryKeys.academic.all, "section-subjects", periodIds],
     queryFn: async () => {
-      const groups = await Promise.all(
-        periodIds.map((pid) => api.listSectionSubjects(undefined, pid)),
-      );
-      const byId = new Map<string, SectionSubjectDto>();
-      for (const item of groups.flat()) {
-        byId.set(item.id, item);
+      for (const pid of periodIds) {
+        const items = await api.listSectionSubjects(undefined, pid);
+        const active = items.filter(
+          (item) =>
+            item.is_active !== false &&
+            (!item.status || item.status === "active"),
+        );
+        if (active.length > 0) return active;
       }
-      return [...byId.values()];
+      return [];
     },
     enabled: periodIds.length > 0,
     staleTime: 5 * 60 * 1000,
   }));
-  const sectionSubjects = $derived(
-    (sectionSubjectsQuery.data ?? []) as SectionSubjectDto[],
-  );
+  const sectionSubjects = $derived.by(() => {
+    const activeSectionIds = new Set(
+      sections.filter((s) => s.is_active !== false).map((s) => s.id),
+    );
+    const activeSubjectIds = new Set(
+      subjects.filter((s) => s.is_active !== false).map((s) => s.id),
+    );
+    return ((sectionSubjectsQuery.data ?? []) as SectionSubjectDto[]).filter(
+      (ss) =>
+        ss.is_active !== false &&
+        (!ss.status || ss.status === "active") &&
+        (activeSectionIds.size === 0 || activeSectionIds.has(ss.section_id)) &&
+        (activeSubjectIds.size === 0 || activeSubjectIds.has(ss.subject_id)),
+    );
+  });
 
   const scheduledSectionIds = $derived.by(() => {
     const ssMap = new Map(sectionSubjects.map((ss) => [ss.id, ss]));
     const ids = new Set<string>();
     for (const sched of schedules) {
-      const ss = ssMap.get(sched.section_subject_id);
+      const ss = ssMap.get(sched.section_subject_id ?? "");
       if (ss?.section_id) ids.add(ss.section_id);
     }
     return [...ids];
@@ -240,27 +252,32 @@ export function createExamSessionStudioState(
     return (studentsQuery.data?.items ?? []) as unknown as StudentDto[];
   });
 
-  $effect(() => {
-    if (!selectedProctorScheduleId && schedules.length > 0) {
-      selectedProctorScheduleId = schedules[0].id;
-    } else if (
-      selectedProctorScheduleId &&
-      !schedules.some((s) => s.id === selectedProctorScheduleId)
-    ) {
-      selectedProctorScheduleId = schedules[0]?.id ?? "";
-    }
-  });
-
-  const proctorsQuery = createExamProctorsQuery(
-    () => selectedProctorScheduleId,
-  );
+  const scheduleIds = $derived(schedules.map((s) => s.id));
+  const proctorsQuery = createQuery(() => ({
+    queryKey: [
+      ...queryKeys.exam.all,
+      "proctors-view",
+      selectedProctorScheduleId || "all",
+      selectedProctorScheduleId ? [] : scheduleIds,
+    ],
+    queryFn: async () => {
+      if (selectedProctorScheduleId) {
+        return api.listProctors(selectedProctorScheduleId);
+      }
+      const lists = await Promise.all(
+        schedules.map((s) => api.listProctors(s.id)),
+      );
+      return lists.flat();
+    },
+    enabled: Boolean(selectedProctorScheduleId || schedules.length > 0),
+    staleTime: 60 * 1000,
+  }));
   const proctors = $derived((proctorsQuery.data ?? []) as ProctorDto[]);
 
   // Mutations
   const updateSessionMutation = createUpdateSessionMutation();
   const updateExamHallMutation = createUpdateExamHallMutation(getOrgId);
   const generateSeatingMutation = createGenerateSeatingMutation();
-  const assignSeatingMutation = createAssignSeatingMutation();
   const deleteSeatingMutation = createDeleteSeatingMutation();
   const deleteProctorMutation = createDeleteProctorMutation();
 
@@ -408,12 +425,26 @@ export function createExamSessionStudioState(
     }),
   );
 
-  const proctorRows = $derived.by(() =>
-    proctors.map((p) => {
+  const proctorRows = $derived.by(() => {
+    const schMap = new Map(schedules.map((s) => [s.id, s]));
+    return proctors.map((p) => {
       const emp = employeeMap.get(p.teacher_id);
       const room = p.room_id ? roomMap.get(p.room_id) : undefined;
+      const sch = schMap.get(p.exam_schedule_id);
+      const ss = sch?.section_subject_id
+        ? sectionSubjectMap.get(sch.section_subject_id)
+        : undefined;
+      const subj = ss ? subjectMap.get(ss.subject_id) : undefined;
+      const sec = ss ? sectionMap.get(ss.section_id) : undefined;
+      const scheduleName =
+        subj || sec
+          ? [subj ? displayName(subj) : "", sec ? displayName(sec) : ""]
+              .filter(Boolean)
+              .join(" — ")
+          : "—";
       return {
         id: p.id,
+        schedule_name: scheduleName,
         proctor_name: emp
           ? isArabic
             ? emp.full_name_ar || emp.full_name
@@ -424,8 +455,8 @@ export function createExamSessionStudioState(
           ? m.operations_ui_proctor_chief()
           : m.academics_exams_proctor(),
       };
-    }),
-  );
+    });
+  });
 
   // Actions
   async function toggleExamHall(roomId: string, nextValue: boolean) {
@@ -447,25 +478,13 @@ export function createExamSessionStudioState(
     }
   }
 
-  async function assignSeating(payload: {
+  async function assignSeating(_payload: {
     studentId: string;
     seatingNumber: string;
     roomId: string | null;
   }) {
-    if (!session || !isNumbersUnlocked) return false;
-    try {
-      await assignSeatingMutation.mutateAsync({
-        exam_session_id: session.id,
-        student_id: payload.studentId,
-        seating_number: payload.seatingNumber.trim(),
-        room_id: payload.roomId || null,
-      });
-      toast.success(m.common_grades_save_success());
-      return true;
-    } catch (err) {
-      toast.error(extractErrorMessage(err));
-      return false;
-    }
+    toast.info(m.exams_seating_all_seated());
+    return false;
   }
 
   async function generateSeating(options: {
@@ -475,26 +494,20 @@ export function createExamSessionStudioState(
     distMode: SeatingDistributionMode;
     batchSize: number;
     fillMode: SeatingFillMode;
+    numberingMode?: "global_sequential" | "per_grade_sequential";
+    excludeLevels?: string[];
   }) {
     if (!session || !isNumbersUnlocked) return false;
-    const ordered = orderCandidatesForSeating(
-      waitingCandidates,
-      options.distMode,
-      options.batchSize,
-    );
-    const studentIds = ordered.map((c) => c.student_id);
-    if (studentIds.length === 0) {
-      toast.info(m.exams_seating_all_seated());
-      return false;
-    }
     try {
       await generateSeatingMutation.mutateAsync({
         exam_session_id: session.id,
-        prefix: options.prefix.trim() || "SIT-",
-        start_number: options.startNumber > 0 ? options.startNumber : 1,
-        room_ids: options.roomIds,
-        fill_mode: options.fillMode,
-        student_ids: studentIds,
+        prefix: options.prefix.trim() || undefined,
+        start_number: options.startNumber > 0 ? options.startNumber : 1001,
+        numbering_mode: options.numberingMode ?? "global_sequential",
+        ordering: "alphabetical_ar",
+        conflict_mode: "skip_existing",
+        exclude_levels: options.excludeLevels ?? [],
+        exclude_deprived: true,
       });
       toast.success(m.common_grades_save_success());
       return true;
@@ -521,16 +534,16 @@ export function createExamSessionStudioState(
   }
 
   async function deleteProctorIds(ids: string[]) {
-    if (!selectedProctorScheduleId || ids.length === 0) return false;
+    if (ids.length === 0) return false;
+    const proctorById = new Map(proctors.map((p) => [p.id, p]));
     try {
-      await Promise.all(
-        ids.map((id) =>
-          deleteProctorMutation.mutateAsync({
-            id,
-            scheduleId: selectedProctorScheduleId,
-          }),
-        ),
-      );
+      for (const id of ids) {
+        const scheduleId =
+          proctorById.get(id)?.exam_schedule_id ?? selectedProctorScheduleId;
+        if (!scheduleId) continue;
+        await deleteProctorMutation.mutateAsync({ id, scheduleId });
+      }
+      await proctorsQuery.refetch();
       toast.success(m.common_alert_deleted_successfully());
       return true;
     } catch (err) {
@@ -694,7 +707,7 @@ export function createExamSessionStudioState(
   }
 
   function proctorScheduleLabel(s: ExamScheduleDto): string {
-    const ss = sectionSubjectMap.get(s.section_subject_id);
+    const ss = sectionSubjectMap.get(s.section_subject_id ?? "");
     const sub = ss ? subjectMap.get(ss.subject_id) : undefined;
     return `${displayName(sub)} (${formatDate(s.exam_date)})`;
   }
@@ -723,6 +736,9 @@ export function createExamSessionStudioState(
     },
     get sections() {
       return sections;
+    },
+    get periods() {
+      return periods;
     },
     get sectionSubjects() {
       return sectionSubjects;
@@ -818,7 +834,7 @@ export function createExamSessionStudioState(
       return generateSeatingMutation.isPending;
     },
     get isAssigningSeating() {
-      return assignSeatingMutation.isPending;
+      return false;
     },
     get primaryStatusAction() {
       return primaryStatusAction;

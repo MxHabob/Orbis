@@ -10,6 +10,7 @@ interface Props {
   slot?: any;
   timeSlots?: any[];
   locale?: string;
+  mode?: "timetable" | "exam";
   compact?: boolean;
   class?: string;
 }
@@ -18,6 +19,7 @@ let {
   slot,
   timeSlots,
   locale = "ar",
+  mode = "timetable",
   compact = false,
   class: className = "",
 }: Props = $props();
@@ -33,13 +35,17 @@ function getSlotTitle(s: any): string {
     if (s.name_ar) return s.name_ar;
     if (s.display_name_ar) return s.display_name_ar;
     if (s.display_name) return s.display_name;
+    if (s.name) return s.name;
     const num = s.period_number ?? s.slot_index ?? s.slot_number ?? 1;
+    if (mode === "exam") return `الفترة ${num}`;
     return ARABIC_PERIOD_NAMES[num] || `الحصة ${num}`;
   }
   if (s.name) return s.name;
   if (s.display_name_en) return s.display_name_en;
   if (s.display_name) return s.display_name;
+  if (s.name_ar) return s.name_ar;
   const num = s.period_number ?? s.slot_index ?? s.slot_number ?? 1;
+  if (mode === "exam") return `Session ${num}`;
   return ENGLISH_PERIOD_NAMES[num] || `Period ${num}`;
 }
 </script>

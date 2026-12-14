@@ -1,27 +1,33 @@
 <script lang="ts">
 import { goto } from "$app/navigation";
+import { page } from "$app/state";
 import { useQueryClient } from "@tanstack/svelte-query";
 import * as m from "$lib/paraglide/messages";
-import { localizeHref } from "$lib/paraglide/runtime";
+import { getLocale, localizeHref } from "$lib/paraglide/runtime";
+import { toast } from "@orbis/ui";
 import { Button } from "@orbis/ui/button";
 import { Skeleton } from "@orbis/ui/skeleton";
 import { Lock, Pencil, Plus, Sparkles } from "@orbis/icons";
 import SplitActionMenu from "$lib/shared/components/split-action-menu.svelte";
 import SettingsBottomBar from "$lib/shared/components/settings-bottom-bar.svelte";
 import EmptyState from "$lib/shared/components/empty-state.svelte";
-import { extractErrorMessage, queryKeys } from "$lib/api";
+import { extractErrorMessage, queryKeys, type ExamScheduleDto } from "$lib/api";
+import {
+  createBulkScheduleExamsMutation,
+  createDeleteScheduleMutation,
+} from "$lib/features/exams/queries";
 import { createExamSessionStudioState } from "$lib/features/exams/exam-session-studio.svelte";
 import ControlStudioSidebar, {
   type ControlStudioTab,
 } from "$lib/features/exams/components/control-studio-sidebar.svelte";
 import ExamScheduleStudio from "$lib/features/exams/components/exam-schedule-studio.svelte";
-import ExamHallsPanel from "$lib/features/exams/components/exam-halls-panel.svelte";
 import ExamSeatingPanel from "$lib/features/exams/components/exam-seating-panel.svelte";
+import ExamCommitteesPanel from "$lib/features/exams/components/exam-committees-panel.svelte";
 import ExamProctorsPanel from "$lib/features/exams/components/exam-proctors-panel.svelte";
 import SecretGradeGrid from "$lib/features/exams/components/secret-grade-grid.svelte";
+import ControlAuditPanel from "$lib/features/exams/components/control-audit-panel.svelte";
 import ExamReports from "$lib/features/exams/exam-reports.svelte";
 import SessionCreateSheet from "$lib/features/exams/components/session-create-sheet.svelte";
-import SubjectAddSheet from "$lib/features/exams/components/subject-add-sheet.svelte";
 import BulkSubjectAddSheet from "$lib/features/exams/components/bulk-subject-add-sheet.svelte";
 import ExamProctorAssignSheet from "$lib/features/exams/components/exam-proctor-assign-sheet.svelte";
 import ExamSolverSheet from "$lib/features/exams/components/exam-solver-sheet.svelte";
@@ -34,13 +40,104 @@ const studio = createExamSessionStudioState(
   () => sessionId,
 );
 
-let activeTab = $state<ControlStudioTab>("schedules");
+const VALID_TABS: ControlStudioTab[] = [
+  "schedules",
+  "committees",
+  "seating",
+  "proctors",
+  "secret_control",
+  "audit",
+  "reports",
+];
+const initialTabParam = page.url.searchParams.get(
+  "tab",
+) as ControlStudioTab | null;
+let activeTab = $state<ControlStudioTab>(
+  initialTabParam && VALID_TABS.includes(initialTabParam)
+    ? initialTabParam
+    : "schedules",
+);
+function handleTabChange(nextTab: ControlStudioTab) {
+  activeTab = nextTab;
+  const url = new URL(page.url);
+  if (url.searchParams.get("tab") !== nextTab) {
+    url.searchParams.set("tab", nextTab);
+    history.replaceState(history.state, "", url.toString());
+  }
+}
 let isEditSessionOpen = $state(false);
-let isAddSubjectOpen = $state(false);
 let isBulkSubjectOpen = $state(false);
 let isExamSolverOpen = $state(false);
 let isGenerateSeatingOpen = $state(false);
 let isAssignProctorOpen = $state(false);
+let draftSolverPayload = $state<{
+  items: Array<{
+    section_subject_id: string;
+    exam_date: string;
+    start_time: string;
+    end_time: string;
+  }>;
+  replaceAll: boolean;
+} | null>(null);
+
+const isAr = $derived(getLocale() === "ar");
+const bulkScheduleMut = createBulkScheduleExamsMutation();
+const deleteScheduleMut = createDeleteScheduleMutation();
+
+const displayedSchedules = $derived.by<ExamScheduleDto[]>(() => {
+  if (!draftSolverPayload) return studio.schedules;
+  const draftBySs = new Set(
+    draftSolverPayload.items.map((i) => i.section_subject_id),
+  );
+  const kept = draftSolverPayload.replaceAll
+    ? []
+    : studio.schedules.filter(
+        (s) => !draftBySs.has(s.section_subject_id ?? ""),
+      );
+  const draftDtos: ExamScheduleDto[] = draftSolverPayload.items.map(
+    (item, idx) =>
+      ({
+        id: `draft-${idx}-${item.section_subject_id}`,
+        exam_session_id: sessionId,
+        section_subject_id: item.section_subject_id,
+        exam_date: item.exam_date,
+        start_time: item.start_time,
+        end_time: item.end_time,
+        exam_type: "written",
+      }) as ExamScheduleDto,
+  );
+  return [...kept, ...draftDtos];
+});
+
+async function handleApproveDraftSchedule() {
+  if (!draftSolverPayload) return;
+  try {
+    await bulkScheduleMut.mutateAsync({
+      exam_session_id: sessionId,
+      items: draftSolverPayload.items,
+    });
+    if (draftSolverPayload.replaceAll && studio.schedules.length > 0) {
+      const replaced = new Set(
+        draftSolverPayload.items.map((i) => i.section_subject_id),
+      );
+      const stale = studio.schedules.filter(
+        (s) => !replaced.has(s.section_subject_id ?? ""),
+      );
+      if (stale.length > 0) {
+        for (const s of stale) {
+          await deleteScheduleMut.mutateAsync({ id: s.id, sessionId });
+        }
+      }
+    }
+    draftSolverPayload = null;
+    await queryClient.invalidateQueries({
+      queryKey: queryKeys.exam.schedules(sessionId),
+    });
+    toast.success(m.exams_solver_applied());
+  } catch (err) {
+    toast.error(extractErrorMessage(err));
+  }
+}
 
 const statusActions = $derived(
   studio.buildStatusActions(() => (isEditSessionOpen = true)),
@@ -65,7 +162,7 @@ const statusActions = $derived(
   {@const session = studio.session}
   <div class="@container/workspace flex h-full w-full flex-col overflow-hidden bg-background font-sans text-start select-none @min-[52rem]/workspace:flex-row">
     <ControlStudioSidebar
-      bind:activeTab
+      {activeTab}
       {session}
       sessionTitle={studio.sessionTitle}
       schedulesCount={studio.schedules.length}
@@ -76,6 +173,7 @@ const statusActions = $derived(
       pendingEnrollmentCount={studio.pendingEnrollmentCount}
       readinessPct={studio.readinessPct}
       canWriteSession={studio.canWriteSession}
+      onSelectTab={handleTabChange}
       onEdit={() => (isEditSessionOpen = true)}
       onBack={() => goto(localizeHref(`/${orgId}/academics/exams`))}
     />
@@ -91,26 +189,27 @@ const statusActions = $derived(
         <ExamScheduleStudio
           {orgId}
           {session}
-          schedules={studio.schedules}
+          schedules={displayedSchedules}
           sections={studio.sections}
           sectionSubjects={studio.sectionSubjects}
           subjects={studio.subjects}
           canEdit={studio.canWriteSchedule && studio.isScheduleUnlocked}
           canActivate={false}
-          onAddSubject={() => (isAddSubjectOpen = true)}
           onBulkAdd={() => (isBulkSubjectOpen = true)}
           onInspectSchedule={() => (activeTab = "secret_control")}
         />
-      {:else if activeTab === "halls"}
-        <ExamHallsPanel
-          rows={studio.allRoomRows}
-          activeCount={studio.activeExamHallsCount}
-          totalCapacity={studio.totalHallCapacity}
-          candidatesCount={studio.enrollments.length}
-          canManageRooms={studio.canManageRooms}
-          togglingRoomIds={studio.togglingRoomIds}
-          onToggleHall={studio.toggleExamHall}
-        />
+      {:else if activeTab === "committees"}
+        <div class="min-h-0 flex-1 overflow-y-auto">
+          <ExamCommitteesPanel
+            {session}
+            sections={studio.sections}
+            roomRows={studio.allRoomRows}
+            canManageRooms={studio.canManageRooms}
+            togglingRoomIds={studio.togglingRoomIds}
+            onToggleHall={studio.toggleExamHall}
+            canEdit={studio.canManageSeating && studio.isNumbersUnlocked}
+          />
+        </div>
       {:else if activeTab === "seating"}
         <ExamSeatingPanel
           seatingRows={studio.seatingRows}
@@ -131,6 +230,9 @@ const statusActions = $derived(
       {:else if activeTab === "proctors"}
         <ExamProctorsPanel
           schedules={studio.schedules}
+          sectionSubjects={studio.sectionSubjects}
+          subjects={studio.subjects}
+          sections={studio.sections}
           bind:selectedScheduleId={studio.selectedProctorScheduleId}
           proctorRows={studio.proctorRows}
           canManageProctors={studio.canManageProctors}
@@ -147,6 +249,8 @@ const statusActions = $derived(
         {/if}
         <SecretGradeGrid
           schedules={studio.schedules}
+          period={studio.periods.find((p) => p.id === session.period_id)}
+          sections={studio.sections}
           sectionSubjects={studio.sectionSubjects}
           subjects={studio.subjects}
           enrollments={studio.enrollments}
@@ -156,6 +260,17 @@ const statusActions = $derived(
           canRevealSecrets={studio.canRevealSecrets}
           canApproveImport={studio.canApproveGrades}
         />
+      {:else if activeTab === "audit"}
+        <div class="min-h-0 flex-1 overflow-y-auto">
+          <ControlAuditPanel
+            {session}
+            schedules={studio.schedules}
+            sectionSubjects={studio.sectionSubjects}
+            subjects={studio.subjects}
+            sections={studio.sections}
+            canApprove={studio.canApproveGrades}
+          />
+        </div>
       {:else}
         <div class="min-h-0 flex-1 overflow-y-auto">
           <ExamReports
@@ -172,15 +287,40 @@ const statusActions = $derived(
     <SettingsBottomBar
       visible
       isDirty
-      statusVariant={session.status === "active" || session.status === "completed"
-        ? "emerald"
-        : session.status === "grading"
-          ? "amber"
-          : "primary"}
-      message={`${studio.sessionTitle} · ${m.exams_count_schedules({ count: studio.schedules.length })} · ${m.exams_count_seating({ seated: studio.seating.length, total: studio.enrollments.length })}`}
+      statusVariant={draftSolverPayload
+        ? "amber"
+        : session.status === "active" || session.status === "completed"
+          ? "emerald"
+          : session.status === "grading"
+            ? "amber"
+            : "primary"}
+      message={draftSolverPayload
+        ? m.exams_draft_pending_msg({ count: draftSolverPayload.items.length })
+        : `${studio.sessionTitle} · ${m.exams_count_schedules({ count: studio.schedules.length })} · ${m.exams_count_seating({ seated: studio.seating.length, total: studio.enrollments.length })}`}
     >
       {#snippet actions()}
-        {#if activeTab === "schedules" && studio.canWriteSchedule && studio.isScheduleUnlocked}
+        {#if draftSolverPayload && activeTab === "schedules"}
+          <Button
+            type="button"
+            variant="ghost"
+            size="xs"
+            class="h-7 px-2.5 text-xs"
+            disabled={bulkScheduleMut.isPending}
+            onclick={() => (draftSolverPayload = null)}
+          >
+            {m.exams_draft_discard()}
+          </Button>
+          <Button
+            type="button"
+            variant="lime"
+            size="xs"
+            class="h-7 gap-1 px-3 text-xs font-semibold"
+            disabled={bulkScheduleMut.isPending}
+            onclick={handleApproveDraftSchedule}
+          >
+            {m.exams_draft_approve()}
+          </Button>
+        {:else if activeTab === "schedules" && studio.canWriteSchedule && studio.isScheduleUnlocked}
           <Button
             type="button"
             variant="outline"
@@ -200,16 +340,6 @@ const statusActions = $derived(
           >
             <Plus size={12} />
             <span>{m.exams_action_bulk_add()}</span>
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            size="xs"
-            class="h-7 gap-1 px-2.5 text-xs"
-            onclick={() => (isAddSubjectOpen = true)}
-          >
-            <Plus size={12} />
-            <span>{m.common_exams_subjects_add()}</span>
           </Button>
         {:else if activeTab === "seating" && studio.canManageSeating && studio.isNumbersUnlocked}
           <Button
@@ -279,20 +409,6 @@ const statusActions = $derived(
     }}
   />
 
-  <SubjectAddSheet
-    bind:open={isAddSubjectOpen}
-    {orgId}
-    {sessionId}
-    periodId={session.period_id}
-    examStartDate={session.start_date}
-    examEndDate={session.end_date}
-    onSuccess={() => {
-      queryClient.invalidateQueries({
-        queryKey: queryKeys.exam.schedules(sessionId),
-      });
-    }}
-  />
-
   <BulkSubjectAddSheet
     bind:open={isBulkSubjectOpen}
     {orgId}
@@ -311,12 +427,13 @@ const statusActions = $derived(
     bind:open={isAssignProctorOpen}
     {orgId}
     schedules={studio.schedules}
+    sectionSubjects={studio.sectionSubjects}
+    subjects={studio.subjects}
+    sections={studio.sections}
     onSuccess={() => {
-      if (studio.selectedProctorScheduleId) {
-        queryClient.invalidateQueries({
-          queryKey: queryKeys.exam.proctors(studio.selectedProctorScheduleId),
-        });
-      }
+      queryClient.invalidateQueries({
+        queryKey: [...queryKeys.exam.all, "proctors-view"],
+      });
     }}
   />
 
@@ -330,6 +447,9 @@ const statusActions = $derived(
     enrollments={studio.enrollments}
     examHalls={studio.activeExamHalls}
     totalHallCapacity={studio.totalHallCapacity}
+    onDraftReady={(payload) => {
+      draftSolverPayload = payload;
+    }}
     onApplied={() => {
       queryClient.invalidateQueries({
         queryKey: queryKeys.exam.schedules(sessionId),

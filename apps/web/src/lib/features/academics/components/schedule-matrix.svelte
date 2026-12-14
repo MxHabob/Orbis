@@ -4,12 +4,6 @@ import * as m from "$lib/paraglide/messages";
 import { getWeekdayOptions, l } from "$lib/core/i18n";
 import { getLocale } from "$lib/paraglide/runtime";
 import { enrichTimeSlots, type EnrichedTimeSlot } from "@orbis/ui";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-} from "@orbis/ui/select";
 
 interface Props {
   timeSlots: any[];
@@ -26,7 +20,6 @@ interface Props {
   onLessonClick?: (lesson: any) => void;
   onCellClick?: (sectionId: string, slotId: string, day: number) => void;
   onDayChange?: (day: number) => void;
-  onWeekStartChange?: (day: number) => void;
 }
 
 let {
@@ -44,7 +37,6 @@ let {
   onLessonClick,
   onCellClick,
   onDayChange,
-  onWeekStartChange,
 }: Props = $props();
 
 let matrixElement = $state<HTMLDivElement>();
@@ -151,32 +143,6 @@ function getLessonForClassSlot(sectionId: string, slotId: string) {
         </button>
       {/each}
     </div>
-
-    {#if onWeekStartChange}
-      <div class="flex shrink-0 items-center gap-1.5">
-        <span class="hidden text-[11px] text-muted-foreground sm:inline">
-          {m.schedule_week_starts_on()}:
-        </span>
-        <Select
-          type="single"
-          value={String(weekStartsOn)}
-          onValueChange={(val) => {
-            if (val) onWeekStartChange(Number(val));
-          }}
-        >
-          <SelectTrigger class="h-7 w-28 border-border/60 bg-background text-[11px] font-medium">
-            <span class="truncate">{weekdayLabelByValue.get(weekStartsOn)}</span>
-          </SelectTrigger>
-          <SelectContent class="text-start">
-            {#each getWeekdayOptions(7) as opt (opt.value)}
-              <SelectItem value={String(opt.value)} class="text-xs">
-                {opt.label}
-              </SelectItem>
-            {/each}
-          </SelectContent>
-        </Select>
-      </div>
-    {/if}
   </div>
 
   {#if isNarrow}

@@ -2947,19 +2947,214 @@
         "security": [{ "bearer": [] }]
       }
     },
-    "/api/v1/exam-proctors": {
+    "/api/v1/exam-attendance": {
       "get": {
-        "tags": ["Exam"],
-        "operationId": "list_proctors",
+        "tags": ["Control"],
+        "operationId": "list_attendance",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": { "$ref": "#/components/schemas/ExamAttendanceDto" }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": ["Control"],
+        "operationId": "record_attendance",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordExamAttendanceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": { "$ref": "#/components/schemas/ExamAttendanceDto" }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/exam-committees": {
+      "get": {
+        "tags": ["Control"],
+        "operationId": "list_committees",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": { "$ref": "#/components/schemas/CommitteeDto" }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": ["Control"],
+        "operationId": "create_committee",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateCommitteeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/CommitteeDto" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/exam-committees/actions/distribute": {
+      "post": {
+        "tags": ["Control"],
+        "operationId": "distribute_committees",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DistributeCommitteesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommitteeDistributionPreviewDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/exam-committees/actions/preview-distribution": {
+      "post": {
+        "tags": ["Control"],
+        "operationId": "preview_committee_distribution",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DistributeCommitteesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommitteeDistributionPreviewDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/exam-committees/{id}": {
+      "delete": {
+        "tags": ["Control"],
+        "operationId": "delete_committee",
         "parameters": [
           {
-            "name": "schedule_id",
-            "in": "query",
-            "description": "Exam Schedule ID",
+            "name": "id",
+            "in": "path",
+            "description": "Resource ID",
             "required": true,
             "schema": { "type": "string", "format": "uuid" }
           }
         ],
+        "responses": { "200": { "description": "" } }
+      }
+    },
+    "/api/v1/exam-custody": {
+      "get": {
+        "tags": ["Control"],
+        "operationId": "list_custody",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": { "$ref": "#/components/schemas/ExamCustodyLogDto" }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": ["Control"],
+        "operationId": "record_custody",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordCustodyLogRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ExamCustodyLogDto" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/exam-proctors": {
+      "get": {
+        "tags": ["Control"],
+        "operationId": "list_proctors",
         "responses": {
           "200": {
             "description": "",
@@ -2972,11 +3167,10 @@
               }
             }
           }
-        },
-        "security": [{ "bearer": [] }]
+        }
       },
       "post": {
-        "tags": ["Exam"],
+        "tags": ["Control"],
         "operationId": "assign_proctor",
         "requestBody": {
           "content": {
@@ -2987,7 +3181,7 @@
           "required": true
         },
         "responses": {
-          "201": {
+          "200": {
             "description": "",
             "content": {
               "application/json": {
@@ -2995,49 +3189,29 @@
               }
             }
           }
-        },
-        "security": [{ "bearer": [] }]
+        }
       }
     },
     "/api/v1/exam-proctors/{id}": {
       "delete": {
-        "tags": ["Exam"],
+        "tags": ["Control"],
         "operationId": "delete_proctor",
         "parameters": [
           {
             "name": "id",
             "in": "path",
-            "description": "Proctor Assignment ID",
+            "description": "Resource ID",
             "required": true,
             "schema": { "type": "string", "format": "uuid" }
           }
         ],
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": { "default": null, "nullable": true }
-              }
-            }
-          }
-        },
-        "security": [{ "bearer": [] }]
+        "responses": { "200": { "description": "" } }
       }
     },
     "/api/v1/exam-schedules": {
       "get": {
-        "tags": ["Exam"],
+        "tags": ["Control"],
         "operationId": "list_schedules",
-        "parameters": [
-          {
-            "name": "session_id",
-            "in": "query",
-            "description": "Exam Session ID",
-            "required": true,
-            "schema": { "type": "string", "format": "uuid" }
-          }
-        ],
         "responses": {
           "200": {
             "description": "",
@@ -3050,11 +3224,10 @@
               }
             }
           }
-        },
-        "security": [{ "bearer": [] }]
+        }
       },
       "post": {
-        "tags": ["Exam"],
+        "tags": ["Control"],
         "operationId": "schedule_exam",
         "requestBody": {
           "content": {
@@ -3065,7 +3238,7 @@
           "required": true
         },
         "responses": {
-          "201": {
+          "200": {
             "description": "",
             "content": {
               "application/json": {
@@ -3073,13 +3246,12 @@
               }
             }
           }
-        },
-        "security": [{ "bearer": [] }]
+        }
       }
     },
     "/api/v1/exam-schedules/actions/bulk": {
       "post": {
-        "tags": ["Exam"],
+        "tags": ["Control"],
         "operationId": "schedule_exams_bulk",
         "requestBody": {
           "content": {
@@ -3092,7 +3264,7 @@
           "required": true
         },
         "responses": {
-          "201": {
+          "200": {
             "description": "",
             "content": {
               "application/json": {
@@ -3103,49 +3275,29 @@
               }
             }
           }
-        },
-        "security": [{ "bearer": [] }]
+        }
       }
     },
     "/api/v1/exam-schedules/{id}": {
       "delete": {
-        "tags": ["Exam"],
+        "tags": ["Control"],
         "operationId": "delete_schedule",
         "parameters": [
           {
             "name": "id",
             "in": "path",
-            "description": "Exam Schedule ID",
+            "description": "Resource ID",
             "required": true,
             "schema": { "type": "string", "format": "uuid" }
           }
         ],
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": { "default": null, "nullable": true }
-              }
-            }
-          }
-        },
-        "security": [{ "bearer": [] }]
+        "responses": { "200": { "description": "" } }
       }
     },
     "/api/v1/exam-seating": {
       "get": {
-        "tags": ["Exam"],
+        "tags": ["Control"],
         "operationId": "list_seating",
-        "parameters": [
-          {
-            "name": "session_id",
-            "in": "query",
-            "description": "Exam Session ID",
-            "required": true,
-            "schema": { "type": "string", "format": "uuid" }
-          }
-        ],
         "responses": {
           "200": {
             "description": "",
@@ -3158,36 +3310,12 @@
               }
             }
           }
-        },
-        "security": [{ "bearer": [] }]
-      },
-      "post": {
-        "tags": ["Exam"],
-        "operationId": "assign_seating",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": { "$ref": "#/components/schemas/AssignSeatingRequest" }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": { "$ref": "#/components/schemas/SeatingDto" }
-              }
-            }
-          }
-        },
-        "security": [{ "bearer": [] }]
+        }
       }
     },
     "/api/v1/exam-seating/actions/generate": {
       "post": {
-        "tags": ["Exam"],
+        "tags": ["Control"],
         "operationId": "generate_seating",
         "requestBody": {
           "content": {
@@ -3211,49 +3339,55 @@
               }
             }
           }
-        },
-        "security": [{ "bearer": [] }]
+        }
       }
     },
-    "/api/v1/exam-seating/{id}": {
-      "delete": {
-        "tags": ["Exam"],
-        "operationId": "delete_seating",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "description": "Seating Number ID",
-            "required": true,
-            "schema": { "type": "string", "format": "uuid" }
-          }
-        ],
+    "/api/v1/exam-seating/actions/preview": {
+      "post": {
+        "tags": ["Control"],
+        "operationId": "preview_seating",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GenerateSeatingRequest"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "description": "",
             "content": {
               "application/json": {
-                "schema": { "default": null, "nullable": true }
+                "schema": { "$ref": "#/components/schemas/SeatingPreviewDto" }
               }
             }
           }
-        },
-        "security": [{ "bearer": [] }]
+        }
       }
     },
-    "/api/v1/exam-secrets": {
-      "get": {
-        "tags": ["Exam"],
-        "operationId": "list_secrets",
+    "/api/v1/exam-seating/{id}": {
+      "delete": {
+        "tags": ["Control"],
+        "operationId": "delete_seating",
         "parameters": [
           {
-            "name": "schedule_id",
-            "in": "query",
-            "description": "Exam Schedule ID",
+            "name": "id",
+            "in": "path",
+            "description": "Resource ID",
             "required": true,
             "schema": { "type": "string", "format": "uuid" }
           }
         ],
+        "responses": { "200": { "description": "" } }
+      }
+    },
+    "/api/v1/exam-secrets": {
+      "get": {
+        "tags": ["Control"],
+        "operationId": "list_secrets",
         "responses": {
           "200": {
             "description": "",
@@ -3266,36 +3400,12 @@
               }
             }
           }
-        },
-        "security": [{ "bearer": [] }]
-      },
-      "post": {
-        "tags": ["Exam"],
-        "operationId": "assign_secret",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": { "$ref": "#/components/schemas/AssignSecretRequest" }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": { "$ref": "#/components/schemas/SecretDto" }
-              }
-            }
-          }
-        },
-        "security": [{ "bearer": [] }]
+        }
       }
     },
     "/api/v1/exam-secrets/actions/generate": {
       "post": {
-        "tags": ["Exam"],
+        "tags": ["Control"],
         "operationId": "generate_secrets",
         "requestBody": {
           "content": {
@@ -3319,39 +3429,64 @@
               }
             }
           }
-        },
-        "security": [{ "bearer": [] }]
+        }
       }
     },
-    "/api/v1/exam-secrets/{id}": {
-      "delete": {
-        "tags": ["Exam"],
-        "operationId": "delete_secret",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "description": "Secret Number ID",
-            "required": true,
-            "schema": { "type": "string", "format": "uuid" }
+    "/api/v1/exam-secrets/actions/mark-delivered": {
+      "post": {
+        "tags": ["Control"],
+        "operationId": "mark_secrets_delivered",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MarkSecretsDeliveredRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "text/plain": {
+                "schema": { "type": "integer", "format": "int64", "minimum": 0 }
+              }
+            }
           }
-        ],
+        }
+      }
+    },
+    "/api/v1/exam-secrets/actions/preview": {
+      "post": {
+        "tags": ["Control"],
+        "operationId": "preview_secrets",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GenerateSecretsRequest"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "description": "",
             "content": {
               "application/json": {
-                "schema": { "default": null, "nullable": true }
+                "schema": { "$ref": "#/components/schemas/SecretPreviewDto" }
               }
             }
           }
-        },
-        "security": [{ "bearer": [] }]
+        }
       }
     },
     "/api/v1/exam-sessions": {
       "get": {
-        "tags": ["Exam"],
+        "tags": ["Control"],
         "operationId": "list_sessions",
         "responses": {
           "200": {
@@ -3365,11 +3500,10 @@
               }
             }
           }
-        },
-        "security": [{ "bearer": [] }]
+        }
       },
       "post": {
-        "tags": ["Exam"],
+        "tags": ["Control"],
         "operationId": "create_session",
         "requestBody": {
           "content": {
@@ -3382,7 +3516,7 @@
           "required": true
         },
         "responses": {
-          "201": {
+          "200": {
             "description": "",
             "content": {
               "application/json": {
@@ -3390,19 +3524,18 @@
               }
             }
           }
-        },
-        "security": [{ "bearer": [] }]
+        }
       }
     },
     "/api/v1/exam-sessions/{id}": {
       "get": {
-        "tags": ["Exam"],
+        "tags": ["Control"],
         "operationId": "get_session",
         "parameters": [
           {
             "name": "id",
             "in": "path",
-            "description": "Exam Session ID",
+            "description": "Resource ID",
             "required": true,
             "schema": { "type": "string", "format": "uuid" }
           }
@@ -3416,41 +3549,30 @@
               }
             }
           }
-        },
-        "security": [{ "bearer": [] }]
+        }
       },
       "delete": {
-        "tags": ["Exam"],
+        "tags": ["Control"],
         "operationId": "delete_session",
         "parameters": [
           {
             "name": "id",
             "in": "path",
-            "description": "Exam Session ID",
+            "description": "Resource ID",
             "required": true,
             "schema": { "type": "string", "format": "uuid" }
           }
         ],
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": { "default": null, "nullable": true }
-              }
-            }
-          }
-        },
-        "security": [{ "bearer": [] }]
+        "responses": { "200": { "description": "" } }
       },
       "patch": {
-        "tags": ["Exam"],
+        "tags": ["Control"],
         "operationId": "update_session",
         "parameters": [
           {
             "name": "id",
             "in": "path",
-            "description": "Exam Session ID",
+            "description": "Resource ID",
             "required": true,
             "schema": { "type": "string", "format": "uuid" }
           }
@@ -3474,8 +3596,124 @@
               }
             }
           }
+        }
+      }
+    },
+    "/api/v1/exam-sessions/{id}/actions/approve-grades": {
+      "post": {
+        "tags": ["Control"],
+        "operationId": "approve_session_grades",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Resource ID",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/ApproveGradesRequest" }
+            }
+          },
+          "required": true
         },
-        "security": [{ "bearer": [] }]
+        "responses": { "200": { "description": "" } }
+      }
+    },
+    "/api/v1/exam-sessions/{id}/actions/lock-seating": {
+      "post": {
+        "tags": ["Control"],
+        "operationId": "lock_seating",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Resource ID",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/LockToggleRequest" }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ExamSessionDto" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/exam-sessions/{id}/actions/lock-secrets": {
+      "post": {
+        "tags": ["Control"],
+        "operationId": "lock_secrets",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Resource ID",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/LockToggleRequest" }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ExamSessionDto" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/exam-sessions/{id}/reconciliation": {
+      "get": {
+        "tags": ["Control"],
+        "operationId": "get_reconciliation",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Resource ID",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReconciliationSummaryDto"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/exams/schedules/{schedule_id}/secret-grades": {
@@ -10033,6 +10271,12 @@
           "step_order": { "type": "integer", "format": "int32", "minimum": 0 }
         }
       },
+      "ApproveGradesRequest": {
+        "type": "object",
+        "properties": {
+          "discrepancy_notes": { "type": "string", "nullable": true }
+        }
+      },
       "ArchiveRequest": {
         "type": "object",
         "properties": { "reason": { "type": "string", "nullable": true } }
@@ -10205,25 +10449,6 @@
           "is_chief": { "type": "boolean" },
           "room_id": { "type": "string", "format": "uuid" },
           "teacher_id": { "type": "string", "format": "uuid" }
-        }
-      },
-      "AssignSeatingRequest": {
-        "type": "object",
-        "required": ["exam_session_id", "student_id", "seating_number"],
-        "properties": {
-          "exam_session_id": { "type": "string", "format": "uuid" },
-          "room_id": { "type": "string", "format": "uuid", "nullable": true },
-          "seating_number": { "type": "string" },
-          "student_id": { "type": "string", "format": "uuid" }
-        }
-      },
-      "AssignSecretRequest": {
-        "type": "object",
-        "required": ["exam_schedule_id", "student_id", "secret_number"],
-        "properties": {
-          "exam_schedule_id": { "type": "string", "format": "uuid" },
-          "secret_number": { "type": "string" },
-          "student_id": { "type": "string", "format": "uuid" }
         }
       },
       "AssignSectionSubjectRequest": {
@@ -11465,6 +11690,110 @@
         "type": "string",
         "enum": ["web", "desktop", "mobile"]
       },
+      "CommitteeDistributionPreviewDto": {
+        "type": "object",
+        "required": [
+          "total_candidates",
+          "assigned_count",
+          "unassigned_count",
+          "shortfall_count",
+          "warnings",
+          "committees"
+        ],
+        "properties": {
+          "assigned_count": { "type": "integer", "minimum": 0 },
+          "committees": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CommitteePreviewSummaryDto"
+            }
+          },
+          "shortfall_count": { "type": "integer", "minimum": 0 },
+          "total_candidates": { "type": "integer", "minimum": 0 },
+          "unassigned_count": { "type": "integer", "minimum": 0 },
+          "warnings": { "type": "array", "items": { "type": "string" } }
+        }
+      },
+      "CommitteeDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "exam_session_id",
+          "code",
+          "name",
+          "capacity",
+          "committee_type",
+          "sort_order"
+        ],
+        "properties": {
+          "capacity": { "type": "integer", "format": "int32" },
+          "code": { "type": "string" },
+          "committee_type": { "type": "string" },
+          "exam_session_id": { "type": "string", "format": "uuid" },
+          "id": { "type": "string", "format": "uuid" },
+          "location": { "type": "string", "nullable": true },
+          "name": { "type": "string" },
+          "name_ar": { "type": "string", "nullable": true },
+          "room_id": { "type": "string", "format": "uuid", "nullable": true },
+          "rule_group": { "type": "string", "nullable": true },
+          "sort_order": { "type": "integer", "format": "int32" }
+        }
+      },
+      "CommitteePreviewSummaryDto": {
+        "type": "object",
+        "required": [
+          "committee_code",
+          "committee_name",
+          "committee_type",
+          "capacity",
+          "assigned_count",
+          "subgroups"
+        ],
+        "properties": {
+          "assigned_count": { "type": "integer", "minimum": 0 },
+          "capacity": { "type": "integer", "format": "int32" },
+          "committee_code": { "type": "string" },
+          "committee_name": { "type": "string" },
+          "committee_name_ar": { "type": "string", "nullable": true },
+          "committee_type": { "type": "string" },
+          "subgroups": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/CommitteeSubgroupDto" }
+          }
+        }
+      },
+      "CommitteeRuleInput": {
+        "type": "object",
+        "required": ["name", "mode"],
+        "properties": {
+          "levels": { "type": "array", "items": { "type": "string" } },
+          "max_capacity": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
+          },
+          "max_groups_per_committee": {
+            "type": "integer",
+            "nullable": true,
+            "minimum": 0
+          },
+          "mode": { "type": "string" },
+          "name": { "type": "string" },
+          "section_ids": {
+            "type": "array",
+            "items": { "type": "string", "format": "uuid" }
+          },
+          "strategy": { "type": "string", "nullable": true }
+        }
+      },
+      "CommitteeSubgroupDto": {
+        "type": "object",
+        "required": ["label", "count"],
+        "properties": {
+          "count": { "type": "integer", "minimum": 0 },
+          "label": { "type": "string" }
+        }
+      },
       "ConnectAppRequest": {
         "type": "object",
         "required": ["provider_name", "category", "env", "settings", "secrets"],
@@ -11483,6 +11812,59 @@
         "type": "object",
         "required": ["api_key"],
         "properties": { "api_key": { "type": "string" } }
+      },
+      "ControlPolicyDto": {
+        "type": "object",
+        "required": [
+          "use_seating_numbers",
+          "use_secret_numbers",
+          "use_committees",
+          "require_grade_approval",
+          "allow_blind_grading",
+          "secret_scope",
+          "seating_ordering",
+          "excluded_grade_level_ids",
+          "excluded_section_ids"
+        ],
+        "properties": {
+          "allow_blind_grading": { "type": "boolean" },
+          "excluded_grade_level_ids": {
+            "type": "array",
+            "items": { "type": "string", "format": "uuid" }
+          },
+          "excluded_section_ids": {
+            "type": "array",
+            "items": { "type": "string", "format": "uuid" }
+          },
+          "require_grade_approval": { "type": "boolean" },
+          "seating_ordering": { "type": "string" },
+          "secret_scope": { "type": "string" },
+          "use_committees": { "type": "boolean" },
+          "use_seating_numbers": { "type": "boolean" },
+          "use_secret_numbers": { "type": "boolean" }
+        }
+      },
+      "ControlPolicyInput": {
+        "type": "object",
+        "properties": {
+          "allow_blind_grading": { "type": "boolean", "nullable": true },
+          "excluded_grade_level_ids": {
+            "type": "array",
+            "items": { "type": "string", "format": "uuid" },
+            "nullable": true
+          },
+          "excluded_section_ids": {
+            "type": "array",
+            "items": { "type": "string", "format": "uuid" },
+            "nullable": true
+          },
+          "require_grade_approval": { "type": "boolean", "nullable": true },
+          "seating_ordering": { "type": "string", "nullable": true },
+          "secret_scope": { "type": "string", "nullable": true },
+          "use_committees": { "type": "boolean", "nullable": true },
+          "use_seating_numbers": { "type": "boolean", "nullable": true },
+          "use_secret_numbers": { "type": "boolean", "nullable": true }
+        }
       },
       "CopyPeriodSectionSubjectsRequest": {
         "type": "object",
@@ -11521,6 +11903,20 @@
           "name_ar": { "type": "string", "nullable": true },
           "parent_id": { "type": "string", "format": "uuid", "nullable": true },
           "sub_type": { "type": "string", "nullable": true }
+        }
+      },
+      "CreateCommitteeRequest": {
+        "type": "object",
+        "required": ["exam_session_id", "code", "name", "capacity"],
+        "properties": {
+          "capacity": { "type": "integer", "format": "int32" },
+          "code": { "type": "string" },
+          "committee_type": { "type": "string", "nullable": true },
+          "exam_session_id": { "type": "string", "format": "uuid" },
+          "location": { "type": "string", "nullable": true },
+          "name": { "type": "string" },
+          "name_ar": { "type": "string", "nullable": true },
+          "room_id": { "type": "string", "format": "uuid", "nullable": true }
         }
       },
       "CreateCurriculumFolderRequest": {
@@ -11596,8 +11992,18 @@
       },
       "CreateExamSessionRequest": {
         "type": "object",
-        "required": ["period_id", "name", "start_date", "end_date"],
+        "required": [
+          "period_id",
+          "name",
+          "session_type",
+          "start_date",
+          "end_date"
+        ],
         "properties": {
+          "control_policy": {
+            "allOf": [{ "$ref": "#/components/schemas/ControlPolicyInput" }],
+            "nullable": true
+          },
           "end_date": { "type": "string", "format": "date" },
           "name": { "type": "string" },
           "name_ar": { "type": "string", "nullable": true },
@@ -12231,6 +12637,33 @@
           "priority": { "type": "integer", "format": "int32", "minimum": 0 },
           "updated_at": { "type": "string", "format": "date-time" },
           "value": { "type": "string" }
+        }
+      },
+      "DistributeCommitteesRequest": {
+        "type": "object",
+        "required": ["exam_session_id"],
+        "properties": {
+          "auto_create_committees": { "type": "boolean", "nullable": true },
+          "exam_schedule_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "exam_session_id": { "type": "string", "format": "uuid" },
+          "exclude_levels": { "type": "array", "items": { "type": "string" } },
+          "exclude_section_ids": {
+            "type": "array",
+            "items": { "type": "string", "format": "uuid" }
+          },
+          "rules": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/CommitteeRuleInput" }
+          },
+          "start_committee_number": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
+          }
         }
       },
       "DocForgeCategory": {
@@ -13030,6 +13463,63 @@
           }
         }
       },
+      "ExamAttendanceDto": {
+        "type": "object",
+        "required": ["id", "exam_schedule_id", "student_id", "status"],
+        "properties": {
+          "committee_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "exam_schedule_id": { "type": "string", "format": "uuid" },
+          "id": { "type": "string", "format": "uuid" },
+          "notes": { "type": "string", "nullable": true },
+          "status": { "type": "string" },
+          "student_id": { "type": "string", "format": "uuid" }
+        }
+      },
+      "ExamAttendanceEntryInput": {
+        "type": "object",
+        "required": ["student_id", "status"],
+        "properties": {
+          "committee_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "notes": { "type": "string", "nullable": true },
+          "status": { "type": "string" },
+          "student_id": { "type": "string", "format": "uuid" }
+        }
+      },
+      "ExamCustodyLogDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "exam_schedule_id",
+          "event_type",
+          "paper_count",
+          "absent_count",
+          "occurred_at"
+        ],
+        "properties": {
+          "absent_count": { "type": "integer", "format": "int32" },
+          "committee_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "envelope_code": { "type": "string", "nullable": true },
+          "event_type": { "type": "string" },
+          "exam_schedule_id": { "type": "string", "format": "uuid" },
+          "id": { "type": "string", "format": "uuid" },
+          "notes": { "type": "string", "nullable": true },
+          "occurred_at": { "type": "string" },
+          "paper_count": { "type": "integer", "format": "int32" },
+          "seal_number": { "type": "string", "nullable": true }
+        }
+      },
       "ExamProfileConfig": {
         "type": "object",
         "description": "Exam and control room configuration inside an Entity Profile.",
@@ -13045,22 +13535,46 @@
         "required": [
           "id",
           "exam_session_id",
-          "section_subject_id",
           "exam_date",
           "start_time",
           "end_time",
-          "created_at",
-          "updated_at"
+          "exam_type"
         ],
         "properties": {
-          "created_at": { "type": "string", "format": "date-time" },
+          "component_code": { "type": "string", "nullable": true },
           "end_time": { "type": "string" },
-          "exam_date": { "type": "string", "format": "date" },
+          "exam_date": { "type": "string" },
           "exam_session_id": { "type": "string", "format": "uuid" },
+          "exam_type": { "type": "string" },
+          "grade_level_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
           "id": { "type": "string", "format": "uuid" },
-          "section_subject_id": { "type": "string", "format": "uuid" },
+          "max_score": {
+            "type": "number",
+            "format": "double",
+            "nullable": true
+          },
+          "notes": { "type": "string", "nullable": true },
+          "passing_score": {
+            "type": "number",
+            "format": "double",
+            "nullable": true
+          },
+          "section_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "section_subject_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
           "start_time": { "type": "string" },
-          "updated_at": { "type": "string", "format": "date-time" }
+          "subject_id": { "type": "string", "format": "uuid", "nullable": true }
         }
       },
       "ExamSessionDto": {
@@ -13074,21 +13588,32 @@
           "start_date",
           "end_date",
           "status",
-          "created_at",
-          "updated_at"
+          "institution_scope",
+          "control_policy",
+          "seating_locked",
+          "secrets_locked"
         ],
         "properties": {
-          "created_at": { "type": "string", "format": "date-time" },
-          "end_date": { "type": "string", "format": "date" },
+          "control_policy": { "$ref": "#/components/schemas/ControlPolicyDto" },
+          "end_date": { "type": "string" },
+          "grades_approved_at": { "type": "string", "nullable": true },
+          "grades_approved_by": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
           "id": { "type": "string", "format": "uuid" },
+          "institution_scope": { "type": "string" },
           "name": { "type": "string" },
           "name_ar": { "type": "string", "nullable": true },
           "org_id": { "type": "string", "format": "uuid" },
           "period_id": { "type": "string", "format": "uuid" },
+          "results_published_at": { "type": "string", "nullable": true },
+          "seating_locked": { "type": "boolean" },
+          "secrets_locked": { "type": "boolean" },
           "session_type": { "type": "string" },
-          "start_date": { "type": "string", "format": "date" },
-          "status": { "type": "string" },
-          "updated_at": { "type": "string", "format": "date-time" }
+          "start_date": { "type": "string" },
+          "status": { "type": "string" }
         }
       },
       "ExternalIdentityAuthRequest": {
@@ -13445,36 +13970,91 @@
       },
       "GenerateSeatingRequest": {
         "type": "object",
-        "required": ["exam_session_id", "student_ids"],
+        "required": ["exam_session_id"],
         "properties": {
+          "conflict_mode": { "type": "string", "nullable": true },
           "exam_session_id": { "type": "string", "format": "uuid" },
-          "fill_mode": { "type": "string", "nullable": true },
-          "prefix": { "type": "string", "nullable": true },
-          "room_ids": {
+          "exclude_deprived": { "type": "boolean", "nullable": true },
+          "exclude_levels": { "type": "array", "items": { "type": "string" } },
+          "exclude_section_ids": {
             "type": "array",
             "items": { "type": "string", "format": "uuid" }
           },
+          "grade_start_numbers": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            },
+            "nullable": true
+          },
+          "grade_step": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true,
+            "minimum": 0
+          },
+          "include_levels": { "type": "array", "items": { "type": "string" } },
+          "include_section_ids": {
+            "type": "array",
+            "items": { "type": "string", "format": "uuid" }
+          },
+          "numbering_mode": { "type": "string", "nullable": true },
+          "ordering": { "type": "string", "nullable": true },
+          "pad_length": { "type": "integer", "nullable": true, "minimum": 0 },
+          "prefix": { "type": "string", "nullable": true },
           "start_number": {
             "type": "integer",
             "format": "int32",
             "nullable": true,
             "minimum": 0
           },
-          "student_ids": {
-            "type": "array",
-            "items": { "type": "string", "format": "uuid" }
-          }
+          "suffix": { "type": "string", "nullable": true }
         }
       },
       "GenerateSecretsRequest": {
         "type": "object",
-        "required": ["exam_schedule_id", "student_ids"],
+        "required": ["exam_session_id"],
         "properties": {
-          "exam_schedule_id": { "type": "string", "format": "uuid" },
-          "student_ids": {
+          "conflict_mode": { "type": "string", "nullable": true },
+          "exam_schedule_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "exam_session_id": { "type": "string", "format": "uuid" },
+          "exclude_ambiguous_chars": { "type": "boolean", "nullable": true },
+          "exclude_deprived": { "type": "boolean", "nullable": true },
+          "exclude_levels": { "type": "array", "items": { "type": "string" } },
+          "exclude_section_ids": {
             "type": "array",
             "items": { "type": "string", "format": "uuid" }
-          }
+          },
+          "format": { "type": "string", "nullable": true },
+          "generation_mode": { "type": "string", "nullable": true },
+          "include_levels": { "type": "array", "items": { "type": "string" } },
+          "include_section_ids": {
+            "type": "array",
+            "items": { "type": "string", "format": "uuid" }
+          },
+          "length": { "type": "integer", "nullable": true, "minimum": 0 },
+          "prefix": { "type": "string", "nullable": true },
+          "scope": { "type": "string", "nullable": true },
+          "shuffle_sequential": { "type": "boolean", "nullable": true },
+          "start_number": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true,
+            "minimum": 0
+          },
+          "step": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true,
+            "minimum": 0
+          },
+          "suffix": { "type": "string", "nullable": true }
         }
       },
       "GoogleAuthRequest": {
@@ -14105,6 +14685,11 @@
           "total_count": { "type": "integer", "format": "int64", "minimum": 0 }
         }
       },
+      "LockToggleRequest": {
+        "type": "object",
+        "required": ["locked"],
+        "properties": { "locked": { "type": "boolean" } }
+      },
       "LoginRequest": {
         "type": "object",
         "required": ["email", "password"],
@@ -14187,6 +14772,16 @@
           "section_id": { "type": "string", "format": "uuid" },
           "status": { "type": "string" },
           "student_id": { "type": "string", "format": "uuid" }
+        }
+      },
+      "MarkSecretsDeliveredRequest": {
+        "type": "object",
+        "required": ["secret_ids"],
+        "properties": {
+          "secret_ids": {
+            "type": "array",
+            "items": { "type": "string", "format": "uuid" }
+          }
         }
       },
       "MfaChallengeRequest": {
@@ -14607,6 +15202,9 @@
           "security": { "$ref": "#/components/schemas/SecuritySettings" },
           "student_sort": {
             "$ref": "#/components/schemas/StudentSortSettingsDto"
+          },
+          "timetable_rules": {
+            "$ref": "#/components/schemas/orbis_domain.entities.solver.TimetableRulesSettings"
           },
           "workflow": {
             "$ref": "#/components/schemas/orbis_domain.entities.settings.WorkflowApprovalSettings"
@@ -15137,18 +15735,14 @@
           "exam_schedule_id",
           "room_id",
           "teacher_id",
-          "is_chief",
-          "created_at",
-          "updated_at"
+          "is_chief"
         ],
         "properties": {
-          "created_at": { "type": "string", "format": "date-time" },
           "exam_schedule_id": { "type": "string", "format": "uuid" },
           "id": { "type": "string", "format": "uuid" },
           "is_chief": { "type": "boolean" },
           "room_id": { "type": "string", "format": "uuid" },
-          "teacher_id": { "type": "string", "format": "uuid" },
-          "updated_at": { "type": "string", "format": "date-time" }
+          "teacher_id": { "type": "string", "format": "uuid" }
         }
       },
       "ProgressionDetailDto": {
@@ -15548,6 +16142,61 @@
           "notes": { "type": "string", "nullable": true }
         }
       },
+      "ReconciliationScheduleDto": {
+        "type": "object",
+        "required": [
+          "exam_schedule_id",
+          "exam_date",
+          "total_candidates",
+          "present_count",
+          "absent_count",
+          "excused_count",
+          "deprived_count",
+          "custody_paper_count",
+          "graded_count",
+          "passed_count",
+          "failed_count",
+          "discrepancies"
+        ],
+        "properties": {
+          "absent_count": { "type": "integer", "minimum": 0 },
+          "custody_paper_count": { "type": "integer", "format": "int32" },
+          "deprived_count": { "type": "integer", "minimum": 0 },
+          "discrepancies": { "type": "array", "items": { "type": "string" } },
+          "exam_date": { "type": "string" },
+          "exam_schedule_id": { "type": "string", "format": "uuid" },
+          "excused_count": { "type": "integer", "minimum": 0 },
+          "failed_count": { "type": "integer", "minimum": 0 },
+          "graded_count": { "type": "integer", "minimum": 0 },
+          "passed_count": { "type": "integer", "minimum": 0 },
+          "present_count": { "type": "integer", "minimum": 0 },
+          "total_candidates": { "type": "integer", "minimum": 0 }
+        }
+      },
+      "ReconciliationSummaryDto": {
+        "type": "object",
+        "required": [
+          "exam_session_id",
+          "status",
+          "is_approved",
+          "total_schedules",
+          "schedules",
+          "discrepancies"
+        ],
+        "properties": {
+          "discrepancies": { "type": "array", "items": { "type": "string" } },
+          "exam_session_id": { "type": "string", "format": "uuid" },
+          "is_approved": { "type": "boolean" },
+          "schedules": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReconciliationScheduleDto"
+            }
+          },
+          "status": { "type": "string" },
+          "total_schedules": { "type": "integer", "minimum": 0 }
+        }
+      },
       "RecordBehaviorRequest": {
         "type": "object",
         "required": ["student_id", "record_type", "description", "points"],
@@ -15556,6 +16205,43 @@
           "points": { "type": "integer", "format": "int32" },
           "record_type": { "type": "string" },
           "student_id": { "type": "string", "format": "uuid" }
+        }
+      },
+      "RecordCustodyLogRequest": {
+        "type": "object",
+        "required": [
+          "exam_session_id",
+          "exam_schedule_id",
+          "event_type",
+          "paper_count",
+          "absent_count"
+        ],
+        "properties": {
+          "absent_count": { "type": "integer", "format": "int32" },
+          "committee_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "envelope_code": { "type": "string", "nullable": true },
+          "event_type": { "type": "string" },
+          "exam_schedule_id": { "type": "string", "format": "uuid" },
+          "exam_session_id": { "type": "string", "format": "uuid" },
+          "notes": { "type": "string", "nullable": true },
+          "paper_count": { "type": "integer", "format": "int32" },
+          "seal_number": { "type": "string", "nullable": true }
+        }
+      },
+      "RecordExamAttendanceRequest": {
+        "type": "object",
+        "required": ["exam_session_id", "exam_schedule_id", "entries"],
+        "properties": {
+          "entries": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/ExamAttendanceEntryInput" }
+          },
+          "exam_schedule_id": { "type": "string", "format": "uuid" },
+          "exam_session_id": { "type": "string", "format": "uuid" }
         }
       },
       "RecordGradeItemRequest": {
@@ -15802,6 +16488,7 @@
         "properties": {
           "category": { "type": "string" },
           "code": { "type": "string" },
+          "default_template_code": { "type": "string", "nullable": true },
           "description": { "type": "string", "nullable": true },
           "description_ar": { "type": "string", "nullable": true },
           "domain": { "type": "string" },
@@ -15962,34 +16649,79 @@
       },
       "ScheduleExamBulkItem": {
         "type": "object",
-        "required": [
-          "section_subject_id",
-          "exam_date",
-          "start_time",
-          "end_time"
-        ],
+        "required": ["exam_date", "start_time", "end_time"],
         "properties": {
+          "component_code": { "type": "string", "nullable": true },
           "end_time": { "type": "string" },
           "exam_date": { "type": "string", "format": "date" },
-          "section_subject_id": { "type": "string", "format": "uuid" },
-          "start_time": { "type": "string" }
+          "exam_type": { "type": "string", "nullable": true },
+          "grade_level_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "max_score": {
+            "type": "number",
+            "format": "double",
+            "nullable": true
+          },
+          "notes": { "type": "string", "nullable": true },
+          "passing_score": {
+            "type": "number",
+            "format": "double",
+            "nullable": true
+          },
+          "section_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "section_subject_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "start_time": { "type": "string" },
+          "subject_id": { "type": "string", "format": "uuid", "nullable": true }
         }
       },
       "ScheduleExamRequest": {
         "type": "object",
-        "required": [
-          "exam_session_id",
-          "section_subject_id",
-          "exam_date",
-          "start_time",
-          "end_time"
-        ],
+        "required": ["exam_session_id", "exam_date", "start_time", "end_time"],
         "properties": {
+          "component_code": { "type": "string", "nullable": true },
           "end_time": { "type": "string" },
           "exam_date": { "type": "string", "format": "date" },
           "exam_session_id": { "type": "string", "format": "uuid" },
-          "section_subject_id": { "type": "string", "format": "uuid" },
-          "start_time": { "type": "string" }
+          "exam_type": { "type": "string", "nullable": true },
+          "grade_level_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "max_score": {
+            "type": "number",
+            "format": "double",
+            "nullable": true
+          },
+          "notes": { "type": "string", "nullable": true },
+          "passing_score": {
+            "type": "number",
+            "format": "double",
+            "nullable": true
+          },
+          "section_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "section_subject_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "start_time": { "type": "string" },
+          "subject_id": { "type": "string", "format": "uuid", "nullable": true }
         }
       },
       "ScheduleExamsBulkRequest": {
@@ -16055,36 +16787,104 @@
           "exam_session_id",
           "student_id",
           "seating_number",
-          "created_at",
-          "updated_at"
+          "sort_order",
+          "is_locked"
         ],
         "properties": {
-          "created_at": { "type": "string", "format": "date-time" },
+          "committee_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
           "exam_session_id": { "type": "string", "format": "uuid" },
           "id": { "type": "string", "format": "uuid" },
+          "is_locked": { "type": "boolean" },
           "room_id": { "type": "string", "format": "uuid", "nullable": true },
           "seating_number": { "type": "string" },
+          "section_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "sort_order": { "type": "integer", "format": "int32" },
+          "student_id": { "type": "string", "format": "uuid" }
+        }
+      },
+      "SeatingPreviewDto": {
+        "type": "object",
+        "required": [
+          "total_candidates",
+          "already_assigned",
+          "to_assign",
+          "excluded_count",
+          "warnings",
+          "items"
+        ],
+        "properties": {
+          "already_assigned": { "type": "integer", "minimum": 0 },
+          "excluded_count": { "type": "integer", "minimum": 0 },
+          "items": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/SeatingPreviewItemDto" }
+          },
+          "to_assign": { "type": "integer", "minimum": 0 },
+          "total_candidates": { "type": "integer", "minimum": 0 },
+          "warnings": { "type": "array", "items": { "type": "string" } }
+        }
+      },
+      "SeatingPreviewItemDto": {
+        "type": "object",
+        "required": [
+          "student_id",
+          "student_number",
+          "student_name",
+          "seating_number",
+          "sort_order",
+          "status"
+        ],
+        "properties": {
+          "level": { "type": "string", "nullable": true },
+          "seating_number": { "type": "string" },
+          "section_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "section_name": { "type": "string", "nullable": true },
+          "sort_order": { "type": "integer", "format": "int32" },
+          "status": { "type": "string" },
           "student_id": { "type": "string", "format": "uuid" },
-          "updated_at": { "type": "string", "format": "date-time" }
+          "student_name": { "type": "string" },
+          "student_name_ar": { "type": "string", "nullable": true },
+          "student_number": { "type": "string" }
         }
       },
       "SecretDto": {
         "type": "object",
         "required": [
           "id",
-          "exam_schedule_id",
           "student_id",
           "secret_number",
-          "created_at",
-          "updated_at"
+          "format",
+          "is_delivered"
         ],
         "properties": {
-          "created_at": { "type": "string", "format": "date-time" },
-          "exam_schedule_id": { "type": "string", "format": "uuid" },
+          "delivered_at": { "type": "string", "nullable": true },
+          "exam_schedule_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "exam_session_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "format": { "type": "string" },
           "id": { "type": "string", "format": "uuid" },
+          "is_delivered": { "type": "boolean" },
           "secret_number": { "type": "string" },
-          "student_id": { "type": "string", "format": "uuid" },
-          "updated_at": { "type": "string", "format": "date-time" }
+          "student_id": { "type": "string", "format": "uuid" }
         }
       },
       "SecretGradeBatchItemRequest": {
@@ -16177,6 +16977,50 @@
           "max_score": { "type": "string", "nullable": true },
           "score": { "type": "string" },
           "secret_number": { "type": "string" }
+        }
+      },
+      "SecretPreviewDto": {
+        "type": "object",
+        "required": [
+          "scope",
+          "total_candidates",
+          "already_assigned",
+          "to_assign",
+          "excluded_count",
+          "warnings",
+          "items"
+        ],
+        "properties": {
+          "already_assigned": { "type": "integer", "minimum": 0 },
+          "excluded_count": { "type": "integer", "minimum": 0 },
+          "items": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/SecretPreviewItemDto" }
+          },
+          "scope": { "type": "string" },
+          "to_assign": { "type": "integer", "minimum": 0 },
+          "total_candidates": { "type": "integer", "minimum": 0 },
+          "warnings": { "type": "array", "items": { "type": "string" } }
+        }
+      },
+      "SecretPreviewItemDto": {
+        "type": "object",
+        "required": [
+          "student_id",
+          "student_number",
+          "student_name",
+          "secret_number",
+          "status"
+        ],
+        "properties": {
+          "level": { "type": "string", "nullable": true },
+          "secret_number": { "type": "string" },
+          "section_name": { "type": "string", "nullable": true },
+          "status": { "type": "string" },
+          "student_id": { "type": "string", "format": "uuid" },
+          "student_name": { "type": "string" },
+          "student_name_ar": { "type": "string", "nullable": true },
+          "student_number": { "type": "string" }
         }
       },
       "SectionDto": {
@@ -17380,6 +18224,10 @@
       "UpdateExamSessionRequest": {
         "type": "object",
         "properties": {
+          "control_policy": {
+            "allOf": [{ "$ref": "#/components/schemas/ControlPolicyInput" }],
+            "nullable": true
+          },
           "end_date": { "type": "string", "format": "date", "nullable": true },
           "name": { "type": "string", "nullable": true },
           "name_ar": { "type": "string", "nullable": true },

@@ -103,6 +103,15 @@ class AcademicContextStore {
       : 7;
   }
 
+  /** Organization's active working days (1=Sun .. 7=Sat) from EntityProfile. */
+  get workingDays(): number[] {
+    const days = this.entityProfile?.calendar?.working_days;
+    if (Array.isArray(days) && days.length > 0) {
+      return days.filter((d) => Number.isInteger(d) && d >= 1 && d <= 7);
+    }
+    return [7, 1, 2, 3, 4, 5];
+  }
+
   /** Persist organization's week_starts_on into EntityProfile. */
   async updateWeekStartsOn(day: number): Promise<void> {
     if (!Number.isInteger(day) || day < 1 || day > 7) return;
@@ -112,6 +121,21 @@ class AcademicContextStore {
       calendar: {
         ...this.entityProfile.calendar,
         week_starts_on: day,
+      },
+    };
+    this.entityProfile = updated;
+    await api.updateEntityProfile(updated);
+  }
+
+  /** Persist organization's working_days into EntityProfile. */
+  async updateWorkingDays(days: number[]): Promise<void> {
+    const valid = days.filter((d) => Number.isInteger(d) && d >= 1 && d <= 7);
+    if (valid.length === 0 || !this.entityProfile) return;
+    const updated: EntityProfile = {
+      ...this.entityProfile,
+      calendar: {
+        ...this.entityProfile.calendar,
+        working_days: valid,
       },
     };
     this.entityProfile = updated;

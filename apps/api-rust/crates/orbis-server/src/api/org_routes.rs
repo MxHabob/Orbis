@@ -428,6 +428,8 @@ pub struct OrganizationSettingsDto {
     pub security: SecuritySettings,
     #[serde(default)]
     pub workflow: orbis_domain::entities::settings::WorkflowApprovalSettings,
+    #[serde(default)]
+    pub timetable_rules: orbis_domain::entities::solver::TimetableRulesSettings,
 }
 
 #[derive(Serialize, Deserialize, ToSchema, Default)]
@@ -776,6 +778,7 @@ impl From<OrganizationSettings> for OrganizationSettingsDto {
             },
             security: s.security,
             workflow: s.workflow,
+            timetable_rules: s.timetable_rules,
         }
     }
 }
@@ -914,6 +917,7 @@ impl From<OrganizationSettingsDto> for OrganizationSettings {
             },
             security: s.security,
             workflow: s.workflow,
+            timetable_rules: s.timetable_rules,
         }
     }
 }

@@ -1,4 +1,5 @@
 <script lang="ts">
+import { untrack } from "svelte";
 import * as m from "$lib/paraglide/messages";
 import { createQuery } from "@tanstack/svelte-query";
 import { Button } from "@orbis/ui/button";
@@ -32,8 +33,9 @@ import {
 } from "$lib/api";
 import { getLocale, localizeHref } from "$lib/paraglide/runtime";
 import { openPrintDialog } from "$lib/stores/print.svelte";
-import PdfReportViewer from "$lib/shared/components/pdf-report-viewer.svelte";
+import type { UnifiedPrintConfig } from "$lib/shared/components/print-dialog.svelte";
 import PeriodSelect from "$lib/features/academics/components/period-select.svelte";
+import ExamScheduleSelect from "$lib/features/exams/components/exam-schedule-select.svelte";
 
 let {
   orgId,
@@ -51,25 +53,13 @@ let selectedCategory = $state<string>("all");
 let selectedCode = $state<string>("");
 
 // ── Parameters State ──────────────────────────────────────────────────
-let selectedSessionId = $state<string>("");
-let selectedPeriodId = $state<string>("");
-$effect(() => {
-  if (initialPeriodId && !selectedPeriodId) {
-    selectedPeriodId = initialPeriodId;
-  }
-  if (initialSessionId && !selectedSessionId) {
-    selectedSessionId = initialSessionId;
-  }
-});
+let selectedSessionId = $state<string>(untrack(() => initialSessionId));
+let selectedPeriodId = $state<string>(untrack(() => initialPeriodId));
 let selectedScheduleId = $state<string>("");
 let selectedRoomId = $state<string>("");
 let selectedSectionId = $state<string>("");
 let selectedDate = $state<string>("");
 let extraParameterValues = $state<Record<string, string>>({});
-
-// ── Report Viewer Dialog ──────────────────────────────────────────────
-let isViewerOpen = $state(false);
-let viewerParameters = $state<Record<string, any>>({});
 
 // ── Queries ───────────────────────────────────────────────────────────
 const periodsQuery = createPeriodsQuery(() => orgId);
@@ -94,12 +84,23 @@ const examReportsQuery = createReportDefinitionsQuery(
   () => orgId,
   () => ({ domain: "exam" }),
 );
+const academicGradeReportsQuery = createReportDefinitionsQuery(
+  () => orgId,
+  () => ({ domain: "academic" }),
+);
 const allExamReports = $derived<ReportDefinitionDto[]>(
-  (examReportsQuery.data ?? []).filter(
+  [
+    ...(examReportsQuery.data ?? []),
+    ...(academicGradeReportsQuery.data ?? []).filter(
+      (r) => r.code === "rep.academic.teacher-manual-grade-sheet",
+    ),
+  ].filter(
     (report) =>
       report.is_active &&
       (report.required_permissions ?? []).every((permission) =>
-        effectiveContext.hasPermission(permission),
+        effectiveContext.hasPermission(
+          permission === "exam:read" ? "exam_session:read" : permission,
+        ),
       ),
   ),
 );
@@ -146,7 +147,7 @@ const sectionsQuery = createSectionsQuery(() => orgId);
 const sections = $derived(sectionsQuery.data ?? []);
 
 function scheduleLabel(schedule: (typeof schedules)[number]): string {
-  const offering = offeringById.get(schedule.section_subject_id);
+  const offering = offeringById.get(schedule.section_subject_id ?? "");
   const subject = offering && subjectById.get(offering.subject_id);
   const section =
     offering && sections.find((item) => item.id === offering.section_id);
@@ -197,20 +198,14 @@ const filteredReports = $derived.by(() => {
   });
 });
 
-// Reactively select the first report if none or invalid
-$effect(() => {
-  if (filteredReports.length > 0) {
-    if (
-      !selectedCode ||
-      !filteredReports.some((r) => r.code === selectedCode)
-    ) {
-      selectedCode = filteredReports[0].code;
-    }
-  }
-});
+const effectiveCode = $derived(
+  selectedCode && filteredReports.some((r) => r.code === selectedCode)
+    ? selectedCode
+    : (filteredReports[0]?.code ?? ""),
+);
 
 const selectedReport = $derived<ReportDefinitionDto | null>(
-  allExamReports.find((r) => r.code === selectedCode) ??
+  allExamReports.find((r) => r.code === effectiveCode) ??
     (filteredReports[0] || null),
 );
 const selectedParameters = $derived(selectedReport?.parameters ?? []);
@@ -237,33 +232,64 @@ const missingParameters = $derived(
 );
 
 function buildParameters(): Record<string, string> {
-  return Object.fromEntries(
+  const base = Object.fromEntries(
     selectedParameters
       .map(
         (parameter) => [parameter.key, parameterValues[parameter.key]] as const,
       )
       .filter((entry): entry is readonly [string, string] => Boolean(entry[1])),
   );
+  if (selectedSessionId && !base.exam_session_id) {
+    base.exam_session_id = selectedSessionId;
+  }
+  if (selectedScheduleId && !base.exam_schedule_id) {
+    base.exam_schedule_id = selectedScheduleId;
+  }
+  if (activePeriodId && !base.period_id) {
+    base.period_id = activePeriodId;
+  }
+  return base;
 }
 
-function handlePreviewAndPrint() {
-  if (!selectedReport || missingParameters.length) return;
-  viewerParameters = buildParameters();
-  isViewerOpen = true;
+function toUnifiedParameters(
+  params: Record<string, string>,
+): NonNullable<UnifiedPrintConfig["parameters"]> {
+  const out: NonNullable<UnifiedPrintConfig["parameters"]> = {};
+  for (const [key, value] of Object.entries(params)) {
+    if (!value) continue;
+    const paramDef = selectedParameters.find((p) => p.key === key);
+    const isId = key.endsWith("_id") || paramDef?.param_type === "uuid";
+    const isDate = key === "date" || paramDef?.param_type === "date";
+    out[key] = {
+      type: isId ? "id" : isDate ? "date" : "text",
+      value,
+    };
+  }
+  return out;
 }
 
 function handlePrintTemplate() {
   if (!selectedReport || missingParameters.length) return;
-  openPrintDialog(
-    "exam",
-    [selectedReport.code],
-    [selectedReport.name_ar || selectedReport.name],
-    {
-      documentType: selectedReport.code,
+  const defaultTemplateCode = (
+    selectedReport as ReportDefinitionDto & {
+      default_template_code?: string | null;
+    }
+  ).default_template_code;
+  const rawParams = buildParameters();
+  openPrintDialog("exam", [], [selectedReport.name_ar || selectedReport.name], {
+    defaultTemplateCode: defaultTemplateCode ?? undefined,
+    reportCode: selectedReport.code,
+    parameters: rawParams,
+    unifiedReport: {
       reportCode: selectedReport.code,
-      parameters: buildParameters(),
+      scope: selectedSectionId
+        ? { kind: "section", section_id: selectedSectionId }
+        : { kind: "organization" },
+      parameters: toUnifiedParameters(rawParams),
+      filenameBase: selectedReport.code,
+      preferBatchPrint: true,
     },
-  );
+  });
 }
 </script>
 
@@ -319,7 +345,7 @@ function handlePrintTemplate() {
                 type="button"
                 onclick={() => handleSelectReport(report.code)}
                 class="w-full min-w-0 rounded-lg border px-3 py-3 text-start transition-colors
-                  {selectedCode === report.code ? 'border-primary/40 bg-primary/5' : 'border-transparent hover:border-border/60 hover:bg-muted/40'}"
+                  {effectiveCode === report.code ? 'border-primary/40 bg-primary/5' : 'border-transparent hover:border-border/60 hover:bg-muted/40'}"
               >
                 <span class="block truncate text-sm font-medium text-foreground">
                   {report.name_ar || report.name}
@@ -370,18 +396,15 @@ function handlePrintTemplate() {
               {#if selectedParameters.some((parameter) => parameter.key === "exam_schedule_id")}
                 <div class="space-y-1">
                   <Label class="text-xs font-medium text-muted-foreground">{m.common_exams_detail_schedule()} *</Label>
-                  <Select type="single" value={selectedScheduleId} onValueChange={(value) => (selectedScheduleId = value ?? "")}>
-                    <SelectTrigger class="h-8 text-xs bg-background/50">
-                      <span>{schedules.find((schedule) => schedule.id === selectedScheduleId)
-                        ? scheduleLabel(schedules.find((schedule) => schedule.id === selectedScheduleId)!)
-                        : m.common_exams_detail_schedule()}</span>
-                    </SelectTrigger>
-                    <SelectContent>
-                      {#each schedules as schedule (schedule.id)}
-                        <SelectItem value={schedule.id} class="text-xs">{scheduleLabel(schedule)}</SelectItem>
-                      {/each}
-                    </SelectContent>
-                  </Select>
+                  <ExamScheduleSelect
+                    {schedules}
+                    sectionSubjects={offeringLabelsQuery.data?.offerings ?? []}
+                    subjects={offeringLabelsQuery.data?.subjects ?? []}
+                    {sections}
+                    bind:value={selectedScheduleId}
+                    placeholder={m.common_exams_detail_schedule()}
+                    class="h-8 w-full bg-background/50 text-xs"
+                  />
                   {#if schedulesQuery.isLoading}<p class="text-xs text-muted-foreground">{m.common_loading()}</p>{/if}
                 </div>
               {/if}
@@ -454,22 +477,12 @@ function handlePrintTemplate() {
             <div class="pt-3 border-t border-border/40 flex flex-col gap-2">
               <Button
                 variant="lime"
-                size="sm" 
+                size="sm"
                 class="h-9 w-full justify-center text-xs font-semibold"
-                onclick={handlePreviewAndPrint}
-                disabled={missingParameters.length > 0}
-              >
-                {m.exam_reports_preview_print_pdf()}
-              </Button>
-
-              <Button 
-                variant="outline" 
-                size="sm" 
-                class="h-9 w-full justify-center border-border/60 text-xs font-semibold"
                 onclick={handlePrintTemplate}
                 disabled={missingParameters.length > 0}
               >
-                {m.exam_reports_smart_template_print()}
+                {m.shared_ui_print()}
               </Button>
             </div>
           </div>
@@ -480,13 +493,3 @@ function handlePrintTemplate() {
     </div>
   {/if}
 </div>
-
-<!-- Dynamic PDF Report Viewer Modal -->
-{#if selectedReport}
-  <PdfReportViewer
-    bind:open={isViewerOpen}
-    templateId={selectedReport.code}
-    parameters={viewerParameters}
-    reportTitle={selectedReport.name_ar || selectedReport.name}
-  />
-{/if}

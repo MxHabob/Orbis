@@ -38,35 +38,43 @@ import {
   api,
   extractErrorMessage,
   queryKeys,
+  type AcademicPeriodDto,
   type AssessmentComponent,
+  type AssessmentSchemeDto,
   type EnrollmentDto,
   type ExamScheduleDto,
   type SecretDto,
   type SecretGradeEntryDto,
+  type SectionDto,
   type SectionSubjectDto,
   type StudentDto,
   type SubjectDto,
 } from "$lib/api";
+import { createBatchRecordSecretGradesMutation } from "$lib/features/exams/queries";
 import {
-  createBatchRecordSecretGradesMutation,
-  createSecretGradesQuery,
-} from "$lib/features/exams/queries";
+  parseSheetScore,
+  resolveSchemeForPeriod,
+} from "$lib/features/exams/section-grade-sheet";
 import EmptyState from "$lib/shared/components/empty-state.svelte";
 import SecretGradeFileImport from "$lib/features/exams/components/secret-grade-file-import.svelte";
+import SecretGenerateSheet from "$lib/features/exams/components/secret-generate-sheet.svelte";
+import ExamScheduleSelect from "$lib/features/exams/components/exam-schedule-select.svelte";
 
 type BlindStatus = "present" | "absent" | "excused" | "exempt" | "deprived";
 
 type SecretGradeGridRow = GridRow & {
   row_num: number;
   secret_number: string;
-  score: string;
-  max_score: string;
-  status: BlindStatus;
+  total: string;
+  percentage: string;
   recorded_at: string;
+  [compProp: string]: unknown;
 };
 
 let {
   schedules,
+  period,
+  sections = [],
   sectionSubjects,
   subjects,
   enrollments,
@@ -77,6 +85,8 @@ let {
   canApproveImport,
 }: {
   schedules: ExamScheduleDto[];
+  period?: AcademicPeriodDto;
+  sections?: SectionDto[];
   sectionSubjects: SectionSubjectDto[];
   subjects: SubjectDto[];
   enrollments: EnrollmentDto[];
@@ -91,30 +101,34 @@ const queryClient = useQueryClient();
 const isArabic = $derived(getLocale() === "ar");
 
 let scheduleId = $state("");
-let componentCode = $state("final");
 let searchQuery = $state("");
 let isImportOpen = $state(false);
 let isRevealOpen = $state(false);
 let isAssignSecretOpen = $state(false);
-let isGenerating = $state(false);
+let isGenerateSecretsOpen = $state(false);
 let isAssigningSecret = $state(false);
 let assignStudentId = $state("");
 let assignSecretNumber = $state("");
 let selectedRevealIds = $state<Set<string>>(new Set());
-let draftEdits = $state<Record<string, Partial<SecretGradeGridRow>>>({});
-let availableComponents = $state<AssessmentComponent[]>([]);
+// Map: secret_number -> { [compCode]: string (score or status token) }
+let draftEdits = $state<Record<string, Record<string, string>>>({});
 
-$effect(() => {
-  if (!scheduleId && schedules.length > 0) {
-    scheduleId = schedules[0].id;
-  } else if (scheduleId && !schedules.some((s) => s.id === scheduleId)) {
-    scheduleId = schedules[0]?.id ?? "";
-  }
-});
+const activeScheduleId = $derived(
+  scheduleId && schedules.some((s) => s.id === scheduleId)
+    ? scheduleId
+    : (schedules[0]?.id ?? ""),
+);
 
 const selectedSchedule = $derived(
-  schedules.find((s) => s.id === scheduleId) ?? null,
+  schedules.find((s) => s.id === activeScheduleId) ?? null,
 );
+
+const schemesQuery = createQuery(() => ({
+  queryKey: [...queryKeys.academic.all, "assessment-schemes"],
+  queryFn: () => api.listAssessmentSchemes(),
+  staleTime: 5 * 60 * 1000,
+}));
+const schemes = $derived<AssessmentSchemeDto[]>(schemesQuery.data ?? []);
 
 const sectionSubjectMap = $derived(
   new Map(sectionSubjects.map((ss) => [ss.id, ss])),
@@ -122,63 +136,67 @@ const sectionSubjectMap = $derived(
 const subjectMap = $derived(new Map(subjects.map((s) => [s.id, s])));
 const studentMap = $derived(new Map(students.map((s) => [s.id, s])));
 
-function scheduleLabel(s: ExamScheduleDto): string {
-  const ss = sectionSubjectMap.get(s.section_subject_id);
-  const sub = ss ? subjectMap.get(ss.subject_id) : undefined;
-  const subName = sub
-    ? isArabic
-      ? sub.name_ar || sub.name
-      : sub.name
-    : m.exams_col_subject();
-  return `${subName} (${formatDate(s.exam_date)})`;
-}
+const sectionMap = $derived(new Map(sections.map((s) => [s.id, s])));
 
-// Load available assessment components from org schemes
-$effect(() => {
-  let cancelled = false;
-  api
-    .listAssessmentSchemes()
-    .then((schemes) => {
-      if (cancelled) return;
-      const seen = new Map<string, AssessmentComponent>();
-      for (const scheme of schemes) {
-        for (const comp of scheme.components ?? []) {
-          if (!seen.has(comp.code)) {
-            seen.set(comp.code, comp);
-          }
-        }
-      }
-      const list = [...seen.values()];
-      availableComponents = list;
-      if (list.length > 0 && !list.some((c) => c.code === componentCode)) {
-        const preferred = list.find((c) => c.code === "final") ?? list[0];
-        componentCode = preferred.code;
-      }
-    })
-    .catch(() => {
-      if (!cancelled) availableComponents = [];
-    });
-  return () => {
-    cancelled = true;
-  };
+const activeComponents = $derived.by<AssessmentComponent[]>(() => {
+  const offering = selectedSchedule?.section_subject_id
+    ? sectionSubjectMap.get(selectedSchedule.section_subject_id)
+    : undefined;
+  const section = offering ? sectionMap.get(offering.section_id) : undefined;
+  const subject = offering ? subjectMap.get(offering.subject_id) : undefined;
+  const schemeById = new Map(schemes.map((s) => [s.id, s]));
+  const defaultScheme = schemes.find((s) => s.is_default) ?? schemes[0];
+  const resolved = resolveSchemeForPeriod(
+    period,
+    offering?.scheme_id,
+    section?.assessment_scheme_id,
+    subject?.default_scheme_id,
+    schemes,
+    schemeById,
+    defaultScheme,
+  );
+  const comps = [...(resolved?.components ?? [])].sort(
+    (a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0),
+  );
+  if (comps.length > 0) return comps;
+  return [
+    {
+      code: "final",
+      name: "Final Exam",
+      nameAr: "الاختبار النهائي",
+      maxScore: "100",
+      weight: "100",
+      kind: "final_exam",
+      isRequired: true,
+      sortOrder: 1,
+    } as AssessmentComponent,
+  ];
 });
 
-// Reset dirty edits whenever schedule or component changes
-$effect(() => {
-  void scheduleId;
-  void componentCode;
-  draftEdits = {};
-});
-
-const secretGradesQuery = createSecretGradesQuery(
-  () => scheduleId,
-  () => componentCode || undefined,
-);
+const secretGradesQuery = createQuery(() => ({
+  queryKey: [
+    ...queryKeys.exam.all,
+    "secret-grades-matrix",
+    activeScheduleId,
+    activeComponents.map((c) => c.code).join(","),
+  ],
+  queryFn: async () => {
+    const perComponent = await Promise.all(
+      activeComponents.map(async (comp) => ({
+        code: comp.code,
+        entries: await api.listSecretGrades(activeScheduleId, comp.code),
+      })),
+    );
+    return perComponent;
+  },
+  enabled: !!activeScheduleId && activeComponents.length > 0,
+  staleTime: 60 * 1000,
+}));
 
 const revealSecretsQuery = createQuery(() => ({
-  queryKey: queryKeys.exam.secrets(scheduleId),
-  queryFn: () => api.listSecrets(scheduleId),
-  enabled: isRevealOpen && canRevealSecrets && !!scheduleId,
+  queryKey: queryKeys.exam.secrets(selectedSchedule?.exam_session_id ?? ""),
+  queryFn: () => api.listSecrets(selectedSchedule!.exam_session_id),
+  enabled: isRevealOpen && canRevealSecrets && !!selectedSchedule,
   staleTime: 60 * 1000,
 }));
 
@@ -192,34 +210,78 @@ function resolveStatus(entry: SecretGradeEntryDto): BlindStatus {
   return "present";
 }
 
-const selectedComponent = $derived(
-  availableComponents.find((c) => c.code === componentCode) ?? null,
-);
+function entryDisplayValue(entry: SecretGradeEntryDto | undefined): string {
+  if (!entry) return "";
+  if (entry.is_deprived) return "deprived";
+  if (entry.is_exempt) return "exempt";
+  if (entry.is_excused) return "excused";
+  if (entry.is_absent) return "absent";
+  return entry.score !== null && entry.score !== undefined
+    ? String(entry.score)
+    : "";
+}
 
 const baseRows: SecretGradeGridRow[] = $derived.by(() => {
-  const entries = (secretGradesQuery.data ?? []) as SecretGradeEntryDto[];
-  const defaultMaxScore = selectedComponent?.maxScore ?? "";
-  return entries.map((entry, idx) => {
-    const patch = draftEdits[entry.secret_number];
-    return {
-      row_num: idx + 1,
-      secret_number: entry.secret_number,
-      score:
-        patch?.score !== undefined
-          ? String(patch.score)
-          : entry.score !== null && entry.score !== undefined
-            ? String(entry.score)
-            : "",
-      max_score:
-        patch?.max_score !== undefined
-          ? String(patch.max_score)
-          : entry.max_score !== null && entry.max_score !== undefined
-            ? String(entry.max_score)
-            : defaultMaxScore,
-      status: patch?.status ?? resolveStatus(entry),
-      recorded_at: entry.recorded_at ? formatDate(entry.recorded_at) : "—",
+  const perComp = secretGradesQuery.data ?? [];
+  const bySecret = new Map<
+    string,
+    { recorded_at: string; comps: Record<string, SecretGradeEntryDto> }
+  >();
+  for (const { code, entries } of perComp) {
+    for (const entry of entries) {
+      let bucket = bySecret.get(entry.secret_number);
+      if (!bucket) {
+        bucket = { recorded_at: entry.recorded_at ?? "", comps: {} };
+        bySecret.set(entry.secret_number, bucket);
+      }
+      bucket.comps[code] = entry;
+      if (entry.recorded_at && !bucket.recorded_at) {
+        bucket.recorded_at = entry.recorded_at;
+      }
+    }
+  }
+
+  let idx = 0;
+  const rows: SecretGradeGridRow[] = [];
+  const totalMax = activeComponents.reduce(
+    (sum, c) => sum + (Number(c.maxScore) || 0),
+    0,
+  );
+
+  for (const [secret_number, bucket] of bySecret) {
+    idx += 1;
+    const patch = draftEdits[secret_number] ?? {};
+    const row: SecretGradeGridRow = {
+      row_num: idx,
+      secret_number,
+      total: "0",
+      percentage: "0%",
+      recorded_at: bucket.recorded_at ? formatDate(bucket.recorded_at) : "—",
     };
-  });
+
+    let sumScore = 0;
+    let hasNumeric = false;
+    for (const comp of activeComponents) {
+      const prop = `comp__${comp.code}`;
+      const val =
+        patch[comp.code] !== undefined
+          ? patch[comp.code]
+          : entryDisplayValue(bucket.comps[comp.code]);
+      row[prop] = val;
+      const parsed = parseSheetScore(val, Number(comp.maxScore) || 100);
+      if (typeof parsed === "number") {
+        sumScore += parsed;
+        hasNumeric = true;
+      }
+    }
+    row.total = hasNumeric ? String(Math.round(sumScore * 100) / 100) : "—";
+    row.percentage =
+      hasNumeric && totalMax > 0
+        ? `${Math.round((sumScore / totalMax) * 1000) / 10}%`
+        : "—";
+    rows.push(row);
+  }
+  return rows;
 });
 
 const visibleRows = $derived.by(() => {
@@ -246,8 +308,8 @@ const toolbarSplitActions = $derived.by<SplitActionItem[]>(() => {
         id: "generate",
         label: m.exams_secret_generate_btn(),
         icon: Lock,
-        disabled: !scheduleId || isGenerating,
-        onSelect: handleGenerateSecrets,
+        disabled: !scheduleId,
+        onSelect: () => (isGenerateSecretsOpen = true),
       },
       {
         id: "assign-secret",
@@ -289,31 +351,33 @@ const columns: OrbisColumnDef[] = $derived([
   {
     prop: "secret_number",
     name: m.exams_secret_title(),
-    size: 160,
+    size: 140,
+    readonly: true,
+  },
+  ...activeComponents.map(
+    (comp): OrbisColumnDef => ({
+      prop: `comp__${comp.code}`,
+      name: `${isArabic ? comp.nameAr || comp.name : comp.name} (${comp.maxScore})`,
+      size: 135,
+      readonly: !canWrite,
+    }),
+  ),
+  {
+    prop: "total",
+    name: m.exams_secret_total_col(),
+    size: 95,
     readonly: true,
   },
   {
-    prop: "score",
-    name: m.exams_col_score(),
-    size: 110,
-    readonly: !canWrite,
-  },
-  {
-    prop: "max_score",
-    name: m.exams_col_max_score(),
-    size: 110,
-    readonly: !canWrite,
-  },
-  {
-    prop: "status",
-    name: m.common_status(),
-    size: 130,
-    readonly: !canWrite,
+    prop: "percentage",
+    name: "%",
+    size: 80,
+    readonly: true,
   },
   {
     prop: "recorded_at",
     name: m.exams_col_updated_at(),
-    size: 150,
+    size: 130,
     readonly: true,
   },
 ]);
@@ -355,19 +419,22 @@ function handleRevealGridAction(event: GridActionEvent) {
 }
 
 async function handleDeleteSelectedSecrets() {
-  if (selectedRevealIds.size === 0 || !scheduleId) return;
+  if (selectedRevealIds.size === 0 || !scheduleId || !selectedSchedule) return;
   try {
-    await Promise.all([...selectedRevealIds].map((id) => api.deleteSecret(id)));
+    await api.markSecretsDelivered([...selectedRevealIds]);
     selectedRevealIds = new Set();
     await Promise.all([
       queryClient.invalidateQueries({
         queryKey: [...queryKeys.exam.all, "secret-grades", scheduleId],
       }),
       queryClient.invalidateQueries({
-        queryKey: queryKeys.exam.secrets(scheduleId),
+        queryKey: queryKeys.exam.secrets(
+          selectedSchedule.exam_session_id,
+          scheduleId,
+        ),
       }),
     ]);
-    toast.success(m.common_alert_deleted_successfully());
+    toast.success(m.exams_secrets_handover());
   } catch (err) {
     toast.error(extractErrorMessage(err));
   }
@@ -375,13 +442,13 @@ async function handleDeleteSelectedSecrets() {
 
 async function handleAssignSecretSubmit(event: SubmitEvent) {
   event.preventDefault();
-  if (!scheduleId || !assignStudentId || !assignSecretNumber.trim()) return;
+  if (!selectedSchedule) return;
   isAssigningSecret = true;
   try {
-    await api.assignSecret({
-      exam_schedule_id: scheduleId,
-      student_id: assignStudentId,
-      secret_number: assignSecretNumber.trim(),
+    await api.generateSecrets({
+      exam_session_id: selectedSchedule.exam_session_id,
+      scope: "session",
+      conflict_mode: "skip_existing",
     });
     isAssignSecretOpen = false;
     await Promise.all([
@@ -390,7 +457,7 @@ async function handleAssignSecretSubmit(event: SubmitEvent) {
       }),
       canRevealSecrets
         ? queryClient.invalidateQueries({
-            queryKey: queryKeys.exam.secrets(scheduleId),
+            queryKey: queryKeys.exam.secrets(selectedSchedule.exam_session_id),
           })
         : Promise.resolve(),
     ]);
@@ -443,11 +510,14 @@ function handleRowsChange(event: GridRowsChangeEvent) {
   for (const row of changed) {
     const key = String(row.secret_number ?? "").trim();
     if (!key) continue;
-    next[key] = {
-      score: row.score !== undefined ? String(row.score) : "",
-      max_score: row.max_score !== undefined ? String(row.max_score) : "",
-      status: normalizeStatusInput(row.status),
-    };
+    const compPatches: Record<string, string> = { ...(next[key] ?? {}) };
+    for (const comp of activeComponents) {
+      const prop = `comp__${comp.code}`;
+      if (row[prop] !== undefined) {
+        compPatches[comp.code] = String(row[prop]);
+      }
+    }
+    next[key] = compPatches;
   }
   draftEdits = next;
 }
@@ -458,37 +528,79 @@ function cellStyle(row: GridRow): string {
 }
 
 async function handleSave() {
-  if (!scheduleId || !componentCode || !isDirty) return;
-  const entries = Object.entries(draftEdits).map(([secret_number, patch]) => {
-    const status = patch.status ?? "present";
-    const parsedScore = Number(patch.score ?? 0);
-    const parsedMax = patch.max_score ? Number(patch.max_score) : undefined;
-    return {
-      secret_number,
-      score: String(Number.isFinite(parsedScore) ? parsedScore : 0),
-      max_score:
-        parsedMax !== undefined && Number.isFinite(parsedMax) && parsedMax > 0
-          ? String(parsedMax)
-          : undefined,
-      is_absent: status === "absent",
-      is_excused: status === "excused",
-      is_exempt: status === "exempt",
-      is_deprived: status === "deprived",
-    };
-  });
+  if (!scheduleId || !isDirty) return;
+  const compMap = new Map(activeComponents.map((c) => [c.code, c]));
+  const byComp = new Map<
+    string,
+    Array<{
+      secret_number: string;
+      score: string;
+      max_score?: string;
+      is_absent: boolean;
+      is_excused: boolean;
+      is_exempt: boolean;
+      is_deprived: boolean;
+    }>
+  >();
+
+  for (const [secret_number, compEdits] of Object.entries(draftEdits)) {
+    for (const [compCode, rawVal] of Object.entries(compEdits)) {
+      const comp = compMap.get(compCode);
+      const maxNum = Number(comp?.maxScore) || 100;
+      const trimmed = rawVal.trim();
+      const lower = trimmed.toLowerCase();
+      if (trimmed === "" && !comp) continue;
+
+      const isDeprived = lower === "deprived";
+      const parsed = isDeprived ? null : parseSheetScore(trimmed, maxNum);
+      if (!isDeprived && parsed === undefined) {
+        toast.error(
+          isArabic
+            ? `قيمة غير صالحة للرقم السري ${secret_number} (${comp?.nameAr || compCode}): ${trimmed}`
+            : `Invalid score for ${secret_number} (${compCode}): ${trimmed}`,
+        );
+        return;
+      }
+
+      const isAbsent = parsed === "absent" || lower === "absent";
+      const isExcused = parsed === "excused" || lower === "excused";
+      const isExempt = parsed === "exempt" || lower === "exempt";
+      const numericScore = typeof parsed === "number" ? parsed : 0;
+
+      const list = byComp.get(compCode) ?? [];
+      list.push({
+        secret_number,
+        score: String(numericScore),
+        max_score: String(maxNum),
+        is_absent: isAbsent,
+        is_excused: isExcused,
+        is_exempt: isExempt,
+        is_deprived: isDeprived,
+      });
+      byComp.set(compCode, list);
+    }
+  }
 
   try {
-    const receipt = await batchMutation.mutateAsync({
-      scheduleId,
-      data: {
-        component_code: componentCode,
-        entries,
-      },
-    });
+    let totalAccepted = 0;
+    for (const [compCode, entries] of byComp) {
+      if (entries.length === 0) continue;
+      const receipt = await batchMutation.mutateAsync({
+        scheduleId,
+        data: {
+          component_code: compCode,
+          entries,
+        },
+      });
+      totalAccepted += receipt.accepted ?? entries.length;
+    }
     draftEdits = {};
+    await queryClient.invalidateQueries({
+      queryKey: [...queryKeys.exam.all, "secret-grades-matrix", scheduleId],
+    });
     toast.success(
       m.exams_secret_saved_count({
-        count: String(receipt.accepted ?? entries.length),
+        count: String(totalAccepted),
       }),
     );
   } catch (err) {
@@ -496,39 +608,15 @@ async function handleSave() {
   }
 }
 
-async function handleGenerateSecrets() {
-  if (!selectedSchedule || !canGenerateSecrets) return;
-  const ss = sectionSubjectMap.get(selectedSchedule.section_subject_id);
-  const candidateIds = enrollments
-    .filter(
-      (e) => e.status === "active" && (!ss || e.section_id === ss.section_id),
-    )
-    .map((e) => e.student_id);
-
-  if (candidateIds.length === 0) {
-    toast.error(m.exams_seating_empty_no_enrollments());
-    return;
-  }
-
-  isGenerating = true;
-  try {
-    await api.generateSecrets({
-      exam_schedule_id: selectedSchedule.id,
-      student_ids: candidateIds,
-    });
+async function handleSecretsGenerated() {
+  if (!selectedSchedule) return;
+  await queryClient.invalidateQueries({
+    queryKey: [...queryKeys.exam.all, "secret-grades", selectedSchedule.id],
+  });
+  if (canRevealSecrets) {
     await queryClient.invalidateQueries({
-      queryKey: [...queryKeys.exam.all, "secret-grades", selectedSchedule.id],
+      queryKey: queryKeys.exam.secrets(selectedSchedule.exam_session_id),
     });
-    if (canRevealSecrets) {
-      await queryClient.invalidateQueries({
-        queryKey: queryKeys.exam.secrets(selectedSchedule.id),
-      });
-    }
-    toast.success(m.common_grades_save_success());
-  } catch (err) {
-    toast.error(extractErrorMessage(err));
-  } finally {
-    isGenerating = false;
   }
 }
 </script>
@@ -537,46 +625,19 @@ async function handleGenerateSecrets() {
   <!-- Compact Control Grid Toolbar (matching ControlGrid /academics/grades) -->
   <div class="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border/80 bg-card p-2.5">
     <div class="flex flex-wrap items-center gap-2">
-      <div class="w-60">
-        <Select type="single" bind:value={scheduleId}>
-          <SelectTrigger class="h-8 text-xs">
-            {selectedSchedule
-              ? scheduleLabel(selectedSchedule)
-              : m.exams_secret_select_schedule()}
-          </SelectTrigger>
-          <SelectContent>
-            {#each schedules as sched (sched.id)}
-              <SelectItem value={sched.id}>{scheduleLabel(sched)}</SelectItem>
-            {/each}
-          </SelectContent>
-        </Select>
-      </div>
-
-      <div class="w-44">
-        {#if availableComponents.length > 0}
-          <Select type="single" bind:value={componentCode}>
-            <SelectTrigger class="h-8 text-xs">
-              {selectedComponent
-                ? isArabic
-                  ? selectedComponent.nameAr || selectedComponent.name
-                  : selectedComponent.name
-                : componentCode}
-            </SelectTrigger>
-            <SelectContent>
-              {#each availableComponents as comp (comp.code)}
-                <SelectItem value={comp.code}>
-                  {isArabic ? comp.nameAr || comp.name : comp.name}
-                </SelectItem>
-              {/each}
-            </SelectContent>
-          </Select>
-        {:else}
-          <Input
-            bind:value={componentCode}
-            placeholder={m.exams_secret_component_label()}
-            class="h-8 text-xs"
-          />
-        {/if}
+      <div class="w-72">
+        <ExamScheduleSelect
+          {schedules}
+          {sectionSubjects}
+          {subjects}
+          {sections}
+          value={activeScheduleId}
+          placeholder={m.exams_secret_select_schedule()}
+          onchange={(next) => {
+            scheduleId = next;
+            draftEdits = {};
+          }}
+        />
       </div>
 
       <div class="relative w-48">
@@ -645,10 +706,10 @@ async function handleGenerateSecrets() {
         title={m.exams_secret_empty()}
         description={m.exams_secret_generate_btn()}
         actionLabel={canGenerateSecrets ? m.exams_secret_generate_btn() : ""}
-        onaction={canGenerateSecrets ? handleGenerateSecrets : undefined}
+        onaction={canGenerateSecrets ? () => (isGenerateSecretsOpen = true) : undefined}
       />
     {:else}
-      {#key `${scheduleId}:${componentCode}`}
+      {#key `${activeScheduleId}:${activeComponents.map((c) => c.code).join(",")}`}
         <OrbisGrid
           {columns}
           source={visibleRows}
@@ -696,6 +757,14 @@ async function handleGenerateSecrets() {
     </div>
   </SheetContent>
 </Sheet>
+
+{#if selectedSchedule}
+  <SecretGenerateSheet
+    bind:open={isGenerateSecretsOpen}
+    sessionId={selectedSchedule.exam_session_id}
+    onGenerated={handleSecretsGenerated}
+  />
+{/if}
 
 <!-- Side Sheet: Protected Secret Number Reveal -->
 {#if canRevealSecrets}
@@ -821,3 +890,11 @@ async function handleGenerateSecrets() {
     </form>
   </SheetContent>
 </Sheet>
+
+{#if selectedSchedule}
+  <SecretGenerateSheet
+    bind:open={isGenerateSecretsOpen}
+    sessionId={selectedSchedule.exam_session_id}
+    onGenerated={handleSecretsGenerated}
+  />
+{/if}
