@@ -1,0 +1,10 @@
+[package]
+name = "orbis-entitlements"
+version = "1.2.33"
+edition = "2024"
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+uuid = { workspace = true }

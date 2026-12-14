@@ -1,0 +1,21 @@
+[package]
+name = "orbis-learning"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+axum = { workspace = true }
+chrono = { workspace = true }
+orbis-entitlements = { workspace = true }
+roxmltree = "0.20.0"
+rust_decimal = { workspace = true }
+sea-orm = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+uuid = { workspace = true }
+
+[dev-dependencies]
+orbis-infra = { path = "../orbis-infra" }
+sea-orm-migration = { version = "1.1.0", features = ["sqlx-sqlite", "runtime-tokio-native-tls"] }
+tokio = { workspace = true }
+tower = "0.5"

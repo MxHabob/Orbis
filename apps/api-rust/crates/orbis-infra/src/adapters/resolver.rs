@@ -202,10 +202,19 @@ impl IntegrationResolver {
                     LlmProviderProtocol::OpenAiCompatible,
                     "https://openrouter.ai/api/v1",
                 ),
-                "orbis" | "ollama" | "local" | "vllm" | "lmstudio" => (
-                    LlmProviderProtocol::OpenAiCompatible,
-                    "http://localhost:11434",
-                ),
+                "orbis" => {
+                    let custom_url = settings
+                        .get("endpoint_url")
+                        .and_then(serde_json::Value::as_str)
+                        .map(str::trim)
+                        .filter(|url| !url.is_empty())
+                        .ok_or_else(|| {
+                            DomainError::Validation(
+                                "The Orbis AI provider requires an explicit endpoint_url".into(),
+                            )
+                        })?;
+                    (LlmProviderProtocol::OpenAiCompatible, custom_url)
+                }
                 "openai" => (
                     LlmProviderProtocol::OpenAiCompatible,
                     "https://api.openai.com",
@@ -224,11 +233,7 @@ impl IntegrationResolver {
             .find(|(name, _)| matches!(name.as_str(), "api_key" | "secret_key" | "token"))
             .map(|(_, value)| value.trim().to_string())
             .filter(|value| !value.is_empty());
-        let is_local = matches!(
-            provider.as_str(),
-            "orbis" | "ollama" | "local" | "vllm" | "lmstudio"
-        );
-        if !is_local && api_key.is_none() {
+        if api_key.is_none() {
             return Err(DomainError::Validation(format!(
                 "The {} integration is missing a required API key",
                 provider_name
@@ -384,16 +389,6 @@ impl IntegrationResolver {
                                 LlmProviderProtocol::OpenAiCompatible,
                                 "https://openrouter.ai/api/v1",
                             )
-                        } else if provider == "orbis"
-                            || provider == "ollama"
-                            || provider == "local"
-                            || provider == "vllm"
-                            || provider == "lmstudio"
-                        {
-                            (
-                                LlmProviderProtocol::OpenAiCompatible,
-                                "http://localhost:11434",
-                            )
                         } else {
                             (
                                 LlmProviderProtocol::OpenAiCompatible,
@@ -470,22 +465,6 @@ impl IntegrationResolver {
                             "https://api.anthropic.com",
                         )
                         .with_api_key(Some(anthropic_key))
-                        .with_default_model(env_model);
-                        let adapter = LlmAdapter::new(config)?;
-                        return Ok(Box::new(adapter));
-                    }
-                }
-
-                // If local Ollama is running / specified in env
-                if let Ok(ollama_url) =
-                    std::env::var("OLLAMA_HOST").or_else(|_| std::env::var("OLLAMA_URL"))
-                {
-                    if !ollama_url.trim().is_empty() {
-                        let env_model = std::env::var("OLLAMA_MODEL").ok();
-                        let config = LlmAdapterConfig::new(
-                            LlmProviderProtocol::OpenAiCompatible,
-                            ollama_url,
-                        )
                         .with_default_model(env_model);
                         let adapter = LlmAdapter::new(config)?;
                         return Ok(Box::new(adapter));

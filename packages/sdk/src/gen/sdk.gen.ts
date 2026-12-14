@@ -303,6 +303,8 @@ import type {
   GetJobResponses,
   GetJournalEntryData,
   GetJournalEntryResponses,
+  GetMyEntitlementsData,
+  GetMyEntitlementsResponses,
   GetMyStudentData,
   GetMyStudentResponses,
   GetOnboardingStateData,
@@ -398,6 +400,8 @@ import type {
   ListAuditEventsResponses,
   ListCommitteesData,
   ListCommitteesResponses,
+  ListCompiledModulesData,
+  ListCompiledModulesResponses,
   ListCurrenciesData,
   ListCurrenciesResponses,
   ListCurriculumFoldersData,
@@ -704,6 +708,8 @@ import type {
   UpdateGroupResponses,
   UpdateLessonData,
   UpdateLessonResponses,
+  UpdateMyEntitlementData,
+  UpdateMyEntitlementResponses,
   UpdateOrgUnitData,
   UpdateOrgUnitResponses,
   UpdatePaymentData,
@@ -3273,6 +3279,37 @@ export const reverseJournalEntry = <ThrowOnError extends boolean = false>(
   });
 
 /**
+ * Return active module entitlements for the authenticated user's organization.
+ */
+export const getMyEntitlements = <ThrowOnError extends boolean = false>(
+  options?: Options<GetMyEntitlementsData, ThrowOnError>,
+): RequestResult<GetMyEntitlementsResponses, unknown, ThrowOnError> =>
+  (options?.client ?? client).get<
+    GetMyEntitlementsResponses,
+    unknown,
+    ThrowOnError
+  >({ url: "/api/v1/me/entitlements", ...options });
+
+/**
+ * Enable or disable an optional module for the authenticated user's organization.
+ */
+export const updateMyEntitlement = <ThrowOnError extends boolean = false>(
+  options: Options<UpdateMyEntitlementData, ThrowOnError>,
+): RequestResult<UpdateMyEntitlementResponses, unknown, ThrowOnError> =>
+  (options.client ?? client).put<
+    UpdateMyEntitlementResponses,
+    unknown,
+    ThrowOnError
+  >({
+    url: "/api/v1/me/entitlements/{module_id}",
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...options.headers,
+    },
+  });
+
+/**
  * List notifications for the authenticated user.
  */
 export const listNotifications = <ThrowOnError extends boolean = false>(
@@ -4737,6 +4774,18 @@ export const getSystemHasOrgEndpoint = <ThrowOnError extends boolean = false>(
     unknown,
     ThrowOnError
   >({ url: "/api/v1/system/has-organization", ...options });
+
+/**
+ * List modules compiled into the current Orbis server binary.
+ */
+export const listCompiledModules = <ThrowOnError extends boolean = false>(
+  options?: Options<ListCompiledModulesData, ThrowOnError>,
+): RequestResult<ListCompiledModulesResponses, unknown, ThrowOnError> =>
+  (options?.client ?? client).get<
+    ListCompiledModulesResponses,
+    unknown,
+    ThrowOnError
+  >({ url: "/api/v1/system/modules", ...options });
 
 export const getSystemReadinessEndpoint = <
   ThrowOnError extends boolean = false,

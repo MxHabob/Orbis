@@ -4,7 +4,11 @@ members = [
     "crates/orbis-domain",
     "crates/orbis-app",
     "crates/orbis-infra",
+    "crates/orbis-entitlements",
+    "crates/orbis-learning",
+    "crates/orbis-live",
     "crates/orbis-server",
+    "crates/orbis-worker",
     "crates/orbis-cli",
     "crates/docforge-engine",
     "crates/orbis-solver",
@@ -41,6 +45,9 @@ tower-http = { version = "0.5.2", features = ["cors", "trace", "fs"] }
 orbis-domain = { path = "crates/orbis-domain" }
 orbis-app = { path = "crates/orbis-app" }
 orbis-infra = { path = "crates/orbis-infra" }
+orbis-entitlements = { path = "crates/orbis-entitlements" }
+orbis-learning = { path = "crates/orbis-learning" }
+orbis-live = { path = "crates/orbis-live" }
 docforge-engine = { path = "crates/docforge-engine" }
 orbis-solver = { path = "crates/orbis-solver" }
 

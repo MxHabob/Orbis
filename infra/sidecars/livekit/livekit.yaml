@@ -1,0 +1,11 @@
+# LiveKit Sidecar Configuration for ORBIS LIVE
+port: 7880
+rtc:
+  tcp_port: 7881
+  port_range_start: 50000
+  port_range_end: 60000
+  use_external_ip: true
+logging:
+  level: info
+# Provide LIVEKIT_KEYS via environment variables in staging/production:
+# LIVEKIT_KEYS="orbis_key: <your-secret>"

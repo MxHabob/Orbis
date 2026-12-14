@@ -5549,6 +5549,65 @@
         "security": [{ "bearer": [] }]
       }
     },
+    "/api/v1/me/entitlements": {
+      "get": {
+        "tags": ["System"],
+        "summary": "Return active module entitlements for the authenticated user's organization.",
+        "operationId": "get_my_entitlements",
+        "responses": {
+          "200": {
+            "description": "Organization module entitlements",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationEntitlementsDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      }
+    },
+    "/api/v1/me/entitlements/{module_id}": {
+      "put": {
+        "tags": ["System"],
+        "summary": "Enable or disable an optional module for the authenticated user's organization.",
+        "operationId": "update_my_entitlement",
+        "parameters": [
+          {
+            "name": "module_id",
+            "in": "path",
+            "description": "Module identifier (autopilot, learning, live)",
+            "required": true,
+            "schema": { "type": "string" }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateModuleEntitlementRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Updated organization module entitlements",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationEntitlementsDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      }
+    },
     "/api/v1/notifications": {
       "get": {
         "tags": ["Notifications"],
@@ -8920,6 +8979,26 @@
         }
       }
     },
+    "/api/v1/system/modules": {
+      "get": {
+        "tags": ["System"],
+        "summary": "List modules compiled into the current Orbis server binary.",
+        "operationId": "list_compiled_modules",
+        "responses": {
+          "200": {
+            "description": "List compiled Orbis modules",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": { "$ref": "#/components/schemas/CompiledModuleDto" }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/system/readiness": {
       "get": {
         "tags": ["System"],
@@ -11792,6 +11871,16 @@
         "properties": {
           "count": { "type": "integer", "minimum": 0 },
           "label": { "type": "string" }
+        }
+      },
+      "CompiledModuleDto": {
+        "type": "object",
+        "required": ["id", "display_name", "route_prefix", "mandatory"],
+        "properties": {
+          "display_name": { "type": "string" },
+          "id": { "type": "string" },
+          "mandatory": { "type": "boolean" },
+          "route_prefix": { "type": "string" }
         }
       },
       "ConnectAppRequest": {
@@ -15179,6 +15268,18 @@
           "updated_by": { "type": "string", "format": "uuid", "nullable": true }
         }
       },
+      "OrganizationEntitlementsDto": {
+        "type": "object",
+        "required": ["organization_id", "compiled_modules", "enabled_modules"],
+        "properties": {
+          "compiled_modules": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/CompiledModuleDto" }
+          },
+          "enabled_modules": { "type": "array", "items": { "type": "string" } },
+          "organization_id": { "type": "string", "format": "uuid" }
+        }
+      },
       "OrganizationSettingsDto": {
         "type": "object",
         "properties": {
@@ -18300,6 +18401,11 @@
           },
           "status": { "type": "string", "nullable": true }
         }
+      },
+      "UpdateModuleEntitlementRequest": {
+        "type": "object",
+        "required": ["enabled"],
+        "properties": { "enabled": { "type": "boolean" } }
       },
       "UpdateOrgRequest": {
         "type": "object",

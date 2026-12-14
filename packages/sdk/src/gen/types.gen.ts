@@ -1193,6 +1193,13 @@ export type CommitteeSubgroupDto = {
   label: string;
 };
 
+export type CompiledModuleDto = {
+  display_name: string;
+  id: string;
+  mandatory: boolean;
+  route_prefix: string;
+};
+
 export type ConnectAppRequest = {
   category: string;
   env: string;
@@ -2782,6 +2789,12 @@ export type OrgUnitDto = {
   unit_type: string;
   updated_at: string;
   updated_by?: string | null;
+};
+
+export type OrganizationEntitlementsDto = {
+  compiled_modules: Array<CompiledModuleDto>;
+  enabled_modules: Array<string>;
+  organization_id: string;
 };
 
 export type OrganizationSettingsDto = {
@@ -4413,6 +4426,10 @@ export type UpdateGroupRequest = {
   name_ar?: string | null;
   permissions?: Array<string> | null;
   status?: string | null;
+};
+
+export type UpdateModuleEntitlementRequest = {
+  enabled: boolean;
 };
 
 export type UpdateOrgRequest = {
@@ -8522,6 +8539,45 @@ export type ReverseJournalEntryResponses = {
 export type ReverseJournalEntryResponse =
   ReverseJournalEntryResponses[keyof ReverseJournalEntryResponses];
 
+export type GetMyEntitlementsData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: "/api/v1/me/entitlements";
+};
+
+export type GetMyEntitlementsResponses = {
+  /**
+   * Organization module entitlements
+   */
+  200: OrganizationEntitlementsDto;
+};
+
+export type GetMyEntitlementsResponse =
+  GetMyEntitlementsResponses[keyof GetMyEntitlementsResponses];
+
+export type UpdateMyEntitlementData = {
+  body: UpdateModuleEntitlementRequest;
+  path: {
+    /**
+     * Module identifier (autopilot, learning, live)
+     */
+    module_id: string;
+  };
+  query?: never;
+  url: "/api/v1/me/entitlements/{module_id}";
+};
+
+export type UpdateMyEntitlementResponses = {
+  /**
+   * Updated organization module entitlements
+   */
+  200: OrganizationEntitlementsDto;
+};
+
+export type UpdateMyEntitlementResponse =
+  UpdateMyEntitlementResponses[keyof UpdateMyEntitlementResponses];
+
 export type ListNotificationsData = {
   body?: never;
   path?: never;
@@ -10816,6 +10872,23 @@ export type GetSystemHasOrgEndpointResponses = {
    */
   200: unknown;
 };
+
+export type ListCompiledModulesData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: "/api/v1/system/modules";
+};
+
+export type ListCompiledModulesResponses = {
+  /**
+   * List compiled Orbis modules
+   */
+  200: Array<CompiledModuleDto>;
+};
+
+export type ListCompiledModulesResponse =
+  ListCompiledModulesResponses[keyof ListCompiledModulesResponses];
 
 export type GetSystemReadinessEndpointData = {
   body?: never;

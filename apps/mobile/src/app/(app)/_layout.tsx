@@ -59,6 +59,7 @@ export default function AppProtectedLayout() {
         <Stack.Screen name="profile" options={{ headerShown: false }} />
         <Stack.Screen name="approvals" options={{ headerShown: false }} />
         <Stack.Screen name="ai-chat" options={{ headerShown: false }} />
+        <Stack.Screen name="learning" options={{ headerShown: false }} />
         <Stack.Screen name="webviewer" options={{ headerShown: false }} />
       </Stack>
       <MobileReauthModal />

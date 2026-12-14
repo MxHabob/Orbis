@@ -1,0 +1,58 @@
+# On-Premises School / University Deployment (PostgreSQL + Server + Worker + Optional LiveKit Sidecar)
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: orbis
+      POSTGRES_USER: orbis
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-orbis_change_me}
+    volumes:
+      - orbis_pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U orbis -d orbis"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  orbis-server:
+    build:
+      context: ../..
+      dockerfile: infra/docker/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://orbis:${POSTGRES_PASSWORD:-orbis_change_me}@postgres:5432/orbis
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET}
+      PORT: "3000"
+    ports:
+      - "3000:3000"
+
+  orbis-worker:
+    build:
+      context: ../..
+      dockerfile: infra/docker/Dockerfile
+    entrypoint: ["/usr/local/bin/orbis-worker"]
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://orbis:${POSTGRES_PASSWORD:-orbis_change_me}@postgres:5432/orbis
+
+  # Optional sidecar for ORBIS LIVE (start with: docker compose --profile live up -d)
+  livekit:
+    image: livekit/livekit-server:latest
+    profiles: ["live"]
+    restart: unless-stopped
+    command: --config /etc/livekit.yaml
+    volumes:
+      - ../sidecars/livekit/livekit.yaml:/etc/livekit.yaml:ro
+    ports:
+      - "7880:7880"
+      - "7881:7881/tcp"
+
+volumes:
+  orbis_pg_data:

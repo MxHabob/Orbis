@@ -23,6 +23,7 @@ import { MULVERSE_URLS } from "@orbis/utils";
 import { formatLicensePlan } from "$lib/utils/license";
 import { formatDate } from "$lib/core/i18n";
 import LicensePlanCard from "./components/license-plan-card.svelte";
+import ModuleEntitlementsManager from "./module-entitlements-manager.svelte";
 import CopyableInput from "$lib/shared/components/copyable-input.svelte";
 
 let { orgId }: { orgId: string } = $props();
@@ -449,5 +450,7 @@ const hasFeatures = $derived(
         {/if}
       </CardContent>
     </Card>
+
+    <ModuleEntitlementsManager />
   </div>
 </div>

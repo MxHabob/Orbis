@@ -734,4 +734,10 @@ export const en: Record<TranslationKey, string> = {
   ai_chat_thinking: "Thinking...",
   ai_chat_disabled_title: "AI Chat is disabled for this institution",
   ai_chat_tools_used: "Tools executed",
+  learning_title: "Orbis Learning",
+  learning_disabled_desc:
+    "The Learning Management module is disabled for this institution.",
+  learning_courses_title: "Courses",
+  learning_no_courses: "No enrolled courses available yet.",
+  learning_back: "Back",
 };

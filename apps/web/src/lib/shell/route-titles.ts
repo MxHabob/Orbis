@@ -78,6 +78,18 @@ const ROUTE_TREE: RouteNode[] = [
     ],
   },
   {
+    segment: "learning",
+    label: () => m.learning_title(),
+    children: [
+      {
+        segment: "question-banks",
+        label: () => m.learning_nav_question_banks(),
+      },
+      { segment: "analytics", label: () => m.learning_nav_analytics() },
+      { segment: "standards", label: () => m.learning_nav_standards() },
+    ],
+  },
+  {
     segment: "finance",
     label: () => m.common_nav_finance(),
     children: [

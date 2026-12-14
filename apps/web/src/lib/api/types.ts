@@ -3321,6 +3321,68 @@ export interface OrbisApiClient {
   licenseCheckFeature(featureKey: string): Promise<boolean>;
   licenseGetInstallationId(): Promise<string>;
 
+  // ── Module Entitlements ─────────────────────────────────
+  getMyEntitlements(): Promise<
+    import("@orbis/sdk").OrganizationEntitlementsDto
+  >;
+  updateMyEntitlement(
+    moduleId: import("@orbis/sdk").OrbisModuleId,
+    enabled: boolean,
+  ): Promise<import("@orbis/sdk").OrganizationEntitlementsDto>;
+
+  // ── ORBIS LEARNING ──────────────────────────────────────
+  listLearningCourses(
+    sectionSubjectId?: string,
+  ): Promise<import("./domains/learning").LmsCourseDto[]>;
+  createLearningCourse(
+    req: import("./domains/learning").CreateLmsCourseRequest,
+  ): Promise<import("./domains/learning").LmsCourseDto>;
+  getLearningCourseTree(
+    courseId: string,
+  ): Promise<import("./domains/learning").LmsCourseTreeDto>;
+  getLearningCourseAnalytics(
+    courseId: string,
+  ): Promise<import("./domains/learning").LmsCourseAnalyticsDto>;
+  createLearningModule(
+    courseId: string,
+    req: {
+      title: string;
+      title_ar?: string;
+      sort_order?: number;
+      is_published?: boolean;
+    },
+  ): Promise<import("./domains/learning").LmsModuleDto>;
+  createLearningLesson(
+    moduleId: string,
+    req: {
+      title: string;
+      title_ar?: string;
+      lesson_type?: string;
+      duration_secs?: number;
+      is_published?: boolean;
+    },
+  ): Promise<import("./domains/learning").LmsLessonDto>;
+  createLearningQuestionBank(req: {
+    title: string;
+    title_ar?: string;
+    subject_id?: string;
+  }): Promise<import("./domains/learning").LmsQuestionBankDto>;
+  importLearningQtiQuestion(
+    bankId: string,
+    req: { xml: string; default_points?: string },
+  ): Promise<import("./domains/learning").LmsQuestionDto>;
+  listLearningDiscussions(
+    courseId: string,
+  ): Promise<import("./domains/learning").LmsDiscussionThreadDto[]>;
+  createLearningDiscussion(
+    courseId: string,
+    req: { title: string; body: string },
+  ): Promise<import("./domains/learning").LmsDiscussionThreadDto>;
+  exportLearningCaliperEvents(
+    courseId: string,
+  ): Promise<import("./domains/learning").LmsCaliperEnvelopeDto>;
+  getLearningLtiConfig(): Promise<import("./domains/learning").LmsLtiConfigDto>;
+
   // ── Bootstrap & Regional Initialization ─────────────────────
   bootstrapDetectEnvironment(): Promise<EnvironmentDetectionResult>;
   bootstrapGenerateSlug(

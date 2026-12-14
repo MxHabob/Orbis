@@ -708,6 +708,26 @@ export function createSystemApi(transport: ApiTransport) {
       const state = await api.licenseGetState();
       return state.installation_id;
     },
+
+    async getMyEntitlements(): Promise<
+      import("@orbis/sdk").OrganizationEntitlementsDto
+    > {
+      return transport.requestJson<
+        import("@orbis/sdk").OrganizationEntitlementsDto
+      >("GET", "/api/v1/me/entitlements");
+    },
+
+    async updateMyEntitlement(
+      moduleId: import("@orbis/sdk").OrbisModuleId,
+      enabled: boolean,
+    ): Promise<import("@orbis/sdk").OrganizationEntitlementsDto> {
+      return transport.fetchApi<
+        import("@orbis/sdk").OrganizationEntitlementsDto
+      >(`/api/v1/me/entitlements/${encodeURIComponent(moduleId)}`, {
+        method: "PUT",
+        body: JSON.stringify({ enabled }),
+      });
+    },
   };
   return api;
 }

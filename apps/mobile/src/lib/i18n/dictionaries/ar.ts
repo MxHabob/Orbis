@@ -696,6 +696,12 @@ export const ar = {
   ai_chat_thinking: "جاري التفكير...",
   ai_chat_disabled_title: "الدردشة بالذكاء الاصطناعي غير مفعّلة لهذه المؤسسة",
   ai_chat_tools_used: "الأدوات المنفذة",
+  learning_title: "تعليم أوربيس",
+  learning_disabled_desc:
+    "وحدة إدارة التعلم الإلكتروني معطّلة حالياً لهذه المؤسسة.",
+  learning_courses_title: "المقررات",
+  learning_no_courses: "لا توجد مقررات مسجلة متاحة حالياً.",
+  learning_back: "رجوع",
 } as const;
 
 export type TranslationKey = keyof typeof ar;

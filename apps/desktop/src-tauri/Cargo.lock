@@ -4183,6 +4183,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "orbis-entitlements"
+version = "1.2.33"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 1.0.69",
+ "uuid",
+]
+
+[[package]]
 name = "orbis-infra"
 version = "0.1.0"
 dependencies = [
@@ -4236,6 +4246,7 @@ dependencies = [
  "mdns-sd",
  "orbis-app",
  "orbis-domain",
+ "orbis-entitlements",
  "orbis-infra",
  "roxmltree",
  "rust_decimal",

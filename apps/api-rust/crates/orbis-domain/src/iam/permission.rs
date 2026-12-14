@@ -161,6 +161,14 @@ pub enum Permission {
     GroupDelete,
     GroupAssign,
 
+    // --- Learning Management (ORBIS LEARNING) ---
+    LmsCourseRead,
+    LmsCourseWrite,
+    LmsGradeWrite,
+    LmsQuizAttempt,
+    LmsDiscussionWrite,
+    LmsAnalyticsRead,
+
     // --- Special System Roles ---
     AutopilotBypass, // System-level permission
 }
@@ -293,6 +301,12 @@ impl Permission {
             Permission::GroupWrite => "group:write",
             Permission::GroupDelete => "group:delete",
             Permission::GroupAssign => "group:assign",
+            Permission::LmsCourseRead => "lms:course:read",
+            Permission::LmsCourseWrite => "lms:course:write",
+            Permission::LmsGradeWrite => "lms:grade:write",
+            Permission::LmsQuizAttempt => "lms:quiz:attempt",
+            Permission::LmsDiscussionWrite => "lms:discussion:write",
+            Permission::LmsAnalyticsRead => "lms:analytics:read",
             Permission::AutopilotBypass => "system:autopilot",
         }
     }
@@ -425,6 +439,12 @@ impl Permission {
             Permission::GroupWrite,
             Permission::GroupDelete,
             Permission::GroupAssign,
+            Permission::LmsCourseRead,
+            Permission::LmsCourseWrite,
+            Permission::LmsGradeWrite,
+            Permission::LmsQuizAttempt,
+            Permission::LmsDiscussionWrite,
+            Permission::LmsAnalyticsRead,
             Permission::AutopilotBypass,
         ];
 

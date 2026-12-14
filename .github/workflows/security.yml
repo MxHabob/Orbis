@@ -1,0 +1,38 @@
+name: Security & Supply Chain
+
+on:
+  schedule:
+    - cron: '0 3 * * 1'
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'apps/api-rust/Cargo.lock'
+      - 'apps/desktop/src-tauri/Cargo.lock'
+      - 'bun.lock'
+      - '.github/workflows/security.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  rust-audit:
+    name: Rust · Security Advisory Audit
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Audit Rust dependencies (API)
+        uses: rustsec/audit-check@v2
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          cargo-lock-path: apps/api-rust/Cargo.lock
+
+      - name: Audit Rust dependencies (Desktop)
+        uses: rustsec/audit-check@v2
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          cargo-lock-path: apps/desktop/src-tauri/Cargo.lock

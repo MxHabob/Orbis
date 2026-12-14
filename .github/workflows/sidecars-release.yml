@@ -1,0 +1,36 @@
+name: Sidecars Release (LiveKit / Media)
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'infra/sidecars/**'
+      - '.github/workflows/sidecars-release.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: sidecars-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  validate-sidecars:
+    name: Validate Sidecar Configurations
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Verify sidecars directory
+        run: |
+          if [ -d "infra/sidecars" ]; then
+            ls -la infra/sidecars
+          else
+            echo "No infra/sidecars directory yet; skipping build."
+          fi

@@ -3,6 +3,7 @@ export { authStore } from "./auth.svelte";
 export { sessionManager } from "./session-manager.svelte";
 export { systemStore } from "./system.svelte";
 export { licenseStore } from "./license.svelte";
+export { entitlementsStore } from "./entitlements.svelte";
 export { themeStore } from "./theme.svelte";
 export { appearanceStore } from "./appearance.svelte";
 export { uiStore } from "./ui.svelte";

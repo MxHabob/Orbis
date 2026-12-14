@@ -3,6 +3,28 @@
 pub mod api;
 pub mod state;
 
+/// Build the compile-time registry of Orbis modules enabled via Cargo features.
+pub fn compiled_module_registry() -> orbis_entitlements::ModuleRegistry {
+    #[allow(unused_mut)]
+    let mut registry = orbis_entitlements::ModuleRegistry::new();
+
+    #[cfg(feature = "autopilot")]
+    registry.register(orbis_entitlements::ModuleDescriptor {
+        id: orbis_entitlements::ModuleId::Autopilot,
+        display_name: "Orbis Autopilot",
+        route_prefix: "/api/v1/autopilot",
+        mandatory: false,
+    });
+
+    #[cfg(feature = "learning")]
+    registry.register(orbis_learning::descriptor());
+
+    #[cfg(feature = "live")]
+    registry.register(orbis_live::descriptor());
+
+    registry
+}
+
 use axum::{
     Router,
     body::Body,
@@ -22,10 +44,10 @@ use utoipa_swagger_ui::SwaggerUi;
 
 use api::{
     academic_routes, ai_routes, assessment_routes, autopilot_routes, bootstrap_routes,
-    calendar_routes, document_routes, employee_routes, exam_routes, finance_routes, folder_routes,
-    group_routes, iam_routes, integration_routes, mulverse_routes, notification_routes,
-    onboarding_routes, org_routes, override_routes, person_routes, progression_routes,
-    report_routes, scheduling_routes, storage_routes, student_routes,
+    calendar_routes, document_routes, employee_routes, entitlement_routes, exam_routes,
+    finance_routes, folder_routes, group_routes, iam_routes, integration_routes, mulverse_routes,
+    notification_routes, onboarding_routes, org_routes, override_routes, person_routes,
+    progression_routes, report_routes, scheduling_routes, storage_routes, student_routes,
 };
 
 // ── OpenAPI Spec ────────────────────────────────────────────────
@@ -423,6 +445,9 @@ use api::{
         // AI Platform
         api::ai_routes::chat,
         api::ai_routes::list_tools,
+        api::entitlement_routes::list_compiled_modules,
+        api::entitlement_routes::get_my_entitlements,
+        api::entitlement_routes::update_my_entitlement,
         // Autopilot
         api::autopilot_routes::list_tasks,
         api::autopilot_routes::run_tick,
@@ -802,6 +827,10 @@ use api::{
             orbis_domain::entities::ai::AiChatResponse,
             orbis_domain::entities::ai::AiStoredMessage,
             orbis_domain::entities::ai::AiStoredSession,
+            // System & Entitlements
+            api::entitlement_routes::CompiledModuleDto,
+            api::entitlement_routes::OrganizationEntitlementsDto,
+            api::entitlement_routes::UpdateModuleEntitlementRequest,
             // Autopilot
             api::autopilot_routes::AutopilotTaskDto,
             api::autopilot_routes::AutopilotDiagnosticsDto,
@@ -964,7 +993,7 @@ mod cors_tests {
 }
 
 pub fn app_router(state: state::AppState) -> Router {
-    Router::new()
+    let router = Router::new()
         .route("/api/v1/health", get(api_health))
         .route(
             "/api/v1/live",
@@ -991,6 +1020,7 @@ pub fn app_router(state: state::AppState) -> Router {
         .merge(mulverse_routes::routes())
         .merge(report_routes::routes())
         .merge(ai_routes::routes())
+        .merge(entitlement_routes::routes())
         .merge(autopilot_routes::routes())
         .merge(bootstrap_routes::routes())
         .merge(notification_routes::routes())
@@ -1003,7 +1033,50 @@ pub fn app_router(state: state::AppState) -> Router {
         ))
         .layer(browser_cors())
         .layer(middleware::from_fn(log_request_performance))
-        .with_state(state)
+        .with_state(state.clone());
+
+    #[cfg(feature = "learning")]
+    let router = router.merge(
+        orbis_learning::routes(orbis_learning::api::LearningState {
+            db: state.db.clone(),
+        })
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            |ctx: api::extractors::AuthContext,
+             State(st): State<state::AppState>,
+             req: Request<Body>,
+             next: Next| async move {
+                entitlement_routes::enforce_module_entitlement(
+                    ctx,
+                    st,
+                    req,
+                    next,
+                    orbis_entitlements::ModuleId::Learning,
+                )
+                .await
+            },
+        )),
+    );
+
+    #[cfg(feature = "live")]
+    let router = router.merge(orbis_live::routes().layer(middleware::from_fn_with_state(
+        state,
+        |ctx: api::extractors::AuthContext,
+         State(st): State<state::AppState>,
+         req: Request<Body>,
+         next: Next| async move {
+            entitlement_routes::enforce_module_entitlement(
+                ctx,
+                st,
+                req,
+                next,
+                orbis_entitlements::ModuleId::Live,
+            )
+            .await
+        },
+    )));
+
+    router
 }
 
 fn slow_request_threshold() -> Duration {

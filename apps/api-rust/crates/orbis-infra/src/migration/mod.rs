@@ -74,6 +74,8 @@ mod m20261214_000002_control_system_rebuild;
 mod m20261214_000003_secret_numbers_session_scope;
 mod m20261214_000004_portrait_exam_registers;
 mod m20261214_000005_door_sign_pagination;
+mod m20261214_000006_organization_entitlements;
+mod m20261214_000007_lms_schema;
 
 pub struct Migrator;
 
@@ -190,6 +192,8 @@ impl MigratorTrait for Migrator {
             Box::new(m20261214_000003_secret_numbers_session_scope::Migration),
             Box::new(m20261214_000004_portrait_exam_registers::Migration),
             Box::new(m20261214_000005_door_sign_pagination::Migration),
+            Box::new(m20261214_000006_organization_entitlements::Migration),
+            Box::new(m20261214_000007_lms_schema::Migration),
         ]
     }
 }
